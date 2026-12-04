@@ -293,6 +293,13 @@ SEGMENT_TYPES: tuple[SegmentType, ...] = (
                               bore_m=0.125, rod_m=0.070, holding_force_n=180_000.0),
                 origin="engine-toy",
                 note="a hydraulic ram sized to lift an assembly rather than to trim it"),
+    SegmentType("unbalanced-signal-path", "routed", "signal path (unbalanced)", 0.002,
+                "rollbar-silver",
+                parameters=_p(insert_selected="protector"),
+                origin="engine-toy",
+                note="a single-ended signal from a front-panel jack to the device input it feeds; "
+                     "the jack's selected insert (signal_ports.INSERTS) sits on this path, and "
+                     "the signal itself runs on the Nodus canvas, not in the machine sim"),
 )
 
 BY_KEY = {t.key: t for t in SEGMENT_TYPES}
