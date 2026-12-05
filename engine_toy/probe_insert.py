@@ -263,7 +263,9 @@ def ground_lead_equations():
     # Even at r*dt <= 1 the near path can be settled, and for far steps
     # the slow mode sets the decay scale. Select the origin and its matrix
     # together so the increment never cancels a settled steady state.
-    settled = (near & ~short) | (far & (slow*dt <= -1))
+    # Piecewise keeps the far-only rate lazy at dt = 0; a Boolean And can
+    # evaluate both operands while lambdifying and divide by zero in s_.
+    settled = sp.Piecewise((~short, near), (slow*dt <= -1, far), (False, True))
     origin = sp.Matrix([sp.Piecewise((steady[k], settled), (start[k], True))
                         for k in range(2)])
     propagation = sp.Matrix(2, 2, lambda row, column: sp.Piecewise(
