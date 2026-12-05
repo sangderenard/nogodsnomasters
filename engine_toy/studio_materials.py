@@ -1,0 +1,132 @@
+"""The bridge between the machine sim's material names and the Studio's.
+
+A machine part names its material with one string. The machine sim keys
+three tables by that string: mechanical (`milspec` through
+`machine_materials`), electromagnetic (`em_materials`) and the preview
+render colour (`engine_mesh`). The Studio has two of its own: the authored
+PBR catalogue the browser picks from (`turing/examples/meowdoku/
+material_catalog.py`, RGB, the names saved in Studio profiles) and the
+optical catalogue with n/k and measured glass dispersion
+(`camera_designer/optical_material.py`, `glass_catalog.py`).
+
+Nothing matched one to the other except a shared spelling, and only by
+accident. `BRIDGE` declares, for each machine material name, which record
+it IS in each table -- or None where that table has no such material. No
+name is ever matched by pattern.
+
+`transport_row` gives the surface the Studio's ray transport needs, in the
+`studio_parity_scenes.pbr_row` fields. It takes the optical record when
+there is one (a mirror's reflectance from its n and k, a glass's index and
+dispersion), because that is the physical description; otherwise the
+Studio catalogue row, which is an authored RGB surface.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+MEOWDOKU = _ROOT / "turing" / "examples" / "meowdoku"
+SPECTRAL = _ROOT / "srv" / "state" / "content" / "checkouts" / "17" / "spectral-analyzer" / "claude__specular-caustics"
+
+#: machine material name -> the record it is in each catalogue (None: not in it)
+BRIDGE = {
+    # Studio stand paint (marble_light_stands.js DEFAULT_LIGHT_STAND_MATERIAL)
+    "black_matte_paint": {"studio": "black_matte_paint", "optical": None,
+                          "milspec": None, "em": None},
+    # anodised 6061 bench hardware: lens tubes, posts' bases, mounts
+    "black_anodize": {"studio": "black_anodize", "optical": "black_anodize",
+                      "milspec": "6061t6", "em": "aluminium"},
+    # first-surface aluminium mirror coating
+    "aluminum_mirror": {"studio": "aluminum_mirror", "optical": "aluminum_mirror",
+                        "milspec": "6061t6", "em": "aluminium"},
+    # pinhole foil: the optical catalogue's blackened steel
+    "blackened_steel": {"studio": "blackened_steel", "optical": "blackened_steel", "milspec": None,
+                        "em": None},
+    # lens glass: the glass catalog's measured N-BK7 Sellmeier law
+    "N-BK7": {"studio": None, "optical": "BK7", "milspec": None, "em": "glass"},
+    # dispersing prism glass: the glass catalog's SF5 flint
+    "SF5": {"studio": None, "optical": "SF5", "milspec": None, "em": "glass"},
+    # structural metals the machines already use
+    "steel-plate": {"studio": "metal_steel", "optical": None, "milspec": "a36",
+                    "em": "steel-plate"},
+    "aluminium": {"studio": "metal_aluminum", "optical": None, "milspec": "6061t6",
+                  "em": "aluminium"},
+    "copper": {"studio": "metal_copper", "optical": None, "milspec": None, "em": "copper"},
+    "cast-iron": {"studio": "metal_iron", "optical": None, "milspec": None, "em": None},
+    # the table top (the Studio table's own felt)
+    "black_felt": {"studio": "black_felt", "optical": None, "milspec": None, "em": None},
+    # a white card: the sensor card's face
+    "card-stock": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
+    # wire insulation
+    "pvc-insulation": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
+                       "em": None},
+}
+
+
+def entry(name: str) -> dict:
+    if name not in BRIDGE:
+        raise KeyError(f"material {name!r} is not declared in the Studio bridge; "
+                       f"declared: {', '.join(sorted(BRIDGE))}")
+    return BRIDGE[name]
+
+
+def _studio_catalog():
+    if str(MEOWDOKU) not in sys.path:
+        sys.path.insert(0, str(MEOWDOKU))
+    from material_catalog import MATERIAL_CATALOG
+    return MATERIAL_CATALOG
+
+
+def _optical_catalog():
+    if str(SPECTRAL) not in sys.path:
+        sys.path.insert(0, str(SPECTRAL))
+    from camera_designer.optical_material import MATERIAL_CATALOG
+    return MATERIAL_CATALOG
+
+
+def studio_record(name: str) -> dict | None:
+    key = entry(name)["studio"]
+    return None if key is None else _studio_catalog()[key]
+
+
+def optical_record(name: str):
+    key = entry(name)["optical"]
+    return None if key is None else _optical_catalog()[key]
+
+
+def normal_reflectance(n: float, k: float, n_outside: float = 1.0) -> float:
+    """Fresnel reflectance at normal incidence from a medium of index n_outside."""
+    return ((n - n_outside) ** 2 + k * k) / ((n + n_outside) ** 2 + k * k)
+
+
+def transport_row(name: str) -> dict:
+    """The surface the Studio transport takes (`pbr_row` fields), plus `glass`:
+    the glass-catalog key whose dispersion a volume document carries, or None."""
+    e = entry(name)
+    if e["optical"] is not None:
+        rec = _optical_catalog()[e["optical"]]
+        if rec.is_mirror:
+            r = normal_reflectance(rec.n_d, rec.k)
+            return dict(albedo=(r, r, r), rough=float(rec.roughness), metal=1.0, trans=0.0,
+                        ior=float(rec.n_d), opacity=1.0, glass=None)
+        if rec.is_opaque:
+            a = float(rec.scatter_albedo)
+            return dict(albedo=(a, a, a), rough=max(float(rec.roughness), 0.5), metal=0.0,
+                        trans=0.0, ior=float(rec.n_d), opacity=1.0, glass=None)
+        return dict(albedo=(1.0, 1.0, 1.0), rough=0.0, metal=0.0, trans=0.0,
+                    ior=float(rec.n_d), opacity=0.0, glass=e["optical"])
+    rec = studio_record(name)
+    if rec is None:
+        raise KeyError(f"material {name!r} has neither an optical nor a Studio record")
+    return dict(albedo=tuple(float(v) for v in rec["albedo"]), rough=float(rec["roughness"]),
+                metal=float(rec["metallic"]), trans=float(rec["transmission"]),
+                ior=float(rec["ior"]), opacity=float(rec["opacity"]), glass=None)
+
+
+def density_kg_m3(name: str) -> float | None:
+    key = entry(name)["milspec"]
+    if key is None:
+        return None
+    from milspec import MATERIAL_BY_KEY
+    return float(MATERIAL_BY_KEY[key].density_kg_m3)

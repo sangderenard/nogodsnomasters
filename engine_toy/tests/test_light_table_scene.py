@@ -1,0 +1,145 @@
+"""A composed light table: placed parts, wires between their ports, the
+drive circuit stepped by the dt system, the materials bridged to the
+Studio, and the Studio photo job authored from it."""
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import light_table_parts as ltp  # noqa: E402
+import light_table_scene as lts  # noqa: E402
+import studio_materials  # noqa: E402
+
+POST = 0.0762
+
+
+def _table():
+    lamp = ltp.lamp_housing()
+    lens = next(n for n in lamp.build_graph()["nodes"] if n.get("drawn_by"))
+    lamp_at = (0.0, POST, 0.0)
+    image_point = [a + b for a, b in zip(lamp_at, lens["image_point_m"])]
+    card = ltp.sensor_card(sensor_height_m=image_point[1])
+    placements = [
+        lts.Placement("lamp_post", ltp.post_mount(post_top_m=POST), (0, 0, 0)),
+        lts.Placement("lamp", lamp, lamp_at),
+        lts.Placement("card", card, lts.port_landing(card, "sensor-face", image_point)),
+        lts.Placement("supply", ltp.bench_supply(), (0.15, 0, -0.15))]
+    wires = [lts.Wire("drive_pos", "supply/light_table.supply.case.jack_positive",
+                      "lamp/light_table.lamp.back_mirror.contact_positive", "laser_drive"),
+             lts.Wire("drive_neg", "supply/light_table.supply.case.jack_negative",
+                      "lamp/light_table.lamp.back_mirror.contact_negative", "laser_drive")]
+    return lts.compose(placements, wires)
+
+
+def _ports(doc):
+    return {p["identity"]: p for n in doc["nodes"] for p in n.get("ports", ())}
+
+
+def test_compose_carries_every_declaration_into_the_table_frame():
+    doc = _table()
+    ports = _ports(doc)
+    lamp = ltp.lamp_housing().build_graph()
+    for n in lamp["nodes"]:
+        placed = next(m for m in doc["nodes"] if m["identity"] == "lamp/" + n["identity"])
+        assert placed["reference_position"][1] == pytest.approx(n["reference_position"][1] + POST)
+        for p in n.get("ports", ()):
+            assert ports["lamp/" + p["identity"]]["position"][1] == pytest.approx(p["position"][1] + POST)
+        if "emitter" in n:
+            assert placed["emitter"]["face_center_m"][1] == pytest.approx(
+                n["emitter"]["face_center_m"][1] + POST)
+    lens = next(n for n in doc["nodes"] if n.get("drawn_by") == "studio-optic")
+    face = next(p for p in ports.values() if p["port_role"] == "sensor-face")
+    # the card is placed so its sensor-face port meets the lamp's image point
+    assert np.allclose(face["position"], lens["image_point_m"], atol=1e-12)
+
+
+def test_wires_run_from_port_to_port_along_the_table():
+    doc = _table()
+    ports = _ports(doc)
+    nodes = {n["identity"]: n for n in doc["nodes"]}
+    for w in doc["wires"]:
+        chain = [nodes[f"wire/{w['identity']}/{k}"]["reference_position"] for k in range(6)]
+        assert np.allclose(chain[0], ports[w["a_port"]]["position"])
+        assert np.allclose(chain[-1], ports[w["b_port"]]["position"])
+        assert chain[2][1] == chain[3][1] == pytest.approx(0.002)
+        length = sum(np.linalg.norm(np.subtract(b, a)) for a, b in zip(chain, chain[1:]))
+        assert w["length_m"] == pytest.approx(length)
+        segs = [e for e in doc["edges"] if e.get("circuit_identity") == w["circuit"]
+                and e["identity"].startswith(f"wire/{w['identity']}/")]
+        assert segs and all(e["in_view"] and e["material"] == "pvc-insulation" for e in segs)
+
+
+def test_the_drive_circuit_lights_the_lamp_through_the_dt_system():
+    doc = _table()
+    engine, log = lts.run_drive(doc, "laser_drive", seconds=20e-6, switch_on_s=2e-6, dt=1e-6)
+    assert log[0][1] == pytest.approx(0.0, abs=1e-12)         # before switch-on
+    # steady state: the supply across its own resistance, both wires and the module
+    circuit = lts.drive_circuit(doc, "laser_drive")
+    series = sum(b.value for b in circuit.branches if b.kind == "resistor")
+    current = ltp.kit("cps_supply_v") / series
+    assert log[-1][1] == pytest.approx(current, rel=1e-6)
+    assert 0.99 < log[-1][2] < 1.0                             # the wires drop a little
+    lts.sync_emitters(doc, "laser_drive", log[-1][2])
+    (emitter,) = [n["emitter"] for n in doc["nodes"] if n.get("emitter")]
+    assert emitter["gain"] == log[-1][2] and emitter["circuit"] == "laser_drive"
+
+
+@pytest.mark.parametrize("name", sorted(studio_materials.BRIDGE))
+def test_every_bridged_material_has_a_studio_transport_row(name):
+    row = studio_materials.transport_row(name)
+    assert set(row) >= {"albedo", "rough", "metal", "trans", "ior", "opacity", "glass"}
+    assert all(0.0 <= a <= 1.0 for a in row["albedo"])
+
+
+def test_the_bridge_reads_the_physical_record_first():
+    mirror = studio_materials.transport_row("aluminum_mirror")
+    rec = studio_materials.optical_record("aluminum_mirror")
+    r = ((rec.n_d - 1) ** 2 + rec.k ** 2) / ((rec.n_d + 1) ** 2 + rec.k ** 2)
+    assert mirror["metal"] == 1.0 and mirror["albedo"] == (r, r, r)
+    glass = studio_materials.transport_row("N-BK7")
+    assert glass["opacity"] == 0.0 and glass["glass"] == "BK7"
+    assert glass["ior"] == pytest.approx(1.5168, abs=1e-3)
+    with pytest.raises(KeyError):
+        studio_materials.transport_row("unobtainium")
+
+
+def test_every_material_the_table_uses_is_bridged():
+    doc = _table()
+    used = {n["material"] for n in doc["nodes"] if not n.get("render_primitive") is False}
+    used |= {e["material"] for e in doc["edges"] if e.get("in_view")}
+    assert used <= set(studio_materials.BRIDGE)
+
+
+def test_the_lamp_images_its_face_where_a_traced_ray_crosses_the_axis():
+    """The part's paraxial thick-lens image against an exact Snell trace of
+    a near-axis ray through the flat and the sphere."""
+    graph = ltp.lamp_housing().build_graph()
+    lens = next(n for n in graph["nodes"] if n.get("drawn_by"))
+    face = next(n for n in graph["nodes"] if n.get("emitter"))["emitter"]["face_center_m"]
+    optic = lens["optic"]
+    n = ltp.kit("nbk7_nd")
+    radius = optic["radius_of_curvature_m"]
+    z0, zf, zv = face[2], optic["flat_m"][2], optic["vertex_m"][2]
+    slope = 1e-4
+    y = (zf - z0) * slope                                   # at the flat
+    d = np.array([slope, 1.0]) / math.hypot(slope, 1.0)     # (y, z) direction
+    d = np.array([d[0] / n, 0.0]); d[1] = math.sqrt(1 - d[0] ** 2)   # Snell at the flat (normal z)
+    centre = zv - radius
+    # meet the sphere |p - (0, centre)| = R from p = (y, zf)
+    p = np.array([y, zf])
+    q = p - np.array([0.0, centre])
+    t = -q @ d + math.sqrt((q @ d) ** 2 - (q @ q - radius ** 2))
+    p = p + t * d
+    normal = (p - np.array([0.0, centre])) / radius
+    cos_i = d @ normal
+    sin_t = n * math.sqrt(1 - cos_i ** 2)
+    tangent = d - cos_i * normal
+    tangent /= np.linalg.norm(tangent)
+    out = math.sqrt(1 - sin_t ** 2) * normal + sin_t * tangent
+    z_axis = p[1] - p[0] * out[1] / out[0]
+    assert z_axis == pytest.approx(lens["image_point_m"][2], rel=1e-5)
+    assert lens["image_distance_m"] > optic["focal_length_m"]

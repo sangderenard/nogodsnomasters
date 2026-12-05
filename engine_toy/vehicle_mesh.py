@@ -712,6 +712,11 @@ def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float =
             vertices, normals = tube_mesh(center - np.array([half_depth, 0.0, 0.0]),
                                           center + np.array([half_depth, 0.0, 0.0]),
                                           float(fan_radius), sides=16)
+        elif node.get("box_axes") is not None:
+            # a box placed turned: its declared axes (rows, in the
+            # document frame) are the axes its half extents run along
+            vertices, normals = _oriented_box(center, _body_half_extent(node),
+                                              np.asarray(node["box_axes"], dtype=np.float64))
         else:
             half_extent = _body_half_extent(node)
             vertices, normals = cuboid_mesh(center, half_extent)

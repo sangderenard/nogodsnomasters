@@ -829,7 +829,15 @@ class CircuitEngine(DtCompatibleEngine):
 
     def step(self, dt: float, state=None, state_table=None):
         step = float(dt)
-        working = self.state if state is None else state
+        # The circuit's state is its own (`self.state`), saved and restored by
+        # the dt system through snapshot/restore. The `state` argument is the
+        # round's shared StateNode: GraphBuilder.round gives every child of a
+        # round, including its Integrator, the same stub, so after the
+        # integrator runs it holds the integrator's float. Reading it as the
+        # branch table raised "'float' object is not subscriptable" on the
+        # second step of any dt-graph run. Like the other engine_toy engines
+        # (dt_benchmark, thermal_domains, drivetrain_graph) it is not read.
+        working = self.state
         assembly = self.assembly_for(step)
         index = self.circuit.node_index
 

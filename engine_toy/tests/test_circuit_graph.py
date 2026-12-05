@@ -847,3 +847,43 @@ def test_jointly_inconsistent_couplings_are_refused() -> None:
     with pytest.raises(ValueError, match="negative energy"):
         graph.branch_admittance(FREQ)
 
+
+
+def test_the_engine_keeps_its_own_state_through_the_dt_graph() -> None:
+    """GraphBuilder.round hands every child of a round one shared StateNode,
+    the round's Integrator included, so after the integrator has run the
+    stub holds the integrator's state, not the circuit's. The circuit
+    steps from its own branch table: an RC charged through the dt system
+    lands exactly where the engine stepped by hand at the same dt lands."""
+    import graph_physics  # noqa: F401  (puts turing on sys.path)
+    from circuit_graph import CircuitEngine
+    from src.common.dt_system.dt_controller import STController, Targets
+    from src.common.dt_system.dt_graph import GraphBuilder, MetaLoopRunner
+    from src.common.dt_system.engine_api import EngineRegistration
+    from src.common.dt_system.state_table import StateTable
+
+    resistance, capacitance = 1000.0, 1.0e-6
+    engine = CircuitEngine(_rc(resistance, capacitance), reference="gnd", driven={"in": 1.0})
+    table = StateTable()
+    engine.register(table, lambda n: {"pos": (float(n), 0.0, 0.0), "mass": 0.0},
+                    [0, 1], group_label="rc")
+    targets = Targets(cfl=1.0, div_max=1.0, mass_max=1.0)
+    builder = GraphBuilder(ctrl=STController(dt_min=1e-9), targets=targets, dx=0.1)
+    registration = EngineRegistration(name="rc", engine=engine, targets=targets, dx=0.1,
+                                      localize=True)
+    runner = MetaLoopRunner(state_table=table)
+    span = 2.0e-3
+    while engine.world_time < span - 1e-15:
+        node = builder.round(dt=min(2.0e-4, span - engine.world_time),
+                             engines=[registration], state_table=table)
+        runner.run_round(node, state_table=table)
+    assert engine.world_time == pytest.approx(span)
+    # the controller ran at the circuit's own preferred dt (tau / 10)
+    twin = CircuitEngine(_rc(resistance, capacitance), reference="gnd", driven={"in": 1.0})
+    step = twin.preferred_dt()
+    for _ in range(round(span / step)):
+        twin.step(step)
+    assert engine.potentials["out"] == pytest.approx(twin.potentials["out"], rel=1e-12)
+    assert engine.state.keys() == twin.state.keys()
+    for branch, pair in twin.state.items():
+        assert engine.state[branch] == pytest.approx(pair, rel=1e-12, abs=1e-15)
