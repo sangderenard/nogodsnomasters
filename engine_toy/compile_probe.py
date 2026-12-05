@@ -186,10 +186,11 @@ class CompileProbe:
                                      method_owner))
             return out
 
-        def values_for_function(inner, function_name):
-            out = values_real(inner, function_name)
+        def values_for_function(inner, function_name, *, method_owner=None):
+            out = values_real(inner, function_name,
+                              method_owner=method_owner)
             answers.append(AbiAnswer("values", str(function_name), (),
-                                     tuple(out)))
+                                     tuple(out), method_owner))
             return out
 
         self._patch(ProgramABIContract, "records_for_function",
