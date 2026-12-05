@@ -9,7 +9,10 @@ function's differential equation -- and SymPy solves it (``dsolve``,
 Every stage advances one sample interval ``dt`` with its input HELD over the
 interval (the canvas delivers one value per sample), so the law is the exact
 solution of its equation over that interval, and a stage's state is the
-solution's values at the interval's end, carried back on a FIFO.
+solution's values at the interval's end, carried back on a FIFO. Where
+SymPy's form of a solution is not real for every parameter (complex roots of
+a ringing stage), the law is the same solution written by an exact identity
+in a real basis, checked against SymPy's.
 
 The stages, in the order a dream scope's probe path runs them:
 
@@ -163,24 +166,97 @@ ATTENUATOR = InsertBoard(
 )
 
 
+def _expm1(x):
+    """e^x - 1 with no cancellation near 0: 2 sinh(x/2) e^{x/2} for |x| < 1,
+    e^x - 1 beyond (no cancellation there). The argument is selected first,
+    so the spelling not taken never overflows."""
+    inner = sp.Abs(x) < 1
+    small = sp.Piecewise((x, inner), (0, True))
+    large = sp.Piecewise((x, sp.Abs(x) >= 1), (1, True))
+    return sp.Piecewise((2*sp.sinh(small/2)*sp.exp(small/2), inner), (sp.exp(large) - 1, True))
+
+
 # ------------------------------------------------------------ ground lead
 def ground_lead_equations():
     """The ground lead's inductance and resistance in the loop that charges the probe's input.
 
     Kirchhoff's voltage law round the loop and the current law at the input,
-    the source held over the interval, solved by SymPy as one system:
+    the source held over the interval: x' = A x + b for x = (i, v),
     L di/dt = v_s - R_g i - v,  C dv/dt = i - v / R_in.
+    SymPy reads A and b from those equations and solves the steady state; the
+    interval's solution is x(dt) = x_ss + e^{A dt} (x0 - x_ss).
+
+    e^{A dt} is written by Cayley-Hamilton, e^{tau dt} (C I + S (A - tau I))
+    with tau = tr A / 2 and D = tau^2 - det A: C = cosh(sqrt(D) dt) and
+    S = sinh(sqrt(D) dt) / sqrt(D), continued to cos / sin over sqrt(-D)
+    below D = 0 and to 1 / dt at it. That is dsolve's solution in a basis
+    that stays real: dsolve writes it through the roots tau +- sqrt(D), which
+    are complex when the lead rings (D < 0, both presets), so its law was NaN
+    in real arithmetic. The step is taken as x0 + (e^{A dt} - I)(x0 - x_ss),
+    each entry of e^{A dt} - I spelled without cancellation in its regime
+    (see the body). Each branch's argument is selected before its arithmetic,
+    so no lane makes an inf or NaN for the selection to carry.
     """
     L, Rg, C, Rin, dt = (_p(n) for n in ("ground_lead_inductance", "ground_lead_resistance",
                                          "probe_input_capacitance", "probe_input_resistance", "dt"))
     vs, i0, v0 = _r("source_voltage"), _r("lead_current"), _r("lead_voltage")
-    i, v = sp.Function("i"), sp.Function("v")
-    loop = (sp.Eq(L*sp.diff(i(T), T), vs - Rg*i(T) - v(T)),
-            sp.Eq(C*sp.diff(v(T), T), i(T) - v(T)/Rin))
-    solution = {each.lhs: each.rhs for each in sp.dsolve(loop, [i(T), v(T)], ics={i(0): i0, v(0): v0})}
+    i, v = sp.Symbol("lead_current_value", real=True), sp.Symbol("lead_voltage_value", real=True)
+    rates = ((vs - Rg*i - v)/L, (i - v/Rin)/C)
+    A, minus_b = sp.linear_eq_to_matrix(rates, [i, v])
+    # Simplified by SymPy to its closed form (i = v_s / (R_g + R_in)): the
+    # elimination LUsolve writes cancels in binary64 (4e-8 on the steady
+    # current, spring lead), and the steady state is every long step's answer.
+    steady = A.LUsolve(minus_b).applyfunc(sp.factor)
+    tau = A.trace()/2
+    D = sp.factor(tau**2 - A.det())
+    root = sp.sqrt(sp.Piecewise((sp.Abs(D), sp.Ne(D, 0)), (1, True)))
+    start = sp.Matrix([i0, v0])
+    identity = sp.eye(2)
+    # The step is x0 + (e^{A dt} - I)(x0 - x_ss): over a short interval
+    # e^{A dt} is nearly I, and x_ss + e^{A dt}(x0 - x_ss) lost ~1e-11 to
+    # that cancellation (clip lead, dt = 10 ps, from rest). e^{A dt} - I has
+    # one well-conditioned spelling per regime; both are the same exact
+    # solution, and the regime only chooses the spelling.
+    #
+    # Ringing (D < 0), or slow beside dt (r dt <= 1): C - 1 and
+    # e^{tau dt} C - 1 = expm1(tau dt) C + (C - 1) are bounded there, with
+    # C - 1 = 2 sinh^2(r dt / 2), -2 sin^2(r dt / 2), or 0.
+    # On D and dt alone (D dt^2 is (r dt)^2 for D > 0): a condition on the
+    # Piecewise root is folded by SymPy into Not-ed branch conditions.
+    near = (D <= 0) | (D*dt**2 <= 1)
+    far = (D > 0) & (D*dt**2 > 1)          # near's complement, as relations
+    # The argument is selected before its arithmetic, so the regime not
+    # taken never overflows cosh into inf - inf.
+    r = sp.Piecewise((root, near), (1/dt, True))
+    even = sp.Piecewise((sp.cosh(r*dt), D > 0), (sp.cos(r*dt), D < 0), (1, True))
+    odd = sp.Piecewise((sp.sinh(r*dt)/r, D > 0), (sp.sin(r*dt)/r, D < 0), (dt, True))
+    even_less_one = sp.Piecewise((2*sp.sinh(r*dt/2)**2, D > 0),
+                                 (-2*sp.sin(r*dt/2)**2, D < 0), (0, True))
+    # e^{tau dt} C - 1: as expm1(tau dt) C + (C - 1) while |tau dt| < 1, where
+    # it is near 0; past it e^{tau dt} <= 1/e, so e^{tau dt} C - 1 lies in
+    # [-1.37, -0.63] and is spelled directly -- the split form would cancel
+    # -C against C - 1 there, each half with its own range reduction of a
+    # large angle (spring lead, dt = 1 ms: 6e-8).
+    short = sp.Abs(tau*dt) < 1
+    diagonal = sp.Piecewise((_expm1(tau*dt)*even + even_less_one, short),
+                            (sp.exp(tau*dt)*even - 1, True))
+    ringing = (diagonal*identity
+               + sp.exp(tau*dt)*odd*(A - tau*identity))
+    # Overdamped past r dt = 1: the two real modes. C grows like e^{r dt}
+    # there and the form above cancels two terms of that size, so
+    # e^{A dt} - I = [expm1(l+ dt)(A - l- I) - expm1(l- dt)(A - l+ I)] / (2 r),
+    # with l+ = tau + r = det / (tau - r) spelled without its cancellation.
+    s_ = sp.Piecewise((root, far), (1/dt + 1, True))
+    fast = tau - s_
+    slow = A.det()/fast
+    modes = ((_expm1(slow*dt)*(A - fast*identity) - _expm1(fast*dt)*(A - slow*identity))
+             / (2*s_))
+    departure = sp.Matrix(2, 2, lambda row, column: sp.Piecewise(
+        (ringing[row, column], near), (modes[row, column], True)))
+    x = start + departure*(start - steady)
     return (
-        _eq("lead_voltage_next", solution[v(T)].subs(T, dt)),
-        _eq("lead_current_next", solution[i(T)].subs(T, dt)),
+        _eq("lead_voltage_next", x[1]),
+        _eq("lead_current_next", x[0]),
     )
 
 
