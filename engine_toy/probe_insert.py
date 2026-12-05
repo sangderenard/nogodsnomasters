@@ -192,9 +192,9 @@ def ground_lead_equations():
     below D = 0 and to 1 / dt at it. That is dsolve's solution in a basis
     that stays real: dsolve writes it through the roots tau +- sqrt(D), which
     are complex when the lead rings (D < 0, both presets), so its law was NaN
-    in real arithmetic. The step is taken as x0 + (e^{A dt} - I)(x0 - x_ss),
-    each entry of e^{A dt} - I spelled without cancellation in its regime
-    (see the body). Each branch's argument is selected before its arithmetic,
+    in real arithmetic. Short steps use x0 + (e^{A dt} - I)(x0 - x_ss).
+    Once the modes decay, reconstruct from x_ss to retain small steady values.
+    Each branch's argument is selected before its arithmetic,
     so no lane makes an inf or NaN for the selection to carry.
     """
     L, Rg, C, Rin, dt = (_p(n) for n in ("ground_lead_inductance", "ground_lead_resistance",
@@ -240,8 +240,10 @@ def ground_lead_equations():
     short = sp.Abs(tau*dt) < 1
     diagonal = sp.Piecewise((_expm1(tau*dt)*even + even_less_one, short),
                             (sp.exp(tau*dt)*even - 1, True))
-    ringing = (diagonal*identity
-               + sp.exp(tau*dt)*odd*(A - tau*identity))
+    envelope = sp.exp(tau*dt)
+    coupling = envelope*odd*(A - tau*identity)
+    ringing = diagonal*identity + coupling
+    ringing_transition = envelope*even*identity + coupling
     # Overdamped past r dt = 1: the two real modes. C grows like e^{r dt}
     # there and the form above cancels two terms of that size, so
     # e^{A dt} - I = [expm1(l+ dt)(A - l- I) - expm1(l- dt)(A - l+ I)] / (2 r),
@@ -253,7 +255,20 @@ def ground_lead_equations():
              / (2*s_))
     departure = sp.Matrix(2, 2, lambda row, column: sp.Piecewise(
         (ringing[row, column], near), (modes[row, column], True)))
-    x = start + departure*(start - steady)
+    modes_transition = ((sp.exp(slow*dt)*(A - fast*identity)
+                         - sp.exp(fast*dt)*(A - slow*identity)) / (2*s_))
+    transition = sp.Matrix(2, 2, lambda row, column: sp.Piecewise(
+        (ringing_transition[row, column], near), (modes_transition[row, column], True)))
+
+    # Even at r*dt <= 1 the near path can be settled, and for far steps
+    # the slow mode sets the decay scale. Select the origin and its matrix
+    # together so the increment never cancels a settled steady state.
+    settled = (near & ~short) | (far & (slow*dt <= -1))
+    origin = sp.Matrix([sp.Piecewise((steady[k], settled), (start[k], True))
+                        for k in range(2)])
+    propagation = sp.Matrix(2, 2, lambda row, column: sp.Piecewise(
+        (transition[row, column], settled), (departure[row, column], True)))
+    x = origin + propagation*(start - steady)
     return (
         _eq("lead_voltage_next", x[1]),
         _eq("lead_current_next", x[0]),
