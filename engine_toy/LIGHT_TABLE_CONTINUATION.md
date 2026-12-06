@@ -54,6 +54,13 @@ backward from just before the gobo with the native reverse-optics flag (bit
 path flag. A broader geometric sweep from the gobo produced 210 lens-tagged
 records and no prism-tagged records; that sweep alone is weaker because it
 does not reverse known forward paths.
+The native manifold counters distinguish the failure: the forward population
+reported one transmitted lens event and 26 transmitted prism events; the
+single reversed arrival reported 25 transmitted lens dispatches and one
+absorbed lens dispatch, with no prism dispatch. Its first three receiver
+records are on the same lens proxy, at bounce depths 0, 1 and 2. Thus the
+reverse flag reaches the exact lens evaluator, but the outgoing reverse ray
+re-enters its trigger proxy rather than clearing the lens boundary.
 
 A trial adding an exit-face proxy to the placed lens preserved the forward
 gobo hit, but the reversed ray first hit that new proxy and then repeatedly
