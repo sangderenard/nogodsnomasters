@@ -1,5 +1,26 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 T5 intensity investigation (Codex)
+
+The saved three-laser Studio fixture's worker-order 24×24 film-sensor T5
+image sums to `1.1790993956e18` raw native units. Its largest pixel holds
+about 5.3% of that sum, so the excessive scale is not a single isolated
+pixel. The ignored 4×4 diagnostic
+`engine_toy/artifacts/light-table-native-worker-gate/probe-t5-pdf-scale.py`
+retained connection records for 16 camera and 624 light roots. It recorded
+245,140 candidate connections, 79,012 visible; their positive strategy PDFs
+range from `1.62e-30` to `4.17e24`. The recorded geometry/PDF/MIS factor
+reaches `2.27e27`. The native CPU connector computes that factor before
+applying endpoint spectral response, so the large values have a concrete
+connection to its current estimator. The GPU shader documents the same
+unnormalized-beta, geometry-over-MIS-denominator contract. This measurement
+does not establish whether those tiny densities are legitimate rare paths,
+an optical Jacobian error, or a PDF-domain mismatch. Do not apply a guessed
+display divisor or publish this raw result as a calibrated Studio HDR photo.
+Resolve the native estimator's units and variance against its existing
+parity/oracle scenes, then attach the genuine T5 result to Studio's shutter,
+HDR, status and retouch publication path.
+
 ## 2026-12-05 native T5 film sensor receipt (Codex)
 
 Managed Spectral source is committed through
