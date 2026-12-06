@@ -38,6 +38,17 @@ offset attempt was reverted because timed relocation projects face points;
 its transient test failure is explained by that boundary and is not an
 unresolved failing test.
 
+The ignored `audit-uv-photo-projection.py` maps the corrected native UV page's
+450/550/650-nm peak bins through the authored two-triangle gobo UVs and the
+matched screen-side Studio camera. Its pinhole predictions are approximately
+`(row,col)=(60.09,76.58)`, `(63.28,66.94)`, `(66.72,56.53)` in wavelength
+order. The ordinary GPU ray HDR after the replay correction has blue/green/
+red peaks `(58,78)`, `(63,70)`, `(68,60)`, each within four pixels of its
+corresponding projected peak. This checks gobo spot position and spectral
+ordering across the native UV page and Studio ray photo. The Phong subscriber
+uses that same UV page as a normalized amplitude texture; its actual browser
+frame and relative brightness have not been verified against this HDR.
+
 ## 2026-12-06 merge weight and film orientation (Codex)
 
 Managed Spectral head `513263264e982080038e603e7d9565d709bbf339`
