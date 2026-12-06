@@ -18,16 +18,19 @@ gain to its corresponding placed laser in the returned Machine graph.
 `run_programmed_table` uses the existing dt runner for short electrical
 transients. Focused Machine topology, DC, moving-tick and dt tests pass.
 
-Turing review `f1ff781c` now connects the browser's placed optics profile to
+Turing review `a4a1c91e` now connects the browser's placed optics profile to
 that Machine graph through a bounded Studio electrical route. Its Phong view
 and native photo both scale the same emissive material rows with the solved
 gain; the ray photo also scales the named emitter profile at every exposure
 tick. A held placement reuses its solved state, while a moved laser or changed
 pot causes a new cable and circuit solve. The Phong ribbon reads that same
-emissive material row. These Studio changes are under review, so this is a
-branch integration receipt rather than a landed runtime result. Cable meshes
-are not yet drawn in Studio. Remote convenience potentiometers remain declared
-programmer ports, without a placed pot Machine or its three-conductor cable.
+emissive material row. The Studio revision also selects the actual routed
+Machine cable mesh for Phong and native photo geometry; it reuses a compiled
+cable graph while only the pot changes. The laser control shows its requested
+drive fraction and the current solved output. These Studio changes are under
+review, so this is a branch integration receipt rather than a landed runtime
+result. Remote convenience potentiometers remain declared programmer ports,
+without a placed pot Machine or its three-conductor cable.
 
 ## 2026-12-06 lighting and atmospheric-trail direction (Codex)
 
