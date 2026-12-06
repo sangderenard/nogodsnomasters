@@ -1,5 +1,32 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 T5 glass-connection validity (Codex)
+
+Managed Spectral head `8feadeb1c9079ab99502501b16471acd911e43a2`
+applies the historical audit's conservative B.2b rule: a T5 straight
+camera-to-light segment is occluded by an intervening transmissive mesh.
+Fresnel attenuation along that straight segment was not a Snell-bent path.
+Sampled T2/T3 rays through exact optics and glass keep their native
+refraction; only this invalid T5 connection strategy is rejected. CPU and
+GPU shadow paths now agree, and the unused GPU Fresnel-only connection
+helper was removed.
+
+The Release `_spectral_kernels` build passed. The existing CPU/GPU parity
+fixture passed on diffuse and partial connector glass, with the partial
+glass image reduced from about `0.782` before rejection to `0.311` in one
+run. A targeted glass pane across contributing receiver-to-emitter
+connections produced **zero** T5 image energy on CPU and GPU, while the
+no-pane fixture stayed near `1.16`; that case is a regression gate in
+`tests/t5_cpu_gpu_parity.py`. First-camera-hit delta glass also remained
+zero. The focused BDPT/Studio optical suite passed `21/21`.
+
+The saved 4×4 Studio CPU T5 probe still completed with 624 emitter roots,
+16 sensor roots, no connection-record overflow, and finite image sum
+`0.02547` in one 8/5-bounce run. The small change from the previous `0.01839`
+is within this short stochastic fixture and does not establish calibrated
+brightness. Full Snell-bent T5 connections, exact-context connection
+handling, and the full Studio Phong/photo comparison remain open.
+
 ## 2026-12-05 T5 sampled-edge density correction (Codex)
 
 Managed Spectral head `2246915c50a58f30e55c397926f757e6134a9189`
