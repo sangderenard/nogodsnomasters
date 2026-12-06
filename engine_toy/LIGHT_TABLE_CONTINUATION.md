@@ -1,5 +1,31 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 native T5 film sensor receipt (Codex)
+
+Managed Spectral source is committed as
+`6224f30e3de6ab3465d214139fbf6450a378b44c` on
+`codex/light-table-optical-context`. Native T5 CPU and GPU connection passes
+now use the tracer's configured sensor observer for their three output
+channels. With no observer they retain the prior display-weight mapping. The
+Studio T5 camera bridge feeds that observer from Studio's existing fixed:3
+film response matrix, with the declared 650/550/450 nm transport basis and
+guard knots around its three band wavelengths. This makes the returned T5
+image raw Studio film-channel exposure rather than display RGB. It does not
+alter the optical transport bands or color characterization after exposure.
+
+The Release `_spectral_kernels` target built. The saved three-laser Studio
+fixture completed a native 24×24 three-band CPU T5 probe with 624 canonical
+light roots, 1,728 camera roots, a fired flash/sensor latch, a finite nonzero
+image, zero connection-record overflow, and transmitted prism and lens
+events. The film-channel diagnostic is at
+`engine_toy/artifacts/light-table-native-worker-gate/t5-film-camera-diagnostic.png`.
+The focused optical/camera suites passed 9/9. A broader
+`test_marble_film_response.py` run had 13 existing worker-test fixture
+failures because its `SimpleNamespace` renderer lacks
+`_update_prebuilt_geometry`; 59 tests passed. The image remains noisy and
+its absolute intensity uncalibrated. It has not been published as a Studio
+photo, and Phong/ray parity remains open.
+
 ## 2026-12-05 T5 connection storage gate (Codex)
 
 Managed Spectral source is committed as
