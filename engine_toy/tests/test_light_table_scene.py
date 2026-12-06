@@ -107,6 +107,48 @@ def test_programmer_declares_bench_input_laser_outputs_and_remote_pots():
     assert all(p["kind"] == "electrical-contact" for p in ports if p["port_role"] != "ground-anchor")
 
 
+def test_programmed_lasers_are_connected_by_real_routed_machine_cables():
+    placements = [lts.Placement("supply", ltp.bench_supply(), (-0.5, 1, 0)),
+                  lts.Placement("programmer", ltp.stage_programmer(), (0.5, 1, 0)),
+                  lts.Placement("green", ltp.laser_module(), (0, 1, 1)),
+                  lts.Placement("violet", ltp.laser_module(profile="laser_405nm_violet"),
+                                (0.25, 1, 1))]
+    doc = lts.compose_programmed_lasers(placements, {0: "green", 1: "violet"}, floor_y_m=0)
+    runs = {e["identity"]: e for e in doc["edges"]
+            if e.get("constraint") == "insulated-copper-wire"}
+    assert set(runs) == {"bench-feed/bench-feed.run",
+                         "laser-0-lead/laser-0-lead.run",
+                         "laser-1-lead/laser-1-lead.run"}
+    for run in runs.values():
+        assert run["transport_domain"] == "electrical"
+        assert [core["role"] for core in run["conductors"]] == ["positive", "return"]
+        assert all(core["resistance_ohm"] > 0 for core in run["conductors"])
+    contacts = {p["connected_to"] for n in doc["nodes"]
+                if n.get("placement") in {"bench-feed", "laser-0-lead", "laser-1-lead"}
+                for p in n.get("ports", ())}
+    assert "supply/light_table.supply.case.jack_positive" in contacts
+    assert "programmer/light_table.programmer.console.input_negative" in contacts
+    assert "programmer/light_table.programmer.console.laser_1_positive" in contacts
+    assert "violet/light_table.laser.back_plate.contact_negative" in contacts
+    shifted = [*placements[:2], lts.Placement("green", ltp.laser_module(), (0, 1, 1.5)),
+               placements[3]]
+    moved = lts.compose_programmed_lasers(shifted, {0: "green", 1: "violet"}, floor_y_m=0)
+    moved_run = next(e for e in moved["edges"]
+                     if e["identity"] == "laser-0-lead/laser-0-lead.run")
+    assert moved_run["cable_length_m"] > runs["laser-0-lead/laser-0-lead.run"]["cable_length_m"]
+    currents, gains = lts.programmed_steady_gains(doc, {0: 1.0, 1: 0.5})
+    assert 0.94 < gains[0] < 1.0
+    assert 0.48 < gains[1] < 0.51
+    assert currents[0] > currents[1] > 0
+    _, off = lts.programmed_steady_gains(doc, {0: 0.0, 1: 0.5})
+    assert off[0] == 0
+    assert off[1] > gains[1]  # the shared bench lead drops less voltage
+    lts.sync_programmed_emitters(doc, gains)
+    emitters = {n["placement"]: n["emitter"] for n in doc["nodes"] if n.get("emitter")}
+    assert emitters["green"]["gain"] == gains[0]
+    assert emitters["violet"]["gain"] == gains[1]
+
+
 def test_the_drive_circuit_lights_the_lamp_through_the_dt_system():
     doc = _table()
     engine, log = lts.run_drive(doc, "laser_drive", seconds=20e-6, switch_on_s=2e-6, dt=1e-6)

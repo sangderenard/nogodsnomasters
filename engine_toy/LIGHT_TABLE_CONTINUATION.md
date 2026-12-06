@@ -1,5 +1,29 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 MachineSim programmer circuit continuation
+
+The existing `light_table_cabling.laser_lead` now composes with a placed bench
+supply, fixed stage programmer and individually placed laser modules through
+`light_table_scene.compose_programmed_lasers`. The resulting single Machine
+graph contains a bench-feed cable and one programmer-output cable per channel.
+Each cable retains its terminal `connected_to` identities, relaxed route,
+measured copper length and two electrical conductor resistance records; moving
+a laser changes that length. `programmed_drive_circuit` reads those conductor
+records into one coupled `CircuitGraph`: the supply lead is shared, and each
+channel has a switched/current-regulated DC equivalent controlled by its pot
+fraction. `programmed_steady_gains` solves the settled network using the
+existing circuit solver, while `run_programmed_table` uses the existing dt
+runner for short transients. `sync_programmed_emitters` writes each solved gain
+to its corresponding placed laser. Focused Machine topology and DC tests pass.
+
+This is an actual assembled electrical Machine graph and a solved circuit,
+but the browser's placed optics profile has not yet been converted into this
+graph at runtime. The Studio preview still uses its authored laser `level`
+value; the live cable meshes and solved gain are not yet fed back to Phong or
+native photos. Remote convenience potentiometers remain declared programmer
+ports, without a placed pot Machine or its three-conductor cable. Those are
+remaining integration steps, not capabilities of this receipt.
+
 ## 2026-12-06 lighting and atmospheric-trail direction (Codex)
 
 ### Marble Studio walking view and ribbon state, 2026-12-06

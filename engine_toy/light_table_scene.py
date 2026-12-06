@@ -148,6 +148,62 @@ def compose(placements, wires=()) -> dict:
     return doc
 
 
+def compose_programmed_lasers(placements, laser_channels, *, floor_y_m=None,
+                              slack_fraction=0.12) -> dict:
+    """Place the bench feed and each programmer-to-laser Machine cable.
+
+    ``placements`` names the existing ``supply`` and ``programmer`` machines
+    and each laser module. ``laser_channels`` maps zero-based programmer
+    channel numbers to those laser placement names. Every cable is built by
+    ``light_table_cabling.laser_lead`` from the placed Machine ports; its graph
+    retains the copper conductors, connected terminal identities, sagged
+    route and measured resistance when composed with the hardware.
+    """
+    from light_table_cabling import laser_lead
+
+    placements = tuple(placements)
+    if len({p.name for p in placements}) != len(placements):
+        raise ValueError("Programmed table placements need unique names")
+    if not isinstance(laser_channels, dict) or not laser_channels or len(laser_channels) > 4:
+        raise ValueError("Provide one to four programmer channel-to-laser placements")
+    if any(isinstance(k, bool) or not isinstance(k, int) or k < 0 or k > 3
+           for k in laser_channels):
+        raise ValueError("Programmer channels are numbered zero to three")
+    if len(set(laser_channels.values())) != len(laser_channels):
+        raise ValueError("Each programmer channel needs a separate laser placement")
+    base = compose(placements)
+    ports = {}
+    for node in base["nodes"]:
+        for port in node.get("ports", ()):
+            key = (node["placement"], port["port_role"])
+            if key in ports:
+                raise ValueError(f"Duplicate electrical port role {key}")
+            ports[key] = port
+
+    def pair(name, positive, negative):
+        result = {role: ports.get((name, port_role))
+                  for role, port_role in (("positive", positive), ("return", negative))}
+        if any(port is None or port["kind"] != "electrical-contact"
+               for port in result.values()):
+            raise ValueError(f"{name}: missing named electrical contacts")
+        return result
+
+    supply = pair("supply", "supply-positive", "supply-negative")
+    feed = pair("programmer", "supply-input-positive", "supply-input-negative")
+    cables = [Placement("bench-feed", laser_lead("bench-feed", supply, feed,
+                        slack_fraction=slack_fraction, floor_y=floor_y_m), (0, 0, 0))]
+    for channel, laser in sorted(laser_channels.items()):
+        output = pair("programmer", f"laser-{channel}-positive",
+                      f"laser-{channel}-negative")
+        load = pair(laser, "drive-positive", "drive-negative")
+        name = f"laser-{channel}-lead"
+        cables.append(Placement(name, laser_lead(name, output, load,
+                      slack_fraction=slack_fraction, floor_y=floor_y_m), (0, 0, 0)))
+    doc = compose((*placements, *cables))
+    doc["programmed_lasers"] = dict(sorted(laser_channels.items()))
+    return doc
+
+
 @dataclass(frozen=True)
 class Wire:
     identity: str
@@ -235,6 +291,69 @@ def drive_circuit(doc, circuit: str):
     return CircuitGraph(circuit, branches, ports=("supply", "gnd"), label="laser drive")
 
 
+def programmed_drive_circuit(doc, pot_fractions):
+    """One 5 V circuit with a shared feed and a switched current-regulated
+    output for each connected laser. Cable resistance comes from the placed
+    Machine conductors, including the common bench lead. The pot is the
+    programmer's requested fraction of nominal optical gain (0..1); its
+    effective series resistance is the current regulator's DC equivalent.
+    Three channels draw through the same feed, so the circuit solver includes
+    their common voltage drop rather than solving three isolated supplies.
+    """
+    from circuit_graph import Branch, CircuitGraph
+
+    channels = doc.get("programmed_lasers")
+    if not isinstance(channels, dict) or not channels or set(pot_fractions) != set(channels):
+        raise ValueError("Pot settings must name every wired programmer channel")
+    supply = next((n["supply_volts"] for n in doc["nodes"] if n.get("placement") == "supply"
+                   and "supply_volts" in n), None)
+    if not isinstance(supply, (int, float)) or not math.isfinite(supply) or supply <= 0:
+        raise ValueError("The programmed table needs a positive placed bench supply")
+    runs = {e["identity"]: e for e in doc["edges"]
+            if e.get("constraint") == "insulated-copper-wire"}
+
+    def resistance(name, role):
+        run = runs.get(f"{name}/{name}.run")
+        if run is None or run.get("transport_domain") != "electrical":
+            raise ValueError(f"{name}: missing Machine electrical cable")
+        core = next((c for c in run.get("conductors", ()) if c.get("role") == role), None)
+        if core is None or not math.isfinite(core["resistance_ohm"]) or core["resistance_ohm"] <= 0:
+            raise ValueError(f"{name}: missing {role} copper resistance")
+        return core["resistance_ohm"]
+
+    feed_pos = resistance("bench-feed", "positive")
+    feed_neg = resistance("bench-feed", "return")
+    source_r = 0.01  # bench supply's estimated output resistance, as in drive_circuit
+    module_r = kit("cps_supply_v") / kit("cps_supply_current_a")
+    branches = [Branch("supply_source", "supply", "jack_pos", "resistor", source_r),
+                Branch("bench_pos", "jack_pos", "bus_pos", "resistor", feed_pos),
+                Branch("bench_neg", "bus_neg", "gnd", "resistor", feed_neg)]
+    for channel in sorted(channels):
+        fraction = pot_fractions[channel]
+        if isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not math.isfinite(fraction) or not 0 <= fraction <= 1:
+            raise ValueError(f"Laser {channel} pot must be a fraction from 0 to 1")
+        pos = resistance(f"laser-{channel}-lead", "positive")
+        neg = resistance(f"laser-{channel}-lead", "return")
+        if fraction == 0:
+            control_r = 1e9  # open switch, with finite leakage for the MNA matrix
+        else:
+            target_i = kit("cps_supply_current_a") * (
+                kit("cps_threshold_fraction") + fraction * (1-kit("cps_threshold_fraction")))
+            control_r = max(0.01, supply / target_i -
+                            (source_r + feed_pos + feed_neg + pos + neg + module_r))
+        output = f"output_{channel}"
+        module_pos, module_neg = f"module_pos_{channel}", f"module_neg_{channel}"
+        branches.extend((
+            Branch(f"controller_{channel}", "bus_pos", output, "resistor", control_r),
+            Branch(f"laser_pos_{channel}", output, module_pos, "resistor", pos),
+            Branch(f"module_load_{channel}", module_neg, module_pos, "resistor", module_r),
+            Branch(f"module_decoupling_{channel}", module_neg, module_pos, "capacitor", 10e-6),
+            Branch(f"laser_neg_{channel}", module_neg, "bus_neg", "resistor", neg),
+        ))
+    return CircuitGraph("programmed_lasers", tuple(branches), ports=("supply", "gnd"),
+                        label="bench-supplied stage programmer and laser outputs")
+
+
 def laser_gain(current_a: float) -> float:
     """Optical power over nominal: zero below the lasing threshold, linear to
     the nominal operating current (estimates in KIT)."""
@@ -244,7 +363,8 @@ def laser_gain(current_a: float) -> float:
 
 
 def run_drive(doc, circuit: str, *, seconds: float, switch_on_s: float = 0.0,
-              dt: float = 2e-6, stops=()):
+              dt: float = 2e-6, stops=(), graph=None, member_placements=(),
+              current_branches=None):
     """Step the drive circuit through the dt system to `seconds`.
 
     `stops`: times at which a round must end (an exposure's time samples), so the
@@ -258,7 +378,7 @@ def run_drive(doc, circuit: str, *, seconds: float, switch_on_s: float = 0.0,
     from src.common.dt_system.state_table import StateTable
 
     supply = next(n for n in doc["nodes"] if "supply_volts" in n)["supply_volts"]
-    engine = CircuitEngine(drive_circuit(doc, circuit), reference="gnd",
+    engine = CircuitEngine(graph if graph is not None else drive_circuit(doc, circuit), reference="gnd",
                            driven={"supply": lambda t: supply if t >= switch_on_s else 0.0})
     ctrl = STController(dt_min=1e-9)
     targets = Targets(cfl=1.0, div_max=1.0, mass_max=1.0)
@@ -272,7 +392,8 @@ def run_drive(doc, circuit: str, *, seconds: float, switch_on_s: float = 0.0,
     members = [n for n in doc["nodes"]
                if (n["identity"].startswith("wire/") and n["identity"].split("/")[1] in wired)
                or (n.get("placement") in landed and any(
-                   p.get("kind") == "electrical-contact" for p in n.get("ports", ())))]
+                   p.get("kind") == "electrical-contact" for p in n.get("ports", ())))
+               or n.get("placement") in member_placements]
     engine.register(table, lambda n: {"pos": tuple(float(v) for v in n["reference_position"]),
                                       "mass": float(n.get("mass_kg", 0.0))},
                     members, group_label=circuit)
@@ -288,9 +409,73 @@ def run_drive(doc, circuit: str, *, seconds: float, switch_on_s: float = 0.0,
         until = min(seconds, ahead[0]) if ahead else seconds
         node = gb.round(dt=min(dt, until - engine.world_time), engines=regs, state_table=table)
         runner.run_round(node, state_table=table)
-        i = engine.state["module_load"][1]
-        log.append((engine.world_time, i, laser_gain(i)))
+        if current_branches is None:
+            i = engine.state["module_load"][1]
+            log.append((engine.world_time, i, laser_gain(i)))
+        else:
+            currents = {channel: engine.state[branch][1]
+                        for channel, branch in current_branches.items()}
+            log.append((engine.world_time, currents,
+                        {channel: laser_gain(i) for channel, i in currents.items()}))
     return engine, log
+
+
+def programmed_steady_gains(doc, pot_fractions):
+    """Solve the settled DC programmer network without marching capacitor
+    transients across a long photographic exposure. The same CircuitGraph
+    and Machine cable resistances feed the timed dt route below.
+    """
+    circuit = programmed_drive_circuit(doc, pot_fractions)
+    supply = next(n["supply_volts"] for n in doc["nodes"]
+                  if n.get("placement") == "supply" and "supply_volts" in n)
+    potentials = circuit.solve(0, reference="gnd", driven={"supply": supply})
+    currents = {}
+    for channel in doc["programmed_lasers"]:
+        branch = next(b for b in circuit.branches
+                      if b.identity == f"module_load_{channel}")
+        current = ((potentials[branch.head] - potentials[branch.tail]) /
+                   branch.value).real
+        currents[channel] = current
+    return currents, {channel: laser_gain(current)
+                      for channel, current in currents.items()}
+
+
+def run_programmed_table(doc, pot_fractions, *, seconds: float,
+                         switch_on_s: float = 0.0, dt: float = 2e-6, stops=()):
+    """Step all connected programmer channels through the existing dt runner.
+
+    The returned log carries one solved current and optical gain per channel
+    at each round. A disconnected or switched-off channel cannot emit light.
+    """
+    graph = programmed_drive_circuit(doc, pot_fractions)
+    channels = doc["programmed_lasers"]
+    members = {"supply", "programmer", "bench-feed"}
+    members.update(channels.values())
+    members.update(f"laser-{channel}-lead" for channel in channels)
+    return run_drive(doc, "programmed_lasers", seconds=seconds,
+                     switch_on_s=switch_on_s, dt=dt, stops=stops, graph=graph,
+                     member_placements=members,
+                     current_branches={channel: f"module_load_{channel}"
+                                       for channel in channels})
+
+
+def sync_programmed_emitters(doc, gains) -> None:
+    """Put each solved channel gain on its own placed laser emitter."""
+    channels = doc.get("programmed_lasers", {})
+    if set(gains) != set(channels):
+        raise ValueError("Gain results must name every wired programmer channel")
+    by_name = {name: channel for channel, name in channels.items()}
+    found = set()
+    for node in doc["nodes"]:
+        emitter = node.get("emitter")
+        name = node.get("placement")
+        if emitter and emitter.get("electrical") == "drive" and name in by_name:
+            channel = by_name[name]
+            emitter["gain"] = float(gains[channel])
+            emitter["circuit"] = f"programmed_lasers:{channel}"
+            found.add(channel)
+    if found != set(channels):
+        raise ValueError("A wired laser has no electrical emitter")
 
 
 def sync_emitters(doc, circuit: str, gain: float) -> None:
