@@ -1,5 +1,36 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 T5 sampled-edge density correction (Codex)
+
+Managed Spectral head `2246915c50a58f30e55c397926f757e6134a9189`
+changes CPU and GPU T5 connection contribution from connection geometry
+divided by the full path-strategy density sum to connection geometry
+multiplied by the balance-heuristic weight (`selected_pdf / denom`). It
+retains T3's material and Fresnel amplitude transport. The prior audit's
+claim that T5 must divide its carried beta by the full density is marked
+historical in `WORKPLAN_and_AUDIT.md`, and the paired T3/T5 inline comments
+now describe the corrected relationship.
+
+The native path-record snapshot from the same Studio fixture supplied a
+diffuse-edge check: a light path's first sampled room edge had distance
+squared `63.3436 m²`, outgoing/arrival cosines `0.2492`/`0.6327`, solid-angle
+PDF `0.07616`, and area PDF `0.0007607`; its recorded beta ratio across the
+edge was `0.05979`, the material transport factor. Thus the shrinking area
+PDF is already canceled for that sampled diffuse edge before T5 applies MIS.
+The ignored `inspect-t5-path-records.py` and `t5-path-records.npz` preserve
+this diagnostic. The source probe can reproduce the snapshot with
+`T5_SNAPSHOT_ONLY=1`.
+
+The Release native build passed. The existing CPU/GPU parity script passed
+diffuse, connector-glass, and camera-first-hit-glass cases. The 21 focused
+native BDPT/Studio optic tests passed. On the saved 4×4 Studio scene with
+five light bounces, CPU T5 image sums at camera limits 3/4/5/6/7/8 were
+`0.00740`, `0.01090`, `0.01510`, `0.01822`, `0.02113`, and `0.01839`.
+The prior depth-8 sum was roughly `2.00e15`. These values fix the observed
+depth explosion; they do not establish absolute irradiance calibration or
+GPU parity on the full Studio scene. GGX normalization, connections through
+refractive boundaries, and Studio Phong/photo brightness remain open.
+
 ## 2026-12-05 T5 depth/PDF diagnostic (Codex)
 
 The saved Studio 4×4 fixture was rerun through the existing CPU T5 connection
