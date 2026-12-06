@@ -1,5 +1,31 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 completed browser gobo handoff (Codex)
+
+The real Studio page at `http://127.0.0.1:8770/marble_studio.html` loaded
+the browser-saved `Light table three lasers` lighting profile. Selection in
+the profile menu alone did not load the station; pressing `Load selected`
+restored the prism riser, lens mount and downstream gobo in the top-down
+`Table setup view`. The saved exposure rig showed upper fill at 0.10 and
+table left/right at 2.00 each.
+
+From that loaded page, a 128 x 128, fixed:3, 0.1 s, one-substep, manual
+8-bounce photo completed under digest
+`666c604d57e054448e069b4365ed0112ee1d35733caddde4bab2568785ab1ae3`
+in the retained local server state. Its `status.json` records `complete`,
+one T2 prism, one T2 lens, five T4 apertures, 1,513 wave patches, and the
+native `uv-footprints-slice-000.npz` page for gobo `p11`. The last source
+population counted screen hits `[8,1,8]` at 450/550/650 nm, with
+prism-and-lens crossings `[8,1,7]`; none carried a T4 rim-wave flag.
+The browser photo viewer showed its sparse short-exposure ray image, and
+Studio visibly displayed `Gobo: normalized native UV amplitude preview;
+not calibrated irradiance.` over the Phong canvas. The note persisted when
+the photo viewer was minimized and the setup camera switched top-down.
+This verifies the completed native UV page reaches the real Phong subscriber.
+The photo camera still used its narrow built-in close-up aimed at the subject,
+so the displayed photograph does not frame or resolve the gobo spots. The
+Phong screen footprint is not yet a measured brightness match to that photo.
+
 ## 2026-12-05 T5 intensity investigation (Codex)
 
 The saved three-laser Studio fixture's worker-order 24×24 film-sensor T5
