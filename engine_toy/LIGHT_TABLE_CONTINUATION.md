@@ -11,10 +11,12 @@ measured copper length and two electrical conductor resistance records; moving
 a laser changes that length. `programmed_drive_circuit` reads those conductor
 records into one coupled `CircuitGraph`: the supply lead is shared, and each
 channel has a switched/current-regulated DC equivalent controlled by its pot
-fraction. `programmed_steady_gains` solves the settled network using the
-existing circuit solver, while `run_programmed_table` uses the existing dt
-runner for short transients. `sync_programmed_emitters` writes each solved gain
-to its corresponding placed laser. Focused Machine topology and DC tests pass.
+fraction. `programmed_state_at_tick` accepts the current placements and pot positions
+on every Studio exposure tick, rebuilds moved cable lengths and solves the
+coupled DC network using the existing circuit solver; it writes each resulting
+gain to its corresponding placed laser in the returned Machine graph.
+`run_programmed_table` uses the existing dt runner for short electrical
+transients. Focused Machine topology, DC, moving-tick and dt tests pass.
 
 This is an actual assembled electrical Machine graph and a solved circuit,
 but the browser's placed optics profile has not yet been converted into this

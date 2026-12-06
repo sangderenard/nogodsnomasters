@@ -152,6 +152,16 @@ def test_programmed_lasers_are_connected_by_real_routed_machine_cables():
     assert transient[0][2] == {0: 0.0, 1: 0.0}
     assert transient[-1][1][0] > 0
     assert transient[-1][2][1] == 0.0
+    tick0, _, first = lts.programmed_state_at_tick(placements, {0: "green", 1: "violet"},
+                                                  {0: 1.0, 1: 0.5}, floor_y_m=0)
+    tick1, _, second = lts.programmed_state_at_tick(shifted, {0: "green", 1: "violet"},
+                                                   {0: 0.25, 1: 0.5}, floor_y_m=0)
+    assert first[0] > second[0] > 0
+    assert tick1["programmed_lasers"] == tick0["programmed_lasers"]
+    assert next(e for e in tick1["edges"] if e["identity"] ==
+                "laser-0-lead/laser-0-lead.run")["cable_length_m"] > next(
+                e for e in tick0["edges"] if e["identity"] ==
+                "laser-0-lead/laser-0-lead.run")["cable_length_m"]
 
 
 def test_the_drive_circuit_lights_the_lamp_through_the_dt_system():

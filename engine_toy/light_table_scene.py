@@ -420,6 +420,22 @@ def run_drive(doc, circuit: str, *, seconds: float, switch_on_s: float = 0.0,
     return engine, log
 
 
+def programmed_state_at_tick(placements, laser_channels, pot_fractions, *,
+                             floor_y_m=None, slack_fraction=0.12):
+    """Resolve the current Machine placement and pot settings for one Studio
+    exposure tick. The caller supplies the present scene on every tick; cable
+    lengths, shared supply drop, currents and laser emitter gains are recomputed
+    from those values before rays sample this state. No initial-state gain is
+    frozen across the exposure.
+    """
+    doc = compose_programmed_lasers(placements, laser_channels,
+                                    floor_y_m=floor_y_m,
+                                    slack_fraction=slack_fraction)
+    currents, gains = programmed_steady_gains(doc, pot_fractions)
+    sync_programmed_emitters(doc, gains)
+    return doc, currents, gains
+
+
 def programmed_steady_gains(doc, pot_fractions):
     """Solve the settled DC programmer network without marching capacitor
     transients across a long photographic exposure. The same CircuitGraph
