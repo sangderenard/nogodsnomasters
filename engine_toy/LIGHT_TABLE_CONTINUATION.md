@@ -2,13 +2,13 @@
 
 ## 2026-12-05 native T5 film sensor receipt (Codex)
 
-Managed Spectral source is committed as
-`6224f30e3de6ab3465d214139fbf6450a378b44c` on
+Managed Spectral source is committed through
+`5c8a44aaa629f23918043bb3b4ee7a5e736a8b53` on
 `codex/light-table-optical-context`. Native T5 CPU and GPU connection passes
 now use the tracer's configured sensor observer for their three output
 channels. With no observer they retain the prior display-weight mapping. The
 Studio T5 camera bridge feeds that observer from Studio's existing fixed:3
-film response matrix, with the declared 650/550/450 nm transport basis and
+film response matrix, accepting the worker's 450/550/650 nm lane order, with
 guard knots around its three band wavelengths. This makes the returned T5
 image raw Studio film-channel exposure rather than display RGB. It does not
 alter the optical transport bands or color characterization after exposure.
@@ -19,6 +19,10 @@ light roots, 1,728 camera roots, a fired flash/sensor latch, a finite nonzero
 image, zero connection-record overflow, and transmitted prism and lens
 events. The film-channel diagnostic is at
 `engine_toy/artifacts/light-table-native-worker-gate/t5-film-camera-diagnostic.png`.
+The same scene also completed in the worker's actual 450/550/650 nm lane
+order, with 624 light and 1,728 camera roots, prism and lens transmissions,
+and a finite image at
+`engine_toy/artifacts/light-table-native-worker-gate/t5-film-worker-order-diagnostic.png`.
 The focused optical/camera suites passed 9/9. A broader
 `test_marble_film_response.py` run had 13 existing worker-test fixture
 failures because its `SimpleNamespace` renderer lacks
