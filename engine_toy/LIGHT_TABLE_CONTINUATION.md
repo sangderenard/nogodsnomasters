@@ -1,5 +1,40 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 signed-in Studio photo and gobo preview (Codex)
+
+The staged `Three lasers · subdued top` profile was restored in the real
+Studio browser, with all 11 canonical optical parts. A local signed-in Studio
+photo job, digest `1e6b17e6ffc9f3f59d3736cf0629ebc329e0b2bb0632554d5f27287600d14b45`,
+completed using the Spectral native T5 pixel-cone sensor at 128×128, fixed:3
+RGB, one 0.1-second slice and eight manual bounces. The worker recorded 2,766
+emitter roots, 49,152 sensor roots and `t5_fired: 1`; the Studio browser
+reported `Photo complete · 1 frame(s) · 346.688 s final exposure`. Its
+`uv-footprints-slice-000.npz` receipt identifies the `p11` gobo at 256×256.
+The browser subscriber displayed the normalized native UV amplitude notice,
+confirming that it accepted the completed page. The finished ray preview is
+retained at `artifacts/light-table-native-worker-gate/real-studio-native-t5-photo-128.png`
+(SHA-256 `651aca86a06d09923002b35e9aea3d71a79c8e96187daab626a41ac457637ca9`).
+
+The page has only five nonzero amplitude texels: 450 nm at `(151,103)`,
+550 nm at `(151,123)`, and 650 nm at `(11,151)`, `(151,140)` and
+`(151,141)` in `(row,column)` order. Their total amplitude is about
+`0.0101318`, peak about `0.00476074`; the hit-count page sums to 36.
+The three principal texels retain the earlier screen-side blue/green/red
+ordering, but the additional red texel is far from that row. The Studio
+camera's finished ray preview frames the wider room and does not resolve
+three screen spots. A real 875×743 Studio Phong capture, taken close above
+the gobo with that UV page active, is retained at
+`artifacts/light-table-native-worker-gate/real-studio-phong-native-uv-top-close.png`
+(SHA-256 `b064f6020c7f9e47ea5e0bb2a8ab6e31d007ada4717cd03231c1f3c767f311a1`).
+The large square and triangular glass in that top view are the prism riser
+and prism, not the gobo: the gobo's optical front has normal `(0,0,-1)` and
+is edge-on from above. Colored spots are not discernible in this capture.
+The browser was returned to the top-down setup view with the subdued fill
+profile. These artifacts establish a completed browser job and subscriber
+integration; they do **not** establish visible Phong/ray spot agreement. The
+prior matched screen-side native fixture remains the stronger optical
+transport image for the actual laser strikes.
+
 ## 2026-12-06 real Studio Phong top view (Codex)
 
 The completed native screen-side photo's `status.json` records 1,931
