@@ -37,6 +37,23 @@ the browser showed the camera selector and option. A photo submitted from
 that browser has not yet been observed, and Phong/ray exposure parity remains
 unmeasured.
 
+### 64-pixel gobo framing audit
+
+The same complete fixture also finished two 64×64 native T5 stills. The
+upstream optics-probe camera in `image-three-lasers-native-t5-full-64/` gave
+finite nonzero HDR but only a corner of the frame was useful. Replaying the
+saved Studio gobo camera pose in `image-three-lasers-native-t5-gobo-64/`
+submitted all 4,096 sensor sites and completed T5, but its raw RGB channel
+sums were approximately `[0.000472, 0.000147, 0.647083]`. Its preview is a
+blue/magenta field rather than three separated spots. A controlled run with
+the five T4 apertures removed, retaining the T2 prism and lens, at
+`image-three-lasers-native-t5-gobo-t2-64/` remained similarly blue-heavy:
+`[0.000596, 0.000129, 0.764024]`. Both runs retained hundreds of prism-and-
+lens gobo hits in each outer wavelength lane. Thus the T4 graph is not the
+cause of this mismatch; the native T5 camera connection/weighting or its
+relation to the existing photon-map image still needs investigation. Do not
+present either diagnostic as Phong/ray color or brightness parity.
+
 ## 2026-12-05 shared T2/T4 camera registration (Codex)
 
 Managed Spectral head `dcbe757332b5898a91fe96501904192f5ca06111`
