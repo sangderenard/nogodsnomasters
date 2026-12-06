@@ -17,6 +17,20 @@ unnormalized-beta, geometry-over-MIS-denominator contract. This measurement
 does not establish whether those tiny densities are legitimate rare paths,
 an optical Jacobian error, or a PDF-domain mismatch. Do not apply a guessed
 display divisor or publish this raw result as a calibrated Studio HDR photo.
+
+A controlled depth sweep on the same saved geometry sharpened the diagnosis:
+with light/camera bounce caps 2/2, the 4×4 T5 connection pass had no
+overlapping spectral bands and produced zero connection energy; at 3/4 it
+produced about `4.8e2` image units, with minimum visible strategy PDF
+`6.50e-16`; at 5/8 one run produced about `9.54e15` image units and PDFs
+down to `4.13e-34`. Of 7,790 visible connections below `1e-20` in that
+last run, most were long paths such as strategy `(9,6)`, `(8,6)`, and
+`(9,5)`. The camera's 256 recorded prism/lens optical Jacobians ranged
+from about `0.43` to `2.33`, so these individual interface factors alone
+do not explain 30-plus orders of PDF range. A separate existing diffuse
+T5 parity fixture returned image sum `85.42` with minimum visible PDF
+around `0.0023` and maximum geometry/PDF/MIS factor around `384`.
+
 Resolve the native estimator's units and variance against its existing
 parity/oracle scenes, then attach the genuine T5 result to Studio's shutter,
 HDR, status and retouch publication path.
