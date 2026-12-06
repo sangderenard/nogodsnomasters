@@ -2,6 +2,19 @@
 
 ## 2026-12-06 real Studio Phong top view (Codex)
 
+The latest completed native screen-side result
+`image-three-lasers-native-screen-side-delta-cut-128/` was also checked
+directly against its own `uv-footprints.npz` and `exposure-000001.npz`.
+Its fixed:3 screen UV page has per-band peak texels (row,col)
+`(151,103)`, `(151,123)`, `(151,141)` at 450/550/650 nm, with 1,931
+recorded screen hits. Projection through the authored gobo triangles and
+the matched 128-pixel camera predicts photo positions about `(60,77)`,
+`(63,67)`, `(67,57)`. The corresponding blue, green, red photo channels
+reach local maxima at `(63,72)`, `(65,71)`, `(63,59)`, respectively, all
+within five pixels of their predicted strike regions. These maxima are
+from the same completed native photo and corroborate spatial/color order;
+they do not establish a calibrated Phong/ray intensity match.
+
 A third real Studio capture, from an oblique orbit, is
 `artifacts/light-table-native-worker-gate/real-studio-phong-three-lasers-oblique.png`
 (SHA-256 `e81a347f35c2e24189ca8ac08bef25597f60da3ce0bb048056f49b4125b3d6ac`).
