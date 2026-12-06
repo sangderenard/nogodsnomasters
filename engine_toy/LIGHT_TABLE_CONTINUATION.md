@@ -1,5 +1,43 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 reciprocal lens boundary receipt (Codex)
+
+Managed Spectral source is committed as
+`27011474953744fc2524e6ab0e13d9d7f6deaa0c` on
+`codex/light-table-optical-context`. The exact T2 placed-lens context now has
+trigger faces at both physical end surfaces. After a successful T2 transfer,
+the T1 intersector excludes only that lens context's trigger group until the
+ray leaves its authored sphere; other geometry and T4 wave arenas stay live.
+The conic and prism optical laws were not changed. This resolves the native
+proxy re-hit measured below without relying on a special scene mesh.
+
+The Release `_spectral_kernels` target built successfully. The canonical
+housing test now launches the downstream arrival backward through the same
+lens and verifies a lens-tagged hit on an upstream receiver. The affected
+optical test file passed (7 tests), as did `tests/test_camera_build.py`
+(2 tests), using the abstract tensor backend in the workspace Python.
+
+The ignored `engine_toy/artifacts/light-table-native-worker-gate/probe-reversed-screen-hits.py`
+replayed the saved real Studio fixture at digest
+`2f655a89d41cd92b34b418a732de070b8cba60bbe7abf6aaeaaf91840c33e15d`.
+One reversed forward gobo arrival passed the lens exit trigger, then the
+prism trigger, and reached an upstream receiver at
+`(0.008686,-0.222667,0.015383)` m with native lens and prism path bits
+`128|256`. The reverse run transmitted one lens and one prism event without
+absorption. This is a measured path, not a claim that every reverse sample is
+reciprocal.
+
+A fresh 128 px, 0.1 s native worker replay of that saved Studio payload
+completed at `engine_toy/artifacts/light-table-native-worker-gate/image-reverse-lens-gate/`.
+It produced the photo, linear exposure and UV archive through T1/T2/T4, with
+4,074 caustic roots, 21 photons, gobo hits `[10,2,8]` by wavelength lane,
+and prism-plus-lens hits `[9,1,7]`. The short exposure is noisy. The Studio
+GPU ray camera still uses `_gpu_ray_field_prebuilt` on fixture mesh and does
+not yet render through these registered T2 contexts; this receipt proves
+forward photo transport and one exact reverse optical path, not Phong/ray
+image parity. The preceding failed reverse-proxy experiments remain below
+as the failure history that motivated this fix.
+
 ## 2026-12-05 continuation receipt (Codex)
 
 At the opening of this receipt, the managed Spectral source was committed as
