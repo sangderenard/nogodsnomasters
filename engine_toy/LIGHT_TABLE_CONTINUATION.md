@@ -1,22 +1,63 @@
 # Light table in Studio: continuation report (2026-12-05)
 
-## 2026-12-06 screen-facing Phong diagnostic (Codex)
+## 2026-12-06 card-facing Studio exposure (Codex)
+
+After identifying the actual upright BA1-mounted gobo in the live Phong
+view, the signed-in Studio browser saved the current design and completed a
+second native T5 photo job,
+`1bd1f4877827b80438c32cce0e2b1411ef82ad9b54c276979f13a40d99ab859b`.
+Its `status.json` records one 0.1-second fixed:3 exposure, 2,766 emitter
+roots, 49,152 sensor roots, `t5_fired=1`, one T2 prism, one T2 lens and five
+T4 apertures. The browser reported `Photo complete · 1 frame(s) · 244.25 s
+final exposure` and displayed the active normalized native gobo UV notice.
+The new `p11` 256×256 footprint archive has six nonzero band texels (one
+450 nm, three 550 nm, two 650 nm), total forward amplitude magnitude
+`0.01272583`, and 36 accumulated hit counts. This is a diagnostic amplitude
+page, not calibrated screen irradiance.
+
+The real 875×799 Phong canvas capture with that UV page active is
+`artifacts/light-table-native-worker-gate/real-studio-phong-gobo-facing-native-uv.png`
+(SHA-256 `6946e64b640f5022b850d4c66b72ce12fddc531c946abc6d8c14b5e7b9a07bdf`).
+It shows the actual upright gobo just left of the lens housing, with three
+tiny bright marks across its face. At this framing the marks are nearly
+achromatic: sampled bright pixels are `(212,206,206)`, `(189,191,186)` and
+`(124,124,124)` RGB. This proves that the completed native UV page reaches
+the correct Phong card but does not prove visible red/green/violet separation.
+The photo's 128×128 ray preview is retained at
+`artifacts/light-table-native-worker-gate/real-studio-native-t5-user-orbit-128.png`
+(SHA-256 `80de392e6694ee22ab88f128db80572563bb5383743b2c0df7a60dfe2c8e6b5d`).
+Its recorded camera target is approximately `(0.144,-0.295,0.150)` m;
+the photographic pose follows the Studio orbit but does not record the
+free-pointing Phong look at the card. In the resulting wide 128×128 preview
+the card and its spots are not resolved for a pixelwise comparison.
+The screen-side native fixture image remains the verified three-color ray
+transport receipt. The live browser was returned to the subdued top-down
+setup view (`studio-table-setup=true`, `studio-orbit-lock=true`, camera
+height cleared).
+
+## 2026-12-06 laser-side Phong diagnostic (Codex)
 
 The signed-in Studio browser was taken out of the top-down setup camera,
-orbited to the laser side of the vertical screen, and its free camera was
+orbited to the laser side of the optical bench, and its free camera was
 raised to seven Studio units above the floor. The resulting real 875×799
 Phong PNG is retained at
 `artifacts/light-table-native-worker-gate/real-studio-phong-screen-facing-diagnostic.png`
 (SHA-256 `2b9d3abf30696894b64800623706c94b8975a02a93e578c7a0954088c9154c07`).
-Three very faint colored points appear above a framed gray surface, while
-the surface itself shows no resolved three-color native UV marks. The
-normalized native UV notice had been active earlier in the same Studio page,
-but the PNG alone does not identify whether these points are direct Phong
-laser preview on the room or the native screen page. The picture therefore
-contradicts any claim that this visible Phong frame matches the completed
-native screen-side ray image. The browser automation stopped while restoring
-the top-down view because it could not verify the Chrome URL; the last
-confirmed live camera was screen-facing, free pointing, with height 7.
+Three very faint colored points appear above a black-framed gray rectangle.
+Pixel inspection of the PNG found no chromatic pixels (maximum RGB spread 1)
+inside an approximately 190×95-pixel region of that rectangle, while the
+region above it contains 121 pixels with RGB spread greater than 3.
+The authored gobo is a plain white card on a BA1 base; this screenshot does
+not identify the black-framed rectangle as that card. The normalized native
+UV notice had been active earlier in the same Studio page. A later browser
+readback after the camera changes found the notice absent and the photo
+status stale (`Design changed. Save it again before exposing another photo`).
+Therefore this capture cannot verify the completed native UV texture on the
+Phong gobo; its colored points are a separate preview observation. The
+picture does not verify a Phong match to the completed native screen-side
+ray image. The Studio browser was subsequently recovered and returned to
+the subdued top-down setup view: `studio-table-setup=true`,
+`studio-orbit-lock=true`, and camera height cleared.
 
 ## 2026-12-06 signed-in Studio photo and gobo preview (Codex)
 
