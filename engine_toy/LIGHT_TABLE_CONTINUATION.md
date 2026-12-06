@@ -1,5 +1,29 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 T5 connection storage gate (Codex)
+
+Managed Spectral source is committed as
+`9a3dc0caee4e10f8d0046231a4c93a8d2f7644d8` on
+`codex/light-table-optical-context`. A 24×24, three-band camera probe of the
+saved Studio fixture submitted 1,728 sensor roots against 624 canonical
+light roots and completed the CPU T5 pass, but accumulated more than
+17 million over-cap diagnostic connection records. The image accumulation
+was separate; the overflow was in the optional per-pair record queue.
+
+The existing native T5 connector now accepts a cold zero diagnostic-record
+limit. Zero omits connection-row construction while retaining visibility,
+MIS, spectral response and image accumulation. The Studio camera bridge
+selects this option by default; other T5 callers retain the ten-million
+record default, and can request camera diagnostics explicitly. The Release
+native target built. The 25 focused Studio optical/atlas/region/camera tests
+passed, and the existing CPU T5 parity fixture still produced 74,936
+diagnostic connections with a nonzero image under its default setting.
+The saved Studio 24×24 three-band diagnostic then completed T5 with the
+same 1,728 sensor roots and reported zero connection-record overflow,
+finite nonzero image values, and transmitted lens and prism events.
+Its log-scaled preview remains a noisy diagnostic; publication through the
+Studio photo route and calibrated Phong/ray comparison remain open.
+
 ## 2026-12-05 native Studio T5 camera receipt (Codex)
 
 Managed Spectral source is committed as
