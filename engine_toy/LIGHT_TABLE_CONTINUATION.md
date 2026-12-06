@@ -1,5 +1,50 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 merge weight and film orientation (Codex)
+
+Managed Spectral head `513263264e982080038e603e7d9565d709bbf339`
+replaces CPU and GPU VCM's `beta_camera * beta_light * f / denom` with the
+balance weight `selected / denom` times the local disk kernel `1 / area`.
+This matches the sampled-edge throughput contract already used by T5's
+connection pass. The Release native target built, the live CPU/GPU VCM gate
+passed, and the existing CPU/GPU connection parity script passed. The bounded
+glass fixture gave CPU/GPU merge energies `0.0146073`/`0.0151061`; the old
+normalization gave about `0.2065`/`0.2004`. The gate now rejects the old
+overweighting. The full 128 px bench at
+`image-three-lasers-native-gobo-vcm-balanced-128/` completed with 49,152
+sensor roots, 77,175 local matches, 26,903 positive merge bands, merge RGB
+energy `0.451846`, and all-pairs RGB energy `16.32`. Its image still shows
+broad room illumination.
+
+A temporary diagnostic build omitted all-pairs connections and later camera
+vertices. Its 128 px first-surface weld image at
+`image-three-lasers-native-vm-first-surface-128/` visibly resolves three
+colored strikes, with native displayed channel peaks at row/column
+`(58,68)` red, `(69,58)` green, `(63,55)` blue. The GPU caustic photograph
+using the original camera had red/green/blue centers near `(65,59)`,
+`(64,67)`, `(65,76)`. Native `ray_pipeline_get_sensor_image_linear` already
+reverses the film-right axis; `render_native_t5_sensor` then reversed it a
+second time. Removing that second reversal maps the diagnostic peaks to
+columns `59`, `69`, `72`, aligning the red/green order with the GPU spots.
+This orientation fix is committed at
+`f96834d7a29752785d520ac4733853ea1e9cf30c`; the temporary diagnostic
+source edits were restored and the canonical native target rebuilt. The
+three focused Studio suites passed `23/23` after the orientation change.
+
+The matched screen-side comparison configs
+`config-three-lasers-{gpu,native}-screen-side-128.json` moved the camera
+to `[.24,-.21,.285]` and used the same 55-degree view and small pupil.
+The GPU worker produced its three spots at `(62,60)`, `(63,70)`, `(58,78)`
+in one epoch. Native T5 completed with all-pairs RGB energy `92.31` and
+merge energy `0.916233`, but its photo remained a noisy broad field. Both
+paths' independent UV pages had the same 450/550/650-nm peak bins
+`(151,103)`, `(151,123)`, `(151,141)`, so light-side gobo strike positions
+are stable. The different photo estimators and source populations do not
+support a brightness-parity claim. The original camera does not lie on the
+lens's 3D centerline; the horizontal reversal was a film orientation error,
+not evidence of looking through the lens. Native connection energy and
+Phong/ray brightness comparison remain open.
+
 ## 2026-12-06 native merge location audit (Codex)
 
 A one-run temporary profile of the exact 128 px, three-laser bench is retained
