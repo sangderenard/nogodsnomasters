@@ -31,6 +31,23 @@ do not explain 30-plus orders of PDF range. A separate existing diffuse
 T5 parity fixture returned image sum `85.42` with minimum visible PDF
 around `0.0023` and maximum geometry/PDF/MIS factor around `384`.
 
+Camera framing is a separate constraint. Replaying the captured server photo's
+actual narrow camera pose (`eye=(0,-0.2947,0.07)`, `target=(0,-0.2947,0.18)`,
+FOV about 5.64°) on the native T5 fixture gave only 12 nonzero film-channel
+values across 24×24 and no camera-side prism/lens events. That close reverse
+optics diagnostic above used a deliberately different sensor pose and is not
+evidence for the server photo framing. Replaying the existing Studio overhead
+low-fill camera pose from `image-three-lasers-overhead-subdued-top`, with its
+own saved fixture configuration and the gate payload, produced 342 light
+roots, 1,728 camera roots, 49,380 contributing T5 tent splats,
+light-side prism and lens transmissions, and a finite 24×24 image. Its
+log-scaled view is at
+`engine_toy/artifacts/light-table-native-worker-gate/t5-overhead-studio-diagnostic.png`.
+The overhead camera looks down on the components, so zero camera-side
+prism/lens events there are expected; the raw image sum is still about
+`2.88e7` and the image remains noisy. These are real native probes of Studio
+scene and camera declarations, not Studio-published photos.
+
 Resolve the native estimator's units and variance against its existing
 parity/oracle scenes, then attach the genuine T5 result to Studio's shutter,
 HDR, status and retouch publication path.
