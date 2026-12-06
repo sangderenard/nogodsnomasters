@@ -2,6 +2,16 @@
 
 ## 2026-12-06 real Studio Phong top view (Codex)
 
+The completed native screen-side photo's `status.json` records 1,931
+forward photon arrivals on the gobo: 882, 125 and 924 in its three band
+slots. Of these, 1,926 carry both prism and lens crossing marks
+(882, 120 and 924); five do not. The three source populations therefore
+reach the downstream card predominantly *through* the placed SF5 prism and
+N-BK7 lens, rather than merely appearing in the intended geometric order.
+The square part under the prism in the Studio view is its mounting riser;
+the prism itself is triangular glass. These path counters do not imply
+visible beams in the Phong air or radiometric agreement between renderers.
+
 The retained completed browser job `666c604d57e054448e069b4365ed0112ee1d35733caddde4bab2568785ab1ae3`
 was rechecked offline with Turing's actual `decodeStudioUvFootprints` and
 `studioUvPreviewPixels` functions, reading its `status.json` and
