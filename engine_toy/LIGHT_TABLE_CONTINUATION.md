@@ -1,5 +1,40 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 CPU VCM on the exact bench (Codex)
+
+Managed Spectral head `59b7472fa42adc358966693a780bda4eeddf712e`
+now runs the existing VCM weld strategy over CPU T1–T4 path records when the
+Studio fixture requires CPU traversal. The CPU pass uses the GPU merge's
+local radius, same-material/normal filters, spectral endpoint response,
+sensor tent, and balance-denominator cut set. It includes camera vertex zero,
+which native BDPT records define as the first surface hit. The GPU VCM shader
+also now admits that first surface and binds the `t5_n_mats` uniform actually
+read by its shared material evaluator; before the fix, thousands of candidate
+surface matches yielded **zero** material responses. The CPU denominator
+initially excluded discrete-probability cuts beside a delta traversal and
+overstated merge energy by about 20× in the controlled glass fixture. It now
+retains those cuts, matching the GPU VCM shader.
+
+The Release `_spectral_kernels` target built. The existing CPU/GPU connection
+parity script passed, and the new live VCM gate passed. In a controlled
+8,192-light-root glass fixture, separate CPU and GPU runs produced merge RGB
+energies about `0.2065` and `0.2004`; individual pixel maps have high sampling
+variance and are not a pixel parity claim. The three focused Studio optical,
+region and atlas suites passed `23/23`. `test_native_bdpt_work_plan.py` could
+not collect in this service Python because `torch` is absent; no dependency
+was installed.
+
+The full 128 px three-laser fixture completed with CPU VCM at
+`artifacts/light-table-native-worker-gate/image-three-lasers-native-gobo-vcm-128/`.
+Its T5 pass had 49,152 sensor roots, zero connection overflow, 2,460 stored
+merge-eligible light vertices, 78,503 local surface matches, 27,183 positive
+merge bands, and finite added merge RGB energy `0.384923`. The preview still
+has a strong broad connection field rather than three clean colored screen
+spots. This establishes that exact CPU merging executes on the real bench;
+it does **not** complete the Studio image or Phong/ray parity requirement.
+The native connection field and merge-only screen contribution need further
+measurement against the existing GPU caustic-map photo.
+
 ## 2026-12-06 browser admission and native merge audit (Codex)
 
 ### Matched 128 px screen-image comparison
