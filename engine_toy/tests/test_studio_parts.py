@@ -120,3 +120,16 @@ def test_machine_graph_preserves_joint_axes_and_mesh_owners(catalog):
             for node in nodes.values() for port in node.get("ports", ())
             if port["port_role"] in {"yaw-axis", "pitch-axis"}}
     assert axes == {"yaw-axis": [0.0, 1.0, 0.0], "pitch-axis": [1.0, 0.0, 0.0]}
+
+
+def test_post_height_is_a_declared_machine_slider(catalog):
+    post = next(part for part in catalog["parts"] if part["key"] == "post-mount")
+    nodes = {node["identity"]: node for node in post["graph"]["nodes"]}
+    rod = next(node for node in nodes.values() if node.get("motion_group") == "height")
+    low, high = rod["travel_m"]
+    assert low < 0 < high
+    port = next(port for port in rod["ports"] if port.get("port_role") == "height-axis")
+    assert port["joint"] == "single-axis-slider"
+    assert port["joint_axis"] == [0.0, 1.0, 0.0]
+    assert any(p.get("port_role") == "height-guide" for n in nodes.values()
+               for p in n.get("ports", ()))

@@ -455,13 +455,24 @@ def post_mount(post_top_m: float = 3.0 * INCH) -> Machine:
                          attributes={"shape": "annulus", "annulus_axis": list(UP),
                                      "outer_radius_m": holder_r, "inner_radius_m": post_r,
                                      "thickness_m": holder_h})
-    post_len = top - bt
+    _port(holder, "slide", "structural-mount", (0.0, holder_top, 0.0), UP,
+          post_r, joint="single-axis-slider", joint_axis=UP, role="height-guide")
+    # The rod starts midway inside the holder. Its fixed mesh slides as one
+    # body; travel keeps its lower end above the base and at least 5 mm held.
+    post_bottom = bt + 0.5 * holder_h
+    post_len = top - post_bottom
     post = MachinePart("light_table.post_mount.post", "structural-member",
-                       (0.0, bt + 0.5 * post_len, 0.0), (post_r, 0.5 * post_len, post_r),
+                       (0.0, post_bottom + 0.5 * post_len, 0.0), (post_r, 0.5 * post_len, post_r),
                        mass_kg=_drum_mass(post_r, post_len, STEEL_KG_M3),
                        material=BENCH_MATERIAL, part_role="structure",
                        attributes={"shape": "drum", "drum_axis": list(UP),
-                                   "drum_radius_m": post_r, "drum_length_m": post_len})
+                                   "drum_radius_m": post_r, "drum_length_m": post_len,
+                                   "motion_group": "height",
+                                   "travel_m": [max(holder_top + 0.005 - top,
+                                                     -0.5 * holder_h),
+                                                0.5 * holder_h - 0.005]})
+    _port(post, "slide", "structural-mount", (0.0, holder_top, 0.0), DOWN,
+          post_r, joint="single-axis-slider", joint_axis=UP, role="height-axis")
     _port(post, "fixture", "structural-mount", (0.0, top, 0.0), UP, post_r,
           role="fixture-mount")
     m.parts = [base, holder, post]
