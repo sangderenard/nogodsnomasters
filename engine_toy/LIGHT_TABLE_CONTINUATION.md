@@ -1,5 +1,32 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 real Studio Phong top view (Codex)
+
+The isolated Chrome page at `127.0.0.1:8770/marble_studio.html` does have
+the optics station; it is nested inside the collapsed "Advanced: individual
+materials and backdrop mats" panel. In the live Studio UI, the optics bench
+was enabled and all 11 parts of `canonical-lighting-three-lasers.json` were
+placed in the same order, on the same table or part supports, with its exact
+X/Z/yaw/level values. The UI's 304.8 mm Studio unit matches that fixture.
+The part controls were read back after placement. The browser lighting
+profile `Three lasers · subdued top` was saved locally and the UI confirmed
+`11 / 32 parts`.
+
+The existing Studio light controls then set all ten fixtures dark, enabled
+the two table lamps at slider 18 (display 1.80), and set the upper fill to
+slider 5 (display 0.50). Both ceiling shop lights were disabled. The upper
+fill's drop below ceiling was reduced from 17.9 to 2 Studio units, raising
+its fixture. With Studio's actual top-down table setup camera active, the
+Phong PNG capture completed at 875×799. Its downloaded bytes are preserved
+as `artifacts/light-table-native-worker-gate/real-studio-phong-three-lasers-subdued-top.png`
+(SHA-256 `65ff302faa4d37280c792fcf8171d035ecce6ddf317665cd0391185b237cb4cf`).
+It visibly places the three laser modules upstream of the triangular prism
+on its square riser, followed by the lens housing and the downstream gobo
+card. This is a real Studio Phong hardware and low-fill view, not a colored
+beam-footprint claim: the signed-out browser has no completed account photo
+job for the UV texture subscriber to display. The separate completed native
+ray photo with three gobo strikes remains the optical transport receipt.
+
 ## 2026-12-06 T5 delta-cut caustic correction (Codex)
 
 Managed Spectral head `1a67fe84b4816a50b84e620aa0324fbdbd623eed`
