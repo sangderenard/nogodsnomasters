@@ -2,6 +2,15 @@
 
 ## 2026-12-06 real Studio Phong top view (Codex)
 
+The retained completed browser job `666c604d57e054448e069b4365ed0112ee1d35733caddde4bab2568785ab1ae3`
+was rechecked offline with Turing's actual `decodeStudioUvFootprints` and
+`studioUvPreviewPixels` functions, reading its `status.json` and
+`uv-footprints-slice-000.npz` without changing the account store. The
+subscriber decoded the advertised `p11` page at 256×256, with four texels
+of nonzero preview alpha and peak forward amplitude about `0.0247607`.
+This confirms the retained archive still matches the current subscriber
+format. It does not replace a fresh signed-in browser render of that page.
+
 The latest completed native screen-side result
 `image-three-lasers-native-screen-side-delta-cut-128/` was also checked
 directly against its own `uv-footprints.npz` and `exposure-000001.npz`.
