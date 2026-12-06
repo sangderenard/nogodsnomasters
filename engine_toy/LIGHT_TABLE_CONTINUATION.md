@@ -2,14 +2,43 @@
 
 ## 2026-12-05 continuation receipt (Codex)
 
-The current managed Spectral source is committed as
+At the opening of this receipt, the managed Spectral source was committed as
 `83cc65b1a7407de43e4b76750fff531f9746cc9e` on
 `codex/light-table-optical-context`; the managed Turing Studio source is
 committed as `037e8ae427f7c900152f80d7d3ce6b48415717b3` on
-`codex/studio-light-table-continuation`. Both managed checkouts are clean.
+`codex/studio-light-table-continuation`. Both managed checkouts were clean then.
 The outer `engine_toy` catalogue and this record were committed separately
 on `nogodsnomasters`. These are local branch receipts; review submission and
 integration have not been claimed.
+
+### Prism presentation in the real Studio
+
+Managed Turing source for this change is committed at
+`7ad28e98bb0cb1c0ecab4e426acb5511acf8e2e2` on
+`codex/studio-light-table-continuation`.
+
+The square directly under the beam crossing is the optical-block riser, not
+the glass. The saved `Light table three lasers` profile was loaded in the
+isolated Studio at `http://127.0.0.1:8770/marble_studio.html`; in table setup
+view, a zoomed top-down frame visibly shows the triangular SF5 prism on
+that square block. The separate larger square downstream is the gobo
+screen. The three lasers aim from negative Z toward the prism, followed by the
+plano-convex lens housing and its circular aperture, then the gobo card.
+
+The canonical prism's three declared ground vertices and height now supply
+exact planar faces to the Phong presentation. `sf5_prism_glass` is a new
+catalogue row bridged from the SF5 optical record, with its preview index
+checked at export against the Spectral glass catalogue. These faces are
+confined to the Phong scene; the native camera fixture still sends the prism
+as a T2 optical context and no prism triangle mesh. The old isolated export
+was copied to `engine_toy/artifacts/light-table-preview-prism/` and exported
+afresh from the managed Turing checkout. The browser first exposed a startup
+failure for a station with no parts; the empty station now returns an empty
+`presentationFaces` array, and the page loaded and displayed the saved rig.
+The final page drew the prism; the browser console retained the first error
+entry from before the repair. This establishes shape and placement in Phong,
+not Phong refraction or a visible ray-camera image of the prism. The native
+gobo photo and path counters below establish beam transport separately.
 
 ### Camera-routed three-laser exposure from the Studio capture
 

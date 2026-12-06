@@ -46,7 +46,7 @@ BRIDGE = {
     # lens glass: the glass catalog's measured N-BK7 Sellmeier law
     "N-BK7": {"studio": None, "optical": "BK7", "milspec": None, "em": "glass"},
     # dispersing prism glass: the glass catalog's SF5 flint
-    "SF5": {"studio": None, "optical": "SF5", "milspec": None, "em": "glass"},
+    "SF5": {"studio": "sf5_prism_glass", "optical": "SF5", "milspec": None, "em": "glass"},
     # structural metals the machines already use
     "steel-plate": {"studio": "metal_steel", "optical": None, "milspec": "a36",
                     "em": "steel-plate"},
