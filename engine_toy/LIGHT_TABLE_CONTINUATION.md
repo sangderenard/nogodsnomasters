@@ -1,5 +1,46 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 T5 delta-cut caustic correction (Codex)
+
+Managed Spectral head `1a67fe84b4816a50b84e620aa0324fbdbd623eed`
+repairs the VCM balance denominator on both CPU and GPU. The exact
+screen-side bench's gobo front is fixture triangles `11640–11641`, native
+scene triangles `11672–11673` after the 32-triangle prefix. A temporary
+native chain print on a first-surface gobo weld showed a three-vertex path:
+the gobo diffuse endpoint followed by two delta optical proxy endpoints.
+Its two hypothetical VC cuts had densities about `1.19` and `1.00`, while
+the selected VM density was only `1.49e-5`. Those VC cuts cannot connect to
+their delta endpoints. Counting them reduced the real gobo weld's merge
+weight to about `7e-6`. The sampled internal delta edges still contribute
+their densities when a connection cut lies elsewhere in the path.
+
+CPU `candidate_merge_density` now uses the same `vertex_connectable` test
+as the CPU connection pass for each competing VC cut. GPU
+`vcm_merge.comp.glsl` now checks both cut endpoints against the actual
+`BDPT_PDF_FLAG_DELTA_SPECULAR` bit, `1u<<16`; its former local constant
+used `1u<<2` and did not recognize these delta proxies. In one 64 px
+diagnostic with identical authored geometry, the gobo weld's pre-MIS
+energy was `1.204` RGB. The old denominator left about `8.1e-6`; excluding
+unavailable cuts left about `1.203` and resolved three colored strikes.
+The temporary triangle-specific diagnostics were removed before the commit.
+
+The complete 128 px native T5 worker then finished one 0.1 s shutter slice
+at `artifacts/light-table-native-worker-gate/image-three-lasers-native-screen-side-delta-cut-128/`:
+2,736 emitter roots, 49,152 sensor roots, T5 fired, zero connection
+overflow, CPU merge energy `4.60302` RGB, and visibly separate red, green
+and violet strikes on the gobo. In its linear HDR, 31.1% of RGB energy lies
+in the union of three 9×9 patches at the ordinary GPU ray photo's peak
+sites, versus 2.0% for the prior suppressed-merge native run. Different
+source populations and estimators still preclude absolute brightness
+parity. The Release native target built, and the focused emitter, optical,
+region, atlas and CPU/GPU merge suites passed `58/58`. The glass merge
+gate now checks three independently sampled CPU/GPU populations: each
+has substantial weld energy and their pooled energies agree within 20%.
+An earlier single-population test sometimes missed that tolerance; five
+additional high-root parity pairs clustered near `0.21` RGB on both sides.
+The signed-out Studio browser still prevents a completed-photo Phong
+frame check, so Phong/ray presentation parity remains open.
+
 ## 2026-12-06 Studio account gate and screen energy audit (Codex)
 
 The isolated Chrome Studio page at `127.0.0.1:8770/marble_studio.html`
