@@ -2,6 +2,28 @@
 
 ## 2026-12-06 browser admission and native merge audit (Codex)
 
+### Matched 128 px screen-image comparison
+
+The ignored diagnostic configs `config-three-lasers-{gpu,native}-gobo-matched-128.json`
+have identical fixture, camera, and emitter declarations; only the native
+config selects `camera_estimator=native-t5`. Both used the same saved
+`payload.npz`, with the camera at `[.207,-.21,.23]` looking toward
+`[.207,-.223,.314]`, one T2 prism, one T2 lens, five T4 apertures, and
+11,754 effective scene triangles. The ordinary GPU worker completed 12
+epochs, 98,304 sensor sites (six full 128² passes), and 111 positive HDR
+pixels in `image-three-lasers-gpu-gobo-matched-128-full/`. Its linear RGB
+screen spots are centered at row/column `(65,59)` red, `(64,67)` green, and
+`(65,76)` blue. The native T5 worker completed one 49,152-root (three-band)
+sensor sweep in `image-three-lasers-native-gobo-matched-128/`, with T5 fired,
+zero connection overflow, and 16,384 positive pixels. Native RGB sums were
+`[3.2210,10.2570,2.3545]`; its 7×7 patches at the three GPU spot sites
+were broadly green and did not contain corresponding peaks. The GPU had
+different source-population and sensor-sampling counts, so these are a
+matched-geometry qualitative comparison, not absolute irradiance parity.
+The result strengthens the need for a camera-side merge of the sampled
+post-prism screen arrivals; a CPU all-pairs connection pass alone is not a
+finished caustic photo of this bench.
+
 An isolated Chrome tab served the current Studio export at `127.0.0.1:8770`
 and exposed the new `Exact bench optics (native T5)` choice. Its 128 px,
 0.1 s photo attempt did not enter the renderer: `POST /api/marble_photo`
