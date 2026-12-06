@@ -1,5 +1,31 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 Studio account gate and screen energy audit (Codex)
+
+The isolated Chrome Studio page at `127.0.0.1:8770/marble_studio.html`
+served the current export, but its UI reported that account assets require
+sign-in, listed no saved designs in this browser, and showed no render jobs.
+The saved light-table scene and its completed-photo Phong subscriber could
+not be visually verified in this signed-out session. No new photo was
+submitted and the account gate was not changed.
+
+The matched 128 px screen-side HDRs provide a more specific T5 image gate.
+For the three 9×9 patches centered on the ordinary GPU ray photo's red,
+green and blue spot peaks `(68,60)`, `(63,70)` and `(58,78)`, respectively,
+the ordinary GPU image contains 56.66% of its total RGB energy, has 208
+positive pixels, and shows three separate spots. The corrected full native
+T5 image at `image-three-lasers-native-screen-side-linear-beta-128/` puts
+2.04% of its total RGB energy in those same patches and has all 16,384
+pixels positive. A prior temporary first-surface, merge-only diagnostic at
+`image-three-lasers-native-vm-first-surface-128/` put 42.02% there with
+188 positive pixels. These independently sampled images have different
+estimators and source populations, so the fractions measure spatial
+concentration, not calibrated brightness or estimator parity. The first-
+surface diagnostic predates the final linear-beta correction and is a shape
+receipt only. The full native T5 field is still too broad for a three-spot
+product image; investigate its connection and merge path-family
+contributions on the gobo before tuning display exposure.
+
 ## 2026-12-06 emitter replay and T5 beta correction (Codex)
 
 Managed Spectral head `ebacab9727149ed604d28551bdf686b9a65d070f`
