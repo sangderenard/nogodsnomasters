@@ -2,6 +2,29 @@
 
 ## 2026-12-06 lighting and atmospheric-trail direction (Codex)
 
+### Phong laser ribbon receipt, 2026-12-06
+
+Turing commit `bf59477898f1bd7a198ca7ab930761857c76172c` adds a
+Phong-only textured ribbon pass along each placed laser emitter's declared
+position and direction. It reads the live emission material row: a laser at
+zero gain produces no ribbon, and the existing trigger-grid gain affects it.
+The Optics station has a saved `Particulate beam ribbons in Phong (%)` slider.
+The renderer uses crossed strips with moving grain and edge falloff. It is
+intentionally absent from native photo scene packing, where it would be an
+invented solid rather than atmospheric in-scattering. The source-to-prism
+path beyond the laser's straight emitted axis is still not optically traced
+in Phong, and native atmospheric scattering remains unfinished.
+
+`node --check` passed for the changed JS, the focused ribbon Node check
+passed, and the canonical web export succeeded. A Chrome preview with a
+placed green laser at X=-1, yaw=90 showed a green ribbon crossing the table;
+the visibility dial changed from 25% to 100%. A local browser lighting profile
+named `Laser ribbons test` retains that scene for the preview on port 8765.
+`meowdoku_marble_studio_lighting_check.mjs` still has a later unrelated
+height-display assertion failure (1.991 vs 1.987687 to three decimals); its
+earlier profile checks passed. Review `ab44808c8c484dcf8cce702ea9ac7228`
+was submitted for the new Turing head.
+
 The owner set three priorities: (1) lighting controls that balance laser
 experiments against the visible room, (2) atmospheric diffusion trails in
 Phong and native ray images, and (3) more realistic MachineSim hardware. The
