@@ -107,3 +107,16 @@ def test_every_part_stands_on_one_ground_anchor_and_mounts_by_one_port(catalog):
         assert roles.count("ground-anchor") >= 1, part["key"]
         # the station lands a part on its support's single mount port
         assert roles.count("fixture-mount") + roles.count("deck") <= 1, part["key"]
+
+
+def test_machine_graph_preserves_joint_axes_and_mesh_owners(catalog):
+    gimbal = next(part for part in catalog["parts"] if part["key"] == "gimbal-mount")
+    graph = gimbal["graph"]
+    assert graph["identity"] == gimbal["identity"] + "/machine"
+    nodes = {node["identity"]: node for node in graph["nodes"]}
+    assert {body["identity"] for body in gimbal["bodies"] if body["kind"] == "node"} == set(nodes)
+    assert {node["motion_group"] for node in nodes.values()} == {"frame", "yaw", "pitch"}
+    axes = {port["port_role"]: port["joint_axis"]
+            for node in nodes.values() for port in node.get("ports", ())
+            if port["port_role"] in {"yaw-axis", "pitch-axis"}}
+    assert axes == {"yaw-axis": [0.0, 1.0, 0.0], "pitch-axis": [1.0, 0.0, 0.0]}

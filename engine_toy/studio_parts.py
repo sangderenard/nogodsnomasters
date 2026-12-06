@@ -136,6 +136,10 @@ def studio_part(key: str, machine) -> dict:
     tri = mesh.tri_vertices().reshape(-1)
     nrm = mesh.tri_normals().reshape(-1)
     return {"key": key, "identity": machine.identity, "label": machine.label, "note": machine.note,
+            # Keep the actual MachineSim graph beside its render mesh. Studio
+            # placement can then bind named ports and move declared joint
+            # groups without inferring mechanical structure from triangles.
+            "graph": _jsonable(graph),
             # nanometre vertices keep the thinnest declared body (a 12.7 um foil) exact
             "triangles": {"vertices_m": np.round(tri, 9).astype(float).tolist(),
                           "normals": np.round(nrm, 5).astype(float).tolist(),
