@@ -1,5 +1,27 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 browser admission and native merge audit (Codex)
+
+An isolated Chrome tab served the current Studio export at `127.0.0.1:8770`
+and exposed the new `Exact bench optics (native T5)` choice. Its 128 px,
+0.1 s photo attempt did not enter the renderer: `POST /api/marble_photo`
+returned HTTP 403 on each retry. The tab's Studio UI explicitly reported
+that account assets require sign-in and showed no account jobs. The retries
+were canceled. This is an account-session gate, not a native T5 render failure;
+the server's access policy was left intact. An authenticated browser exposure
+and its Phong/ray comparison remain open.
+
+Source inspection confirms the full Studio CPU T5 route runs the existing
+`run_t5_allpairs` connection pass. The existing VCM merge is GPU-only
+(`vcm_grid` and `vcm_merge.comp.glsl`); the full Studio GPU route is gated for
+authored regions and framed exact T2 optics. The connection pass cannot be
+assumed to resolve the three caustic gobo spots seen in the forward photon
+image. A CPU merge would need to share the established path density, endpoint
+response, sensor tent, and normalization conventions with the GPU VCM path;
+the GPU shader's `beta * beta * response / denominator` differs from the CPU
+connection pass's `beta * beta * responses * geometry * selected/denominator`,
+so copying the shader without a matched estimator test would be premature.
+
 ## 2026-12-06 native T5 Studio photo route (Codex)
 
 Managed Spectral heads `56a052d30e15c62696d45dc4cfd2335816198fec`
