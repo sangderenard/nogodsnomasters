@@ -10,8 +10,9 @@ part's identity under the placement's name, so engine_mesh draws the whole
 table at once and every declaration (ports, emitters, optics, apertures,
 context spheres) is carried into the table frame.
 
-Wires are graph edges from one port to another, routed down to the table,
-along it and back up, each segment a tube. A wire names the circuit it
+Wires are graph edges from one port to another. The original table route
+lies along the tabletop; the relaxed route sags between the contact directions
+and refuses an unsupported floor crossing. Each segment is a tube. A wire names the circuit it
 belongs to and its conductor; the drive circuit is built from those wires
 and the parts' declared ratings and is stepped by the dt system
 (`GraphBuilder.round` + `MetaLoopRunner.run_round`, the `dt_benchmark`
@@ -155,19 +156,28 @@ class Wire:
     circuit: str
     awg: int = KIT["hookup_wire_awg"][0]
     lay_y_m: float = 0.002    # the height it lies along the table at
+    routing: str = "table"     # table | relaxed
+    slack_fraction: float = 0.12
 
 
 def route_wire(doc, ports, wire: Wire) -> None:
-    """Port -> out of the port -> down to the table -> along it -> up ->
-    into the other port, as graph edges with the conductor's radius."""
+    """Connect ports with visible graph edges and measured copper length."""
     from dc_power import AWG_MM2
     a, b = ports[wire.a_port], ports[wire.b_port]
     pa, pb = np.asarray(a["position"], float), np.asarray(b["position"], float)
     da, db = np.asarray(a["direction"], float), np.asarray(b["direction"], float)
     lead = 0.01
     qa, qb = pa + lead * da, pb + lead * db
-    points = [pa, qa, np.array([qa[0], wire.lay_y_m, qa[2]]),
-              np.array([qb[0], wire.lay_y_m, qb[2]]), qb, pb]
+    if wire.routing == "table":
+        points = [pa, qa, np.array([qa[0], wire.lay_y_m, qa[2]]),
+                  np.array([qb[0], wire.lay_y_m, qb[2]]), qb, pb]
+    elif wire.routing == "relaxed":
+        from light_table_cabling import relaxed_cable_route
+        centre = relaxed_cable_route(qa, qb, slack_fraction=wire.slack_fraction,
+                                     floor_y=wire.lay_y_m)
+        points = [pa, *[np.asarray(p) for p in centre], pb]
+    else:
+        raise ValueError(f"{wire.identity}: unknown cable routing {wire.routing!r}")
     core_r = math.sqrt(AWG_MM2[wire.awg] * 1e-6 / math.pi)
     radius = core_r + 0.6e-3                 # insulation over the core (estimate)
     names = []
@@ -190,7 +200,8 @@ def route_wire(doc, ports, wire: Wire) -> None:
                              "in_view": True, "transport_domain": "electrical",
                              "awg": wire.awg})
     doc["wires"].append({"identity": wire.identity, "a_port": wire.a_port, "b_port": wire.b_port,
-                         "circuit": wire.circuit, "awg": wire.awg, "length_m": length})
+                         "circuit": wire.circuit, "awg": wire.awg, "length_m": length,
+                         "routing": wire.routing})
 
 
 # ---------------------------------------------------------------------

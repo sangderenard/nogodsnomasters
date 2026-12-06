@@ -11,6 +11,19 @@ must be machine electrical cables, not decorative scene lines.
 The owner chose the existing bench supply as the 5 V source feeding the
 programmer, which then switches and dims each laser.
 
+Further 2026-12-06 progress: the pre-existing `light_table_scene.compose`
+and `drive_circuit` already form a real placed Machine electrical graph and
+derive laser gain from circuit current through Turing's dt system. `Wire` now
+accepts `routing="relaxed"` and sends the sagged route through that graph;
+the circuit uses the resulting wire length for copper resistance. The old
+tabletop routing remains the default for its existing scenes. The
+`stage_programmer` Machine now declares a bench supply input pair, per-laser
+output pairs, and three remote-pot contacts per channel, with its case size
+matched to Studio's programmer console. The focused light-table suite passed
+(41 tests). The programmer's switch/current law and the live Studio scene
+binding still need implementation; these new ports are declarations, not an
+energized Studio connection.
+
 Turing `codex/studio-light-table-continuation` commit
 `5bbd66b5eb25116d7f44214dc26c2d9576b27eb6` adds two live-view controls:
 manual nonlinear low-light range (0-6 stops below middle grey) and the

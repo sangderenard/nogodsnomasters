@@ -17,7 +17,7 @@ import studio_materials  # noqa: E402
 POST = 0.0762
 
 
-def _table():
+def _table(routing="table"):
     lamp = ltp.lamp_housing()
     lens = next(n for n in lamp.build_graph()["nodes"] if n.get("drawn_by"))
     lamp_at = (0.0, POST, 0.0)
@@ -29,9 +29,11 @@ def _table():
         lts.Placement("card", card, lts.port_landing(card, "sensor-face", image_point)),
         lts.Placement("supply", ltp.bench_supply(), (0.15, 0, -0.15))]
     wires = [lts.Wire("drive_pos", "supply/light_table.supply.case.jack_positive",
-                      "lamp/light_table.lamp.back_mirror.contact_positive", "laser_drive"),
+                      "lamp/light_table.lamp.back_mirror.contact_positive", "laser_drive",
+                      routing=routing),
              lts.Wire("drive_neg", "supply/light_table.supply.case.jack_negative",
-                      "lamp/light_table.lamp.back_mirror.contact_negative", "laser_drive")]
+                      "lamp/light_table.lamp.back_mirror.contact_negative", "laser_drive",
+                      routing=routing)]
     return lts.compose(placements, wires)
 
 
@@ -71,6 +73,38 @@ def test_wires_run_from_port_to_port_along_the_table():
         segs = [e for e in doc["edges"] if e.get("circuit_identity") == w["circuit"]
                 and e["identity"].startswith(f"wire/{w['identity']}/")]
         assert segs and all(e["in_view"] and e["material"] == "pvc-insulation" for e in segs)
+
+
+def test_relaxed_wire_length_feeds_the_existing_drive_circuit():
+    doc = _table(routing="relaxed")
+    nodes = {n["identity"]: n for n in doc["nodes"]}
+    for w in doc["wires"]:
+        chain = [nodes[f"wire/{w['identity']}/{k}"]["reference_position"]
+                 for k in range(27)]
+        length = sum(math.dist(a, b) for a, b in zip(chain, chain[1:]))
+        assert w["routing"] == "relaxed"
+        assert w["length_m"] == pytest.approx(length)
+        assert min(p[1] for p in chain) >= 0.002
+    circuit = lts.drive_circuit(doc, "laser_drive")
+    for role, wire in (("wire_pos", doc["wires"][0]), ("wire_neg", doc["wires"][1])):
+        branch = next(b for b in circuit.branches if b.identity == role)
+        from dc_power import Conductor
+        expected = Conductor(awg=wire["awg"], length_m=wire["length_m"],
+                             both_directions=False).resistance_ohm
+        assert branch.value == pytest.approx(expected)
+
+
+def test_programmer_declares_bench_input_laser_outputs_and_remote_pots():
+    graph = ltp.stage_programmer(3).build_graph()
+    ports = [p for n in graph["nodes"] for p in n.get("ports", ())]
+    by_role = {p["port_role"]: p for p in ports}
+    assert len(by_role) == len(ports) == 18
+    assert {"supply-input-positive", "supply-input-negative"} <= by_role.keys()
+    for channel in range(3):
+        assert {f"laser-{channel}-positive", f"laser-{channel}-negative",
+                f"pot-{channel}-reference", f"pot-{channel}-wiper",
+                f"pot-{channel}-return"} <= by_role.keys()
+    assert all(p["kind"] == "electrical-contact" for p in ports if p["port_role"] != "ground-anchor")
 
 
 def test_the_drive_circuit_lights_the_lamp_through_the_dt_system():

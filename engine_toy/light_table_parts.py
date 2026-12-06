@@ -853,6 +853,48 @@ def bench_supply(volts: float = KIT["cps_supply_v"][0]) -> Machine:
     return m
 
 
+def stage_programmer(laser_channels: int = 3) -> Machine:
+    """The Studio console's electrical boundary, with one output per laser.
+
+    The case matches the console in ``marble_stage_programmer.js``. Input is
+    fed by the bench supply; each output pair goes to a module. The three
+    contacts per channel are for a remote convenience potentiometer. Ports
+    declare wiring only: switching and current regulation belong to the
+    circuit bound to these terminals.
+    """
+    if isinstance(laser_channels, bool) or not isinstance(laser_channels, int) or not 1 <= laser_channels <= 4:
+        raise ValueError("the programmer has one to four laser channels")
+    u = STUDIO_UNIT_M
+    half = (0.72 * u, 0.075 * u, 0.34 * u)
+    m = _machine("stage-programmer", "Stage lighting programmer",
+                 "Bench-supplied controller with per-laser outputs and remote pot inputs.")
+    case = MachinePart("light_table.programmer.console", "structural-member",
+                       (0.0, half[1], 0.0), half,
+                       mass_kg=_box_mass(half, 780.0), material="black_matte_paint",
+                       part_role="controller", attributes={"laser_channels": laser_channels,
+                                                            "supply_nominal_v": kit("cps_supply_v")})
+    _port(case, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, half[2],
+          role="ground-anchor")
+    rear = -half[2]
+    for sign, pole in ((-1.0, "negative"), (1.0, "positive")):
+        _port(case, f"input_{pole}", "electrical-contact",
+              (sign * 0.6 * half[0], half[1], rear), (0.0, 0.0, -1.0), 2e-3,
+              mating=False, role=f"supply-input-{pole}")
+    for channel in range(laser_channels):
+        x = (-0.45 + 0.3 * channel) * u
+        for sign, pole in ((-1.0, "negative"), (1.0, "positive")):
+            _port(case, f"laser_{channel}_{pole}", "electrical-contact",
+                  (x + sign * 0.015 * u, half[1], rear), (0.0, 0.0, -1.0), 1e-3,
+                  mating=False, role=f"laser-{channel}-{pole}")
+        for i, pole in enumerate(("reference", "wiper", "return")):
+            _port(case, f"pot_{channel}_{pole}", "electrical-contact",
+                  (x + (i - 1) * 0.012 * u, half[1] * 1.5, rear),
+                  (0.0, 0.0, -1.0), 0.7e-3, mating=False,
+                  role=f"pot-{channel}-{pole}")
+    m.parts = [case]
+    return m
+
+
 def sensor_card(sensor_height_m: float = 3.0 * INCH + 0.6 * INCH,
                 sensor_half_m: tuple[float, float] = (0.04, 0.04),
                 card_thickness_m: float = 1.0e-3) -> Machine:
