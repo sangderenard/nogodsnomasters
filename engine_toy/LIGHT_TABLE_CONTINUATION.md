@@ -1,5 +1,56 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 lighting and atmospheric-trail direction (Codex)
+
+The owner set three priorities: (1) lighting controls that balance laser
+experiments against the visible room, (2) atmospheric diffusion trails in
+Phong and native ray images, and (3) more realistic MachineSim hardware. The
+owner wants the table's laser leads and convenience pots connected electrically
+to its stage programmer, with cable relaxation for the visible route. The leads
+must be machine electrical cables, not decorative scene lines.
+The owner chose the existing bench supply as the 5 V source feeding the
+programmer, which then switches and dims each laser.
+
+Turing `codex/studio-light-table-continuation` commit
+`5bbd66b5eb25116d7f44214dc26c2d9576b27eb6` adds two live-view controls:
+manual nonlinear low-light range (0-6 stops below middle grey) and the
+percentage of white-hot pixels tolerated by the viewer eye (0.1-25%). They
+affect the live display, not emitter gain or saved linear HDR. The focused
+viewer-eye Node check passed, all changed JS passed `node --check`, and the
+canonical web export succeeded. The live browser could not be rechecked:
+Computer Use stopped when it could not verify Chrome's URL. A separate shop
+fixture control test expects an obsolete eight-fixture limit and a shop bridge
+test references an unbound `lightField`; neither failure resulted from this
+commit. The owner found the shop fixtures were simply disabled in the saved
+profile. The existing fresh-rig initialization already applies source level
+400 and continuous exposure later in `marble_studio_lighting.js`; do not add
+another early `setState` call.
+
+Relevant existing seams: `light_table_parts.laser_module` already has positive
+and negative electrical-contact ports at its rear; `bench_supply` already has
+output jacks. `marble_stage_programmer.js` draws the programmer and handles
+its keys/faders but has no machine electrical ports. `marble_optics_station.js`
+places exported machines and can transform their ports, but currently publishes
+only optical emitters and scene faces. `fountain3d.py` is a colliding soft-sphere
+DEM with centimetre-scale default grains, not an airborne particulate model.
+The chamber's optional `aerosol_step` already carries particle number/mass and
+publishes `beta_ext`; the raincloud scenario does not enable that step. Spectral
+accepts `volume_extinction` but it attenuates light and does not provide camera
+in-scattering. No ribbon trail has yet been implemented. Keep any interim Phong ribbons explicitly a visual display of
+authored atmospheric state, and route the same state to native photos before
+claiming a shared diffusion result.
+
+`light_table_cabling.py` now derives a downward route with declared slack and
+passes its length and waypoints to the existing `electrical_hardware.build_cable`.
+The returned Machine graph has separate positive and return copper conductors,
+four connected terminal IDs, a visible mesh and resistance from the same route.
+`tests/test_light_table_cabling.py` passes (2 tests), including a refusal when
+the route would hit the floor without a contact model. This is an electrical
+declaration, not an energized circuit: the programmer still needs Machine
+electrical contacts and a bound switching/dimming law. Studio has not yet
+placed these cable graphs, and laser gain does not depend on cable voltage or
+current. Do not describe the leads as live in Studio yet.
+
 ## 2026-12-06 saved-HDR retouch and overhead return (Codex)
 
 The existing Studio retouch controls re-rendered the completed focused job
