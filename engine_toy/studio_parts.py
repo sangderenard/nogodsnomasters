@@ -33,6 +33,43 @@ import studio_materials
 
 SCHEMA = "engine_toy.light-table-studio-parts.v1"
 
+
+def _post_aligned_to_laser(machine) -> object:
+    """Set the existing sliding post so this part meets the default laser axis."""
+    default = ltp.post_mount().build_graph()
+    post_top = next(port["position"][1] for node in default["nodes"]
+                    for port in node.get("ports", ())
+                    if port["port_role"] == "fixture-mount")
+    laser = ltp.laser_module().build_graph()
+    laser_axis = next(node["emitter"]["face_center_m"][1]
+                      for node in laser["nodes"] if node.get("emitter"))
+    target = machine.build_graph()
+    optical_axes = [node["optic"]["vertex_m"][1]
+                    for node in target["nodes"] if node.get("optic")]
+    if not optical_axes:
+        optical_axes = [aperture["center_m"][1]
+                        for node in target["nodes"]
+                        for aperture in node.get("apertures", ())]
+    if not optical_axes or any(abs(axis - optical_axes[0]) > 1e-9
+                               for axis in optical_axes[1:]):
+        raise ValueError("the aligned post needs one declared optical-axis height")
+    return ltp.post_mount(post_top_m=post_top + laser_axis - optical_axes[0])
+
+
+def _prism_block_aligned_to_laser() -> object:
+    post = ltp.post_mount().build_graph()
+    post_top = next(port["position"][1] for node in post["nodes"]
+                    for port in node.get("ports", ())
+                    if port["port_role"] == "fixture-mount")
+    laser = ltp.laser_module().build_graph()
+    laser_axis = next(node["emitter"]["face_center_m"][1]
+                      for node in laser["nodes"] if node.get("emitter"))
+    prism = ltp.equilateral_prism().build_graph()
+    sphere = next(sphere for node in prism["nodes"]
+                  for sphere in node.get("context_spheres", ())
+                  if sphere["role"] == "prism" and sphere["kind"] == "geometric")
+    return ltp.optical_block(height_m=post_top + laser_axis - sphere["center_m"][1])
+
 #: node keys copied to the Studio as declarations, unchanged
 DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "sensor",
                 "optical_axis", "drawn_by")
@@ -43,6 +80,11 @@ VARIANTS = {
        for profile in ("laser_633nm_HeNe", "laser_532nm_green", "laser_405nm_violet")},
     "optical-housing/plano-convex-f100": lambda: ltp.optical_housing(
         lens=ltp.plano_convex(0.100)),
+    "post-mount/housing-at-laser-axis": lambda: _post_aligned_to_laser(
+        ltp.optical_housing(lens=ltp.plano_convex(0.100))),
+    "post-mount/pinhole-at-laser-axis": lambda: _post_aligned_to_laser(
+        ltp.mounted_pinhole()),
+    "optical-block/prism-at-laser-axis": _prism_block_aligned_to_laser,
 }
 
 

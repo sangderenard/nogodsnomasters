@@ -1,5 +1,568 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 continuation receipt (Codex)
+
+The current managed Spectral source is committed as
+`83cc65b1a7407de43e4b76750fff531f9746cc9e` on
+`codex/light-table-optical-context`; the managed Turing Studio source is
+committed as `037e8ae427f7c900152f80d7d3ce6b48415717b3` on
+`codex/studio-light-table-continuation`. Both managed checkouts are clean.
+The outer `engine_toy` catalogue and this record were committed separately
+on `nogodsnomasters`. These are local branch receipts; review submission and
+integration have not been claimed.
+
+### Camera-routed three-laser exposure from the Studio capture
+
+`engine_toy/artifacts/light-table-native-worker-gate/make-timed-studio-photo.py`
+derives a new exposure from the actual Studio photo's saved fixture and
+subject payload. It retains the exact laser, prism, lens, aperture and gobo
+declarations and uses Spectral's existing `make_camera_trigger_graph` to
+connect `Flash` through `rack:center` to `laser:p2`, `laser:p4`, `laser:p6`
+and the Studio upper/table fill receivers `studio:6`, `studio:7`, `studio:8`.
+Their named emitter materials are the real captured records 22, 23, 24 and
+6, 7, 8. The profile gains for this exposure are 1 per laser, 0.10 upper
+fill and 2.00 per table lamp; other room emitters are dark.
+
+The worker's timing program split the 0.1 s shutter into 0–1 ms dark,
+1–11 ms camera flash and 11–100 ms dark intervals. The three laser gains
+were exactly zero, one and zero across those intervals, with the sensor
+integrating during the flash and after it. The completed native job at
+`image-studio-camera-routed-three-lasers/` saved a 256 px gobo-framed photo,
+linear HDR and one native UV archive. Its screen-path receipt counted
+`[8,1,10]` gobo hits at 450, 550 and 650 nm; all 19 crossed both prism
+and lens. The UV archive has six occupied texels. The dark post-flash
+interval had **zero caustic source rays**, verifying that the laser and fill
+sources were quenched after the routed camera pulse. This is an end-to-end
+native photo using Studio's captured scene and the canonical trigger graph;
+the browser's image-only RoutingGridView has not yet been patched and used
+to submit this particular timed photo. The frame remains noisy at 0.1 s.
+After these edits, 35 focused Spectral tests and 38 focused Turing tests pass.
+The table setup view's Node check passes. The broader
+`meowdoku_studio_scene_builder_check.mjs` still fails at its historical
+`captured` hash assertion (`d331bab9…` actual, `be5f1adb…` expected), the
+same mismatch recorded on the untouched branch head earlier in this report.
+
+### Live Studio photo and gobo preview receipt
+
+The managed Turing server served a retained, hash-checked fountain release on
+local port 8770. In the real Studio browser, the saved three-laser optics
+profile produced a completed 128 px, 0.1 s native photo at
+`engine_toy/artifacts/light-table-studio-server-state-retained/content/users/account/1/assets/marble_photos/1cea7ddc102366bac5db73162ff994cf2ca145624e8a86cdb2b6e8eaa6c4cc81/`.
+The worker saved `preview-000001.png`, linear HDR, and
+`uv-footprints-slice-000.npz`; its status is `complete`. The native screen
+path counters for that exposure are `[8,1,8]` gobo hits at 450, 550 and
+650 nm, with `[8,1,7]` crossing both prism and lens. No gobo hit carries
+the T4 rim-wave flag in this exposure. The UV archive has four occupied
+texels across the bands. The short, low-sample photographic preview is noisy,
+so it is a transport and browser-handoff receipt, not a polished photograph
+or a resolved diffraction image.
+
+The first live photo exposed a fixture-index failure: exact sphere packing
+removed subject triangles before the fixture range, leaving the old fixture
+offset outside the packed scene. `studio_photo_geometry.py` now shifts the
+offset by the actual sphere compaction count and uses the existing mesh
+append's retained-index map for UV faces. A direct replay of the saved
+payload checked that both canonical gobo front triangles match the packed
+native triangles, and the same browser photo completed after the repair.
+The Studio viewer now reads the worker's `uv_footprint_slices[0]` receipt
+as well as the original single-page field. The real archive decoded through
+the existing NPZ reader with peak preview amplitude 0.0247607, and the
+browser visibly displayed `Gobo: normalized native UV amplitude preview;
+not calibrated irradiance.` over the live Phong scene. This verifies the
+native T3 page to Phong texture handoff, not exact image parity between
+the ray photo and the Phong view.
+
+The Studio `Table setup view` initially produced a black canvas because its
+camera was above the broad overlight and looked at that fixture's dark rear
+housing. The setup camera now sits below the overlight and above the table
+optics (`clearance: 4.5` Studio units), and the live browser displays the
+complete breadboard, three laser mounts, prism riser, lens housing and gobo
+card from directly above. The saved local lighting profile has upper fill at
+0.10 and the two table lamps at 2.00 each, down from 0 and 6.00. The native
+overhead frame below remains the separate ray-rendered top-down receipt.
+The Studio camera in the short photo exposure was pointed at the subject, so
+that photographic frame itself is sparse and does not frame the downstream
+gobo card. Trigger routing was reset for this browser run; submitting a
+camera-routed three-laser exposure from the browser grid remains open.
+
+### Where the three beams travel in the setup frame
+
+The native crossing-card rung moved the same canonical gobo screen to the
+post-lens z=+0.11 m placement (world z=0.29 m). Its UV page measured the
+450, 550 and 650 nm peak crossings at world x=0.1689, 0.1777 and 0.1836 m,
+all at y=-0.2231 m. The corresponding native screen-path receipt counted
+`[1327,190,1336]` hits through both SF5 and N-BK7, so these are measured
+beam paths rather than a visually inferred line on the setup image.
+
+The existing 100 µm `mounted-pinhole` and its declared T4 wave context were
+then placed on the 450 nm path at world (x,z)=(0.169,0.29) m, between lens and
+final gobo. `image-three-lasers-pinhole-violet/status.json` is a completed
+five-second native Studio scene. Its last population counted seven 450 nm
+gobo hits after both prism and lens, two of which also carry the T4 wave flag;
+its T4 field count was nine. This establishes a full prism→lens→pinhole-wave→
+gobo path through canonical hardware. The native UV archive has one occupied
+450 nm texel and does not yet resolve a diffraction fringe in the picture.
+The same pinhole blocks much of the 550 nm beam while the 650 nm beam clears
+its mount; this is a targeted diffraction rung, not a three-beam fringe
+image. The previous full scene without the pinhole remains the three-spot
+refraction presentation.
+
+The three separately mounted laser modules start at stage-relative z=-0.24,
+-0.20 and -0.16 m. They are aimed at the declared triangular SF5 prism on the
+small square optical-block riser at z=-0.04 m. The downstream plano-convex
+lens housing sits at z=+0.07 m; its circular housing stops are the T4
+apertures in this full-chain fixture. The large square card near z=+0.134 m,
+x=+0.207 m is the gobo screen, not a square prism or an aperture. The native
+terminal-hit receipt below confirms 721 of 722 screen hits crossed both the
+prism and lens. None of those hits carries a T4 rim-wave flag, so the displayed
+spots establish refraction through the installed components, not a visible
+diffraction fringe.
+
+The managed Studio Phong page now has a completed-photo subscriber that
+decodes the existing status-advertised native gobo UV archive and uploads a
+diagnostic RGB amplitude page to the existing shader's emission and colour UV
+layers. Clearing the page restores the screen material's canonical emission.
+The exported page booted and rendered in the in-app browser; a completed-photo
+Phong overlay remains unverified. An isolated Meowdoku server bound to port
+8768 and began its normal fountain product preparation, but HTTP requests to
+that instance received empty replies during preparation, so this is not a
+browser overlay receipt. `node --check`, the archive decoder gate, and the
+Studio UV geometry gate passed; no Phong/ray parity claim is made.
+
+### Overhead fill and top-down exposure
+
+The existing Studio upper fill panel is now active in the canonical top-view
+fixture at control strength 0.02; both table lights are reduced to 4 from the
+earlier 18, with the other room lights off. The native worker completed the
+192 px near-vertical view at
+`engine_toy/artifacts/light-table-native-worker-gate/image-three-lasers-overhead-subdued-top/preview-000000.png`.
+The default preview remained visually bright because its `auto99` display
+normalization independently re-exposes every HDR frame. The same completed
+HDR was displayed through Spectral's existing `render_linear_srgb` manual
+white setting, 0.003 relative linear luminance, at
+`image-three-lasers-overhead-subdued-top/preview-fixed-white-0.003000.png`.
+That is a display transform of the native exposure, not a change to its
+photons. The frame is a hardware setup view; the established black-background
+optical frame remains the clearer proof of three gobo spots. The mounted SF5
+prism is triangular on a square riser, while the large square card in the
+top-down view is the downstream gobo screen. The full-chain run has only two
+T4 field records, so it does not yet establish that every visible spot passed
+the intended lens aperture.
+
+A subsequent native full-chain screen-path receipt at
+`image-three-lasers-screen-paths/status.json` resolves part of that question.
+The last complete source population recorded 722 gobo-front hits across the
+450, 550 and 650 nm lanes: `[337,42,343]`. Of those, `[337,41,343]` had both
+the native prism and lens path flags; one 550 nm hit did not. No gobo hit had
+the T4 wave flag, although four T4 field records occurred elsewhere in that
+population. Thus the colored spots do traverse prism and lens in the native
+run, but this frame does not demonstrate a T4 diffraction splash reaching the
+gobo. The T4 flag denotes a rim interaction; clearing the lens's open circular
+aperture is compatible with a zero T4 screen count. The screen-path counter
+uses native terminal-hit records and their accumulated interaction flags;
+the focused one-lens/one-screen native test now asserts its receipt.
+
+### Gobo UV handoff toward Phong footprints
+
+The managed Turing Studio Phong mesh uploader now binds the existing shader's
+`aUv` attribute at location 3. It had previously left that attribute unset,
+so all faces sampled UV (0,0). The optics station gives only the canonical
+gobo card's declared front mesh triangles UV coordinates: its screen normal
+and tangent set the orientation, and the actual front triangle bounds set the
+domain. The staged Phong GPU readback is updated to check the additional
+attribute when that transition runs.
+`engine_toy/artifacts/light-table-native-worker-gate/verify-screen-uv.mjs`
+checks both front triangles, full [0,1] coverage and a rotated placement;
+the canonical fixture generator still completes. Its photo fixture now carries
+the screen's exact two triangle indices and twelve UV values. Turing's photo
+boundary compares both the triangle vertices and UVs with the placed
+engine_toy mesh; `verify-photo-uv.py` checks acceptance and rejects wrong
+triangles and coordinates. Spectral's existing native T3 UV accumulator now
+accepts those surfaces in `trace_native_lens_photons`; the focused native test
+confirms a real post-lens hit writes one per-band UV texel. The Studio photo
+worker now maps fixture-relative indices through its recorded 32-triangle
+subject/camera prefix, checks the actual scene vertices, and saves the
+population-mean page as `uv-*.npz`. A 10 s full prism/lens/aperture/gobo run
+at `image-three-lasers-full-uv-offset` completed with eight independent UV
+populations, 28 nonzero per-band texels and 5,619 total front-face hits.
+The timed flash run at `image-three-lasers-timed-flash-uv-1s` completed with
+two separately saved integrating slices, each with four nonzero texels. The
+first run without the fixture offset was empty and is retained as a diagnostic.
+These pages are the native accumulator's amplitude magnitude, **not** a
+calibrated irradiance estimate. The Studio browser does not yet consume them,
+so there is still no Phong prism/lens image or Phong/ray parity result.
+The existing authorized photo HDR route now serves only completed,
+status-advertised UV archives; no separate optics endpoint was added. The
+worker includes the existing native UV display weights in each archive, and
+`marble_studio_uv_footprints.js` validates and decodes the real fixed:3 page
+with Studio's existing NPZ reader. `verify-uv-photo-artifact.py` checks the
+artifact guard, and `verify-uv-browser.mjs` decodes the actual completed page
+and rejects a stale population receipt. The Phong material/texture binding
+and a visible browser frame are still open.
+
+### Three lasers through the declared SF5 prism
+
+The canonical prism now lowers to a native planar T2 context. Its eight
+triangle proxies are exact flat facets derived from the three declared base
+vertices and declared height; they are transport triggers, not a new prism
+shape authored by Studio. The payload carries the SF5 catalogue index for
+each fixed transport lane, its rigid frame, and its geometric context sphere.
+A native three-lane test sends 405, 532 and 633 nm rays through the real
+machine declaration and checks downstream hits against the independent Snell
+oracle within 0.2 mm. The focused Spectral suites pass 42/42, and the
+engine_toy catalogue suite passes 6/6. The approved Release native build
+succeeded.
+
+The machine catalogue now has 20 entries: an optical block variant places
+the prism center at the post-mounted laser axis, deriving its deck height
+from both declarations. Turing's real Studio scene builder placed three
+separately mounted, aimed lasers, that riser/prism, and a gobo screen. The
+native worker completed the second-rung scene with one T2 prism, three T4
+laser bezels, 1,848 roots, 920 receiver photon rows and three visible spots
+at `engine_toy/artifacts/light-table-native-worker-gate/image-three-lasers-prism-aligned/preview-000438.png`.
+An independent placed-frame SF5 calculation predicts the three screen x
+coordinates as 0.240, 0.260 and 0.280 m (450, 550 and 650 nm lanes).
+The camera view shows all three separated spots. Its zero T4 field records
+are expected here: the aimed beams clear the bezel rims, and this rung has
+no downstream aperture.
+
+The complete Studio-built prism/lens/aperture/gobo scene also completed as
+`image-three-lasers-full/preview-000145.png`. It installed one T2 SF5 prism,
+one T2 N-BK7 lens, and five T4 apertures (the three laser bezels and both
+housing rings), and it shows three gobo spots. The last pass had 1,848 roots,
+899 receiver rows and two T4 field records. That proves the combined native
+chain is live, but it is not yet a resolved diffraction splash or a Phong/ray
+parity result.
+
+For the requested setup pictures, a separate Studio fixture turned on its
+existing light material rows 0, 2, 7 and 8 and rendered the wide hardware
+frame at `image-three-lasers-full-fill-wide/preview-000000.png`. A later
+top-down frame at `image-three-lasers-top-low-fill/preview-000000.png` turns
+the overhead and background light rows off and uses only the two table lights
+at 1.8 emission per RGB channel (versus 3.5 for the first wide view). These
+are real Studio-builder/native-worker images, with the same optical machine
+geometry as the isolated beam image. The top-down gobo is close to the image
+edge; the accepted frame still shows the table setup.
+
+The Studio flash bus was also exercised on this machine fixture. A 1 s
+exposure with a 100 ms flash routes four Studio light receivers through the
+existing trigger graph: their named emitter gains are zero before and after
+the flash, and 3, 2, 3.5 and 3.5 during it; the three unpatched lasers stay
+at gain 1. The native worker completed three exposure slices, with 174 roots
+in the integrating flash slice and 48 in the following laser-only slice.
+That gate uncovered a source-population mismatch when camera setup rebuilt
+the timed scene from the original rather than the primed fixture. It now
+uses the same primed initial configuration for that geometry update.
+`image-three-lasers-timed-studio-flash-fixed/preview-000003.png` is the
+integrated gate image; the wide static fill frame is the readable setup view.
+Phong transport through the prism/lens and the stronger T4 interaction remain
+open.
+
+### Canonical Studio laser/lens/pinhole/screen image
+
+The Turing Studio scene builder now gives only the declared forward laser face
+the emitting material. Before that correction, the closed laser body's back
+and sides launched roots away from the bench axis. The canonical exporter was
+rerun into `engine_toy/artifacts/light-table-preview`: its catalogue now has
+19 parts, including post heights derived from the laser, housing, and pinhole
+declarations so all three optical axes meet at the same table height.
+
+`engine_toy/artifacts/light-table-native-worker-gate/build-canonical-chain.mjs`
+uses that exported catalogue and Turing's actual `buildStudioPhotoFixtures` to
+place a 633 nm laser at z=-0.20 m, an f100 plano-convex housing at -0.08 m,
+the mounted pinhole at +0.02 m, and the gobo screen at +0.18 m relative to the
+stage origin. All other Studio light strength controls are zero. The resulting
+fixture has 10,226 authored triangles and only the laser's 16 front triangles
+emit. The Spectral worker prepared 1 T2 lens and 4 T4 apertures (1,310 rim
+patches) and completed a full 256-row ray image at
+`engine_toy/artifacts/light-table-native-worker-gate/image-canonical-chain-complete/preview-000016.png`.
+Its last photon pass recorded 1,924 receiver hits from 1,832 launched roots,
+1,161 T4 field records, and 2,052,194,304 bytes of three-band wave state.
+The bright red screen spot is therefore a real Studio-builder/native-worker
+result with the machine meshes present. The camera sits beyond the pinhole so
+the narrow field of view sees the screen rather than the pinhole housing.
+
+The browser's live Studio Phong view now registers the laser as a light.
+Spectral exports a preview cone and energy scale from the named Gaussian
+`RayBundleContract`; Turing applies it to samples of the laser's actual 16
+forward-face mesh triangles, preserving their summed area. If all face
+samples exceed the shader's 100-light array, it uses each emitter's area
+centroid so every placed emitter remains represented. A browser capture of a
+mounted laser illuminating the gobo card is
+`engine_toy/artifacts/light-table-preview/mounted-laser-phong-spot.png`.
+This Phong spot is a direct preview of the laser-to-card stage: it does not
+model refracted propagation through the lens and pinhole. The full chain
+image above is the native ray result.
+
+This scene exposed a real photon-map validation error: a native root can
+deposit at multiple diffuse hits, so the map's requirement `rows <= roots`
+rejected the assembled machine. It now bounds rows by storage capacity and
+requires a positive root count for nonempty rows. The full worker render and
+the focused caustic/optical suites (10/10) pass. The 633 nm named profile is
+still represented by the fixed:3 red lane at 650 nm for this image. The prism
+stage is recorded above. A second canonical scene replaced the gobo screen with
+the placed sensor card. Spectral now derives its `VectorBack` rectangle from
+the card body's canonical front-face triangles, `sensor` declaration, and
+`sensor-face` port, then applies the Studio rigid frame. The full native worker
+completed `image-canonical-sensor/preview-000053.png` and wrote
+`vector_events.npz`: 25,078 arrivals in 14 independent photon populations,
+at the placed face with the actual 650 nm transport lane. The focused optical
+suite passes 6/6. The event record is the measurement boundary for later
+photon-history transforms; its current ABI does not contain OPL or phase.
+
+### Studio worker native optical photon pass
+
+The managed Spectral photo worker now reads validated `fixtures.optical_elements`
+and lowers the placed singlets and circular apertures before exposure. A static
+fixed:3 caustic pass submits the existing Studio source population to native
+T1/T2/T4, uploads receiver photons to the existing GPU caustic hash, and keeps
+the ordinary camera gather and area-light path. A timed fixed:3 exposure also
+traces each captured light state before that interval's sensor dispatch; a
+dark interval clears the photon map. The status records actual native root
+counts, photon counts, T4 field records, and wave-state bytes. A circular
+pinhole smaller than the 60 um patch radius now uses half its opening radius,
+as required by the existing rim-region contract.
+
+Bounded real worker gates used one test emitter, one test receiver, and the
+canonical placed housing declaration. The static lens job completed at
+128x128 with 30 post-lens photons from 1,026 fixed:3 roots. Adding the
+canonical laser bezel installed 105 T4 patches and reserved 165,150,720
+bytes of wave state. A gate with all four declared openings (laser bezel,
+two housing rings, and mounted pinhole) installed 1,310 patches, reserved
+2,052,194,304 bytes, recorded eight T4 field events, and completed with
+34 receiver photons. These gates use simple test geometry and do not prove
+the complete machine mesh occlusion or a staged Studio bench image. A
+two-slice timed worker gate reported 1,026 roots and 28 photons in the
+bright slice, then zero roots and photons in the dark slice. The focused
+optical, caustic, atlas, native surface, and rim suites pass 27/27;
+Python compilation and `git diff --check` pass. Actual laser angular-law
+illumination, mesh sensor binding, Phong beam, and staged prism/gobo photos
+remain open. The fixed:3 red transport lane is 650 nm, not the HeNe 632.8 nm
+centre, so these photo gates are band-lane evidence only.
+
+### Placed physical T4 aperture lowering
+
+The managed Spectral checkout now lowers each canonical Studio circular
+`apertures` declaration with its matching `context_spheres` record and the
+same body's machine mesh. The mesh supplies the material assembly's actual
+outer radius; the declaration supplies opening, axis and thickness; the
+catalogue body's optical material feeds `LivePhysicalAperture`. In a rotated
+frame, the real 633 nm laser bezel resolves to a 2 mm opening, 1 mm thickness,
+4.5 mm outer radius and black anodized material. The housing's two rings and
+the mounted pinhole also lower to their canonical dimensions and materials.
+The existing `stop_rim_wave_regions` and `wave_context_nodes` compile the
+placed circumference into edge-aligned T4 patches through the optical graph.
+For the laser at a 60 um patch radius, that is 105 patches. Native graph
+installation with the existing T4 ABI succeeds, and a ray crossing one patch
+produces a field record. The combined optical, caustic, atlas, native surface
+and rim suites pass 27/27. This is a placed aperture/graph proof, not yet a
+worker photo or a complete staged bench. Patching every millimetre
+scale ring has a substantial cold arena allocation and needs bounded resource
+verification before the worker installs complete bench scenes.
+
+The resource check exposed a native default cost: with `wave_cohort_lanes=32`,
+the 105 laser patches reserved **1,761,607,680 bytes** of T4 state at pipeline
+creation. The existing `ensure_pipeline(wave_cohort_lanes=1)` contract keeps the
+same complete one-band graph under 64 MiB; a native ray still produces a
+field record. The source-population helper now installs an optional compiled
+T4 graph without clearing placed T2 contexts, requests one cohort per transport
+band, and reports field records, active arenas, and cold wave state. A coupled
+one-band test using the canonical laser rim, the housing singlet, and a
+downstream receiver verifies all three observations and emits a photon row.
+The full relevant focused suite remains 27/27. Multiband and every aperture
+on a full bench still require a measured resource and image run.
+
+### Photon records and the vector measurement boundary
+
+The existing full-scene native T5 bridge now accepts placed T2 singlets. It
+appends two entrance trigger triangles per lens without changing any authored
+Studio triangle or material index, then registers each exact conic payload
+and its geometric context sphere on the native tracer. A packed-scene test
+using the canonical housing declaration, a real native material buffer, and
+an opaque receiver verifies lens completion, first post-lens photon conversion,
+and `VectorBack` acceptance from the receiver's front face. The optical
+element, caustic and atlas regression suites pass 13/13. This proves the
+bridge contract; the Studio photo worker still has to dispatch that path.
+The source-population helper now submits each existing Studio `SourceRec12`
+root once to that bridge with amplitude squared equal to its emitter beta,
+drains native records while the pipeline runs, and produces photon rows from
+the completed-lens receiver strikes. The packed-scene test replays a root
+through this helper and compares its receiver point with the direct native
+trace. It still requires band-center frequency agreement; the Studio worker
+has not yet called the helper or installed the declared T4 apertures.
+
+The native CPU record now carries the completed T2 context bit and a separate
+non-delta-path bit. The first eligible receiver strike after the lens can be
+converted to Studio's existing 12-float caustic photon record, preserving the
+receiver material, arrival point and direction, source frequency, and native
+amplitude-derived flux. The existing `CausticPhotonMap` can upload these rows
+to its camera-gather hash. Its normal GPU photon rebake still uses the same
+hash builder. A frequency guard refuses to label a root as one wavelength if
+T2 refracted it using another spectral lane. The focused declaration, native
+surface, and caustic tests pass (13/13); the frequency guard's focused suite
+passes (8/8). This is a record/ingress contract, not yet a Studio photo job.
+
+The originating commits clarify the later context-boundary design:
+`8cdba76` defines the sensor card's front face in the machine mesh and
+`22b78a7` makes `VectorBack` record Studio caustic arrivals on a declared
+plane with position, direction, wavelength, power, and independent population.
+The current `VectorBack` receives photon rows from Studio's caustic map;
+the placed `sensor` declaration is preserved through Turing, but the Spectral
+worker does not yet instantiate that back from the card's mesh. T1 context
+spheres mark transport transitions, while the sensor face supplies the
+measurement surface for later smoothing of photon histories. Existing photon
+rows omit OPL and phase, so a phase-aware optic transform still needs a
+boundary-history record rather than an inferred phase from the sensor image.
+
+### Canonical Studio singlet lowering
+
+Managed Spectral checkout 18 now reads placed Studio `optic` and
+`context_spheres` records into the existing exact `CompoundLens` T2 payload.
+It uses the N-BK7 glass catalogue for every requested spectral lane, keeps
+the machine part's +Z flow and rigid placement, handles both convex-first
+housing and flat-first lamp prescriptions, and retains the declared geometric
+sphere. Tests generate the records from the real `engine_toy` machines and
+their Studio catalogue bridge: both singlets pass the exact local ray oracle.
+The adapter now generates the two native entrance proxy triggers and
+registers their parametric group with the declared sphere. A ray through the
+real housing declaration, offset from its axis at 633 nm, reaches a downstream
+screen with position, direction and OPL matching the wavelength-specific
+`CompoundLens` oracle. The proxy only triggers T2; it is not a rendered lens
+mesh. The worker still has to put these native events into Studio's photo
+transport; no Studio ray image is established by this test.
+
+Native CPU `drain_records()` now exposes the existing `RayIntent` context
+interaction flags on strike, terminal, miss and field records. The housing
+test confirms the proxy strike precedes the completed-lens flag and the
+downstream screen strike carries it. This gives the Studio photon handoff an
+explicit post-lens classification. The approved Release target rebuilt and
+five focused context tests pass. These flags mark completed transfers; they
+do not yet constitute per-boundary photon-history records or a footprint.
+
+### Placed exact-lens graph artifact
+
+Managed Spectral checkout 18 now lets the existing
+`compile_compound_lens_graph` carry a rigid `origin_m` and `axes_world` into
+its T2 payload, using `CompoundLens.build_native_payload`. The unplaced
+camera path still emits its original payload. The mechanical assembly now
+resolves a lens holder's front/back/center/stop datum to a rigid frame for
+nonrail placements and compiles matching world-space graph ports. Its original
++X centerline path retains the translated prescription and unchanged payload.
+The +Z assembly test checks the holder datum, exact T2 payload, and ports
+together. The full optical chain and transport graph suites pass (37/37) with
+the abstract tensor backend. Studio still needs the declaration installer and
+a ray photograph.
+
+### Vector sensor declaration carried through Studio
+
+Reading the originating commits exposed that the `sensor-card` declaration
+from outer `8cdba76` was omitted by Turing `be0fc375c`'s `optical_elements`
+packer. Managed Turing checkout 18 now includes `sensor` with the other
+canonical part declarations, and its photo validator checks the same exact
+catalogue value. The focused upload test includes the real sensor card and
+passes; the changed JS module passes `node --check`. This preserves the mesh
+sensor's identity in a Studio photo job. The Spectral worker does not yet
+turn that declaration into a `VectorBack` measurement.
+
+### Embedded T2 context and boundary-history update
+
+Managed Spectral checkout 18 now registers `SCALE_CONTEXT_KIND_PARAMETRIC_LENS`
+as a CPU exact-conic context. Pipeline creation binds the context's PLENS
+payload to one matching parametric triangle group whose proxy intersects its
+sphere. T1 crosses the sphere before the proxy, T2 still refines the existing
+exact conic, and T1 carries the exiting ray's OPL and complex amplitude onward.
+A +Z lens with an interior T4 stop reaches the downstream screen; the
+identity, +Z and 45-degree context crossings match the local lens oracle.
+The approved Release target built and 11 focused native tests pass. These
+edits are uncommitted; Studio still does not install the contexts.
+
+The owner identified vector mesh sensors as relevant to later transforms
+learned from photon history. The originating commits were read: Turing
+`be0fc375c` (Studio optics station), outer `8cdba76` (the machine part and
+sensor-card declarations), and Spectral `22b78a7` (`VectorBack`). The card's
+sensor is its actual meshed front face. `VectorBack` records caustic photon
+arrival position, direction, wavelength, power and independent population
+on that face, but presently receives terminal sensor arrivals and has no OPL
+or complex phase field. Context sphere crossings are transport boundaries;
+vector sensor samples are the existing measurement model for the future
+photon-history tuning. Do not collapse the two or claim a boundary-history
+record exists yet.
+
+### Native exact-lens frame update
+
+Managed Spectral checkout 18 now appends a checked rigid-frame trailer to
+the canonical PLENS conic/spectral payload through
+`CompoundLens.build_native_payload`. CPU T2 transforms an incoming world ray
+into the lens's local +X prescription, runs the existing exact conic evaluator,
+and returns its ray and per-surface optical events in world coordinates. An
+interior T4 stop uses the same local frame when it checks its arena. Framed
+payloads refuse GPU pipeline creation until that shader path has matching
+frame support. A native regression compares the exact result with
+`CompoundLens.trace` in identity, +Z table, and 45-degree frames, including
+the combined T1/T2 phase at a downstream surface; the payload
+test refuses mirrored and nonfinite axes. The Release module rebuilt and the
+frame, phase, OPL, and existing lens/T4 cases pass together (10 tests).
+These are uncommitted CPU T2 steps. A framed lens is not yet an embedded T2
+context, and the Studio worker has not installed it.
+
+### Native T1 OPL and phase update
+
+Managed Spectral checkout 18 now uses the T2/T4 positive phase sign in both
+CPU T1 propagation sites. Pipeline T1 adds the authored region's real index
+times segment length to `RayIntent.path_len`, using the resolved spectral lane
+or the fixed-band reference lane. A single-band native test first reproduced
+the erroneous 0.002 m geometric record inside a 1.5-index region and then
+passed with 0.003 m OPL and the corresponding phase. The Release native target
+rebuilt with one compiler job; the OPL, free-space phase, and four existing
+forward/reverse exact-lens/physical-aperture cases pass together (6 tests).
+These edits remain uncommitted. The broader OPL audit, arbitrary-frame T2
+context, and Studio installation remain open.
+
+### Later photo-boundary update
+
+Managed Turing checkout 18 now also validates and carries
+`fixtures.optical_elements` into the photo job config. Each part/body/kind
+declaration must equal `engine_toy/studio_parts.py`'s catalogue entry; every
+placed part's declarations must be complete, and its entries must share one
+proper rigid frame. The same test uses the real plano-convex housing and
+633 nm laser declarations; altered, missing, and crooked records are refused.
+`tests/test_meowdoku_marble_photo.py` passes **33/33**. This is an
+uncommitted server-boundary step. The Spectral worker still does not install
+the optical records, so there is still no lens/aperture ray result.
+
+The Turing review below **landed** as `f8cfea64f524dabc147300992391afe65361594a`
+(PR 1787). The live Turing checkout was left untouched: it is dirty, behind
+the landed revision, and supplies the currently running Meowdoku servers.
+
+- Managed Turing checkout 18, branch `codex/studio-light-table-continuation`:
+  `web_export.py` now copies `marble_optics_station.js` and
+  `marble_table_setup_view.js`; an export-contract test asserts both. These
+  edits are **uncommitted**. Five focused export tests pass. An isolated real
+  `web_export.py --skip-boards` export contains all 17 `lightTableParts` and
+  both modules. The board index and Wasm shell were copied from the existing
+  live build only for this isolated browser preview.
+- The isolated Studio page booted. Its optics station placed `p1` post on the
+  product table and a 633 nm `p2` laser on that post. The page's own Phong PNG
+  capture is at `engine_toy/artifacts/light-table-preview/mounted-laser-phong.png`.
+  It shows the hardware, not a projected beam or illuminated spot. No ray
+  photograph was taken; the static preview has no photo-job API.
+- Managed Spectral checkout 18, branch `codex/light-table-optical-context`:
+  its existing `_spectral_kernels` target built successfully in Release with
+  one compiler job, AVX2, a 420 s timeout, and Eigen from the real fftfree
+  tree. The existing forward one-band exact-lens/physical-aperture T4 test
+  passed. No Spectral source has been changed. This establishes a native
+  baseline, **not** a light-table T2 context or a Studio ray result.
+- At the first check, `optical_elements` stopped at Turing's `marble_photo.py`
+  fixture validation. The later photo-boundary update above now carries
+  those declarations; Spectral's `marble_preview_worker.py` still does not
+  install them. The +X-only PLENS refiner, context
+  ordering, OPL/phase mismatch, and footprint transfer remain the plan's
+  native work. Do not call the current thin-lens context the T2 singlet.
+
+The earlier status, checks, and next-step list below are historical receipts
+from the original handoff; their open-review and no-picture statements have
+been superseded by this dated update.
+
 Studio is the presentation engine for every finished image, in Phong, in ray
 tracing, or both (owner, 2026-12-05). The light table enters Studio as an
 *optics station*: missing pieces added to Studio's existing objects, not a new

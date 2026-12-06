@@ -48,6 +48,48 @@ def test_lasers_carry_their_profile_on_a_drawn_emitting_body(catalog):
         assert index in part["triangles"]["body"]
 
 
+def test_adjustable_posts_align_the_lens_and_pinhole_with_the_laser(catalog):
+    by_key = {part["key"]: part for part in catalog["parts"]}
+    laser = by_key["laser-module/laser_633nm_HeNe"]
+    laser_axis = next(body["emitter"]["face_center_m"][1]
+                      for body in laser["bodies"] if "emitter" in body)
+    regular = by_key["post-mount"]
+    regular_top = next(port["position"][1] for port in regular["ports"]
+                       if port["port_role"] == "fixture-mount")
+    reference = regular_top + laser_axis
+    targets = (
+        ("post-mount/housing-at-laser-axis", "optical-housing/plano-convex-f100", "optic"),
+        ("post-mount/pinhole-at-laser-axis", "mounted-pinhole", "apertures"),
+    )
+    for post_key, optic_key, kind in targets:
+        post = by_key[post_key]
+        top = next(port["position"][1] for port in post["ports"]
+                   if port["port_role"] == "fixture-mount")
+        optic = by_key[optic_key]
+        body = next(body for body in optic["bodies"] if kind in body)
+        local_axis = (body["optic"]["vertex_m"][1] if kind == "optic"
+                      else body["apertures"][0]["center_m"][1])
+        assert top + local_axis == pytest.approx(reference, abs=1e-9)
+
+
+def test_declared_prism_center_meets_laser_axis_on_its_block(catalog):
+    by_key = {part["key"]: part for part in catalog["parts"]}
+    post = by_key["post-mount"]
+    post_top = next(port["position"][1] for port in post["ports"]
+                    if port["port_role"] == "fixture-mount")
+    laser = by_key["laser-module/laser_633nm_HeNe"]
+    laser_axis = next(body["emitter"]["face_center_m"][1]
+                      for body in laser["bodies"] if "emitter" in body)
+    prism = by_key["equilateral-prism"]
+    sphere = next(sphere for body in prism["bodies"]
+                  for sphere in body.get("context_spheres", ())
+                  if sphere["role"] == "prism")
+    block = by_key["optical-block/prism-at-laser-axis"]
+    deck = next(port["position"][1] for port in block["ports"]
+                if port["port_role"] == "deck")
+    assert deck + sphere["center_m"][1] == pytest.approx(post_top + laser_axis, abs=1e-9)
+
+
 def test_every_part_stands_on_one_ground_anchor_and_mounts_by_one_port(catalog):
     for part in catalog["parts"]:
         roles = [p["port_role"] for p in part["ports"]]
