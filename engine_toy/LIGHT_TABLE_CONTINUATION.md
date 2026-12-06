@@ -2,6 +2,37 @@
 
 ## 2026-12-06 lighting and atmospheric-trail direction (Codex)
 
+### Marble Studio walking view and ribbon state, 2026-12-06
+
+Turing `e0a4c341336c9bae128da7ece00f62e3537e6c94` connects the existing
+Living Map walking controller to Marble Studio's visual preview, room camera,
+and collision boxes built from the room walls and current table, programmer,
+gobo and optics parts. The Studio checkbox is under **Marble size & physical
+properties**. The browser check moved the player 1.03 m sideways and then
+forward to Z 0.86 m, where its 0.25 m collision radius stopped at the table.
+The present player has horizontal collision and a 1.65 m eye height; vertical
+gravity and a native dynamic body are not yet connected. This is a Studio
+integration, not the separate Living Data Map demo.
+
+The same commit guards bench-supported optics X/Z inputs before scene rebuild,
+so an out-of-bounds laser edit no longer disposes the product-table glass.
+It also includes the Living Map controller and the existing WASM shell in the
+canonical static export. Focused walking, bench bounds and JavaScript syntax
+checks passed; the browser export was loaded and exercised in Marble Studio.
+Review `26872c153e1f46ac8286bb9e6b2fac37` is pending.
+
+Turing `38101397938c589e5c6d40249402b46b838a8b12` makes the Phong laser
+ribbon pass explicitly two-sided when a preceding pass has face culling on,
+then restores the prior culling state. The focused GL-state check passes for
+both inherited culling states. Review `3900f71f0c7741d4b14553c70bef2cf9`
+is pending. The ribbon remains a decorative Phong visualization. Native T5
+currently applies atmospheric absorption along segments (`atmo_abs`) but has
+no volume-scattering event or camera in-scattering contribution. Spectral's
+existing `ExtinctionGrid` is additional Beer attenuation only; its medium
+schema deliberately leaves the scattering/absorption split and phase law
+unknown without authored material parameters. These are the native seams to
+resolve before claiming a baked diffusion trail.
+
 ### Phong laser ribbon receipt, 2026-12-06
 
 Turing commit `bf59477898f1bd7a198ca7ab930761857c76172c` adds a
