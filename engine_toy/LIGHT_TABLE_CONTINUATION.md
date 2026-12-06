@@ -1,5 +1,39 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 T5 first-surface and amplitude repair (Codex)
+
+Managed Spectral head `6dd9e6532dca0bc6eb178e4988ba7395ed39f64e`
+repairs two concrete CPU/GPU T5 disagreements. The camera side record's
+vertex zero is the **first surface hit**, not a virtual sensor endpoint.
+Previously CPU T5 allowed a delta glass vertex to connect and returned a
+unit sensor response there; GPU T5 rejected that delta vertex. Both now
+reject delta connection endpoints and evaluate the actual first surface's
+material response. The GPU-resident packer no longer labels that surface
+as a sensor endpoint. The GPU material evaluator also takes the square root
+of MatBuf slot 2's **power** reflectance when T5 needs amplitude magnitude,
+matching the CPU material cache and T3 beta convention.
+
+The Release `_spectral_kernels` build passed. `tests/t5_cpu_gpu_parity.py`
+now compares untone-mapped linear accumulators on its diffuse fixture and a
+small glass pane across the connector, then checks that a one-bounce camera
+path ending on delta glass contributes zero on CPU and GPU. It passed three
+runs; the two repeated runs gave relative L2 below `3.1e-7` for both
+diffuse and connector-glass cases. The focused native BDPT and Studio optic
+suites passed `21/21` with the outer workspace and engine_toy on
+`PYTHONPATH`. The old large-pane, two-bounce parity setup gave strongly
+varying GPU/CPU totals in a scene that also changes and splits camera subpaths;
+its earlier failure is retained in the ignored diagnostic artifacts, not
+claimed as a controlled connector comparison.
+
+The saved Studio 4×4 T5 diagnostic after this repair still produced roughly
+`2.11e15` raw image units with a minimum positive strategy PDF near
+`1.29e-28`. That is smaller than the prior run but remains far beyond a
+credible calibrated photo. Root PDF normalization and developed-room path
+geometry still need an oracle-level check. The existing straight-line
+connection through refractive material (Fresnel attenuation without a
+Snell-bent route) also remains a known physical limitation; the audit in
+Spectral's `WORKPLAN_and_AUDIT.md` identifies it separately.
+
 ## 2026-12-05 completed browser gobo handoff (Codex)
 
 The real Studio page at `http://127.0.0.1:8770/marble_studio.html` loaded
