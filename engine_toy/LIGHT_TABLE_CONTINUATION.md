@@ -1,5 +1,23 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 screen-facing Phong diagnostic (Codex)
+
+The signed-in Studio browser was taken out of the top-down setup camera,
+orbited to the laser side of the vertical screen, and its free camera was
+raised to seven Studio units above the floor. The resulting real 875×799
+Phong PNG is retained at
+`artifacts/light-table-native-worker-gate/real-studio-phong-screen-facing-diagnostic.png`
+(SHA-256 `2b9d3abf30696894b64800623706c94b8975a02a93e578c7a0954088c9154c07`).
+Three very faint colored points appear above a framed gray surface, while
+the surface itself shows no resolved three-color native UV marks. The
+normalized native UV notice had been active earlier in the same Studio page,
+but the PNG alone does not identify whether these points are direct Phong
+laser preview on the room or the native screen page. The picture therefore
+contradicts any claim that this visible Phong frame matches the completed
+native screen-side ray image. The browser automation stopped while restoring
+the top-down view because it could not verify the Chrome URL; the last
+confirmed live camera was screen-facing, free pointing, with height 7.
+
 ## 2026-12-06 signed-in Studio photo and gobo preview (Codex)
 
 The staged `Three lasers · subdued top` profile was restored in the real
