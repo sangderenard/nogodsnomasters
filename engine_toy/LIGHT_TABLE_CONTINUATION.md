@@ -1,5 +1,26 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 native merge location audit (Codex)
+
+A one-run temporary profile of the exact 128 px, three-laser bench is retained
+at `artifacts/light-table-native-worker-gate/vcm-location-128.log` and its
+image at `image-three-lasers-native-gobo-vcm-location-128/`. This pass had
+49,152 sensor roots, 2,425 stored light vertices, 77,150 local merge matches,
+and 25,741 positive merge bands. The first camera surface contributed
+`0.365748` merge RGB energy. Later camera surfaces contributed `393.868`,
+almost entirely one path of `393.292` at world position
+`(7.3152, 1.9636, -2.6215)` and image row/column `(35.15, 105.76)`.
+The all-pairs connection pass contributed `15.30`. This sample is dominated
+by a distant room path and is not evidence of calibrated gobo illumination.
+The previous unprofiled full bench had only `0.384923` total merge energy,
+showing that the later-path tail can be highly unstable across runs. The
+temporary profiling source edits were removed after the audit; the managed
+Spectral checkout remains at `59b7472` with a clean source tree. The
+canonical `_spectral_kernels` binary rebuilt successfully after the restore.
+Investigate
+the later-path PDF/throughput chain and isolate the first-surface screen
+response before changing image exposure or altering the bench optics.
+
 ## 2026-12-06 CPU VCM on the exact bench (Codex)
 
 Managed Spectral head `59b7472fa42adc358966693a780bda4eeddf712e`
