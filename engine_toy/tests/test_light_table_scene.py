@@ -107,6 +107,39 @@ def test_programmer_declares_bench_input_laser_outputs_and_remote_pots():
     assert all(p["kind"] == "electrical-contact" for p in ports if p["port_role"] != "ground-anchor")
 
 
+def test_convenience_pot_declares_its_three_contacts_and_wiper_setting():
+    graph = ltp.convenience_pot(fraction=.35).build_graph()
+    controller = next(node for node in graph["nodes"] if node.get("part_role") == "controller")
+    assert controller["pot_fraction"] == .35
+    assert controller["pot_resistance_ohm"] == 10_000
+    contacts = {port["port_role"] for node in graph["nodes"] for port in node.get("ports", ())
+                if port["kind"] == "electrical-contact"}
+    assert contacts == {"pot-reference", "pot-wiper", "pot-return"}
+    placements = [lts.Placement("supply", ltp.bench_supply(), (-.5, 1, 0)),
+                  lts.Placement("programmer", ltp.stage_programmer(1), (.5, 1, 0)),
+                  lts.Placement("green", ltp.laser_module(), (0, 1, 1)),
+                  lts.Placement("trim", ltp.convenience_pot(.35), (.2, 1, .4))]
+    doc = lts.compose_programmed_lasers(placements, {0: "green"},
+                                        pot_channels={0: "trim"}, floor_y_m=0)
+    run = next(e for e in doc["edges"] if e["identity"] == "pot-0-lead/pot-0-lead.run")
+    assert [core["role"] for core in run["conductors"]] == ["reference", "wiper", "return"]
+    assert run["cable_length_m"] > 0
+    connected = {p["connected_to"] for node in doc["nodes"]
+                 if node.get("placement") == "pot-0-lead" for p in node.get("ports", ())}
+    assert "trim/light_table.pot.case.jack_wiper" in connected
+    assert "programmer/light_table.programmer.console.pot_0_return" in connected
+    _, gains = lts.programmed_steady_gains(doc, {0: 1.0})
+    assert .34 < gains[0] < .36
+    _, turned = lts.programmed_steady_gains(doc, {0: 1.0}, {0: .7})
+    assert .69 < turned[0] < .71
+    moved = [*placements[:-1], lts.Placement("trim", ltp.convenience_pot(.35), (2, 1, .4))]
+    longer = lts.compose_programmed_lasers(moved, {0: "green"},
+                                           pot_channels={0: "trim"}, floor_y_m=0)
+    assert next(e["cable_length_m"] for e in longer["edges"] if e["identity"] ==
+                "pot-0-lead/pot-0-lead.run") > run["cable_length_m"]
+    assert lts.programmed_steady_gains(longer, {0: 1.0})[1][0] != gains[0]
+
+
 def test_programmed_lasers_are_connected_by_real_routed_machine_cables():
     placements = [lts.Placement("supply", ltp.bench_supply(), (-0.5, 1, 0)),
                   lts.Placement("programmer", ltp.stage_programmer(), (0.5, 1, 0)),

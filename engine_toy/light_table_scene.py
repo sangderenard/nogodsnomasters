@@ -148,8 +148,8 @@ def compose(placements, wires=()) -> dict:
     return doc
 
 
-def compose_programmed_lasers(placements, laser_channels, *, floor_y_m=None,
-                              slack_fraction=0.12) -> dict:
+def compose_programmed_lasers(placements, laser_channels, *, pot_channels=None,
+                              floor_y_m=None, slack_fraction=0.12) -> dict:
     """Place the bench feed and each programmer-to-laser Machine cable.
 
     ``placements`` names the existing ``supply`` and ``programmer`` machines
@@ -159,7 +159,7 @@ def compose_programmed_lasers(placements, laser_channels, *, floor_y_m=None,
     retains the copper conductors, connected terminal identities, sagged
     route and measured resistance when composed with the hardware.
     """
-    from light_table_cabling import laser_lead
+    from light_table_cabling import laser_lead, pot_lead
 
     placements = tuple(placements)
     if len({p.name for p in placements}) != len(placements):
@@ -171,6 +171,9 @@ def compose_programmed_lasers(placements, laser_channels, *, floor_y_m=None,
         raise ValueError("Programmer channels are numbered zero to three")
     if len(set(laser_channels.values())) != len(laser_channels):
         raise ValueError("Each programmer channel needs a separate laser placement")
+    pot_channels = dict(pot_channels or {})
+    if not set(pot_channels).issubset(laser_channels) or len(set(pot_channels.values())) != len(pot_channels):
+        raise ValueError("Each connected remote pot needs one laser channel and its own placement")
     base = compose(placements)
     ports = {}
     for node in base["nodes"]:
@@ -199,8 +202,22 @@ def compose_programmed_lasers(placements, laser_channels, *, floor_y_m=None,
         name = f"laser-{channel}-lead"
         cables.append(Placement(name, laser_lead(name, output, load,
                       slack_fraction=slack_fraction, floor_y=floor_y_m), (0, 0, 0)))
+    for channel, pot in sorted(pot_channels.items()):
+        def contacts(placement, prefix):
+            result = {role: ports.get((placement, f"{prefix}{role}"))
+                      for role in ("reference", "wiper", "return")}
+            if any(port is None or port["kind"] != "electrical-contact"
+                   for port in result.values()):
+                raise ValueError(f"{placement}: missing three remote-pot contacts")
+            return result
+        name = f"pot-{channel}-lead"
+        cables.append(Placement(name, pot_lead(name,
+                      contacts("programmer", f"pot-{channel}-"),
+                      contacts(pot, "pot-"), slack_fraction=slack_fraction,
+                      floor_y=floor_y_m), (0, 0, 0)))
     doc = compose((*placements, *cables))
     doc["programmed_lasers"] = dict(sorted(laser_channels.items()))
+    doc["programmed_pots"] = dict(sorted(pot_channels.items()))
     return doc
 
 
@@ -291,7 +308,7 @@ def drive_circuit(doc, circuit: str):
     return CircuitGraph(circuit, branches, ports=("supply", "gnd"), label="laser drive")
 
 
-def programmed_drive_circuit(doc, pot_fractions):
+def programmed_drive_circuit(doc, pot_fractions, remote_pot_fractions=None):
     """One 5 V circuit with a shared feed and a switched current-regulated
     output for each connected laser. Cable resistance comes from the placed
     Machine conductors, including the common bench lead. The pot is the
@@ -321,6 +338,37 @@ def programmed_drive_circuit(doc, pot_fractions):
             raise ValueError(f"{name}: missing {role} copper resistance")
         return core["resistance_ohm"]
 
+    remote_pots = doc.get("programmed_pots", {})
+    if remote_pot_fractions is not None and set(remote_pot_fractions) != set(remote_pots):
+        raise ValueError("Remote pot settings must name every wired convenience pot")
+
+    def remote_fraction(channel):
+        placement = remote_pots[channel]
+        pot = next((n for n in doc["nodes"] if n.get("placement") == placement
+                    and "pot_resistance_ohm" in n), None)
+        if pot is None:
+            raise ValueError(f"Remote pot {placement} has no placed resistor")
+        setting = (pot["pot_fraction"] if remote_pot_fractions is None
+                   else remote_pot_fractions[channel])
+        if isinstance(setting, bool) or not isinstance(setting, (int, float)) or not math.isfinite(setting) or not 0 <= setting <= 1:
+            raise ValueError(f"Remote pot {placement} setting must be 0..1")
+        total = pot["pot_resistance_ohm"]
+        sense = next((n["pot_sense_input_ohm"] for n in doc["nodes"]
+                      if n.get("placement") == "programmer" and "pot_sense_input_ohm" in n), None)
+        if not isinstance(sense, (int, float)) or not math.isfinite(sense) or sense <= 0:
+            raise ValueError("Programmer needs a finite pot-sense impedance")
+        name = f"pot-{channel}-lead"
+        divider = CircuitGraph(f"remote_pot_{channel}", (
+            Branch("reference_copper", "supply", "pot_top", "resistor", resistance(name, "reference")),
+            Branch("upper_track", "pot_top", "pot_wiper", "resistor", max(1e-6, total*(1-setting))),
+            Branch("lower_track", "pot_wiper", "pot_bottom", "resistor", max(1e-6, total*setting)),
+            Branch("return_copper", "pot_bottom", "gnd", "resistor", resistance(name, "return")),
+            Branch("wiper_copper", "pot_wiper", "sense", "resistor", resistance(name, "wiper")),
+            Branch("sense_input", "sense", "gnd", "resistor", sense),
+        ), ports=("supply", "gnd"), label="three-wire remote laser pot")
+        potential = divider.solve(0, reference="gnd", driven={"supply": 1.0})
+        return max(0.0, min(1.0, float(potential["sense"].real)))
+
     feed_pos = resistance("bench-feed", "positive")
     feed_neg = resistance("bench-feed", "return")
     source_r = 0.01  # bench supply's estimated output resistance, as in drive_circuit
@@ -332,6 +380,8 @@ def programmed_drive_circuit(doc, pot_fractions):
         fraction = pot_fractions[channel]
         if isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not math.isfinite(fraction) or not 0 <= fraction <= 1:
             raise ValueError(f"Laser {channel} pot must be a fraction from 0 to 1")
+        if channel in remote_pots:
+            fraction *= remote_fraction(channel)
         pos = resistance(f"laser-{channel}-lead", "positive")
         neg = resistance(f"laser-{channel}-lead", "return")
         if fraction == 0:
@@ -424,6 +474,7 @@ def run_drive(doc, circuit: str, *, seconds: float, switch_on_s: float = 0.0,
 
 
 def programmed_state_at_tick(placements, laser_channels, pot_fractions, *,
+                             pot_channels=None, remote_pot_fractions=None,
                              floor_y_m=None, slack_fraction=0.12):
     """Resolve the current Machine placement and pot settings for one Studio
     exposure tick. The caller supplies the present scene on every tick; cable
@@ -431,20 +482,20 @@ def programmed_state_at_tick(placements, laser_channels, pot_fractions, *,
     from those values before rays sample this state. No initial-state gain is
     frozen across the exposure.
     """
-    doc = compose_programmed_lasers(placements, laser_channels,
+    doc = compose_programmed_lasers(placements, laser_channels,pot_channels=pot_channels,
                                     floor_y_m=floor_y_m,
                                     slack_fraction=slack_fraction)
-    currents, gains = programmed_steady_gains(doc, pot_fractions)
+    currents, gains = programmed_steady_gains(doc, pot_fractions, remote_pot_fractions)
     sync_programmed_emitters(doc, gains)
     return doc, currents, gains
 
 
-def programmed_steady_gains(doc, pot_fractions):
+def programmed_steady_gains(doc, pot_fractions, remote_pot_fractions=None):
     """Solve the settled DC programmer network without marching capacitor
     transients across a long photographic exposure. The same CircuitGraph
     and Machine cable resistances feed the timed dt route below.
     """
-    circuit = programmed_drive_circuit(doc, pot_fractions)
+    circuit = programmed_drive_circuit(doc, pot_fractions, remote_pot_fractions)
     supply = next(n["supply_volts"] for n in doc["nodes"]
                   if n.get("placement") == "supply" and "supply_volts" in n)
     potentials = circuit.solve(0, reference="gnd", driven={"supply": supply})
@@ -460,17 +511,20 @@ def programmed_steady_gains(doc, pot_fractions):
 
 
 def run_programmed_table(doc, pot_fractions, *, seconds: float,
-                         switch_on_s: float = 0.0, dt: float = 2e-6, stops=()):
+                         switch_on_s: float = 0.0, dt: float = 2e-6, stops=(),
+                         remote_pot_fractions=None):
     """Step all connected programmer channels through the existing dt runner.
 
     The returned log carries one solved current and optical gain per channel
     at each round. A disconnected or switched-off channel cannot emit light.
     """
-    graph = programmed_drive_circuit(doc, pot_fractions)
+    graph = programmed_drive_circuit(doc, pot_fractions, remote_pot_fractions)
     channels = doc["programmed_lasers"]
     members = {"supply", "programmer", "bench-feed"}
     members.update(channels.values())
     members.update(f"laser-{channel}-lead" for channel in channels)
+    members.update(doc.get("programmed_pots", {}).values())
+    members.update(f"pot-{channel}-lead" for channel in doc.get("programmed_pots", {}))
     supply = next(n["supply_volts"] for n in doc["nodes"]
                   if n.get("placement") == "supply" and "supply_volts" in n)
     return run_drive(doc, "programmed_lasers", seconds=seconds,

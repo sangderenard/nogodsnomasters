@@ -872,7 +872,8 @@ def stage_programmer(laser_channels: int = 3) -> Machine:
                        (0.0, half[1], 0.0), half,
                        mass_kg=_box_mass(half, 780.0), material="black_matte_paint",
                        part_role="controller", attributes={"laser_channels": laser_channels,
-                                                            "supply_nominal_v": kit("cps_supply_v")})
+                                                            "supply_nominal_v": kit("cps_supply_v"),
+                                                            "pot_sense_input_ohm": 1e6})
     _port(case, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, half[2],
           role="ground-anchor")
     rear = -half[2]
@@ -892,6 +893,43 @@ def stage_programmer(laser_channels: int = 3) -> Machine:
                   (0.0, 0.0, -1.0), 0.7e-3, mating=False,
                   role=f"pot-{channel}-{pole}")
     m.parts = [case]
+    return m
+
+
+def convenience_pot(fraction: float = 1.0, resistance_ohm: float = 10_000.0) -> Machine:
+    """An on-table three-terminal laser trim control plugged into the console.
+
+    The wiper setting belongs to this Machine, while the programmer owns its
+    channel assignment. The resistance is an authored estimate until a
+    particular potentiometer part is selected.
+    """
+    if not isinstance(fraction, (int, float)) or not math.isfinite(fraction) or not 0 <= fraction <= 1:
+        raise ValueError("convenience pot fraction must be between zero and one")
+    if not isinstance(resistance_ohm, (int, float)) or not math.isfinite(resistance_ohm) or resistance_ohm <= 0:
+        raise ValueError("convenience pot resistance must be positive")
+    half = (0.018, 0.006, 0.014)
+    m = _machine("convenience-pot", "On-table laser drive pot",
+                 "Three-terminal 10 kΩ estimated control; its wiper reports the placed setting.")
+    case = MachinePart("light_table.pot.case", "structural-member",
+                       (0.0, half[1], 0.0), half,
+                       mass_kg=_box_mass(half, 780.0), material=BENCH_MATERIAL,
+                       part_role="controller", attributes={"pot_fraction": float(fraction),
+                                                           "pot_resistance_ohm": float(resistance_ohm)})
+    _port(case, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, half[2],
+          role="ground-anchor")
+    for index, pole in enumerate(("reference", "wiper", "return")):
+        _port(case, f"jack_{pole}", "electrical-contact",
+              ((index - 1) * 0.007, half[1], -half[2]), (0.0, 0.0, -1.0),
+              0.7e-3, mating=False, role=f"pot-{pole}")
+    knob_r, knob_h = 0.005, 0.004
+    knob = MachinePart("light_table.pot.knob", "structural-member",
+                       (0.0, 2*half[1]+knob_h/2, 0.0), (knob_r, knob_h/2, knob_r),
+                       mass_kg=_drum_mass(knob_r, knob_h, ALUMINIUM_KG_M3),
+                       material="aluminium", part_role="control-knob",
+                       attributes={"shape": "drum", "drum_axis": list(UP),
+                                   "drum_radius_m": knob_r, "drum_length_m": knob_h})
+    m.parts = [case, knob]
+    m.lines = [_contact("light_table.pot.case_to_knob", case.identity, knob.identity)]
     return m
 
 
@@ -1017,4 +1055,5 @@ LIGHT_TABLE_PARTS = {
     "laser-module": laser_module,
     "lamp-housing": lamp_housing,
     "bench-supply": bench_supply,
+    "convenience-pot": convenience_pot,
 }

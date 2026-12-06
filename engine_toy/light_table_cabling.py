@@ -68,31 +68,48 @@ def laser_lead(identity, supply_ports, load_ports, *, slack_fraction=0.12,
     records with world-space positions in metres. The cable keeps all four
     terminal identities; it does not pretend to solve the supply/diode circuit.
     """
-    for end in (supply_ports, load_ports):
-        if set(end) != {"positive", "return"}:
-            raise ValueError("Laser lead needs positive and return contacts at both ends")
+    return _routed_lead(identity, supply_ports, load_ports, ("positive", "return"),
+                        slack_fraction=slack_fraction, floor_y=floor_y,
+                        temperature_c=temperature_c)
+
+
+def pot_lead(identity, programmer_ports, pot_ports, *, slack_fraction=0.12,
+             floor_y=None, temperature_c=20.0):
+    """The three-core Machine cable from a programmer pot port to its wiper."""
+    return _routed_lead(identity, programmer_ports, pot_ports,
+                        ("reference", "wiper", "return"),
+                        slack_fraction=slack_fraction, floor_y=floor_y,
+                        temperature_c=temperature_c)
+
+
+def _routed_lead(identity, source_ports, load_ports, roles, *, slack_fraction,
+                 floor_y, temperature_c):
+    for end in (source_ports, load_ports):
+        if set(end) != set(roles):
+            raise ValueError(f"{identity}: lead needs {roles} contacts at both ends")
         for port in end.values():
             if port.get("kind") != "electrical-contact" or not port.get("identity") or len(port.get("position", ())) != 3:
-                raise ValueError("Laser lead endpoints need named electrical contacts")
-    midpoint = lambda end: tuple((float(end["positive"]["position"][k]) +  # noqa: E731
-                                  float(end["return"]["position"][k]))/2 for k in range(3))
-    points = relaxed_cable_route(midpoint(supply_ports), midpoint(load_ports),
+                raise ValueError(f"{identity}: lead endpoints need named electrical contacts")
+    midpoint = lambda end: tuple(sum(float(end[role]["position"][k]) for role in roles)/len(roles)  # noqa: E731
+                                 for k in range(3))
+    points = relaxed_cable_route(midpoint(source_ports), midpoint(load_ports),
                                  slack_fraction=slack_fraction, floor_y=floor_y)
     service = authored({"identity": "light-table.5vdc", "arrangement": "dc-two-wire",
                         "line_voltage_v": 5.0, "frequency_hz": 0.0,
                         "line_neutral_voltage_v": None}, "electrical-service",
                        "Existing bench supply feeds the stage programmer")
-    specimen = flexible_power(identity, "industrial", 20, ("positive", "return"), service)
+    specimen = flexible_power(identity, "industrial", 20, roles, service)
     cable = build_cable(specimen, identity=identity, points=points,
                         preview_radius_m=0.002, temperature_c=temperature_c)
-    for part, end in zip(cable.parts, (supply_ports, load_ports)):
-        positive = part.ports[0]
-        positive.position = np.asarray(end["positive"]["position"], dtype=float)
-        positive.connected_to = end["positive"]["identity"]
-        part.ports.append(PartPort(f"{part.identity}.return", part.identity,
-                                   "electrical-cable-end",
-                                   np.asarray(end["return"]["position"], dtype=float),
-                                   positive.direction.copy(), positive.radius_m, False,
-                                   connected_to=end["return"]["identity"],
-                                   fluid="electricity"))
+    for part, end in zip(cable.parts, (source_ports, load_ports)):
+        first = part.ports[0]
+        first.position = np.asarray(end[roles[0]]["position"], dtype=float)
+        first.connected_to = end[roles[0]]["identity"]
+        for role in roles[1:]:
+            part.ports.append(PartPort(f"{part.identity}.{role}", part.identity,
+                                       "electrical-cable-end",
+                                       np.asarray(end[role]["position"], dtype=float),
+                                       first.direction.copy(), first.radius_m, False,
+                                       connected_to=end[role]["identity"],
+                                       fluid="electricity"))
     return cable

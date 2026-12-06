@@ -29,8 +29,15 @@ Machine cable mesh for Phong and native photo geometry; it reuses a compiled
 cable graph while only the pot changes. The laser control shows its requested
 drive fraction and the current solved output. These Studio changes are under
 review, so this is a branch integration receipt rather than a landed runtime
-result. Remote convenience potentiometers remain declared programmer ports,
-without a placed pot Machine or its three-conductor cable.
+result. The follow-on branch adds a placed convenience-pot Machine with
+reference, wiper and return contacts. Its three-conductor cable uses
+MachineSim's relaxed route, measured length, terminal connections and copper
+resistance. The programmer senses its wiper through the existing circuit
+solver and multiplies that remote trim by the laser's own requested drive.
+Turing's Optics station can assign one remote pot to a placed laser and adjust
+it on the table; the Studio electrical route includes the pot and its Machine
+cable mesh. Focused Python circuit and JavaScript exposure-frame checks pass.
+These changes await separate workspace and Turing reviews.
 
 ## 2026-12-06 lighting and atmospheric-trail direction (Codex)
 
