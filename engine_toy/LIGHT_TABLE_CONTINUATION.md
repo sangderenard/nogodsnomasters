@@ -42,6 +42,37 @@ The table setup view's Node check passes. The broader
 `captured` hash assertion (`d331bab9…` actual, `be5f1adb…` expected), the
 same mismatch recorded on the untouched branch head earlier in this report.
 
+### Browser-submitted routed exposure
+
+The real Studio browser's camera RoutingGridView was patched through its
+existing server graph: `Flash` -> `rack:center` -> the three lasers and
+`studio:6,7,8`. Firing the Phong flash displayed those six active receivers.
+The browser then submitted a 128 px, 0.1 s native photo with this graph and
+the captured Studio scene. The first worker attempt failed at startup because
+the isolated test server's Python path omitted the managed Turing `src`
+package. Restarting that server with the managed Turing and Spectral roots on
+`PYTHONPATH` let the same job complete. This was a launch environment repair;
+no renderer source was changed for it.
+
+An initial completed browser exposure at digest `27ecb00260e7d187...` had
+continuous room lighting after the flash. In the browser, the four other
+nonzero Studio light strengths and the shop-light rack dimmer were then set
+to zero, while the routed upper fill stayed at 0.10 and the table lights at
+2.00. The second completed exposure is the saved job at digest
+`fb6e477deeb235757bf61b1bb078ae58e0fc50ef6ef5d2258772004c8d476434`
+under `engine_toy/artifacts/light-table-studio-server-state-retained/content/
+users/account/1/assets/marble_photos/`. Its `status.json` reports a complete
+photo, one native gobo UV archive for the flash slice, and 23 caustic photons
+from 2,580 source rays during that slice. The screen-path counter is
+`[8,1,7]` at 450, 550 and 650 nm, all 16 carrying both prism and lens
+flags. The post-flash slice has **zero** caustic source rays and photons.
+`config.json` retains the seven graph edges; `effective_config.json` gives
+zero gains to both shop emitters. The Studio Phong view displays the native
+gobo UV amplitude preview with an explicit uncalibrated label. The ray photo
+camera is still framed on the small central subject, so its 128 px PNG is
+dark and noisy; the screen-path and UV receipts, not that image alone, prove
+the optical route. No resolved T4 diffraction fringe is claimed.
+
 ### Live Studio photo and gobo preview receipt
 
 The managed Turing server served a retained, hash-checked fountain release on
