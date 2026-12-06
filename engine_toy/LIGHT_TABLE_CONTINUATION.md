@@ -1,5 +1,43 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 emitter replay and T5 beta correction (Codex)
+
+Managed Spectral head `ebacab9727149ed604d28551bdf686b9a65d070f`
+repairs two independent SourceRec12 replay errors. The native emitter sampler
+starts each ray `EPS*200 = 2e-7 m` beyond its emitting face, but the Studio
+native photon and T5 replay paths had submitted the stored face position
+directly. On the exact 2,736-root bench, 1,195 light subpaths then hit their
+own emitter triangle at zero distance. Both replay paths now share the
+native launch offset at `submit_rays`, while SourceRec12 keeps its face
+position for the existing timed relocation and area-NEE contracts. The
+light-only exact-bench audit now has zero self-hits and about 1,906 gobo
+arrivals at vertex 2, up from about 1,032. The ordinary GPU Studio caustic
+photo retains three separate spots, and its independent native UV page rose
+from 698 to 1,296 gobo hits for one photon population with unchanged peak
+bins `(151,103)`, `(151,123)`, `(151,141)` for 450/550/650 nm.
+
+The native emitter spectral root is already linear beta `area * emission /
+sample_count`. The caustic photon pass takes `sqrt(beta)` because it later
+squares amplitude into flux. Studio T5 consumes beta directly, so its replay
+now submits the recorded linear value. The full 128 px screen-side T5 bench
+completed with 49,152 camera roots, 13,425 light vertices, zero connection
+overflow, all-pairs RGB energy `0.02966`, and merge RGB energy `0.000308863`.
+Before that beta correction, a run with the corrected launch point had
+all-pairs `177.9` and merge `1.74647`; the populations are independently
+sampled, so these figures show the scale error rather than pixel parity.
+The native preview still auto-exposes a broad noisy connection field. This
+run does not establish calibrated Phong/ray brightness or convergence.
+
+The regression test replays actual native roots and rejects own-triangle
+first hits; a separate bridge test checks linear T5 beta and the native
+launch point. The focused native-emitter, Studio optical, region, and atlas
+suites passed `39/39`; the native-emitter suite alone passed `17/17`. The
+exact-bench light-only audit script and logs are retained under
+`artifacts/light-table-native-worker-gate/`. The original SourceRec12-face
+offset attempt was reverted because timed relocation projects face points;
+its transient test failure is explained by that boundary and is not an
+unresolved failing test.
+
 ## 2026-12-06 merge weight and film orientation (Codex)
 
 Managed Spectral head `513263264e982080038e603e7d9565d709bbf339`
