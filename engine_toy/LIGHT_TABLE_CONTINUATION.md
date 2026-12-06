@@ -1,5 +1,36 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 focused Studio ray-card audit (Codex)
+
+The signed-in Studio browser completed a third native T5 job,
+`3f07db8063adcbacc7d0b1c0f4ad44d12e5a525cf460c6b9af49e3de55bd565c`,
+after the free camera was aimed at the actual gobo from above the laser side.
+Its existing Custom analytical camera was set to a 50 mm focal length and
+293.28 mm axial focus. The recorded 128×128 camera projects the gobo's two
+authored fixture triangles across approximately pixels X 59–89 and Y 24–103;
+the card centre projects near `(73,63)`. The job completed with 2,766 emitter
+roots, 49,152 sensor roots and `t5_fired=1`. Its native forward path record
+has 35 gobo arrivals: `[16,3,16]` in the three band slots, of which
+`[16,2,16]` crossed both the placed prism and lens. The `p11` UV archive has
+35 accumulated hits and four nonzero amplitude texels (one 450 nm, one
+550 nm, two 650 nm).
+
+The ray preview is retained at
+`artifacts/light-table-native-worker-gate/real-studio-native-t5-focused-128.png`
+(SHA-256 `e2aa97c4a0d6da6c8b777340872b2c4cacf38f726434b15e702d6356ac7777ae`).
+It is visibly noisy and the card is clipped white. Its saved linear sRGB HDR
+contains distinct channel maxima **inside the projected gobo quadrilateral**:
+red `0.03063` at `(row 49,column 71)`, green `0.006967` at `(64,78)`, and
+blue `0.04151` at `(58,70)`. The saved display white is only
+`1.64e-6`, several orders below those peaks, explaining the saturated
+preview. These maxima support a three-band ray result on the card, but their
+positions have not been matched to the UV texels or to the Phong marks; the
+image is not a verified Phong/ray intensity or spot-position match. The next
+display check is to retouch this saved HDR through Studio's existing controls
+with a suitable manual white reference. Browser control stopped after the
+worker completed because the computer-use layer could not verify Chrome's
+current URL; the top-down view was not restored in that session.
+
 ## 2026-12-06 card-facing Studio exposure (Codex)
 
 After identifying the actual upright BA1-mounted gobo in the live Phong
