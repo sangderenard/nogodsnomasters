@@ -147,6 +147,11 @@ def test_programmed_lasers_are_connected_by_real_routed_machine_cables():
     emitters = {n["placement"]: n["emitter"] for n in doc["nodes"] if n.get("emitter")}
     assert emitters["green"]["gain"] == gains[0]
     assert emitters["violet"]["gain"] == gains[1]
+    _, transient = lts.run_programmed_table(doc, {0: 1.0, 1: 0.0},
+                                            seconds=3e-6, switch_on_s=2e-6, dt=1e-6)
+    assert transient[0][2] == {0: 0.0, 1: 0.0}
+    assert transient[-1][1][0] > 0
+    assert transient[-1][2][1] == 0.0
 
 
 def test_the_drive_circuit_lights_the_lamp_through_the_dt_system():
