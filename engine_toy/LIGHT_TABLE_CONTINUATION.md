@@ -1,5 +1,22 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 shared T2/T4 camera registration (Codex)
+
+Managed Spectral head `dcbe757332b5898a91fe96501904192f5ca06111`
+installs the existing T4 aperture graph in `create_native_t5_tracer`, after
+the placed T2 lens and prism contexts. The forward caustic photon pass now
+uses that same registration instead of installing T4 separately. This puts
+the canonical aperture graph on the tracer used by an optional native Studio
+camera without changing the T2 or T4 optical laws.
+
+The canonical housing test configured a native camera and T4 graph together,
+launched a rim-adjacent ray, and observed a generated wave arena. Its existing
+forward lens-plus-rim photon check still passed. The focused optical, atlas,
+region and camera tests passed `25/25`. The full saved pinhole exposure was not
+rerun: its prior completed status reports about 2.38 GB of native wave state.
+The worker still publishes its GPU mesh-camera image; native T5 camera dispatch,
+shutter integration, HDR/status publication, and Phong/photo parity remain open.
+
 ## 2026-12-05 T5 glass-connection validity (Codex)
 
 Managed Spectral head `8feadeb1c9079ab99502501b16471acd911e43a2`
