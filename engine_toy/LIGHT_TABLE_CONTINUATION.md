@@ -38,6 +38,32 @@ receipts prove forward transport through the installed optics. The latest
 live Studio photo is a short, noisy verification of the completed-photo link,
 not a Phong/ray image parity result.
 
+### Exact reverse-path diagnostic on the saved optical fixture
+
+The managed Spectral checkout remains clean at
+`83cc65b1a7407de43e4b76750fff531f9746cc9e`. The ignored diagnostic
+`engine_toy/artifacts/light-table-native-worker-gate/probe-reversed-screen-hits.py`
+rebuilds the completed Studio job's actual fixture and uses its canonical
+T2 lens and prism contexts. With 4,386 native emitter roots at seed 42, one
+forward receiver hit on the authored gobo triangles carried both prism and
+lens flags. Its position was `(0.205524,-0.223096,0.313499)` m and incoming
+direction `(0.758389,-0.004383,0.651788)`. Launching that exact arrival
+backward from just before the gobo with the native reverse-optics flag (bit
+64) hit the lens entrance proxy at triangle 105667, position
+`(0.129404,-0.222656,0.248079)` m, and produced no reverse prism or lens
+path flag. A broader geometric sweep from the gobo produced 210 lens-tagged
+records and no prism-tagged records; that sweep alone is weaker because it
+does not reverse known forward paths.
+
+A trial adding an exit-face proxy to the placed lens preserved the forward
+gobo hit, but the reversed ray first hit that new proxy and then repeatedly
+hit the entrance proxy without reaching the prism (26 receiver records,
+zero reverse optical path flags). The trial was reverted exactly. This
+identifies a native reverse-entry/exit handoff gap; neither the one-face nor
+the two-face trigger currently proves a refractive camera path through this
+installed lens. Any camera-image integration must solve that native boundary
+and validate forward behavior before it can claim T2 reverse visibility.
+
 ### Prism presentation in the real Studio
 
 Managed Turing source for this change is committed at
