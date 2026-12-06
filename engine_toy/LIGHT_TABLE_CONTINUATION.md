@@ -1,5 +1,41 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 integration receipt (latest)
+
+The light-table electrical route now uses the existing MachineSim graph. The bench
+supply feeds the stage programmer; its channel outputs reach placed lasers by
+relaxed, length-measured copper cables. A placed convenience pot connects by a
+three-conductor Machine cable and trims a selected channel. The same solved
+laser gain drives the emissive material row, Phong ribbon, and native photo
+emitter for each exposure tick. The workspace branch at `dcd8734d54f23384e8ae61ca7734fccf786ef36c`
+has an accepted review. Turing head `2053393c5963a47f6e97d89c2fd331077bc0fbb9`
+and Spectral head `475e386a493c43b78d27a21cfa30c6b5412f6aec`
+are in paired reviews `da2e6fee` and `f224b427`, still waiting at this
+receipt. Do not treat these review branches as landed code.
+
+The live isolated Studio scene at `http://127.0.0.1:8772/marble_studio.html`
+places one 633 nm laser on the table, a bench supply, and a convenience pot.
+The Machine circuit solved a 0.97 laser gain. The Phong Orbit view shows its
+red ribbon crossing the table. Two real native T5 Studio exposures completed:
+job `9d505318680cd4437cc9dcae27adc248b701ae02935c3d5304c1a8932170c051`
+used 3.0 m⁻¹ air extinction and job
+`cd3a57a301399316d8393a593ea463f93e56d5f1c77f3ab75b2401cf73b630b9`
+used 0.4 m⁻¹, 0.5 s and five substeps. The latter's 128 px preview is
+`engine_toy/artifacts/light-table-native-atmosphere-balanced.png` in the
+local outer workspace. Both jobs prove native emitter and medium admission;
+their previews remain noisy and are not presentation-quality beam pictures.
+An earlier controlled 8×8 native test measured lower radiance with absorbing
+air and a changed radiance under scattering; zero air gave identical pixels.
+
+Focused verification: 15 Turing scene/electrical/export tests and 24 Spectral
+medium tests passed; the Studio electrical, scene-engine-auto, material-engine,
+sheet-thickness, and photo-room JavaScript checks passed. The legacy Studio
+lighting check reaches an unrelated pre-existing height-display assertion
+(1.991 versus 1.987687). The broad Python photo suite has two environment
+failures because those tests assume sibling source checkouts; the focused
+native T5 Studio-admission test passes. Review and the quality of a resolved
+native beam image remain open.
+
 ## 2026-12-06 MachineSim programmer circuit continuation
 
 The existing `light_table_cabling.laser_lead` now composes with a placed bench
