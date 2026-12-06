@@ -33,9 +33,10 @@ linear HDR and one native UV archive. Its screen-path receipt counted
 and lens. The UV archive has six occupied texels. The dark post-flash
 interval had **zero caustic source rays**, verifying that the laser and fill
 sources were quenched after the routed camera pulse. This is an end-to-end
-native photo using Studio's captured scene and the canonical trigger graph;
-the browser's image-only RoutingGridView has not yet been patched and used
-to submit this particular timed photo. The frame remains noisy at 0.1 s.
+native photo using Studio's captured scene and the canonical trigger graph.
+At this first native receipt, the browser RoutingGridView had not yet been
+used to submit a timed photo; the later browser receipt below closes that
+step. The frame remains noisy at 0.1 s.
 After these edits, 35 focused Spectral tests and 38 focused Turing tests pass.
 The table setup view's Node check passes. The broader
 `meowdoku_studio_scene_builder_check.mjs` still fails at its historical
@@ -72,6 +73,20 @@ gobo UV amplitude preview with an explicit uncalibrated label. The ray photo
 camera is still framed on the small central subject, so its 128 px PNG is
 dark and noisy; the screen-path and UV receipts, not that image alone, prove
 the optical route. No resolved T4 diffraction fringe is claimed.
+
+The separate 256 px gobo-framed native photo from the same captured Studio
+fixture also gives a coordinate-level check. Its saved UV archive peaks at
+texels `(103,151)`, `(123,151)`, `(141,151)` for 450, 550 and 650 nm. Mapping
+those texel centers through the **authored gobo front triangles** and the
+photo's saved camera pose predicts image points `(150.28,128.59)`,
+`(132.09,128.59)`, `(115.73,128.59)`. The corresponding colored spot centroids
+measured in `preview-000003.png` are `(149.64,128.06)`, `(131.90,127.86)`,
+`(115.57,128.06)`: each coordinate differs by at most 0.73 image pixels
+from its prediction.
+This verifies that the native UV footprint and photographed spots agree on
+the placed screen's direction, orientation and coordinates. Studio Phong
+uses that UV archive as its preview texture, but this calculation does not
+measure the same spots in a Phong screenshot or calibrate their brightness.
 
 ### Live Studio photo and gobo preview receipt
 
@@ -113,8 +128,8 @@ card from directly above. The saved local lighting profile has upper fill at
 overhead frame below remains the separate ray-rendered top-down receipt.
 The Studio camera in the short photo exposure was pointed at the subject, so
 that photographic frame itself is sparse and does not frame the downstream
-gobo card. Trigger routing was reset for this browser run; submitting a
-camera-routed three-laser exposure from the browser grid remains open.
+gobo card. Trigger routing was reset for this first browser run. The later
+browser-submitted routed exposure is recorded above.
 
 ### Where the three beams travel in the setup frame
 
