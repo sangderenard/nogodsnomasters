@@ -2,6 +2,19 @@
 
 ## 2026-12-06 real Studio Phong top view (Codex)
 
+An additional real Studio wide top-down Phong PNG includes both ceiling
+shop-light housings and the complete laser/prism/lens/gobo chain:
+`artifacts/light-table-native-worker-gate/real-studio-phong-three-lasers-wide-fixtures.png`
+(SHA-256 `42107b81e1c1c64e4c88bfbafffe288f5197ff567b0705fa9f0d5bf6e4e3f9e8`).
+In that browser state both shop fixtures were enabled, moved to X -3/+3 and
+Z -1.2 Studio units, with source level 0.1 each and the shop rack dimmer
+0.01. The same raised overhead fill, table lamps and optical parts remain.
+The lamp housings are in frame, but this top-down camera looks at their
+backs; the image does not show their downward-facing emitting surfaces or
+prove a visible bulb-glow effect. It is brighter than the preceding subdued
+close view, despite the small emission settings, so the preceding image is
+the requested less-bright top-down reference.
+
 The isolated Chrome page at `127.0.0.1:8770/marble_studio.html` does have
 the optics station; it is nested inside the collapsed "Advanced: individual
 materials and backdrop mats" panel. In the live Studio UI, the optics bench
