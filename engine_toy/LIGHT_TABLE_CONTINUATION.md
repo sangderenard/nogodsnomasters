@@ -30,6 +30,12 @@ The prior depth-8 sum was roughly `2.00e15`. These values fix the observed
 depth explosion; they do not establish absolute irradiance calibration or
 GPU parity on the full Studio scene. GGX normalization, connections through
 refractive boundaries, and Studio Phong/photo brightness remain open.
+An attempted full-fixture GPU T5 probe stopped before transport at the
+existing native gate: `[Studio-region] native GPU T1/T3 lacks authored region
+traversal; use CPU stages` (`ray_pipeline_create failed`). The controlled
+CPU/GPU parity fixture has no authored Studio regions; it cannot substitute
+for full-scene GPU parity. The ignored diagnostic supports `T5_USE_GPU=1` to
+reproduce that gate without changing the production scene.
 
 ## 2026-12-05 T5 depth/PDF diagnostic (Codex)
 
