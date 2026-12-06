@@ -152,6 +152,17 @@ def test_programmed_lasers_are_connected_by_real_routed_machine_cables():
     assert transient[0][2] == {0: 0.0, 1: 0.0}
     assert transient[-1][1][0] > 0
     assert transient[-1][2][1] == 0.0
+    # An earlier loose supply belongs to the composed scene but has no cable.
+    # Both DC and dt paths must still take the wired placement named supply.
+    loose = lts.Placement("loose-supply", ltp.bench_supply(volts=3.0), (-1, 1, 0))
+    with_loose = lts.compose_programmed_lasers([loose, *placements],
+                                               {0: "green", 1: "violet"}, floor_y_m=0)
+    _, wired_gains = lts.programmed_steady_gains(with_loose, {0: 1.0, 1: 0.0})
+    assert wired_gains[0] > 0.9
+    engine, loose_log = lts.run_programmed_table(with_loose, {0: 1.0, 1: 0.0},
+                                                 seconds=3e-6, switch_on_s=2e-6, dt=1e-6)
+    assert engine.driven["supply"](3e-6) == ltp.kit("cps_supply_v")
+    assert loose_log[-1][1][0] == transient[-1][1][0]
     tick0, _, first = lts.programmed_state_at_tick(placements, {0: "green", 1: "violet"},
                                                   {0: 1.0, 1: 0.5}, floor_y_m=0)
     tick1, _, second = lts.programmed_state_at_tick(shifted, {0: "green", 1: "violet"},

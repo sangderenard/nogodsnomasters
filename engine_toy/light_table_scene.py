@@ -364,7 +364,7 @@ def laser_gain(current_a: float) -> float:
 
 def run_drive(doc, circuit: str, *, seconds: float, switch_on_s: float = 0.0,
               dt: float = 2e-6, stops=(), graph=None, member_placements=(),
-              current_branches=None):
+              current_branches=None, supply_volts=None):
     """Step the drive circuit through the dt system to `seconds`.
 
     `stops`: times at which a round must end (an exposure's time samples), so the
@@ -377,7 +377,10 @@ def run_drive(doc, circuit: str, *, seconds: float, switch_on_s: float = 0.0,
     from src.common.dt_system.engine_api import EngineRegistration
     from src.common.dt_system.state_table import StateTable
 
-    supply = next(n for n in doc["nodes"] if "supply_volts" in n)["supply_volts"]
+    supply = (next(n for n in doc["nodes"] if "supply_volts" in n)["supply_volts"]
+              if supply_volts is None else supply_volts)
+    if not isinstance(supply, (int, float)) or not math.isfinite(supply) or supply <= 0:
+        raise ValueError("Drive supply voltage must be positive and finite")
     engine = CircuitEngine(graph if graph is not None else drive_circuit(doc, circuit), reference="gnd",
                            driven={"supply": lambda t: supply if t >= switch_on_s else 0.0})
     ctrl = STController(dt_min=1e-9)
@@ -468,11 +471,13 @@ def run_programmed_table(doc, pot_fractions, *, seconds: float,
     members = {"supply", "programmer", "bench-feed"}
     members.update(channels.values())
     members.update(f"laser-{channel}-lead" for channel in channels)
+    supply = next(n["supply_volts"] for n in doc["nodes"]
+                  if n.get("placement") == "supply" and "supply_volts" in n)
     return run_drive(doc, "programmed_lasers", seconds=seconds,
                      switch_on_s=switch_on_s, dt=dt, stops=stops, graph=graph,
                      member_placements=members,
                      current_branches={channel: f"module_load_{channel}"
-                                       for channel in channels})
+                                       for channel in channels}, supply_volts=supply)
 
 
 def sync_programmed_emitters(doc, gains) -> None:
