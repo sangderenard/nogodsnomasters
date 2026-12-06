@@ -2,6 +2,18 @@
 
 ## 2026-12-06 real Studio Phong top view (Codex)
 
+A third real Studio capture, from an oblique orbit, is
+`artifacts/light-table-native-worker-gate/real-studio-phong-three-lasers-oblique.png`
+(SHA-256 `e81a347f35c2e24189ca8ac08bef25597f60da3ce0bb048056f49b4125b3d6ac`).
+For this diagnostic view the two enabled shop fixtures were lowered to an
+18-foot ceiling drop; their source levels stayed 0.1 and the shop rack
+dimmer stayed 0.01. The captured view shows a bright segmented fixture
+face above the table and the staged optical hardware beneath it. This is
+evidence of Studio fixture presentation, not optical beam visibility or
+calibrated fill. After downloading it, `Load selected` restored the saved
+`Three lasers · subdued top` profile: the shop fixtures are disabled, the
+upper fill slider reads 5, and the top-down setup view is active again.
+
 An additional real Studio wide top-down Phong PNG includes both ceiling
 shop-light housings and the complete laser/prism/lens/gobo chain:
 `artifacts/light-table-native-worker-gate/real-studio-phong-three-lasers-wide-fixtures.png`
