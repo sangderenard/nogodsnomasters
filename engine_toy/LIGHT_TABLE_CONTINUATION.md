@@ -26,6 +26,26 @@ receipt only. The full native T5 field is still too broad for a three-spot
 product image; investigate its connection and merge path-family
 contributions on the gobo before tuning display exposure.
 
+A temporary per-camera-vertex diagnostic build then ran the same complete
+screen-side scene at 64 px, one 0.1 s shutter slice, with the final linear
+root beta. Its all-pairs connection energy was `7.607e-4` RGB: camera vertex
+indices 0, 1, 2 and 3 contributed `3.7256e-4`, `3.0705e-4`, `7.5319e-5`
+and `5.7408e-6`, respectively. The existing CPU VCM pass stored 4,372 light
+vertices, found 72,209 surface matches and 25,821 positive bands, and added
+`8.23863e-6` RGB at its 2 mm radius. The completed 64 px HDR had all 4,096
+pixels positive; the union of three 5×5 patches around the corresponding
+half-resolution spot sites held 3.00% of its RGB energy. The attempted first
+run with `--max-epochs 1` was rejected by the native T5 still-camera contract;
+the successful run omitted that incompatible option. The diagnostic source
+edit was restored, the managed Spectral tree is clean, and the canonical
+Release `_spectral_kernels` target was rebuilt. Logs, config and image are
+retained as `native-screen-side-depth-64.log`,
+`config-three-lasers-native-screen-side-depth-64.json`, and
+`image-three-lasers-native-screen-side-depth-64/` in the ignored audit
+directory. These figures locate the broad connection contribution at both
+first and later camera surfaces; they do not justify suppressing those
+families or altering the physical source and BSDF laws.
+
 ## 2026-12-06 emitter replay and T5 beta correction (Codex)
 
 Managed Spectral head `ebacab9727149ed604d28551bdf686b9a65d070f`
