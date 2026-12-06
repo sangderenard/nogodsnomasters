@@ -39,20 +39,32 @@ unmeasured.
 
 ### 64-pixel gobo framing audit
 
-The same complete fixture also finished two 64×64 native T5 stills. The
-upstream optics-probe camera in `image-three-lasers-native-t5-full-64/` gave
-finite nonzero HDR but only a corner of the frame was useful. Replaying the
-saved Studio gobo camera pose in `image-three-lasers-native-t5-gobo-64/`
-submitted all 4,096 sensor sites and completed T5, but its raw RGB channel
-sums were approximately `[0.000472, 0.000147, 0.647083]`. Its preview is a
-blue/magenta field rather than three separated spots. A controlled run with
-the five T4 apertures removed, retaining the T2 prism and lens, at
-`image-three-lasers-native-t5-gobo-t2-64/` remained similarly blue-heavy:
-`[0.000596, 0.000129, 0.764024]`. Both runs retained hundreds of prism-and-
-lens gobo hits in each outer wavelength lane. Thus the T4 graph is not the
-cause of this mismatch; the native T5 camera connection/weighting or its
-relation to the existing photon-map image still needs investigation. Do not
-present either diagnostic as Phong/ray color or brightness parity.
+The same complete fixture finished 64×64 native T5 stills. The upstream
+optics-probe camera in `image-three-lasers-native-t5-full-64/` gave finite
+nonzero HDR but only a corner of the frame was useful. Replaying the saved
+Studio gobo pose in `image-three-lasers-native-t5-gobo-64/` exposed a severe
+blue bias, raw RGB sums `[0.000472, 0.000147, 0.647083]`. Removing T4 in
+`image-three-lasers-native-t5-gobo-t2-64/` left that bias, ruling out the
+aperture graph. The native sensor sweep at `ray_tracer.cpp` cycles one
+wavelength per aperture sample; the new wrapper had requested only one, so
+it exposed only the 450 nm lane. The wrapper now requests three samples per
+pixel, checks `3 × resolution²` submissions, and converts native film axes
+to the established Studio photo orientation in managed Spectral head
+`e2b89cb1527fc5db5b28c1b6e23203e230946869`.
+
+After the three-band fix, the full gobo pose completed at
+`image-three-lasers-native-t5-gobo-rgb-64/` with 12,288 sensor roots, finite
+HDR, and raw channel sums `[0.9017, 2.6677, 0.6039]`. A diagnostic camera
+placed between the lens and screen also completed at
+`image-three-lasers-native-t5-gobo-clear-64/`, with sums
+`[0.8591, 1.9919, 0.7833]`. An oriented replay at
+`image-three-lasers-native-t5-gobo-rgb-oriented-64/` completed with 12,288
+sensor roots and finite HDR. These low-sample runs vary in their individual
+pixel values; their previews show broad field
+color and do not resolve the three separated screen spots of the earlier
+photon-map image. The native T5 connection image and the forward photon-map
+spot image need a matched scene and image comparison before Phong/ray color
+or brightness parity can be claimed.
 
 ## 2026-12-05 shared T2/T4 camera registration (Codex)
 
