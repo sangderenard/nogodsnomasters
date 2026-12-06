@@ -30,6 +30,13 @@ from about `0.43` to `2.33`, so these individual interface factors alone
 do not explain 30-plus orders of PDF range. A separate existing diffuse
 T5 parity fixture returned image sum `85.42` with minimum visible PDF
 around `0.0023` and maximum geometry/PDF/MIS factor around `384`.
+Removing the placed T2 prism and lens from the same 4×4 probe did not remove
+the divergence: zero optical events, minimum visible PDF `3.62e-40`, and
+T5 connection energy about `1.48e22`. The problematic long-path density is
+therefore not caused solely by the placed T2 Jacobians. This controlled
+comparison retains the Studio geometry, sources, camera and 5/8 bounce caps;
+it changes path geometry when the optics are removed, so it does not isolate
+the exact source of the density error.
 
 Camera framing is a separate constraint. Replaying the captured server photo's
 actual narrow camera pose (`eye=(0,-0.2947,0.07)`, `target=(0,-0.2947,0.18)`,
