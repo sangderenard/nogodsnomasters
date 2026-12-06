@@ -1,5 +1,27 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 saved-HDR retouch and overhead return (Codex)
+
+The existing Studio retouch controls re-rendered the completed focused job
+`3f07db8063adcbacc7d0b1c0f4ad44d12e5a525cf460c6b9af49e3de55bd565c`
+without re-tracing it. I selected **Manual scene-linear white** `0.04`, with
+linear luminance tone and the reference display look. Studio recorded this in
+`retouch.json` and produced `preview-900002.png`; the original
+`exposure-000001.npz` and baked `preview-000001.png` remain available. The
+retouched 128×128 image is retained at
+`artifacts/light-table-native-worker-gate/real-studio-native-t5-focused-retouch-white-0p04.png`
+(SHA-256 `f3505072a1e2aec8b276327af89368d13e5dc2e336621ae0a0972d020bf44d28`).
+It visibly resolves three small, separate red, blue and green points on a
+mostly black frame. This is a display adjustment, not radiometric calibration
+or a new native transport result. The Studio panel still labels the gobo
+overlay “normalized native UV amplitude preview; not calibrated irradiance.”
+
+After retouch, I minimized the photo panel, used **Frame & focus subject** and
+enabled **Table setup view**. Browser state confirmed top-down setup view on,
+orbit lock on, upper fill strength `0.50`, and overhead drop `2` Studio units.
+This restores the requested subdued overhead inspection view; the retouched
+photo remains attached to its saved job.
+
 ## 2026-12-06 focused Studio ray-card audit (Codex)
 
 The signed-in Studio browser completed a third native T5 job,
@@ -25,9 +47,8 @@ blue `0.04151` at `(58,70)`. The saved display white is only
 `1.64e-6`, several orders below those peaks, explaining the saturated
 preview. These maxima support a three-band ray result on the card, but their
 positions have not been matched to the UV texels or to the Phong marks; the
-image is not a verified Phong/ray intensity or spot-position match. The next
-display check is to retouch this saved HDR through Studio's existing controls
-with a suitable manual white reference. Browser control stopped after the
+image is not a verified Phong/ray intensity or spot-position match. The
+subsequent display retouch is recorded above. Browser control stopped after the
 worker completed because the computer-use layer could not verify Chrome's
 current URL; the top-down view was not restored in that session.
 
