@@ -37,6 +37,11 @@ therefore not caused solely by the placed T2 Jacobians. This controlled
 comparison retains the Studio geometry, sources, camera and 5/8 bounce caps;
 it changes path geometry when the optics are removed, so it does not isolate
 the exact source of the density error.
+Raising both bounce caps of the small diffuse parity fixture from 2 to 4
+left its image sum essentially unchanged (`85.42` to `85.43`) and its
+minimum visible strategy PDF near `0.0011`. Depth by itself therefore does
+not reproduce the Studio room's extreme densities; the developed room path
+geometry or its PDF accounting matters.
 
 Camera framing is a separate constraint. Replaying the captured server photo's
 actual narrow camera pose (`eye=(0,-0.2947,0.07)`, `target=(0,-0.2947,0.18)`,
