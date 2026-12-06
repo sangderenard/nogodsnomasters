@@ -1,5 +1,42 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 native T5 Studio photo route (Codex)
+
+Managed Spectral heads `56a052d30e15c62696d45dc4cfd2335816198fec`
+and `495d377b14864d96eb2cf741ac345f4f07dcb363` publish a native
+sensor image through the existing HDR, preview, and status path and add an
+opt-in `native-t5` worker route. The route submits canonical SourceRec12
+emitters and a T5 pixel-cone sweep through the already registered T2 prism,
+lens, and T4 aperture contexts. It integrates timed shutter intervals,
+including camera-routed flash and dark intervals, and publishes the existing
+native gobo UV archive. The default GPU photo route remains available.
+Authored Studio regions still use T5's CPU connection pass.
+
+The saved three-laser full scene completed at 4×4 with one prism, one lens,
+five apertures, 1,513 wave patches, 2,736 emitter roots, T5 latch fired,
+finite nonzero HDR, and a native gobo UV page. The same full scene completed
+at 24×24 in `artifacts/light-table-native-worker-gate/image-three-lasers-native-t5-full-24/`:
+576 sensor sites, T5 latch fired, 1,660 nonzero HDR sensor entries, and
+finite linear RGB sum about `0.10379`. The 24×24 image is a diagnostic crop,
+not a calibrated product photograph. Separate completed 4×4 receipts in
+`artifacts/light-table-native-worker-gate/` cover the static T2 chain, a
+camera-routed timed flash, and a staged pinhole with T4 rim waves. The full
+4×4 pass allocated about 2.38 GB of wave state, so memory remains a practical
+limit for this fixture. Focused Spectral tests passed `16/16` with the
+abstract tensor backend and managed Turing path. An earlier broader film
+response run had 13 existing fake-renderer failures and 66 passes.
+
+Managed Turing head `627151bddd5b72669854fe36427d8ee76a87ed6a`
+admits `camera_estimator=native-t5` only for corrected RGB transport, manual
+bounce depth, one untiled still camera, and a Studio fixture. Studio exposes
+that option as “Exact bench optics (native T5).” The photo admission suite
+passed `34/34` with the intended engine_toy root and abstract backend; its
+JavaScript camera packet check passed. An isolated server on port 8770 was
+restarted against these managed branches, its export served HTTP 200, and
+the browser showed the camera selector and option. A photo submitted from
+that browser has not yet been observed, and Phong/ray exposure parity remains
+unmeasured.
+
 ## 2026-12-05 shared T2/T4 camera registration (Codex)
 
 Managed Spectral head `dcbe757332b5898a91fe96501904192f5ca06111`
