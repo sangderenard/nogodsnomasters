@@ -24,6 +24,24 @@ matched to Studio's programmer console. The focused light-table suite passed
 binding still need implementation; these new ports are declarations, not an
 energized Studio connection.
 
+Studio's asset export now carries that fixed programmer as
+`lightTableParts.programmer`, outside the selectable optics pile, with its
+Machine mesh and named ports. `test_studio_parts.py` passed (7 tests). A local
+exported Studio preview loaded in Chrome; opening the lens controls and moving
+both viewer-eye sliders to their upper stops showed 6.00 low-light stops and
+25.0% hot pixels. This verifies the controls respond in the page, not yet
+their photographic appearance across a calibrated scene.
+
+The owner clarified that Phong is a responsive decorative preview with game
+engine ambitions, while native ray images are slower baked renderings. Do not
+put decorative Phong beam-ribbon triangles into the native photo as alleged
+atmospheric scattering. Spectral's `ExtinctionGrid` applies Beer attenuation
+only; its older scalar fog march uses a display weighting and has no measured
+directional phase law. The directional forward field records traced travel but
+explicitly is not calibrated irradiance. Native in-scattering needs a separately
+owned medium coefficient/phase contract and a camera integration, using actual
+traced beam paths. Phong may approximate the same authored atmosphere for speed.
+
 Turing `codex/studio-light-table-continuation` commit
 `5bbd66b5eb25116d7f44214dc26c2d9576b27eb6` adds two live-view controls:
 manual nonlinear low-light range (0-6 stops below middle grey) and the

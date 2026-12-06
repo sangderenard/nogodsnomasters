@@ -22,6 +22,17 @@ def test_catalog_lists_every_part_and_variant(catalog):
     assert keys == [*ltp.LIGHT_TABLE_PARTS, *studio_parts.VARIANTS]
 
 
+def test_fixed_programmer_exposes_machine_terminals_outside_optics_pile(catalog):
+    programmer = catalog["programmer"]
+    assert programmer["key"] == "stage-programmer"
+    assert programmer["key"] not in {part["key"] for part in catalog["parts"]}
+    roles = {port["port_role"] for port in programmer["ports"]}
+    assert {"supply-input-positive", "supply-input-negative",
+            "laser-0-positive", "laser-0-negative",
+            "pot-0-reference", "pot-0-wiper", "pot-0-return"} <= roles
+    assert programmer["triangles"]["body"]
+
+
 def test_every_triangle_belongs_to_a_bridged_body(catalog):
     for part in catalog["parts"]:
         t = part["triangles"]

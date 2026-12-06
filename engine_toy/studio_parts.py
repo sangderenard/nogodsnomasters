@@ -147,4 +147,8 @@ def studio_part_catalog() -> dict:
     """Every light-table part, and every Studio-chosen variant, as Studio objects."""
     builders = {**{key: build for key, build in ltp.LIGHT_TABLE_PARTS.items()}, **VARIANTS}
     return {"schema": SCHEMA, "unit": "m", "frame": "Y up, optical axis +Z, origin on the contact face",
-            "parts": [studio_part(key, build()) for key, build in builders.items()]}
+            "parts": [studio_part(key, build()) for key, build in builders.items()],
+            # The programmer is fixed Studio furniture, not a part to take
+            # from the optics pile. Its Machine ports are nevertheless the
+            # electrical boundary the placed supply and lasers must reach.
+            "programmer": studio_part("stage-programmer", ltp.stage_programmer())}
