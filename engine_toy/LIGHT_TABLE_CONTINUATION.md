@@ -11,6 +11,33 @@ The outer `engine_toy` catalogue and this record were committed separately
 on `nogodsnomasters`. These are local branch receipts; review submission and
 integration have not been claimed.
 
+### Minimized-photo gobo preview and camera-path check
+
+Managed Turing source now includes `864e1f985d81bb6151f6fcf34a612a7f10c63730`
+on `codex/studio-light-table-continuation`. The completed-HDR subscriber
+accepts an opt-in `allowMinimized` option for the Studio gobo UV page. The
+camera toolbox and spot-adjustment callers retain the original open-photo
+requirement. Closing the panel or changing the scene still clears the gobo
+preview. Both changed JavaScript files passed `node --check`. The canonical
+`web_export.py --skip-boards` rebuilt the isolated served page from the managed
+Turing and Spectral checkouts. A browser-submitted 128 px, 0.1 s, 3-substep
+native photo in the loaded `Light table three lasers` profile completed at
+digest `2f655a89d41cd92b34b418a732de070b8cba60bbe7abf6aaeaaf91840c33e15d`.
+The real Studio displayed the native gobo UV note after completion, retained
+it when the photo panel was minimized, cleared it on Close, and restored it
+after reopening and minimizing again. The tab remains open at the local
+isolated Studio. This run used the saved profile lighting; it is not the
+separately verified camera-routed flash exposure below.
+
+Inspection of `camera_designer/marble_preview_worker.py` found that the placed
+T2 prism and lens contexts currently drive forward caustic photons, while the
+reverse camera image uses `_gpu_ray_field_prebuilt` on the fixture mesh. The
+prism is absent from that mesh, so the native ray-camera image cannot yet
+be cited as a view of refractive prism glass. The gobo screen-path and UV
+receipts prove forward transport through the installed optics. The latest
+live Studio photo is a short, noisy verification of the completed-photo link,
+not a Phong/ray image parity result.
+
 ### Prism presentation in the real Studio
 
 Managed Turing source for this change is committed at
