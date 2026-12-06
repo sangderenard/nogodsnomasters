@@ -32,9 +32,16 @@ in the exact lens and SF5 prism groups, and completed T5
 (`flash_dispatched=1, sensor_dispatched=1, t5_fired=1`), and wrote a
 finite nonzero linear image to `t5-saved-camera-linear.npz`. The independent
 camera-stream probe yielded optical history on all 64 camera subpaths.
-The output is an 8×8 diagnostic with uncalibrated scale, not a Studio
+The first output was an 8×8 diagnostic with uncalibrated scale, not a Studio
 published ray photo or Phong/ray parity result. Runs vary in path counts,
 so the numbers above are a single measured receipt.
+A subsequent 24×24 run with the same saved fixture and 624 canonical light
+roots completed T5 with 576 camera roots, 573 nonzero image pixels and
+transmitted events in both T2 groups. It saved
+`t5-saved-camera-linear.npz` and a log-scaled
+`t5-saved-camera-diagnostic.png` under the ignored diagnostic directory.
+The enlarged PNG is a sparse red speckle pattern; it is useful for confirming
+image delivery, not for assessing optical shape or brightness.
 
 The older `tests/t5_cpu_gpu_parity.py` opaque fixture passed with relative
 L2 about `1.3e-7`, but its transmissive-glass case failed with relative L2
