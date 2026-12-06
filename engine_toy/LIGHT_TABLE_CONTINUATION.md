@@ -15,12 +15,26 @@ It visibly resolves three small, separate red, blue and green points on a
 mostly black frame. This is a display adjustment, not radiometric calibration
 or a new native transport result. The Studio panel still labels the gobo
 overlay “normalized native UV amplitude preview; not calibrated irradiance.”
+An 8-bit pixel read of this saved preview finds 18 pixels with any channel at
+least 12. They form a red-dominant cluster at rows 49–50 / columns 70–71
+(peak RGB `192,0,54`), a blue-dominant cluster at rows 57–59 / columns 69–71
+(peak `50,0,111`), and a green-dominant cluster at rows 63–64 / columns 77–79
+(peak `69,114,0`). The native UV archive independently has nonzero 450,
+550 and 650 nm amplitudes at row 151 and columns 103, 123, and 140–141;
+its `rgb_weights` map those lanes to blue, green and red, respectively.
+These are two views of the same saved transport job, but a camera-to-UV spot
+position match has not been established.
 
 After retouch, I minimized the photo panel, used **Frame & focus subject** and
 enabled **Table setup view**. Browser state confirmed top-down setup view on,
 orbit lock on, upper fill strength `0.50`, and overhead drop `2` Studio units.
 This restores the requested subdued overhead inspection view; the retouched
 photo remains attached to its saved job.
+An attempted closer Phong inspection after this receipt changed the Studio
+view and marked the active photo scene stale, clearing its live UV preview.
+The saved native job and its retouched image remain intact. I restored Table
+setup view and orbit lock; the earlier card-facing Phong capture below is the
+last live UV screen capture. A colored Phong/ray spot match remains open.
 
 ## 2026-12-06 focused Studio ray-card audit (Codex)
 
