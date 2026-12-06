@@ -1,5 +1,30 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 T5 depth/PDF diagnostic (Codex)
+
+The saved Studio 4×4 fixture was rerun through the existing CPU T5 connection
+pass with fixed camera and light roots while varying the allowed path depth.
+With one light bounce and camera limits 3/4, the linear image sums were
+`0.00836`/`1.91686`. At camera limit 4, light limits 2/3/4/5 gave sums
+`77.2844`/`2542.53`/`10855.6`/`86673.9`. With camera limit 8 and light
+limit 5, the sum was about `2.00e15`; the 12 largest `geometry / strategy_pdf
+× MIS` scales all used `(s=8,t=5)` and selected PDFs near `7e-27` to
+`5e-26`. These are native T5 runs, not a tone-map effect. The ignored
+`artifacts/light-table-native-worker-gate/probe-t5-pdf-scale.py` now prints
+the selected strategy counts and largest scales and accepts
+`T5_CAMERA_BOUNCES`/`T5_LIGHT_BOUNCES` for repeatable depth sweeps.
+
+Source inspection locates a possible estimator-accounting fault: opaque T3
+propagates a sampled diffuse or GGX child with `amp *= material reflectance`,
+while T5's selected strategy density multiplies the area PDFs for those
+sampled edges. T5 then divides `beta_camera × beta_light × two endpoint
+responses × connection geometry` by the full strategy-density sum. The
+numerator has no explicit geometry factors for earlier sampled edges. For a
+cosine-sampled diffuse edge, `BRDF × geometry / area PDF` can already reduce
+to its reflectance factor; whether that normalization is being counted twice
+must be checked with a controlled path oracle. GGX and delta paths need
+separate checks before changing the shared estimator or T3 amplitude law.
+
 ## 2026-12-05 T5 first-surface and amplitude repair (Codex)
 
 Managed Spectral head `6dd9e6532dca0bc6eb178e4988ba7395ed39f64e`
