@@ -1,5 +1,42 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-06 15:10 UTC beam and landing receipt
+
+The real Studio capture isolates the native atmospheric trail. With the
+bench-supplied Machine laser at solved gain 0.97, Studio and Shop rack lights
+at zero, and 0.4 m⁻¹ extinction, native T5 job
+`e14e9b461fd14be4b3dae77e1d8ee697b09ed80e7d7847e851d4353096d9d23f`
+shows a red scattering trail. Its linear RGB sensor exposure sums to
+0.0012982315. The same laser and scene in clear air, job
+`62c1fc59aa74c2599f00b955240760c262894bd13469ed94a0d807ea2621f6c4`,
+is black, with sum 3.5989e-12. Both are actual 128 px Studio native photos.
+Local image copies are `engine_toy/artifacts/light-table-native-laser-only.png`
+and `engine_toy/artifacts/light-table-native-laser-only-clear-air.png` in the
+outer workspace. They demonstrate a visible medium contribution from the
+same placed emissive laser; the small baked preview remains grainy.
+
+A separate 128 px pair at 0.4 m⁻¹ with the laser on showed that changing the
+Studio rack from 0.20 to 0.05 lowers linear RGB exposure from 9.63454 to
+2.46061. The output PNGs look similar because each photo has its own display
+white; the raw HDR retains the actual light level. Turning the convenience
+pot from 1 to 0 changed the saved laser emitter gain from 0.9713517574 to
+6.9694e-6 (the coupled Machine circuit's residual), then restoring it returned
+the live solved output to 0.97. The working scene was left at room 0.05,
+Shop 0.05, air 0.4 m⁻¹, and laser pot 1.
+
+Current validation: the workspace Machine suite passed 51 tests, Spectral
+medium/emitter suite passed 47 tests, and the repaired Turing electrical,
+scene, and photo-room suite passed 19 tests with two skips. The Turing and
+workspace integration reviews landed at heads `2053393c` and `83950ad8`.
+Spectral review `f224b427` was approved but had not landed at this receipt.
+A follow-up Turing review `2c0874d1` adds the four atmosphere/haze fields
+to the detached Studio lighting schema and refreshes the captured emitter
+test fixture against the current Spectral catalogue. It also updates the
+furniture photo test to measure camera distance from its actual target and
+account for physical back narrowing at close focus. The historical
+pre-extraction scene hash remains pinned and currently fails; no unmeasured
+hash replacement was made.
+
 ## 2026-12-06 integration receipt (latest)
 
 The light-table electrical route now uses the existing MachineSim graph. The bench
