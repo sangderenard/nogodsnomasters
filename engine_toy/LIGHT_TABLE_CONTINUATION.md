@@ -1,5 +1,52 @@
 # Light table in Studio: continuation report (2026-12-05)
 
+## 2026-12-05 native Studio T5 camera receipt (Codex)
+
+Managed Spectral source is committed as
+`d1fc58883506ad2bc13e99c67e5451a73a885df5` on
+`codex/light-table-optical-context`. The existing Studio T5 scene bridge now
+accepts an optional Studio camera and appends a physical black sensor plane
+with the native pixel-cone group in the same world frame as the registered
+T2 lens and prism. It configures the native sensor image and world-space
+sensor/aperture pose. The caller remains responsible for source submission,
+the actual T5 latch, and image publication.
+
+The small canonical housing test shows a camera subpath that has both an
+exact-lens optical event and a hit on the upstream emitter. It also submits
+both ray families, waits for the native T5 latch, and obtains a finite,
+nonzero 4×4 linear image. That test exposed CPU T1/T2 completion paths that
+decremented the general ray count without decrementing the matching flash
+or sensor family. The native intersector and refiner now carry each existing
+`color_flag` into `pipeline_finish_ray`; omitting the flag is no longer
+allowed by its declaration. The Release `_spectral_kernels` target built,
+and the focused optical, atlas, region and camera suites passed 25/25.
+
+The ignored diagnostic
+`engine_toy/artifacts/light-table-native-worker-gate/probe-t5-saved-camera.py`
+reconstructed the actual completed Studio fixture at digest
+`2f655a89d41cd92b34b418a732de070b8cba60bbe7abf6aaeaaf91840c33e15d`.
+It placed an 8×8 world-space sensor between lens and gobo, looking upstream,
+and sampled the fixture's canonical native emitter roots. One bounded run
+submitted 624 light roots and 64 camera roots, reported transmitted events
+in the exact lens and SF5 prism groups, and completed T5
+(`flash_dispatched=1, sensor_dispatched=1, t5_fired=1`), and wrote a
+finite nonzero linear image to `t5-saved-camera-linear.npz`. The independent
+camera-stream probe yielded optical history on all 64 camera subpaths.
+The output is an 8×8 diagnostic with uncalibrated scale, not a Studio
+published ray photo or Phong/ray parity result. Runs vary in path counts,
+so the numbers above are a single measured receipt.
+
+The older `tests/t5_cpu_gpu_parity.py` opaque fixture passed with relative
+L2 about `1.3e-7`, but its transmissive-glass case failed with relative L2
+about `0.87` before the family-accounting edit. This broader GPU parity gate
+is separate from the CPU exact T2 camera receipt and remains open. The
+`test_native_bdpt_work_plan.py` suite could not be collected in the workspace
+Python because `camera_parametric_solver` imports PyTorch, which is absent;
+no package was installed. The production Studio worker still uses its GPU
+ray camera and forward T1/T2/T4 photon pass. It must dispatch this T5 route
+through the existing photo ownership, shutter and HDR/status path before
+the ray-image request can be considered complete.
+
 ## 2026-12-05 reciprocal lens boundary receipt (Codex)
 
 Managed Spectral source is committed as
