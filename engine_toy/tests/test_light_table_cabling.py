@@ -38,8 +38,12 @@ def test_relaxed_route_is_the_electrical_length():
     assert "edge_table_laser-1_lead_run" in visible.part_names
 
 
-def test_route_refuses_floor_collision_and_bad_endpoints():
-    with pytest.raises(ValueError, match="floor"):
-        relaxed_cable_route((0, 1, 0), (1, 1, 0), slack_fraction=1, floor_y=0.9)
+def test_route_keeps_authored_slack_above_support_and_refuses_bad_endpoints():
+    points = relaxed_cable_route((0, 1, 0), (1, 1, 0), slack_fraction=1, floor_y=0.9)
+    assert min(point[1] for point in points) >= 0.9
+    assert route_length_m(points) == pytest.approx(2.0, rel=1e-12)
+    assert any(abs(point[2]) > 0.01 for point in points[1:-1])
+    with pytest.raises(ValueError, match="above"):
+        relaxed_cable_route((0, 0.8, 0), (1, 1, 0), floor_y=0.9)
     with pytest.raises(ValueError, match="separate"):
         relaxed_cable_route((0, 1, 0), (0, 1, 0))

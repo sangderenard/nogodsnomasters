@@ -415,6 +415,35 @@ def gimbal_mount(seat_radius_m: float = 0.5 * KIT["gm100_optic_d"][0],
                     _contact(f"light_table.gimbal.cheek_to_trunnion_{side}", ch.identity, tr.identity),
                     _contact(f"light_table.gimbal.trunnion_to_ring_{side}", tr.identity, ring.identity)]
     m.parts.append(ring)
+    # Four radial clamp screws belong to the pitched ring. Each screw is a
+    # moving Machine body; its slider port declares the inward travel that
+    # Studio uses when the operator tightens it against a seated payload.
+    screw_radius = min(0.0015, 0.12 * seat)
+    screw_length = wall + 0.002
+    screw_tip_radius = seat - 0.001
+    screw_centre_radius = screw_tip_radius + 0.5 * screw_length
+    screw_travel = max(0.0, seat - 0.002)
+    for index, angle in enumerate((45.0, 135.0, 225.0, 315.0)):
+        theta = math.radians(angle)
+        outward = (math.cos(theta), math.sin(theta), 0.0)
+        inward = tuple(-v for v in outward)
+        center = (screw_centre_radius * outward[0],
+                  pitch_y + screw_centre_radius * outward[1], 0.0)
+        screw = MachinePart(f"light_table.gimbal.set_screw_{index}", "structural-member",
+                            center, (screw_radius, screw_radius, 0.5 * screw_length),
+                            mass_kg=_drum_mass(screw_radius, screw_length, STEEL_KG_M3),
+                            material=BENCH_MATERIAL, part_role="clamp",
+                            attributes={"shape": "drum", "drum_axis": list(inward),
+                                        "drum_radius_m": screw_radius,
+                                        "drum_length_m": screw_length,
+                                        "motion_group": f"screw-{index}",
+                                        "travel_m": [0.0, screw_travel]})
+        _port(screw, "slider", "structural-mount", center, inward, screw_radius,
+              joint="single-axis-slider", joint_axis=inward,
+              role=f"set-screw-{index}-axis")
+        m.parts.append(screw)
+        m.lines.append(_contact(f"light_table.gimbal.ring_to_set_screw_{index}",
+                                ring.identity, screw.identity))
     return m
 
 

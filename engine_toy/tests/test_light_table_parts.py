@@ -64,10 +64,22 @@ def test_gimbal_pitch_axis_passes_through_the_seat():
         assert p["joint"] == "pinned-clevis" and p["joint_axis"] == (1.0, 0.0, 0.0)
         assert math.isclose(p["position"][1], seat["position"][1])
         assert p["position"][2] == seat["position"][2] == 0.0
-    # the beam passes the ring bore: no triangle crosses the axis inside the seat radius
-    v = mesh.tri_vertices().reshape(-1, 3)
-    near_axis = np.hypot(v[:, 0], v[:, 1] - seat["position"][1]) < seat["radius_m"] - 1e-9
-    assert not near_axis.any()
+    # The ring itself leaves the bore open; four real clamp screws protrude
+    # into it and can interrupt a ray before it reaches the payload.
+    triangles = mesh.tri_vertices()
+    ring_name = "node_light_table_gimbal_ring"
+    ring_range = dict(zip(mesh.part_names, mesh.part_ranges))[ring_name]
+    ring_vertices = triangles[ring_range[0]:ring_range[1]].reshape(-1, 3)
+    assert not (np.hypot(ring_vertices[:, 0], ring_vertices[:, 1] - seat["position"][1])
+                < seat["radius_m"] - 1e-9).any()
+    screws = [n for n in graph["nodes"] if n["identity"].startswith("light_table.gimbal.set_screw_")]
+    assert len(screws) == 4
+    for index, screw in enumerate(screws):
+        assert screw["motion_group"] == f"screw-{index}"
+        assert screw["travel_m"][0] == 0 and screw["travel_m"][1] > 0
+        assert any(p["port_role"] == f"set-screw-{index}-axis"
+                   and p["joint"] == "single-axis-slider" for p in screw["ports"])
+        assert "node_" + screw["identity"].replace(".", "_") in mesh.part_names
 
 
 def test_housing_is_an_sm1_tube_with_its_rings_clipping_the_beam():
