@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -115,7 +116,19 @@ def test_machine_graph_preserves_joint_axes_and_mesh_owners(catalog):
     assert graph["identity"] == gimbal["identity"] + "/machine"
     nodes = {node["identity"]: node for node in graph["nodes"]}
     assert {body["identity"] for body in gimbal["bodies"] if body["kind"] == "node"} == set(nodes)
-    assert {node["motion_group"] for node in nodes.values()} == {"frame", "yaw", "pitch"}
+    assert {node["motion_group"] for node in nodes.values()} == {
+        "frame", "yaw", "pitch", *(f"screw-{index}" for index in range(4))}
+    seat = next(port for port in gimbal["ports"] if port["port_role"] == "payload-seat")
+    for index in range(4):
+        screw = next(node for node in nodes.values() if node["motion_group"] == f"screw-{index}")
+        axis = next(port for port in screw["ports"]
+                    if port["port_role"] == f"set-screw-{index}-axis")
+        radial = np.asarray(screw["reference_position"]) - np.asarray(seat["position"])
+        inward = np.asarray(axis["joint_axis"])
+        assert np.dot(radial, inward) < 0
+        tip_radius = np.linalg.norm(radial) - 0.5 * screw["drum_length_m"]
+        assert tip_radius < seat["radius_m"]
+        assert tip_radius - screw["travel_m"][1] <= .002
     axes = {port["port_role"]: port["joint_axis"]
             for node in nodes.values() for port in node.get("ports", ())
             if port["port_role"] in {"yaw-axis", "pitch-axis"}}
