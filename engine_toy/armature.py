@@ -70,6 +70,7 @@ class ElectricLinearActuator:
     lead_m: float = 0.005                 # travel per revolution
     motor_torque_nm: float = 0.85
     motor_rated_rpm: float = 3000.0
+    motor_rotor_inertia_kg_m2: float = 1e-7
     screw_kind: str = "ball"              # "ball" | "acme"
     gear_ratio: float = 1.0
     # live
@@ -93,6 +94,12 @@ class ElectricLinearActuator:
     @property
     def max_speed_m_s(self) -> float:
         return self.motor_rated_rpm / 60.0 / max(self.gear_ratio, 1e-9) * self.lead_m
+
+    @property
+    def reflected_mass_kg(self) -> float:
+        """Rotor inertia seen at the screw's linear output, including gearing."""
+        radians_per_m = 2.0 * math.pi * self.gear_ratio / self.lead_m
+        return self.motor_rotor_inertia_kg_m2 * radians_per_m ** 2
 
     def power_for(self, force_n: float, speed_m_s: float) -> float:
         """Electrical input for this working point, including the screw
