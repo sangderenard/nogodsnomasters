@@ -77,7 +77,9 @@ DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "s
 #: the parameter values the Studio chooses from: catalogue key -> builder
 VARIANTS = {
     **{f"laser-module/{profile}": (lambda p=profile: ltp.laser_module(profile=p))
-       for profile in ("laser_633nm_HeNe", "laser_532nm_green", "laser_405nm_violet")},
+       for profile in ("laser_633nm_HeNe", "laser_532nm_green", "laser_405nm_violet",
+                       "laser_450nm_blue", "laser_488nm_cyan", "laser_594nm_amber",
+                       "laser_650nm_red")},
     "optical-housing/plano-convex-f100": lambda: ltp.optical_housing(
         lens=ltp.plano_convex(0.100)),
     **{f"post-mount/{inches}in": (lambda height=inches: ltp.post_mount(

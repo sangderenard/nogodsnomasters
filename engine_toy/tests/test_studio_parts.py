@@ -53,7 +53,9 @@ def test_every_triangle_belongs_to_a_bridged_body(catalog):
 
 def test_lasers_carry_their_profile_on_a_drawn_emitting_body(catalog):
     by_key = {p["key"]: p for p in catalog["parts"]}
-    for profile in ("laser_633nm_HeNe", "laser_532nm_green", "laser_405nm_violet"):
+    for profile in ("laser_633nm_HeNe", "laser_532nm_green", "laser_405nm_violet",
+                    "laser_450nm_blue", "laser_488nm_cyan", "laser_594nm_amber",
+                    "laser_650nm_red"):
         part = by_key[f"laser-module/{profile}"]
         (index, body), = [(i, b) for i, b in enumerate(part["bodies"]) if "emitter" in b]
         assert body["emitter"]["profile"] == profile and body["emitter"]["coherent"]
