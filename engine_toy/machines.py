@@ -269,6 +269,8 @@ class Machine:
                 n["capacity_kg"] = float(p.capacity_kg)
             if p.part_role:
                 n["part_role"] = p.part_role
+            if p.actuator is not None and hasattr(p.actuator, "to_data"):
+                n["actuator"] = p.actuator.to_data()
             n.update(p.attributes)
             if p.ports:
                 n["ports"] = [{
@@ -670,7 +672,8 @@ class MachineSim:
             # left in it -- until it settles at battery on its own
             strut.dynamics_step(dt, mass)
         moving = [p for p in self.machine.moving_parts
-                  if p.identity not in self.state.absent_parts]
+                  if p.identity not in self.state.absent_parts
+                  and not getattr(p.actuator, "externally_clocked", False)]
         demand = 0.0
         need_p = ATM_PA
         for p in moving:

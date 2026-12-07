@@ -1,9 +1,8 @@
-"""One native Nodus device canvas; Studio post placements become table modules.
+"""One native Nodus canvas of electrical control rows for Studio actuator axes.
 
-This first component is the loaded three-terminal control pot. The law is
-authored in SymPy, compiled by Turing, and adopted as an ordinary Nodus row.
-The remaining motor, screw, and feedback laws live in post_electrical_laws;
-they are not executed by this first table until their ports are connected.
+SymPy component laws are compiled by Turing into ordinary Nodus rows. Each
+placed Machine post or gimbal joint instantiates the same control topology,
+with its own motor and travel limits supplied by the Machine graph.
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ import sys
 
 import yaml
 
-from post_electrical_laws import component_laws
+from post_electrical_laws import all_component_laws, component_laws
 
 
 def _nodus_root() -> Path:
@@ -57,7 +56,7 @@ def compile_component_row(graph, law, artifact_root: Path, *, nodus_root=None, t
                     "shape": [1]})
     request_path.write_text(json.dumps({
         "source_text": law.source(), "row_entry": law.name,
-        "columns": columns, "backend": "llvm" if law.name == "post_drive" else "c",
+        "columns": columns, "backend": "llvm" if law.name.endswith("_drive") else "c",
         "output_dir": product.as_posix(), "product_name": law.name,
         "turing_root": turing_root.as_posix(),
         "extraction_contract": contract_path.as_posix(),
@@ -80,11 +79,13 @@ def compile_pot_row(graph, artifact_root: Path, *, nodus_root=None, turing_root=
                                  nodus_root=nodus_root, turing_root=turing_root)
 
 
-def compile_post_circuit(graph, artifact_root: Path, *, nodus_root=None, turing_root=None):
-    """Compile each SymPy electrical law once for every placed post to share."""
+def compile_actuator_circuit(graph, artifact_root: Path, *, include_gimbal=True,
+                             nodus_root=None, turing_root=None):
+    """Compile shared electrical laws once for every placed actuator axis."""
     definitions = {}
     loaded_ids = []
-    for law in component_laws():
+    laws = all_component_laws() if include_gimbal else component_laws()
+    for law in laws:
         definition, loaded_id, _ = compile_component_row(
             graph, law, artifact_root, nodus_root=nodus_root, turing_root=turing_root)
         definitions[law.name] = definition
@@ -92,7 +93,13 @@ def compile_post_circuit(graph, artifact_root: Path, *, nodus_root=None, turing_
     return definitions, tuple(loaded_ids)
 
 
-def load_post_circuit(graph, artifact_root: Path, *, nodus_root=None):
+def compile_post_circuit(graph, artifact_root: Path, *, nodus_root=None, turing_root=None):
+    return compile_actuator_circuit(graph, artifact_root, include_gimbal=False,
+                                    nodus_root=nodus_root, turing_root=turing_root)
+
+
+def load_actuator_circuit(graph, artifact_root: Path, *, include_gimbal=True,
+                          nodus_root=None):
     """Reload verified row products without recompiling their SymPy source."""
     from nodus_graph import graph_definition_from_row_product
     from nodus_graph.turing import load_row_product
@@ -102,9 +109,10 @@ def load_post_circuit(graph, artifact_root: Path, *, nodus_root=None):
     library = artifact_root / "module-library"
     definitions = {}
     loaded_ids = []
-    for law in component_laws():
+    laws = all_component_laws() if include_gimbal else component_laws()
+    for law in laws:
         request = json.loads((artifact_root / f"{law.name}-request.json").read_text())
-        backend = "llvm" if law.name == "post_drive" else "c"
+        backend = "llvm" if law.name.endswith("_drive") else "c"
         if request["source_text"] != law.source() or request["backend"] != backend:
             raise ValueError(f"{law.name}: stored row product does not match authored law")
         wrapper = library / "source" / "tools" / f"imported_{law.name}_{backend}.cpp"
@@ -115,6 +123,11 @@ def load_post_circuit(graph, artifact_root: Path, *, nodus_root=None):
             stable_id=int.from_bytes(hashlib.sha256(law.name.encode()).digest()[:8], "little") or 1,
             abstract_tensor_type_id=graph.abstract_tensor_type_id)
     return definitions, tuple(loaded_ids)
+
+
+def load_post_circuit(graph, artifact_root: Path, *, nodus_root=None):
+    return load_actuator_circuit(graph, artifact_root, include_gimbal=False,
+                                 nodus_root=nodus_root)
 
 
 class StudioPostCanvas:
@@ -180,6 +193,54 @@ class TrackedPost:
     velocity_m_s: float = 0.0
     current_a: float = 0.0
     integral_v: float = 0.0
+    kind: str = "post"
+
+    @property
+    def position(self) -> float:
+        return self.height_m
+
+    @property
+    def target(self) -> float:
+        return self.target_m
+
+    @target.setter
+    def target(self, value: float) -> None:
+        self.target_m = value
+
+    @property
+    def low(self) -> float:
+        return self.low_m
+
+    @property
+    def high(self) -> float:
+        return self.high_m
+
+    @property
+    def velocity(self) -> float:
+        return self.velocity_m_s
+
+    def back_emf_inputs(self) -> dict[str, float]:
+        return {"velocity_m_s": self.velocity_m_s,
+                "back_emf_v_s_rad": self.actuator.back_emf_v_s_rad,
+                "gear_ratio": self.actuator.gear_ratio,
+                "lead_m": self.actuator.lead_m}
+
+    def drive_inputs(self) -> dict[str, float]:
+        return {"torque_n_m_a": self.actuator.torque_constant_nm_a,
+                "gear_ratio": self.actuator.gear_ratio,
+                "lead_m": self.actuator.lead_m,
+                "screw_efficiency": self.actuator.efficiency}
+
+    def current_from_effort(self, force_n: float) -> float:
+        return (force_n * self.actuator.lead_m /
+                (self.actuator.efficiency * 2 * math.pi *
+                 self.actuator.gear_ratio * self.actuator.torque_constant_nm_a))
+
+    def readout(self, effort: float) -> dict[str, float]:
+        return {"target_m": self.target_m, "height_m": self.height_m,
+                "error_m": self.target_m - self.height_m,
+                "jointHeightM": self.joint_height_m,
+                "current_a": self.current_a, "force_n": effort}
 
     @property
     def height_m(self) -> float:
@@ -207,25 +268,103 @@ class TrackedPost:
         elif height >= self.high_m:
             height, self.velocity_m_s = self.high_m, 0.0
         self.actuator.position_m = height - self.low_m
+        self.actuator.velocity_m_s = self.velocity_m_s
+        self.actuator.force_n = force
 
 
-class StudioPostCircuitCanvas:
-    """One native Nodus canvas of circuit tables for all placed Machine posts."""
+@dataclass
+class TrackedGimbalJoint:
+    """One Machine rotary joint; angles and angular velocity use SI internally."""
+
+    machine: object
+    part: object
+    actuator: object
+    axis: str
+    low: float
+    high: float
+    inertia_kg_m2: float
+    target: float = 0.0
+    angle_rad: float = 0.0
+    velocity_rad_s: float = 0.0
+    current_a: float = 0.0
+    integral_v: float = 0.0
+    kind: str = "gimbal"
+
+    @property
+    def position(self) -> float:
+        return self.angle_rad
+
+    @property
+    def velocity(self) -> float:
+        return self.velocity_rad_s
+
+    def back_emf_inputs(self) -> dict[str, float]:
+        return {"velocity_rad_s": self.velocity_rad_s,
+                "back_emf_v_s_rad": self.actuator.back_emf_v_s_rad,
+                "gear_ratio": self.actuator.gear_ratio}
+
+    def drive_inputs(self) -> dict[str, float]:
+        return {"torque_n_m_a": self.actuator.torque_constant_nm_a,
+                "gear_ratio": self.actuator.gear_ratio,
+                "gear_efficiency": self.actuator.gear_efficiency}
+
+    def current_from_effort(self, torque_nm: float) -> float:
+        return (torque_nm / (self.actuator.gear_efficiency *
+                             self.actuator.gear_ratio *
+                             self.actuator.torque_constant_nm_a))
+
+    def move(self, dt: float, motor_torque_nm: float) -> None:
+        torque = max(-self.actuator.output_peak_torque_nm,
+                     min(self.actuator.output_peak_torque_nm, motor_torque_nm))
+        inertia = self.inertia_kg_m2 + self.actuator.reflected_inertia_kg_m2
+        acceleration = (torque - self.actuator.bearing_drag_nm_s_rad *
+                        self.velocity_rad_s) / inertia
+        previous = self.velocity_rad_s
+        speed = math.radians(self.actuator.output_rate_deg_s)
+        self.velocity_rad_s = max(-speed, min(speed, previous + dt * acceleration))
+        angle = self.angle_rad + 0.5 * (previous + self.velocity_rad_s) * dt
+        if angle <= self.low:
+            angle, self.velocity_rad_s = self.low, 0.0
+        elif angle >= self.high:
+            angle, self.velocity_rad_s = self.high, 0.0
+        self.angle_rad = angle
+        self.actuator.angle_deg = math.degrees(angle)
+        self.actuator.rate_deg_s = math.degrees(self.velocity_rad_s)
+        self.actuator.torque_nm = torque
+
+    def readout(self, effort: float) -> dict[str, float]:
+        return {"target_deg": math.degrees(self.target),
+                "angle_deg": math.degrees(self.angle_rad),
+                "error_deg": math.degrees(self.target - self.angle_rad),
+                "current_a": self.current_a, "torque_nm": effort,
+                "jointYaw" if self.axis == "yaw" else "jointPitch":
+                    math.degrees(self.angle_rad)}
+
+
+@dataclass
+class TrackedGimbal:
+    machine: object
+    yaw: TrackedGimbalJoint
+    pitch: TrackedGimbalJoint
+
+
+class StudioActuatorCanvas:
+    """One native Nodus canvas of circuit tables for placed Machine axes."""
 
     def __init__(self, definitions, *, graph=None):
         from nodus_graph import Graph
 
         self.graph = graph if graph is not None else Graph()
         self.definitions = dict(definitions)
-        self.placements: dict[str, TrackedPost] = {}
+        self.placements: dict[str, TrackedPost | TrackedGimbalJoint] = {}
+        self.gimbals: dict[str, TrackedGimbal] = {}
         self.modules = {}
         self.elapsed_s = 0.0
         expected = {law.name for law in component_laws()}
-        if set(self.definitions) != expected:
-            raise ValueError("post circuit needs all authored SymPy component rows")
+        if not expected <= set(self.definitions):
+            raise ValueError("actuator circuit needs all authored SymPy post rows")
 
     def add_post(self, name: str, *, machine=None, initial_height_m=None):
-        from armature import ElectricLinearActuator
         from light_table_parts import post_mount
 
         if not name or name in self.placements:
@@ -245,12 +384,63 @@ class StudioPostCircuitCanvas:
         height = origin if initial_height_m is None else float(initial_height_m)
         if not low <= height <= high:
             raise ValueError("initial post height is outside its Machine slider travel")
-        actuator = ElectricLinearActuator(
-            identity=f"{name}.post-screw", stroke_m=high - low,
-            lead_m=0.002, motor_torque_nm=0.01, motor_rated_rpm=600.0,
-            screw_kind="acme", position_m=height - low)
+        actuator = next(part.actuator for part in machine.parts
+                        if part.identity == sliders[0]["identity"])
+        actuator.position_m = height - low
         state = TrackedPost(machine, actuator, origin, low, high,
                             float(sliders[0]["mass_kg"]), height)
+        self._add_axis(name, state)
+        return state
+
+    def add_gimbal(self, name: str, *, machine=None) -> TrackedGimbal:
+        from light_table_parts import gimbal_mount
+
+        if not name or name in self.gimbals or any(
+                f"{name}.{axis}" in self.placements for axis in ("yaw", "pitch")):
+            raise ValueError("a new gimbal needs a distinct stable placement name")
+        if not {"gimbal_back_emf", "gimbal_drive"} <= set(self.definitions):
+            raise ValueError("gimbal requires the authored rotary SymPy rows")
+        machine = machine if machine is not None else gimbal_mount()
+        if machine.identity != "gimbal-mount":
+            raise ValueError("gimbal circuit requires the Machine gimbal mount")
+        body = machine.build_graph()
+        joints = {}
+        for axis in ("yaw", "pitch"):
+            nodes = [node for node in body["nodes"]
+                     if node.get("motion_group") == axis and "actuator" in node]
+            if len(nodes) != 1 or "travel_deg" not in nodes[0]:
+                raise ValueError(f"Machine gimbal needs one motorized {axis} joint")
+            node = nodes[0]
+            part = next(part for part in machine.parts if part.identity == node["identity"])
+            # The moving assembly's mass and extents determine its rotational
+            # inertia about the declared axis; rotor inertia is added in move().
+            members = [n for n in body["nodes"] if n.get("motion_group") == axis]
+            if axis == "yaw":
+                members += [n for n in body["nodes"]
+                            if n.get("motion_group") == "pitch" or
+                            str(n.get("motion_group", "")).startswith("screw-")]
+            coordinate = 1 if axis == "yaw" else 0
+            other = (0, 2) if axis == "yaw" else (1, 2)
+            pivot = node["reference_position"][coordinate]
+            inertia = sum(float(n["mass_kg"]) * (
+                (float(n["body_half_extent_m"][other[0]]) ** 2 +
+                 float(n["body_half_extent_m"][other[1]]) ** 2) / 3 +
+                sum((float(n["reference_position"][index]) -
+                     (float(node["reference_position"][index]) if index != coordinate else pivot)) ** 2
+                    for index in other)) for n in members)
+            low, high = (math.radians(float(v)) for v in node["travel_deg"])
+            joints[axis] = TrackedGimbalJoint(
+                machine, part, part.actuator, axis, low, high, inertia)
+        gimbal = TrackedGimbal(machine, joints["yaw"], joints["pitch"])
+        for axis, state in joints.items():
+            self._add_axis(f"{name}.{axis}", state)
+        self.gimbals[name] = gimbal
+        return gimbal
+
+    def _add_axis(self, name: str, state: TrackedPost | TrackedGimbalJoint) -> None:
+        if name in self.placements:
+            raise ValueError("actuator axis name is already registered")
+        prefix = "post" if state.kind == "post" else "gimbal"
         rows = {}
         for index, (role, law_name) in enumerate((
             ("target-integrator-pot", "post_pot"),
@@ -258,11 +448,11 @@ class StudioPostCircuitCanvas:
             ("target-bridge-pot", "post_pot"),
             ("sense-bridge-pot", "post_pot"),
             ("integrator", "post_integrator"), ("bridge", "post_bridge"),
-            ("back-emf", "post_back_emf"), ("drive", "post_drive"),
+            ("back-emf", f"{prefix}_back_emf"), ("drive", f"{prefix}_drive"),
         )):
             definition = self.definitions[law_name]
             stable_id = int.from_bytes(hashlib.sha256(
-                f"studio/post/{name}/{role}".encode("utf-8")).digest()[:8], "little") or 1
+                f"studio/actuator/{name}/{role}".encode("utf-8")).digest()[:8], "little") or 1
             module = self.graph.add_module(f"{name} {role}",
                                            x=60 + 440 * (index % 4),
                                            y=60 + 350 * (index // 4),
@@ -296,14 +486,24 @@ class StudioPostCircuitCanvas:
                                            module.output(port.connector.ordinal), fifo=port.fifo)
         self.placements[name] = state
         self.modules[name] = rows
-        return state
 
     def set_target(self, name: str, height_m: float) -> None:
         state = self.placements[name]
         if (isinstance(height_m, bool) or not isinstance(height_m, (int, float))
-                or not math.isfinite(height_m) or not state.low_m <= height_m <= state.high_m):
+                or not math.isfinite(height_m) or not isinstance(state, TrackedPost)
+                or not state.low <= height_m <= state.high):
             raise ValueError("post target is outside its Machine slider travel")
-        state.target_m = float(height_m)
+        state.target = float(height_m)
+
+    def set_gimbal_target(self, name: str, *, yaw_deg=None, pitch_deg=None) -> None:
+        gimbal = self.gimbals[name]
+        for axis, degrees in ((gimbal.yaw, yaw_deg), (gimbal.pitch, pitch_deg)):
+            if degrees is None:
+                continue
+            if (isinstance(degrees, bool) or not isinstance(degrees, (int, float))
+                    or not math.isfinite(degrees) or not axis.low <= math.radians(degrees) <= axis.high):
+                raise ValueError(f"{axis.axis} target is outside its Machine joint travel")
+            axis.target = math.radians(float(degrees))
 
     def step(self, scene_dt: float, *, supply_v: float = 5.0) -> dict[str, dict[str, float]]:
         from nodus_graph import pack_tensor_handle, unpack_tensor_handle
@@ -336,14 +536,14 @@ class StudioPostCircuitCanvas:
                 return struct.unpack("=d", self.graph.read_tensor(handle))[0]
 
             for name, state in self.placements.items():
-                span = state.high_m - state.low_m
-                for role, height in (("target-integrator-pot", state.target_m),
-                                     ("sense-integrator-pot", state.height_m),
-                                     ("target-bridge-pot", state.target_m),
-                                     ("sense-bridge-pot", state.height_m)):
+                span = state.high - state.low
+                for role, position in (("target-integrator-pot", state.target),
+                                       ("sense-integrator-pot", state.position),
+                                       ("target-bridge-pot", state.target),
+                                       ("sense-bridge-pot", state.position)):
                     for port, value in (
                         ("supply_v", float(supply_v)),
-                        ("pot_fraction", (height - state.low_m) / span),
+                        ("pot_fraction", (position - state.low) / span),
                         ("track_ohm", 10_000.0), ("sense_ohm", 1_000_000.0),
                         ("source_ohm", 0.1),
                     ):
@@ -354,44 +554,33 @@ class StudioPostCircuitCanvas:
                 ):
                     push(name, "integrator", port, value)
                 push(name, "bridge", "integral_v", state.integral_v)
-                for port, value in (
-                    ("velocity_m_s", state.velocity_m_s),
-                    ("back_emf_v_s_rad", 0.01), ("gear_ratio", state.actuator.gear_ratio),
-                    ("lead_m", state.actuator.lead_m),
-                ):
+                for port, value in state.back_emf_inputs().items():
                     push(name, "back-emf", port, value)
                 for port, value in (
-                    ("current_a", state.current_a), ("winding_ohm", 5.0),
-                    ("inductance_h", 0.01), ("dt_s", scene_dt),
+                    ("current_a", state.current_a),
+                    ("winding_ohm", state.actuator.winding_ohm),
+                    ("inductance_h", state.actuator.inductance_h),
+                    ("dt_s", scene_dt),
                 ):
                     push(name, "drive", port, value)
-                for port, value in (
-                    ("torque_n_m_a", 0.01), ("gear_ratio", state.actuator.gear_ratio),
-                    ("lead_m", state.actuator.lead_m),
-                    ("screw_efficiency", state.actuator.efficiency),
-                ):
+                for port, value in state.drive_inputs().items():
                     push(name, "drive", port, value)
             self.graph.step(float(scene_dt))
             readings = {}
             for name, state in self.placements.items():
                 integral_v = pull(name, "integrator", "integral_next_v")
-                force_n = pull(name, "drive", "force_n")
-                state.current_a = (force_n * state.actuator.lead_m /
-                                   (state.actuator.efficiency * 2 * math.pi *
-                                    state.actuator.gear_ratio * 0.01))
+                effort_name = "force_n" if state.kind == "post" else "torque_nm"
+                effort = pull(name, "drive", effort_name)
+                state.current_a = state.current_from_effort(effort)
                 state.integral_v = max(-2.5, min(2.5, integral_v))
-                state.move(float(scene_dt), force_n)
-                readings[name] = {
-                    "target_m": state.target_m, "height_m": state.height_m,
-                    "error_m": state.target_m - state.height_m,
-                    "jointHeightM": state.joint_height_m,
-                    "target_pot_fraction": (state.target_m - state.low_m) /
-                                           (state.high_m - state.low_m),
-                    "sense_pot_fraction": (state.height_m - state.low_m) /
-                                          (state.high_m - state.low_m),
-                    "supply_v": float(supply_v),
-                    "current_a": state.current_a, "force_n": force_n,
-                }
+                state.move(float(scene_dt), effort)
+                readings[name] = state.readout(effort)
+                readings[name].update({
+                    "target_pot_fraction": (state.target - state.low) /
+                                           (state.high - state.low),
+                    "sense_pot_fraction": (state.position - state.low) /
+                                          (state.high - state.low),
+                    "supply_v": float(supply_v)})
             self.elapsed_s += float(scene_dt)
             for values in readings.values():
                 values["time_s"] = self.elapsed_s
@@ -404,6 +593,10 @@ class StudioPostCircuitCanvas:
         self.graph.close()
 
 
-__all__ = ["StudioPostCanvas", "StudioPostCircuitCanvas", "TrackedPost",
+StudioPostCircuitCanvas = StudioActuatorCanvas
+
+
+__all__ = ["StudioPostCanvas", "StudioActuatorCanvas", "StudioPostCircuitCanvas",
+           "TrackedPost", "TrackedGimbal", "TrackedGimbalJoint",
            "compile_component_row", "compile_pot_row", "compile_post_circuit",
-           "load_post_circuit"]
+           "load_post_circuit", "compile_actuator_circuit", "load_actuator_circuit"]

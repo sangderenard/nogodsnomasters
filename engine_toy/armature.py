@@ -75,6 +75,14 @@ class ElectricLinearActuator:
     gear_ratio: float = 1.0
     # live
     position_m: float = 0.0
+    torque_constant_nm_a: float = 0.01
+    back_emf_v_s_rad: float = 0.01
+    winding_ohm: float = 5.0
+    inductance_h: float = 0.01
+    velocity_m_s: float = 0.0
+    force_n: float = 0.0
+    stalled: bool = False
+    externally_clocked: bool = True
 
     @property
     def efficiency(self) -> float:
@@ -100,6 +108,19 @@ class ElectricLinearActuator:
         """Rotor inertia seen at the screw's linear output, including gearing."""
         radians_per_m = 2.0 * math.pi * self.gear_ratio / self.lead_m
         return self.motor_rotor_inertia_kg_m2 * radians_per_m ** 2
+
+    def to_data(self) -> dict:
+        return {"kind": "electric-screw", "identity": self.identity,
+                "stroke_m": self.stroke_m, "lead_m": self.lead_m,
+                "gear_ratio": self.gear_ratio, "screw_kind": self.screw_kind,
+                "efficiency": self.efficiency,
+                "motor_torque_nm": self.motor_torque_nm,
+                "motor_rated_rpm": self.motor_rated_rpm,
+                "motor_rotor_inertia_kg_m2": self.motor_rotor_inertia_kg_m2,
+                "torque_constant_nm_a": self.torque_constant_nm_a,
+                "back_emf_v_s_rad": self.back_emf_v_s_rad,
+                "winding_ohm": self.winding_ohm,
+                "inductance_h": self.inductance_h}
 
     def power_for(self, force_n: float, speed_m_s: float) -> float:
         """Electrical input for this working point, including the screw
@@ -139,6 +160,16 @@ class ServoMotor:
     gear_ratio: float = 100.0
     gear_efficiency: float = 0.75         # harmonic drive, honestly
     holding_current_fraction: float = 0.35
+    motor_rotor_inertia_kg_m2: float = 1e-6
+    torque_constant_nm_a: float = 0.01
+    back_emf_v_s_rad: float = 0.01
+    winding_ohm: float = 5.0
+    inductance_h: float = 0.01
+    bearing_drag_nm_s_rad: float = 0.01
+    angle_deg: float = 0.0
+    rate_deg_s: float = 0.0
+    torque_nm: float = 0.0
+    externally_clocked: bool = True
 
     @property
     def output_torque_nm(self) -> float:
@@ -151,6 +182,24 @@ class ServoMotor:
     @property
     def output_rate_deg_s(self) -> float:
         return self.rated_rpm / self.gear_ratio * 6.0
+
+    @property
+    def reflected_inertia_kg_m2(self) -> float:
+        return self.motor_rotor_inertia_kg_m2 * self.gear_ratio ** 2
+
+    def to_data(self) -> dict:
+        return {"kind": "electric-rotary", "identity": self.identity,
+                "continuous_torque_nm": self.continuous_torque_nm,
+                "peak_torque_nm": self.peak_torque_nm,
+                "rated_rpm": self.rated_rpm,
+                "gear_ratio": self.gear_ratio,
+                "gear_efficiency": self.gear_efficiency,
+                "motor_rotor_inertia_kg_m2": self.motor_rotor_inertia_kg_m2,
+                "torque_constant_nm_a": self.torque_constant_nm_a,
+                "back_emf_v_s_rad": self.back_emf_v_s_rad,
+                "winding_ohm": self.winding_ohm,
+                "inductance_h": self.inductance_h,
+                "bearing_drag_nm_s_rad": self.bearing_drag_nm_s_rad}
 
     def power_for(self, torque_nm: float, rate_rad_s: float) -> float:
         mechanical = abs(torque_nm * rate_rad_s)

@@ -1,4 +1,4 @@
-"""Symbolic laws for the electric post's Nodus component rows.
+"""Symbolic laws for the light table's electric actuator rows.
 
 The Nodus canvas owns component order, ports, and transport. These equations
 own the arithmetic; a row product must be printed and compiled from them.
@@ -35,6 +35,11 @@ class ComponentLaw:
                 f"    return {expression}\n")
 
 
+def _winding_rhs(voltage, emf, current, winding, inductance, dt):
+    equilibrium = (voltage - emf) / winding
+    return equilibrium + (current - equilibrium) * sp.exp(-winding * dt / inductance)
+
+
 def component_laws() -> tuple[ComponentLaw, ...]:
     v, f, track, sense, source = sp.symbols(
         "supply_v pot_fraction track_ohm sense_ohm source_ohm", real=True)
@@ -63,13 +68,12 @@ def component_laws() -> tuple[ComponentLaw, ...]:
 
     voltage, emf, current, winding, inductance, dt = sp.symbols(
         "drive_v back_emf_v current_a winding_ohm inductance_h dt_s", real=True)
-    equilibrium = (voltage - emf) / winding
+    next_current = _winding_rhs(voltage, emf, current, winding, inductance, dt)
     winding_law = ComponentLaw(
         "post_winding", ("drive_v", "back_emf_v", "current_a", "winding_ohm",
                          "inductance_h", "dt_s"),
         "current_next_a", sp.Eq(sp.Symbol("current_next_a"),
-                                 equilibrium + (current - equilibrium) * sp.exp(-winding * dt / inductance),
-                                 evaluate=False))
+                                 next_current, evaluate=False))
 
     speed, back_emf_constant, gear, lead = sp.symbols(
         "velocity_m_s back_emf_v_s_rad gear_ratio lead_m", real=True)
@@ -102,4 +106,32 @@ def component_laws() -> tuple[ComponentLaw, ...]:
     return pot, integrator, bridge, back_emf, drive
 
 
-__all__ = ["ComponentLaw", "component_laws"]
+def rotary_laws() -> tuple[ComponentLaw, ComponentLaw]:
+    velocity, back_emf_constant, gear = sp.symbols(
+        "velocity_rad_s back_emf_v_s_rad gear_ratio", real=True)
+    back_emf = ComponentLaw(
+        "gimbal_back_emf", ("velocity_rad_s", "back_emf_v_s_rad", "gear_ratio"),
+        "back_emf_v", sp.Eq(sp.Symbol("back_emf_v"),
+                            velocity * back_emf_constant * gear, evaluate=False))
+    voltage, emf, current, winding, inductance, dt = sp.symbols(
+        "drive_v back_emf_v current_a winding_ohm inductance_h dt_s", real=True)
+    torque_constant, efficiency = sp.symbols(
+        "torque_n_m_a gear_efficiency", real=True)
+    drive = ComponentLaw(
+        "gimbal_drive",
+        ("drive_v", "back_emf_v", "current_a", "winding_ohm",
+         "inductance_h", "dt_s", "torque_n_m_a", "gear_ratio",
+         "gear_efficiency"),
+        "torque_nm",
+        sp.Eq(sp.Symbol("torque_nm"),
+              efficiency * gear * torque_constant *
+              _winding_rhs(voltage, emf, current, winding, inductance, dt),
+              evaluate=False))
+    return back_emf, drive
+
+
+def all_component_laws() -> tuple[ComponentLaw, ...]:
+    return (*component_laws(), *rotary_laws())
+
+
+__all__ = ["ComponentLaw", "component_laws", "rotary_laws", "all_component_laws"]
