@@ -221,6 +221,85 @@ def compose_programmed_lasers(placements, laser_channels, *, pot_channels=None,
     return doc
 
 
+def compose_programmed_poses(placements, targets, knobs, *, floor_y_m=None,
+                             slack_fraction=0.12) -> dict:
+    """Route the existing bench feed and programmer control cable to mounts.
+
+    The data payload is a commanded pose on each measured Machine cable; the
+    mechanical motion remains the receiving part's declared joint motion.
+    """
+    from light_table_cabling import laser_lead, pose_control_lead
+
+    placements = tuple(placements)
+    by_name = {placement.name: placement for placement in placements}
+    if len(by_name) != len(placements) or not {"supply", "programmer"} <= by_name.keys():
+        raise ValueError("Pose control needs distinct supply and programmer placements")
+    if by_name["supply"].machine.identity != "bench-supply" or by_name["programmer"].machine.identity != "stage-programmer":
+        raise ValueError("Pose control needs the Machine bench supply and stage programmer")
+    if not isinstance(targets, dict) or not targets or not set(targets) <= {"gimbal", "post"}:
+        raise ValueError("Pose control needs a gimbal or post target")
+    if not isinstance(knobs, dict) or set(knobs) != {"gimbal-yaw", "gimbal-pitch", "post-height"} or any(
+            isinstance(value, bool) or not isinstance(value, (int, float)) or
+            not math.isfinite(value) or not 0 <= value <= 1 for value in knobs.values()):
+        raise ValueError("Pose mixer needs three finite knob fractions from zero to one")
+    expected = {"gimbal": "gimbal-mount", "post": "post-mount"}
+    for role, name in targets.items():
+        if name not in by_name or not by_name[name].machine.identity.startswith(expected[role]):
+            raise ValueError(f"Pose control {role} needs its placed Machine mount")
+    base = compose(placements)
+    ports = {(node["placement"], port["port_role"]): port
+             for node in base["nodes"] for port in node.get("ports", ())}
+
+    def contacts(placement, prefix, roles):
+        result = {role: ports.get((placement, f"{prefix}{role}")) for role in roles}
+        if any(port is None or port["kind"] != "electrical-contact" for port in result.values()):
+            raise ValueError(f"{placement}: missing Machine control contacts")
+        return result
+
+    source = {"positive": ports.get(("supply", "supply-positive")),
+              "return": ports.get(("supply", "supply-negative"))}
+    load = {"positive": ports.get(("programmer", "supply-input-positive")),
+            "return": ports.get(("programmer", "supply-input-negative"))}
+    if any(port is None or port["kind"] != "electrical-contact"
+           for port in (*source.values(), *load.values())):
+        raise ValueError("Pose mixer needs a wired bench feed")
+    feed = laser_lead("bench-feed", source, load,
+                      slack_fraction=slack_fraction, floor_y=floor_y_m)
+    cables = [Placement("bench-feed", feed, (0, 0, 0))]
+    roles = ("power-positive", "power-negative", "data-a", "data-b")
+    for role, name in sorted(targets.items()):
+        identity = f"pose-{role}-lead"
+        cable = pose_control_lead(identity,
+                                  contacts("programmer", f"pose-{role}-", roles),
+                                  contacts(name, "control-", roles),
+                                  slack_fraction=slack_fraction, floor_y=floor_y_m)
+        cables.append(Placement(identity, cable, (0, 0, 0)))
+    doc = compose((*placements, *cables))
+    if not next(node.get("output_enabled", True) for node in doc["nodes"]
+                if node.get("placement") == "supply" and "supply_volts" in node):
+        doc["pose_signals"] = []
+        return doc
+    signals = []
+    if "gimbal" in targets:
+        for knob, field, low, high in (("gimbal-yaw", "jointYaw", -180., 180.),
+                                       ("gimbal-pitch", "jointPitch", -90., 90.)):
+            signals.append({"wire": "pose-gimbal-lead", "target": targets["gimbal"],
+                            "knob": knob, "field": field, "fraction": float(knobs[knob]),
+                            "value": low + (high - low) * knobs[knob], "unit": "degree"})
+    if "post" in targets:
+        target = by_name[targets["post"]].machine.build_graph()
+        travel = [node["travel_m"] for node in target["nodes"] if node.get("motion_group") == "height"]
+        if len(travel) != 1 or len(travel[0]) != 2:
+            raise ValueError("The controlled post has no declared slider travel")
+        low, high = travel[0]
+        signals.append({"wire": "pose-post-lead", "target": targets["post"],
+                        "knob": "post-height", "field": "jointHeightM",
+                        "fraction": float(knobs["post-height"]),
+                        "value": low + (high - low) * knobs["post-height"], "unit": "m"})
+    doc["pose_signals"] = signals
+    return doc
+
+
 @dataclass(frozen=True)
 class Wire:
     identity: str
@@ -498,7 +577,9 @@ def programmed_steady_gains(doc, pot_fractions, remote_pot_fractions=None):
     circuit = programmed_drive_circuit(doc, pot_fractions, remote_pot_fractions)
     supply = next(n["supply_volts"] for n in doc["nodes"]
                   if n.get("placement") == "supply" and "supply_volts" in n)
-    potentials = circuit.solve(0, reference="gnd", driven={"supply": supply})
+    enabled = next(n.get("output_enabled", True) for n in doc["nodes"]
+                   if n.get("placement") == "supply" and "supply_volts" in n)
+    potentials = circuit.solve(0, reference="gnd", driven={"supply": supply if enabled else 0.})
     currents = {}
     for channel in doc["programmed_lasers"]:
         branch = next(b for b in circuit.branches
@@ -527,8 +608,10 @@ def run_programmed_table(doc, pot_fractions, *, seconds: float,
     members.update(f"pot-{channel}-lead" for channel in doc.get("programmed_pots", {}))
     supply = next(n["supply_volts"] for n in doc["nodes"]
                   if n.get("placement") == "supply" and "supply_volts" in n)
+    enabled = next(n.get("output_enabled", True) for n in doc["nodes"]
+                   if n.get("placement") == "supply" and "supply_volts" in n)
     return run_drive(doc, "programmed_lasers", seconds=seconds,
-                     switch_on_s=switch_on_s, dt=dt, stops=stops, graph=graph,
+                     switch_on_s=switch_on_s if enabled else float("inf"), dt=dt, stops=stops, graph=graph,
                      member_placements=members,
                      current_branches={channel: f"module_load_{channel}"
                                        for channel in channels}, supply_volts=supply)

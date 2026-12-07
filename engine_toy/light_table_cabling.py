@@ -105,8 +105,19 @@ def pot_lead(identity, programmer_ports, pot_ports, *, slack_fraction=0.12,
                         temperature_c=temperature_c)
 
 
+def pose_control_lead(identity, programmer_ports, mount_ports, *, slack_fraction=0.12,
+                      floor_y=None, temperature_c=20.0):
+    """One routed four-core Machine cable: supply pair and differential data pair."""
+    return _routed_lead(identity, programmer_ports, mount_ports,
+                        ("power-positive", "power-negative", "data-a", "data-b"),
+                        slack_fraction=slack_fraction, floor_y=floor_y,
+                        temperature_c=temperature_c,
+                        service_identity="light-table.5v-control-data")
+
+
 def _routed_lead(identity, source_ports, load_ports, roles, *, slack_fraction,
-                 floor_y, temperature_c):
+                 floor_y, temperature_c, service_identity="light-table.5vdc",
+                 arrangement="dc-two-wire"):
     for end in (source_ports, load_ports):
         if set(end) != set(roles):
             raise ValueError(f"{identity}: lead needs {roles} contacts at both ends")
@@ -117,7 +128,7 @@ def _routed_lead(identity, source_ports, load_ports, roles, *, slack_fraction,
                                  for k in range(3))
     points = relaxed_cable_route(midpoint(source_ports), midpoint(load_ports),
                                  slack_fraction=slack_fraction, floor_y=floor_y)
-    service = authored({"identity": "light-table.5vdc", "arrangement": "dc-two-wire",
+    service = authored({"identity": service_identity, "arrangement": arrangement,
                         "line_voltage_v": 5.0, "frequency_hz": 0.0,
                         "line_neutral_voltage_v": None}, "electrical-service",
                        "Existing bench supply feeds the stage programmer")

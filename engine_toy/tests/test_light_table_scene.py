@@ -98,13 +98,43 @@ def test_programmer_declares_bench_input_laser_outputs_and_remote_pots():
     graph = ltp.stage_programmer(3).build_graph()
     ports = [p for n in graph["nodes"] for p in n.get("ports", ())]
     by_role = {p["port_role"]: p for p in ports}
-    assert len(by_role) == len(ports) == 18
+    assert len(by_role) == len(ports) == 26
     assert {"supply-input-positive", "supply-input-negative"} <= by_role.keys()
     for channel in range(3):
         assert {f"laser-{channel}-positive", f"laser-{channel}-negative",
                 f"pot-{channel}-reference", f"pot-{channel}-wiper",
                 f"pot-{channel}-return"} <= by_role.keys()
+    for mount in ("gimbal", "post"):
+        assert {f"pose-{mount}-{role}" for role in
+                ("power-positive", "power-negative", "data-a", "data-b")} <= by_role.keys()
     assert all(p["kind"] == "electrical-contact" for p in ports if p["port_role"] != "ground-anchor")
+
+
+def test_pose_mixer_routes_data_to_declared_machine_joints():
+    placements = [lts.Placement("supply", ltp.bench_supply(), (-.5, 1., 0.)),
+                  lts.Placement("programmer", ltp.stage_programmer(), (.5, 1., 0.)),
+                  lts.Placement("holder", ltp.gimbal_mount(), (0., 1., .5)),
+                  lts.Placement("riser", ltp.post_mount(), (0., 1., -.5))]
+    knobs = {"gimbal-yaw": .75, "gimbal-pitch": .25, "post-height": .5}
+    doc = lts.compose_programmed_poses(placements, {"gimbal": "holder", "post": "riser"},
+                                       knobs, floor_y_m=0.)
+    signals = {signal["field"]: signal["value"] for signal in doc["pose_signals"]}
+    assert signals["jointYaw"] == 90. and signals["jointPitch"] == -45.
+    travel = next(node["travel_m"] for node in ltp.post_mount().build_graph()["nodes"]
+                  if node.get("motion_group") == "height")
+    assert signals["jointHeightM"] == pytest.approx(sum(travel) / 2)
+    runs = {edge["identity"] for edge in doc["edges"]
+            if edge.get("constraint") == "insulated-copper-wire"}
+    assert {"bench-feed/bench-feed.run", "pose-gimbal-lead/pose-gimbal-lead.run",
+            "pose-post-lead/pose-post-lead.run"} <= runs
+    contacts = {port["connected_to"] for node in doc["nodes"]
+                for port in node.get("ports", ()) if port.get("connected_to")}
+    assert any("holder/light_table.gimbal.plate.control-data-a" == identity for identity in contacts)
+    assert any("riser/light_table.post_mount.base.control-power-positive" == identity for identity in contacts)
+    off = [lts.Placement("supply", ltp.bench_supply(output_enabled=False), (-.5, 1., 0.)),
+           *placements[1:]]
+    assert lts.compose_programmed_poses(off, {"gimbal": "holder"}, knobs,
+                                        floor_y_m=0.)["pose_signals"] == []
 
 
 def test_convenience_pot_declares_its_three_contacts_and_wiper_setting():

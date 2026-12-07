@@ -72,7 +72,7 @@ def _prism_block_aligned_to_laser() -> object:
 
 #: node keys copied to the Studio as declarations, unchanged
 DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "sensor",
-                "optical_axis", "drawn_by")
+                "optical_axis", "drawn_by", "control_role", "control_label")
 
 #: the parameter values the Studio chooses from: catalogue key -> builder
 # Each laser key is a physical fixed-line module identity, not a wavelength pot.

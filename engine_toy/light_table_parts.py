@@ -888,22 +888,33 @@ def lamp_housing(tube: str = "SM1L30", focal_length_m: float = 0.05,
     return m
 
 
-def bench_supply(volts: float = KIT["cps_supply_v"][0]) -> Machine:
+def bench_supply(volts: float = KIT["cps_supply_v"][0], output_enabled: bool = True) -> Machine:
     """A bench DC supply: a case with a positive and a negative jack on its
     front (+Z). Its output is the circuit's driven node."""
     half = kit("bench_supply_half")
+    if type(output_enabled) is not bool:
+        raise ValueError("bench supply output switch must be boolean")
     m = _machine("bench-supply", f"Bench DC supply ({volts:g} V)",
                  "A DC supply; its jacks are where the drive wires start.")
     case = MachinePart("light_table.supply.case", "structural-member", (0.0, half[1], 0.0), half,
                        mass_kg=1.2, material="steel-plate", part_role="structure",
-                       attributes={"supply_volts": float(volts)})
+                       attributes={"supply_volts": float(volts),
+                                   "output_enabled": output_enabled})
     _port(case, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, min(half[0], half[2]),
           role="ground-anchor")
     for sign, pole in ((-1.0, "negative"), (1.0, "positive")):
         _port(case, f"jack_{pole}", "electrical-contact",
               (sign * 0.4 * half[0], 1.2 * half[1], half[2]), AXIS, 2.0e-3, mating=False,
               role=f"supply-{pole}")
-    m.parts = [case]
+    switch = MachinePart("light_table.supply.output_switch", "structural-member",
+                         (0.0, 1.3 * half[1], half[2] + .002),
+                         (.004, .003, .002), mass_kg=.005, material="aluminium",
+                         part_role="control-knob",
+                         attributes={"control_role": "output-enable",
+                                     "control_label": "Bench output on/off"})
+    m.parts = [case, switch]
+    m.lines = [_contact("light_table.supply.case_to_output_switch", case.identity,
+                        switch.identity)]
     return m
 
 
@@ -946,7 +957,30 @@ def stage_programmer(laser_channels: int = 3) -> Machine:
                   (x + (i - 1) * 0.012 * u, half[1] * 1.5, rear),
                   (0.0, 0.0, -1.0), 0.7e-3, mating=False,
                   role=f"pot-{channel}-{pole}")
+    for index, receiver in enumerate(("gimbal", "post")):
+        x = (0.3 + 0.2 * index) * u
+        for contact, offset in (("power-positive", -1.5), ("power-negative", -.5),
+                                ("data-a", .5), ("data-b", 1.5)):
+            _port(case, f"pose_{receiver}_{contact}", "electrical-contact",
+                  (x + offset * 0.006 * u, half[1], rear), (0.0, 0.0, -1.0),
+                  0.7e-3, mating=False, role=f"pose-{receiver}-{contact}")
     m.parts = [case]
+    for index, (role, label) in enumerate((("gimbal-yaw", "Gimbal yaw"),
+                                          ("gimbal-pitch", "Gimbal pitch"),
+                                          ("post-height", "Post height"))):
+        radius, height = 0.016 * u, 0.022 * u
+        knob = MachinePart(f"light_table.programmer.knob_{role.replace('-', '_')}",
+                           "structural-member",
+                           ((index - 1) * 0.18 * u, 2 * half[1] + 0.5 * height, 0.07 * u),
+                           (radius, 0.5 * height, radius),
+                           mass_kg=_drum_mass(radius, height, ALUMINIUM_KG_M3),
+                           material="aluminium", part_role="control-knob",
+                           attributes={"shape": "drum", "drum_axis": list(UP),
+                                       "drum_radius_m": radius, "drum_length_m": height,
+                                       "control_role": role, "control_label": label})
+        m.parts.append(knob)
+        m.lines.append(_contact(f"light_table.programmer.case_to_{role}",
+                                case.identity, knob.identity))
     return m
 
 

@@ -32,6 +32,10 @@ def test_fixed_programmer_exposes_machine_terminals_outside_optics_pile(catalog)
             "laser-0-positive", "laser-0-negative",
             "pot-0-reference", "pot-0-wiper", "pot-0-return"} <= roles
     assert programmer["triangles"]["body"]
+    knobs = {body["control_role"]: index for index, body in enumerate(programmer["bodies"])
+             if body["role"] == "control-knob"}
+    assert set(knobs) == {"gimbal-yaw", "gimbal-pitch", "post-height"}
+    assert set(knobs.values()) <= set(programmer["triangles"]["body"])
 
 
 def test_every_triangle_belongs_to_a_bridged_body(catalog):
