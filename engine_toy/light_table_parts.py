@@ -419,7 +419,9 @@ def gimbal_mount(seat_radius_m: float = 0.5 * KIT["gm100_optic_d"][0],
     # moving Machine body; its slider port declares the inward travel that
     # Studio uses when the operator tightens it against a seated payload.
     screw_radius = min(0.0015, 0.12 * seat)
-    screw_length = wall + 0.002
+    # Keep the resting tip 1 mm inside the seat while extending the exposed
+    # adjustment shaft beyond the ring wall for a usable thumb screw.
+    screw_length = wall + 0.010
     screw_tip_radius = seat - 0.001
     screw_centre_radius = screw_tip_radius + 0.5 * screw_length
     screw_travel = max(0.0, seat - 0.002)

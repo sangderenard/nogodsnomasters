@@ -128,6 +128,8 @@ def test_machine_graph_preserves_joint_axes_and_mesh_owners(catalog):
         assert np.dot(radial, inward) < 0
         tip_radius = np.linalg.norm(radial) - 0.5 * screw["drum_length_m"]
         assert tip_radius < seat["radius_m"]
+        ring = next(node for node in nodes.values() if node["identity"].endswith(".ring"))
+        assert tip_radius + screw["drum_length_m"] > ring["outer_radius_m"] + .008
         assert tip_radius - screw["travel_m"][1] <= .002
     axes = {port["port_role"]: port["joint_axis"]
             for node in nodes.values() for port in node.get("ports", ())
