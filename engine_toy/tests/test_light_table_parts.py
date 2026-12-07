@@ -82,6 +82,22 @@ def test_gimbal_pitch_axis_passes_through_the_seat():
         assert "node_" + screw["identity"].replace(".", "_") in mesh.part_names
 
 
+@pytest.mark.parametrize("build,fixed_body", [
+    (ltp.gimbal_mount, "light_table.gimbal.plate"),
+    (ltp.post_mount, "light_table.post_mount.base"),
+])
+def test_adjustable_mount_control_connections_stay_on_the_fixed_body(build, fixed_body):
+    graph = build().build_graph()
+    roles = {"control-power-positive", "control-power-negative",
+             "control-data-a", "control-data-b"}
+    fixed = next(node for node in graph["nodes"] if node["identity"] == fixed_body)
+    ports = [port for node in graph["nodes"] for port in node.get("ports", ())
+             if port["port_role"] in roles]
+    assert {port["port_role"] for port in ports} == roles
+    assert all(port in fixed["ports"] and port["kind"] == "electrical-contact"
+               and not port["mating"] for port in ports)
+
+
 def test_housing_is_an_sm1_tube_with_its_rings_clipping_the_beam():
     graph, mesh = _mesh(ltp.optical_housing("SM1L10"))
     cell = next(n for n in graph["nodes"] if n["identity"].endswith(".cell"))

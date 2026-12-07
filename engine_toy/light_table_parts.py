@@ -361,6 +361,12 @@ def gimbal_mount(seat_radius_m: float = 0.5 * KIT["gm100_optic_d"][0],
                         attributes={"motion_group": "frame"})
     _port(plate, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN,
           min(plate_half[0], plate_half[2]), role="ground-anchor")
+    # Stationary base connections keep control leads off the yaw and pitch bodies.
+    for index, role in enumerate(("control-power-positive", "control-power-negative",
+                                  "control-data-a", "control-data-b")):
+        _port(plate, role, "electrical-contact",
+              (plate_half[0] - 0.003, plate_half[1], (index - 1.5) * 0.003),
+              (1.0, 0.0, 0.0), 0.001, mating=False, role=role)
     table = MachinePart("light_table.gimbal.turntable", "structural-member",
                         (0.0, table_y, 0.0), (table_r, 0.5 * table_len, table_r),
                         mass_kg=_drum_mass(table_r, table_len, ALUMINIUM_KG_M3),
@@ -479,6 +485,12 @@ def post_mount(post_top_m: float = 3.0 * INCH) -> Machine:
                        material=BENCH_MATERIAL, part_role="structure")
     _port(base, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, base_half[2],
           role="ground-anchor")
+    # The holder's slide moves relative to these fixed table-side connections.
+    for index, role in enumerate(("control-power-positive", "control-power-negative",
+                                  "control-data-a", "control-data-b")):
+        _port(base, role, "electrical-contact",
+              (base_half[0], base_half[1], (index - 1.5) * 0.003),
+              (1.0, 0.0, 0.0), 0.001, mating=False, role=role)
     holder = MachinePart("light_table.post_mount.holder", "structural-member",
                          (0.0, bt + 0.5 * holder_h, 0.0), (holder_r, 0.5 * holder_h, holder_r),
                          mass_kg=_annulus_mass(holder_r, post_r, holder_h, ALUMINIUM_KG_M3),
