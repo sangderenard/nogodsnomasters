@@ -127,3 +127,18 @@ def test_post_mount_is_the_ba1_ph2_stack():
     assert _ports(graph)["fixture-mount"]["position"][1] == pytest.approx(0.0762)
     with pytest.raises(ValueError):
         ltp.post_mount(post_top_m=0.05)                                  # below the PH2 top
+
+
+def test_studio_post_lengths_have_continuous_real_slider_coverage():
+    from studio_parts import VARIANTS
+
+    intervals = []
+    for inches in range(3, 25):
+        graph = VARIANTS[f"post-mount/{inches}in"]().build_graph()
+        post = next(node for node in graph["nodes"] if node.get("motion_group") == "height")
+        top = next(port["position"][1] for port in post["ports"]
+                   if port["port_role"] == "fixture-mount")
+        intervals.append((top + post["travel_m"][0], top + post["travel_m"][1]))
+    assert intervals[0][0] <= .066
+    assert intervals[-1][1] >= .62
+    assert all(right[0] <= left[1] for left, right in zip(intervals, intervals[1:]))

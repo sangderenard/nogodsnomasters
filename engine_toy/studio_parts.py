@@ -80,6 +80,8 @@ VARIANTS = {
        for profile in ("laser_633nm_HeNe", "laser_532nm_green", "laser_405nm_violet")},
     "optical-housing/plano-convex-f100": lambda: ltp.optical_housing(
         lens=ltp.plano_convex(0.100)),
+    **{f"post-mount/{inches}in": (lambda height=inches: ltp.post_mount(
+        post_top_m=height * ltp.INCH)) for inches in range(3, 25)},
     "post-mount/housing-at-laser-axis": lambda: _post_aligned_to_laser(
         ltp.optical_housing(lens=ltp.plano_convex(0.100))),
     "post-mount/pinhole-at-laser-axis": lambda: _post_aligned_to_laser(
