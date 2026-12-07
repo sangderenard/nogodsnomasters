@@ -75,6 +75,7 @@ DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "s
                 "optical_axis", "drawn_by")
 
 #: the parameter values the Studio chooses from: catalogue key -> builder
+# Each laser key is a physical fixed-line module identity, not a wavelength pot.
 VARIANTS = {
     **{f"laser-module/{profile}": (lambda p=profile: ltp.laser_module(profile=p))
        for profile in ("laser_633nm_HeNe", "laser_532nm_green", "laser_405nm_violet",
