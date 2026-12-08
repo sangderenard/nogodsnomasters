@@ -984,6 +984,37 @@ def stage_programmer(laser_channels: int = 3) -> Machine:
     return m
 
 
+def optical_transform_controller() -> Machine:
+    """Placed scan controller with direct powered data leads to a gimbal and post."""
+    u = STUDIO_UNIT_M
+    half = (0.15 * u, 0.045 * u, 0.11 * u)
+    m = _machine("optical-transform-controller", "Optical transform controller",
+                 "Bench-powered scan recorder with direct laser, gimbal and post connections.")
+    case = MachinePart("light_table.transform_controller.case", "structural-member",
+                       (0.0, half[1], 0.0), half,
+                       mass_kg=_box_mass(half, 780.0), material=BENCH_MATERIAL,
+                       part_role="controller")
+    _port(case, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN,
+          half[2], role="ground-anchor")
+    rear = -half[2]
+    for sign, pole in ((-1.0, "negative"), (1.0, "positive")):
+        _port(case, f"input_{pole}", "electrical-contact",
+              (sign * 0.55 * half[0], half[1], rear), (0.0, 0.0, -1.0),
+              0.001, mating=False, role=f"supply-input-{pole}")
+        _port(case, f"laser_{pole}", "electrical-contact",
+              (sign * 0.15 * half[0], half[1], rear), (0.0, 0.0, -1.0),
+              0.001, mating=False, role=f"laser-{pole}")
+    for index, receiver in enumerate(("gimbal", "post")):
+        x = (-0.4 + 0.8 * index) * half[0]
+        for contact, offset in (("power-positive", -1.5), ("power-negative", -.5),
+                                ("data-a", .5), ("data-b", 1.5)):
+            _port(case, f"pose_{receiver}_{contact}", "electrical-contact",
+                  (x + offset * 0.004 * u, half[1], rear), (0.0, 0.0, -1.0),
+                  0.0007, mating=False, role=f"pose-{receiver}-{contact}")
+    m.parts = [case]
+    return m
+
+
 def convenience_pot(fraction: float = 1.0, resistance_ohm: float = 10_000.0) -> Machine:
     """An on-table three-terminal laser trim control plugged into the console.
 
@@ -1143,5 +1174,6 @@ LIGHT_TABLE_PARTS = {
     "laser-module": laser_module,
     "lamp-housing": lamp_housing,
     "bench-supply": bench_supply,
+    "optical-transform-controller": optical_transform_controller,
     "convenience-pot": convenience_pot,
 }

@@ -137,6 +137,25 @@ def test_pose_mixer_routes_data_to_declared_machine_joints():
                                         floor_y_m=0.)["pose_signals"] == []
 
 
+def test_optical_transform_box_wires_selected_laser_gimbal_and_post_directly():
+    placements = [lts.Placement("supply", ltp.bench_supply(), (-.5, 1., 0.)),
+                  lts.Placement("controller", ltp.optical_transform_controller(), (-.25, 1., 0.)),
+                  lts.Placement("red", ltp.laser_module(), (0., 1., 0.)),
+                  lts.Placement("holder", ltp.gimbal_mount(), (.25, 1., 0.)),
+                  lts.Placement("riser", ltp.post_mount(), (.5, 1., 0.))]
+    targets = {"laser": "red", "gimbal": "holder", "post": "riser"}
+    knobs = {"gimbal-yaw": .5, "gimbal-pitch": .5, "post-height": .5}
+    doc = lts.compose_programmed_poses(placements, targets, knobs, floor_y_m=0.)
+    assert doc["transform_targets"] == targets
+    contacts = {port["connected_to"] for node in doc["nodes"]
+                for port in node.get("ports", ()) if port.get("connected_to")}
+    assert "red/light_table.laser.back_plate.contact_positive" in contacts
+    assert "holder/light_table.gimbal.plate.control-data-a" in contacts
+    assert "riser/light_table.post_mount.base.control-data-a" in contacts
+    assert not any("programmer/" in contact for contact in contacts)
+    assert {signal["target"] for signal in doc["pose_signals"]} == {"holder", "riser"}
+
+
 def test_convenience_pot_declares_its_three_contacts_and_wiper_setting():
     graph = ltp.convenience_pot(fraction=.35).build_graph()
     controller = next(node for node in graph["nodes"] if node.get("part_role") == "controller")

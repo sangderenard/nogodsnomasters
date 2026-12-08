@@ -223,7 +223,7 @@ def compose_programmed_lasers(placements, laser_channels, *, pot_channels=None,
 
 def compose_programmed_poses(placements, targets, knobs, *, floor_y_m=None,
                              slack_fraction=0.12) -> dict:
-    """Route the existing bench feed and programmer control cable to mounts.
+    """Route the bench feed and placed controller's direct data leads to mounts.
 
     The data payload is a commanded pose on each measured Machine cable; the
     mechanical motion remains the receiving part's declared joint motion.
@@ -232,17 +232,20 @@ def compose_programmed_poses(placements, targets, knobs, *, floor_y_m=None,
 
     placements = tuple(placements)
     by_name = {placement.name: placement for placement in placements}
-    if len(by_name) != len(placements) or not {"supply", "programmer"} <= by_name.keys():
-        raise ValueError("Pose control needs distinct supply and programmer placements")
-    if by_name["supply"].machine.identity != "bench-supply" or by_name["programmer"].machine.identity != "stage-programmer":
-        raise ValueError("Pose control needs the Machine bench supply and stage programmer")
-    if not isinstance(targets, dict) or not targets or not set(targets) <= {"gimbal", "post"}:
-        raise ValueError("Pose control needs a gimbal or post target")
+    controller_name = "controller" if "controller" in by_name else "programmer"
+    if len(by_name) != len(placements) or not {"supply", controller_name} <= by_name.keys():
+        raise ValueError("Pose control needs distinct supply and controller placements")
+    if (by_name["supply"].machine.identity != "bench-supply" or
+            by_name[controller_name].machine.identity not in
+            {"optical-transform-controller", "stage-programmer"}):
+        raise ValueError("Pose control needs the Machine bench supply and optical transform controller")
+    if not isinstance(targets, dict) or not targets or not set(targets) <= {"laser", "gimbal", "post"}:
+        raise ValueError("Optical transform control needs a laser, gimbal or post target")
     if not isinstance(knobs, dict) or set(knobs) != {"gimbal-yaw", "gimbal-pitch", "post-height"} or any(
             isinstance(value, bool) or not isinstance(value, (int, float)) or
             not math.isfinite(value) or not 0 <= value <= 1 for value in knobs.values()):
         raise ValueError("Pose mixer needs three finite knob fractions from zero to one")
-    expected = {"gimbal": "gimbal-mount", "post": "post-mount"}
+    expected = {"laser": "laser-module", "gimbal": "gimbal-mount", "post": "post-mount"}
     for role, name in targets.items():
         if name not in by_name or not by_name[name].machine.identity.startswith(expected[role]):
             raise ValueError(f"Pose control {role} needs its placed Machine mount")
@@ -258,19 +261,34 @@ def compose_programmed_poses(placements, targets, knobs, *, floor_y_m=None,
 
     source = {"positive": ports.get(("supply", "supply-positive")),
               "return": ports.get(("supply", "supply-negative"))}
-    load = {"positive": ports.get(("programmer", "supply-input-positive")),
-            "return": ports.get(("programmer", "supply-input-negative"))}
+    load = {"positive": ports.get((controller_name, "supply-input-positive")),
+            "return": ports.get((controller_name, "supply-input-negative"))}
     if any(port is None or port["kind"] != "electrical-contact"
            for port in (*source.values(), *load.values())):
         raise ValueError("Pose mixer needs a wired bench feed")
     feed = laser_lead("bench-feed", source, load,
                       slack_fraction=slack_fraction, floor_y=floor_y_m)
     cables = [Placement("bench-feed", feed, (0, 0, 0))]
+    if "laser" in targets:
+        def laser_pair(name, positive, negative):
+            result = {role: ports.get((name, port_role)) for role, port_role in
+                      (("positive", positive), ("return", negative))}
+            if any(port is None or port["kind"] != "electrical-contact"
+                   for port in result.values()):
+                raise ValueError(f"{name}: missing Machine laser contacts")
+            return result
+        lead = laser_lead("transform-laser-lead",
+                          laser_pair(controller_name, "laser-positive", "laser-negative"),
+                          laser_pair(targets["laser"], "drive-positive", "drive-negative"),
+                          slack_fraction=slack_fraction, floor_y=floor_y_m)
+        cables.append(Placement("transform-laser-lead", lead, (0, 0, 0)))
     roles = ("power-positive", "power-negative", "data-a", "data-b")
     for role, name in sorted(targets.items()):
+        if role == "laser":
+            continue
         identity = f"pose-{role}-lead"
         cable = pose_control_lead(identity,
-                                  contacts("programmer", f"pose-{role}-", roles),
+                                  contacts(controller_name, f"pose-{role}-", roles),
                                   contacts(name, "control-", roles),
                                   slack_fraction=slack_fraction, floor_y=floor_y_m)
         cables.append(Placement(identity, cable, (0, 0, 0)))
@@ -297,6 +315,7 @@ def compose_programmed_poses(placements, targets, knobs, *, floor_y_m=None,
                         "fraction": float(knobs["post-height"]),
                         "value": low + (high - low) * knobs["post-height"], "unit": "m"})
     doc["pose_signals"] = signals
+    doc["transform_targets"] = dict(targets)
     return doc
 
 
