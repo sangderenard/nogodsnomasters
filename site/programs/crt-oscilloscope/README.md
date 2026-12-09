@@ -49,3 +49,18 @@ The microphone and screen sound need a secure page (HTTPS or localhost).
   pass for each law. It steps only texels the beam hit or that still glow,
   and repaints only the changed rectangle. Draw pass 10-13 ms (27 before),
   identical values; on :8766, 46 draws a second with none dropped.
+- `v4-07eeb049f222bab6` (2026-12-09): every stage that is independent per
+  row runs as a batch core: the 14 beam stages over a frame's 1,024 samples,
+  the texel law over 16,384-row chunks, the phosphor over 4,096-texel
+  chunks. Each is the law's AbstractTensor program
+  (`symbolic_abstract_tensor_source`), lowered whole by
+  `lower_ast_source_to_ssa` under `batch_contract` and emitted by
+  `emit_ssa_module_to_wasm_core` with the fused elementwise lanes. The page
+  binds them through turing's `turing-wasm-shell.js` (`turing.wasm-core-abi.v1`).
+  Only the timebase, amplifier and supply recurrence still steps sample by
+  sample. In Node, against v3: sim 12 -> 5.5 ms a frame, draw 10.6 -> 7 ms a
+  pass, luminance equal to 9e-15 of its peak. Landings equal to 1e-13, except
+  the yoke field's 1.3e-9: v3's scalar continuous cosine gives
+  cos(0) = 1.0000000013, while the cores call `Math.cos`. On :8766: sim 4 ms,
+  draw 9 ms, 99% of real time, nothing dropped. v3's law-batch host is
+  retired: it duplicated `turing.wasm-core-abi.v1`.
