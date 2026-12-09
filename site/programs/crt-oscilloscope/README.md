@@ -64,3 +64,11 @@ The microphone and screen sound need a secure page (HTTPS or localhost).
   cos(0) = 1.0000000013, while the cores call `Math.cos`. On :8766: sim 4 ms,
   draw 9 ms, 99% of real time, nothing dropped. v3's law-batch host is
   retired: it duplicated `turing.wasm-core-abi.v1`.
+- `v5-3745473012602b08` (2026-12-09): v4 with the scalar modules' sine and
+  cosine moved onto turing's circular signal core under `continuous`
+  (they were an odd series truncated near 7e-10: cos(0) = 1.0000000013).
+  Within one ulp of the true value from 0 to 1e300. Landings and luminance
+  are identical to v4, and the scalar and batch modules now agree to below
+  1e-13 everywhere, the yoke field included. `crt_amplifiers` steps its
+  sine and cosine once per sample in the recurrence, so the sim costs
+  about 2 ms more a frame (6.5 ms in Node; real time is 21 ms a frame).
