@@ -29,6 +29,7 @@ import numpy as np
 
 import engine_mesh
 import light_table_parts as ltp
+import oscilloscope_parts
 import studio_materials
 
 SCHEMA = "engine_toy.light-table-studio-parts.v1"
@@ -72,7 +73,10 @@ def _prism_block_aligned_to_laser() -> object:
 
 #: node keys copied to the Studio as declarations, unchanged
 DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "sensor",
-                "optical_axis", "drawn_by", "control_role", "control_label")
+                "optical_axis", "drawn_by", "control_role", "control_label",
+                # instruments (oscilloscope_parts): the law stages a part runs, the
+                # column a knob sets and how it steps
+                "law", "law_column", "control_step", "control_multiplicative")
 
 #: the parameter values the Studio chooses from: catalogue key -> builder
 # Each laser key is a physical fixed-line module identity, not a wavelength pot.
@@ -160,4 +164,8 @@ def studio_part_catalog() -> dict:
             # The programmer is fixed Studio furniture, not a part to take
             # from the optics pile. Its Machine ports are nevertheless the
             # electrical boundary the placed supply and lasers must reach.
-            "programmer": studio_part("stage-programmer", ltp.stage_programmer())}
+            "programmer": studio_part("stage-programmer", ltp.stage_programmer()),
+            # Bench instruments, like the programmer, are not optics: the
+            # CRT oscilloscope (oscilloscope_parts), its tube drawn from its law.
+            "instruments": [studio_part(key, build())
+                            for key, build in oscilloscope_parts.OSCILLOSCOPE_PARTS.items()]}

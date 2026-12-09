@@ -61,6 +61,16 @@ BRIDGE = {
     # wire insulation
     "pvc-insulation": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                        "em": None},
+    # the oscilloscope (oscilloscope_parts): its tube envelope has no measured
+    # glass record yet, so it is the Studio's clear glass surface only
+    "crt-glass": {"studio": "marble_clear_glass", "optical": None, "milspec": None,
+                  "em": "glass"},
+    # glass-epoxy circuit boards inside the scope case
+    "fr4-laminate": {"studio": "reference_green_matte", "optical": None, "milspec": None,
+                     "em": None},
+    # signal_ports.build_signal_jack's body until a jack part is chosen
+    "unresolved-polymer": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
+                           "em": None},
 }
 
 
