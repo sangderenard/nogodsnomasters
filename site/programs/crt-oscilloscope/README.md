@@ -24,12 +24,6 @@ that file.
 
 The microphone and screen sound need a secure page (HTTPS or localhost).
 
-Served as static files at https://speaktome.dev/programs/crt-oscilloscope/
-(turing `oracle-front.conf` aliases `/programs/` to this tree in Oracle's
-workspace checkout, which `stm publish` fast-forwards to what landed).
-`index.html` here forwards to the current version; point its two links at
-a new version when one is built. Older versions stay at their own address.
-
 ## Versions
 
 - `v1-65a5434ad7c78a0f` (2026-12-09): turing main `0fc2a1be5` (one-limb
