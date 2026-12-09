@@ -11,8 +11,11 @@ Every part that carries physics names the stages of the law it runs
 (`law_stages`): together they are exactly `crt_scope_law.STAGES` and
 `crt_yoke_driver.STAGES`, each stage once. Nothing here runs a law. The
 signal reaches the amplifier through a normalled insert jack
-(`signal_ports.build_signal_jack`), whose path runs on a Nodus canvas or a
-compiled law batch, not in the machine sim.
+(`signal_ports.build_signal_jack`) switched to its pass-through, so the probe
+voltage is the amplifier's `signal`; the path runs on a Nodus canvas or a
+compiled law batch, not in the machine sim. This module must not import
+`crt_scope_law`: that import builds the SymPy system and runs `sp.solve`,
+and the Studio catalogue imports this module.
 
 The front-panel knobs are `crt_scope_panel.CONTROLS`, one drum each, with
 the control's name as `control_role`. A knob declares which column it sets;
@@ -44,7 +47,7 @@ PANEL = "black_matte_paint"
 
 #: the case: half extents (m); the tube sits left of centre, the panel right
 CASE_HALF = (0.19, 0.11, 0.27)
-TUBE_X = -0.07
+TUBE_X = -0.075
 #: the faceplate's drawn radius: the screen span with a margin for the bezel
 FACE_RADIUS = 0.075
 FUNNEL_STEPS = 4
@@ -218,10 +221,12 @@ def oscilloscope(params: dict | None = None) -> "Machine":
         m.lines.append(_contact(f"oscilloscope.fascia_holds_{name}", front_panel.identity,
                                 knob.identity))
 
-    # ---- CH1: the probe plugs in here; the insert's output is the amplifier's `signal`
+    # ---- CH1: the probe plugs in here, straight to the amplifier's `signal`
     jack, path = signal_ports.build_signal_jack(
         "oscilloscope.ch1_jack", (x0 + 0.02, 0.025, face_z + 0.006),
-        device_part=amplifier.identity, device_input="signal", load_resistance_ohm=1.0e6)
+        device_part=amplifier.identity, device_input="signal", load_resistance_ohm=1.0e6,
+        # a scope input has no gain stage of its own: the probe voltage is `signal`
+        insert=signal_ports.PASS_THROUGH)
     m.parts.append(jack)
     m.lines.append(path)
 

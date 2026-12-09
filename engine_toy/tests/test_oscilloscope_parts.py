@@ -12,12 +12,6 @@ import oscilloscope_parts as scope  # noqa: E402
 import signal_ports  # noqa: E402
 import studio_parts  # noqa: E402
 
-LAW_STAGES = ("crt_timebase", "crt_amplifiers", "crt_supply", "crt_optics", "crt_y_plates",
-              "crt_x_plates", "crt_yoke_field", "crt_yoke_entry", "crt_yoke_turn",
-              "crt_yoke_solve", "crt_yoke_exit", "crt_flight", "crt_hit", "crt_landing",
-              "crt_aluminium", "crt_spot", "crt_texel", "crt_phosphor")
-
-
 @pytest.fixture(scope="module")
 def graph():
     return scope.oscilloscope().build_graph()
@@ -28,8 +22,10 @@ def _node(graph, identity):
 
 
 def test_every_law_stage_is_run_by_exactly_one_part(graph):
-    # crt_scope_law builds its SymPy system on import; the stage names are
-    # pinned here so the parts test does not need it
+    # importing the laws builds both SymPy systems (a few seconds): the
+    # ownership is compared with the laws' own STAGES, not a copy of them
+    import crt_scope_law
+    import crt_yoke_driver
     owned = {}
     for n in graph["nodes"]:
         law = n.get("law")
@@ -37,8 +33,15 @@ def test_every_law_stage_is_run_by_exactly_one_part(graph):
             for stage in law["stages"]:
                 assert (law["module"], stage) not in owned, stage
                 owned[(law["module"], stage)] = n["identity"]
-    assert {s for m, s in owned if m == "crt_scope_law"} == set(LAW_STAGES)
-    assert {s for m, s in owned if m == "crt_yoke_driver"} == set(scope.YOKE_DRIVER_STAGES)
+    for module in (crt_scope_law, crt_yoke_driver):
+        stages = [s for m, s in owned if m == module.__name__]
+        assert sorted(stages) == sorted(s for s, _ in module.STAGES), module.__name__
+
+
+def test_bezel_and_fascia_do_not_overlap(graph):
+    bezel = _node(graph, "oscilloscope.bezel")
+    fascia = _node(graph, "oscilloscope.fascia")
+    assert bezel["reference_position"][0] + bezel["outer_radius_m"] <=         fascia["reference_position"][0] - fascia["body_half_extent_m"][0]
 
 
 def test_tube_is_drawn_from_the_law_parameters(graph):
@@ -77,6 +80,7 @@ def test_probe_jack_feeds_the_amplifier_signal_column(graph):
     (jack,) = signal_ports.signal_jacks(graph)
     assert jack["device_part"] == "oscilloscope.amplifier_board"
     assert jack["device_input"] == "signal"
+    assert jack["insert"] == signal_ports.PASS_THROUGH and jack["board"] is None
     assert "crt_amplifiers" in _node(graph, jack["device_part"])["law"]["stages"]
 
 
