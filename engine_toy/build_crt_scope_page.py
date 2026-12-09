@@ -28,6 +28,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
+# Stages the draw worker runs over many rows at once, as
+# turing.wasm-law-batch.v1 kernels: (rows per call, arguments shared by a call).
+BATCHES = {
+    "crt_texel": (1 << 17, ("texel_area",)),
+    "crt_phosphor": (1 << 15, ("aging_coefficient", "bimolecular_rate", "center_count",
+                               "excitation_energy", "fast_lifetime", "initial_efficiency",
+                               "trap_branching")),
+}
+
+
 def stage_producer(stage):
     """A module-authored producer: compile_symbolic_program digests its source."""
 
@@ -47,6 +57,7 @@ def main(turing_root, out, revision):
     from src.compiler.symbolic_equation_compiler import compile_symbolic_program
     from src.compiler.ssa_wasm_backend import emit_ssa_function_to_wasm
     from src.compiler.work_contract import PRESETS, scoped_work_contract
+    from src.compiler.wasm_law_batch import build_wasm_law_batch
 
     out = Path(out)
     (out / "stages").mkdir(parents=True, exist_ok=True)
@@ -77,6 +88,15 @@ def main(turing_root, out, revision):
             "sha256": hashlib.sha256(artifact.binary).hexdigest(),
         })
         print(f"{stage}: {len(artifact.binary)} B in {time.time() - started:.1f}s", flush=True)
+        if stage in BATCHES:   # the draw's hot loops: one Wasm call per pass
+            capacity, shared = BATCHES[stage]
+            with scoped_work_contract(PRESETS["deploy"]):
+                binary, manifest = build_wasm_law_batch(
+                    compiled.module, compiled.function.name, capacity=capacity, shared=shared)
+            (out / "stages" / f"{stage}.batch.wasm").write_bytes(binary)
+            (out / "stages" / f"{stage}.batch.json").write_text(json.dumps(manifest, indent=1))
+            stages[-1]["batch"] = f"stages/{stage}.batch.json"
+            print(f"{stage} batch: {len(binary)} B, {capacity} rows", flush=True)
     (out / "stages.json").write_text(json.dumps({
         "schema": "crt-scope-stage-chain-v1",
         "law": "engine_toy/crt_scope_law.py",
@@ -87,6 +107,9 @@ def main(turing_root, out, revision):
     }, indent=1))
     for page_file in (HERE / "crt_scope_web").iterdir():
         shutil.copyfile(page_file, out / page_file.name)
+    # The host for turing.wasm-law-batch.v1 kernels, as the compiler ships it.
+    shutil.copyfile(Path(turing_root) / "examples" / "meowdoku" / "web" / "turing-wasm-law-batch.js",
+                    out / "turing-wasm-law-batch.js")
     (out / "panel.json").write_text(json.dumps({
         "samples": panel.SAMPLES, "grid": panel.GRID, "span": panel.SPAN, "texel": panel.TEXEL,
         "params": panel.PARAMS,

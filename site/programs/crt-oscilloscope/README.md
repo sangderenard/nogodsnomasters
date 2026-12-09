@@ -41,3 +41,11 @@ The microphone and screen sound need a secure page (HTTPS or localhost).
   clock (98% of real time in the desktop pane). The draw deposits the newest
   landings that fit 40 ms and paints (24 updates a second); the frames it
   skips are counted.
+- `v3-6bdd6556d45555ef` (2026-12-09): the same laws, plus the texel and
+  phosphor laws as `turing.wasm-law-batch.v1` kernels
+  (`src/compiler/wasm_law_batch.py`, turing review of
+  claude/half-integer-pow-identity), driven by `turing-wasm-law-batch.js`.
+  The draw writes rows straight into Wasm columns and makes one call per
+  pass for each law. It steps only texels the beam hit or that still glow,
+  and repaints only the changed rectangle. Draw pass 10-13 ms (27 before),
+  identical values; on :8766, 46 draws a second with none dropped.
