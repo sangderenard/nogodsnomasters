@@ -72,3 +72,9 @@ The microphone and screen sound need a secure page (HTTPS or localhost).
   1e-13 everywhere, the yoke field included. `crt_amplifiers` steps its
   sine and cosine once per sample in the recurrence, so the sim costs
   about 2 ms more a frame (6.5 ms in Node; real time is 21 ms a frame).
+  Its page also splits a stereo source. Each channel has a left / right /
+  mix picker for the microphone or speaker: CH1 defaults to left and CH2 to
+  right, so the same shared speaker on both channels draws stereo X-Y. A mono
+  source is upmixed as speakers first, so either side carries it; mix is
+  (L + R) / 2, which is what every channel did before. Only `index.html`
+  changed, so the version id (the hash of `stages.json`) is the same.
