@@ -112,6 +112,7 @@ const worker = new Worker("worker.js", { type: "module" });
 const RING = 1 << 15, ringL = new Float32Array(RING), ringR = new Float32Array(RING);
 let head = 0, busy = false, ready = false, grid = 128, samples = 1024, knobs = {}, controls = [];
 let big = false, fpsAt = performance.now(), frames = 0;
+const level = [0, 0];   // peak |input| since the status line last showed it
 const modes = { freeRun: true, xy: false, persist: false };
 
 const screen = $("screen"), g = screen.getContext("2d");
@@ -141,8 +142,9 @@ worker.onmessage = ({ data: m }) => {
     if (now - fpsAt > 1000) {
       $("status").innerHTML = `<span><b>${(frames * 1000 / (now - fpsAt)).toFixed(1)}</b> frames/s</span>` +
         `<span>frame <b>${m.ms.toFixed(0)}</b> ms</span><span>window <b>${m.window}²</b> texels</span>` +
-        `<span>anode <b>${m.anode.toFixed(0)}</b> V</span><span>audio <b>${ctx.state === "running" ? ctx.sampleRate + " Hz" : "off"}</b></span>`;
-      frames = 0; fpsAt = now;
+        `<span>anode <b>${m.anode.toFixed(0)}</b> V</span><span>audio <b>${ctx.state === "running" ? ctx.sampleRate + " Hz" : "off"}</b></span>` +
+        `<span>CH1 peak <b id="lv0">${level[0].toFixed(3)}</b></span><span>CH2 peak <b id="lv1">${level[1].toFixed(3)}</b></span>`;
+      frames = 0; fpsAt = now; level[0] = level[1] = 0;
     }
   } else if (m.type === "knobs") {
     knobs = m.knobs; renderKnobs();
@@ -160,6 +162,7 @@ function ask() {
   busy = true;
   const n = samples + 1, left = new Float32Array(n), right = new Float32Array(n);
   for (let i = 0; i < n; i++) { const j = (head - n + i + RING) % RING; left[i] = ringL[j]; right[i] = ringR[j]; }
+  for (let i = 0; i < n; i++) { level[0] = Math.max(level[0], Math.abs(left[i])); level[1] = Math.max(level[1], Math.abs(right[i])); }
   worker.postMessage({ type: "frame", left, right }, [left.buffer, right.buffer]);
 }
 
