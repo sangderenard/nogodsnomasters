@@ -189,8 +189,14 @@ sample = {a1: sp.Float("0.999"), a2: sp.Float("0.01"), R: sp.Float("1.0"), s("yo
 root = min(roots, key=lambda r: abs(complex(sp.N((1 - r[Cx]).subs(sample)))))
 S_exit = let("yoke_sin_turn", root[Sx])
 C_exit = let("yoke_cos_turn", root[Cx])
-half = S_exit/sp.sqrt(2*(1 + C_exit))       # sin(phi/2)
-phi = let("yoke_turn_angle", 2*(half + half**3/6 + 3*half**5/40 + 15*half**7/336 + 105*half**9/3456))
+# sin(phi/2), its own column (stage crt_yoke_solve) so the series below is in
+# powers of one value: inlined, every half**n became its own (2(1+C))**(-n/2).
+half = let("yoke_half_turn", S_exit/sp.sqrt(2*(1 + C_exit)))
+# asin series to the ninth power, in Horner form: the same polynomial, one
+# square of half and four multiply-adds instead of four separate powers.
+h2 = half**2
+phi = let("yoke_turn_angle", 2*half*(1 + h2*(sp.Rational(1, 6) + h2*(sp.Rational(3, 40)
+                                     + h2*(sp.Rational(15, 336) + h2*sp.Rational(105, 3456))))))
 r5 = vec("yoke_exit", *zip("xyz", [r4[i] + R*(u[i]*S_exit + w[i]*(1 - C_exit)) + bh[i]*p_par/pperp_mag*R*phi
                                    for i in range(3)]))
 p5 = vec("p_after_yoke", *zip("xyz", [pperp_mag*(u[i]*C_exit + w[i]*S_exit) + p_par*bh[i] for i in range(3)]))
@@ -282,7 +288,8 @@ STAGES = (
                        + xyz("p_across_field") + ["p_across_magnitude"]),
     ("crt_yoke_turn", xyz("yoke_turn_direction") + ["yoke_radius_of_curvature", "axis_along_u",
                                                    "axis_along_w"]),
-    ("crt_yoke_solve", ["yoke_sin_turn", "yoke_cos_turn", "yoke_turn_angle"]),
+    ("crt_yoke_solve", ["yoke_sin_turn", "yoke_cos_turn", "yoke_half_turn"]),
+    ("crt_yoke_angle", ["yoke_turn_angle"]),
     ("crt_yoke_exit", xyz("yoke_exit") + xyz("p_after_yoke")),
     ("crt_flight", xyz("velocity") + ["flight_time"]),
     ("crt_hit", xyz("hit")),

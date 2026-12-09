@@ -1,6 +1,6 @@
 # CRT oscilloscope
 
-engine_toy's CRT oscilloscope run in the browser: the 18 stages of
+engine_toy's CRT oscilloscope run in the browser: the stages of
 `engine_toy/crt_scope_law.py`, each compiled by the Turing compiler to its
 own WebAssembly module, chained in a worker exactly as the desktop launcher
 (`E:/SpeakToMe/temp/crt-scope/launcher/crt_scope_launcher.py`, `Scope.frame`)
@@ -31,3 +31,13 @@ The microphone and screen sound need a secure page (HTTPS or localhost).
   `18b224089` (shared Wasm locals; review 422aee42, not yet landed when built).
   1.53 MB of stages. Measured in Node 22 on the build machine: 62-71 ms a
   frame, no NaN; in the desktop browser pane 14 frames/s.
+- `v2-d8d754867f3816f2` (2026-12-09): turing main `79cdbb1be` plus
+  `claude/half-integer-pow-identity` `b6066b10a` (review b75eb927). The laws
+  are compiled under the deploy contract, so their square roots and
+  half-integer powers are no longer pow cores. The yoke's half-turn is its
+  own column, and the asin series is in Horner form. 19 stages, 258 KB, and a
+  one-thread frame of 42 ms instead of 72.
+  The page runs two workers. The sim runs timebase-to-landing on the audio
+  clock (98% of real time in the desktop pane). The draw deposits the newest
+  landings that fit 40 ms and paints (24 updates a second); the frames it
+  skips are counted.

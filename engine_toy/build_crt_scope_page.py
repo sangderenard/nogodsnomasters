@@ -46,15 +46,20 @@ def main(turing_root, out, revision):
     import crt_scope_panel as panel
     from src.compiler.symbolic_equation_compiler import compile_symbolic_program
     from src.compiler.ssa_wasm_backend import emit_ssa_function_to_wasm
+    from src.compiler.work_contract import PRESETS, scoped_work_contract
 
     out = Path(out)
     (out / "stages").mkdir(parents=True, exist_ok=True)
     stages = []
     for stage, outputs in law.STAGES:
         started = time.time()
-        compiled = compile_symbolic_program(
-            stage_producer(stage), name=stage, dtype="float64", key_sources=(law,),
-        )
+        # The law's identity pass (reduce_constant_exponent_pow) reads the
+        # active contract: compile under the same deploy contract the Wasm is
+        # emitted with, or square roots and half-integer powers stay pow cores.
+        with scoped_work_contract(PRESETS["deploy"]):
+            compiled = compile_symbolic_program(
+                stage_producer(stage), name=stage, dtype="float64", key_sources=(law,),
+            )
         artifact = emit_ssa_function_to_wasm(
             compiled.module, compiled.function.name,
             work_contract="deploy", trig_solver="continuous",

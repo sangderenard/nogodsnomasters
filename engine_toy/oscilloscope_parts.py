@@ -60,7 +60,7 @@ LAW_STAGES = {
     "y_plates": ("crt_y_plates",),
     "x_plates": ("crt_x_plates",),
     "yoke": ("crt_yoke_field", "crt_yoke_entry", "crt_yoke_turn", "crt_yoke_solve",
-             "crt_yoke_exit"),
+             "crt_yoke_angle", "crt_yoke_exit"),
     "funnel": ("crt_flight", "crt_hit"),
     "faceplate": ("crt_landing", "crt_aluminium", "crt_spot", "crt_texel", "crt_phosphor"),
 }
