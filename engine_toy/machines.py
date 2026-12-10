@@ -295,6 +295,9 @@ class Machine:
                        if getattr(port, "glue_surfaces", ()) else {}),
                     **({"port_role": port.role}
                        if getattr(port, "role", "") else {}),
+                    **({"column": port.column, "flow": port.flow,
+                        "closure": port.closure}
+                       if getattr(port, "column", "") else {}),
                 } for port in p.ports]
             nodes.append(n)
         edges = []

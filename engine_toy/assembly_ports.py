@@ -177,6 +177,15 @@ class PartPort:
     fastener_areas: tuple[FastenerArea, ...] = ()
     glue_surfaces: tuple[GlueSurface, ...] = ()
     role: str = ""
+    # ---- A SIGNAL CONTACT SAYS WHAT IT CARRIES ----
+    # A `signal-contact` pin or lead carries one law column (the yoke's
+    # `h_current`, a plate's `x_deflection_voltage`) in one direction:
+    # "out" where the part's law writes it, "in" where its law reads it.
+    # Wiring an out to an in of the same column is the whole connection
+    # (modular_assembly); an "in" with nothing wired to it is unfed unless
+    # its `closure` says what normally feeds it (a panel knob's column).
+    column: str = ""
+    flow: str = ""                        # "out" | "in" | "" (not a signal)
 
 
 # kinds that mate with each other across a joint face

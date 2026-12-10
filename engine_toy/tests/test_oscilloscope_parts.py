@@ -1,5 +1,8 @@
-"""The CRT oscilloscope Machine: drawn from its law, every stage owned once."""
+"""CRT products as modular machines: modules seated, contacts wired, and the
+law chain that follows from what is installed (modular_assembly)."""
+import importlib
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -8,80 +11,230 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import crt_scope_panel as panel  # noqa: E402
+import modular_assembly as modular  # noqa: E402
 import oscilloscope_parts as scope  # noqa: E402
 import signal_ports  # noqa: E402
 import studio_parts  # noqa: E402
 
-@pytest.fixture(scope="module")
-def graph():
-    return scope.oscilloscope().build_graph()
+PRODUCTS = sorted(scope.PRODUCTS)
+#: the law modules a CRT is built from, and the stages that are no module's:
+#: the broadcast the TV set receives
+LAW_MODULES = ("crt_scope_board", "crt_emitter", "crt_plates", "crt_yoke", "crt_envelope",
+               "crt_screen", "crt_tv_board", "crt_yoke_driver")
+SOURCES = {("crt_tv_board", "tv_station")}
+
+
+@lru_cache(maxsize=None)
+def _doc(product):
+    return scope.crt_machine(product).build_graph()
+
+
+@lru_cache(maxsize=None)
+def _laws(module):
+    return importlib.import_module(module).stage_laws()
 
 
 def _node(graph, identity):
     return next(n for n in graph["nodes"] if n["identity"] == identity)
 
 
-def test_every_law_stage_is_run_by_exactly_one_part(graph):
-    # importing the laws builds both SymPy systems (a few seconds): the
-    # ownership is compared with the laws' own STAGES, not a copy of them
-    import crt_scope_law
-    import crt_yoke_driver
-    owned = {}
-    for n in graph["nodes"]:
-        law = n.get("law")
+def _column(symbol):
+    name = str(symbol)
+    return name[:-len("_next")] if name.endswith("_next") else name
+
+
+# ---------------------------------------------------------------- assembly
+@pytest.mark.parametrize("product", PRODUCTS)
+def test_every_contact_is_fed_every_seat_mated(product):
+    report = modular.assembly_report(_doc(product))
+    assert report == {"unfed": [], "pinout_faults": [], "doubly_fed": [], "loose_mounts": []}
+
+
+@pytest.mark.parametrize("product", PRODUCTS)
+def test_every_column_read_is_written_or_an_operating_point(product):
+    assert modular.law_report(_doc(product), panel.PARAMS) == []
+
+
+@pytest.mark.parametrize("product", PRODUCTS)
+def test_the_chain_runs_every_installed_stage_after_what_it_reads(product):
+    doc = _doc(product)
+    chain = modular.law_chain(doc)
+    assert sorted(chain) == sorted(modular.installed_laws(doc))
+    written = set()
+    for module, stage in chain:
+        eqs = _laws(module)[stage]
+        for eq in eqs:
+            for column in {str(f) for f in eq.rhs.free_symbols}:
+                # a hard output another installed stage writes is already written
+                writers = [(m, s) for m, s in chain
+                           if any(_column(e.lhs) == column and not str(e.lhs).endswith("_next")
+                                  for e in _laws(m)[s])]
+                assert not writers or set(writers) <= written | {(module, stage)}, (stage, column)
+        written.add((module, stage))
+
+
+def test_every_law_stage_is_installed_in_some_product():
+    installed = {s for product in PRODUCTS for s in modular.installed_laws(_doc(product))}
+    every = {(module, stage) for module in LAW_MODULES for stage in _laws(module)}
+    assert installed | SOURCES == every
+
+
+def test_the_tv_chain_keeps_the_verified_order():
+    chain = [s for _m, s in modular.law_chain(_doc("tv_set"))]
+    order = ["tv_receiver", "yoke_vertical_amp", "hout_edge", "hout_advance",
+             "tv_yoke_coupling", "crt_yoke_field", "crt_yoke_exit", "crt_flight"]
+    assert [s for s in chain if s in order] == order
+
+
+# ---------------------------------------------------------------- modules
+MODULES = {"electrostatic tube": lambda: scope.crt_tube("electrostatic"),
+           "magnetic tube": lambda: scope.crt_tube("magnetic"),
+           "yoke": scope.deflection_yoke, "hv supply": scope.hv_supply,
+           "scope amplifier": scope.scope_amplifier, "tv receiver": scope.tv_receiver,
+           "deflection board": scope.deflection_board}
+
+
+@pytest.mark.parametrize("name", sorted(MODULES))
+def test_a_modules_contacts_are_its_laws_own(name):
+    machine = MODULES[name]()
+    reads, writes = set(), set()
+    for part in machine.parts:
+        law = part.attributes.get("law")
         if law:
             for stage in law["stages"]:
-                assert (law["module"], stage) not in owned, stage
-                owned[(law["module"], stage)] = n["identity"]
-    for module in (crt_scope_law, crt_yoke_driver):
-        stages = [s for m, s in owned if m == module.__name__]
-        assert sorted(stages) == sorted(s for s, _ in module.STAGES), module.__name__
+                for eq in _laws(law["module"])[stage]:
+                    reads |= {str(f) for f in eq.rhs.free_symbols}
+                    writes.add(_column(eq.lhs))
+    for part in machine.parts:
+        for port in part.ports:
+            if port.flow == "in":
+                assert port.column in reads, port.identity
+            elif port.flow == "out":
+                # a module with no law sets an operating point (the HV supply's voltage)
+                assert port.column in writes or (not writes and port.column in panel.PARAMS), \
+                    port.identity
 
 
-def test_bezel_and_fascia_do_not_overlap(graph):
-    bezel = _node(graph, "oscilloscope.bezel")
-    fascia = _node(graph, "oscilloscope.fascia")
-    assert bezel["reference_position"][0] + bezel["outer_radius_m"] <=         fascia["reference_position"][0] - fascia["body_half_extent_m"][0]
+def test_every_panel_control_belongs_to_a_module_or_the_display():
+    owned = list(modular.controls_of([build() for build in MODULES.values()]))
+    owned += scope.DISPLAY_CONTROLS
+    assert sorted(owned) == sorted(name for name, *_ in panel.CONTROLS)
 
 
-def test_tube_is_drawn_from_the_law_parameters(graph):
+@pytest.mark.parametrize("product", PRODUCTS)
+def test_one_knob_per_control_of_the_installed_modules(product):
+    doc = _doc(product)
+    modules, _columns = scope.product_modules(product)
+    knobs = [n for n in doc["nodes"] if n.get("part_role") == "control-knob"]
+    assert [k["control_role"] for k in knobs] == list(
+        modular.controls_of([m for _n, m, _b, _h in modules]))
+    chain = modular.law_chain(doc)
+    read = {str(f) for m, s in chain for eq in _laws(m)[s] for f in eq.rhs.free_symbols}
+    for knob in knobs:
+        assert knob["law_column"] in panel.PARAMS and knob["law_column"] in read
+
+
+# ---------------------------------------------------------------- what cannot be built
+def _assembled(modules, columns):
+    controls = modular.controls_of([m for _n, m, _b, _h in modules])
+    bays = [bay for _n, _m, bay, host in modules if host == "chassis"]
+    root = scope.chassis("test", "test", "", controls, bays)
+    return modular.assemble("test", "test", "", ("chassis", root),
+                            [modular.Fit(*row) for row in modules], columns).build_graph()
+
+
+def test_a_flyback_cannot_drive_plates():
+    doc = _assembled([("tube", scope.crt_tube("electrostatic"), "tube", "chassis"),
+                      ("hv", scope.hv_supply(), "hv", "chassis"),
+                      ("receiver", scope.tv_receiver(), "drive_a", "chassis"),
+                      ("deflection", scope.deflection_board(), "drive_b", "chassis")],
+                     ("blank", "grid_voltage", "h_drive_edge_time", "v_input", "supply_voltage"))
+    unfed = modular.assembly_report(doc)["unfed"]
+    assert unfed == ["tube/electrostatic_tube.neck.in_x_deflection_voltage",
+                     "tube/electrostatic_tube.neck.in_y_deflection_voltage"]
+    with pytest.raises(ValueError, match="0 in contacts"):
+        modular.harness(doc, ("h_current",))
+
+
+def test_a_magnetic_tube_without_its_yoke_is_missing_the_deflection():
+    doc = _assembled([("tube", scope.crt_tube("magnetic"), "tube", "chassis"),
+                      ("hv", scope.hv_supply(), "hv", "chassis"),
+                      ("drive", scope.scope_amplifier(), "drive_a", "chassis")],
+                     ("blank", "supply_voltage"))
+    missing = dict(modular.law_report(doc, panel.PARAMS))
+    assert set(missing) == {f"deflected_{a}" for a in "xyz"} | {f"deflected_p_{a}" for a in "xyz"}
+
+
+# ---------------------------------------------------------------- drawing
+def test_bezel_and_fascia_do_not_overlap():
+    doc = _doc("lab_scope")
+    bezel = _node(doc, "chassis/crt-oscilloscope.bezel")
+    fascia = _node(doc, "chassis/crt-oscilloscope.fascia")
+    assert bezel["reference_position"][0] + bezel["outer_radius_m"] <= \
+        fascia["reference_position"][0] - fascia["body_half_extent_m"][0]
+
+
+def test_tube_is_drawn_from_the_law_parameters():
     p = panel.PARAMS
-    face = _node(graph, "oscilloscope.tube.faceplate")
-    yoke = _node(graph, "oscilloscope.yoke")
-    neck = _node(graph, "oscilloscope.tube.neck")
-    gun = _node(graph, "oscilloscope.tube.gun")
+    lab, tv = _doc("lab_scope"), _doc("tv_set")
+    face = _node(lab, "tube/electrostatic_tube.faceplate")
+    neck = _node(lab, "tube/electrostatic_tube.neck")
+    gun = _node(lab, "tube/electrostatic_tube.gun")
+    yoke = _node(tv, "yoke/deflection_yoke.coils")
+    tv_gun = _node(tv, "tube/magnetic_tube.gun")
     # law z differences survive the placement exactly
     face_z = face["reference_position"][2] - 0.5 * face["drum_length_m"]
-    yoke_z = yoke["reference_position"][2] - 0.5 * yoke["thickness_m"]
     cathode_z = gun["reference_position"][2] - 0.5 * gun["drum_length_m"]
+    yoke_z = yoke["reference_position"][2] - 0.5 * yoke["thickness_m"]
+    tv_cathode_z = tv_gun["reference_position"][2] - 0.5 * tv_gun["drum_length_m"]
     assert face_z - cathode_z == pytest.approx(p["screen_z"], abs=1e-12)
-    assert yoke_z - cathode_z == pytest.approx(p["yoke_z"], abs=1e-12)
+    assert yoke_z - tv_cathode_z == pytest.approx(p["yoke_z"], abs=1e-12)
     assert face["drum_length_m"] == pytest.approx(p["faceplate_thickness"])
     assert neck["drum_radius_m"] == pytest.approx(p["neck_radius"])
     assert (yoke["inner_radius_m"], yoke["outer_radius_m"], yoke["thickness_m"]) == \
         pytest.approx((p["yoke_radius"], p["ferrite_radius"], p["yoke_length"]))
     assert face["screen"]["radius_of_curvature_m"] == p["faceplate_radius"]
     for key, axis in (("y_plates", 1), ("x_plates", 0)):
-        a = _node(graph, f"oscilloscope.tube.{key}_minus")
-        b = _node(graph, f"oscilloscope.tube.{key}_plus")
+        a = _node(lab, f"tube/electrostatic_tube.{key}_minus")
+        b = _node(lab, f"tube/electrostatic_tube.{key}_plus")
         inner = (b["reference_position"][axis] - b["body_half_extent_m"][axis]) - \
                 (a["reference_position"][axis] + a["body_half_extent_m"][axis])
         assert inner == pytest.approx(p[key[0] + "_plate_gap"], abs=1e-12)
 
 
-def test_one_knob_per_launcher_control(graph):
-    knobs = {n["control_role"]: n for n in graph["nodes"] if n.get("part_role") == "control-knob"}
-    assert list(knobs) == [c[0] for c in panel.CONTROLS]
-    for name, knob in knobs.items():
-        assert knob["law_column"] == (name if name in panel.PARAMS else None)
+def test_the_lab_scope_has_plates_and_the_tv_a_yoke():
+    lab = {n.get("part_role") for n in _doc("lab_scope")["nodes"]}
+    tv = {n.get("part_role") for n in _doc("tv_set")["nodes"]}
+    assert "deflection-plate" in lab and "deflection-yoke" not in lab
+    assert "deflection-yoke" in tv and "deflection-plate" not in tv
 
 
-def test_probe_jack_feeds_the_amplifier_signal_column(graph):
-    (jack,) = signal_ports.signal_jacks(graph)
-    assert jack["device_part"] == "oscilloscope.amplifier_board"
-    assert jack["device_input"] == "signal"
-    assert jack["insert"] == signal_ports.PASS_THROUGH and jack["board"] is None
-    assert "crt_amplifiers" in _node(graph, jack["device_part"])["law"]["stages"]
+def test_probe_jacks_feed_the_amplifier_signal_columns():
+    doc = _doc("lab_scope")
+    # CH1 is the Y input; CH2 is the X input the X-Y switch routes to the X plates
+    jacks = signal_ports.signal_jacks(doc)
+    assert [j["device_input"] for j in jacks] == ["signal", "x_signal"]
+    for jack in jacks:
+        assert jack["device_part"] == "drive/scope_amplifier.board"
+        assert jack["device_input"] in panel.PARAMS
+        assert jack["insert"] == signal_ports.PASS_THROUGH and jack["board"] is None
+
+
+@pytest.mark.parametrize("product", PRODUCTS)
+def test_knobs_sit_on_the_fascia_clear_of_the_jacks(product):
+    doc = _doc(product)
+    ident = scope.PRODUCTS[product]["identity"]
+    fascia = _node(doc, f"chassis/{ident}.fascia")
+    (cx, cy, _), (hx, hy, _) = fascia["reference_position"], fascia["body_half_extent_m"]
+    jacks = [n for n in doc["nodes"] if n.get("part_role") == "signal-jack"]
+    assert jacks
+    for knob in (n for n in doc["nodes"] if n.get("part_role") == "control-knob"):
+        (x, y, _), r = knob["reference_position"], knob["drum_radius_m"]
+        assert cx - hx <= x - r and x + r <= cx + hx, knob["identity"]
+        assert cy - hy <= y - r and y + r <= cy + hy, knob["identity"]
+        for jack in jacks:
+            jx, jy, _ = jack["reference_position"]
+            assert max(abs(jx - x), abs(jy - y)) > r, (knob["identity"], jack["identity"])
 
 
 def test_scope_is_a_studio_instrument_not_an_optic():
@@ -92,7 +245,7 @@ def test_scope_is_a_studio_instrument_not_an_optic():
     t = entry["triangles"]
     assert len(t["vertices_m"]) == 9 * len(t["body"])
     screens = [b for b in entry["bodies"] if b.get("screen")]
-    assert [b["identity"] for b in screens] == ["oscilloscope.tube.faceplate"]
+    assert [b["identity"] for b in screens] == ["tube/electrostatic_tube.faceplate"]
     drawn = set(t["body"])
     assert all(i in drawn for i, b in enumerate(entry["bodies"]) if b["role"] == "control-knob")
     v = np.asarray(t["vertices_m"]).reshape(-1, 3)

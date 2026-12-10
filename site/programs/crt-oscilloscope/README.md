@@ -1,22 +1,25 @@
 # CRT oscilloscope
 
-engine_toy's CRT oscilloscope run in the browser: the stages of
-`engine_toy/crt_scope_law.py`, each compiled by the Turing compiler to its
-own WebAssembly module, chained in a worker exactly as the desktop launcher
-(`E:/SpeakToMe/temp/crt-scope/launcher/crt_scope_launcher.py`, `Scope.frame`)
-chains its native pieces: 1024 beam samples a frame, the spot deposited
+engine_toy's CRT lab scope run in the browser. The scope is a modular
+machine (`engine_toy/oscilloscope_parts.py`, `modular_assembly.py`): an
+electrostatic tube, an HV supply and a scope amplifier board seated in a
+chassis, their contacts wired. The stages its modules' laws install, in the
+order `modular_assembly.law_chain` derives, are each compiled by the Turing
+compiler to WebAssembly and chained in a worker as `engine_toy/crt_scope_dt.py`
+runs them under the dt system: 1024 beam samples a frame, the spot deposited
 over a texel window, the phosphor stepped on a 128 x 128 grid.
 
 Two input channels, each with its own source: microphone, speaker (a shared
 tab's or screen's sound, where the browser offers it) or a test tone that
-can also be played out loud. CH1 drives the vertical yoke; CH2 drives the
-horizontal yoke in X-Y mode.
+can also be played out loud. CH1 drives the Y plates through the vertical
+amplifier; CH2 drives the X plates when the X-Y switch is on (v1-v5 put
+audio on a magnetic yoke from JavaScript, the desktop launcher's stand-in).
 
 This folder is not produced by the site generator (`site-bundle-*`): the
 scope is a chain of stages fed by audio, not one per-pixel entry point. Each
 version is written by `engine_toy/build_crt_scope_page.py`:
 
-    python engine_toy/build_crt_scope_page.py <turing root> <version folder> <turing revision>
+    python engine_toy/build_crt_scope_page.py <turing root> <version folder> <turing revision> [product]
 
 `versions/<id>/stages.json` records the compiler revision and the sha256 of
 every module; `<id>` is `v1-` plus the first 16 hex digits of the sha256 of
@@ -78,3 +81,15 @@ The microphone and screen sound need a secure page (HTTPS or localhost).
   source is upmixed as speakers first, so either side carries it; mix is
   (L + R) / 2, which is what every channel did before. Only `index.html`
   changed, so the version id (the hash of `stages.json`) is the same.
+- `v6-909d77dccf877e8d` (2026-12-09): the lab scope as a modular machine.
+  The tube, HV supply and scope amplifier board are modules seated in a
+  chassis; the 13 stages are the ones their laws install, in the order
+  `modular_assembly.law_chain` derives (the yoke is gone: a lab scope has
+  plates). CH1 drives the Y plates and, with the X-Y switch on, CH2 the X
+  plates, as a real scope does; JavaScript computes no deflection. The page
+  takes its recurrences, batch stages and state columns from `stages.json`.
+  turing `claude/half-integer-pow-identity` with `core_contract`'s
+  `aliased_outputs` (a pass-through output kept its input a column). In Node
+  against `crt_scope_dt.py xy` (440 Hz, 0.5 V on both channels): ellipse
+  centre (-1.86, -0.93) mm and semi-axes 27.15 / 35.8 mm, the dt system's
+  (-1.864, -0.932) and 27.154 / 35.725; sim 9 ms a frame.

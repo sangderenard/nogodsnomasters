@@ -18,7 +18,9 @@ at Vs, then rings with the retrace capacitor Cr (the flyback pulse) until the
 collector returns to 0 V, where the damper clamps it and the trace resumes
 (L di/dt = Vs - R i).  The switch is closed again by then (ideal drive).
 Retrace end is the root of the exact collector voltage, found by Newton from
-pi/omega_d; the root's residual is an output port.
+pi/omega_d; the root's residual is an output port. The switch's drive is the
+free-running oscillator or, with h_external_drive, an edge time supplied by a
+receiver board's sync-locked oscillator (h_drive_edge_time).
 
 Moved unchanged from E:/SpeakToMe/temp/crt-scope/boards/yoke_driver_board.py (2026-12-03). The
 parts that run each stage are declared in oscilloscope_parts.
@@ -129,7 +131,14 @@ def retrace_i(il, tt):
     return (Cr*sp.diff(retrace_w(il, t), t)).subs(t, tt)
 
 
-t_edge = let("edge_time", (1 - osc)/fh)
+# The switch is opened by the drive oscillator. Free-running (the default,
+# h_external_drive = 0) it is this board's own, at h_frequency. Driven
+# (h_external_drive = 1) it is a receiver's sync-locked horizontal oscillator:
+# h_drive_edge_time is when its edge falls, seconds into this interval (>= dt:
+# no edge in this interval). Added 2026-12-09 for the TV receiver board
+# (crt_tv_board); the free-running drive is unchanged.
+t_edge = let("edge_time", sp.Piecewise((s("h_drive_edge_time"), s("h_external_drive") > 0),
+                                       ((1 - osc)/fh, True)))
 edge = let("edge_in_step", sp.Piecewise((sp.Piecewise((1, t_edge < dt), (0, True)), sp.Eq(mode, 0)), (0, True)))
 launch = let("launch_current", sp.Piecewise((i_launch, sp.Eq(mode, 1)), (trace(ih, sp.Min(t_edge, dt)), True)))
 let("osc_phase_next", osc + fh*dt - sp.floor(osc + fh*dt))

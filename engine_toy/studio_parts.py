@@ -116,8 +116,9 @@ def studio_part(key: str, machine) -> dict:
     mesh = engine_mesh.merge_engine_meshes([static, moving])
     # engine_mesh names a node's mesh node_<identity> and a member's edge_<identity>
     owners = [("node", n) for n in graph["nodes"]] + [("member", e) for e in graph["edges"]]
-    index = {f"{kind}_" + o["identity"].replace(".", "_") if kind == "node" else
-             "edge_" + o["identity"].replace(".", "_"): i for i, (kind, o) in enumerate(owners)}
+    index = {("node_" if kind == "node" else "edge_")
+             + o["identity"].replace("/", "_").replace(".", "_"): i
+             for i, (kind, o) in enumerate(owners)}
     body_of = np.full(mesh.n_triangles, -1, np.int32)
     for name, (a, b) in zip(mesh.part_names, mesh.part_ranges):
         if name not in index:

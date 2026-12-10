@@ -65,6 +65,9 @@ BRIDGE = {
     # glass record yet, so it is the Studio's clear glass surface only
     "crt-glass": {"studio": "marble_clear_glass", "optical": None, "milspec": None,
                   "em": "glass"},
+    # the CRT's phosphor coat (oscilloscope_parts): its emission is its law's
+    # (crt_screen); drawn as the Studio's white plaster until it has a record
+    "crt-phosphor": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
     # glass-epoxy circuit boards inside the scope case
     "fr4-laminate": {"studio": "reference_green_matte", "optical": None, "milspec": None,
                      "em": None},
