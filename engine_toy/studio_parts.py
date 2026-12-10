@@ -76,7 +76,9 @@ DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "s
                 "optical_axis", "drawn_by", "control_role", "control_label",
                 # instruments (oscilloscope_parts): the law stages a part runs, the
                 # column a knob sets and how it steps
-                "law", "law_column", "control_step", "control_multiplicative")
+                "law", "law_column", "control_step", "control_multiplicative",
+                # the panel region a control keeps clear for its label
+                "label_region")
 
 #: the parameter values the Studio chooses from: catalogue key -> builder
 # Each laser key is a physical fixed-line module identity, not a wavelength pot.
