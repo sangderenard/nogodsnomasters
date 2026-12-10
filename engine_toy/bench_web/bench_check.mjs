@@ -11,16 +11,21 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const dir = process.argv[2], frames = Number(process.argv[3] || 24);
-const { loadKinds, network, selections } = await import(pathToFileURL(join(dir, "bench_core.js")).href);
+const { loadKinds, network, canvasCables, selections } = await import(pathToFileURL(join(dir, "bench_core.js")).href);
 const { Host } = await import(pathToFileURL(join(dir, "bench_host.js")).href);
-const { loadStages, Scope } = await import(pathToFileURL(join(dir, "scope_core.js")).href);
 const bytes = f => readFile(join(dir, f)).then(b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
 const pkg = JSON.parse(await readFile(join(dir, "bench.json"), "utf8"));
+const { loadStages, Scope } = await import(pathToFileURL(join(dir, pkg.screens[0].draw)).href);
 const model = JSON.parse((await readFile(join(dir, "index.html"), "utf8")).match(/<script[^>]*id="abstract-ui-model"[^>]*>([\s\S]*?)<\/script>/)[1]);
 const fail = m => { console.error("FAIL", m); process.exit(1); };
 const rate = 48000, S = pkg.frame, sc = pkg.screens[0];
 const kinds = await loadKinds(pkg, bytes);
 const edges = network(pkg, model.cables);
+// the canvas a C++ (Nodus) host reads makes the same network as the page's cables
+const fromCanvas = network(pkg, canvasCables(pkg, await readFile(join(dir, pkg.kpn.canvas), "utf8")));
+const ids = es => es.map(e => `${e.id}${e.primed ? "*" : ""}`).sort().join(" ");
+if (ids(fromCanvas) !== ids(edges)) fail(`the canvas's network differs from the page's:\n${ids(fromCanvas)}\n${ids(edges)}`);
+console.log(`canvas: ${fromCanvas.length} FIFOs between ${Object.keys(pkg.instances).length} modules, as the page wires them`);
 const card = { kind: "image", width: 4, height: 4, lum: new Float32Array(16).fill(1) };
 console.log(`${Object.keys(pkg.compiled).length} stages; ${Object.keys(pkg.instances).length} processes; ${edges.length} edges`,
   `(${edges.filter(e => e.primed).length} primed)`);

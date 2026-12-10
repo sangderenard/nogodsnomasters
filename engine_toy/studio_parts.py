@@ -190,11 +190,11 @@ def studio_part_catalog() -> dict:
             # Bench instruments, like the programmer, are not optics: the
             # CRT oscilloscope (oscilloscope_parts), its tube drawn from its law.
             # and the tone generator (tone_generator_parts) that feeds it.
-            "instruments": [studio_part(key, build())
-                            for key, build in {**oscilloscope_parts.OSCILLOSCOPE_PARTS,
-                                               **tone_generator_parts.TONE_GENERATOR_PARTS,
-                                               **raster_source_parts.RASTER_SOURCE_PARTS,
-                                               **half_width_parts.HALF_WIDTH_PARTS,
-                                               **amplifier_parts.AMPLIFIER_PARTS,
-                                               **rack_parts.RACK_PARTS,
-                                               **crt_bench.BENCH_PARTS}.items()]}
+            "instruments": [studio_part(key, build()) for key, build in instrument_builders().items()]}
+
+
+def instrument_builders() -> dict:
+    """Every bench instrument and assembled bench: catalogue key -> builder."""
+    return {**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
+            **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
+            **amplifier_parts.AMPLIFIER_PARTS, **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}

@@ -76,7 +76,7 @@ def _top(doc, port):
     return port["position"][1] >= max(p["position"][1] for p in seats) - 1e-12
 
 
-def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=True):
+def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=True, setup=None):
     """A bench: `stack` bottom up, each entry (placement name, machine)
     standing on the one below, or (name, machine, on, dx) standing on the
     instrument placed as `on`, slid `dx` across (a row of narrower ones);
@@ -111,7 +111,7 @@ def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=Tr
     plugs = {(name, end): plug_box(ports[socket]) for name, a, b, _s in patches
              for end, socket in (("a", a), ("b", b))}
     if not cabled:
-        doc.update(identity=identity, label=label)
+        doc.update(identity=identity, label=label, setup=dict(setup or {}))
         return AssembledMachine(identity, label, note, doc)
     cables = [Placement(name, bnc_cable(name, ports[a], ports[b], slack_fraction=slack,
                                         boxes=machines + [box for (other, _e), box in plugs.items()
@@ -119,11 +119,11 @@ def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=Tr
                         (0.0, 0.0, 0.0))
               for name, a, b, slack in patches]
     doc = compose([*placements, *cables])
-    doc.update(identity=identity, label=label)
+    doc.update(identity=identity, label=label, setup=dict(setup or {}))
     return AssembledMachine(identity, label, note, doc)
 
 
-def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True):
+def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -154,7 +154,7 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         x = (rack.OUTSIDE_HALF + BESIDE_GAP - m_lo[0]) if side > 0 else (-rack.OUTSIDE_HALF - BESIDE_GAP - m_hi[0])
         placements.append(Placement(name, m, (x, 0.0, 0.01 - m_front)))
     doc = compose(placements)
-    doc.update(identity=identity, label=label)
+    doc.update(identity=identity, label=label, setup=dict(setup or {}))
     if not cabled:
         return AssembledMachine(identity, label, note, doc)
     ports = _ports(doc)
@@ -167,7 +167,7 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
                         (0.0, 0.0, 0.0))
               for name, a, b, slack in patches]
     doc = compose([*placements, *cables])
-    doc.update(identity=identity, label=label)
+    doc.update(identity=identity, label=label, setup=dict(setup or {}))
     return AssembledMachine(identity, label, note, doc)
 
 
@@ -236,6 +236,18 @@ WHOLE_PATCHES = (("patch_tone_a1", "tone_ch1/tone-generator.output.centre", f"{A
                   "speaker_right/speaker-cabinet.input.centre", 0.3))
 
 
+#: the studio bench's starting point, its instruments' own settings
+#: (`<placement>/<column>`): the scope in X-Y; the raster sized to the round
+#: faceplate (113 x 85 mm, its corners 70 mm from the centre inside the 73 mm
+#: phosphor); the position knobs trim the beam's standing offset (earth field)
+#: back to the centre. A bench declares it (its graph's `setup`); a page starts
+#: from it.
+STUDIO_SETUP = {"scope/xy_mode": 1.0,
+                "raster/raster_x_amplitude": 1.01, "raster/raster_y_amplitude": 0.557,
+                "scope/x_position_voltage": 19.0, "scope/y_position_voltage": -5.8}
+SPEAKER_SETUP = {"speaker_left/volume": 10.0, "speaker_right/volume": 10.0}
+
+
 def whole_bench(*, cabled=True):
     """Every instrument: the scope, raster source, two tone generators, the
     A/B switch and the sampler side by side on top, a speaker each side."""
@@ -252,7 +264,7 @@ def whole_bench(*, cabled=True):
         WHOLE_PATCHES,
         beside=(("speaker_left", lambda h: speaker.speaker_cabinet(h, "left"), -1),
                 ("speaker_right", lambda h: speaker.speaker_cabinet(h, "right"), 1)),
-        cabled=cabled)
+        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP})
 
 
 def full_bench(*, cabled=True):
@@ -296,7 +308,7 @@ def rack_bench(*, cabled=True):
         14, _rack_rows(), WHOLE_PATCHES,
         beside=(("speaker_left", lambda h: speaker.speaker_cabinet(h, "left"), -1),
                 ("speaker_right", lambda h: speaker.speaker_cabinet(h, "right"), 1)),
-        cabled=cabled)
+        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP})
 
 
 def rack_amp_bench(*, cabled=True):
@@ -305,7 +317,8 @@ def rack_amp_bench(*, cabled=True):
         "crt-rack-amp-bench", "CRT studio rack with amplifier",
         "The studio rack with a 2U stereo amplifier at the bottom in place of the speakers: "
         "the scope's X and Y OUT into its inputs, a VU meter on each channel.",
-        16, [[("amp", amp.amplifier({}))], *_rack_rows()], AMP_PATCHES, cabled=cabled)
+        16, [[("amp", amp.amplifier({}))], *_rack_rows()], AMP_PATCHES, cabled=cabled,
+        setup=STUDIO_SETUP)
 
 
 BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
@@ -323,10 +336,4 @@ BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
 #: how a bench is set up when its page opens (`placement/column`: value): the
 #: whole bench draws the raster source's picture, so its scope is in X-Y, and its
 #: speakers are turned up from the scope's preamp level to be heard
-BENCH_SETUP = {"crt-whole-bench": {
-    "scope/xy_mode": 1.0, "speaker_left/volume": 10.0, "speaker_right/volume": 10.0,
-    # the raster sized to the round faceplate: 113 x 85 mm, its corners 70 mm
-    # from the centre inside the 73 mm phosphor; the position knobs trim the
-    # beam's standing offset (earth field) back to the centre
-    "raster/raster_x_amplitude": 1.01, "raster/raster_y_amplitude": 0.557,
-    "scope/x_position_voltage": 19.0, "scope/y_position_voltage": -5.8}}
+

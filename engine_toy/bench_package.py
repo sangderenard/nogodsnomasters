@@ -102,8 +102,11 @@ def bench_package(machine) -> dict:
             for col, spec in getattr(modules[m], "LOOKUPS", {}).items():
                 lookups.append({"placement": p, "column": col, **spec})
                 sets = getattr(modules[m], "MEDIA_SETS", {}).get(spec["media"], {})
+                start = getattr(modules[m], "MEDIA_START", {}).get(spec["media"])
                 media[f"{p}/{spec['media']}"] = {"placement": p, "setting": spec["media"],
-                                                 "kind": spec["kind"], "sets": sets}
+                                                 "kind": spec["kind"], "sets": sets,
+                                                 **({"start": {"module": m, "file": start[0]}}
+                                                    if start else {})}
 
     audio, displays = [], []
     for n in graph["nodes"]:

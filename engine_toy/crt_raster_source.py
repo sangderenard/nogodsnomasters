@@ -100,3 +100,22 @@ LOOKUPS = {
                      "at": ["raster_pixel", "raster_line"], "grid": ["raster_pixels", "raster_lines"]},
 }
 MEDIA_SETS = {}
+
+
+def test_card(path, width=128, height=96):
+    """A test card for the frame store: a grey ramp, a white circle, bars."""
+    from PIL import Image, ImageDraw
+    image = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(image)
+    for x in range(width):
+        draw.line([(x, 0), (x, height // 4)], fill=int(255 * x / (width - 1)))
+    for k in range(8):
+        draw.rectangle([k * width // 8, 3 * height // 4, (k + 1) * width // 8 - 1, height - 1],
+                       fill=255 if k % 2 == 0 else 0)
+    r = height // 4
+    draw.ellipse([width // 2 - r, height // 2 - r, width // 2 + r, height // 2 + r], outline=255, width=3)
+    image.save(path)
+
+
+#: what a medium holds before anything is loaded: {media: (file name, writer(path))}
+MEDIA_START = {"frame_store": ("test_card.png", test_card)}

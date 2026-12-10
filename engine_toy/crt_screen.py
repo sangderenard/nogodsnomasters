@@ -15,6 +15,8 @@ import crt_scope_panel as _panel
 #: `grid` x `grid` texel screen `span` metres across; the clock columns the
 #: runtime sets from its step (dt) and its frame (samples * dt)
 SCREEN = {"samples": _panel.SAMPLES, "grid": _panel.GRID, "span": _panel.SPAN,
+          # the draw that runs this screen's texel and phosphor laws (engine_toy path)
+          "draw": "crt_scope_web/scope_core.js",
           "clock": {"sample_interval": "dt", "frame_interval": "frame"},
           "landing": ["screen_x", "screen_y", "sigma_x", "sigma_y", "stretch_x", "stretch_y",
                       "cos_incidence", "deposited_energy"]}

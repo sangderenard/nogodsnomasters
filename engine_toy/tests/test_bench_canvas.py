@@ -1,0 +1,53 @@
+"""The bench's KPN as a Nodus CANVAS V4 document (bench_canvas)."""
+import pytest
+
+import bench_canvas
+import bench_package
+import crt_bench
+import machine_page_model
+from src.compiler.nodus_canvas_kpn import ORIGIN_PLUGIN, ROW_TOOL, parse_canvas, serialize_canvas
+
+
+@pytest.fixture(scope="module")
+def bench():
+    m = crt_bench.crt_bench()
+    pkg = bench_package.bench_package(m)
+    cables = machine_page_model.bench_page_model(m)["cables"]
+    text, contacts = bench_canvas.bench_canvas(pkg, cables)
+    return pkg, cables, text, contacts
+
+
+def test_canvas_round_trips_through_the_bridge(bench):
+    _pkg, _cables, text, _contacts = bench
+    assert serialize_canvas(parse_canvas(text)) == text
+
+
+def test_a_module_per_instrument_running_its_kind(bench):
+    pkg, _cables, text, _contacts = bench
+    doc = parse_canvas(text)
+    assert len(doc.modules) == len(pkg["instances"])
+    for module, kind in zip(doc.modules, pkg["instances"].values()):
+        tools = [r for r in module.rows if r.kind == ROW_TOOL]
+        assert [(r.tool_origin, r.plugin_id) for r in tools] == [(ORIGIN_PLUGIN, f"engine_toy.{kind}")]
+        assert len(module.rows) == module.in_count + 1 + module.out_count
+
+
+def test_an_edge_per_law_cable_from_an_output_contact_to_an_input(bench):
+    pkg, cables, text, contacts = bench
+    doc = parse_canvas(text)
+    law = [c for c in cables if c["from"] in contacts and c["to"] in contacts]
+    assert law and len(doc.edges) == len(law)
+    for e in doc.edges:
+        assert e.a_contact >= doc.modules[e.a_module].in_count
+        assert e.b_contact < doc.modules[e.b_module].in_count
+        assert e.type_id == 2                       # float64 on the wire
+    for ident, (m, c) in contacts.items():
+        flow = pkg["sockets"][ident]["flow"]
+        assert (c >= doc.modules[m].in_count) == (flow == "out")
+
+
+def test_a_cable_joining_two_inputs_is_refused(bench):
+    pkg, _cables, _text, contacts = bench
+    ins = [i for i in contacts if pkg["sockets"][i]["flow"] == "in"]
+    with pytest.raises(ValueError, match="joins two in"):
+        bench_canvas.bench_canvas(pkg, [{"from": ins[0], "to": ins[1]}])

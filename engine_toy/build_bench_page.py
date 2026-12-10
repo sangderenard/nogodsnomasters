@@ -30,6 +30,7 @@ under a digest of engine_toy's sources and the shot, and reused.
 """
 
 import hashlib
+import importlib
 import json
 import shutil
 import sys
@@ -38,12 +39,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 
 
-def _digest(module_name, revision, batch_rows):
-    import importlib
-    import crt_law_kit
+def _digest(module_name, stage, revision, batch_rows):
+    """A compiled stage's cache name: its law (the stage's equations, exactly),
+    the compiler's revision and its batch. A change to its module that leaves
+    the law as it was (a declaration, a helper) compiles nothing."""
+    import sympy as sp
     h = hashlib.sha256()
-    for m in (importlib.import_module(module_name), crt_law_kit):
-        h.update(Path(m.__file__).read_bytes())
+    h.update(sp.srepr(importlib.import_module(module_name).stage_laws()[stage]).encode())
     h.update(f"{revision}|{batch_rows}".encode())
     return h.hexdigest()[:16]
 
@@ -58,7 +60,7 @@ def compile_kinds(package, out, revision, cache):
             continue
         batch = (scope_build.BATCH_ROWS.get(step["stage"]) if step["run"] == "texel"
                  else package["frame"] if step["run"] == "frame" else None)
-        cached = Path(cache) / f"{key}.{_digest(step['module'], revision, batch)}"
+        cached = Path(cache) / f"{key}.{_digest(step['module'], step['stage'], revision, batch)}"
         if not (cached / "entry.json").exists():
             entry = scope_build.compile_stage(
                 step["module"], step["stage"], rows="texel" if step["run"] == "texel" else "sample",
@@ -70,20 +72,6 @@ def compile_kinds(package, out, revision, cache):
         compiled[key] = entry
     return compiled
 
-
-def test_card(path, width=128, height=96):
-    """A test card for the frame store: a grey ramp, a white circle, bars."""
-    from PIL import Image, ImageDraw
-    image = Image.new("L", (width, height), 0)
-    draw = ImageDraw.Draw(image)
-    for x in range(width):
-        draw.line([(x, 0), (x, height // 4)], fill=int(255 * x / (width - 1)))
-    for k in range(8):
-        draw.rectangle([k * width // 8, 3 * height // 4, (k + 1) * width // 8 - 1, height - 1],
-                       fill=255 if k % 2 == 0 else 0)
-    r = height // 4
-    draw.ellipse([width // 2 - r, height // 2 - r, width // 2 + r, height // 2 + r], outline=255, width=3)
-    image.save(path)
 
 
 def photograph(turing_root, key, yaw, out_stem):
@@ -138,7 +126,7 @@ def main(turing_root, out, revision, key, cache, photos=None):
     from PIL import Image
 
     import bench_package
-    import crt_bench
+    import studio_parts
     import machine_page_model
     from src.compiler.abstract_ui_machine_page import project_machine_page
     from src.compiler.wasm_core_product import shell_source
@@ -146,7 +134,7 @@ def main(turing_root, out, revision, key, cache, photos=None):
     out = Path(out)
     (out / "stages").mkdir(parents=True, exist_ok=True)
     (out / "media").mkdir(exist_ok=True)
-    machine = crt_bench.BENCH_PARTS[key]()
+    machine = studio_parts.instrument_builders()[key]()
     package = bench_package.bench_package(machine)
     package["compiled"] = compile_kinds(package, out, revision, cache)
     for screen in package["screens"]:
@@ -158,12 +146,24 @@ def main(turing_root, out, revision, key, cache, photos=None):
                            "controls": []}
     package["initial_media"] = {}
     for name, spec in package["media"].items():
-        if spec["kind"] == "image":
-            test_card(out / "media" / "test_card.png")
-            package["initial_media"][name] = "media/test_card.png"
+        if spec.get("start"):
+            module = importlib.import_module(spec["start"]["module"])
+            file, write = module.MEDIA_START[spec["setting"]]
+            write(out / "media" / file)
+            package["initial_media"][name] = f"media/{file}"
+    for screen in package["screens"]:
+        shutil.copyfile(HERE / screen["draw"], out / Path(screen["draw"]).name)
+        screen["draw"] = Path(screen["draw"]).name
     package["compiler"] = {"repository": "turing", "revision": revision,
                            "entry": "compile_symbolic_program -> emit_ssa_function_to_wasm",
                            "work_contract": "deploy", "trig_solver": "continuous"}
+    # the network: the bench's processes and FIFOs as a Nodus canvas
+    import bench_canvas
+    import machine_page_model
+    model = machine_page_model.bench_page_model(machine)
+    canvas, contacts = bench_canvas.bench_canvas(package, model["cables"])
+    (out / "bench.canvas").write_text(canvas, encoding="utf-8")
+    package["kpn"] = {"canvas": "bench.canvas", "contacts": contacts}
     (out / "bench.json").write_text(json.dumps(package, indent=1))
 
     # the machine page over the bench's photographs
@@ -185,13 +185,15 @@ def main(turing_root, out, revision, key, cache, photos=None):
         views.append({"name": side, "width": page["width"], "height": page["height"],
                       "regions": page["regions"],
                       "image": "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()})
-    model = machine_page_model.bench_page_model(machine)
-    model["settings"].update(crt_bench.BENCH_SETUP.get(key, {}))
+    setup = machine.build_graph().get("setup", {})
+    unknown = sorted(set(setup) - set(model["settings"]))
+    if unknown:
+        raise ValueError(f"{key}: its setup names settings it does not have: {unknown}")
+    model["settings"].update(setup)
     project_machine_page(model, views, runtime="bench_page.js").write(out / "index.html")
 
     for f in ("bench_page.js", "bench_worker.js", "bench_core.js", "bench_host.js", "bench_audio.js"):
         shutil.copyfile(HERE / "bench_web" / f, out / f)
-    shutil.copyfile(HERE / "crt_scope_web" / "scope_core.js", out / "scope_core.js")
     (out / "turing-wasm-shell.js").write_text(shell_source(), encoding="utf-8")
     print(f"wrote {out}: {len(package['compiled'])} compiled stages, "
           f"{sum(e['bytes'] + e.get('batch', {}).get('bytes', 0) for e in package['compiled'].values())} B")
