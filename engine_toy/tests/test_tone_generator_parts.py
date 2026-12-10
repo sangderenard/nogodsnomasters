@@ -14,22 +14,25 @@ def _doc():
     return tone.tone_generator().build_graph()
 
 
-def test_each_channel_has_a_readout_wave_switch_coarse_fine_and_output():
+def test_one_row_readout_wave_coarse_fine_output():
     nodes = _doc()["nodes"]
-    readouts = {n["readout"]["setting"]: n["readout"] for n in nodes if n.get("part_role") == "readout"}
-    assert set(readouts) == {"freq0", "freq1"}
-    assert all((r["integer_digits"], r["decimal_digits"], r["unit"]) == (5, 2, "Hz")
-               for r in readouts.values())
+    (readout,) = [n for n in nodes if n.get("part_role") == "readout"]
+    assert readout["readout"]["setting"] == "frequency"
+    assert (readout["readout"]["integer_digits"], readout["readout"]["decimal_digits"],
+            readout["readout"]["unit"]) == (5, 2, "Hz")
     knobs = {n["control_role"]: n for n in nodes if n.get("part_role") == "control-knob"}
-    assert set(knobs) == {f"{ch}_{r}" for ch in ("ch1", "ch2") for r in ("wave", "coarse", "fine")}
-    for ch, freq, wave in (("ch1", "freq0", "wave0"), ("ch2", "freq1", "wave1")):
-        assert knobs[f"{ch}_wave"]["setting"] == wave
-        assert (knobs[f"{ch}_coarse"]["setting"], knobs[f"{ch}_fine"]["setting"]) == (freq, freq)
-        assert (knobs[f"{ch}_coarse"]["control_step"], knobs[f"{ch}_fine"]["control_step"]) == (1.0, 0.01)
-        assert knobs[f"{ch}_coarse"]["control_carry"] == "fine"
-        assert knobs[f"{ch}_wave"]["pointer_angle_deg"] == pytest.approx(-0.5 * tone.WAVE_SWEEP_DEG)
-    outputs = sorted(n["output_of"] for n in nodes if n.get("part_role") == "signal-output")
-    assert outputs == ["ch1", "ch2"]
+    assert set(knobs) == {"wave", "coarse", "fine"}
+    assert knobs["wave"]["setting"] == "waveform"
+    assert knobs["coarse"]["setting"] == knobs["fine"]["setting"] == "frequency"
+    assert (knobs["coarse"]["control_step"], knobs["fine"]["control_step"]) == (1.0, 0.01)
+    assert (knobs["coarse"]["control_carry"], knobs["fine"]["control_carry"]) == ("fine", "coarse")
+    assert knobs["wave"]["pointer_angle_deg"] == pytest.approx(-0.5 * tone.WAVE_SWEEP_DEG)
+    (output,) = [n for n in nodes if n.get("part_role") == "signal-output"]
+    # one row, left to right: readout, wave, coarse, fine, output; one centre line
+    row = [readout, knobs["wave"], knobs["coarse"], knobs["fine"], output]
+    xs = [n["reference_position"][0] for n in row]
+    assert xs == sorted(xs)
+    assert {round(n["reference_position"][1], 9) for n in row} == {round(tone.ROW_Y, 9)}
 
 
 def test_the_wave_switch_offers_the_pages_waveforms_in_order():
@@ -39,25 +42,24 @@ def test_the_wave_switch_offers_the_pages_waveforms_in_order():
     assert tuple(listed) == tone.WAVES
 
 
-def test_it_is_a_lab_instrument_hull_with_one_margin_round_both_channels():
+def test_it_is_a_lab_instrument_hull_with_one_margin_round_its_row():
     nodes = _doc()["nodes"]
     hull = {n["hull"] for n in nodes if "hull" in n}
     assert {"bottom-pan", "front-panel", "wrapper", "back-panel", "control-bevel"} <= hull
     front = next(n for n in nodes if n.get("hull") == "front-panel")
-    fasciae = sorted((n for n in nodes if n["identity"].endswith("_fascia")),
-                     key=lambda n: n["reference_position"][0])
+    fascia = next(n for n in nodes if n["identity"].endswith(".fascia"))
     inner = [h - lab.BORDER for h in front["loft_half_m"]]
-    (ax, _, _), (bx, _, _) = (f["reference_position"] for f in fasciae)
+    (fx, fy, _), (cx, cy) = fascia["reference_position"], (0.0, front["reference_position"][1])
     hx, hy = tone.FASCIA_HALF
-    gaps = [(ax - hx) + inner[0], (bx - hx) - (ax + hx), inner[0] - (bx + hx),
-            inner[1] - hy, inner[1] - hy]
-    assert gaps == pytest.approx([tone.PANEL_MARGIN] * 5)
+    gaps = [(fx - hx) - (cx - inner[0]), (cx + inner[0]) - (fx + hx),
+            (cy + inner[1]) - (fy + hy), (fy - hy) - (cy - inner[1])]
+    assert gaps == pytest.approx([tone.PANEL_MARGIN] * 4)
 
 
 def test_every_control_and_output_keeps_its_label_region_clear():
     nodes = _doc()["nodes"]
     labelled = [n for n in nodes if n.get("label_region")]
-    assert len(labelled) == 8
+    assert len(labelled) == 4
     solid = [n for n in nodes if n.get("part_role") in ("control-knob", "signal-output", "readout")]
 
     def rect(n):
