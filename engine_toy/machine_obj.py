@@ -123,7 +123,10 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
         if body["role"] == "control-knob":
             regions.append({"id": ident, "role": "control", "control": body["control_role"],
                             "label": body.get("control_label", ""),
-                            "law_column": body.get("law_column"), "points_m": box(index)})
+                            "law_column": body.get("law_column"), "points_m": box(index),
+                            **{k: body[k] for k in ("setting", "control_step", "control_carry",
+                                                    "control_positions", "control_sweep_deg",
+                                                    "pointer_angle_deg") if k in body}})
         elif body["role"] == "control-pointer":
             # the pointer on a knob's top: where it points is the control's position
             node = next(n for n in entry["graph"]["nodes"] if n["identity"] == ident)
@@ -133,6 +136,14 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
             regions.append({"id": ident, "role": "pointer", "of": knob,
                             "angle_deg": node["pointer_angle_deg"], "points_m": box(index)})
             continue
+        elif body["role"] == "readout":
+            # a display the page draws: the setting it shows and its format
+            regions.append({"id": ident, "role": "readout", **body["readout"],
+                            "points_m": box(index)})
+            continue
+        elif body["role"] == "signal-output":
+            regions.append({"id": ident, "role": "output", "output_of": body["output_of"],
+                            "label": body.get("control_label", ""), "points_m": box(index)})
         elif body["role"] == "signal-jack":
             regions.append({"id": ident, "role": "jack", "input": feeds.get(ident),
                             "points_m": box(index)})
