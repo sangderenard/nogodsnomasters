@@ -38,12 +38,20 @@ def test_a_module_per_instrument_its_rows_its_laws_in_order(bench):
 def test_an_edge_per_law_cable_from_an_output_contact_to_an_input(bench):
     pkg, cables, text, contacts = bench
     doc = parse_canvas(text)
-    law = [c for c in cables if c["from"] in contacts and c["to"] in contacts]
-    assert law and len(doc.edges) == len(law)
+    ported = [c for c in cables if c["from"] in contacts and c["to"] in contacts]
+    assert ported and len(doc.edges) == len(ported)
+    # every cable on the bench but a ground lead is an edge, port to port
+    assert {(c["from"], c["to"]) for c in cables} - {(c["from"], c["to"]) for c in ported} \
+        == {(c["from"], c["to"]) for c in cables
+            if c["from"] not in pkg["sockets"] or c["to"] not in pkg["sockets"]}
     for e in doc.edges:
         assert e.a_contact >= doc.modules[e.a_module].in_count
         assert e.b_contact < doc.modules[e.b_module].in_count
-        assert e.type_id == 2                       # float64 on the wire
+    typed = {(e.a_module, e.a_contact): e.type_id for e in doc.edges}
+    for ident, (m, c) in contacts.items():
+        if (m, c) in typed:
+            assert typed[(m, c)] == (2 if pkg["sockets"][ident]["column"] else 0)
+    assert any(e.type_id == 0 for e in doc.edges)   # the reference cables, untyped
     for ident, (m, c) in contacts.items():
         flow = pkg["sockets"][ident]["flow"]
         assert (c >= doc.modules[m].in_count) == (flow == "out")

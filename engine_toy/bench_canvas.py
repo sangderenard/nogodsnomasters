@@ -1,26 +1,25 @@
-"""A bench's Kahn process network as a Nodus canvas (CANVAS V4).
+"""A bench as a Nodus canvas (CANVAS V4): the machines and their cables.
 
-The canvas is the composition surface a bench runs on, in Nodus or on a
-page: each placed instrument is a MODULE (a process), each cable between
-two law columns an EDGE (a FIFO of frame packets with one writer). Written
-with turing's canvas bridge (src.compiler.nodus_canvas_kpn), the format
-Nodus saves and loads, so a C++ host reads the same wiring the page runs.
+The canvas is the bench, in Nodus and on the page alike: each placed
+instrument is a MODULE, each of its sockets a port (contact), and each
+cable on the bench an EDGE from an output port to an input port. Patching a
+cable on the page is adding or removing that edge; Nodus loads the same
+document. Written with turing's canvas bridge (src.compiler.nodus_canvas_kpn),
+the format Nodus saves and loads.
 
-A module's contacts are its law sockets: inputs first, then outputs (the
-canvas's one contact space), each in socket-identity order. Its rows are
-an Input row per input, a plugin Tool row per law stage in dt order
-(`turing.law.<stage key>`: the stage's compiled law row), and an Output
-row per output. The rows are what runs: a host (Nodus, or the page's
-bench_core.canvasSteps) reads which laws a process runs, and in which
-order, from them; the dt system's round is the module, its rows the
-sequential pieces. Its
-NODE contract types every contact float64: a contact carries one law
-column, a packet being a frame (`frame` samples) of it.
+A module's contacts are its sockets: inputs first, then outputs, each in
+socket-identity order. A socket a law reads or writes is a float64 port (a
+FIFO of frame packets of its column); one no law models yet (a reference
+clock) is an untyped port, so its cable is still an edge. A module's rows
+are an Input row per input, its law rows, and an Output row per output.
+Its law rows are one plugin Tool row per stage (`turing.law.<stage key>`),
+in the stage order inside the machine, which is how the machine computes a
+sample; what connects machines is the edges, not the rows.
 
 `bench_canvas(package, cables)` returns (canvas text, contacts, modules):
-contacts maps each law socket to [module, contact], so a host joins a cable
-it is given at run time (a page's re-patching) to the same contacts;
-modules names each module's placement, by module index.
+contacts maps each socket to [module, contact], so a host joins a cable it
+is given at run time (a page's re-patching) to the same ports; modules
+names each module's placement, by module index.
 """
 from __future__ import annotations
 
@@ -28,6 +27,8 @@ from src.compiler.nodus_canvas_kpn import (
     ORIGIN_PLUGIN, ROW_INPUT, ROW_OUTPUT, ROW_TOOL, CanvasDocument, CanvasEdge, CanvasModule,
     CanvasNode, CanvasRow, dtype_to_wire, serialize_canvas)
 
+#: a port no law reads (a reference): an untyped contract and edge
+UNTYPED = 0
 #: a packet's element type
 PACKET = "float64"
 LAW_ROW = "turing.law."
@@ -35,12 +36,13 @@ GRID = (480, 360)
 
 
 def law_sockets(package):
-    """{placement: (inputs, outputs)}: each instrument's sockets that carry
-    a law column, in identity order."""
+    """{placement: (inputs, outputs)}: each instrument's ports, in identity
+    order: every socket a cable can join, whether or not a law reads it (a
+    reference socket is a port with an untyped contract)."""
     out = {p: ([], []) for p in package["instances"]}
     for ident in sorted(package["sockets"]):
         s = package["sockets"][ident]
-        if s["column"] and s["flow"] in ("in", "out"):
+        if s["flow"] in ("in", "out"):
             out[s["placement"]][0 if s["flow"] == "in" else 1].append(ident)
     return out
 
@@ -62,18 +64,21 @@ def bench_canvas(package, cables):
                 + [CanvasRow(kind=ROW_OUTPUT, tool=0) for _ in outs])
         doc.modules.append(CanvasModule(x=x, y=y, in_count=len(ins), out_count=len(outs),
                                         label=f"{placement} ({kind})", rows=rows))
-        doc.nodes.append(CanvasNode(node_id=k, module_idx=k, input_types=[wire] * len(ins),
-                                    output_types=[wire] * len(outs)))
+        typed = lambda ident: wire if package["sockets"][ident]["column"] else UNTYPED
+        doc.nodes.append(CanvasNode(node_id=k, module_idx=k, input_types=[typed(i) for i in ins],
+                                    output_types=[typed(o) for o in outs]))
         for i, ident in enumerate([*ins, *outs]):
             contacts[ident] = [k, i]
     for cable in cables:
         a, b = cable["from"], cable["to"]
         if a not in contacts or b not in contacts:
-            continue                                  # ground, the reference: no law column
+            continue                                  # a ground post: no port
         if package["sockets"][a]["flow"] == "in":
             a, b = b, a
         if package["sockets"][a]["flow"] != "out" or package["sockets"][b]["flow"] != "in":
             raise ValueError(f"cable {cable}: joins two {package['sockets'][a]['flow']} sockets")
+        law = package["sockets"][a]["column"] and package["sockets"][b]["column"]
         doc.edges.append(CanvasEdge(a_module=contacts[a][0], a_contact=contacts[a][1],
-                                    b_module=contacts[b][0], b_contact=contacts[b][1], type_id=wire))
+                                    b_module=contacts[b][0], b_contact=contacts[b][1],
+                                    type_id=wire if law else UNTYPED))
     return serialize_canvas(doc), contacts, list(package["instances"])
