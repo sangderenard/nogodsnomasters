@@ -1,6 +1,10 @@
-"""The powered speaker cabinet: a lab-style folded-sheet cabinet as tall as
-the bench's stack, a woofer and a tweeter on a black baffle, a VOLUME knob,
-and on the back a line INPUT BNC and the mains inlet (law crt_speaker).
+"""The powered speaker cabinet: a lab-style folded-sheet bookshelf cabinet, a
+woofer and a tweeter on a black baffle, a VOLUME knob, and on the back a line
+INPUT BNC and the mains inlet (law crt_speaker).
+
+Its height is a parameter: left out, the cabinet is as tall as its baffle needs
+to hold the knob, the woofer and the tweeter with GAP between each and at the
+top; a taller cabinet shares the extra height among those gaps.
 
 Each cone declares what moves it (`driver` = {"band", "column"}: the band
 detector's envelope, 0 .. 1 of full travel), and the woofer what the page
@@ -15,16 +19,42 @@ from machines import MachinePart
 
 #: the cabinet's front half width, its depth; the baffle's margin
 HALF_WIDTH, DEPTH, MARGIN = 0.125, 0.22, 0.012
-#: (band, cone radius, surround width, height as a share of the baffle's)
-DRIVERS = (("tweeter", 0.026, 0.006, 0.78), ("woofer", 0.078, 0.012, 0.42))
+#: (band, cone radius, surround width), bottom up
+DRIVERS = (("woofer", 0.078, 0.012), ("tweeter", 0.026, 0.006))
 CONE_DEPTH, CAP_RADIUS = 0.006, 0.4
+#: the volume knob's centre above the baffle's bottom; the space between the
+#: knob, each driver and the baffle's top
+KNOB_Y, GAP = 0.035, 0.015
 
 
-def speaker_cabinet(height, channel):
-    """A powered speaker `height` metres tall (feet to top), on `channel`
-    ("left" or "right")."""
+def _baffle_layout(baffle_height=None):
+    """The baffle's height and each driver's centre above its bottom: the
+    least height that holds them, or `baffle_height` with the extra shared
+    among the gaps."""
+    knob_top = KNOB_Y + lab.SCALE_RING[1]
+    outer = [radius + surround for _band, radius, surround in DRIVERS]
+    least = knob_top + sum(2.0 * r for r in outer) + GAP * (len(outer) + 1)
+    if baffle_height is None:
+        baffle_height = least
+    if baffle_height < least - 1e-12:
+        raise ValueError(f"a speaker baffle needs {least:.4f} m; {baffle_height:.4f} m was asked")
+    gap = GAP + (baffle_height - least) / (len(outer) + 1)
+    centres, y = [], knob_top
+    for r in outer:
+        y += gap + r
+        centres.append(y)
+        y += r
+    return baffle_height, centres
+
+
+def speaker_cabinet(channel, height=None):
+    """A powered speaker on `channel` ("left" or "right"), `height` metres
+    tall (feet to top), or when left out as tall as its baffle needs."""
     identity = "speaker-cabinet"
-    front_half = (HALF_WIDTH, 0.5 * (height - lab.FOOT_HEIGHT))
+    inset = MARGIN + lab.BORDER
+    baffle_height, centres = _baffle_layout(None if height is None
+                                            else height - lab.FOOT_HEIGHT - 2.0 * inset)
+    front_half = (HALF_WIDTH, 0.5 * baffle_height + inset)
     m = _machine(identity, "Powered speaker",
                  "A two-way powered speaker: woofer and tweeter driven by a built-in "
                  "amplifier, cheap band detectors moving its cones.")
@@ -39,8 +69,8 @@ def speaker_cabinet(height, channel):
                              "stages": ["speaker"], "rows": "sample"})]
     bottom = fy - baffle_half[1]
     front = []
-    for band, radius, surround, share in DRIVERS:
-        y = bottom + share * 2.0 * baffle_half[1]
+    for (band, radius, surround), centre in zip(DRIVERS, centres):
+        y = bottom + centre
         ring = MachinePart(f"{identity}.{band}_surround", "structural-member",
                            (0.0, y, face_z + 0.002), (radius + surround, radius + surround, 0.002),
                            mass_kg=_drum_mass(radius + surround, 0.004, 1100.0),
@@ -70,7 +100,7 @@ def speaker_cabinet(height, channel):
         m.lines += [_contact(f"{identity}.{band}_in_surround", ring.identity, cone.identity),
                     _contact(f"{identity}.{band}_cap", cone.identity, cap.identity)]
     # the volume knob, under the woofer
-    kx, ky = 0.0, bottom + 0.035
+    kx, ky = 0.0, bottom + KNOB_Y
     knob, knob_lines = lab.knob(identity, "volume", kx, ky, face_z, {
         "control_role": "volume", "control_label": "VOLUME", "law_column": "volume",
         "control_step": 1.25, "control_multiplicative": True,

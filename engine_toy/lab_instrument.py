@@ -289,14 +289,16 @@ POST_RADIUS, POST_LENGTH = 0.0055, 0.014
 #: an IEC power inlet's moulded shell
 INLET_HALF = (0.0135, 0.0105, 0.004)
 def bnc_jack(identity, name, x, y, z, normal, *, label, carries, flow, label_region=None,
-             closure=""):
+             closure="", delay_frames=0):
     """A panel BNC socket at (x, y, z) on a face whose outward normal is
     `normal` (+Z the front, -Z the back): its bushing, and its centre pin
     and shield as contacts a cable's plug lands on. `carries` names the
     signal (output, sync, ref, ext_trigger, z_axis...), `flow` "out" or
     "in". An input's `closure` names the column it reads with nothing
-    plugged in (a switched jack normalled to another input). Returns the
-    part."""
+    plugged in (a switched jack normalled to another input). An input's
+    `delay_frames` says it reads its cable that many frames late (a tape
+    monitor's return, whose playback head trails its record head): a cable
+    into it may close a loop of machines. Returns the part."""
     import numpy as np
     from assembly_ports import PartPort
     n = np.asarray(normal, np.float64)
@@ -308,6 +310,8 @@ def bnc_jack(identity, name, x, y, z, normal, *, label, carries, flow, label_reg
         attrs["label_region"] = label_region
     if closure:
         attrs["closure"] = closure
+    if delay_frames:
+        attrs["delay_frames"] = int(delay_frames)
     part = MachinePart(f"{identity}.{name}", "structural-member", tuple(centre),
                        (BNC_RADIUS, BNC_RADIUS, 0.5 * BNC_LENGTH),
                        mass_kg=_drum_mass(BNC_RADIUS, BNC_LENGTH, 8900.0), material="steel-plate",

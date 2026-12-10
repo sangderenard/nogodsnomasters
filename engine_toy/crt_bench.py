@@ -129,8 +129,18 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     instrument, or two half-rack ones side by side. Each hangs on the front
     rails by its ears (its rack origin on the slot of its lowest unit), its
     panel on the rails' face. `beside` and `patches` as in stacked_bench:
-    floor-standing machines as tall as the rack to its sides, their fronts
-    flush with its front, and the BNC cables."""
+    floor-standing machines to its sides, each built from the rack's height
+    (a machine may take or ignore it), their fronts flush with its front, and
+    the BNC cables.
+
+    The rows are hung deepest at the bottom, shallowest at the top (a row as
+    deep as its deepest machine; equal depths keep their order), so from the
+    camera's height behind the rack no machine's back hides the sockets of
+    the ones under it."""
+    def depth(row):
+        return max(float(np.subtract(*machine_box(machine.build_graph())[::-1])[2]) for _name, machine in row)
+
+    rows = sorted(rows, key=depth, reverse=True)
     frame = rack.equipment_rack(units)
     placements = [Placement("rack", frame, (0.0, 0.0, 0.0))]
     u = 0
@@ -242,6 +252,12 @@ WHOLE_PATCHES = (("patch_tone_a1", "tone_ch1/tone-generator.output.centre", f"{A
                  ("patch_ab_x", f"{AB}.out_1.centre", "raster/raster-source.x_input.centre", 0.35),
                  ("patch_ab_y", f"{AB}.out_2.centre", "raster/raster-source.y_input.centre", 0.35),
                  *FULL_PATCHES[2:],
+                 # the scope's X and Y preamp outputs to the receiver's tape monitor return: with
+                 # MONITOR on, the speakers play the tones the picture is drawn with
+                 ("patch_monitor_l", "scope/chassis/crt-oscilloscope.x_preamp_output.centre",
+                  f"{RX}.monitor_in_left.centre", 0.4),
+                 ("patch_monitor_r", "scope/chassis/crt-oscilloscope.y_preamp_output.centre",
+                  f"{RX}.monitor_in_right.centre", 0.4),
                  ("patch_speaker_l", f"{RX}.pre_left.centre", "speaker_left/speaker-cabinet.input.centre", 0.3),
                  ("patch_speaker_r", f"{RX}.pre_right.centre", "speaker_right/speaker-cabinet.input.centre", 0.3))
 
@@ -255,28 +271,36 @@ WHOLE_PATCHES = (("patch_tone_a1", "tone_ch1/tone-generator.output.centre", f"{A
 STUDIO_SETUP = {"scope/xy_mode": 1.0,
                 "raster/raster_x_amplitude": 1.01, "raster/raster_y_amplitude": 0.557,
                 "scope/x_position_voltage": 19.0, "scope/y_position_voltage": -5.8}
-#: the speakers turned up from the scope's preamp level, to be heard
-SPEAKER_SETUP = {"speaker_left/volume": 10.0, "speaker_right/volume": 10.0}
+#: the speakers turned up from the scope's preamp level, to be heard; the
+#: receiver starts on MONITOR, the scope's preamp outputs
+SPEAKER_SETUP = {"speaker_left/volume": 10.0, "speaker_right/volume": 10.0, "receiver/monitor": 1.0}
+
+
+#: the studio bench's instruments in their rack forms, a row each (the A/B
+#: switch and sampler side by side in half-rack panels); racked_bench hangs
+#: them deepest at the bottom
+def _rack_rows():
+    return [[("receiver", amp.amplifier({}))], [("scope", scope.oscilloscope(mount={}))],
+            [("raster", raster.raster_source({}))],
+            [("tone_ch1", tone.tone_generator({}))], [("tone_ch2", tone.tone_generator({}))],
+            [("ab", half.ab_switch({"width": 0.5, "side": "left"})),
+             ("sampler", half.stereo_sampler({"width": 0.5, "side": "right"}))]]
 
 
 def whole_bench(*, cabled=True):
-    """Every instrument: the receiver under the scope, the raster scan
-    generator and two tone generators, the A/B switch and the A/V sampler
-    side by side on top, a speaker each side."""
-    return stacked_bench(
-        "crt-whole-bench", "CRT studio bench",
-        "The A/V receiver under the lab scope, the raster scan generator and two tone "
-        "generators, an A/B switch and an A/V sampler side by side on top. The sampler's "
-        "picture goes through the receiver to the raster, which drives the scope; its sound "
-        "through the receiver to a powered speaker each side, and back to the A/B switch, "
-        "which picks tones or the sound to move the picture.",
-        [("receiver", amp.amplifier()), ("scope", scope.oscilloscope()), ("raster", raster.raster_source()),
-         ("tone_ch1", tone.tone_generator()), ("tone_ch2", tone.tone_generator()),
-         ("ab", half.ab_switch(), "tone_ch2", -(half.FRONT_HALF[0] + 0.001)),
-         ("sampler", half.stereo_sampler(), "tone_ch2", half.FRONT_HALF[0] + 0.001)],
-        WHOLE_PATCHES,
-        beside=(("speaker_left", lambda h: speaker.speaker_cabinet(h, "left"), -1),
-                ("speaker_right", lambda h: speaker.speaker_cabinet(h, "right"), 1)),
+    """Every instrument in its rack form in a 16U rack, a bookshelf speaker
+    each side."""
+    return racked_bench(
+        "crt-whole-bench", "CRT studio rack",
+        "The studio bench's instruments in their rack forms in a 16U rack: the A/V receiver at "
+        "the bottom, the scope, the raster scan generator and the two tone generators, the A/B "
+        "switch and the A/V sampler in half-rack panels on top; a bookshelf speaker each side. "
+        "The sampler's picture goes through the receiver to the raster, which drives the scope; "
+        "its sound through the receiver to the speakers, and back to the A/B switch, which picks "
+        "tones or the sound to move the picture.",
+        16, _rack_rows(), WHOLE_PATCHES,
+        beside=(("speaker_left", lambda _height: speaker.speaker_cabinet("left"), -1),
+                ("speaker_right", lambda _height: speaker.speaker_cabinet("right"), 1)),
         cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP})
 
 
@@ -293,35 +317,9 @@ def full_bench(*, cabled=True):
         cabled=cabled)
 
 
-#: the studio bench's instruments in a rack, bottom up: the receiver, the
-#: scope, the raster scan generator, the two tone generators, the A/B switch
-#: and sampler side by side in half-rack panels on top
-def _rack_rows():
-    return [[("receiver", amp.amplifier({}))], [("scope", scope.oscilloscope(mount={}))],
-            [("raster", raster.raster_source({}))],
-            [("tone_ch1", tone.tone_generator({}))], [("tone_ch2", tone.tone_generator({}))],
-            [("ab", half.ab_switch({"width": 0.5, "side": "left"})),
-             ("sampler", half.stereo_sampler({"width": 0.5, "side": "right"}))]]
-
-
-def rack_bench(*, cabled=True):
-    """The studio bench in a 16U rack, a powered speaker each side."""
-    return racked_bench(
-        "crt-rack-bench", "CRT studio rack",
-        "The studio bench's instruments in their rack forms in a 16U rack: the A/V receiver at "
-        "the bottom, the scope, the raster scan generator and the two tone generators, the A/B "
-        "switch and the A/V sampler in half-rack panels on top; a powered speaker each side.",
-        16, _rack_rows(), WHOLE_PATCHES,
-        beside=(("speaker_left", lambda h: speaker.speaker_cabinet(h, "left"), -1),
-                ("speaker_right", lambda h: speaker.speaker_cabinet(h, "right"), 1)),
-        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP})
-
-
 BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
                "crt-full-bench": full_bench,
                # the full bench without its cables: the machine page's photograph
                "crt-full-bench/uncabled": lambda: full_bench(cabled=False),
                "crt-whole-bench": whole_bench,
-               "crt-whole-bench/uncabled": lambda: whole_bench(cabled=False),
-               "crt-rack-bench": rack_bench,
-               "crt-rack-bench/uncabled": lambda: rack_bench(cabled=False)}
+               "crt-whole-bench/uncabled": lambda: whole_bench(cabled=False)}

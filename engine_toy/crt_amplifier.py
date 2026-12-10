@@ -1,11 +1,16 @@
 """The A/V receiver's law: two audio sources and two video sources, a selector
-for each, a level control on each audio channel and a VU meter on each, its
-needle a moving-coil movement on its rectified drive.
+for each, a tape monitor loop, a level control on each audio channel and a VU
+meter on each, its needle a moving-coil movement on its rectified drive.
 
-  audio         `select_audio` 0 picks AUDIO 1 (`audio_1_<c>`), 1 AUDIO 2;
-  drive_<c>     `level_<c>` times the selected input on channel c: PRE OUT,
-                the line level a powered speaker takes;
-  rec_<c>       the selected input itself, at its own level: REC OUT;
+  audio         `select_audio` 0 picks AUDIO 1 (`audio_1_<c>`), 1 AUDIO 2:
+                the SOURCE;
+  rec_<c>       the source itself, at its own level: REC OUT. It never
+                carries MONITOR IN, so a recorder on REC OUT and MONITOR IN
+                cannot feed itself;
+  drive_<c>     `level_<c>` times what the speakers hear on channel c: the
+                source, or with `monitor` on, MONITOR IN (`monitor_in_<c>`,
+                the recorder's return); PRE OUT, the line level a powered
+                speaker takes;
   video_output_<w>  `select_video` 0 passes VIDEO 1 (`video_1_<w>`), 1
                 VIDEO 2, every wire of the RGB signal and its key together
                 (crt_video.WIRES): VIDEO OUT, for a screen or a keyer;
@@ -41,7 +46,8 @@ second = s("select_audio") > sp.Rational(1, 2)
 outs = []
 for c in ("left", "right"):
     chosen = LAW.let(f"rec_{c}", sp.Piecewise((s(f"audio_2_{c}"), second), (s(f"audio_1_{c}"), True)))
-    drive = LAW.let(f"drive_{c}", s(f"level_{c}")*chosen)
+    heard = sp.Piecewise((s(f"monitor_in_{c}"), s("monitor") > sp.Rational(1, 2)), (chosen, True))
+    drive = LAW.let(f"drive_{c}", s(f"level_{c}")*heard)
     coil = sp.Abs(drive)*VU_ZERO/(SINE_MEAN*s("vu_reference"))
     w, z = s("vu_omega"), s("vu_damping")
     velocity = LAW.let(f"needle_{c}_velocity_next",
@@ -61,6 +67,7 @@ outs.append("video_y")
 STAGES = (("receiver", outs),)
 
 PARAMS = dict(audio_1_left=0.0, audio_1_right=0.0, audio_2_left=0.0, audio_2_right=0.0,
+              monitor_in_left=0.0, monitor_in_right=0.0, monitor=0.0,
               **{f"video_{k}_{w}": 0.0 for k in (1, 2) for w in crt_video.WIRES},
               select_audio=0.0, select_video=0.0,
               level_left=1.0, level_right=1.0,

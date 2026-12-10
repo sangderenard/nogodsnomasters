@@ -29,9 +29,12 @@ import crt_video
 METER_HALF, METER_BEZEL, METER_SWEEP_DEG = (0.030, 0.0135), 0.0025, 90.0
 PANEL_MARGIN, GAP = 0.006, 0.03
 ITEM_HALF_WIDTHS = (*(METER_HALF[0] + METER_BEZEL,) * 2,
-                    *(max(lab.SCALE_RING[1], tone.LABEL_HALF[0]),) * 4)
-#: the source switches' positions and throw
+                    *(max(lab.SCALE_RING[1], tone.LABEL_HALF[0]),) * 5)
+#: the source switches' positions and throw; the monitor switch's
 SOURCE_POSITIONS, SOURCE_SWEEP_DEG = ("1", "2"), 60.0
+MONITOR_POSITIONS = ("SOURCE", "MONITOR")
+#: MONITOR IN reads its cable a frame late: the tape monitor's return
+MONITOR_DELAY_FRAMES = 1
 #: the back's audio row, left to right: (name, label, column, flow)
 AUDIO_SOCKETS = (("audio_1_left", "AUDIO 1 L", "audio_1_left", "in"),
                  ("audio_1_right", "AUDIO 1 R", "audio_1_right", "in"),
@@ -39,6 +42,8 @@ AUDIO_SOCKETS = (("audio_1_left", "AUDIO 1 L", "audio_1_left", "in"),
                  ("audio_2_right", "AUDIO 2 R", "audio_2_right", "in"),
                  ("rec_left", "REC OUT L", "rec_left", "out"),
                  ("rec_right", "REC OUT R", "rec_right", "out"),
+                 ("monitor_in_left", "MONITOR IN L", "monitor_in_left", "in"),
+                 ("monitor_in_right", "MONITOR IN R", "monitor_in_right", "in"),
                  ("pre_left", "PRE OUT L", "drive_left", "out"),
                  ("pre_right", "PRE OUT R", "drive_right", "out"))
 #: the video row: VIDEO 1, VIDEO 2 and VIDEO OUT, each R, G, B and KEY
@@ -73,8 +78,10 @@ def amplifier(mount=None):
     """The A/V receiver; in its rack form with `mount` (lab_instrument.mounted)."""
     identity = "av-receiver"
     m = _machine(identity, "A/V receiver",
-                 "Two stereo audio sources and two video sources, a switch for each; a VU meter "
-                 "and a level control on each channel; PRE OUT for powered speakers, REC OUT, "
+                 "Two stereo audio sources and two video sources, a switch for each; a tape "
+                 "monitor loop (REC OUT carries the source, MONITOR IN returns, MONITOR picks "
+                 "which the speakers hear); a VU meter and a level control on each channel; "
+                 "PRE OUT for powered speakers, "
                  "VIDEO OUT (RGB and key) for a screen or a keyer, Y OUT for a mono monitor.")
     case, *hull = lab.hull(identity, FRONT_HALF, DEPTH)
     fascia, bevel = lab.control_area(identity, "fascia", (0.0, FRONT_Y), FASCIA_HALF, DEPTH)
@@ -112,13 +119,15 @@ def amplifier(mount=None):
         m.parts += parts
         m.lines += [*lines, _contact(f"{identity}.fascia_holds_level_{channel}", fascia.identity,
                                      parts[0].identity)]
-    for k, (role, label, column) in enumerate((("audio_select", "AUDIO", "select_audio"),
-                                               ("video_select", "VIDEO", "select_video"))):
+    for k, (role, label, column, positions) in enumerate((
+            ("audio_select", "SOURCE", "select_audio", SOURCE_POSITIONS),
+            ("monitor", "MONITOR", "monitor", MONITOR_POSITIONS),
+            ("video_select", "VIDEO", "select_video", SOURCE_POSITIONS))):
         sx = ITEM_X[4 + k]
         parts, lines = lab.knob(identity, role, sx, ROW_Y, FACE_Z, {
             "control_role": role, "control_label": label, "law_column": column,
             "control_step": 1.0, "control_multiplicative": False,
-            "control_positions": list(SOURCE_POSITIONS), "control_sweep_deg": SOURCE_SWEEP_DEG,
+            "control_positions": list(positions), "control_sweep_deg": SOURCE_SWEEP_DEG,
             "label_region": label_region(sx, lab.SCALE_RING[1])}, angle_deg=-0.5 * SOURCE_SWEEP_DEG)
         m.parts += parts
         m.lines += [*lines, _contact(f"{identity}.fascia_holds_{role}", fascia.identity, parts[0].identity)]
@@ -128,7 +137,8 @@ def amplifier(mount=None):
     for row, dy in ((AUDIO_SOCKETS, AUDIO_ROW_DY), (VIDEO_SOCKETS, VIDEO_ROW_DY)):
         pitch = (right - left) / (len(VIDEO_SOCKETS) - 1)
         back += [lab.bnc_jack(identity, name, left + k * pitch, FRONT_Y + dy, -DEPTH, (0.0, 0.0, -1.0),
-                              label=label, carries=column, flow=flow)
+                              label=label, carries=column, flow=flow,
+                              delay_frames=MONITOR_DELAY_FRAMES if name.startswith("monitor_in") else 0)
                  for k, (name, label, column, flow) in enumerate(row)]
     back += lab.power_inlet(identity, hx - 0.03, FRONT_Y, DEPTH)
     m.parts += back

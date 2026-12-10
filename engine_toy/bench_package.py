@@ -66,7 +66,8 @@ def bench_package(machine) -> dict:
         used = any(c in (io[k][0] | set(io[k][1])) for k in order if k[0] == p)
         sockets[n["identity"]] = {"placement": p, "column": c if used else None,
                                   "flow": n.get("connector_flow"),
-                                  **({"closure": n["closure"]} if n.get("closure") else {})}
+                                  **({"closure": n["closure"]} if n.get("closure") else {}),
+                                  **({"delay_frames": int(n["delay_frames"])} if n.get("delay_frames") else {})}
     socket_columns = {(s["placement"], s["column"]) for s in sockets.values() if s["column"]}
 
     # how each stage runs

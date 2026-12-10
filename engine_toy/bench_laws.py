@@ -12,7 +12,12 @@ part's `law` = {"module", "stages", "rows"}).
             writer). A socket names its column (`carries`); a cable whose
             ends carry no law column of their instruments (a ground, the
             10 MHz reference no law models yet) joins nothing and is
-            reported as `unmodelled`. An unpatched input whose socket
+            reported as `unmodelled`. A cable into an input that reads it
+            frames late (its socket's `delay_frames`, a tape monitor's
+            return) joins machines only in the frame runtimes, which
+            deliver its packet that many frames late; here it is listed
+            with its delay and its reader keeps its own column, so it may
+            close a loop of machines. An unpatched input whose socket
             names a `closure` (a switched jack normalled to another input)
             reads that input's column, cabled or not.
   order     modular_assembly.order_stages over the placed stages: an
@@ -108,6 +113,10 @@ def bench_laws(machine) -> dict:
         reads_ci = any(ci in read[k] for k in placed_stages if k[0] == pi)
         name = e["identity"].split("/")[0]
         if out.get("connector_flow") == "out" and into.get("connector_flow") == "in" and writes_co and reads_ci:
+            if into.get("delay_frames"):
+                cables.append({"cable": name, "from": column(po, co), "to": column(pi, ci),
+                               "delay_frames": int(into["delay_frames"])})
+                continue
             binding[column(pi, ci)] = column(po, co)
             cables.append({"cable": name, "from": column(po, co), "to": column(pi, ci)})
         else:

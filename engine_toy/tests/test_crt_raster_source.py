@@ -119,3 +119,14 @@ def test_the_receivers_y_out_is_luma_with_sync():
     assert out["video_output_g"] == 0.35
     out = step({**values, "video_1_r": 0.0, "video_1_g": float(crt_video.SYNC)})
     assert out["video_y"] == pytest.approx(float(crt_video.SYNC))
+
+
+def test_the_receivers_tape_monitor_loop():
+    """REC OUT carries the source and never MONITOR IN; MONITOR picks what the speakers hear."""
+    import crt_amplifier
+    step = _stepper(crt_amplifier, "receiver")
+    values = {**crt_amplifier.PARAMS, "dt": DT, "audio_1_left": 0.2, "monitor_in_left": 0.5, "level_left": 2.0}
+    source = step(values)
+    assert source["rec_left"] == pytest.approx(0.2) and source["drive_left"] == pytest.approx(0.4)
+    monitor = step({**values, "monitor": 1.0})
+    assert monitor["rec_left"] == pytest.approx(0.2) and monitor["drive_left"] == pytest.approx(1.0)

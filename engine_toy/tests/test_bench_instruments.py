@@ -9,6 +9,8 @@ import crt_sampler
 import crt_scope_board
 import crt_speaker
 import half_width_parts as half
+import lab_instrument as lab
+import speaker_parts as speaker
 import tone_generator_parts as tone
 from crt_law_kit import s
 
@@ -99,23 +101,47 @@ def test_whole_bench_composes_every_instrument():
         assert (f"sampler__video_{w}", f"receiver__video_1_{w}") in joins
     for c in ("r", "g", "b"):
         assert (f"receiver__video_output_{c}", f"raster__raster_video_{c}") in joins
+    delayed = {(c["from"], c["to"]): c.get("delay_frames") for c in b["cables"]}
+    assert delayed[("scope__x_preamp_out", "receiver__monitor_in_left")] == 1
+    assert delayed[("scope__y_preamp_out", "receiver__monitor_in_right")] == 1
     assert ("ab__out_2", "raster__raster_y_input") in joins and ("receiver__drive_left", "speaker_left__input") in joins
     order = [k[0] for k in b["stages"]]
     assert order.index("sampler") < order.index("receiver") < order.index("ab") < order.index("raster")
     assert order.index("raster") < order.index("scope")
 
 
-def test_speakers_stand_as_tall_as_the_stack_beside_it():
+def test_the_whole_bench_is_racked_with_a_bookshelf_speaker_each_side():
     doc = crt_bench.whole_bench(cabled=False).build_graph()
     fronts = {n["placement"]: (n["reference_position"][1] - n["body_half_extent_m"][1],
                                n["reference_position"][1] + n["body_half_extent_m"][1],
                                n["reference_position"][0])
               for n in doc["nodes"] if n.get("hull") == "front-panel"}
-    top = max(hi for p, (_lo, hi, _x) in fronts.items() if not p.startswith("speaker"))
+    racked = [n for n in doc["nodes"] if n.get("hull") == "front-panel" and n.get("rack")]
+    assert {n["placement"] for n in racked} == {"receiver", "scope", "raster", "tone_ch1", "tone_ch2", "ab", "sampler"}
+    least = speaker.speaker_cabinet("left").build_graph()
+    least_front = next(n for n in least["nodes"] if n.get("hull") == "front-panel")
     for side, sign in (("speaker_left", -1), ("speaker_right", 1)):
         lo, hi, x = fronts[side]
-        assert hi == pytest.approx(top, abs=1e-6) and lo == pytest.approx(fronts["receiver"][0])
+        assert hi - lo == pytest.approx(2 * least_front["body_half_extent_m"][1])
+        assert hi < max(h for p, (_l, h, _x) in fronts.items() if not p.startswith("speaker"))
         assert sign * x > abs(fronts["scope"][2]) + 0.2
+
+
+def test_a_speaker_is_as_tall_as_its_baffle_needs_or_taller():
+    def front(m):
+        return next(n for n in m.build_graph()["nodes"] if n.get("hull") == "front-panel")
+
+    def driver_y(m, band):
+        return next(n for n in m.build_graph()["nodes"] if n["identity"].endswith(f".{band}"))["reference_position"][1]
+
+    least = speaker.speaker_cabinet("left")
+    height = lab.FOOT_HEIGHT + 2 * front(least)["body_half_extent_m"][1]
+    taller = speaker.speaker_cabinet("left", height + 0.1)
+    assert 2 * front(taller)["body_half_extent_m"][1] == pytest.approx(height + 0.1 - lab.FOOT_HEIGHT)
+    assert driver_y(least, "woofer") < driver_y(least, "tweeter")
+    assert driver_y(taller, "tweeter") > driver_y(least, "tweeter")
+    with pytest.raises(ValueError):
+        speaker.speaker_cabinet("left", height - 0.05)
 
 
 def test_the_av_sampler_drive_loads_sound_picture_and_video():
