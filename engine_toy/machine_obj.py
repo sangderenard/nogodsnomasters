@@ -92,7 +92,7 @@ def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
 def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
     """The regions a machine page maps onto its photograph, in the coordinates
     `part_obj` writes (the same yaw): each control (a knob: its law column and
-    label), each panel jack (the column it feeds), the region each keeps clear
+    label), its pointer, each panel jack (the column it feeds), the region each keeps clear
     for its label, and each screen's raster. A region's `points_m` are its
     corners: a body's are its triangles' bounding box, a label region's and a
     raster's the rectangle on the face it lies in."""
@@ -124,6 +124,15 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
             regions.append({"id": ident, "role": "control", "control": body["control_role"],
                             "label": body.get("control_label", ""),
                             "law_column": body.get("law_column"), "points_m": box(index)})
+        elif body["role"] == "control-pointer":
+            # the pointer on a knob's top: where it points is the control's position
+            node = next(n for n in entry["graph"]["nodes"] if n["identity"] == ident)
+            roles = {b["identity"]: b["role"] for b in entry["bodies"]}
+            knob = next(other for e in entry["graph"]["edges"] if ident in (e["a"], e["b"])
+                        for other in (e["a"], e["b"]) if roles.get(other) == "control-knob")
+            regions.append({"id": ident, "role": "pointer", "of": knob,
+                            "angle_deg": node["pointer_angle_deg"], "points_m": box(index)})
+            continue
         elif body["role"] == "signal-jack":
             regions.append({"id": ident, "role": "jack", "input": feeds.get(ident),
                             "points_m": box(index)})

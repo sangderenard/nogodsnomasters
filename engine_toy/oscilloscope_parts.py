@@ -70,24 +70,42 @@ FACES = ("round", "rectangular")
 #: radius (round) or half side (rectangular)
 BEZEL_RIM = 0.012
 WINDOW_HALF = FACE_RADIUS + BEZEL_RIM
-#: the front's one margin: from the case's edges to the bezel and to the
-#: fascia, and between the bezel and the fascia
+#: the front's one margin: from the front panel's border bevel to the bezel
+#: and to the fascia, and between the bezel and the fascia
 PANEL_MARGIN = 0.023
 #: the fascia's grid: six columns of cells, each a knob (or jack) with a
-#: region under it for its label
+#: region under it for its label; a knob sits in a white scale ring and
+#: carries a white pointer
 KNOB_COLUMNS = 6
 KNOB_RADIUS, KNOB_HEIGHT = 0.0075, 0.012
-CELL_PITCH = (0.028, 0.029)
+SCALE_RING = (KNOB_RADIUS + 0.0008, KNOB_RADIUS + 0.0028, 0.0006)
+CELL_PITCH = (0.028, 0.032)
 LABEL_HALF = (0.012, 0.0035)
 LABEL_GAP = 0.002
 FASCIA_INSET = 0.010
 FASCIA_HALF = (0.5 * KNOB_COLUMNS * CELL_PITCH[0] + FASCIA_INSET, WINDOW_HALF, 0.002)
-#: the case: half extents (m), made from what its front carries: margin,
-#: window, margin, fascia, margin across; margin, window, margin up
-CASE_HALF = (0.5 * (3 * PANEL_MARGIN + 2 * WINDOW_HALF + 2 * FASCIA_HALF[0]),
-             WINDOW_HALF + PANEL_MARGIN, 0.27)
-TUBE_X = -CASE_HALF[0] + PANEL_MARGIN + WINDOW_HALF
-FASCIA_X = CASE_HALF[0] - PANEL_MARGIN - FASCIA_HALF[0]
+#: the hull: folded sheet. An aluminium front panel with a raised border
+#: bevel (BORDER wide, round corners) and a lip folded back over the
+#: wrapper, which it overhangs by OVERHANG; the wrapper (top and sides, one
+#: folded sheet in beige wrinkle paint) is screwed through flanges folded
+#: in at the back to the aluminium back panel; an aluminium bottom pan.
+SHEET = 0.0012
+BORDER, BORDER_RADIUS, OVERHANG, LIP_DEPTH = 0.008, 0.014, 0.003, 0.008
+WRAPPER_BEND, FLANGE, SCREW_PITCH = 0.004, 0.012, 0.07
+#: the control panel's raised bevel: tighter corners, round the fascia
+CONTROL_BEVEL = dict(width=0.005, height=0.006, radius=0.003, outside=0.001)
+#: the front panel's half extents: margin, window, margin, fascia, margin
+#: across inside the border; margin, window, margin up
+FRONT_HALF = (0.5 * (3 * PANEL_MARGIN + 2 * WINDOW_HALF + 2 * FASCIA_HALF[0]) + BORDER,
+              WINDOW_HALF + PANEL_MARGIN + BORDER)
+#: the front panel stands on the bottom (y 0), its centre FRONT_Y up; it
+#: overhangs the wrapper at the top and sides only
+FRONT_Y = FRONT_HALF[1]
+#: the case body (wrapper, back panel, bottom pan): half extents (m), from the
+#: bottom (y 0) to the front panel's face (z = CASE_HALF[2])
+CASE_HALF = (FRONT_HALF[0] - OVERHANG, FRONT_HALF[1] - 0.5 * OVERHANG, 0.27)
+TUBE_X = -FRONT_HALF[0] + BORDER + PANEL_MARGIN + WINDOW_HALF
+FASCIA_X = FRONT_HALF[0] - BORDER - PANEL_MARGIN - FASCIA_HALF[0]
 FUNNEL_STEPS = 4
 #: where each bay's module seats in the chassis (the centre of its seat)
 BOARD_HALF = (0.07, 0.001, 0.09)
@@ -117,12 +135,13 @@ def cell_x(column):
 
 def knob_y(row):
     """The centre y of the knob in grid row `row`, counted from the top."""
-    return 2 * CASE_HALF[1] - PANEL_MARGIN - FASCIA_INSET - KNOB_RADIUS - row * CELL_PITCH[1]
+    return FRONT_Y + FASCIA_HALF[1] - FASCIA_INSET - SCALE_RING[1] - row * CELL_PITCH[1]
 
 
 #: the jacks' row: along the fascia's bottom, their labels under them
 JACK_RADIUS = 0.006
-JACK_Y = PANEL_MARGIN + FASCIA_INSET + 2 * LABEL_HALF[1] + LABEL_GAP + JACK_RADIUS
+JACK_Y = (FRONT_Y - FASCIA_HALF[1] + FASCIA_INSET + 2 * LABEL_HALF[1] + LABEL_GAP
+          + JACK_RADIUS)
 FACE_Z = CASE_HALF[2] + 2 * FASCIA_HALF[2]
 
 
@@ -135,16 +154,17 @@ def label_region(x, y, radius):
 
 def grid_rows():
     """How many knob rows fit above the jacks' row."""
-    top = 2 * CASE_HALF[1] - PANEL_MARGIN - FASCIA_INSET
+    top = FRONT_Y + FASCIA_HALF[1] - FASCIA_INSET
     floor = JACK_Y + JACK_RADIUS + LABEL_GAP
     return int((top - floor) // CELL_PITCH[1])
 
 
 def _tube_frame(p):
-    """(axis height, law z -> chassis z) for the tube in this case."""
-    _hx, hy, hz = CASE_HALF
+    """(axis height, law z -> chassis z) for the tube in this case: its axis
+    at the front panel's centre."""
+    _hx, _hy, hz = CASE_HALF
     z0 = hz - 0.004 - (p["screen_z"] + p["faceplate_thickness"])
-    return hy, (lambda z_law: z0 + z_law)
+    return FRONT_Y, (lambda z_law: z0 + z_law)
 
 
 def _law(module, *stages, rows="sample"):
@@ -426,9 +446,12 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
     axis_y, at = _tube_frame(p)
     front = hz
     m = _machine(identity, label, note)
-    case = MachinePart(f"{identity}.case", "structural-member", (0.0, hy, 0.0), CASE_HALF,
-                       mass_kg=_box_mass((hx, hy, 0.002), STEEL_KG_M3) * 6.0,
-                       material="steel-plate", part_role="structure")
+    # ---- the hull, folded sheet: the bottom pan carries the case's mounts
+    case = MachinePart(f"{identity}.case", "structural-member", (0.0, 0.5 * SHEET, 0.0),
+                       (hx, 0.5 * SHEET, hz), mass_kg=_box_mass((hx, 0.5 * SHEET, hz), 2700.0),
+                       material="aluminium", part_role="structure",
+                       attributes={"hull": "bottom-pan"})
+    hull = _hull(identity, face, axis_y)
     _port(case, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, hz, role="ground-anchor")
     for sign, pole in ((-1.0, "negative"), (1.0, "positive")):
         _port(case, f"input_{pole}", "electrical-contact", (sign * 0.03, 0.05, -hz),
@@ -460,10 +483,10 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
                               part_role="structure", attributes={"bezel_window_half_m": WINDOW_HALF})
                   for side, ((dx, dy), (hx_, hy_)) in bars.items()]
     fascia = MachinePart(f"{identity}.fascia", "structural-member",
-                         (FASCIA_X, hy, front + FASCIA_HALF[2]), FASCIA_HALF,
+                         (FASCIA_X, FRONT_Y, front + FASCIA_HALF[2]), FASCIA_HALF,
                          mass_kg=_box_mass(FASCIA_HALF, 2700.0), material=PANEL,
                          part_role="structure")
-    m.parts = [case, *bezels, fascia]
+    m.parts = [case, *hull, *bezels, fascia]
     # ---- knobs: one drum per control of the installed modules, six columns
     # from the top, each with the region under it kept for its label
     if len(controls) > KNOB_COLUMNS * grid_rows():
@@ -484,15 +507,123 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
                                        "control_role": name, "control_label": label_,
                                        "control_step": step,
                                        "control_multiplicative": multiplicative,
-                                       "law_column": name,
-                                       "label_region": label_region(x, y, KNOB_RADIUS)})
-        m.parts.append(knob)
+                                       "law_column": name, "pointer_angle_deg": 0.0,
+                                       "label_region": label_region(x, y, SCALE_RING[1])})
+        ring, pointer = _knob_dial(identity, name, x, y, 0.0)
+        m.parts += [knob, ring, pointer]
+        # the pointer rides the knob; the scale ring is the knob's, on the fascia
+        m.lines += [_contact(f"{identity}.knob_carries_pointer_{name}", knob.identity, pointer.identity),
+                    _contact(f"{identity}.knob_scale_{name}", knob.identity, ring.identity)]
         m.lines.append(_contact(f"{identity}.fascia_holds_{name}", fascia.identity,
                                 knob.identity))
-    for part in (*bezels, fascia):
+    for part in (*hull, *bezels, fascia):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
                                 case.identity, part.identity))
     return m
+
+
+def _hull(identity, face, axis_y):
+    """The case's folded sheet-metal hull round its bottom pan: the front
+    panel (aluminium, a raised round-cornered border bevel, a lip folded back
+    over the wrapper, an opening behind the screen's bezel), the raised
+    tighter-cornered bevel round the control fascia, the wrapper (top and
+    sides, one folded sheet in beige wrinkle paint) tucked under the front
+    panel's lip, its flanges folded in at the back and screwed to the
+    aluminium back panel."""
+    hx, hy, hz = CASE_HALF
+    fx, fy = FRONT_HALF
+    window = WINDOW_HALF - 0.004
+    hole = ((TUBE_X, axis_y - FRONT_Y, window, window, window) if face == "round"
+            else (TUBE_X, axis_y - FRONT_Y, window, window, 0.002))
+    front = MachinePart(
+        f"{identity}.front_panel", "structural-member", (0.0, FRONT_Y, hz), (fx, fy, 0.5 * LIP_DEPTH),
+        mass_kg=_box_mass((fx, fy, 0.001), 2700.0), material="aluminium", part_role="structure",
+        attributes={"hull": "front-panel", "shape": "rounded-loft", "loft_normal": list(AXIS),
+                    "loft_u": [1.0, 0.0, 0.0], "loft_half_m": [fx, fy], "loft_radius_m": BORDER_RADIUS,
+                    # lip back over the wrapper, out to the edge, up the border bevel and down
+                    "loft_profile_m": [[0.0015, -LIP_DEPTH], [0.0, -LIP_DEPTH], [0.0, 0.0],
+                                       [0.002, 0.003], [0.006, 0.003], [BORDER, 0.0]],
+                    "loft_cap": True, "loft_hole_m": list(hole)})
+    b = CONTROL_BEVEL
+    bevel = MachinePart(
+        f"{identity}.control_bevel", "structural-member", (FASCIA_X, FRONT_Y, hz),
+        (FASCIA_HALF[0] + b["outside"], FASCIA_HALF[1] + b["outside"], 0.5 * b["height"]),
+        mass_kg=0.02, material="aluminium", part_role="structure",
+        attributes={"hull": "control-bevel", "shape": "rounded-loft", "loft_normal": list(AXIS),
+                    "loft_u": [1.0, 0.0, 0.0],
+                    "loft_half_m": [FASCIA_HALF[0] + b["outside"], FASCIA_HALF[1] + b["outside"]],
+                    "loft_radius_m": b["radius"],
+                    # up from the panel, across, down onto the fascia's face
+                    "loft_profile_m": [[0.0, 0.0], [0.0015, b["height"]], [0.0035, b["height"]],
+                                       [b["width"], 2 * FASCIA_HALF[2]]]})
+    # the wrapper's section: up the right side, a bend, across the top, a
+    # bend, down the left side (its outer surface; the sheet lies inside)
+    r = WRAPPER_BEND
+    path = [(hx, SHEET), (hx, 2 * hy - r)]
+    path += [(hx - r + r * math.cos(math.radians(a)), 2 * hy - r + r * math.sin(math.radians(a)))
+             for a in (15, 30, 45, 60, 75, 90)]
+    path += [(-hx + r + r * math.cos(math.radians(a)), 2 * hy - r + r * math.sin(math.radians(a)))
+             for a in (90, 105, 120, 135, 150, 165, 180)]
+    path += [(-hx, SHEET)]
+    back, front_z = -hz, hz - 0.001
+    wrapper = MachinePart(
+        f"{identity}.wrapper", "structural-member", (0.0, 0.0, 0.5 * (back + front_z)),
+        (hx, 2 * hy, 0.5 * (front_z - back)), mass_kg=_box_mass((hx + hy, SHEET, hz), 7850.0),
+        material="beige-wrinkle-paint", part_role="structure",
+        attributes={"hull": "wrapper", "shape": "folded-sheet", "sheet_path_m": [list(q) for q in path],
+                    "sheet_thickness_m": SHEET, "sheet_axis": list(AXIS),
+                    "sheet_half_length_m": 0.5 * (front_z - back),
+                    "sheet_u": [1.0, 0.0, 0.0], "sheet_v": [0.0, 1.0, 0.0]})
+    plate = MachinePart(
+        f"{identity}.back_panel", "structural-member", (0.0, hy, back + 0.001),
+        (hx - SHEET, hy - SHEET, 0.001), mass_kg=_box_mass((hx, hy, 0.001), 2700.0),
+        material="aluminium", part_role="structure", attributes={"hull": "back-panel"})
+    z = back - 0.5 * SHEET
+    flanges = [MachinePart(f"{identity}.wrapper_flange_{side}", "structural-member", centre, half,
+                           mass_kg=_box_mass(half, 7850.0), material="beige-wrinkle-paint",
+                           part_role="structure", attributes={"hull": "wrapper-flange"})
+               for side, centre, half in (
+                   ("top", (0.0, 2 * hy - 0.5 * FLANGE, z), (hx, 0.5 * FLANGE, 0.5 * SHEET)),
+                   ("left", (-hx + 0.5 * FLANGE, hy, z), (0.5 * FLANGE, hy - FLANGE, 0.5 * SHEET)),
+                   ("right", (hx - 0.5 * FLANGE, hy, z), (0.5 * FLANGE, hy - FLANGE, 0.5 * SHEET)))]
+    # screws through the flanges into the back panel, round its edge
+    head_z = back - SHEET - 0.001
+    across = int((2 * hx - 2 * FLANGE) // SCREW_PITCH)
+    up = int((2 * hy - 2 * FLANGE) // SCREW_PITCH)
+    spots = [(-hx + FLANGE + (2 * hx - 2 * FLANGE) * k / across, 2 * hy - 0.5 * FLANGE)
+             for k in range(across + 1)]
+    spots += [(side * (hx - 0.5 * FLANGE), FLANGE + (2 * hy - 3 * FLANGE) * k / max(up, 1))
+              for side in (-1, 1) for k in range(up + 1)]
+    screws = [MachinePart(f"{identity}.back_screw_{k}", "structural-member", (x, y, head_z),
+                          (0.0035, 0.0035, 0.001), mass_kg=0.002, material="steel-plate",
+                          part_role="fastener",
+                          attributes={"shape": "drum", "drum_axis": [0.0, 0.0, -1.0],
+                                      "drum_radius_m": 0.0035, "drum_length_m": 0.002})
+              for k, (x, y) in enumerate(spots)]
+    return [front, bevel, wrapper, plate, *flanges, *screws]
+
+
+def _knob_dial(identity, name, x, y, angle_deg):
+    """A knob's white scale ring on the fascia and the white pointer raised on
+    its top, turned to `angle_deg` (0 is twelve o'clock)."""
+    inner, outer, thick = SCALE_RING
+    ring = MachinePart(f"{identity}.scale_{name}", "structural-member", (x, y, FACE_Z + 0.5 * thick),
+                       (outer, outer, 0.5 * thick), mass_kg=0.0005, material="white-enamel",
+                       part_role="control-scale",
+                       attributes={"shape": "annulus", "annulus_axis": list(AXIS),
+                                   "outer_radius_m": outer, "inner_radius_m": inner,
+                                   "thickness_m": thick})
+    a = math.radians(angle_deg)
+    along, across = (math.sin(a), math.cos(a), 0.0), (math.cos(a), -math.sin(a), 0.0)
+    reach = 0.5 * (0.15 + 0.9) * KNOB_RADIUS
+    half = (0.0006, 0.5 * (0.9 - 0.15) * KNOB_RADIUS, 0.0004)
+    pointer = MachinePart(f"{identity}.pointer_{name}", "structural-member",
+                          (x + along[0] * reach, y + along[1] * reach,
+                           FACE_Z + KNOB_HEIGHT + half[2]), half, mass_kg=0.0001,
+                          material="white-enamel", part_role="control-pointer",
+                          attributes={"box_axes": [list(across), list(along), [0.0, 0.0, 1.0]],
+                                      "pointer_angle_deg": angle_deg})
+    return [ring, pointer]
 
 
 #: panel controls no module carries: the page's display and the TV station's clock

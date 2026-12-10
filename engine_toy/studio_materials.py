@@ -71,6 +71,13 @@ BRIDGE = {
     # glass-epoxy circuit boards inside the scope case
     "fr4-laminate": {"studio": "reference_green_matte", "optical": None, "milspec": None,
                      "em": None},
+    # lab-instrument cases (oscilloscope_parts): the wrapper's beige wrinkle
+    # paint, drawn as the Studio's beige rough plaster until it has a record,
+    # and the white enamel of the knobs' scale rings and pointers
+    "beige-wrinkle-paint": {"studio": "stucco_plaster", "optical": None, "milspec": None,
+                            "em": None},
+    "white-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None,
+                     "em": None},
     # signal_ports.build_signal_jack's body until a jack part is chosen
     "unresolved-polymer": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                            "em": None},
