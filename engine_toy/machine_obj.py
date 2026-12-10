@@ -125,6 +125,7 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
                             "label": body.get("control_label", ""),
                             "law_column": body.get("law_column"), "points_m": box(index),
                             **{k: body[k] for k in ("setting", "control_step", "control_carry",
+                                                    "control_multiplicative",
                                                     "control_positions", "control_sweep_deg",
                                                     "pointer_angle_deg") if k in body}})
         elif body["role"] == "control-pointer":

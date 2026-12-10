@@ -64,10 +64,11 @@ def _top(doc, port):
     return port["position"][1] >= max(p["position"][1] for p in seats) - 1e-12
 
 
-def stacked_bench(identity, label, note, stack, patches):
+def stacked_bench(identity, label, note, stack, patches, *, cabled=True):
     """A bench: `stack` (placement name, machine) bottom up, each standing on
     the one below, and `patches` (name, from socket, to socket, slack), each
-    a BNC cable routed round the instruments and the other plugs."""
+    a BNC cable routed round the instruments and the other plugs. Uncabled,
+    the stack alone: the photograph a machine page draws its cables over."""
     (bottom, machine), *upper = stack
     placements = [Placement(bottom, machine, (0.0, 0.0, 0.0))]
     for name, machine in upper:
@@ -78,6 +79,9 @@ def stacked_bench(identity, label, note, stack, patches):
     machines = [machine_box(doc, pl.name) for pl in placements]
     plugs = {(name, end): plug_box(ports[socket]) for name, a, b, _s in patches
              for end, socket in (("a", a), ("b", b))}
+    if not cabled:
+        doc.update(identity=identity, label=label)
+        return AssembledMachine(identity, label, note, doc)
     cables = [Placement(name, bnc_cable(name, ports[a], ports[b], slack_fraction=slack,
                                         boxes=machines + [box for (other, _e), box in plugs.items()
                                                           if other != name]),
@@ -136,7 +140,7 @@ FULL_PATCHES = (("patch_tone_x", "tone_ch1/tone-generator.output.centre",
                  "tone_ch2/tone-generator.ref_input.centre", 0.6))
 
 
-def full_bench():
+def full_bench(*, cabled=True):
     """The scope, the raster source and two tone generators, all patched."""
     return stacked_bench(
         "crt-full-bench", "CRT full bench",
@@ -145,8 +149,11 @@ def full_bench():
         "the Z axis, its line sync to EXT TRIG; its 10 MHz reference leads, chained "
         "through both generators. With SCAN off the raster source passes the tones through.",
         [("scope", scope.oscilloscope()), ("raster", raster.raster_source()),
-         ("tone_ch1", tone.tone_generator()), ("tone_ch2", tone.tone_generator())], FULL_PATCHES)
+         ("tone_ch1", tone.tone_generator()), ("tone_ch2", tone.tone_generator())], FULL_PATCHES,
+        cabled=cabled)
 
 
 BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
-               "crt-full-bench": full_bench}
+               "crt-full-bench": full_bench,
+               # the full bench without its cables: the machine page's photograph
+               "crt-full-bench/uncabled": lambda: full_bench(cabled=False)}
