@@ -31,6 +31,7 @@ import engine_mesh
 import light_table_parts as ltp
 import oscilloscope_parts
 import tone_generator_parts
+import crt_bench
 import studio_materials
 
 SCHEMA = "engine_toy.light-table-studio-parts.v1"
@@ -179,4 +180,5 @@ def studio_part_catalog() -> dict:
             # and the tone generator (tone_generator_parts) that feeds it.
             "instruments": [studio_part(key, build())
                             for key, build in {**oscilloscope_parts.OSCILLOSCOPE_PARTS,
-                                               **tone_generator_parts.TONE_GENERATOR_PARTS}.items()]}
+                                               **tone_generator_parts.TONE_GENERATOR_PARTS,
+                                               **crt_bench.BENCH_PARTS}.items()]}

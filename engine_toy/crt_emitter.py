@@ -2,7 +2,9 @@
 (einzel lens, astigmatism quadrupole, waists). One beam, leaving the gun on
 the tube's axis.
 
-Reads the drive's `blank` (or a TV board's grid); writes the beam's
+Reads the drive's `blank` (or a TV board's grid) and the Z-axis input
+(`z_axis`, volts at the panel's Z-AXIS jack: positive blanks, as on a lab
+scope, through the Z amplifier's `z_axis_gain` onto the grid); writes the beam's
 current, energy and momentum and its focus for the deflector, the envelope
 and the screen. Moved from crt_scope_law (2026-12-09); see crt_law_kit.
 """
@@ -17,7 +19,7 @@ blank = s("blank")
 
 # ---- supply and gun: the grounded outer coating and the anode inner coating are the filter capacitor
 Va = s("anode_voltage")
-grid = s("grid_voltage") - blank*s("blanking_voltage")
+grid = s("grid_voltage") - blank*s("blanking_voltage") - s("z_axis_gain")*s("z_axis")
 I = let("beam_current", s("gun_perveance")*sp.Max(grid + Va/s("amplification_factor"), 0)**sp.Rational(3, 2))
 C_tube = eps0*s("glass_permittivity")*s("coating_area")/s("glass_thickness")
 Vinf = s("supply_voltage") - I*s("supply_resistance")
