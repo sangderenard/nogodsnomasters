@@ -21,7 +21,8 @@ def test_the_disk_drive_loads_a_picture_into_the_frame_store(regions):
 
 def test_the_outputs_carry_the_laws_columns(regions):
     outs = {r["carries"] for r in regions if r["role"] == "connector" and r["flow"] == "out"}
-    assert outs == {"raster_x", "raster_y", "raster_z", "raster_sync"}
+    assert outs == {"raster_x", "raster_y", "raster_z", "raster_sync", "ref"}
+    outs.discard("ref")                 # the 10 MHz reference: the bench's clock, not a law column
     published = {str(eq.lhs).removesuffix("_next") for stage in law.stage_laws().values()
                  for eq in stage}
     assert outs <= published

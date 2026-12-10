@@ -277,7 +277,8 @@ def power_inlet(identity, x, y, depth):
     hx, hy, hz = INLET_HALF
     part = MachinePart(f"{identity}.power_inlet", "structural-member", (x, y, -depth - hz),
                        INLET_HALF, mass_kg=0.02, material="pvc-insulation", part_role="power-inlet",
-                       attributes={"connector": "IEC-60320-C14", "control_label": "MAINS"})
+                       attributes={"connector": "IEC-60320-C14", "control_label": "MAINS",
+                                   "face_normal": [0.0, 0.0, -1.0]})
     part.ports.append(PartPort(f"{part.identity}.mains", part.identity, "electrical-contact",
                                np.asarray((x, y, -depth - 2 * hz)), np.asarray((0.0, 0.0, -1.0)),
                                0.004, False, fluid="electricity", role="mains-input"))

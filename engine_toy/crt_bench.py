@@ -125,7 +125,14 @@ FULL_PATCHES = (("patch_tone_x", "tone_ch1/tone-generator.output.centre",
                 ("patch_tone_y", "tone_ch2/tone-generator.output.centre",
                  "raster/raster-source.y_input.centre", 0.25),
                 *RASTER_PATCHES,
-                ("patch_ref", "tone_ch1/tone-generator.ref_output.centre",
+                # the line sync, for a timebase look at the ramps (X-Y off)
+                ("patch_sync", "raster/raster-source.sync_output.centre",
+                 "scope/drive/scope_amplifier.ext_trigger_jack.centre", 0.3),
+                # one clock: the raster source leads, the generators chained
+                # from it on the back, so the tones stand still against the frame
+                ("patch_ref_1", "raster/raster-source.ref_output.centre",
+                 "tone_ch1/tone-generator.ref_input.centre", 0.6),
+                ("patch_ref_2", "tone_ch1/tone-generator.ref_output.centre",
                  "tone_ch2/tone-generator.ref_input.centre", 0.6))
 
 
@@ -135,7 +142,8 @@ def full_bench():
         "crt-full-bench", "CRT full bench",
         "The lab scope with the raster video source and two tone generators stacked on it: "
         "each generator into a raster source input, the raster source into CH1, CH2 and "
-        "the Z axis. With SCAN off the raster source passes the tones through.",
+        "the Z axis, its line sync to EXT TRIG; its 10 MHz reference leads, chained "
+        "through both generators. With SCAN off the raster source passes the tones through.",
         [("scope", scope.oscilloscope()), ("raster", raster.raster_source()),
          ("tone_ch1", tone.tone_generator()), ("tone_ch2", tone.tone_generator())], FULL_PATCHES)
 

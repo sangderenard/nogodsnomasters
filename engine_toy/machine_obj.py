@@ -170,6 +170,19 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
             region = body["label_region"]
             regions.append({"id": ident + ".label", "role": "label", "of": ident,
                             "points_m": rectangle(region["center_m"], region["half_extent_m"])})
+    # which way each region faces (turned with the machine): a page photographed
+    # from one side keeps only the regions facing its camera
+    nodes = {n["identity"]: n for n in entry["graph"]["nodes"]}
+    faces = {p["part"]: p["direction"] for p in entry["ports"] if p["port_role"] == "screen-face"}
+    for r in regions:
+        body = nodes.get(r.get("of") if r["role"] in ("label", "pointer", "screen") else r["id"], {})
+        if r["role"] == "label":
+            normal = body["label_region"].get("normal", (0.0, 0.0, 1.0))
+        elif r["role"] == "screen":
+            normal = faces[r["of"]]
+        else:
+            normal = body.get("drum_axis", body.get("face_normal", (0.0, 0.0, 1.0)))
+        r["normal_m"] = [float(v) for v in turn(*normal)]
     return regions
 
 

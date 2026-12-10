@@ -76,3 +76,17 @@ def test_regions_name_every_control_jack_label_and_raster(scope):
     obj, _ = machine_obj.part_obj(scope, 180.0)
     zs = [float(line.split()[3]) for line in obj.splitlines() if line.startswith("v ")]
     assert all(p[2] == pytest.approx(min(zs), abs=0.03) for r in roles["label"] for p in r["points_m"])
+
+
+def test_every_region_says_which_way_it_faces_turned_with_the_machine():
+    import crt_bench
+    from studio_parts import studio_part
+    entry = studio_part("crt-full-bench", crt_bench.full_bench())
+    front = machine_obj.part_regions(entry)
+    back = machine_obj.part_regions(entry, 180.0)
+    assert all(len(r["normal_m"]) == 3 for r in front)
+    rear = {r["id"] for r in back if r["normal_m"][2] > 0.5}
+    assert rear and all(r["role"] == "connector" for r in back if r["id"] in rear)
+    assert {r["label"] for r in back if r["id"] in rear} >= {"Z-AXIS IN", "REF IN 10 MHz",
+                                                            "REF OUT 10 MHz", "MAINS"}
+    assert not rear & {r["id"] for r in front if r["normal_m"][2] > 0.5}

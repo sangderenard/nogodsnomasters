@@ -18,7 +18,9 @@ What it declares for a page:
   inputs    X IN and Y IN, summed into X OUT and Y OUT (a tone generator
             patched in moves the picture).
   outputs   X OUT, Y OUT, Z OUT and SYNC BNCs and a GND post in the row;
-            on the back, REF IN (the 10 MHz clock) and the mains inlet.
+            on the back, REF IN and REF OUT (the 10 MHz clock: on a bench
+            the raster source is the lead, its frame timing the one the
+            generators lock to) and the mains inlet.
 """
 from __future__ import annotations
 
@@ -142,6 +144,8 @@ def raster_source():
     hx, _hy, _ = lab.case_half(FRONT_HALF, DEPTH)
     back = [lab.bnc_jack(identity, "ref_input", -0.05, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),
                          label="REF IN 10 MHz", carries="ref", flow="in"),
+            lab.bnc_jack(identity, "ref_output", -0.02, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),
+                         label="REF OUT 10 MHz", carries="ref", flow="out"),
             lab.power_inlet(identity, hx - 0.05, FRONT_Y, DEPTH)]
     m.parts += back
     hull += back
