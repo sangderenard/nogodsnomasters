@@ -19,7 +19,7 @@ Writes, under the page folder:
   stages/                   the compiled stages
   media/                    the media the page starts with (a test card in
                             the raster source's frame store)
-  bench_page.js, bench_worker.js, bench_core.js, bench_audio.js,
+  bench_page.js, bench_worker.js, bench_core.js, bench_host.js, bench_audio.js,
   scope_core.js, turing-wasm-shell.js
 
 usage: python build_bench_page.py <turing root> <page folder> <turing revision>
@@ -189,7 +189,7 @@ def main(turing_root, out, revision, key, cache, photos=None):
     model["settings"].update(crt_bench.BENCH_SETUP.get(key, {}))
     project_machine_page(model, views, runtime="bench_page.js").write(out / "index.html")
 
-    for f in ("bench_page.js", "bench_worker.js", "bench_core.js", "bench_audio.js"):
+    for f in ("bench_page.js", "bench_worker.js", "bench_core.js", "bench_host.js", "bench_audio.js"):
         shutil.copyfile(HERE / "bench_web" / f, out / f)
     shutil.copyfile(HERE / "crt_scope_web" / "scope_core.js", out / "scope_core.js")
     (out / "turing-wasm-shell.js").write_text(shell_source(), encoding="utf-8")
