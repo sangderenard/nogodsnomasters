@@ -81,12 +81,17 @@ def main():
     source_row = list(assets["materials"]["pbr"]["data"][start:start + stride])
     rated_red = blackbody_emission_rgb(FILAMENT_K, cap=float("inf"))[0]
     emission_scale = source_row[8] / rated_red
+    amber = "marble_cat_eye_amber"
+    amber_start = assets["material_index"][amber] * stride
+    amber_row = list(assets["materials"]["pbr"]["data"][amber_start:amber_start + stride])
+    amber_row[5], amber_row[6], amber_row[7] = 0.55, 1.49, 0.78
     def lighting_at(temperature_k):
         lighting = json.loads(json.dumps(default_lighting))
         row = list(source_row)
         row[8:11] = [v * emission_scale for v in blackbody_emission_rgb(temperature_k, cap=float("inf"))]
         lighting["materialEdits"] = {"version": 1, "materials": [
-            {"name": material, "tables": {"pbr": {"stride": stride, "data": row}}}]}
+            {"name": material, "tables": {"pbr": {"stride": stride, "data": row}}},
+            {"name": amber, "tables": {"pbr": {"stride": stride, "data": amber_row}}}]}
         return lighting
     store = Store(args.output.parent, None, ROOT / "spectral-analyzer")
     host = StudioPhongSettingsHost(chrome=args.chrome, assets=args.assets, defaults=defaults,
