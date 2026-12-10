@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import numpy as np
 
+import half_width_parts as half
 import oscilloscope_parts as scope
 import raster_source_parts as raster
+import speaker_parts as speaker
 import tone_generator_parts as tone
 from bench_cables import bnc_cable, machine_box, plug_box
 from light_table_scene import Placement, compose
@@ -39,13 +41,17 @@ def _ports(doc):
     return {p["identity"]: p for n in doc["nodes"] for p in n.get("ports", ())}
 
 
-def _stand_on(lower_doc, upper_machine, name):
-    """The placement that stands `upper_machine` on `lower_doc`'s seat."""
+def _stand_on(lower_doc, upper_machine, name, on=None, dx=0.0):
+    """The placement that stands `upper_machine` on the top seat of
+    `lower_doc` (of the instrument placed as `on`, if named), slid `dx`
+    along it."""
     seat = next(p for p in _ports(lower_doc).values() if p.get("port_role") == "instrument-seat"
-                and p["identity"].endswith("stack_seat") and _top(lower_doc, p))
+                and p["identity"].endswith("stack_seat")
+                and (p["identity"].startswith(f"{on}/") if on else _top(lower_doc, p)))
     stand = next(p for p in _ports(upper_machine.build_graph()).values()
                  if p.get("port_role") == "ground-anchor")
     at = np.asarray(seat["position"]) - np.asarray(stand["position"])
+    at[0] += dx
     # pushed back to the front: its front panel flush with the one below
     at[2] = _front(lower_doc, seat) - _front(upper_machine.build_graph(), stand)
     return Placement(name, upper_machine, tuple(at.tolist()))
@@ -64,15 +70,34 @@ def _top(doc, port):
     return port["position"][1] >= max(p["position"][1] for p in seats) - 1e-12
 
 
-def stacked_bench(identity, label, note, stack, patches, *, cabled=True):
-    """A bench: `stack` (placement name, machine) bottom up, each standing on
-    the one below, and `patches` (name, from socket, to socket, slack), each
+def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=True):
+    """A bench: `stack` bottom up, each entry (placement name, machine)
+    standing on the one below, or (name, machine, on, dx) standing on the
+    instrument placed as `on`, slid `dx` across (a row of narrower ones);
+    `beside` (name, build(height), side) floor-standing machines as tall as
+    the stack to its left (-1) or right (+1), their fronts flush with the
+    bottom one's; and `patches` (name, from socket, to socket, slack), each
     a BNC cable routed round the instruments and the other plugs. Uncabled,
     the stack alone: the photograph a machine page draws its cables over."""
     (bottom, machine), *upper = stack
     placements = [Placement(bottom, machine, (0.0, 0.0, 0.0))]
-    for name, machine in upper:
-        placements.append(_stand_on(compose(placements), machine, name))
+    for entry in upper:
+        name, machine, *where = entry
+        placements.append(_stand_on(compose(placements), machine, name, *where))
+    if beside:
+        doc = compose(placements)
+        lo, hi = machine_box(doc)
+        base_lo, base_hi = machine_box(doc, bottom)
+        front = max(n["reference_position"][2] for n in doc["nodes"]
+                    if n.get("hull") == "front-panel" and n.get("placement") == bottom)
+        for name, build, side in beside:
+            m = build(hi[1])
+            graph = m.build_graph()
+            m_lo, m_hi = machine_box(graph)
+            m_front = max(n["reference_position"][2] for n in graph["nodes"]
+                          if n.get("hull") == "front-panel")
+            x = (hi[0] + 0.03 - m_lo[0]) if side > 0 else (lo[0] - 0.03 - m_hi[0])
+            placements.append(Placement(name, m, (x, 0.0, front - m_front)))
     doc = compose(placements)
     ports = _ports(doc)
     # what each cable can meet: the instruments' boxes, and every other plug
@@ -140,6 +165,42 @@ FULL_PATCHES = (("patch_tone_x", "tone_ch1/tone-generator.output.centre",
                  "tone_ch2/tone-generator.ref_input.centre", 0.6))
 
 
+#: the whole bench: the tones and the sampler meet at the A/B switch (A the
+#: tones, B the sample), whose outputs feed the raster source's X and Y IN;
+#: the scope's rear X and Y OUT drive the left and right speakers
+AB = "ab/ab-switch"
+WHOLE_PATCHES = (("patch_tone_a1", "tone_ch1/tone-generator.output.centre", f"{AB}.in_a_1.centre", 0.4),
+                 ("patch_tone_a2", "tone_ch2/tone-generator.output.centre", f"{AB}.in_a_2.centre", 0.4),
+                 ("patch_sample_l", "sampler/stereo-sampler.left_output.centre", f"{AB}.in_b_1.centre", 0.4),
+                 ("patch_sample_r", "sampler/stereo-sampler.right_output.centre", f"{AB}.in_b_2.centre", 0.4),
+                 ("patch_ab_x", f"{AB}.out_1.centre", "raster/raster-source.x_input.centre", 0.35),
+                 ("patch_ab_y", f"{AB}.out_2.centre", "raster/raster-source.y_input.centre", 0.35),
+                 *FULL_PATCHES[2:],
+                 ("patch_speaker_l", "scope/chassis/crt-oscilloscope.x_preamp_output.centre",
+                  "speaker_left/speaker-cabinet.input.centre", 0.3),
+                 ("patch_speaker_r", "scope/chassis/crt-oscilloscope.y_preamp_output.centre",
+                  "speaker_right/speaker-cabinet.input.centre", 0.3))
+
+
+def whole_bench(*, cabled=True):
+    """Every instrument: the scope, raster source, two tone generators, the
+    A/B switch and the sampler side by side on top, a speaker each side."""
+    return stacked_bench(
+        "crt-whole-bench", "CRT studio bench",
+        "The lab scope under the raster source and two tone generators, an A/B switch and a "
+        "stereo sampler side by side on top; the A/B switch picks tones or the sample for "
+        "the raster source's X and Y, and the scope's X and Y OUT drive a powered speaker "
+        "each side.",
+        [("scope", scope.oscilloscope()), ("raster", raster.raster_source()),
+         ("tone_ch1", tone.tone_generator()), ("tone_ch2", tone.tone_generator()),
+         ("ab", half.ab_switch(), "tone_ch2", -(half.FRONT_HALF[0] + 0.001)),
+         ("sampler", half.stereo_sampler(), "tone_ch2", half.FRONT_HALF[0] + 0.001)],
+        WHOLE_PATCHES,
+        beside=(("speaker_left", lambda h: speaker.speaker_cabinet(h, "left"), -1),
+                ("speaker_right", lambda h: speaker.speaker_cabinet(h, "right"), 1)),
+        cabled=cabled)
+
+
 def full_bench(*, cabled=True):
     """The scope, the raster source and two tone generators, all patched."""
     return stacked_bench(
@@ -156,4 +217,6 @@ def full_bench(*, cabled=True):
 BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
                "crt-full-bench": full_bench,
                # the full bench without its cables: the machine page's photograph
-               "crt-full-bench/uncabled": lambda: full_bench(cabled=False)}
+               "crt-full-bench/uncabled": lambda: full_bench(cabled=False),
+               "crt-whole-bench": whole_bench,
+               "crt-whole-bench/uncabled": lambda: whole_bench(cabled=False)}

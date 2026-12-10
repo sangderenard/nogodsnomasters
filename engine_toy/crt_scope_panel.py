@@ -33,7 +33,7 @@ PARAMS = dict(
     blanking_voltage=200.0,
     # the Z-axis input: volts at the jack (0 when nothing is plugged in) and
     # the Z amplifier's grid volts per input volt (+5 V cuts the beam off)
-    z_axis=0.0, z_axis_gain=30.0, gun_perveance=2e-8, amplification_factor=20.0, glass_permittivity=6.0,
+    z_axis=0.0, z_axis_gain=30.0, preamp_gain=0.05, gun_perveance=2e-8, amplification_factor=20.0, glass_permittivity=6.0,
     coating_area=0.03, glass_thickness=0.003, focus_voltage=1170.0, lens_radius=0.004,
     crossover_distance=0.03, astigmatism_voltage=0.0, quad_radius=0.003, quad_length=0.01,
     aperture_radius=3e-4, crossover_radius=3e-5, cathode_temperature=1100.0,

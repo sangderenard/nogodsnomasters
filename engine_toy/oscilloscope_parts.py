@@ -502,9 +502,15 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
                                                                    lab.POST_RADIUS))
     z_axis = lab.bnc_jack(identity, "z_axis_input", -0.06, lab.FOOT_HEIGHT + hy + 0.03, -hz,
                           (0.0, 0.0, -1.0), label="Z-AXIS IN", carries="z_axis", flow="in")
+    # the X and Y preamplifier outputs (crt_scope_board: each axis's drive, a
+    # line level), to patch on to an amplifier
+    preamp = [lab.bnc_jack(identity, f"{axis}_preamp_output", x, lab.FOOT_HEIGHT + hy + 0.03, -hz,
+                           (0.0, 0.0, -1.0), label=f"{axis.upper()} OUT", carries=f"{axis}_preamp_out",
+                           flow="out")
+              for axis, x in (("x", -0.02), ("y", 0.02))]
     inlet = lab.power_inlet(identity, hx - 0.06, lab.FOOT_HEIGHT + 0.04, hz)
-    m.parts += [post, z_axis, inlet]
-    hull += [post, z_axis, inlet]
+    m.parts += [post, z_axis, *preamp, inlet]
+    hull += [post, z_axis, *preamp, inlet]
     # ---- knobs: one drum per control of the installed modules, six columns
     # from the top, each with the region under it kept for its label
     if len(controls) > KNOB_COLUMNS * grid_rows():

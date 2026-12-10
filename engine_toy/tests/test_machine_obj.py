@@ -66,6 +66,7 @@ def test_regions_name_every_control_jack_label_and_raster(scope):
     assert sorted(r["input"] for r in roles["jack"]) == ["ext_trigger", "signal", "x_signal"]
     assert {(r["connector"], r["carries"], r["flow"]) for r in roles["connector"]} == {
         ("binding-post", "ground", None), ("BNC", "z_axis", "in"),
+        ("BNC", "x_preamp_out", "out"), ("BNC", "y_preamp_out", "out"),
         ("IEC-60320-C14", None, None)}
     assert sorted(r["of"] for r in roles["pointer"]) == sorted(r["id"] for r in roles["control"])
     assert len(roles["label"]) == len(knobs) + len(roles["jack"]) + 1   # and the ground post

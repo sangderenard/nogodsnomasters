@@ -52,6 +52,59 @@ def case_half(front_half, depth):
     return (front_half[0] - OVERHANG, front_half[1] - 0.5 * OVERHANG, depth)
 
 
+#: a 3.5-inch floppy drive's bezel on a panel, and its slot
+DRIVE_HALF = (0.046, 0.011)
+SLOT_HALF = (0.032, 0.0018)
+
+
+def floppy_drive(identity, x, y, face_z, media):
+    """A 3.5-inch floppy drive in a panel whose face is at `face_z`: its
+    bezel (the region a page loads a file through: `media` = {"kind",
+    "accepts", "setting", "label"}), slot, eject button and busy lamp.
+    (parts, lines); parts[0] is the bezel, the part a fascia holds."""
+    bezel = MachinePart(
+        f"{identity}.disk_drive", "structural-member", (x, y, face_z + 0.0015),
+        (*DRIVE_HALF, 0.0015), mass_kg=0.02, material="beige-wrinkle-paint", part_role="media-drive",
+        attributes={"media": dict(media),
+                    "shape": "rounded-loft", "loft_normal": list(AXIS), "loft_u": [1.0, 0.0, 0.0],
+                    "loft_half_m": list(DRIVE_HALF), "loft_radius_m": 0.002,
+                    "loft_profile_m": [[0.0, 0.0], [0.0015, 0.003], [0.003, 0.003]],
+                    "loft_cap": True,
+                    "loft_hole_m": [0.0, 0.003, SLOT_HALF[0], SLOT_HALF[1], 0.0008]})
+    slot = MachinePart(
+        f"{identity}.disk_slot", "structural-member", (x, y + 0.003, face_z + 0.0005),
+        (*SLOT_HALF, 0.0005), mass_kg=0.001, material="black_matte_paint", part_role="structure")
+    eject = MachinePart(
+        f"{identity}.disk_eject", "structural-member",
+        (x + DRIVE_HALF[0] - 0.009, y - 0.005, face_z + 0.0035), (0.005, 0.0022, 0.0015),
+        mass_kg=0.001, material="white-enamel", part_role="structure")
+    lamp = MachinePart(
+        f"{identity}.disk_busy_lamp", "structural-member",
+        (x - DRIVE_HALF[0] + 0.008, y - 0.005, face_z + 0.0033), (0.0018, 0.0018, 0.0012),
+        mass_kg=0.0005, material="lamp-lens-green", part_role="structure",
+        attributes={"shape": "drum", "drum_axis": list(AXIS), "drum_radius_m": 0.0018,
+                    "drum_length_m": 0.0024})
+    lines = [_contact(f"{identity}.disk_drive_holds_{p.identity.rsplit('.', 1)[1]}",
+                      bezel.identity, p.identity) for p in (slot, eject, lamp)]
+    return [bezel, slot, eject, lamp], lines
+
+
+#: a latching push button's square cap
+BUTTON_HALF = (0.0075, 0.0075, 0.003)
+
+
+def push_button(identity, name, x, y, face_z, attributes, *, latched=False):
+    """A latching push button on a panel whose face is at `face_z`: a white
+    square cap that stands proud when out and sits in when latched; its
+    `attributes` declare what it controls (control_role, law_column or
+    setting, control_positions (out, in), label_region)."""
+    travel = 0.0 if latched else 0.0015
+    return MachinePart(f"{identity}.button_{name}", "structural-member",
+                       (x, y, face_z + BUTTON_HALF[2] + travel), BUTTON_HALF,
+                       mass_kg=_box_mass(BUTTON_HALF, 1200.0), material="white-enamel",
+                       part_role="control-button", attributes=dict(attributes))
+
+
 def law_board(identity, front_half, depth, law, *, controls=()):
     """The instrument's circuit board: an FR4 card on standoffs over the
     bottom pan, carrying the instrument's law ({"module", "stages", "rows"},

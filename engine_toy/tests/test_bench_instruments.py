@@ -1,0 +1,87 @@
+"""The A/B switch, the stereo sampler, the powered speaker and the scope's
+preamp outputs: their laws, their panels, and the whole bench they make."""
+import pytest
+
+import bench_laws
+import crt_ab_switch
+import crt_bench
+import crt_sampler
+import crt_scope_board
+import crt_speaker
+import half_width_parts as half
+import tone_generator_parts as tone
+from crt_law_kit import s
+
+
+def _value(module, stage, column, **values):
+    law = {str(eq.lhs): eq.rhs for eq in module.stage_laws()[stage]}
+    return float(law[column].subs({s(k): v for k, v in values.items()}))
+
+
+def test_ab_switch_passes_a_or_b():
+    assert _value(crt_ab_switch, "ab_switch", "out_1", in_a_1=0.3, in_b_1=-0.7, select_1=0) == 0.3
+    assert _value(crt_ab_switch, "ab_switch", "out_1", in_a_1=0.3, in_b_1=-0.7, select_1=1) == -0.7
+
+
+def test_sampler_plays_loops_and_stops():
+    v = dict(crt_sampler.PARAMS, dt=0.01, length=1.0, left_sample=0.8, position=0.995)
+    assert _value(crt_sampler, "sampler", "left_next", **v) == 0.0
+    v["play"] = 1.0
+    assert _value(crt_sampler, "sampler", "left_next", **v) == pytest.approx(0.4)
+    assert _value(crt_sampler, "sampler", "position_next", **v) == pytest.approx(0.005)
+    assert _value(crt_sampler, "sampler", "position_next", **{**v, "length": 0.0}) == 0.0
+
+
+def test_speaker_band_detectors_follow_their_bands():
+    v = dict(crt_speaker.PARAMS, dt=1 / 48000, input=1.0)
+    low = _value(crt_speaker, "speaker", "low_next", **v)
+    assert 0 < low < 0.2
+    assert _value(crt_speaker, "speaker", "tweeter_next", **v) == pytest.approx(1 - low)
+    # the envelope holds a peak and decays with the release
+    decayed = _value(crt_speaker, "speaker", "woofer_next", **{**v, "input": 0.0, "woofer": 1.0})
+    assert decayed == pytest.approx(pytest.approx(2.718281828 ** (-v["dt"] / v["release"])))
+
+
+def test_scope_preamp_outputs_follow_the_axes():
+    common = dict(preamp_gain=0.05, signal=2.0, x_signal=-4.0, mode=1.0)
+    assert _value(crt_scope_board, "crt_amplifiers", "y_preamp_out", **common, xy_mode=0) == pytest.approx(0.1)
+    assert _value(crt_scope_board, "crt_amplifiers", "x_preamp_out", **common, xy_mode=1) == pytest.approx(-0.2)
+
+
+def test_the_pair_fills_a_tone_generators_width():
+    # each half a tone generator's front less 1 mm, 2 mm apart
+    assert 2 * (2 * half.FRONT_HALF[0]) + 0.002 == pytest.approx(2 * tone.FRONT_HALF[0])
+    for build in (half.ab_switch, half.stereo_sampler):
+        graph = build().build_graph()
+        assert any(n.get("law") for n in graph["nodes"])
+
+
+def test_ab_switch_sockets_are_all_on_the_back():
+    graph = half.ab_switch().build_graph()
+    sockets = [n for n in graph["nodes"] if n.get("connector") == "BNC"]
+    assert len(sockets) == 6 and all(n["reference_position"][2] < 0 for n in sockets)
+
+
+def test_whole_bench_composes_every_instrument():
+    b = bench_laws.bench_laws(crt_bench.whole_bench())
+    assert set(b["instances"]) == {"scope", "raster", "tone_ch1", "tone_ch2", "ab", "sampler",
+                                   "speaker_left", "speaker_right"}
+    assert b["missing"] == []
+    joins = {(c["from"], c["to"]) for c in b["cables"]}
+    assert ("sampler__left", "ab__in_b_1") in joins and ("ab__out_2", "raster__raster_y_input") in joins
+    assert ("scope__x_preamp_out", "speaker_left__input") in joins
+    order = [k[0] for k in b["stages"]]
+    assert order.index("ab") < order.index("raster") and order.index("scope") < order.index("speaker_left")
+
+
+def test_speakers_stand_as_tall_as_the_stack_beside_it():
+    doc = crt_bench.whole_bench(cabled=False).build_graph()
+    fronts = {n["placement"]: (n["reference_position"][1] - n["body_half_extent_m"][1],
+                               n["reference_position"][1] + n["body_half_extent_m"][1],
+                               n["reference_position"][0])
+              for n in doc["nodes"] if n.get("hull") == "front-panel"}
+    top = max(hi for p, (_lo, hi, _x) in fronts.items() if not p.startswith("speaker"))
+    for side, sign in (("speaker_left", -1), ("speaker_right", 1)):
+        lo, hi, x = fronts[side]
+        assert hi == pytest.approx(top, abs=1e-6) and lo == pytest.approx(fronts["scope"][0])
+        assert sign * x > abs(fronts["scope"][2]) + 0.2

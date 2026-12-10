@@ -1,0 +1,130 @@
+"""The half-width lab instruments: two side by side fill a tone generator's
+width, so a pair stands as one more row on the stack.
+
+  A/B switch      two channels, each a front switch passing its A or its B
+                  input to its output (law crt_ab_switch). Every socket is
+                  on the back, where there is room for six BNCs: IN A, IN B
+                  and OUT for each channel.
+  stereo sampler  a 3.5-inch floppy drive (the page loads a sound file
+                  through it: `media` "audio", setting "sample") and a
+                  latching PLAY button on the front; L OUT and R OUT and
+                  the mains inlet on the back (law crt_sampler).
+"""
+from __future__ import annotations
+
+import lab_instrument as lab
+import tone_generator_parts as tone
+from light_table_parts import AXIS, _contact, _machine
+
+#: half a tone generator's front, less half the 2 mm gap between the pair; its height
+FRONT_HALF = (0.5 * tone.FRONT_HALF[0] - 0.0005, tone.FRONT_HALF[1])
+FASCIA_HALF = (FRONT_HALF[0] - tone.PANEL_MARGIN - lab.BORDER,
+               FRONT_HALF[1] - tone.PANEL_MARGIN - lab.BORDER)
+DEPTH = 0.12
+FRONT_Y = lab.front_y(FRONT_HALF)
+FACE_Z = DEPTH + lab.FASCIA_THICKNESS
+#: the row's centre line, raised by half the label band so row and labels
+#: are centred together
+ROW_Y = FRONT_Y + 0.5 * tone.LABEL_BAND
+BACK = (0.0, 0.0, -1.0)
+
+
+def spread(half_widths, inset=tone.FASCIA_INSET):
+    """The items' centre x, spread evenly across the fascia's width."""
+    n = len(half_widths)
+    gap = (2.0 * (FASCIA_HALF[0] - inset) - sum(2.0 * h for h in half_widths)) / max(n - 1, 1)
+    if gap < 0.003:
+        raise ValueError(f"{len(half_widths)} items do not fit a half-width panel")
+    _half, xs = lab.control_strip(half_widths, row_half_height=0.0, label_band=0.0, gap=gap,
+                                  inset=inset)
+    return xs
+
+
+def label_region(x, half=tone.LABEL_HALF, radius=lab.SCALE_RING[1]):
+    return {"center_m": [x, ROW_Y - radius - tone.LABEL_GAP - half[1], FACE_Z + 0.0002],
+            "half_extent_m": list(half), "normal": list(AXIS)}
+
+
+def _case(identity, label, note, law):
+    m = _machine(identity, label, note)
+    case, *hull = lab.hull(identity, FRONT_HALF, DEPTH)
+    fascia, bevel = lab.control_area(identity, "fascia", (0.0, FRONT_Y), FASCIA_HALF, DEPTH)
+    m.parts = [case, *hull, fascia, bevel, lab.law_board(identity, FRONT_HALF, DEPTH, law)]
+    return m, case, hull, fascia, bevel
+
+
+def _rear(identity, sockets, *, mains):
+    """Rear BNCs (name, label, column, flow) left to right, and the inlet."""
+    hx, _hy, _hz = lab.case_half(FRONT_HALF, DEPTH)
+    right = hx - (0.065 if mains else 0.015)
+    pitch = (right - (-hx + 0.015)) / max(len(sockets) - 1, 1)
+    parts = [lab.bnc_jack(identity, name, -hx + 0.015 + k * pitch, FRONT_Y, -DEPTH, BACK,
+                          label=label, carries=column, flow=flow)
+             for k, (name, label, column, flow) in enumerate(sockets)]
+    if mains:
+        parts.append(lab.power_inlet(identity, hx - 0.025, FRONT_Y, DEPTH))
+    return parts
+
+
+def _finish(m, identity, case, hull, fascia, bevel, front, back):
+    m.parts += [*front, *back]
+    m.lines += [_contact(f"{identity}.fascia_holds_{p.identity.rsplit('.', 1)[1]}",
+                         fascia.identity, p.identity) for p in front]
+    for part in (*hull, *back, fascia, bevel):
+        m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
+                                case.identity, part.identity))
+    return m
+
+
+#: the A/B switch's throw and positions (select 0 A, 1 B)
+AB_POSITIONS, AB_SWEEP_DEG = ("A", "B"), 60.0
+
+
+def ab_switch():
+    """The two-channel A/B switch."""
+    identity = "ab-switch"
+    m, case, hull, fascia, bevel = _case(
+        identity, "A/B switch",
+        "Two channels, each passing its A or its B input to its output; the sockets are "
+        "on the back.", {"module": "crt_ab_switch", "stages": ["ab_switch"], "rows": "sample"})
+    xs = spread([max(lab.SCALE_RING[1], tone.LABEL_HALF[0])] * 2)
+    front = []
+    for n, x in zip((1, 2), xs):
+        parts, lines = lab.knob(identity, f"select_{n}", x, ROW_Y, FACE_Z, {
+            "control_role": f"select_{n}", "control_label": f"CH{n} A/B",
+            "law_column": f"select_{n}", "control_step": 1.0, "control_multiplicative": False,
+            "control_positions": list(AB_POSITIONS), "control_sweep_deg": AB_SWEEP_DEG,
+            "label_region": label_region(x)}, angle_deg=-0.5 * AB_SWEEP_DEG)
+        front += parts
+        m.lines += lines
+    back = _rear(identity, [s for n in (1, 2) for s in (
+        (f"in_a_{n}", f"CH{n} IN A", f"in_a_{n}", "in"),
+        (f"in_b_{n}", f"CH{n} IN B", f"in_b_{n}", "in"),
+        (f"out_{n}", f"CH{n} OUT", f"out_{n}", "out"))], mains=False)
+    return _finish(m, identity, case, hull, fascia, bevel, front, back)
+
+
+def stereo_sampler():
+    """The stereo sampler: a floppy drive and PLAY."""
+    identity = "stereo-sampler"
+    m, case, hull, fascia, bevel = _case(
+        identity, "Stereo sampler",
+        "A sound loaded from a floppy disk, played out of L OUT and R OUT on the back while "
+        "PLAY is latched, looping.", {"module": "crt_sampler", "stages": ["sampler"],
+                                      "rows": "sample"})
+    xs = spread([lab.DRIVE_HALF[0], max(lab.BUTTON_HALF[0], tone.LABEL_HALF[0])])
+    drive, drive_lines = lab.floppy_drive(identity, xs[0], ROW_Y, FACE_Z, {
+        "kind": "floppy-3.5", "accepts": ["audio"], "setting": "sample", "label": "DISK"})
+    play = lab.push_button(identity, "play", xs[1], ROW_Y, FACE_Z, {
+        "control_role": "play", "control_label": "PLAY", "law_column": "play",
+        "control_step": 1.0, "control_multiplicative": False,
+        "control_positions": ["stop", "play"],
+        "label_region": label_region(xs[1], radius=lab.BUTTON_HALF[1])})
+    m.parts += drive[1:]
+    m.lines += drive_lines
+    back = _rear(identity, [("left_output", "L OUT", "left", "out"),
+                            ("right_output", "R OUT", "right", "out")], mains=True)
+    return _finish(m, identity, case, hull, fascia, bevel, [drive[0], play], back)
+
+
+HALF_WIDTH_PARTS = {"ab-switch": ab_switch, "stereo-sampler": stereo_sampler}

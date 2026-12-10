@@ -56,12 +56,18 @@ def amplifier(axis, drive):
 
 
 vy = let("y_deflection_voltage", amplifier("y", s("signal")))
-vx = let("x_deflection_voltage", amplifier("x", sp.Piecewise((s("x_signal"), xy), (sweep, True))))
+x_drive = sp.Piecewise((s("x_signal"), xy), (sweep, True))
+vx = let("x_deflection_voltage", amplifier("x", x_drive))
+# the rear X OUT and Y OUT: each axis's drive at the preamplifier, before the
+# deflection amplifier, `preamp_gain` volts per volt (a line level to patch on)
+let("x_preamp_out", s("preamp_gain")*x_drive)
+let("y_preamp_out", s("preamp_gain")*s("signal"))
 
 STAGES = (
     ("crt_timebase", ["mode_next", "phase_next", "sweep_drive", "blank"]),
     ("crt_amplifiers", ["x_plate_next", "x_plate_rate_next", "y_plate_next", "y_plate_rate_next",
-                        "x_deflection_voltage", "y_deflection_voltage"]),
+                        "x_deflection_voltage", "y_deflection_voltage",
+                        "x_preamp_out", "y_preamp_out"]),
 )
 
 

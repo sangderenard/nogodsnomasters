@@ -120,7 +120,7 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
     regions = []
     for index, body in enumerate(entry["bodies"]):
         ident = body["identity"]
-        if body["role"] == "control-knob":
+        if body["role"] in ("control-knob", "control-button"):
             regions.append({"id": ident, "role": "control", "control": body["control_role"],
                             "label": body.get("control_label", ""),
                             "law_column": body.get("law_column"), "points_m": box(index),
@@ -140,6 +140,12 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
         elif body["role"] == "readout":
             # a display the page draws: the setting it shows and its format
             regions.append({"id": ident, "role": "readout", **body["readout"],
+                            "points_m": box(index)})
+            continue
+        elif body["role"] == "speaker-driver":
+            # a cone the page moves by its band's envelope (and, a woofer, the
+            # audio it plays on the cabinet's side)
+            regions.append({"id": ident, "role": "driver", **body["driver"],
                             "points_m": box(index)})
             continue
         elif body["role"] == "media-drive":

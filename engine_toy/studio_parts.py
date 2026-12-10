@@ -32,6 +32,7 @@ import light_table_parts as ltp
 import oscilloscope_parts
 import tone_generator_parts
 import crt_bench
+import half_width_parts
 import raster_source_parts
 import studio_materials
 
@@ -87,6 +88,8 @@ DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "s
                 "setting", "pointer_angle_deg",
                 # a raster source's disk drive: the medium a page loads a file through
                 "media",
+                # a speaker's cone: the band envelope that moves it, the audio it plays
+                "driver",
                 # panel connectors: what a socket is and carries
                 "connector", "connector_gender", "connector_flow", "carries")
 
@@ -185,4 +188,5 @@ def studio_part_catalog() -> dict:
                             for key, build in {**oscilloscope_parts.OSCILLOSCOPE_PARTS,
                                                **tone_generator_parts.TONE_GENERATOR_PARTS,
                                                **raster_source_parts.RASTER_SOURCE_PARTS,
+                                               **half_width_parts.HALF_WIDTH_PARTS,
                                                **crt_bench.BENCH_PARTS}.items()]}

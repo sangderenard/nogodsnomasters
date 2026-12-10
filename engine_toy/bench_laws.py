@@ -38,6 +38,9 @@ KIND_PARAMETERS = {
     "crt-oscilloscope": lambda: dict(importlib.import_module("crt_scope_panel").PARAMS),
     "raster-source": lambda: dict(importlib.import_module("crt_raster_source").PARAMS),
     "tone-generator": lambda: dict(importlib.import_module("crt_tone_source").params()),
+    "ab-switch": lambda: dict(importlib.import_module("crt_ab_switch").PARAMS),
+    "stereo-sampler": lambda: dict(importlib.import_module("crt_sampler").PARAMS),
+    "speaker-cabinet": lambda: dict(importlib.import_module("crt_speaker").PARAMS),
 }
 
 

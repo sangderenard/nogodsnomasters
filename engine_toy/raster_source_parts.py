@@ -32,9 +32,7 @@ from machines import MachinePart
 PANEL_MARGIN = tone.PANEL_MARGIN
 FASCIA_INSET = tone.FASCIA_INSET
 LABEL_HALF, SOCKET_LABEL_HALF, LABEL_GAP = tone.LABEL_HALF, tone.SOCKET_LABEL_HALF, tone.LABEL_GAP
-#: the drive's bezel on the panel, and its slot
-DRIVE_HALF = (0.046, 0.011)
-SLOT_HALF = (0.032, 0.0018)
+DRIVE_HALF = lab.DRIVE_HALF
 #: the knobs (SIZE X, SIZE Y, CONTRAST, RATE), then X, Y, Z, SYNC and GND
 KNOBS = (("size_x", "SIZE X", "raster_x_amplitude", 0.05, False),
          ("size_y", "SIZE Y", "raster_y_amplitude", 0.05, False),
@@ -86,34 +84,11 @@ def raster_source():
                lab.law_board(identity, FRONT_HALF, DEPTH, {"module": "crt_raster_source",
                              "stages": ["raster_scan"], "rows": "sample"})]
     # ---- the floppy drive: its bezel, the slot, the eject button, the busy lamp
-    dx = ITEM_X[0]
-    bezel = MachinePart(
-        f"{identity}.disk_drive", "structural-member", (dx, ROW_Y, FACE_Z + 0.0015),
-        (*DRIVE_HALF, 0.0015), mass_kg=0.02, material="beige-wrinkle-paint", part_role="media-drive",
-        attributes={"media": {"kind": "floppy-3.5", "accepts": ["image"], "setting": "frame_store",
-                              "label": "DISK"},
-                    "shape": "rounded-loft", "loft_normal": list(AXIS), "loft_u": [1.0, 0.0, 0.0],
-                    "loft_half_m": list(DRIVE_HALF), "loft_radius_m": 0.002,
-                    "loft_profile_m": [[0.0, 0.0], [0.0015, 0.003], [0.003, 0.003]],
-                    "loft_cap": True,
-                    "loft_hole_m": [0.0, 0.003, SLOT_HALF[0], SLOT_HALF[1], 0.0008]})
-    slot = MachinePart(
-        f"{identity}.disk_slot", "structural-member", (dx, ROW_Y + 0.003, FACE_Z + 0.0005),
-        (*SLOT_HALF, 0.0005), mass_kg=0.001, material="black_matte_paint", part_role="structure")
-    eject = MachinePart(
-        f"{identity}.disk_eject", "structural-member",
-        (dx + DRIVE_HALF[0] - 0.009, ROW_Y - 0.005, FACE_Z + 0.0035), (0.005, 0.0022, 0.0015),
-        mass_kg=0.001, material="white-enamel", part_role="structure")
-    lamp = MachinePart(
-        f"{identity}.disk_busy_lamp", "structural-member",
-        (dx - DRIVE_HALF[0] + 0.008, ROW_Y - 0.005, FACE_Z + 0.0033), (0.0018, 0.0018, 0.0012),
-        mass_kg=0.0005, material="lamp-lens-green", part_role="structure",
-        attributes={"shape": "drum", "drum_axis": list(AXIS), "drum_radius_m": 0.0018,
-                    "drum_length_m": 0.0024})
-    m.parts += [bezel, slot, eject, lamp]
-    m.lines += [_contact(f"{identity}.fascia_holds_disk_drive", fascia.identity, bezel.identity),
-                *(_contact(f"{identity}.disk_drive_holds_{p.identity.rsplit('.', 1)[1]}",
-                           bezel.identity, p.identity) for p in (slot, eject, lamp))]
+    drive, drive_lines = lab.floppy_drive(identity, ITEM_X[0], ROW_Y, FACE_Z, {
+        "kind": "floppy-3.5", "accepts": ["image"], "setting": "frame_store", "label": "DISK"})
+    m.parts += drive
+    m.lines += [_contact(f"{identity}.fascia_holds_disk_drive", fascia.identity, drive[0].identity),
+                *drive_lines]
     # ---- the knobs
     for c, (role, label, column, step, multiplicative) in enumerate(KNOBS):
         x = cell_x(c)
