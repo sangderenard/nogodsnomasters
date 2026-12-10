@@ -11,9 +11,6 @@ import sympy as sp
 from crt_law_kit import LawSystem, s
 import crt_scope_panel as _panel
 
-#: what a page draws this screen with: one frame of `samples` landings, a
-#: `grid` x `grid` texel screen `span` metres across; the clock columns the
-#: runtime sets from its step (dt) and its frame (samples * dt)
 # A batch core runs all its rows every call, and the column-at-a-time batch
 # lane streams every operation through memory: 1024 texel rows keep the
 # columns in cache and waste at most 1023 rows a pass. Measured 2026-12-09
@@ -21,6 +18,9 @@ import crt_scope_panel as _panel
 # sweep frame's deposit 20 -> 10 ms (its last call was mostly padding).
 BATCH_ROWS = {"crt_texel": 1024, "crt_phosphor": 4096}
 
+#: what a page draws this screen with: one frame of `samples` landings, a
+#: `grid` x `grid` texel screen `span` metres across; the clock columns the
+#: runtime sets from its step (dt) and its frame (samples * dt)
 SCREEN = {"samples": _panel.SAMPLES, "grid": _panel.GRID, "span": _panel.SPAN,
           # the draw that runs this screen's texel and phosphor laws (engine_toy path)
           "draw": "crt_scope_web/scope_core.js",

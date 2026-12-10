@@ -245,6 +245,7 @@ WHOLE_PATCHES = (("patch_tone_a1", "tone_ch1/tone-generator.output.centre", f"{A
 STUDIO_SETUP = {"scope/xy_mode": 1.0,
                 "raster/raster_x_amplitude": 1.01, "raster/raster_y_amplitude": 0.557,
                 "scope/x_position_voltage": 19.0, "scope/y_position_voltage": -5.8}
+#: the speakers turned up from the scope's preamp level, to be heard
 SPEAKER_SETUP = {"speaker_left/volume": 10.0, "speaker_right/volume": 10.0}
 
 
@@ -332,8 +333,4 @@ BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
                "crt-rack-amp-bench": rack_amp_bench,
                "crt-rack-amp-bench/uncabled": lambda: rack_amp_bench(cabled=False)}
 
-
-#: how a bench is set up when its page opens (`placement/column`: value): the
-#: whole bench draws the raster source's picture, so its scope is in X-Y, and its
-#: speakers are turned up from the scope's preamp level to be heard
 

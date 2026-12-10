@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from src.compiler.nodus_canvas_kpn import (
     ORIGIN_PLUGIN, ROW_INPUT, ROW_OUTPUT, ROW_TOOL, CanvasDocument, CanvasEdge, CanvasModule,
-    CanvasNode, CanvasRow, _dtype_to_wire, serialize_canvas)
+    CanvasNode, CanvasRow, dtype_to_wire, serialize_canvas)
 
 #: a packet's element type
 PACKET = "float64"
@@ -43,17 +43,17 @@ def law_sockets(package):
 def bench_canvas(package, cables):
     """The bench's KPN as CANVAS V4 text, and each law socket's [module, contact].
     `cables` [{from, to}] are socket identities, either way round."""
-    wire = _dtype_to_wire(PACKET)
+    wire = dtype_to_wire(PACKET)
     sockets = law_sockets(package)
     doc = CanvasDocument()
     contacts = {}
     for k, (placement, kind) in enumerate(package["instances"].items()):
         ins, outs = sockets[placement]
         x, y = 40 + (k % 4) * GRID[0], 80 + (k // 4) * GRID[1]
-        rows = ([CanvasRow(kind=ROW_INPUT, tool=0)] * len(ins)
+        rows = ([CanvasRow(kind=ROW_INPUT, tool=0) for _ in ins]
                 + [CanvasRow(kind=ROW_TOOL, tool=0, tool_origin=ORIGIN_PLUGIN,
                              plugin_id=f"{TOOL_PREFIX}{kind}")]
-                + [CanvasRow(kind=ROW_OUTPUT, tool=0)] * len(outs))
+                + [CanvasRow(kind=ROW_OUTPUT, tool=0) for _ in outs])
         doc.modules.append(CanvasModule(x=x, y=y, in_count=len(ins), out_count=len(outs),
                                         label=f"{placement} ({kind})", rows=rows))
         doc.nodes.append(CanvasNode(node_id=k, module_idx=k, input_types=[wire] * len(ins),
