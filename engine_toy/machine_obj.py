@@ -89,6 +89,62 @@ def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
     return "".join(out), mtl
 
 
+def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
+    """The regions a machine page maps onto its photograph, in the coordinates
+    `part_obj` writes (the same yaw): each control (a knob: its law column and
+    label), each panel jack (the column it feeds), the region each keeps clear
+    for its label, and each screen's raster. A region's `points_m` are its
+    corners: a body's are its triangles' bounding box, a label region's and a
+    raster's the rectangle on the face it lies in."""
+    turn = _yaw(yaw_deg)
+    triangles = entry["triangles"]
+    vertices, owner = triangles["vertices_m"], triangles["body"]
+    import signal_ports
+    feeds = {j["jack"]: j["device_input"] for j in signal_ports.signal_jacks(entry["graph"])}
+
+    def box(index):
+        rows = [t for t in range(len(owner)) if owner[t] == index]
+        if not rows:
+            raise ValueError(f"{entry['key']}: body {index} has no triangles")
+        points = [vertices[9 * t + k:9 * t + k + 3] for t in rows for k in (0, 3, 6)]
+        lo = [min(p[a] for p in points) for a in range(3)]
+        hi = [max(p[a] for p in points) for a in range(3)]
+        return [list(turn(x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+                for z in (lo[2], hi[2])]
+
+    def rectangle(center, half, tangent=(1.0, 0.0, 0.0), up=(0.0, 1.0, 0.0)):
+        return [list(turn(*(center[a] + sx * half[0] * tangent[a] + sy * half[1] * up[a]
+                            for a in range(3))))
+                for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+
+    regions = []
+    for index, body in enumerate(entry["bodies"]):
+        ident = body["identity"]
+        if body["role"] == "control-knob":
+            regions.append({"id": ident, "role": "control", "control": body["control_role"],
+                            "label": body.get("control_label", ""),
+                            "law_column": body.get("law_column"), "points_m": box(index)})
+        elif body["role"] == "signal-jack":
+            regions.append({"id": ident, "role": "jack", "input": feeds.get(ident),
+                            "points_m": box(index)})
+        else:
+            screen = body.get("screen")
+            if screen:
+                face = next(p for p in entry["ports"]
+                            if p["part"] == ident and p["port_role"] == "screen-face")
+                half = 0.5 * float(screen["span_m"])
+                regions.append({"id": ident + ".raster", "role": "screen", "of": ident,
+                                 "grid": screen["grid"],
+                                 "points_m": rectangle(face["position"], (half, half),
+                                                       screen["tangent"])})
+            continue
+        if body.get("label_region"):
+            region = body["label_region"]
+            regions.append({"id": ident + ".label", "role": "label", "of": ident,
+                            "points_m": rectangle(region["center_m"], region["half_extent_m"])})
+    return regions
+
+
 def part_scene_archive(entry: dict, yaw_deg: float = 0.0) -> bytes:
     """The zip Studio's scene import reads: `<key>/<key>.obj` and its MTL."""
     obj, mtl = part_obj(entry, yaw_deg)

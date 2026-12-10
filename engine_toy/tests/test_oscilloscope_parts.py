@@ -166,12 +166,60 @@ def test_a_magnetic_tube_without_its_yoke_is_missing_the_deflection():
 
 
 # ---------------------------------------------------------------- drawing
-def test_bezel_and_fascia_do_not_overlap():
-    doc = _doc("lab_scope")
-    bezel = _node(doc, "chassis/crt-oscilloscope.bezel")
+@pytest.mark.parametrize("face", scope.FACES)
+def test_one_margin_round_the_screen_and_the_fascia(face):
+    """The case's edges, the bezel's window and the fascia are spaced by one
+    margin: left, between the screen and the controls, right, top and bottom."""
+    doc = scope.crt_machine("lab_scope", face=face).build_graph()
+    case = _node(doc, "chassis/crt-oscilloscope.case")
     fascia = _node(doc, "chassis/crt-oscilloscope.fascia")
-    assert bezel["reference_position"][0] + bezel["outer_radius_m"] <= \
-        fascia["reference_position"][0] - fascia["body_half_extent_m"][0]
+    (cx, cy, _), (hx, hy, _) = case["reference_position"], case["body_half_extent_m"]
+    (fx, fy, _), (fhx, fhy, _) = fascia["reference_position"], fascia["body_half_extent_m"]
+    window = {n["bezel_window_half_m"] for n in doc["nodes"] if "bezel_window_half_m" in n}
+    (w,) = window
+    bezels = [n for n in doc["nodes"] if "bezel_window_half_m" in n]
+    left = min(n["reference_position"][0] - (n.get("outer_radius_m") or n["body_half_extent_m"][0])
+               for n in bezels)
+    right = max(n["reference_position"][0] + (n.get("outer_radius_m") or n["body_half_extent_m"][0])
+                for n in bezels)
+    gaps = [left - (cx - hx), (fx - fhx) - right, (cx + hx) - (fx + fhx),
+            (cy + hy) - (fy + fhy), (fy - fhy) - (cy - hy)]
+    assert right - left == pytest.approx(2 * w)
+    assert gaps == pytest.approx([scope.PANEL_MARGIN] * 5)
+
+
+@pytest.mark.parametrize("product", PRODUCTS)
+def test_every_dial_and_jack_has_a_clear_label_region(product):
+    doc = _doc(product)
+    ident = scope.PRODUCTS[product]["identity"]
+    fascia = _node(doc, f"chassis/{ident}.fascia")
+    (cx, cy, _), (hx, hy, _) = fascia["reference_position"], fascia["body_half_extent_m"]
+    controls = [n for n in doc["nodes"] if n.get("part_role") in ("control-knob", "signal-jack")]
+    assert controls and all("label_region" in n for n in controls)
+    rect = lambda n: (lambda c, h: (c[0] - h[0], c[1] - h[1], c[0] + h[0], c[1] + h[1]))(
+        n["label_region"]["center_m"], n["label_region"]["half_extent_m"])
+    def body(n):
+        (x, y, _), r = n["reference_position"], n.get("drum_radius_m") or n["body_half_extent_m"][0]
+        return x - r, y - r, x + r, y + r
+    overlap = lambda a, b: a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+    for n in controls:
+        x0, y0, x1, y1 = rect(n)
+        assert cx - hx <= x0 and x1 <= cx + hx and cy - hy <= y0 and y1 <= cy + hy, n["identity"]
+        assert n["label_region"]["center_m"][2] == pytest.approx(scope.FACE_Z)
+        for other in controls:
+            assert not overlap(rect(n), body(other)), (n["identity"], other["identity"])
+            assert other is n or not overlap(rect(n), rect(other)), (n["identity"], other["identity"])
+
+
+def test_a_rectangular_tube_shows_the_whole_raster():
+    doc = scope.crt_machine("lab_scope", face="rectangular").build_graph()
+    face = _node(doc, "tube/electrostatic_tube.faceplate")
+    assert face["faceplate"] == "rectangular" and "shape" not in face
+    assert min(face["body_half_extent_m"][:2]) >= 0.5 * panel.SPAN
+    assert face["screen"] == _node(_doc("lab_scope"), "tube/electrostatic_tube.faceplate")["screen"]
+    top = _node(doc, "chassis/crt-oscilloscope.bezel_top")
+    assert top["reference_position"][1] - top["body_half_extent_m"][1] - face["reference_position"][1] \
+        >= 0.5 * panel.SPAN
 
 
 def test_tube_is_drawn_from_the_law_parameters():
@@ -239,8 +287,8 @@ def test_knobs_sit_on_the_fascia_clear_of_the_jacks(product):
 
 def test_scope_is_a_studio_instrument_not_an_optic():
     catalog = studio_parts.studio_part_catalog()
-    (entry,) = catalog["instruments"]
-    assert entry["key"] == "crt-oscilloscope"
+    entry, rectangular = catalog["instruments"]
+    assert (entry["key"], rectangular["key"]) == ("crt-oscilloscope", "crt-oscilloscope/rectangular-tube")
     assert entry["key"] not in {p["key"] for p in catalog["parts"]}
     t = entry["triangles"]
     assert len(t["vertices_m"]) == 9 * len(t["body"])

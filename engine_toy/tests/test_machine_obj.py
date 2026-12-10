@@ -54,3 +54,21 @@ def test_half_turn_shows_the_front(scope):
     first = lambda text: np.array([float(x) for x in next(l for l in text.splitlines() if l.startswith("v ")).split()[1:]])
     a, b = first(straight), first(turned)
     assert np.allclose([b[0], b[1], b[2]], [-a[0], a[1], -a[2]], atol=1e-6)
+
+
+def test_regions_name_every_control_jack_label_and_raster(scope):
+    regions = machine_obj.part_regions(scope, 180.0)
+    roles = {}
+    for r in regions:
+        roles.setdefault(r["role"], []).append(r)
+    knobs = [b for b in scope["bodies"] if b["role"] == "control-knob"]
+    assert sorted(r["control"] for r in roles["control"]) == sorted(b["control_role"] for b in knobs)
+    assert sorted(r["input"] for r in roles["jack"]) == ["signal", "x_signal"]
+    assert len(roles["label"]) == len(knobs) + len(roles["jack"])
+    (raster,) = roles["screen"]
+    xs = [p[0] for p in raster["points_m"]]
+    assert max(xs) - min(xs) == pytest.approx(0.12)
+    # the regions turn with the OBJ: a half turn puts the front at -Z
+    obj, _ = machine_obj.part_obj(scope, 180.0)
+    zs = [float(line.split()[3]) for line in obj.splitlines() if line.startswith("v ")]
+    assert all(p[2] == pytest.approx(min(zs), abs=0.03) for r in roles["label"] for p in r["points_m"])

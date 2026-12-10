@@ -60,11 +60,34 @@ BOARD = "fr4-laminate"
 BOARD_KG_M3 = 1850.0
 PANEL = "black_matte_paint"
 
-#: the case: half extents (m); the tube sits left of centre, the panel right
-CASE_HALF = (0.19, 0.11, 0.27)
-TUBE_X = -0.075
-#: the faceplate's drawn radius: the screen span with a margin for the bezel
+#: the faceplate's drawn radius (round tube) or half side (rectangular tube):
+#: the screen span with a margin for the bezel
 FACE_RADIUS = 0.075
+#: the tube's faceplate: a round tube, or a rectangular one whose window shows
+#: the whole raster
+FACES = ("round", "rectangular")
+#: the bezel's rim outside the faceplate; the window is the bezel's outer
+#: radius (round) or half side (rectangular)
+BEZEL_RIM = 0.012
+WINDOW_HALF = FACE_RADIUS + BEZEL_RIM
+#: the front's one margin: from the case's edges to the bezel and to the
+#: fascia, and between the bezel and the fascia
+PANEL_MARGIN = 0.023
+#: the fascia's grid: six columns of cells, each a knob (or jack) with a
+#: region under it for its label
+KNOB_COLUMNS = 6
+KNOB_RADIUS, KNOB_HEIGHT = 0.0075, 0.012
+CELL_PITCH = (0.028, 0.029)
+LABEL_HALF = (0.012, 0.0035)
+LABEL_GAP = 0.002
+FASCIA_INSET = 0.010
+FASCIA_HALF = (0.5 * KNOB_COLUMNS * CELL_PITCH[0] + FASCIA_INSET, WINDOW_HALF, 0.002)
+#: the case: half extents (m), made from what its front carries: margin,
+#: window, margin, fascia, margin across; margin, window, margin up
+CASE_HALF = (0.5 * (3 * PANEL_MARGIN + 2 * WINDOW_HALF + 2 * FASCIA_HALF[0]),
+             WINDOW_HALF + PANEL_MARGIN, 0.27)
+TUBE_X = -CASE_HALF[0] + PANEL_MARGIN + WINDOW_HALF
+FASCIA_X = CASE_HALF[0] - PANEL_MARGIN - FASCIA_HALF[0]
 FUNNEL_STEPS = 4
 #: where each bay's module seats in the chassis (the centre of its seat)
 BOARD_HALF = (0.07, 0.001, 0.09)
@@ -76,6 +99,45 @@ YOKE_DRIVER_STAGES = ("yoke_vertical_amp", "hout_edge", "hout_newton_1", "hout_n
 
 def _params(params):
     return {**panel.PARAMS, **(params or {})}
+
+
+def _face(face):
+    if face not in FACES:
+        raise ValueError(f"unknown faceplate {face!r}; known: {FACES}")
+    return face
+
+
+# ---------------------------------------------------------------------
+#  THE FRONT PANEL'S GRID
+# ---------------------------------------------------------------------
+def cell_x(column):
+    """The centre x of the fascia's grid column."""
+    return FASCIA_X - FASCIA_HALF[0] + FASCIA_INSET + (column + 0.5) * CELL_PITCH[0]
+
+
+def knob_y(row):
+    """The centre y of the knob in grid row `row`, counted from the top."""
+    return 2 * CASE_HALF[1] - PANEL_MARGIN - FASCIA_INSET - KNOB_RADIUS - row * CELL_PITCH[1]
+
+
+#: the jacks' row: along the fascia's bottom, their labels under them
+JACK_RADIUS = 0.006
+JACK_Y = PANEL_MARGIN + FASCIA_INSET + 2 * LABEL_HALF[1] + LABEL_GAP + JACK_RADIUS
+FACE_Z = CASE_HALF[2] + 2 * FASCIA_HALF[2]
+
+
+def label_region(x, y, radius):
+    """The panel region under a control, kept clear for its label: centre on
+    the fascia's face, half extents across and up, and the face's normal."""
+    return {"center_m": [x, y - radius - LABEL_GAP - LABEL_HALF[1], FACE_Z],
+            "half_extent_m": list(LABEL_HALF), "normal": [0.0, 0.0, 1.0]}
+
+
+def grid_rows():
+    """How many knob rows fit above the jacks' row."""
+    top = 2 * CASE_HALF[1] - PANEL_MARGIN - FASCIA_INSET
+    floor = JACK_Y + JACK_RADIUS + LABEL_GAP
+    return int((top - floor) // CELL_PITCH[1])
 
 
 def _tube_frame(p):
@@ -108,11 +170,14 @@ def _contact_pin(part, column, flow, position, direction, *, closure=""):
 # ---------------------------------------------------------------------
 #  THE TUBE
 # ---------------------------------------------------------------------
-def crt_tube(kind: str = "electrostatic", params: dict | None = None):
+def crt_tube(kind: str = "electrostatic", params: dict | None = None, face: str = "round"):
     """A monochrome tube: `electrostatic` (plates inside the neck, their pins
-    out on it) or `magnetic` (no plates; a seat on the neck for a yoke)."""
+    out on it) or `magnetic` (no plates; a seat on the neck for a yoke).
+    `face` is its faceplate: round, or rectangular over the whole raster. The
+    laws see only the faceplate's curvature and the screen's square span."""
     if kind not in ("electrostatic", "magnetic"):
         raise ValueError(f"unknown tube {kind!r}")
+    shape = _face(face)
     p = _params(params)
     axis_y, at = _tube_frame(p)
     ID = f"{kind}_tube"
@@ -186,11 +251,21 @@ def crt_tube(kind: str = "electrostatic", params: dict | None = None):
             _contact_pin(funnel, "supply_voltage", "in",
                          (TUBE_X, axis_y + float(radius), at(0.5 * float(lo + hi))), UP)
         m.parts.append(funnel)
-    face = drum("faceplate", screen_z, screen_z + face_t, FACE_RADIUS, GLASS, GLASS_KG_M3,
-                "screen", law=_law("crt_envelope", "crt_landing", "crt_aluminium", "crt_spot"),
-                screen={"face_normal": [0.0, 0.0, 1.0], "tangent": [1.0, 0.0, 0.0],
-                        "span_m": panel.SPAN, "grid": panel.GRID,
-                        "radius_of_curvature_m": p["faceplate_radius"], "emits": "luminance"})
+    def plate(name, z_lo, z_hi, half, material, density, role, **attributes):
+        """The rectangular faceplate's slab: a box across the tube's axis."""
+        extent = (half, half, 0.5 * (z_hi - z_lo))
+        return MachinePart(f"{ID}.{name}", "structural-member",
+                           (TUBE_X, axis_y, at(0.5 * (z_lo + z_hi))), extent,
+                           mass_kg=_box_mass(extent, density), material=material,
+                           part_role=role, attributes={"faceplate": shape, **attributes})
+
+    slab = drum if shape == "round" else plate
+    face_part = slab("faceplate", screen_z, screen_z + face_t, FACE_RADIUS, GLASS, GLASS_KG_M3,
+                     "screen", law=_law("crt_envelope", "crt_landing", "crt_aluminium", "crt_spot"),
+                     screen={"face_normal": [0.0, 0.0, 1.0], "tangent": [1.0, 0.0, 0.0],
+                             "span_m": panel.SPAN, "grid": panel.GRID,
+                             "radius_of_curvature_m": p["faceplate_radius"], "emits": "luminance"})
+    face = face_part
     _port(face, "face", "optical-screen", (TUBE_X, axis_y, at(screen_z + face_t)), AXIS,
           0.5 * panel.SPAN, mating=False, role="screen-face")
     # the tube rests in the chassis's cradle under its faceplate rim
@@ -198,7 +273,7 @@ def crt_tube(kind: str = "electrostatic", params: dict | None = None):
     m.parts.append(face)
     # the screen: the phosphor coat on the faceplate's inner face
     coat = 2e-5
-    m.parts.append(drum("phosphor", screen_z - coat, screen_z, FACE_RADIUS - 0.002,
+    m.parts.append(slab("phosphor", screen_z - coat, screen_z, FACE_RADIUS - 0.002,
                         "crt-phosphor", 4000.0, "phosphor-screen",
                         law=_law("crt_screen", "crt_texel", "crt_phosphor", rows="texel"),
                         controls=["fast_lifetime"]))
@@ -272,14 +347,14 @@ def _edge(board, k):
 
 
 def _front_jack(m, board, identity, column, k):
-    """A panel jack on the board's front edge, its path to the board's input."""
-    x, y, z = board.position
-    _hx, hy, hz = CASE_HALF
+    """A panel jack in the fascia's bottom row (grid column k), its path to
+    the board's input."""
     jack, path = signal_ports.build_signal_jack(
-        identity, (0.10 - 0.07 + 0.02 + 0.025 * k, 0.025, hz + 0.004 + 0.006),
+        identity, (cell_x(k), JACK_Y, FACE_Z + 0.006),
         device_part=board.identity, device_input=column, load_resistance_ohm=1.0e6,
         # an input with no gain stage of its own: the probe voltage is the column
         insert=signal_ports.PASS_THROUGH)
+    jack.attributes["label_region"] = label_region(cell_x(k), JACK_Y, JACK_RADIUS)
     m.parts.append(jack)
     m.lines += [path, _contact(f"{identity}.to_board", board.identity, jack.identity)]
 
@@ -340,9 +415,12 @@ def deflection_board(bay: str = "drive_b"):
 # ---------------------------------------------------------------------
 #  THE CHASSIS AND THE PRODUCTS
 # ---------------------------------------------------------------------
-def chassis(identity, label, note, controls, bays, params: dict | None = None):
+def chassis(identity, label, note, controls, bays, params: dict | None = None,
+            face: str = "round"):
     """The case, bezel and fascia with one knob per control, and a seat for
-    each bay named (the tube's cradle among them)."""
+    each bay named (the tube's cradle among them). The bezel fits the tube's
+    faceplate (`face`)."""
+    _face(face)
     p = _params(params)
     hx, hy, hz = CASE_HALF
     axis_y, at = _tube_frame(p)
@@ -359,44 +437,59 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None):
                       at(p["screen_z"] + 0.5 * p["faceplate_thickness"])), **BAYS}
     for bay in bays:
         _seat(case, bay, seats[bay], UP)
-    bezel = MachinePart(f"{identity}.bezel", "structural-member",
-                        (TUBE_X, axis_y, front + 0.003), (FACE_RADIUS + 0.012,) * 2 + (0.003,),
-                        mass_kg=0.05, material=PANEL, part_role="structure",
-                        attributes={"shape": "annulus", "annulus_axis": list(AXIS),
-                                    "outer_radius_m": FACE_RADIUS + 0.012,
-                                    "inner_radius_m": 0.5 * panel.SPAN * math.sqrt(2.0) * 0.98,
-                                    "thickness_m": 0.006})
-    panel_half = (0.085, hy - 0.006, 0.002)
+    # ---- the screen's bezel: a ring round a round faceplate, a frame of four
+    # bars round a rectangular one; either way its window is WINDOW_HALF
+    if face == "round":
+        bezels = [MachinePart(f"{identity}.bezel", "structural-member",
+                              (TUBE_X, axis_y, front + 0.003), (WINDOW_HALF, WINDOW_HALF, 0.003),
+                              mass_kg=0.05, material=PANEL, part_role="structure",
+                              attributes={"shape": "annulus", "annulus_axis": list(AXIS),
+                                          "outer_radius_m": WINDOW_HALF,
+                                          "inner_radius_m": FACE_RADIUS - 0.002,
+                                          "thickness_m": 0.006, "bezel_window_half_m": WINDOW_HALF})]
+    else:
+        inner = 0.5 * panel.SPAN + 0.002
+        rim = 0.5 * (WINDOW_HALF - inner)
+        bars = {"top": ((0.0, inner + rim), (WINDOW_HALF, rim)),
+                "bottom": ((0.0, -inner - rim), (WINDOW_HALF, rim)),
+                "left": ((-inner - rim, 0.0), (rim, inner)),
+                "right": ((inner + rim, 0.0), (rim, inner))}
+        bezels = [MachinePart(f"{identity}.bezel_{side}", "structural-member",
+                              (TUBE_X + dx, axis_y + dy, front + 0.003), (hx_, hy_, 0.003),
+                              mass_kg=_box_mass((hx_, hy_, 0.003), 2700.0), material=PANEL,
+                              part_role="structure", attributes={"bezel_window_half_m": WINDOW_HALF})
+                  for side, ((dx, dy), (hx_, hy_)) in bars.items()]
     fascia = MachinePart(f"{identity}.fascia", "structural-member",
-                         (hx - panel_half[0] - 0.006, hy, front + panel_half[2]), panel_half,
-                         mass_kg=_box_mass(panel_half, 2700.0), material=PANEL,
+                         (FASCIA_X, hy, front + FASCIA_HALF[2]), FASCIA_HALF,
+                         mass_kg=_box_mass(FASCIA_HALF, 2700.0), material=PANEL,
                          part_role="structure")
-    m.parts = [case, bezel, fascia]
+    m.parts = [case, *bezels, fascia]
     # ---- knobs: one drum per control of the installed modules, six columns
-    # from the top
-    radius, height = 0.0075, 0.012
-    face_z = front + 2 * panel_half[2]
-    x0 = fascia.position[0] - panel_half[0] + 0.02
+    # from the top, each with the region under it kept for its label
+    if len(controls) > KNOB_COLUMNS * grid_rows():
+        raise ValueError(f"{identity}: {len(controls)} controls; the fascia holds "
+                         f"{KNOB_COLUMNS * grid_rows()}")
     rows = {name: row for name, *row in panel.CONTROLS}
     for index, name in enumerate(controls):
         step, multiplicative, label_ = rows[name]
-        column, row = index % 6, index // 6
+        column, row = index % KNOB_COLUMNS, index // KNOB_COLUMNS
+        x, y = cell_x(column), knob_y(row)
         knob = MachinePart(f"{identity}.knob_{name}", "structural-member",
-                           (x0 + 0.027 * column, 2 * hy - 0.025 - 0.025 * row,
-                            face_z + 0.5 * height),
-                           (radius, radius, 0.5 * height),
-                           mass_kg=_drum_mass(radius, height, 2700.0), material="aluminium",
+                           (x, y, FACE_Z + 0.5 * KNOB_HEIGHT),
+                           (KNOB_RADIUS, KNOB_RADIUS, 0.5 * KNOB_HEIGHT),
+                           mass_kg=_drum_mass(KNOB_RADIUS, KNOB_HEIGHT, 2700.0), material="aluminium",
                            part_role="control-knob",
                            attributes={"shape": "drum", "drum_axis": list(AXIS),
-                                       "drum_radius_m": radius, "drum_length_m": height,
+                                       "drum_radius_m": KNOB_RADIUS, "drum_length_m": KNOB_HEIGHT,
                                        "control_role": name, "control_label": label_,
                                        "control_step": step,
                                        "control_multiplicative": multiplicative,
-                                       "law_column": name})
+                                       "law_column": name,
+                                       "label_region": label_region(x, y, KNOB_RADIUS)})
         m.parts.append(knob)
         m.lines.append(_contact(f"{identity}.fascia_holds_{name}", fascia.identity,
                                 knob.identity))
-    for part in (bezel, fascia):
+    for part in (*bezels, fascia):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
                                 case.identity, part.identity))
     return m
@@ -420,16 +513,16 @@ PRODUCTS = {
 }
 
 
-def product_modules(product: str, params: dict | None = None):
+def product_modules(product: str, params: dict | None = None, face: str = "round"):
     """[(placement name, module, bay, host)] for a product, and the harness
     columns its builder wires."""
     if product == "lab_scope":
-        return ([("tube", crt_tube("electrostatic", params), "tube", "chassis"),
+        return ([("tube", crt_tube("electrostatic", params, face), "tube", "chassis"),
                  ("hv", hv_supply(), "hv", "chassis"),
                  ("drive", scope_amplifier(), "drive_a", "chassis")],
                 ("x_deflection_voltage", "y_deflection_voltage", "blank", "supply_voltage"))
     if product == "tv_set":
-        return ([("tube", crt_tube("magnetic", params), "tube", "chassis"),
+        return ([("tube", crt_tube("magnetic", params, face), "tube", "chassis"),
                  ("yoke", deflection_yoke(params), "yoke", "tube"),
                  ("hv", hv_supply(), "hv", "chassis"),
                  ("receiver", tv_receiver(), "drive_a", "chassis"),
@@ -439,13 +532,14 @@ def product_modules(product: str, params: dict | None = None):
     raise KeyError(f"unknown CRT product {product!r}; known: {sorted(PRODUCTS)}")
 
 
-def crt_machine(product: str = "lab_scope", params: dict | None = None):
-    """A CRT product at an operating point (default: the panel's PARAMS)."""
-    modules, columns = product_modules(product, params)
+def crt_machine(product: str = "lab_scope", params: dict | None = None, face: str = "round"):
+    """A CRT product at an operating point (default: the panel's PARAMS), its
+    tube's faceplate round or rectangular (`face`)."""
+    modules, columns = product_modules(product, params, face)
     info = PRODUCTS[product]
     controls = modular.controls_of([m for _n, m, _b, _h in modules])
     bays = [bay for _n, _m, bay, host in modules if host == "chassis"]
-    root = chassis(info["identity"], info["label"], info["note"], controls, bays, params)
+    root = chassis(info["identity"], info["label"], info["note"], controls, bays, params, face)
     return modular.assemble(info["identity"], info["label"], info["note"], ("chassis", root),
                             [modular.Fit(name, m, bay, host) for name, m, bay, host in modules],
                             columns)
@@ -460,4 +554,7 @@ def tv_set(params: dict | None = None):
     return crt_machine("tv_set", params)
 
 
-OSCILLOSCOPE_PARTS = {"crt-oscilloscope": oscilloscope}
+#: the Studio's bench instruments: the lab scope with each faceplate
+OSCILLOSCOPE_PARTS = {"crt-oscilloscope": oscilloscope,
+                      "crt-oscilloscope/rectangular-tube":
+                          lambda: crt_machine("lab_scope", face="rectangular")}
