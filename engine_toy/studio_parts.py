@@ -32,6 +32,7 @@ import light_table_parts as ltp
 import oscilloscope_parts
 import tone_generator_parts
 import crt_bench
+import raster_source_parts
 import studio_materials
 
 SCHEMA = "engine_toy.light-table-studio-parts.v1"
@@ -84,6 +85,8 @@ DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "s
                 # a tone generator's readout, switch positions, tuning and output
                 "readout", "control_positions", "control_sweep_deg", "control_carry",
                 "setting", "pointer_angle_deg",
+                # a raster source's disk drive: the medium a page loads a file through
+                "media",
                 # panel connectors: what a socket is and carries
                 "connector", "connector_gender", "connector_flow", "carries")
 
@@ -181,4 +184,5 @@ def studio_part_catalog() -> dict:
             "instruments": [studio_part(key, build())
                             for key, build in {**oscilloscope_parts.OSCILLOSCOPE_PARTS,
                                                **tone_generator_parts.TONE_GENERATOR_PARTS,
+                                               **raster_source_parts.RASTER_SOURCE_PARTS,
                                                **crt_bench.BENCH_PARTS}.items()]}

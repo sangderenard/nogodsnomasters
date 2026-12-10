@@ -1,0 +1,80 @@
+"""The raster video source: a frame store and its scan generator, an external
+instrument that turns a lab scope into a picture monitor through its X-Y
+inputs and its Z axis.
+
+A picture is read from a floppy disk into the frame store: `raster_pixels`
+by `raster_lines` brightness values (0 black .. 1 white). The scan walks it
+line by line, top line first, at `raster_pixel_rate` pixels a second; each
+line is followed by a horizontal retrace of `raster_h_retrace` pixel times,
+each frame by a vertical retrace of `raster_v_retrace` line times.
+
+Outputs, volts at the instrument's BNCs:
+  raster_x     the line ramp: -raster_x_amplitude at a line's first pixel to
+               +raster_x_amplitude at its last, swinging back through the
+               retrace (a real sawtooth's flyback, not a jump);
+  raster_y     the frame ramp: +raster_y_amplitude on the top line down to
+               -raster_y_amplitude on the bottom, back up through the
+               vertical retrace;
+  raster_z     the brightness for a scope's Z axis, positive to blank (a lab
+               scope's polarity, crt_emitter): `raster_z_black` volts for
+               black, `raster_z_white` for white, `raster_z_blank` through
+               both retraces;
+  raster_sync  `raster_sync_level` volts through the horizontal retrace,
+               0 otherwise (a line sync for EXT TRIG).
+
+`raster_video` is the frame store's value at this step's position: the
+caller's lookup, from the last step's `raster_pixel` and `raster_line` (the
+same rule as the TV station's `station_video`, crt_tv_board). The disk is
+data, not law.
+"""
+import sympy as sp
+
+from crt_law_kit import LawSystem, s
+
+LAW = LawSystem()
+let = LAW.let
+
+px, ln = s("raster_pixel"), s("raster_line")
+n_px, n_ln = s("raster_pixels"), s("raster_lines")
+line_len = n_px + s("raster_h_retrace")
+frame_len = n_ln + s("raster_v_retrace")
+
+# ---- the scan position: advance, wrap the line, step the frame
+x_adv = px + s("dt")*s("raster_pixel_rate")
+wrap = x_adv >= line_len
+let("raster_pixel_next", sp.Piecewise((x_adv - line_len, wrap), (x_adv, True)))
+let("raster_line_next", sp.Piecewise(
+    (sp.Piecewise((0, ln + 1 >= frame_len), (ln + 1, True)), wrap), (ln, True)))
+
+# ---- the ramps, from the position this step reads
+h_trace = px < n_px
+v_trace = ln < n_ln
+h_unit = sp.Piecewise((px/n_px, h_trace), (1 - (px - n_px)/s("raster_h_retrace"), True))
+v_unit = sp.Piecewise((ln/n_ln, v_trace), (1 - (ln - n_ln)/s("raster_v_retrace"), True))
+let("raster_x_next", s("raster_x_amplitude")*(2*h_unit - 1))
+let("raster_y_next", s("raster_y_amplitude")*(1 - 2*v_unit))
+
+# ---- brightness and sync
+video = sp.Min(sp.Max(s("raster_video"), 0), 1)
+let("raster_z_next", sp.Piecewise(
+    (s("raster_z_black") + (s("raster_z_white") - s("raster_z_black"))*video, sp.And(h_trace, v_trace)),
+    (s("raster_z_blank"), True)))
+let("raster_sync_next", sp.Piecewise((s("raster_sync_level"), sp.Not(h_trace)), (0, True)))
+
+STAGES = (
+    ("raster_scan", ["raster_x_next", "raster_y_next", "raster_z_next", "raster_sync_next",
+                     "raster_pixel_next", "raster_line_next"]),
+)
+
+#: the panel's defaults: a 64 x 48 frame, the size the scope draws in real
+#: time, about 12 frames a second at 48 kHz
+PARAMS = dict(
+    raster_pixel=0.0, raster_line=0.0, raster_video=0.0,
+    raster_pixels=64.0, raster_lines=48.0, raster_h_retrace=8.0, raster_v_retrace=4.0,
+    raster_pixel_rate=48000.0, raster_x_amplitude=0.5, raster_y_amplitude=0.4,
+    raster_z_black=5.0, raster_z_white=-1.0, raster_z_blank=8.0, raster_sync_level=1.0,
+)
+
+
+def stage_laws():
+    return LAW.stage_laws(STAGES)

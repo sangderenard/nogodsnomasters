@@ -141,6 +141,11 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
             regions.append({"id": ident, "role": "readout", **body["readout"],
                             "points_m": box(index)})
             continue
+        elif body["role"] == "media-drive":
+            # a slot the page loads a file through: the medium and what it holds
+            regions.append({"id": ident, "role": "media", **body["media"],
+                            "points_m": box(index)})
+            continue
         elif body["role"] in ("bnc-jack", "ground-post", "power-inlet"):
             # a socket a cable lands on: what it carries, in or out
             regions.append({"id": ident, "role": "connector", "connector": body["connector"],

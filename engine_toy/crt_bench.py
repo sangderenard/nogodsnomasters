@@ -18,8 +18,9 @@ from __future__ import annotations
 import numpy as np
 
 import oscilloscope_parts as scope
+import raster_source_parts as raster
 import tone_generator_parts as tone
-from bench_cables import bnc_cable
+from bench_cables import bnc_cable, machine_box, plug_box
 from light_table_scene import Placement, compose
 from modular_assembly import AssembledMachine
 
@@ -63,21 +64,57 @@ def _top(doc, port):
     return port["position"][1] >= max(p["position"][1] for p in seats) - 1e-12
 
 
-def crt_bench():
-    """The bench as one machine: three instruments and four cables."""
-    placements = [Placement("scope", scope.oscilloscope(), (0.0, 0.0, 0.0))]
-    for name in ("tone_ch1", "tone_ch2"):
-        placements.append(_stand_on(compose(placements), tone.tone_generator(), name))
+def stacked_bench(identity, label, note, stack, patches):
+    """A bench: `stack` (placement name, machine) bottom up, each standing on
+    the one below, and `patches` (name, from socket, to socket, slack), each
+    a BNC cable routed round the instruments and the other plugs."""
+    (bottom, machine), *upper = stack
+    placements = [Placement(bottom, machine, (0.0, 0.0, 0.0))]
+    for name, machine in upper:
+        placements.append(_stand_on(compose(placements), machine, name))
     doc = compose(placements)
     ports = _ports(doc)
-    cables = [Placement(name, bnc_cable(name, ports[a], ports[b], slack_fraction=slack),
+    # what each cable can meet: the instruments' boxes, and every other plug
+    machines = [machine_box(doc, pl.name) for pl in placements]
+    plugs = {(name, end): plug_box(ports[socket]) for name, a, b, _s in patches
+             for end, socket in (("a", a), ("b", b))}
+    cables = [Placement(name, bnc_cable(name, ports[a], ports[b], slack_fraction=slack,
+                                        boxes=machines + [box for (other, _e), box in plugs.items()
+                                                          if other != name]),
                         (0.0, 0.0, 0.0))
-              for name, a, b, slack in PATCHES]
+              for name, a, b, slack in patches]
     doc = compose([*placements, *cables])
-    doc.update(identity="crt-bench", label="CRT bench")
-    return AssembledMachine("crt-bench", "CRT bench",
-                            "A lab scope with two tone generators stacked on it, patched into "
-                            "CH1, CH2 and EXT TRIG, the generators sharing one reference.", doc)
+    doc.update(identity=identity, label=label)
+    return AssembledMachine(identity, label, note, doc)
 
 
-BENCH_PARTS = {"crt-bench": crt_bench}
+def crt_bench():
+    """The tone bench: the scope, two generators and four cables."""
+    return stacked_bench(
+        "crt-bench", "CRT bench",
+        "A lab scope with two tone generators stacked on it, patched into CH1, CH2 and "
+        "EXT TRIG, the generators sharing one reference.",
+        [("scope", scope.oscilloscope()), ("tone_ch1", tone.tone_generator()),
+         ("tone_ch2", tone.tone_generator())], PATCHES)
+
+
+#: the picture monitor's patches: X and Y into the X-Y inputs, Z round the
+#: back into the Z axis
+RASTER_PATCHES = (("patch_x", "raster/raster-source.x_output.centre",
+                   "scope/drive/scope_amplifier.ch2_jack.centre", 0.25),
+                  ("patch_y", "raster/raster-source.y_output.centre",
+                   "scope/drive/scope_amplifier.ch1_jack.centre", 0.25),
+                  ("patch_z", "raster/raster-source.z_output.centre",
+                   "scope/chassis/crt-oscilloscope.z_axis_input.centre", 0.35))
+
+
+def raster_bench():
+    """The picture monitor: the scope with the raster source on it."""
+    return stacked_bench(
+        "crt-raster-bench", "CRT picture bench",
+        "A lab scope in X-Y with the raster video source stacked on it: X OUT to CH2, "
+        "Y OUT to CH1, Z OUT round the back to the Z axis.",
+        [("scope", scope.oscilloscope()), ("raster", raster.raster_source())], RASTER_PATCHES)
+
+
+BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench}

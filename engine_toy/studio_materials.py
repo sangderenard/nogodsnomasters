@@ -81,6 +81,9 @@ BRIDGE = {
     # the page's
     "lcd-reflector": {"studio": "reference_gray18_matte", "optical": None, "milspec": None,
                       "em": None},
+    # an indicator lamp's lens (a disk drive's busy light)
+    "lamp-lens-green": {"studio": "reference_green_matte", "optical": None, "milspec": None,
+                        "em": None},
     "white-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None,
                      "em": None},
     # signal_ports.build_signal_jack's body until a jack part is chosen

@@ -5,8 +5,8 @@ ports, as a placed instrument's graph gives them: identity, position,
 direction out of the panel), puts a plug on each, and hangs the coax
 between the plugs' tails as a uniform inextensible cable
 (light_table_cabling.relaxed_cable_route: a catenary, lying on the bench
-where it reaches it), its length the straight distance plus the cable's
-slack. Each plug leaves its socket straight along the socket's axis (a BNC
+where it reaches it, draped over the machines' and other plugs' boxes it
+meets), its length the straight distance plus the cable's slack. Each plug leaves its socket straight along the socket's axis (a BNC
 plug and its strain relief are rigid), so the route starts where the strain
 relief ends.
 
@@ -28,10 +28,35 @@ PLUG_RADIUS, PLUG_LENGTH, RELIEF_LENGTH = 0.0065, 0.024, 0.018
 COAX_RADIUS = 0.0025
 
 
-def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48):
+def plug_box(port):
+    """The axis-aligned box a plug in socket `port` occupies: an obstacle for
+    every other cable."""
+    at = np.asarray(port["position"], np.float64)
+    out = np.asarray(port["direction"], np.float64)
+    out = out / np.linalg.norm(out)
+    tail = at + out * (PLUG_LENGTH + RELIEF_LENGTH)
+    pad = PLUG_RADIUS * np.sqrt(np.clip(1.0 - out * out, 0.0, 1.0))
+    return (np.minimum(at, tail) - pad).tolist(), (np.maximum(at, tail) + pad).tolist()
+
+
+def machine_box(doc, placement=None):
+    """The axis-aligned box round a machine's bodies (one placement's, in a
+    composed document): an obstacle a cable drapes over or hangs beside."""
+    lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
+    for n in doc["nodes"]:
+        if placement is not None and n.get("placement") != placement:
+            continue
+        c = np.asarray(n["reference_position"], np.float64)
+        h = np.asarray(n.get("body_half_extent_m", (0, 0, 0)), np.float64)
+        lo, hi = np.minimum(lo, c - h), np.maximum(hi, c + h)
+    return lo.tolist(), hi.tolist()
+
+
+def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, boxes=()):
     """A BNC patch cable from socket port `a` to socket port `b` (each a port
     record: identity, position, direction out of its panel, role
-    "bnc-centre"), routed when made."""
+    "bnc-centre"), routed when made, draped over any of `boxes` (machine
+    and other plugs' boxes, plug_box / machine_box) its hanging route meets."""
     ends = []
     for name, port in (("a", a), ("b", b)):
         if port.get("port_role", port.get("role")) != "bnc-centre":
@@ -43,7 +68,7 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48):
         ends.append((name, port, at, out, at + out * (PLUG_LENGTH + RELIEF_LENGTH)))
     tails = [e[4] for e in ends]
     route = relaxed_cable_route(tails[0], tails[1], slack_fraction=slack_fraction,
-                                samples=samples, floor_y=floor_y)
+                                samples=samples, floor_y=floor_y, boxes=boxes)
     parts = []
     for name, port, at, out, tail in ends:
         centre = at + out * 0.5 * (PLUG_LENGTH + RELIEF_LENGTH)

@@ -104,3 +104,25 @@ def test_ends_on_one_vertical_line_hang_as_a_fold():
     points = relaxed_cable_route((0, 1, 0), (0, 0.5, 0), slack_fraction=0.5, samples=64)
     assert route_length_m(points) == pytest.approx(0.75, rel=1e-9)
     assert min(p[1] for p in points) == pytest.approx(0.5 - 0.125, abs=0.01)
+
+
+def test_a_cable_drapes_over_a_box_in_its_way_at_its_length():
+    import numpy as np
+    from light_table_cabling import _inside
+    box = ((0.35, 0.6, -0.2), (0.65, 0.95, 0.2))
+    route = relaxed_cable_route((0, 1, 0), (1, 1, 0), slack_fraction=0.3, samples=48,
+                                floor_y=0.0, boxes=[box])
+    points = np.asarray(route)
+    boxes = [(np.asarray(box[0]), np.asarray(box[1]))]
+    assert not any(_inside(q, boxes) is not None for q in points)
+    assert route_length_m(route) == pytest.approx(1.3, rel=1e-6)
+    over = points[(points[:, 0] > 0.36) & (points[:, 0] < 0.64)]
+    assert len(over) and np.all(over[:, 1] >= 0.95)          # resting on its top
+    assert np.allclose(points[:, 2], 0.0)
+
+
+def test_a_box_out_of_the_way_leaves_the_catenary_alone():
+    free = relaxed_cable_route((0, 1, 0), (1, 1, 0), slack_fraction=0.3, samples=48, floor_y=0.0)
+    beside = relaxed_cable_route((0, 1, 0), (1, 1, 0), slack_fraction=0.3, samples=48, floor_y=0.0,
+                                 boxes=[((0.3, 0.0, 0.5), (0.7, 0.5, 0.9))])
+    assert beside == free

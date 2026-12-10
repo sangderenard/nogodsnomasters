@@ -47,7 +47,7 @@ def _catenary_parameter(span, height, length):
     return span / (2.0 * u)
 
 
-def relaxed_cable_route(a, b, *, slack_fraction=0.12, samples=24, floor_y=None):
+def relaxed_cable_route(a, b, *, slack_fraction=0.12, samples=24, floor_y=None, boxes=()):
     """Return a hanging cable's centreline between two terminals, its length
     the chord's plus the authored slack.
 
@@ -63,7 +63,12 @@ def relaxed_cable_route(a, b, *, slack_fraction=0.12, samples=24, floor_y=None):
     as a fold. Points are evenly spaced along the cable, and the curve is
     solved for the length that makes the sampled polyline itself the
     authored length, so the electrical and the drawn route agree exactly.
-    Other obstacle contacts are not modeled here.
+
+    `boxes` are obstacles, each an axis-aligned box (lo xyz, hi xyz): a
+    machine's case, a plug standing off a panel. When the hanging route runs
+    through one, the cable drapes instead (`drape_cable`): it is relaxed
+    under gravity from that route with its links' lengths held, kept out of
+    every box and above the support.
     """
     a, b = tuple(float(v) for v in a), tuple(float(v) for v in b)
     if len(a) != 3 or len(b) != 3 or not all(map(math.isfinite, a + b)):
@@ -88,7 +93,73 @@ def relaxed_cable_route(a, b, *, slack_fraction=0.12, samples=24, floor_y=None):
         hi = 2.0 * hi
     length = _bisect(lambda n: route_length_m(_cable_points(a, b, n, samples, floor_y)) - target,
                      lo, hi, steps=80)
-    return _cable_points(a, b, length, samples, floor_y)
+    points = _cable_points(a, b, length, samples, floor_y)
+    boxes = [(np.asarray(lo, np.float64), np.asarray(hi, np.float64)) for lo, hi in boxes]
+    if any(_inside(np.asarray(p), boxes) is not None for p in points[1:-1]):
+        points = drape_cable(points, boxes, floor_y=floor_y)
+    return points
+
+
+def _inside(p, boxes, margin=0.0):
+    """The first box `p` is inside (by more than `margin`), or None."""
+    for k, (lo, hi) in enumerate(boxes):
+        if np.all(p > lo - margin) and np.all(p < hi + margin):
+            return k
+    return None
+
+
+def drape_cable(points, boxes, *, floor_y=None, iterations=2500, clearance=0.002):
+    """Lay a cable from above onto obstacles: the polyline `points` gives its
+    ends, its sample count and its length.
+
+    Position-based, as a cable is paid out: it starts taut between its ends
+    and its links lengthen to their share of the full length while gravity
+    pulls the free points down; after each step the points are projected
+    back onto the constraints: each link its current length, the ends on
+    their terminals, no point inside a box (`clearance` off the nearest face
+    it can leave by, which is never the bottom: it came from above) or
+    below the support. What is left is the cable resting on what it met,
+    its length the authored one."""
+    given = np.asarray(points, np.float64)
+    count = len(given)
+    rest_full = float(np.linalg.norm(np.diff(given, axis=0), axis=1).sum()) / (count - 1)
+    a, b = given[0].copy(), given[-1].copy()
+    rest_taut = float(np.linalg.norm(b - a)) / (count - 1)
+    t = np.linspace(0.0, 1.0, count)[:, None]
+    p = a + (b - a) * t
+    lo = np.array([q[0] for q in boxes]).reshape(-1, 3) - clearance
+    hi = np.array([q[1] for q in boxes]).reshape(-1, 3) + clearance
+    pay, settle = int(0.6 * iterations), iterations // 4
+
+    def keep_out(q):
+        if len(lo):
+            inside = np.all((q[:, None, :] > lo) & (q[:, None, :] < hi), axis=2)   # (n, boxes)
+            for k in np.flatnonzero(inside.any(axis=1)):
+                if k in (0, count - 1):
+                    continue
+                box = int(np.flatnonzero(inside[k])[0])
+                gaps = np.concatenate([q[k] - lo[box], hi[box] - q[k]])
+                gaps[1] = np.inf
+                face = int(np.argmin(gaps))
+                q[k, face % 3] = lo[box, face % 3] if face < 3 else hi[box, face % 3]
+        if floor_y is not None:
+            np.maximum(q[:, 1], floor_y, out=q[:, 1])
+
+    for step in range(iterations):
+        rest = rest_taut + (rest_full - rest_taut) * min(1.0, step / pay)
+        if step < iterations - settle:
+            p[1:-1, 1] -= 0.2 * rest
+        for _ in range(6 if step < iterations - settle else 16):
+            d = np.diff(p, axis=0)
+            n = np.linalg.norm(d, axis=1, keepdims=True)
+            fix = np.where(n > 0, (n - rest) / np.maximum(n, 1e-15), 0.0) * d
+            move = np.zeros_like(p)
+            move[:-1] += 0.5 * fix
+            move[1:] -= 0.5 * fix
+            p += move
+            p[0], p[-1] = a, b
+            keep_out(p)
+    return tuple(tuple(float(v) for v in q) for q in p)
 
 
 def _cable_points(a, b, length, samples, floor_y):

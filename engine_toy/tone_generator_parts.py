@@ -38,22 +38,24 @@ WAVE_SWEEP_DEG = 120.0
 #: frequency readout: 00000.00 Hz (0.01 to 20000 Hz)
 INTEGER_DIGITS, DECIMAL_DIGITS = 5, 2
 
-PANEL_MARGIN = 0.023
-FASCIA_INSET = 0.010
-CELL_PITCH = 0.028
-LABEL_HALF = (0.011, 0.0035)
-LABEL_GAP = 0.002
-READOUT_HALF = (0.040, 0.011)
-READOUT_GAP = 0.008
-JACK_RADIUS = 0.006
+#: a small box: a narrow margin round one snug control strip
+PANEL_MARGIN = 0.010
+FASCIA_INSET = 0.005
+#: each cell's width: three knobs, then the two BNCs and the ground post
+CELL_WIDTHS = (0.024, 0.024, 0.024, 0.020, 0.020, 0.020)
+LABEL_HALF = (0.010, 0.0032)
+SOCKET_LABEL_HALF = (0.0085, 0.0032)
+LABEL_GAP = 0.0015
+READOUT_HALF = (0.036, 0.010)
+READOUT_GAP = 0.006
 KNOB_CELL = 2 * lab.SCALE_RING[1] + LABEL_GAP + 2 * LABEL_HALF[1]
-#: the row: inset, readout, gap, wave, coarse, fine, output, sync, ground, inset across;
-#: a knob's cell (the knob and its label) up
-FASCIA_HALF = (0.5 * (2 * FASCIA_INSET + 2 * READOUT_HALF[0] + READOUT_GAP + 6 * CELL_PITCH),
+#: the strip: inset, readout, gap, the cells, inset across; a knob's cell
+#: (the knob and its label) up
+FASCIA_HALF = (0.5 * (2 * FASCIA_INSET + 2 * READOUT_HALF[0] + READOUT_GAP + sum(CELL_WIDTHS)),
                0.5 * (2 * FASCIA_INSET + KNOB_CELL))
 FRONT_HALF = (FASCIA_HALF[0] + PANEL_MARGIN + lab.BORDER,
               FASCIA_HALF[1] + PANEL_MARGIN + lab.BORDER)
-DEPTH = 0.12
+DEPTH = 0.09
 FRONT_Y = lab.front_y(FRONT_HALF)
 FACE_Z = DEPTH + lab.FASCIA_THICKNESS
 #: the row's centre line: the knobs' centres, and the readout's and jack's
@@ -64,13 +66,13 @@ def cell_x(k):
     """The centre x of the k-th control cell (0 wave, 1 coarse, 2 fine, 3 output,
     4 sync, 5 ground)."""
     return (-FASCIA_HALF[0] + FASCIA_INSET + 2 * READOUT_HALF[0] + READOUT_GAP
-            + (k + 0.5) * CELL_PITCH)
+            + sum(CELL_WIDTHS[:k]) + 0.5 * CELL_WIDTHS[k])
 
 
-def label_region(x, y, radius):
+def label_region(x, y, radius, half=LABEL_HALF):
     """The region under a control (radius from its centre) kept for its label."""
-    return {"center_m": [x, y - radius - LABEL_GAP - LABEL_HALF[1], FACE_Z + 0.0002],
-            "half_extent_m": list(LABEL_HALF), "normal": list(AXIS)}
+    return {"center_m": [x, ROW_Y - lab.SCALE_RING[1] - LABEL_GAP - half[1], FACE_Z + 0.0002],
+            "half_extent_m": list(half), "normal": list(AXIS)}
 
 
 def tone_generator():
@@ -119,7 +121,7 @@ def tone_generator():
         m.lines += [*lines, _contact(f"{identity}.fascia_holds_{role}", fascia.identity,
                                      parts[0].identity)]
     # ---- the outputs and the ground post, last in the row
-    region = lambda k: label_region(cell_x(k), ROW_Y, lab.SCALE_RING[1])  # noqa: E731
+    region = lambda k: label_region(cell_x(k), ROW_Y, lab.SCALE_RING[1], SOCKET_LABEL_HALF)  # noqa: E731
     output = lab.bnc_jack(identity, "output", cell_x(3), ROW_Y, FACE_Z, AXIS, label="OUTPUT",
                           carries="output", flow="out", label_region=region(3))
     sync = lab.bnc_jack(identity, "sync_output", cell_x(4), ROW_Y, FACE_Z, AXIS, label="SYNC",
