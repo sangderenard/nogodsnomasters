@@ -9,7 +9,7 @@ from PIL import Image
 import bench_package
 import crt_bench
 import machine_origin
-from src.compiler.machine_product import law_equations, load_machine_origin
+from src.compiler.machine_product import canvas_processes, law_equations, load_machine_origin
 from src.compiler.machine_web_target import runtime_package
 
 
@@ -28,7 +28,11 @@ def test_whole_bench_origin(tmp_path):
     for key in ("instances", "frame", "columns", "sockets", "lookups", "previous", "audio", "displays",
                 "shared_values"):
         assert got[key] == expected[key], key
-    assert sorted(map(json.dumps, got["steps"])) == sorted(map(json.dumps, expected["steps"]))
+    # which laws each process runs, in order, is the canvas's
+    processes = canvas_processes(tmp_path, record)
+    assert processes == {p: [s["key"] for s in expected["steps"] if s["placement"] == p]
+                         for p in expected["instances"]}
+    assert "steps" not in got
     strip = lambda media: {n: {k: v for k, v in m.items() if k != "start"} for n, m in media.items()}
     assert strip(got["media"]) == strip(expected["media"])
     assert [s["placement"] for s in got["screens"]] == [s["placement"] for s in expected["screens"]]

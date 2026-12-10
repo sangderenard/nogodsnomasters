@@ -13,7 +13,8 @@ def bench():
     m = crt_bench.crt_bench()
     pkg = bench_package.bench_package(m)
     cables = machine_page_model.bench_page_model(m)["cables"]
-    text, contacts = bench_canvas.bench_canvas(pkg, cables)
+    text, contacts, modules = bench_canvas.bench_canvas(pkg, cables)
+    assert modules == list(pkg["instances"])
     return pkg, cables, text, contacts
 
 
@@ -22,14 +23,16 @@ def test_canvas_round_trips_through_the_bridge(bench):
     assert serialize_canvas(parse_canvas(text)) == text
 
 
-def test_a_module_per_instrument_running_its_kind(bench):
+def test_a_module_per_instrument_its_rows_its_laws_in_order(bench):
     pkg, _cables, text, _contacts = bench
     doc = parse_canvas(text)
     assert len(doc.modules) == len(pkg["instances"])
-    for module, kind in zip(doc.modules, pkg["instances"].values()):
+    for module, placement in zip(doc.modules, pkg["instances"]):
         tools = [r for r in module.rows if r.kind == ROW_TOOL]
-        assert [(r.tool_origin, r.plugin_id) for r in tools] == [(ORIGIN_PLUGIN, f"engine_toy.{kind}")]
-        assert len(module.rows) == module.in_count + 1 + module.out_count
+        laws = [s["key"] for s in pkg["steps"] if s["placement"] == placement]
+        assert [(r.tool_origin, r.plugin_id) for r in tools] == [
+            (ORIGIN_PLUGIN, f"{bench_canvas.LAW_ROW}{key}") for key in laws]
+        assert len(module.rows) == module.in_count + len(laws) + module.out_count
 
 
 def test_an_edge_per_law_cable_from_an_output_contact_to_an_input(bench):

@@ -99,11 +99,11 @@ def write_origin(machine, root, views):
     if unknown:
         raise ValueError(f"{model['identity']}: its setup names settings it does not have: {unknown}")
     model["settings"].update(setup)
-    canvas, contacts = bench_canvas.bench_canvas(package, model["cables"])
+    canvas, contacts, modules = bench_canvas.bench_canvas(package, model["cables"])
     kinds, laws, starts = kind_contracts(machine, package)
     return write_machine_origin(
         root, identity=model["identity"], label=model["label"], frame=package["frame"],
-        canvas=canvas, contacts=contacts, kinds=kinds, laws=laws, instances=package["instances"],
+        canvas=canvas, contacts=contacts, modules=modules, kinds=kinds, laws=laws, instances=package["instances"],
         settings={k: v for k, v in model["settings"].items() if v is not None},
         model=model, views=views, media_start=starts,
         audio=[{"placement": a["column"].split("__", 1)[0], "column": a["column"].split("__", 1)[1],
