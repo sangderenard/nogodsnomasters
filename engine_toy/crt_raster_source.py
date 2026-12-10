@@ -22,6 +22,13 @@ Outputs, volts at the instrument's BNCs:
   raster_sync  `raster_sync_level` volts through the horizontal retrace,
                0 otherwise (a line sync for EXT TRIG).
 
+X IN and Y IN (`raster_x_input`, `raster_y_input`, volts) are summed into
+the X and Y outputs: a tone generator patched in wobbles the picture. The
+SCAN switch (`raster_scan`, 1 RUN, 0 OFF) stops the frame store: then the
+instrument is a pass-through, X OUT and Y OUT are its inputs and Z OUT is
+0 V (the beam on), so the bench draws whatever the inputs carry (two tones:
+a Lissajous figure).
+
 `raster_video` is the frame store's value at this step's position: the
 caller's lookup, from the last step's `raster_pixel` and `raster_line` (the
 same rule as the TV station's `station_video`, crt_tv_board). The disk is
@@ -51,12 +58,17 @@ h_trace = px < n_px
 v_trace = ln < n_ln
 h_unit = sp.Piecewise((px/n_px, h_trace), (1 - (px - n_px)/s("raster_h_retrace"), True))
 v_unit = sp.Piecewise((ln/n_ln, v_trace), (1 - (ln - n_ln)/s("raster_v_retrace"), True))
-let("raster_x_next", s("raster_x_amplitude")*(2*h_unit - 1))
-let("raster_y_next", s("raster_y_amplitude")*(1 - 2*v_unit))
+# the SCAN switch: RUN plays the frame store, OFF stops it and the
+# instrument passes X IN and Y IN straight through, its Z output at 0 V
+scan = s("raster_scan") > 0
+on = sp.Piecewise((1, scan), (0, True))
+let("raster_x_next", on*s("raster_x_amplitude")*(2*h_unit - 1) + s("raster_x_input"))
+let("raster_y_next", on*s("raster_y_amplitude")*(1 - 2*v_unit) + s("raster_y_input"))
 
 # ---- brightness and sync
 video = sp.Min(sp.Max(s("raster_video"), 0), 1)
 let("raster_z_next", sp.Piecewise(
+    (0, sp.Not(scan)),
     (s("raster_z_black") + (s("raster_z_white") - s("raster_z_black"))*video, sp.And(h_trace, v_trace)),
     (s("raster_z_blank"), True)))
 let("raster_sync_next", sp.Piecewise((s("raster_sync_level"), sp.Not(h_trace)), (0, True)))
@@ -71,7 +83,7 @@ STAGES = (
 PARAMS = dict(
     raster_pixel=0.0, raster_line=0.0, raster_video=0.0,
     raster_pixels=64.0, raster_lines=48.0, raster_h_retrace=8.0, raster_v_retrace=4.0,
-    raster_pixel_rate=48000.0, raster_x_amplitude=0.5, raster_y_amplitude=0.4,
+    raster_pixel_rate=48000.0, raster_scan=1.0, raster_x_input=0.0, raster_y_input=0.0, raster_x_amplitude=0.5, raster_y_amplitude=0.4,
     raster_z_black=5.0, raster_z_white=-1.0, raster_z_blank=8.0, raster_sync_level=1.0,
 )
 

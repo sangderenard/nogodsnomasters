@@ -37,3 +37,10 @@ def test_the_picture_bench_patches_x_y_and_z():
     doc = crt_bench.raster_bench().build_graph()
     runs = {e["identity"].split("/")[0]: e["connects"] for e in doc["edges"] if e.get("connects")}
     assert runs == {name: [a, b] for name, a, b, _s in crt_bench.RASTER_PATCHES}
+
+
+def test_x_and_y_in_feed_the_laws_inputs(regions):
+    ins = {r["carries"] for r in regions if r["role"] == "connector" and r["flow"] == "in"}
+    assert {"raster_x_input", "raster_y_input"} <= ins <= set(law.PARAMS) | {"ref"}
+    (scan,) = [r for r in regions if r["role"] == "control" and r["control"] == "scan"]
+    assert scan["control_positions"] == ["off", "run"]

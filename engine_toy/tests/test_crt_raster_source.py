@@ -37,3 +37,13 @@ def test_the_scan_wraps_lines_and_frames():
     out = _step(raster_pixel=end, raster_line=3.0)
     assert (out["raster_pixel_next"], out["raster_line_next"]) == (0.0, 4.0)
     assert _step(raster_pixel=end, raster_line=frame)["raster_line_next"] == 0.0
+
+
+def test_scan_off_passes_the_inputs_through():
+    out = _step(raster_scan=0.0, raster_x_input=0.3, raster_y_input=-0.2, raster_video=1.0)
+    assert (out["raster_x_next"], out["raster_y_next"], out["raster_z_next"]) == pytest.approx((0.3, -0.2, 0.0))
+
+
+def test_scan_run_adds_the_inputs_to_the_ramps():
+    a = raster.PARAMS["raster_x_amplitude"]
+    assert _step(raster_x_input=0.1)["raster_x_next"] == pytest.approx(-a + 0.1)

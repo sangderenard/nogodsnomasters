@@ -21,7 +21,7 @@ def test_one_row_readout_wave_coarse_fine_output():
     assert (readout["readout"]["integer_digits"], readout["readout"]["decimal_digits"],
             readout["readout"]["unit"]) == (5, 2, "Hz")
     knobs = {n["control_role"]: n for n in nodes if n.get("part_role") == "control-knob"}
-    assert set(knobs) == {"wave", "coarse", "fine"}
+    assert set(knobs) == {"wave", "coarse", "fine", "am_depth", "fm_deviation"}
     assert knobs["wave"]["setting"] == "waveform"
     assert knobs["coarse"]["setting"] == knobs["fine"]["setting"] == "frequency"
     assert (knobs["coarse"]["control_step"], knobs["fine"]["control_step"]) == (1.0, 0.01)
@@ -30,12 +30,15 @@ def test_one_row_readout_wave_coarse_fine_output():
     sockets = {n["control_label"]: n for n in nodes if n.get("connector")}
     assert {k: (v["connector"], v.get("carries"), v.get("connector_flow")) for k, v in sockets.items()} == {
         "OUTPUT": ("BNC", "output", "out"), "SYNC": ("BNC", "sync", "out"),
+        "AM IN": ("BNC", "am_input", "in"), "FM IN": ("BNC", "fm_input", "in"),
         "GND": ("binding-post", "ground", None), "REF IN 10 MHz": ("BNC", "ref", "in"),
         "REF OUT 10 MHz": ("BNC", "ref", "out"), "MAINS": ("IEC-60320-C14", None, None)}
     for back in ("REF IN 10 MHz", "REF OUT 10 MHz", "MAINS"):
         assert sockets[back]["reference_position"][2] < -tone.DEPTH
-    # one row, left to right: readout, wave, coarse, fine, output, sync, ground; one centre line
-    row = [readout, knobs["wave"], knobs["coarse"], knobs["fine"], sockets["OUTPUT"],
+    # one row, left to right: readout, wave, coarse, fine, AM, FM, AM IN, FM IN,
+    # output, sync, ground; one centre line
+    row = [readout, knobs["wave"], knobs["coarse"], knobs["fine"], knobs["am_depth"],
+           knobs["fm_deviation"], sockets["AM IN"], sockets["FM IN"], sockets["OUTPUT"],
            sockets["SYNC"], sockets["GND"]]
     xs = [n["reference_position"][0] for n in row]
     assert xs == sorted(xs)
@@ -66,7 +69,7 @@ def test_it_is_a_lab_instrument_hull_with_one_margin_round_its_row():
 def test_every_control_and_output_keeps_its_label_region_clear():
     nodes = _doc()["nodes"]
     labelled = [n for n in nodes if n.get("label_region")]
-    assert len(labelled) == 6
+    assert len(labelled) == 10
     solid = [n for n in nodes if n.get("part_role") in ("control-knob", "bnc-jack", "ground-post",
                                                          "readout")]
 

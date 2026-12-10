@@ -117,4 +117,28 @@ def raster_bench():
         [("scope", scope.oscilloscope()), ("raster", raster.raster_source())], RASTER_PATCHES)
 
 
-BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench}
+#: everything at once: each tone generator into a raster source input, the
+#: raster source into the scope. SCAN OFF: the raster source passes the two
+#: tones through (a Lissajous figure); RUN: the picture, moved by the tones.
+FULL_PATCHES = (("patch_tone_x", "tone_ch1/tone-generator.output.centre",
+                 "raster/raster-source.x_input.centre", 0.25),
+                ("patch_tone_y", "tone_ch2/tone-generator.output.centre",
+                 "raster/raster-source.y_input.centre", 0.25),
+                *RASTER_PATCHES,
+                ("patch_ref", "tone_ch1/tone-generator.ref_output.centre",
+                 "tone_ch2/tone-generator.ref_input.centre", 0.6))
+
+
+def full_bench():
+    """The scope, the raster source and two tone generators, all patched."""
+    return stacked_bench(
+        "crt-full-bench", "CRT full bench",
+        "The lab scope with the raster video source and two tone generators stacked on it: "
+        "each generator into a raster source input, the raster source into CH1, CH2 and "
+        "the Z axis. With SCAN off the raster source passes the tones through.",
+        [("scope", scope.oscilloscope()), ("raster", raster.raster_source()),
+         ("tone_ch1", tone.tone_generator()), ("tone_ch2", tone.tone_generator())], FULL_PATCHES)
+
+
+BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
+               "crt-full-bench": full_bench}

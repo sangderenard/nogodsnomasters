@@ -46,3 +46,15 @@ def test_a_page_tells_the_two_generators_apart_by_placement():
     readouts = [r for r in machine_obj.part_regions(entry) if r["role"] == "readout"]
     assert sorted(r["id"].split("/")[0] for r in readouts) == ["tone_ch1", "tone_ch2"]
     assert {r["setting"] for r in readouts} == {"frequency"}
+
+
+def test_the_full_bench_chains_the_tones_through_the_raster_source_into_the_scope():
+    doc = crt_bench.full_bench().build_graph()
+    assert {n["placement"] for n in doc["nodes"] if n.get("hull") == "front-panel"} == {
+        "scope", "raster", "tone_ch1", "tone_ch2"}
+    ports = {p["identity"]: p for n in doc["nodes"] for p in n.get("ports", ())}
+    runs = {e["identity"].split("/")[0]: e["connects"] for e in doc["edges"] if e.get("connects")}
+    assert runs == {name: [a, b] for name, a, b, _s in crt_bench.FULL_PATCHES}
+    flows = {n["identity"]: n.get("connector_flow") for n in doc["nodes"]}
+    for a, b in runs.values():          # every cable runs from an output to an input
+        assert (flows[ports[a]["part"]], flows[ports[b]["part"]]) in (("out", "in"),)

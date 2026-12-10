@@ -18,13 +18,19 @@ page channel an instance drives is the instance's, not the instrument's:
             hundredths. Both turn the one setting: fine carries into the
             hertz going up through .99 and borrows going down through .00
             (`control_carry`), as on a synthesized signal generator.
+  am, fm    the modulation depths: AM, the output's fractional change per
+            volt at AM IN; FM, hertz per volt at FM IN (crt_tone_source).
+  am in,    BNC inputs carrying "am_input" and "fm_input": another
+  fm in     instrument's output patched in modulates this one.
   output    a BNC jack carrying "output"; SYNC, a BNC carrying "sync" (a
             square wave in step with the tone, for a scope's EXT TRIG); GND,
             a binding post.
   back      REF IN and REF OUT, BNCs carrying the 10 MHz "ref" clock that
             locks generators to each other, and the mains inlet.
 
-Nothing here runs a law: the page's oscillator is the browser's.
+Its law is crt_tone_source (one per placement, its columns prefixed with
+the placement's name); the page may play it with the browser's oscillator,
+AM and FM on its gain and frequency.
 """
 from __future__ import annotations
 
@@ -50,8 +56,8 @@ BEZEL = 0.003
 #: the row: the readout, the wave, coarse and fine knobs, then OUTPUT, SYNC
 #: and GND; an item's width is the larger of its body's and its label's
 ITEM_HALF_WIDTHS = (READOUT_HALF[0] + BEZEL,
-                    *(max(lab.SCALE_RING[1], LABEL_HALF[0]),) * 3,
-                    *(max(lab.BNC_RADIUS, lab.POST_RADIUS, SOCKET_LABEL_HALF[0]),) * 3)
+                    *(max(lab.SCALE_RING[1], LABEL_HALF[0]),) * 5,
+                    *(max(lab.BNC_RADIUS, lab.POST_RADIUS, SOCKET_LABEL_HALF[0]),) * 5)
 ROW_HALF_HEIGHT = max(READOUT_HALF[1] + BEZEL, lab.SCALE_RING[1])
 LABEL_BAND = LABEL_GAP + 2 * LABEL_HALF[1]
 FASCIA_HALF, ITEM_X = lab.control_strip(ITEM_HALF_WIDTHS, row_half_height=ROW_HALF_HEIGHT,
@@ -66,8 +72,8 @@ ROW_Y = FRONT_Y
 
 
 def cell_x(k):
-    """The centre x of the k-th control cell (0 wave, 1 coarse, 2 fine, 3 output,
-    4 sync, 5 ground)."""
+    """The centre x of the k-th control cell: 0 wave, 1 coarse, 2 fine, 3 AM
+    depth, 4 FM deviation, 5 AM IN, 6 FM IN, 7 output, 8 sync, 9 ground."""
     return ITEM_X[k + 1]
 
 
@@ -114,7 +120,10 @@ def tone_generator():
         ("wave", "WAVE", {"control_positions": list(WAVES), "control_sweep_deg": WAVE_SWEEP_DEG,
                           "setting": "waveform"}, -0.5 * WAVE_SWEEP_DEG),
         ("coarse", "COARSE", {"control_step": 1.0, "control_carry": "fine", "setting": "frequency"}, 0.0),
-        ("fine", "FINE", {"control_step": 0.01, "control_carry": "coarse", "setting": "frequency"}, 0.0))
+        ("fine", "FINE", {"control_step": 0.01, "control_carry": "coarse", "setting": "frequency"}, 0.0),
+        # the modulation depths: what a volt at AM IN or FM IN does (crt_tone_source)
+        ("am_depth", "AM", {"control_step": 0.1, "setting": "am_depth"}, 0.0),
+        ("fm_deviation", "FM", {"control_step": 10.0, "setting": "fm_deviation"}, 0.0))
     for c, (role, label, extra, angle) in enumerate(knobs):
         x = cell_x(c)
         parts, lines = lab.knob(identity, role, x, ROW_Y, FACE_Z, {
@@ -125,15 +134,20 @@ def tone_generator():
                                      parts[0].identity)]
     # ---- the outputs and the ground post, last in the row
     region = lambda k: label_region(cell_x(k), ROW_Y, lab.SCALE_RING[1], SOCKET_LABEL_HALF)  # noqa: E731
-    output = lab.bnc_jack(identity, "output", cell_x(3), ROW_Y, FACE_Z, AXIS, label="OUTPUT",
-                          carries="output", flow="out", label_region=region(3))
-    sync = lab.bnc_jack(identity, "sync_output", cell_x(4), ROW_Y, FACE_Z, AXIS, label="SYNC",
-                        carries="sync", flow="out", label_region=region(4))
-    post = lab.binding_post(identity, "ground_post", cell_x(5), ROW_Y, FACE_Z, label="GND",
-                            label_region=region(5))
-    m.parts += [output, sync, post]
+    am_in = lab.bnc_jack(identity, "am_input", cell_x(5), ROW_Y, FACE_Z, AXIS, label="AM IN",
+                         carries="am_input", flow="in", label_region=region(5))
+    fm_in = lab.bnc_jack(identity, "fm_input", cell_x(6), ROW_Y, FACE_Z, AXIS, label="FM IN",
+                         carries="fm_input", flow="in", label_region=region(6))
+    output = lab.bnc_jack(identity, "output", cell_x(7), ROW_Y, FACE_Z, AXIS, label="OUTPUT",
+                          carries="output", flow="out", label_region=region(7))
+    sync = lab.bnc_jack(identity, "sync_output", cell_x(8), ROW_Y, FACE_Z, AXIS, label="SYNC",
+                        carries="sync", flow="out", label_region=region(8))
+    post = lab.binding_post(identity, "ground_post", cell_x(9), ROW_Y, FACE_Z, label="GND",
+                            label_region=region(9))
+    sockets = (am_in, fm_in, output, sync, post)
+    m.parts += sockets
     m.lines += [_contact(f"{identity}.fascia_holds_{p.identity.rsplit('.', 1)[1]}", fascia.identity,
-                         p.identity) for p in (output, sync, post)]
+                         p.identity) for p in sockets]
     # ---- the back: the reference clock in and out, the mains inlet
     hx, hy, _ = lab.case_half(FRONT_HALF, DEPTH)
     back = [lab.bnc_jack(identity, "ref_input", -0.05, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),

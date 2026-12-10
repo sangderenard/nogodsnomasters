@@ -12,8 +12,11 @@ What it declares for a page:
             frame store (`setting` "frame_store"), the law's `raster_video`
             lookup (crt_raster_source).
   knobs     SIZE X and SIZE Y, the ramps' amplitudes; CONTRAST, the white
-            level on Z; RATE, the pixel rate. Each knob's `law_column` is
+            level on Z; RATE, the pixel rate; SCAN, RUN or OFF (OFF: a
+            pass-through, the inputs straight to X OUT and Y OUT). Each knob's `law_column` is
             the crt_raster_source column it sets.
+  inputs    X IN and Y IN, summed into X OUT and Y OUT (a tone generator
+            patched in moves the picture).
   outputs   X OUT, Y OUT, Z OUT and SYNC BNCs and a GND post in the row;
             on the back, REF IN (the 10 MHz clock) and the mains inlet.
 """
@@ -34,14 +37,20 @@ SLOT_HALF = (0.032, 0.0018)
 KNOBS = (("size_x", "SIZE X", "raster_x_amplitude", 0.05, False),
          ("size_y", "SIZE Y", "raster_y_amplitude", 0.05, False),
          ("contrast", "CONTRAST", "raster_z_white", 0.5, False),
-         ("rate", "RATE", "raster_pixel_rate", 1.25, True))
+         ("rate", "RATE", "raster_pixel_rate", 1.25, True),
+         ("scan", "SCAN", "raster_scan", 1.0, False))
+#: the SCAN switch's positions (raster_scan 0, 1) and its throw
+SCAN_POSITIONS, SCAN_SWEEP_DEG = ("off", "run"), 60.0
+#: the summing inputs, before the outputs
+INPUTS = (("x_input", "X IN", "raster_x_input"), ("y_input", "Y IN", "raster_y_input"))
 OUTPUTS = (("x_output", "X OUT", "raster_x"), ("y_output", "Y OUT", "raster_y"),
            ("z_output", "Z OUT", "raster_z"), ("sync_output", "SYNC", "raster_sync"))
 #: the row: the drive, the knobs, the outputs, GND; an item's width is the
 #: larger of its body's and its label's
 ITEM_HALF_WIDTHS = (DRIVE_HALF[0],
                     *(max(lab.SCALE_RING[1], LABEL_HALF[0]),) * len(KNOBS),
-                    *(max(lab.BNC_RADIUS, lab.POST_RADIUS, SOCKET_LABEL_HALF[0]),) * (len(OUTPUTS) + 1))
+                    *(max(lab.BNC_RADIUS, lab.POST_RADIUS, SOCKET_LABEL_HALF[0]),)
+                    * (len(INPUTS) + len(OUTPUTS) + 1))
 ROW_HALF_HEIGHT = max(DRIVE_HALF[1], lab.SCALE_RING[1])
 FASCIA_HALF, ITEM_X = lab.control_strip(ITEM_HALF_WIDTHS, row_half_height=ROW_HALF_HEIGHT,
                                         label_band=tone.LABEL_BAND, inset=FASCIA_INSET)
@@ -104,21 +113,26 @@ def raster_source():
     # ---- the knobs
     for c, (role, label, column, step, multiplicative) in enumerate(KNOBS):
         x = cell_x(c)
+        # SCAN is a two-position switch, its pointer on RUN
+        switch = ({"control_positions": list(SCAN_POSITIONS), "control_sweep_deg": SCAN_SWEEP_DEG}
+                  if role == "scan" else {})
         parts, lines = lab.knob(identity, role, x, ROW_Y, FACE_Z, {
             "control_role": role, "control_label": label, "law_column": column,
             "control_step": step, "control_multiplicative": multiplicative,
-            "label_region": label_region(x)})
+            "label_region": label_region(x), **switch},
+            angle_deg=0.5 * SCAN_SWEEP_DEG if role == "scan" else 0.0)
         m.parts += parts
         m.lines += [*lines, _contact(f"{identity}.fascia_holds_{role}", fascia.identity,
                                      parts[0].identity)]
     # ---- the outputs and the ground post
     sockets = []
-    for k, (name, label, column) in enumerate(OUTPUTS):
+    for k, (name, label, column, flow) in enumerate(
+            [(*i, "in") for i in INPUTS] + [(*o, "out") for o in OUTPUTS]):
         x = cell_x(len(KNOBS) + k)
         sockets.append(lab.bnc_jack(identity, name, x, ROW_Y, FACE_Z, AXIS, label=label,
-                                    carries=column, flow="out",
+                                    carries=column, flow=flow,
                                     label_region=label_region(x, SOCKET_LABEL_HALF)))
-    x = cell_x(len(KNOBS) + len(OUTPUTS))
+    x = cell_x(len(KNOBS) + len(INPUTS) + len(OUTPUTS))
     sockets.append(lab.binding_post(identity, "ground_post", x, ROW_Y, FACE_Z, label="GND",
                                     label_region=label_region(x, SOCKET_LABEL_HALF)))
     m.parts += sockets

@@ -332,10 +332,10 @@ def test_knobs_sit_on_the_fascia_clear_of_the_jacks(product):
 
 def test_scope_is_a_studio_instrument_not_an_optic():
     catalog = studio_parts.studio_part_catalog()
-    entry, rectangular, generator, raster_source, bench, raster_bench = catalog["instruments"]
+    entry, rectangular, generator, raster_source, bench, raster_bench, full = catalog["instruments"]
     assert tuple(e["key"] for e in catalog["instruments"]) == (
         "crt-oscilloscope", "crt-oscilloscope/rectangular-tube", "tone-generator", "raster-source",
-        "crt-bench", "crt-raster-bench")
+        "crt-bench", "crt-raster-bench", "crt-full-bench")
     assert entry["key"] not in {p["key"] for p in catalog["parts"]}
     t = entry["triangles"]
     assert len(t["vertices_m"]) == 9 * len(t["body"])
