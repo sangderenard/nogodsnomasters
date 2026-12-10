@@ -43,7 +43,7 @@ KIND_PARAMETERS = {
     "ab-switch": lambda: dict(importlib.import_module("crt_ab_switch").PARAMS),
     "stereo-sampler": lambda: dict(importlib.import_module("crt_sampler").PARAMS),
     "speaker-cabinet": lambda: dict(importlib.import_module("crt_speaker").PARAMS),
-    "stereo-amplifier": lambda: dict(importlib.import_module("crt_amplifier").PARAMS),
+    "av-receiver": lambda: dict(importlib.import_module("crt_amplifier").PARAMS),
 }
 
 

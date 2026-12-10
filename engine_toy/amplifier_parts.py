@@ -1,17 +1,20 @@
-"""A stereo power amplifier, two rack units tall: a VU meter and a LEVEL
-knob for each channel on the front; the line inputs, the mains inlet and
-its rocker on the back. Built as a lab instrument (lab_instrument); its law
-is crt_amplifier.
+"""An A/V receiver, two rack units tall: on the front a VU meter and a
+LEVEL knob for each channel and the AUDIO and VIDEO source switches; on the
+back two stereo audio inputs and two video inputs, PRE OUT (the selected
+sound at the LEVEL knobs, for powered speakers), REC OUT (the selected sound
+at its own level), VIDEO OUT (the selected video, for a screen), the mains
+inlet and its rocker. Built as a lab instrument (lab_instrument); its law is
+crt_amplifier.
 
 What it declares for a page:
 
   meter     a VU meter's face under its glass: `meter` = {"column": the
             needle's deflection (a share of full scale), "zero": where 0 VU
-            stands on it, "sweep_deg": the needle's arc, "label", "audio":
-            {"column", "channel"}: what the channel's output plays on the
-            computer's speaker on that side}. The page draws the needle.
+            stands on it, "sweep_deg": the needle's arc, "label"}. The page
+            draws the needle. The receiver plays nothing itself: its PRE
+            OUT drives the speakers.
   level     a knob on `level_<c>`, stepping by a factor.
-  back      IN L and IN R, BNCs carrying "left_input" and "right_input".
+  select    AUDIO and VIDEO, two-position switches (1 or 2).
 """
 from __future__ import annotations
 
@@ -20,12 +23,35 @@ from light_table_parts import AXIS, _contact, _machine
 from machines import MachinePart
 import tone_generator_parts as tone
 import crt_amplifier
+import crt_video
 
 #: a VU meter's window, its bezel, and the arc its needle swings through
 METER_HALF, METER_BEZEL, METER_SWEEP_DEG = (0.030, 0.0135), 0.0025, 90.0
 PANEL_MARGIN, GAP = 0.006, 0.03
 ITEM_HALF_WIDTHS = (*(METER_HALF[0] + METER_BEZEL,) * 2,
-                    *(max(lab.SCALE_RING[1], tone.LABEL_HALF[0]),) * 2)
+                    *(max(lab.SCALE_RING[1], tone.LABEL_HALF[0]),) * 4)
+#: the source switches' positions and throw
+SOURCE_POSITIONS, SOURCE_SWEEP_DEG = ("1", "2"), 60.0
+#: the back's audio row, left to right: (name, label, column, flow)
+AUDIO_SOCKETS = (("audio_1_left", "AUDIO 1 L", "audio_1_left", "in"),
+                 ("audio_1_right", "AUDIO 1 R", "audio_1_right", "in"),
+                 ("audio_2_left", "AUDIO 2 L", "audio_2_left", "in"),
+                 ("audio_2_right", "AUDIO 2 R", "audio_2_right", "in"),
+                 ("rec_left", "REC OUT L", "rec_left", "out"),
+                 ("rec_right", "REC OUT R", "rec_right", "out"),
+                 ("pre_left", "PRE OUT L", "drive_left", "out"),
+                 ("pre_right", "PRE OUT R", "drive_right", "out"))
+#: the video row: VIDEO 1, VIDEO 2 and VIDEO OUT, each R, G, B and KEY
+#: (crt_video), then Y OUT
+WIRE_LABEL = {"r": "R", "g": "G", "b": "B", "key": "KEY"}
+VIDEO_SOCKETS = (*((f"video_{k}_{w}", f"VIDEO {k} {WIRE_LABEL[w]}", f"video_{k}_{w}", "in")
+                   for k in (1, 2) for w in crt_video.WIRES),
+                 *((f"video_output_{w}", f"VIDEO OUT {WIRE_LABEL[w]}", f"video_output_{w}", "out")
+                   for w in crt_video.WIRES),
+                 ("y_output", "Y OUT", "video_y", "out"))
+#: the two rows' heights on the back, from the front's centre line
+AUDIO_ROW_DY, VIDEO_ROW_DY = 0.016, -0.016
+BACK_SOCKETS = AUDIO_SOCKETS + VIDEO_SOCKETS
 ROW_HALF_HEIGHT = METER_HALF[1] + METER_BEZEL
 FASCIA_HALF, ITEM_X = lab.control_strip(ITEM_HALF_WIDTHS, row_half_height=ROW_HALF_HEIGHT,
                                         label_band=tone.LABEL_BAND, gap=GAP,
@@ -44,16 +70,17 @@ def label_region(x, radius):
 
 
 def amplifier(mount=None):
-    """The stereo amplifier; in its rack form with `mount` (lab_instrument.mounted)."""
-    identity = "stereo-amplifier"
-    m = _machine(identity, "Stereo amplifier",
-                 "A two-channel power amplifier with a VU meter and a level control on each "
-                 "channel; line inputs on the back.")
+    """The A/V receiver; in its rack form with `mount` (lab_instrument.mounted)."""
+    identity = "av-receiver"
+    m = _machine(identity, "A/V receiver",
+                 "Two stereo audio sources and two video sources, a switch for each; a VU meter "
+                 "and a level control on each channel; PRE OUT for powered speakers, REC OUT, "
+                 "VIDEO OUT (RGB and key) for a screen or a keyer, Y OUT for a mono monitor.")
     case, *hull = lab.hull(identity, FRONT_HALF, DEPTH)
     fascia, bevel = lab.control_area(identity, "fascia", (0.0, FRONT_Y), FASCIA_HALF, DEPTH)
     m.parts = [case, *hull, fascia, bevel,
                lab.law_board(identity, FRONT_HALF, DEPTH, {"module": "crt_amplifier",
-                             "stages": ["amplifier"], "rows": "sample"})]
+                             "stages": ["receiver"], "rows": "sample"})]
     zero = float(crt_amplifier.VU_ZERO)
     for k, (channel, mark) in enumerate((("left", "L"), ("right", "R"))):
         x = ITEM_X[k]
@@ -61,8 +88,7 @@ def amplifier(mount=None):
             f"{identity}.meter_{channel}", "structural-member", (x, ROW_Y, FACE_Z + 0.0005),
             (*METER_HALF, 0.0005), mass_kg=0.006, material="white-enamel", part_role="vu-meter",
             attributes={"meter": {"column": f"needle_{channel}", "zero": zero,
-                                  "sweep_deg": METER_SWEEP_DEG, "label": f"VU {mark}",
-                                  "audio": {"column": f"drive_{channel}", "channel": channel}},
+                                  "sweep_deg": METER_SWEEP_DEG, "label": f"VU {mark}"},
                         "label_region": label_region(x, ROW_HALF_HEIGHT)})
         glass = MachinePart(
             f"{identity}.meter_{channel}_glass", "structural-member", (x, ROW_Y, FACE_Z + 0.0015),
@@ -86,12 +112,25 @@ def amplifier(mount=None):
         m.parts += parts
         m.lines += [*lines, _contact(f"{identity}.fascia_holds_level_{channel}", fascia.identity,
                                      parts[0].identity)]
+    for k, (role, label, column) in enumerate((("audio_select", "AUDIO", "select_audio"),
+                                               ("video_select", "VIDEO", "select_video"))):
+        sx = ITEM_X[4 + k]
+        parts, lines = lab.knob(identity, role, sx, ROW_Y, FACE_Z, {
+            "control_role": role, "control_label": label, "law_column": column,
+            "control_step": 1.0, "control_multiplicative": False,
+            "control_positions": list(SOURCE_POSITIONS), "control_sweep_deg": SOURCE_SWEEP_DEG,
+            "label_region": label_region(sx, lab.SCALE_RING[1])}, angle_deg=-0.5 * SOURCE_SWEEP_DEG)
+        m.parts += parts
+        m.lines += [*lines, _contact(f"{identity}.fascia_holds_{role}", fascia.identity, parts[0].identity)]
     hx, _hy, _hz = lab.case_half(FRONT_HALF, DEPTH)
-    back = [lab.bnc_jack(identity, "left_input", -hx + 0.03, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),
-                         label="IN L", carries="left_input", flow="in"),
-            lab.bnc_jack(identity, "right_input", -hx + 0.06, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),
-                         label="IN R", carries="right_input", flow="in"),
-            *lab.power_inlet(identity, hx - 0.03, FRONT_Y, DEPTH)]
+    left, right = -hx + 0.02, hx - 0.07
+    back = []
+    for row, dy in ((AUDIO_SOCKETS, AUDIO_ROW_DY), (VIDEO_SOCKETS, VIDEO_ROW_DY)):
+        pitch = (right - left) / (len(VIDEO_SOCKETS) - 1)
+        back += [lab.bnc_jack(identity, name, left + k * pitch, FRONT_Y + dy, -DEPTH, (0.0, 0.0, -1.0),
+                              label=label, carries=column, flow=flow)
+                 for k, (name, label, column, flow) in enumerate(row)]
+    back += lab.power_inlet(identity, hx - 0.03, FRONT_Y, DEPTH)
     m.parts += back
     for part in (*hull, *back, fascia, bevel):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
@@ -99,4 +138,4 @@ def amplifier(mount=None):
     return lab.mounted(m, mount)
 
 
-AMPLIFIER_PARTS = {"stereo-amplifier": amplifier}
+AMPLIFIER_PARTS = {"av-receiver": amplifier}

@@ -34,7 +34,10 @@ def test_sockets_carry_law_columns(package):
 
 def test_media_lookups_audio_and_screen(package):
     lookups = {(l["placement"], l["column"]): l for l in package["lookups"]}
-    assert lookups[("raster", "raster_video")]["media"] == "frame_store"
+    for k, w in enumerate(("r", "g", "b", "key")):
+        assert lookups[("sampler", f"video_picture_{w}")]["media"] == "frame_store"
+        assert lookups[("sampler", f"video_picture_{w}")]["channel"] == k
+    assert not [l for l in package["lookups"] if l["placement"] == "raster"]
     assert lookups[("sampler", "left_sample")]["at"] == ["position_left"]
     assert package["media"]["sampler/sample"]["sets"] == {"length": "duration"}
     assert {a["channel"] for a in package["audio"]} == {"left", "right"}

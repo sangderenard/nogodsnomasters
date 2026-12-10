@@ -5,10 +5,12 @@ width, so a pair stands as one more row on the stack.
                   input to its output (law crt_ab_switch). Every socket is
                   on the back, where there is room for six BNCs: IN A, IN B
                   and OUT for each channel.
-  stereo sampler  a 3.5-inch floppy drive (the page loads a sound file
-                  through it: `media` "audio", setting "sample") and a
-                  latching PLAY button on the front; on the back L OUT, R
-                  OUT and the mains inlet, and two-channel AM and FM
+  A/V sampler     a 3.5-inch floppy drive and a latching PLAY button on
+                  the front: the bench's one file reader. The drive loads a
+                  sound (setting "sample"), a picture, or a video (its
+                  frames into "frame_store", its soundtrack into "sample"):
+                  its `media` names both. On the back VIDEO OUT, L OUT,
+                  R OUT and the mains inlet, and two-channel AM and FM
                   inputs, each R normalled to its L (law crt_sampler).
 """
 from __future__ import annotations
@@ -108,17 +110,18 @@ def ab_switch(mount=None):
 
 
 def stereo_sampler(mount=None):
-    """The stereo sampler: a floppy drive and PLAY; in its rack form with
+    """The A/V sampler: a floppy drive and PLAY; in its rack form with
     `mount`."""
     identity = "stereo-sampler"
     m, case, hull, fascia, bevel = _case(
-        identity, "Stereo sampler",
-        "A sound loaded from a floppy disk, played out of L OUT and R OUT on the back while "
-        "PLAY is latched, looping.", {"module": "crt_sampler", "stages": ["sampler"],
-                                      "rows": "sample"})
+        identity, "A/V sampler",
+        "A sound, a picture or a video loaded from a floppy disk: the sound played out of "
+        "L OUT and R OUT while PLAY is latched, looping; the picture out of VIDEO OUT.",
+        {"module": "crt_sampler", "stages": ["sampler"], "rows": "sample"})
     xs = spread([lab.DRIVE_HALF[0], max(lab.BUTTON_HALF[0], tone.LABEL_HALF[0])])
     drive, drive_lines = lab.floppy_drive(identity, xs[0], ROW_Y, FACE_Z, {
-        "kind": "floppy-3.5", "accepts": ["audio", "video"], "setting": "sample", "label": "DISK"})
+        "kind": "floppy-3.5", "accepts": ["audio", "image", "video"], "setting": "sample",
+        "picture": "frame_store", "label": "DISK"})
     play = lab.push_button(identity, "play", xs[1], ROW_Y, FACE_Z, {
         "control_role": "play", "control_label": "PLAY", "law_column": "play",
         "control_step": 1.0, "control_multiplicative": False,
@@ -126,16 +129,21 @@ def stereo_sampler(mount=None):
         "label_region": label_region(xs[1], radius=lab.BUTTON_HALF[1])})
     m.parts += drive[1:]
     m.lines += drive_lines
-    # the back: the outputs and the mains inlet, and above them the AM and
-    # FM inputs, each R normalled to its L (nothing in R: R reads L)
+    # the back: the sound out and the mains inlet; above them the video out
+    # (R, G, B with sync on G, and KEY, the picture's alpha: crt_video); at
+    # the top the AM and FM inputs, each R normalled to its L (nothing in R:
+    # R reads L)
     back = [*_rear(identity, [("left_output", "L OUT", "left", "out"),
                               ("right_output", "R OUT", "right", "out")], mains=True,
-                   y=FRONT_Y - 0.017),
+                   y=FRONT_Y - 0.025),
+            *_rear(identity, [(f"video_{w}_output", f"VIDEO {label} OUT", f"video_{w}", "out")
+                              for w, label in (("r", "R"), ("g", "G"), ("b", "B"), ("key", "KEY"))],
+                   mains=False, y=FRONT_Y),
             *_rear(identity, [("am_left_input", "AM IN L", "am_left", "in"),
                               ("am_right_input", "AM IN R", "am_right", "in", "am_left"),
                               ("fm_left_input", "FM IN L", "fm_left", "in"),
                               ("fm_right_input", "FM IN R", "fm_right", "in", "fm_left")],
-                   mains=False, y=FRONT_Y + 0.017)]
+                   mains=False, y=FRONT_Y + 0.025)]
     return lab.mounted(_finish(m, identity, case, hull, fascia, bevel, [drive[0], play], back), mount)
 
 

@@ -219,21 +219,31 @@ FULL_PATCHES = (("patch_tone_x", "tone_ch1/tone-generator.output.centre",
                  "tone_ch2/tone-generator.ref_input.centre", 0.6))
 
 
-#: the whole bench: the tones and the sampler meet at the A/B switch (A the
-#: tones, B the sample), whose outputs feed the raster source's X and Y IN;
-#: the scope's rear X and Y OUT drive the left and right speakers
+#: the whole bench: the A/V sampler is its one file reader. Its picture goes
+#: out as RGB video with its key through the receiver (VIDEO 1, VIDEO OUT;
+#: the key waits there for a keyer) into the raster scan generator's R, G and
+#: B IN, which locks to it and drives the scope's Z with the channel its
+#: CHANNEL switch picks; its sound goes into the
+#: receiver (AUDIO 1), whose PRE OUT drives the speakers and whose REC OUT
+#: meets the tones at the A/B switch (A the tones, B the sound), whose outputs
+#: move the picture through the raster's X and Y IN.
 AB = "ab/ab-switch"
+RX = "receiver/av-receiver"
 WHOLE_PATCHES = (("patch_tone_a1", "tone_ch1/tone-generator.output.centre", f"{AB}.in_a_1.centre", 0.4),
                  ("patch_tone_a2", "tone_ch2/tone-generator.output.centre", f"{AB}.in_a_2.centre", 0.4),
-                 ("patch_sample_l", "sampler/stereo-sampler.left_output.centre", f"{AB}.in_b_1.centre", 0.4),
-                 ("patch_sample_r", "sampler/stereo-sampler.right_output.centre", f"{AB}.in_b_2.centre", 0.4),
+                 ("patch_sample_l", "sampler/stereo-sampler.left_output.centre", f"{RX}.audio_1_left.centre", 0.4),
+                 ("patch_sample_r", "sampler/stereo-sampler.right_output.centre", f"{RX}.audio_1_right.centre", 0.4),
+                 *((f"patch_video_{w}", f"sampler/stereo-sampler.video_{w}_output.centre",
+                    f"{RX}.video_1_{w}.centre", 0.4) for w in ("r", "g", "b", "key")),
+                 ("patch_rec_l", f"{RX}.rec_left.centre", f"{AB}.in_b_1.centre", 0.4),
+                 ("patch_rec_r", f"{RX}.rec_right.centre", f"{AB}.in_b_2.centre", 0.4),
+                 *((f"patch_monitor_{c}", f"{RX}.video_output_{c}.centre",
+                    f"raster/raster-source.video_{c}.centre", 0.4) for c in ("r", "g", "b")),
                  ("patch_ab_x", f"{AB}.out_1.centre", "raster/raster-source.x_input.centre", 0.35),
                  ("patch_ab_y", f"{AB}.out_2.centre", "raster/raster-source.y_input.centre", 0.35),
                  *FULL_PATCHES[2:],
-                 ("patch_speaker_l", "scope/chassis/crt-oscilloscope.x_preamp_output.centre",
-                  "speaker_left/speaker-cabinet.input.centre", 0.3),
-                 ("patch_speaker_r", "scope/chassis/crt-oscilloscope.y_preamp_output.centre",
-                  "speaker_right/speaker-cabinet.input.centre", 0.3))
+                 ("patch_speaker_l", f"{RX}.pre_left.centre", "speaker_left/speaker-cabinet.input.centre", 0.3),
+                 ("patch_speaker_r", f"{RX}.pre_right.centre", "speaker_right/speaker-cabinet.input.centre", 0.3))
 
 
 #: the studio bench's starting point, its instruments' own settings
@@ -250,15 +260,17 @@ SPEAKER_SETUP = {"speaker_left/volume": 10.0, "speaker_right/volume": 10.0}
 
 
 def whole_bench(*, cabled=True):
-    """Every instrument: the scope, raster source, two tone generators, the
-    A/B switch and the sampler side by side on top, a speaker each side."""
+    """Every instrument: the receiver under the scope, the raster scan
+    generator and two tone generators, the A/B switch and the A/V sampler
+    side by side on top, a speaker each side."""
     return stacked_bench(
         "crt-whole-bench", "CRT studio bench",
-        "The lab scope under the raster source and two tone generators, an A/B switch and a "
-        "stereo sampler side by side on top; the A/B switch picks tones or the sample for "
-        "the raster source's X and Y, and the scope's X and Y OUT drive a powered speaker "
-        "each side.",
-        [("scope", scope.oscilloscope()), ("raster", raster.raster_source()),
+        "The A/V receiver under the lab scope, the raster scan generator and two tone "
+        "generators, an A/B switch and an A/V sampler side by side on top. The sampler's "
+        "picture goes through the receiver to the raster, which drives the scope; its sound "
+        "through the receiver to a powered speaker each side, and back to the A/B switch, "
+        "which picks tones or the sound to move the picture.",
+        [("receiver", amp.amplifier()), ("scope", scope.oscilloscope()), ("raster", raster.raster_source()),
          ("tone_ch1", tone.tone_generator()), ("tone_ch2", tone.tone_generator()),
          ("ab", half.ab_switch(), "tone_ch2", -(half.FRONT_HALF[0] + 0.001)),
          ("sampler", half.stereo_sampler(), "tone_ch2", half.FRONT_HALF[0] + 0.001)],
@@ -281,45 +293,28 @@ def full_bench(*, cabled=True):
         cabled=cabled)
 
 
-#: the studio bench's instruments in a rack, bottom up: the scope, the raster
-#: source, the two tone generators, the A/B switch and sampler side by side
-#: in half-rack panels on top
+#: the studio bench's instruments in a rack, bottom up: the receiver, the
+#: scope, the raster scan generator, the two tone generators, the A/B switch
+#: and sampler side by side in half-rack panels on top
 def _rack_rows():
-    return [[("scope", scope.oscilloscope(mount={}))], [("raster", raster.raster_source({}))],
+    return [[("receiver", amp.amplifier({}))], [("scope", scope.oscilloscope(mount={}))],
+            [("raster", raster.raster_source({}))],
             [("tone_ch1", tone.tone_generator({}))], [("tone_ch2", tone.tone_generator({}))],
             [("ab", half.ab_switch({"width": 0.5, "side": "left"})),
              ("sampler", half.stereo_sampler({"width": 0.5, "side": "right"}))]]
 
 
-#: the amplifier takes the scope's X and Y OUT where the speakers did
-AMP_PATCHES = (*WHOLE_PATCHES[:-2],
-               ("patch_amp_l", "scope/chassis/crt-oscilloscope.x_preamp_output.centre",
-                "amp/stereo-amplifier.left_input.centre", 0.3),
-               ("patch_amp_r", "scope/chassis/crt-oscilloscope.y_preamp_output.centre",
-                "amp/stereo-amplifier.right_input.centre", 0.3))
-
-
 def rack_bench(*, cabled=True):
-    """The studio bench in a 14U rack, a powered speaker each side."""
+    """The studio bench in a 16U rack, a powered speaker each side."""
     return racked_bench(
         "crt-rack-bench", "CRT studio rack",
-        "The studio bench's instruments in their rack forms in a 14U rack: the scope at the "
-        "bottom, then the raster source and the two tone generators, the A/B switch and the "
-        "sampler in half-rack panels on top; a powered speaker each side.",
-        14, _rack_rows(), WHOLE_PATCHES,
+        "The studio bench's instruments in their rack forms in a 16U rack: the A/V receiver at "
+        "the bottom, the scope, the raster scan generator and the two tone generators, the A/B "
+        "switch and the A/V sampler in half-rack panels on top; a powered speaker each side.",
+        16, _rack_rows(), WHOLE_PATCHES,
         beside=(("speaker_left", lambda h: speaker.speaker_cabinet(h, "left"), -1),
                 ("speaker_right", lambda h: speaker.speaker_cabinet(h, "right"), 1)),
         cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP})
-
-
-def rack_amp_bench(*, cabled=True):
-    """The studio bench in a 16U rack, a 2U amplifier with VU meters under the scope."""
-    return racked_bench(
-        "crt-rack-amp-bench", "CRT studio rack with amplifier",
-        "The studio rack with a 2U stereo amplifier at the bottom in place of the speakers: "
-        "the scope's X and Y OUT into its inputs, a VU meter on each channel.",
-        16, [[("amp", amp.amplifier({}))], *_rack_rows()], AMP_PATCHES, cabled=cabled,
-        setup=STUDIO_SETUP)
 
 
 BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
@@ -329,8 +324,4 @@ BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
                "crt-whole-bench": whole_bench,
                "crt-whole-bench/uncabled": lambda: whole_bench(cabled=False),
                "crt-rack-bench": rack_bench,
-               "crt-rack-bench/uncabled": lambda: rack_bench(cabled=False),
-               "crt-rack-amp-bench": rack_amp_bench,
-               "crt-rack-amp-bench/uncabled": lambda: rack_amp_bench(cabled=False)}
-
-
+               "crt-rack-bench/uncabled": lambda: rack_bench(cabled=False)}

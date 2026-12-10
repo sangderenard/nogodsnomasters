@@ -90,14 +90,19 @@ def test_ab_switch_sockets_are_all_on_the_back():
 
 def test_whole_bench_composes_every_instrument():
     b = bench_laws.bench_laws(crt_bench.whole_bench())
-    assert set(b["instances"]) == {"scope", "raster", "tone_ch1", "tone_ch2", "ab", "sampler",
+    assert set(b["instances"]) == {"receiver", "scope", "raster", "tone_ch1", "tone_ch2", "ab", "sampler",
                                    "speaker_left", "speaker_right"}
     assert b["missing"] == []
     joins = {(c["from"], c["to"]) for c in b["cables"]}
-    assert ("sampler__left", "ab__in_b_1") in joins and ("ab__out_2", "raster__raster_y_input") in joins
-    assert ("scope__x_preamp_out", "speaker_left__input") in joins
+    assert ("sampler__left", "receiver__audio_1_left") in joins and ("receiver__rec_left", "ab__in_b_1") in joins
+    for w in ("r", "g", "b", "key"):
+        assert (f"sampler__video_{w}", f"receiver__video_1_{w}") in joins
+    for c in ("r", "g", "b"):
+        assert (f"receiver__video_output_{c}", f"raster__raster_video_{c}") in joins
+    assert ("ab__out_2", "raster__raster_y_input") in joins and ("receiver__drive_left", "speaker_left__input") in joins
     order = [k[0] for k in b["stages"]]
-    assert order.index("ab") < order.index("raster") and order.index("scope") < order.index("speaker_left")
+    assert order.index("sampler") < order.index("receiver") < order.index("ab") < order.index("raster")
+    assert order.index("raster") < order.index("scope")
 
 
 def test_speakers_stand_as_tall_as_the_stack_beside_it():
@@ -109,5 +114,17 @@ def test_speakers_stand_as_tall_as_the_stack_beside_it():
     top = max(hi for p, (_lo, hi, _x) in fronts.items() if not p.startswith("speaker"))
     for side, sign in (("speaker_left", -1), ("speaker_right", 1)):
         lo, hi, x = fronts[side]
-        assert hi == pytest.approx(top, abs=1e-6) and lo == pytest.approx(fronts["scope"][0])
+        assert hi == pytest.approx(top, abs=1e-6) and lo == pytest.approx(fronts["receiver"][0])
         assert sign * x > abs(fronts["scope"][2]) + 0.2
+
+
+def test_the_av_sampler_drive_loads_sound_picture_and_video():
+    import half_width_parts
+    import machine_obj
+    from studio_parts import studio_part
+    regions = machine_obj.part_regions(studio_part("stereo-sampler", half_width_parts.stereo_sampler()))
+    (drive,) = [r for r in regions if r["role"] == "media"]
+    assert drive["setting"] == "sample" and drive["picture"] == "frame_store"
+    assert set(drive["accepts"]) == {"audio", "image", "video"}
+    outs = {r["carries"] for r in regions if r["role"] == "connector" and r["flow"] == "out"}
+    assert {"video_r", "video_g", "video_b", "video_key", "left", "right"} <= outs

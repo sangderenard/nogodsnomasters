@@ -336,10 +336,9 @@ def test_scope_is_a_studio_instrument_not_an_optic():
     entry = catalog["instruments"][0]
     assert tuple(e["key"] for e in catalog["instruments"]) == (
         "crt-oscilloscope", "crt-oscilloscope/rectangular-tube", "tone-generator", "raster-source",
-        "ab-switch", "stereo-sampler", "stereo-amplifier", "equipment-rack/16U", "crt-bench",
+        "ab-switch", "stereo-sampler", "av-receiver", "equipment-rack/16U", "crt-bench",
         "crt-raster-bench", "crt-full-bench", "crt-full-bench/uncabled", "crt-whole-bench",
-        "crt-whole-bench/uncabled", "crt-rack-bench", "crt-rack-bench/uncabled",
-        "crt-rack-amp-bench", "crt-rack-amp-bench/uncabled")
+        "crt-whole-bench/uncabled", "crt-rack-bench", "crt-rack-bench/uncabled")
     assert entry["key"] not in {p["key"] for p in catalog["parts"]}
     t = entry["triangles"]
     assert len(t["vertices_m"]) == 9 * len(t["body"])

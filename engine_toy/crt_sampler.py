@@ -1,19 +1,28 @@
-"""The stereo sampler's law: a sample loaded from a floppy disk, played out
-of the L and R outputs while PLAY is latched, looping, each channel with an
-amplitude and a frequency modulation input.
+"""The A/V sampler's law: the bench's one machine that reads files. A floppy
+disk loads a sound, a picture, or a video (its frames into the frame store,
+its soundtrack into the sound); the sound plays out of L and R while PLAY is
+latched, looping, each channel with an amplitude and a frequency modulation
+input; the picture plays out of VIDEO R, G, B and KEY as an RGB video signal
+with its alpha (crt_video, sync on green; KEY the picture's alpha, its
+"fill and key") all the time, as a player shows its still frame.
 
 For each channel c (left, right):
-  position_c  seconds into the sample; it advances by dt times the channel's
+  position_c  seconds into the sound; it advances by dt times the channel's
               playback rate while playing and wraps at `length` (0 s,
               nothing loaded: it stays at 0); stopped, it holds;
   rate        1 + `fm_depth` per volt at the channel's FM input, never
-              below 0 (a varispeed: FM bends the pitch, the sample's
+              below 0 (a varispeed: FM bends the pitch, the sound's
               position follows it);
   c           `level` times (1 + `am_depth` per volt at the channel's AM
-              input) times the sample's value at this step's position while
-              playing, 0 V stopped. The sample's values are the caller's
-              lookup at `position_c` (`c_sample`, -1 .. 1), the same rule
-              as the raster source's frame store.
+              input) times the sound's value at this step's position while
+              playing, 0 V stopped. The sound's values are the caller's
+              lookup at `position_c` (`c_sample`, -1 .. 1).
+
+The picture: `video_pixel` and `video_line` scan the frame store (crt_video
+.scan_laws, 64 x 48 pixels at 48 000 a second: about 12.8 frames a second),
+`video_r`, `video_g`, `video_b` and `video_key` are the signal's wires;
+`video_picture_<w>` is the frame store's channel w (R, G, B, alpha) at the
+scan position (the caller's lookup, 0 .. 1).
 
 The R inputs are normalled to the L ones (half_width_parts: the R jack's
 `closure`): with nothing in an R jack, its channel reads the L input.
@@ -21,6 +30,7 @@ The R inputs are normalled to the L ones (half_width_parts: the R jack's
 import sympy as sp
 
 from crt_law_kit import LawSystem, s
+import crt_video
 
 LAW = LawSystem()
 playing = s("play") > sp.Rational(1, 2)
@@ -33,12 +43,17 @@ for c in ("left", "right"):
         (s(f"position_{c}"), True)))
     LAW.let(f"{c}_next", sp.Piecewise(
         (s("level")*(1 + s("am_depth")*s(f"am_{c}"))*s(f"{c}_sample"), playing), (0, True)))
+VIDEO = crt_video.scan_laws(LAW, "video", {w: s(f"video_picture_{w}") for w in crt_video.WIRES}, "video")
 
-STAGES = (("sampler", ["left_next", "right_next", "position_left_next", "position_right_next"]),)
+STAGES = (("sampler", ["left_next", "right_next", "position_left_next", "position_right_next", *VIDEO]),)
 
 PARAMS = dict(position_left=0.0, position_right=0.0, length=0.0, play=0.0, level=0.5,
               left_sample=0.0, right_sample=0.0, left=0.0, right=0.0,
-              am_left=0.0, am_right=0.0, am_depth=1.0, fm_left=0.0, fm_right=0.0, fm_depth=0.5)
+              am_left=0.0, am_right=0.0, am_depth=1.0, fm_left=0.0, fm_right=0.0, fm_depth=0.5,
+              video_r=0.0, video_g=0.0, video_b=0.0, video_key=0.0, video_pixel=0.0, video_line=0.0,
+              video_picture_r=0.0, video_picture_g=0.0, video_picture_b=0.0, video_picture_key=0.0,
+              video_pixels=64.0, video_lines=48.0, video_h_retrace=8.0, video_v_retrace=4.0,
+              video_pixel_rate=48000.0)
 
 
 def stage_laws():
@@ -46,10 +61,18 @@ def stage_laws():
 
 
 #: the caller's lookups (data, not law): each column is the loaded medium's
-#: value where the step reads it. `sample` is the floppy's sound file, its
-#: channels in seconds (a mono file serves both); loading it sets `length`.
+#: value where the step reads it. `sample` is the disk's sound, its channels
+#: in seconds (a mono sound serves both); loading it sets `length`.
+#: `frame_store` is its picture, its channels R, G, B and alpha (an image
+#: without alpha is opaque),
+#: resampled to video_pixels by video_lines.
 LOOKUPS = {
     "left_sample": {"media": "sample", "kind": "audio", "channel": 0, "at": ["position_left"]},
     "right_sample": {"media": "sample", "kind": "audio", "channel": 1, "at": ["position_right"]},
+    **{f"video_picture_{c}": {"media": "frame_store", "kind": "image", "channel": k,
+                              "at": ["video_pixel", "video_line"], "grid": ["video_pixels", "video_lines"]}
+       for k, c in enumerate(crt_video.WIRES)},
 }
 MEDIA_SETS = {"sample": {"length": "duration"}}
+#: what a medium holds before anything is loaded: {media: (file name, writer(path))}
+MEDIA_START = {"frame_store": ("test_card.png", crt_video.test_card)}

@@ -1,4 +1,4 @@
-"""The raster video source: a floppy drive and the X, Y, Z outputs in one row."""
+"""The raster scan generator: the knobs and the X, Y, Z outputs in one row; R, G, B IN and the guns' Z on the back."""
 import pytest
 
 import crt_bench
@@ -13,15 +13,16 @@ def regions():
     return machine_obj.part_regions(studio_part("raster-source", raster.raster_source()))
 
 
-def test_the_disk_drive_loads_a_picture_into_the_frame_store(regions):
-    media = [r for r in regions if r["role"] == "media"]
-    assert len(media) == 1
-    assert media[0]["kind"] == "floppy-3.5" and media[0]["setting"] == "frame_store"
+def test_it_holds_no_picture_its_video_comes_in(regions):
+    assert not [r for r in regions if r["role"] == "media"]
+    ins = {r["carries"] for r in regions if r["role"] == "connector" and r["flow"] == "in"}
+    assert {"raster_video_r", "raster_video_g", "raster_video_b"} <= ins
 
 
 def test_the_outputs_carry_the_laws_columns(regions):
     outs = {r["carries"] for r in regions if r["role"] == "connector" and r["flow"] == "out"}
-    assert outs == {"raster_x", "raster_y", "raster_z", "raster_sync", "ref"}
+    assert outs == {"raster_x", "raster_y", "raster_z", "raster_z_r", "raster_z_g", "raster_z_b",
+                    "raster_sync", "ref"}
     outs.discard("ref")                 # the 10 MHz reference: the bench's clock, not a law column
     published = {str(eq.lhs).removesuffix("_next") for stage in law.stage_laws().values()
                  for eq in stage}
@@ -29,7 +30,7 @@ def test_the_outputs_carry_the_laws_columns(regions):
 
 
 def test_each_knob_sets_a_law_column(regions):
-    knobs = [r for r in regions if r["role"] == "control"]
+    knobs = [r for r in regions if r["role"] == "control" and r.get("control") != "power"]
     assert len(knobs) == len(raster.KNOBS)
     assert all(r["law_column"] in law.PARAMS for r in knobs)
 

@@ -1,9 +1,16 @@
-"""The stereo power amplifier's law: a level control on each channel and a
-VU meter on each, its needle a moving-coil movement on its rectified drive.
+"""The A/V receiver's law: two audio sources and two video sources, a selector
+for each, a level control on each audio channel and a VU meter on each, its
+needle a moving-coil movement on its rectified drive.
 
-  drive_<c>     `level_<c>` times the input: the amplifier's output on
-                channel c (what the page plays out of the computer's speaker
-                on that side);
+  audio         `select_audio` 0 picks AUDIO 1 (`audio_1_<c>`), 1 AUDIO 2;
+  drive_<c>     `level_<c>` times the selected input on channel c: PRE OUT,
+                the line level a powered speaker takes;
+  rec_<c>       the selected input itself, at its own level: REC OUT;
+  video_output_<w>  `select_video` 0 passes VIDEO 1 (`video_1_<w>`), 1
+                VIDEO 2, every wire of the RGB signal and its key together
+                (crt_video.WIRES): VIDEO OUT, for a screen or a keyer;
+  video_y       the selected signal's luma, with its sync (crt_video.luma):
+                Y OUT, the monochrome signal a mono monitor takes;
   needle_<c>    the needle's deflection, a share of full scale. The coil
                 carries the rectified drive; the needle answers it as a
                 damped second-order movement (`vu_omega`, `vu_damping`), so
@@ -20,6 +27,7 @@ law with a 1 kHz sine, 2026-12-10).
 import sympy as sp
 
 from crt_law_kit import LawSystem, s
+import crt_video
 
 #: 0 VU on a scale whose full deflection is +3 VU
 VU_ZERO = sp.Integer(10)**sp.Rational(-3, 20)
@@ -29,9 +37,11 @@ SINE_MEAN = 2*sp.sqrt(2)/sp.pi
 VU_PIN = sp.Rational(21, 20)
 
 LAW = LawSystem()
+second = s("select_audio") > sp.Rational(1, 2)
 outs = []
 for c in ("left", "right"):
-    drive = LAW.let(f"drive_{c}", s(f"level_{c}")*s(f"{c}_input"))
+    chosen = LAW.let(f"rec_{c}", sp.Piecewise((s(f"audio_2_{c}"), second), (s(f"audio_1_{c}"), True)))
+    drive = LAW.let(f"drive_{c}", s(f"level_{c}")*chosen)
     coil = sp.Abs(drive)*VU_ZERO/(SINE_MEAN*s("vu_reference"))
     w, z = s("vu_omega"), s("vu_damping")
     velocity = LAW.let(f"needle_{c}_velocity_next",
@@ -39,11 +49,21 @@ for c in ("left", "right"):
                                                          - 2*z*w*s(f"needle_{c}_velocity")))
     LAW.let(f"needle_{c}_next",
             sp.Min(VU_PIN, sp.Max(0, s(f"needle_{c}") + s("dt")*velocity)))
-    outs += [f"drive_{c}", f"needle_{c}_velocity_next", f"needle_{c}_next"]
+    outs += [f"rec_{c}", f"drive_{c}", f"needle_{c}_velocity_next", f"needle_{c}_next"]
+picked = {}
+for w in crt_video.WIRES:
+    picked[w] = LAW.let(f"video_output_{w}", sp.Piecewise(
+        (s(f"video_2_{w}"), s("select_video") > sp.Rational(1, 2)), (s(f"video_1_{w}"), True)))
+    outs.append(f"video_output_{w}")
+LAW.let("video_y", crt_video.luma(picked["r"], picked["g"], picked["b"]))
+outs.append("video_y")
 
-STAGES = (("amplifier", outs),)
+STAGES = (("receiver", outs),)
 
-PARAMS = dict(left_input=0.0, right_input=0.0, level_left=1.0, level_right=1.0,
+PARAMS = dict(audio_1_left=0.0, audio_1_right=0.0, audio_2_left=0.0, audio_2_right=0.0,
+              **{f"video_{k}_{w}": 0.0 for k in (1, 2) for w in crt_video.WIRES},
+              select_audio=0.0, select_video=0.0,
+              level_left=1.0, level_right=1.0,
               vu_reference=0.5, vu_omega=13.2, vu_damping=0.8,
               needle_left=0.0, needle_left_velocity=0.0,
               needle_right=0.0, needle_right_velocity=0.0)
