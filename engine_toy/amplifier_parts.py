@@ -1,8 +1,10 @@
 """An A/V receiver, two rack units tall: on the front a VU meter and a
-LEVEL knob for each channel and the AUDIO and VIDEO source switches; on the
-back two stereo audio inputs and two video inputs, PRE OUT (the selected
-sound at the LEVEL knobs, for powered speakers), REC OUT (the selected sound
-at its own level), VIDEO OUT (the selected video, for a screen), the mains
+LEVEL knob for each channel, the SOURCE and VIDEO source switches and the
+MONITOR switch; on the back two stereo audio inputs, MONITOR IN (a tape
+monitor's return, read a frame late) and two video inputs, PRE OUT (the
+SOURCE, or on MONITOR the MONITOR IN, at the LEVEL knobs, for powered
+speakers), REC OUT (the SOURCE at its own level, never MONITOR IN), VIDEO
+OUT (the selected video, for a screen), Y OUT, the mains
 inlet and its rocker. Built as a lab instrument (lab_instrument); its law is
 crt_amplifier.
 

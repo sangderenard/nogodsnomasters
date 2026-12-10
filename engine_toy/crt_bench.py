@@ -80,8 +80,9 @@ def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=Tr
     """A bench: `stack` bottom up, each entry (placement name, machine)
     standing on the one below, or (name, machine, on, dx) standing on the
     instrument placed as `on`, slid `dx` across (a row of narrower ones);
-    `beside` (name, build(height), side) floor-standing machines as tall as
-    the stack to its left (-1) or right (+1), their fronts flush with the
+    `beside` (name, build(height), side) floor-standing machines built from
+    the stack's height (which they may take or ignore) to its left (-1) or
+    right (+1), their fronts flush with the
     bottom one's; and `patches` (name, from socket, to socket, slack), each
     a BNC cable routed round the instruments and the other plugs. Uncabled,
     the stack alone: the photograph a machine page draws its cables over."""
@@ -234,9 +235,12 @@ FULL_PATCHES = (("patch_tone_x", "tone_ch1/tone-generator.output.centre",
 #: the key waits there for a keyer) into the raster scan generator's R, G and
 #: B IN, which locks to it and drives the scope's Z with the channel its
 #: CHANNEL switch picks; its sound goes into the
-#: receiver (AUDIO 1), whose PRE OUT drives the speakers and whose REC OUT
-#: meets the tones at the A/B switch (A the tones, B the sound), whose outputs
-#: move the picture through the raster's X and Y IN.
+#: receiver (AUDIO 1, its SOURCE), whose REC OUT meets the tones at the A/B
+#: switch (A the tones, B the sound), whose outputs move the picture through
+#: the raster's X and Y IN. The scope's X and Y preamp outputs return to the
+#: receiver's tape monitor (MONITOR IN, read a frame late, the one cable that
+#: closes the loop); PRE OUT drives the speakers with the SOURCE or, on
+#: MONITOR, what the scope draws.
 AB = "ab/ab-switch"
 RX = "receiver/av-receiver"
 WHOLE_PATCHES = (("patch_tone_a1", "tone_ch1/tone-generator.output.centre", f"{AB}.in_a_1.centre", 0.4),
