@@ -43,3 +43,13 @@ PARAMS = dict(position_left=0.0, position_right=0.0, length=0.0, play=0.0, level
 
 def stage_laws():
     return LAW.stage_laws(STAGES)
+
+
+#: the caller's lookups (data, not law): each column is the loaded medium's
+#: value where the step reads it. `sample` is the floppy's sound file, its
+#: channels in seconds (a mono file serves both); loading it sets `length`.
+LOOKUPS = {
+    "left_sample": {"media": "sample", "kind": "audio", "channel": 0, "at": ["position_left"]},
+    "right_sample": {"media": "sample", "kind": "audio", "channel": 1, "at": ["position_right"]},
+}
+MEDIA_SETS = {"sample": {"length": "duration"}}

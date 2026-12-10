@@ -73,3 +73,8 @@ STAGES = (
 
 def stage_laws():
     return LAW.stage_laws(STAGES)
+
+
+#: columns the caller fills with another column's value at the previous
+#: sample (the trigger comparator's edge: this sample against the last)
+PREVIOUS = {"signal_previous": "signal", "ext_trigger_previous": "ext_trigger"}

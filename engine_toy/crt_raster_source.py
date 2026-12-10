@@ -90,3 +90,13 @@ PARAMS = dict(
 
 def stage_laws():
     return LAW.stage_laws(STAGES)
+
+
+#: the caller's lookup (data, not law): `raster_video` is the frame store's
+#: brightness at the scan position. The floppy's picture is resampled to the
+#: frame store's raster_pixels by raster_lines, 0 black .. 1 white.
+LOOKUPS = {
+    "raster_video": {"media": "frame_store", "kind": "image",
+                     "at": ["raster_pixel", "raster_line"], "grid": ["raster_pixels", "raster_lines"]},
+}
+MEDIA_SETS = {}

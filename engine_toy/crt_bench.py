@@ -224,3 +224,10 @@ BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
                "crt-full-bench/uncabled": lambda: full_bench(cabled=False),
                "crt-whole-bench": whole_bench,
                "crt-whole-bench/uncabled": lambda: whole_bench(cabled=False)}
+
+
+#: how a bench is set up when its page opens (`placement/column`: value): the
+#: whole bench draws the raster source's picture, so its scope is in X-Y, and its
+#: speakers are turned up from the scope's preamp level to be heard
+BENCH_SETUP = {"crt-whole-bench": {"scope/xy_mode": 1.0, "speaker_left/volume": 16.0,
+                                   "speaker_right/volume": 16.0}}

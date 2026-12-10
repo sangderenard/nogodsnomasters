@@ -9,6 +9,15 @@ Reads the envelope's landing (`screen_{x,y}`, `stretch_{x,y}`,
 import sympy as sp
 
 from crt_law_kit import LawSystem, s
+import crt_scope_panel as _panel
+
+#: what a page draws this screen with: one frame of `samples` landings, a
+#: `grid` x `grid` texel screen `span` metres across; the clock columns the
+#: runtime sets from its step (dt) and its frame (samples * dt)
+SCREEN = {"samples": _panel.SAMPLES, "grid": _panel.GRID, "span": _panel.SPAN,
+          "clock": {"sample_interval": "dt", "frame_interval": "frame"},
+          "landing": ["screen_x", "screen_y", "sigma_x", "sigma_y", "stretch_x", "stretch_y",
+                      "cos_incidence", "deposited_energy"]}
 
 LAW = LawSystem()
 let = LAW.let

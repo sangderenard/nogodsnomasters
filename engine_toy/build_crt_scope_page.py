@@ -83,14 +83,14 @@ def stage_producer(module, stage):
     return produce
 
 
-def main(turing_root, out, revision, product="lab_scope"):
-    sys.path[:0] = [str(HERE), str(turing_root)]
+def compile_stage(module_name, stage, *, rows, recurrence, batch_rows, out, name=None):
+    """Compile one law stage to Wasm under `out`/stages: the scalar module
+    (one row a call) and, when `batch_rows`, the same law as a batch core
+    over that many rows. `name` is the files' stem (the stage's name when
+    omitted). Returns the stage's manifest entry."""
     import importlib
 
     import crt_law_kit
-    import crt_scope_panel as panel
-    import modular_assembly as modular
-    import oscilloscope_parts
     from src.compiler.symbolic_equation_compiler import compile_symbolic_program
     from src.compiler.ssa_wasm_backend import emit_ssa_function_to_wasm
     from src.compiler.work_contract import PRESETS, scoped_work_contract
@@ -100,11 +100,104 @@ def main(turing_root, out, revision, product="lab_scope"):
     )
     from src.common.tensors.extended_precision import Precision
     from src.compiler.fortran_c_shell import lower_ast_source_to_ssa
-    from src.compiler.ir_identities import two_product_flavor_scope
     from src.compiler.native_law_kernels import batch_contract
     from src.compiler.ssa_wasm_backend import emit_ssa_module_to_wasm_core
     from src.compiler.vehicle_python_compilation import symbolic_abstract_tensor_source
-    from src.compiler.wasm_core_product import core_contract, shell_source
+    from src.compiler.wasm_core_product import core_contract
+
+    out = Path(out)
+    (out / "stages").mkdir(parents=True, exist_ok=True)
+    stem = name or stage
+    started = time.time()
+    law = importlib.import_module(module_name)
+    # The law's identity pass (reduce_constant_exponent_pow) reads the
+    # active contract: compile under the same deploy contract the Wasm is
+    # emitted with, or square roots and half-integer powers stay pow cores.
+    with scoped_work_contract(PRESETS["deploy"]):
+        compiled = compile_symbolic_program(
+            stage_producer(module_name, stage), name=stage, dtype="float64",
+            key_sources=(law, crt_law_kit),
+        )
+    artifact = emit_ssa_function_to_wasm(
+        compiled.module, compiled.function.name,
+        work_contract="deploy", trig_solver="continuous",
+    )
+    if not artifact.complete:
+        raise SystemExit(f"{stage}: {[s.reason for s in artifact.shortfalls]}")
+    (out / "stages" / f"{stem}.wasm").write_bytes(artifact.binary)
+    entry = {
+        "stage": stage,
+        "law": f"engine_toy/{module_name}.py",
+        # what one row is (a beam sample, a texel), and whether the rows
+        # must run one after another (the stage keeps state)
+        "rows": rows,
+        "recurrence": recurrence,
+        "file": f"stages/{stem}.wasm",
+        "entry": artifact.name,
+        "inputs": [[n, o] for n, o in zip(artifact.input_names, artifact.input_offsets)],
+        "outputs": [[n, o] for n, o in zip(artifact.output_names, artifact.output_offsets)],
+        "bytes": len(artifact.binary),
+        "sha256": hashlib.sha256(artifact.binary).hexdigest(),
+    }
+    print(f"{stem}: {len(artifact.binary)} B in {time.time() - started:.1f}s", flush=True)
+    if batch_rows:
+        # The same law as an AbstractTensor program over batch columns,
+        # lowered whole by the source compiler under a batch contract
+        # (the native law pieces' route), emitted as one Wasm core.
+        started = time.time()
+        fname = compiled.function.name
+        with scoped_work_contract(PRESETS["deploy"]):
+            source = symbolic_abstract_tensor_source(compiled, fname)
+            module, _lowered, exports = lower_ast_source_to_ssa(
+                source, fname,
+                python_bindings={"AbstractTensor": AbstractTensor, "Precision": Precision},
+                tensor_ssa_reference=c_backend_repository_ssa_reference(),
+                name=fname, runtime_closure_only=True, progress_bars=False,
+                extraction_contract=batch_contract(
+                    fname, tuple(compiled.function.metadata["argument_names"]), batch_rows),
+            )
+            core = emit_ssa_module_to_wasm_core(module, exports[0], entry_name=exports[0])
+        if not core.complete:
+            raise SystemExit(f"{stage} batch: {[s.reason for s in core.shortfalls]}")
+        contract = core_contract(core, module, exports[0])
+        # The source returns compiler temporaries; name them by position.
+        named = dict(module.functions[exports[0]].metadata.get("named_outputs") or ())
+        returned = returned_names(source, fname)
+        law_outputs = tuple(compiled.function.metadata["output_names"])
+        ids = {int(named[t]): o for t, o in zip(returned, law_outputs) if t in named}
+        contract["outputs"] = []
+        for parameter in contract["parameters"]:
+            if parameter["role"] == "output":
+                parameter["name"] = ids[int(parameter["value_id"])]
+                contract["outputs"].append(parameter["name"])
+        contract["constant_outputs"] = literal_outputs(source, fname, returned, law_outputs)
+        # An output the law passes through from an input is read from that
+        # input's column (core_contract's aliased_outputs).
+        arguments = tuple(compiled.function.metadata["argument_names"])
+        contract["aliases"] = {o: t for t, o in zip(returned, law_outputs) if t in arguments}
+        if sorted(contract["aliases"].values()) != sorted(
+                a["input"] for a in contract.get("aliased_outputs", ())):
+            raise SystemExit(f"{stage} batch: pass-through outputs {contract['aliases']} "
+                             f"disagree with the core's {contract.get('aliased_outputs')}")
+        contract["rows"] = batch_rows
+        (out / "stages" / f"{stem}.batch.wasm").write_bytes(core.binary)
+        (out / "stages" / f"{stem}.batch.abi.json").write_text(json.dumps(contract, indent=1))
+        entry["batch"] = {"module": f"stages/{stem}.batch.wasm",
+                          "abi": f"stages/{stem}.batch.abi.json", "rows": batch_rows,
+                          "bytes": len(core.binary),
+                          "sha256": hashlib.sha256(core.binary).hexdigest()}
+        print(f"{stem} batch: {len(core.binary)} B, {batch_rows} rows, "
+              f"{contract['reserved_bytes']} B reserved, {time.time() - started:.1f}s", flush=True)
+    return entry
+
+
+def main(turing_root, out, revision, product="lab_scope"):
+    sys.path[:0] = [str(HERE), str(turing_root)]
+
+    import crt_scope_panel as panel
+    import modular_assembly as modular
+    import oscilloscope_parts
+    from src.compiler.wasm_core_product import shell_source
 
     out = Path(out)
     (out / "stages").mkdir(parents=True, exist_ok=True)
@@ -117,91 +210,10 @@ def main(turing_root, out, revision, product="lab_scope"):
     controls = (*modular.controls_of([m for _n, m, _b, _h in modules]),
                 *oscilloscope_parts.DISPLAY_CONTROLS)
     for module_name, stage in chain:
-        started = time.time()
-        law = importlib.import_module(module_name)
-        # The law's identity pass (reduce_constant_exponent_pow) reads the
-        # active contract: compile under the same deploy contract the Wasm is
-        # emitted with, or square roots and half-integer powers stay pow cores.
-        with scoped_work_contract(PRESETS["deploy"]):
-            compiled = compile_symbolic_program(
-                stage_producer(module_name, stage), name=stage, dtype="float64",
-                key_sources=(law, crt_law_kit),
-            )
-        artifact = emit_ssa_function_to_wasm(
-            compiled.module, compiled.function.name,
-            work_contract="deploy", trig_solver="continuous",
-        )
-        if not artifact.complete:
-            raise SystemExit(f"{stage}: {[s.reason for s in artifact.shortfalls]}")
-        (out / "stages" / f"{stage}.wasm").write_bytes(artifact.binary)
-        stages.append({
-            "stage": stage,
-            "law": f"engine_toy/{module_name}.py",
-            # what one row is (a beam sample, a texel), and whether the rows
-            # must run one after another (the stage keeps state)
-            "rows": ROWS[(module_name, stage)],
-            "recurrence": stage in SEQUENTIAL,
-            "file": f"stages/{stage}.wasm",
-            "entry": artifact.name,
-            "inputs": [[n, o] for n, o in zip(artifact.input_names, artifact.input_offsets)],
-            "outputs": [[n, o] for n, o in zip(artifact.output_names, artifact.output_offsets)],
-            "bytes": len(artifact.binary),
-            "sha256": hashlib.sha256(artifact.binary).hexdigest(),
-        })
-        print(f"{stage}: {len(artifact.binary)} B in {time.time() - started:.1f}s", flush=True)
-        rows = BATCH_ROWS.get(stage, panel.SAMPLES if stage not in SEQUENTIAL else None)
-        if rows:
-            # The same law as an AbstractTensor program over batch columns,
-            # lowered whole by the source compiler under a batch contract
-            # (the native law pieces' route), emitted as one Wasm core.
-            started = time.time()
-            name = compiled.function.name
-            # Deploy routes the law's transcendentals to the signal cores
-            # (owner, 2026-12-09); Wasm has no single-rounding fma, so a
-            # Wasm build lowers them with the split two_product, as the
-            # scalar Wasm lane's cores do (owner: chosen in the Wasm builders).
-            with scoped_work_contract(PRESETS["deploy"]), two_product_flavor_scope("split"):
-                source = symbolic_abstract_tensor_source(compiled, name)
-                module, _lowered, exports = lower_ast_source_to_ssa(
-                    source, name,
-                    python_bindings={"AbstractTensor": AbstractTensor, "Precision": Precision},
-                    tensor_ssa_reference=c_backend_repository_ssa_reference(),
-                    name=name, runtime_closure_only=True, progress_bars=False,
-                    extraction_contract=batch_contract(
-                        name, tuple(compiled.function.metadata["argument_names"]), rows),
-                )
-                core = emit_ssa_module_to_wasm_core(module, exports[0], entry_name=exports[0])
-            if not core.complete:
-                raise SystemExit(f"{stage} batch: {[s.reason for s in core.shortfalls]}")
-            contract = core_contract(core, module, exports[0])
-            # The source returns compiler temporaries; name them by position.
-            named = dict(module.functions[exports[0]].metadata.get("named_outputs") or ())
-            returned = returned_names(source, name)
-            law_outputs = tuple(compiled.function.metadata["output_names"])
-            ids = {int(named[t]): o for t, o in zip(returned, law_outputs) if t in named}
-            contract["outputs"] = []
-            for parameter in contract["parameters"]:
-                if parameter["role"] == "output":
-                    parameter["name"] = ids[int(parameter["value_id"])]
-                    contract["outputs"].append(parameter["name"])
-            contract["constant_outputs"] = literal_outputs(source, name, returned, law_outputs)
-            # An output the law passes through from an input is read from that
-            # input's column (core_contract's aliased_outputs).
-            arguments = tuple(compiled.function.metadata["argument_names"])
-            contract["aliases"] = {o: t for t, o in zip(returned, law_outputs) if t in arguments}
-            if sorted(contract["aliases"].values()) != sorted(
-                    a["input"] for a in contract.get("aliased_outputs", ())):
-                raise SystemExit(f"{stage} batch: pass-through outputs {contract['aliases']} "
-                                 f"disagree with the core's {contract.get('aliased_outputs')}")
-            contract["rows"] = rows
-            (out / "stages" / f"{stage}.batch.wasm").write_bytes(core.binary)
-            (out / "stages" / f"{stage}.batch.abi.json").write_text(json.dumps(contract, indent=1))
-            stages[-1]["batch"] = {"module": f"stages/{stage}.batch.wasm",
-                                   "abi": f"stages/{stage}.batch.abi.json", "rows": rows,
-                                   "bytes": len(core.binary),
-                                   "sha256": hashlib.sha256(core.binary).hexdigest()}
-            print(f"{stage} batch: {len(core.binary)} B, {rows} rows, "
-                  f"{contract['reserved_bytes']} B reserved, {time.time() - started:.1f}s", flush=True)
+        stages.append(compile_stage(
+            module_name, stage, rows=ROWS[(module_name, stage)], recurrence=stage in SEQUENTIAL,
+            batch_rows=BATCH_ROWS.get(stage, panel.SAMPLES if stage not in SEQUENTIAL else None),
+            out=out))
     (out / "stages.json").write_text(json.dumps({
         "schema": "crt-scope-stage-chain-v1",
         "product": product,
