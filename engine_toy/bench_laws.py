@@ -49,6 +49,7 @@ KIND_PARAMETERS = {
     "stereo-sampler": lambda: dict(importlib.import_module("crt_sampler").PARAMS),
     "speaker-cabinet": lambda: dict(importlib.import_module("crt_speaker").PARAMS),
     "av-receiver": lambda: dict(importlib.import_module("crt_amplifier").PARAMS),
+    "vu-meter": lambda: dict(importlib.import_module("vu_meter_law").PARAMS),
 }
 
 

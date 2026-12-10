@@ -450,7 +450,7 @@ def _planck_relative(wavelength_um: float, temp_k: float) -> float:
     return 1.0 / (wavelength_um ** 5 * math.expm1(x))
 
 
-def blackbody_emission_rgb(temp_k: float) -> tuple[float, float, float]:
+def blackbody_emission_rgb(temp_k: float, *, cap: float = BLACKBODY_EMISSION_CAP) -> tuple[float, float, float]:
     """Linear RGB self-emission for a surface at temp_k, on the scale
     described above. (0, 0, 0) below the visible floor -- a 400 K oil
     pan is real, hot, and does not glow."""
@@ -459,7 +459,7 @@ def blackbody_emission_rgb(temp_k: float) -> tuple[float, float, float]:
     ref = _planck_relative(_BLACKBODY_WAVELENGTHS_UM[0], BLACKBODY_REFERENCE_K)
     if ref <= 0.0:
         return (0.0, 0.0, 0.0)
-    return tuple(min(BLACKBODY_EMISSION_CAP, BLACKBODY_SCENE_GAIN * _planck_relative(w, temp_k) / ref)
+    return tuple(min(cap, BLACKBODY_SCENE_GAIN * _planck_relative(w, temp_k) / ref)
                  for w in _BLACKBODY_WAVELENGTHS_UM)
 
 

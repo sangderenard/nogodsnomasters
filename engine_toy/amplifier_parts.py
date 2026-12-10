@@ -21,14 +21,16 @@ What it declares for a page:
 from __future__ import annotations
 
 import lab_instrument as lab
-from light_table_parts import AXIS, _contact, _machine
+from light_table_parts import AXIS, _contact, _machine, _port
 from machines import MachinePart
+import modular_assembly as modular
+import vu_meter_parts
 import tone_generator_parts as tone
 import crt_amplifier
 import crt_video
 
 #: a VU meter's window, its bezel, and the arc its needle swings through
-METER_HALF, METER_BEZEL, METER_SWEEP_DEG = (0.030, 0.0135), 0.0025, 90.0
+METER_HALF, METER_BEZEL, METER_SWEEP_DEG = vu_meter_parts.HALF, vu_meter_parts.BEZEL, vu_meter_parts.SWEEP_DEG
 PANEL_MARGIN, GAP = 0.006, 0.03
 ITEM_HALF_WIDTHS = (*(METER_HALF[0] + METER_BEZEL,) * 2,
                     *(max(lab.SCALE_RING[1], tone.LABEL_HALF[0]),) * 5)
@@ -76,7 +78,7 @@ def label_region(x, radius):
             "half_extent_m": list(half), "normal": list(AXIS)}
 
 
-def amplifier(mount=None):
+def amplifier(mount=None, *, needle_left=0.0):
     """The A/V receiver; in its rack form with `mount` (lab_instrument.mounted)."""
     identity = "av-receiver"
     m = _machine(identity, "A/V receiver",
@@ -87,12 +89,23 @@ def amplifier(mount=None):
                  "VIDEO OUT (RGB and key) for a screen or a keyer, Y OUT for a mono monitor.")
     case, *hull = lab.hull(identity, FRONT_HALF, DEPTH)
     fascia, bevel = lab.control_area(identity, "fascia", (0.0, FRONT_Y), FASCIA_HALF, DEPTH)
+    fascia.attributes.update({"shape": "rounded-loft", "loft_normal": list(AXIS),
+                              "loft_u": [1.0, 0.0, 0.0],
+                              "loft_half_m": list(FASCIA_HALF[:2]), "loft_radius_m": 0.002,
+                              "loft_profile_m": [[-0.5 * lab.FASCIA_THICKNESS, 0],
+                                                 [0.5 * lab.FASCIA_THICKNESS, 0]],
+                              "loft_hole_m": [ITEM_X[0], 0, METER_HALF[0], METER_HALF[1], 0.001],
+                              "loft_cap": True})
     m.parts = [case, *hull, fascia, bevel,
                lab.law_board(identity, FRONT_HALF, DEPTH, {"module": "crt_amplifier",
                              "stages": ["receiver"], "rows": "sample"})]
+    _port(fascia, "meter_left_seat", "structural-mount", (ITEM_X[0], ROW_Y, FACE_Z),
+          AXIS, 0.004, role="seat:meter_left")
     zero = float(crt_amplifier.VU_ZERO)
     for k, (channel, mark) in enumerate((("left", "L"), ("right", "R"))):
         x = ITEM_X[k]
+        if channel == "left":
+            continue  # the seated moving-coil machine owns its dial and lamp
         face = MachinePart(
             f"{identity}.meter_{channel}", "structural-member", (x, ROW_Y, FACE_Z + 0.0005),
             (*METER_HALF, 0.0005), mass_kg=0.006, material="white-enamel", part_role="vu-meter",
@@ -147,7 +160,10 @@ def amplifier(mount=None):
     for part in (*hull, *back, fascia, bevel):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
                                 case.identity, part.identity))
-    return lab.mounted(m, mount)
+    chassis = lab.mounted(m, mount)
+    return modular.assemble(identity, m.label, m.note, ("chassis", chassis),
+                            [modular.Fit("meter_left", vu_meter_parts.meter_insert(needle_left),
+                                         "meter_left", "chassis")])
 
 
 AMPLIFIER_PARTS = {"av-receiver": amplifier}

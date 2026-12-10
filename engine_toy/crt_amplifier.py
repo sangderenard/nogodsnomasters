@@ -33,6 +33,7 @@ import sympy as sp
 
 from crt_law_kit import LawSystem, s
 import crt_video
+import incandescent_law
 
 #: 0 VU on a scale whose full deflection is +3 VU
 VU_ZERO = sp.Integer(10)**sp.Rational(-3, 20)
@@ -74,6 +75,7 @@ PARAMS = dict(audio_1_left=0.0, audio_1_right=0.0, audio_2_left=0.0, audio_2_rig
               vu_reference=0.5, vu_omega=13.2, vu_damping=0.8,
               needle_left=0.0, needle_left_velocity=0.0,
               needle_right=0.0, needle_right_velocity=0.0)
+PARAMS.update(incandescent_law.PARAMS)
 
 
 def stage_laws():

@@ -195,6 +195,8 @@ def studio_part_catalog() -> dict:
 
 def instrument_builders() -> dict:
     """Every bench instrument and assembled bench: catalogue key -> builder."""
+    import vu_meter_parts
     return {**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
-            **amplifier_parts.AMPLIFIER_PARTS, **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}
+            **amplifier_parts.AMPLIFIER_PARTS, **vu_meter_parts.VU_METER_PARTS,
+            **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}

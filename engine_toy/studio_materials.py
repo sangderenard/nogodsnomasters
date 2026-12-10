@@ -86,6 +86,16 @@ BRIDGE = {
                         "em": None},
     "white-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None,
                      "em": None},
+    "vu-dial-card": {"studio": "vu_dial_gloss_white", "optical": None, "milspec": None,
+                     "em": None},
+    # The meter lamp's preview uses the existing emissive Studio material row;
+    # its 2800 K RGB and level are supplied by the bake's material edit.
+    "tungsten-filament": {"studio": "calibration_white", "optical": None,
+                           "milspec": None, "em": None},
+    "orange-acrylic": {"studio": "marble_cat_eye_amber", "optical": None,
+                        "milspec": None, "em": None},
+    "orange-dyed-glass": {"studio": "vu_pointer_orange_glass", "optical": None,
+                            "milspec": None, "em": "glass"},
     # signal_ports.build_signal_jack's body until a jack part is chosen
     "unresolved-polymer": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                            "em": None},

@@ -142,6 +142,11 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
             regions.append({"id": ident, "role": "readout", **body["readout"],
                             "points_m": box(index)})
             continue
+        elif body["role"] == "vu-meter":
+            regions.append({"id": ident, "role": "meter", "column": body["meter"]["column"],
+                            "zero": body["meter"]["zero"], "sweep_deg": body["meter"]["sweep_deg"],
+                            "points_m": box(index)})
+            continue
         elif body["role"] == "speaker-driver":
             # a cone the page moves by its band's envelope (and, a woofer, the
             # audio it plays on the cabinet's side)

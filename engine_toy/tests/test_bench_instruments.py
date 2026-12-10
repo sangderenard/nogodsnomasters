@@ -105,9 +105,11 @@ def test_whole_bench_composes_every_instrument():
     assert delayed[("scope__x_preamp_out", "receiver__monitor_in_left")] == 1
     assert delayed[("scope__y_preamp_out", "receiver__monitor_in_right")] == 1
     assert ("ab__out_2", "raster__raster_y_input") in joins and ("receiver__drive_left", "speaker_left__input") in joins
-    order = [k[0] for k in b["stages"]]
-    assert order.index("sampler") < order.index("receiver") < order.index("ab") < order.index("raster")
-    assert order.index("raster") < order.index("scope")
+    order = b["stages"]
+    assert ("receiver", "incandescent_law", "lamp") in order
+    signal = [placement for placement, module, _stage in order if module != "incandescent_law"]
+    assert signal.index("sampler") < signal.index("receiver") < signal.index("ab") < signal.index("raster")
+    assert signal.index("raster") < signal.index("scope")
 
 
 def test_the_whole_bench_is_racked_with_a_bookshelf_speaker_each_side():
