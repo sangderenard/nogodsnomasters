@@ -337,3 +337,156 @@ def ring_mesh(centre, axis, outer_radius: float, inner_radius: float,
             verts.extend(tri)
             norms.extend((-radial0, -radial1, -radial1))
     return np.asarray(verts, dtype=np.float64), np.asarray(norms, dtype=np.float64)
+
+
+def _rounded_rect_contour(half_w: float, half_h: float, radius: float, corner_segments: int):
+    """A rounded rectangle's outline, counter-clockwise from the (+,+) corner's
+    start: 4 * (corner_segments + 1) points (u, v) and the outward direction at
+    each. Every contour has the same count, so concentric ones loft point to point."""
+    import math
+    r = min(max(float(radius), 1e-5), float(half_w), float(half_h))
+    points, outward = [], []
+    for sx, sy, start in ((1, 1, 0.0), (-1, 1, 90.0), (-1, -1, 180.0), (1, -1, 270.0)):
+        cx, cy = sx * (half_w - r), sy * (half_h - r)
+        for k in range(corner_segments + 1):
+            a = math.radians(start + 90.0 * k / corner_segments)
+            points.append((cx + r * math.cos(a), cy + r * math.sin(a)))
+            outward.append((math.cos(a), math.sin(a)))
+    return points, outward
+
+
+def _ray_hit(origin, angle, polygon):
+    """Where a ray from `origin` (inside the convex `polygon`) at `angle` leaves it."""
+    import math
+    d = np.array([math.cos(angle), math.sin(angle)])
+    best = None
+    for i in range(len(polygon)):
+        a, b = np.asarray(polygon[i]), np.asarray(polygon[(i + 1) % len(polygon)])
+        e = b - a
+        den = d[0] * -e[1] - d[1] * -e[0]
+        if abs(den) < 1e-15:
+            continue
+        w = a - origin
+        t = (w[0] * -e[1] - w[1] * -e[0]) / den
+        s_ = (d[0] * w[1] - d[1] * w[0]) / den
+        if t > 0 and -1e-12 <= s_ <= 1 + 1e-12 and (best is None or t < best):
+            best = t
+    return origin + d * best
+
+
+def rounded_rect_loft_mesh(center, normal, u_dir, half_w: float, half_h: float, radius: float,
+                           profile, corner_segments: int = 8, cap: bool = False, hole=None):
+    """A rounded-rectangle frame swept along a section `profile`: (inset,
+    height) points, each a concentric outline drawn `inset` inside the outer
+    one (its corner radius shrinking with it) at `height` along `normal`. A
+    raised bevel round a panel, a lip folded back over a case, a moulded rim:
+    the section goes from the outer edge inward. `cap` closes the last
+    outline flat (a panel's face); `hole` = (du, dv, half_w, half_h, radius)
+    leaves a rounded-rectangle (or, with radius = half, round) opening in that
+    face, centred (du, dv) from the centre: the face is then tiled as rays from
+    the opening's centre, which sees both convex outlines whole. Normals point
+    away from the material, which lies on the panel's side of the section."""
+    center = np.asarray(center, dtype=np.float64)
+    n = _normalized3(np.asarray(normal, dtype=np.float64))
+    u = _normalized3(np.asarray(u_dir, dtype=np.float64))
+    v = _normalized3(np.cross(n, u))
+    rings = []
+    for inset, height in profile:
+        points, outward = _rounded_rect_contour(half_w - inset, half_h - inset, radius - inset,
+                                                corner_segments)
+        rings.append(([center + u * a + v * b + n * height for a, b in points],
+                      [u * a + v * b for a, b in outward], float(inset), float(height)))
+    verts, norms = [], []
+
+    def emit(a, b, c, expected):
+        face = np.cross(b - a, c - a)
+        length = float(np.linalg.norm(face))
+        if length <= 0.0:
+            return
+        face /= length
+        if float(np.dot(face, expected)) < 0.0:
+            b, c, face = c, b, -face
+        verts.extend((a, b, c)); norms.extend((face, face, face))
+
+    for (p0, r0, i0, h0), (p1, _r1, i1, h1) in zip(rings, rings[1:]):
+        # the section's tangent (inward, along normal) turned to its outward side
+        t_in, t_up = i1 - i0, h1 - h0
+        for j in range(len(p0)):
+            k = (j + 1) % len(p0)
+            radial = _normalized3(r0[j] + r0[k])
+            expected = radial * t_up + n * t_in
+            emit(p0[j], p0[k], p1[k], expected)
+            emit(p0[j], p1[k], p1[j], expected)
+    if cap and hole is None:
+        last = rings[-1][0]
+        middle = sum(last) / len(last)
+        for j in range(len(last)):
+            emit(middle, last[j], last[(j + 1) % len(last)], n)
+    elif cap:
+        import math
+        inset, height = profile[-1]
+        outer, _ = _rounded_rect_contour(half_w - inset, half_h - inset, radius - inset, corner_segments)
+        du, dv, hw, hh, hr = (float(x) for x in hole)
+        opening, _ = _rounded_rect_contour(hw, hh, hr, 4 * corner_segments)
+        origin = np.array([du, dv])
+        opening = [origin + np.asarray(q) for q in opening]
+        angles = sorted({round(math.atan2(q[1] - dv, q[0] - du) % (2 * math.pi), 12)
+                         for q in list(outer) + [tuple(q) for q in opening]})
+        lift = lambda q: center + u * q[0] + v * q[1] + n * height
+        ring = [(lift(_ray_hit(origin, a, outer)), lift(_ray_hit(origin, a, opening))) for a in angles]
+        for j in range(len(ring)):
+            (o0, i0), (o1, i1) = ring[j], ring[(j + 1) % len(ring)]
+            emit(o0, o1, i1, n)
+            emit(o0, i1, i0, n)
+    return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)
+
+
+def folded_sheet_mesh(path_uv, thickness: float, center, axis, half_length: float, u_dir, v_dir):
+    """A sheet folded along an open path: `path_uv` is its outer surface (2-D
+    points in the u/v plane, bends given as arcs of points), the material
+    lies to the path's left by `thickness`, and the section runs
+    +-half_length along `axis` -- a case wrapper, a bracket, a channel."""
+    center = np.asarray(center, dtype=np.float64)
+    axis = _normalized3(np.asarray(axis, dtype=np.float64))
+    u = _normalized3(np.asarray(u_dir, dtype=np.float64))
+    v = _normalized3(np.asarray(v_dir, dtype=np.float64))
+    path = np.asarray(path_uv, dtype=np.float64)
+    count = len(path)
+    tangents = [_normalized3(np.r_[path[min(i + 1, count - 1)] - path[max(i - 1, 0)], 0.0])[:2]
+                for i in range(count)]
+    inner = []
+    for i in range(count):
+        left = np.array([-tangents[i][1], tangents[i][0]])
+        # a mitre keeps the wall's thickness through each bend
+        if 0 < i < count - 1:
+            seg = _normalized3(np.r_[path[i + 1] - path[i], 0.0])[:2]
+            side = np.array([-seg[1], seg[0]])
+            left = left / max(float(np.dot(left, side)), 0.2)
+        inner.append(path[i] + left * thickness)
+    to3 = lambda p, s: center + u * p[0] + v * p[1] + axis * (s * half_length)
+    verts, norms = [], []
+
+    def quad(a, b, c, d, expected):
+        for tri in ((a, b, c), (a, c, d)):
+            face = np.cross(tri[1] - tri[0], tri[2] - tri[0])
+            length = float(np.linalg.norm(face))
+            if length <= 0.0:
+                continue
+            face /= length
+            p0, p1, p2 = tri
+            if float(np.dot(face, expected)) < 0.0:
+                p1, p2, face = p2, p1, -face
+            verts.extend((p0, p1, p2)); norms.extend((face, face, face))
+
+    for i in range(count - 1):
+        seg = path[i + 1] - path[i]
+        right = np.array([seg[1], -seg[0]])
+        out3 = u * right[0] + v * right[1]
+        quad(to3(path[i], -1), to3(path[i + 1], -1), to3(path[i + 1], 1), to3(path[i], 1), out3)
+        quad(to3(inner[i], -1), to3(inner[i + 1], -1), to3(inner[i + 1], 1), to3(inner[i], 1), -out3)
+        for s in (-1, 1):
+            quad(to3(path[i], s), to3(path[i + 1], s), to3(inner[i + 1], s), to3(inner[i], s), axis * s)
+    for i, sign in ((0, -1.0), (count - 1, 1.0)):
+        t = tangents[i] * sign
+        quad(to3(path[i], -1), to3(inner[i], -1), to3(inner[i], 1), to3(path[i], 1), u * t[0] + v * t[1])
+    return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)

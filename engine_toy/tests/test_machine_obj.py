@@ -64,6 +64,7 @@ def test_regions_name_every_control_jack_label_and_raster(scope):
     knobs = [b for b in scope["bodies"] if b["role"] == "control-knob"]
     assert sorted(r["control"] for r in roles["control"]) == sorted(b["control_role"] for b in knobs)
     assert sorted(r["input"] for r in roles["jack"]) == ["signal", "x_signal"]
+    assert sorted(r["of"] for r in roles["pointer"]) == sorted(r["id"] for r in roles["control"])
     assert len(roles["label"]) == len(knobs) + len(roles["jack"])
     (raster,) = roles["screen"]
     xs = [p[0] for p in raster["points_m"]]

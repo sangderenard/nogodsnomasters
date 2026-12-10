@@ -168,16 +168,17 @@ def test_a_magnetic_tube_without_its_yoke_is_missing_the_deflection():
 # ---------------------------------------------------------------- drawing
 @pytest.mark.parametrize("face", scope.FACES)
 def test_one_margin_round_the_screen_and_the_fascia(face):
-    """The case's edges, the bezel's window and the fascia are spaced by one
-    margin: left, between the screen and the controls, right, top and bottom."""
+    """Inside the front panel's border bevel, the bezel's window and the fascia
+    are spaced by one margin: left, between screen and controls, right, top
+    and bottom."""
     doc = scope.crt_machine("lab_scope", face=face).build_graph()
-    case = _node(doc, "chassis/crt-oscilloscope.case")
+    front = _node(doc, "chassis/crt-oscilloscope.front_panel")
     fascia = _node(doc, "chassis/crt-oscilloscope.fascia")
-    (cx, cy, _), (hx, hy, _) = case["reference_position"], case["body_half_extent_m"]
+    cx, cy, _ = front["reference_position"]
+    hx, hy = (h - front["loft_profile_m"][-1][0] for h in front["loft_half_m"])
     (fx, fy, _), (fhx, fhy, _) = fascia["reference_position"], fascia["body_half_extent_m"]
-    window = {n["bezel_window_half_m"] for n in doc["nodes"] if "bezel_window_half_m" in n}
-    (w,) = window
     bezels = [n for n in doc["nodes"] if "bezel_window_half_m" in n]
+    (w,) = {n["bezel_window_half_m"] for n in bezels}
     left = min(n["reference_position"][0] - (n.get("outer_radius_m") or n["body_half_extent_m"][0])
                for n in bezels)
     right = max(n["reference_position"][0] + (n.get("outer_radius_m") or n["body_half_extent_m"][0])
@@ -186,6 +187,49 @@ def test_one_margin_round_the_screen_and_the_fascia(face):
             (cy + hy) - (fy + fhy), (fy - fhy) - (cy - hy)]
     assert right - left == pytest.approx(2 * w)
     assert gaps == pytest.approx([scope.PANEL_MARGIN] * 5)
+
+
+@pytest.mark.parametrize("face", scope.FACES)
+def test_the_hull_is_folded_sheet_tucked_under_the_front(face):
+    doc = scope.crt_machine("lab_scope", face=face).build_graph()
+    hull = {n["hull"]: n for n in doc["nodes"] if "hull" in n and n["hull"] != "wrapper-flange"}
+    assert set(hull) == {"bottom-pan", "front-panel", "control-bevel", "wrapper", "back-panel"}
+    assert {hull[k]["material"] for k in ("bottom-pan", "front-panel", "back-panel")} == {"aluminium"}
+    assert hull["wrapper"]["material"] == "beige-wrinkle-paint"
+    xs = [q[0] for q in hull["wrapper"]["sheet_path_m"]]
+    lip = hull["front-panel"]["loft_profile_m"][0][0]
+    # the wrapper's outside sits inside the front panel's lip, which reaches back past its front end
+    assert max(xs) + lip <= hull["front-panel"]["loft_half_m"][0]
+    wrapper_front = hull["wrapper"]["reference_position"][2] + hull["wrapper"]["sheet_half_length_m"]
+    assert hull["front-panel"]["reference_position"][2] + hull["front-panel"]["loft_profile_m"][0][1] \
+        < wrapper_front
+    flanges = [n for n in doc["nodes"] if n.get("hull") == "wrapper-flange"]
+    screws = [n for n in doc["nodes"] if n.get("part_role") == "fastener"]
+    assert len(flanges) == 3 and len(screws) >= 8
+    back = hull["back-panel"]["reference_position"][2] - hull["back-panel"]["body_half_extent_m"][2]
+    assert all(n["reference_position"][2] < back for n in flanges + screws)
+
+
+def test_every_knob_has_a_scale_ring_and_a_pointer():
+    doc = _doc("lab_scope")
+    knobs = {n["identity"]: n for n in doc["nodes"] if n.get("part_role") == "control-knob"}
+    rings = [n for n in doc["nodes"] if n.get("part_role") == "control-scale"]
+    pointers = [n for n in doc["nodes"] if n.get("part_role") == "control-pointer"]
+    def knob_of(part):
+        (knob,) = [o for e in doc["edges"] if part["identity"] in (e["a"], e["b"])
+                   for o in (e["a"], e["b"]) if o in knobs]
+        return knobs[knob]
+    assert sorted(knob_of(n)["identity"] for n in rings) == sorted(knobs) \
+        == sorted(knob_of(n)["identity"] for n in pointers)
+    for ring in rings:
+        knob = knob_of(ring)
+        assert ring["inner_radius_m"] > knob["drum_radius_m"]
+        assert ring["reference_position"][:2] == knob["reference_position"][:2]
+    for pointer in pointers:
+        knob = knob_of(pointer)
+        assert pointer["material"] == "white-enamel" and pointer["pointer_angle_deg"] == knob["pointer_angle_deg"]
+        top = knob["reference_position"][2] + 0.5 * knob["drum_length_m"]
+        assert pointer["reference_position"][2] - pointer["body_half_extent_m"][2] == pytest.approx(top)
 
 
 @pytest.mark.parametrize("product", PRODUCTS)
@@ -200,6 +244,7 @@ def test_every_dial_and_jack_has_a_clear_label_region(product):
         n["label_region"]["center_m"], n["label_region"]["half_extent_m"])
     def body(n):
         (x, y, _), r = n["reference_position"], n.get("drum_radius_m") or n["body_half_extent_m"][0]
+        r = scope.SCALE_RING[1] if n.get("part_role") == "control-knob" else r
         return x - r, y - r, x + r, y + r
     overlap = lambda a, b: a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
     for n in controls:
@@ -287,8 +332,9 @@ def test_knobs_sit_on_the_fascia_clear_of_the_jacks(product):
 
 def test_scope_is_a_studio_instrument_not_an_optic():
     catalog = studio_parts.studio_part_catalog()
-    entry, rectangular = catalog["instruments"]
-    assert (entry["key"], rectangular["key"]) == ("crt-oscilloscope", "crt-oscilloscope/rectangular-tube")
+    entry, rectangular, generator = catalog["instruments"]
+    assert (entry["key"], rectangular["key"], generator["key"]) == (
+        "crt-oscilloscope", "crt-oscilloscope/rectangular-tube", "tone-generator")
     assert entry["key"] not in {p["key"] for p in catalog["parts"]}
     t = entry["triangles"]
     assert len(t["vertices_m"]) == 9 * len(t["body"])
@@ -296,5 +342,7 @@ def test_scope_is_a_studio_instrument_not_an_optic():
     assert [b["identity"] for b in screens] == ["tube/electrostatic_tube.faceplate"]
     drawn = set(t["body"])
     assert all(i in drawn for i, b in enumerate(entry["bodies"]) if b["role"] == "control-knob")
-    v = np.asarray(t["vertices_m"]).reshape(-1, 3)
-    assert v[:, 1].min() == pytest.approx(0.0, abs=1e-9)
+    # the instrument's bodies stand on the ground (members are its contact lines)
+    v = np.asarray(t["vertices_m"]).reshape(-1, 9)[:, 1::3]
+    bodies = [i for i, b in enumerate(entry["bodies"]) if b["kind"] == "node"]
+    assert v[np.isin(t["body"], bodies)].min() == pytest.approx(0.0, abs=1e-9)

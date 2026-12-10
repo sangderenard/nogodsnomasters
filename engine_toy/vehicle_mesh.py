@@ -675,6 +675,24 @@ def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float =
                                    thermal_group=group, name=f"node_{name}",
                                    declared_material=node.get("material")))
             continue
+        if shape in ("rounded-loft", "folded-sheet"):
+            # a panel's rounded rim swept along its section, or a sheet folded
+            # along a path (mesh_primitives): declared, never inferred
+            from mesh_primitives import folded_sheet_mesh, rounded_rect_loft_mesh
+            if shape == "rounded-loft":
+                vertices, normals = rounded_rect_loft_mesh(
+                    center, node["loft_normal"], node["loft_u"], *node["loft_half_m"],
+                    node["loft_radius_m"], node["loft_profile_m"], cap=bool(node.get("loft_cap")),
+                    hole=node.get("loft_hole_m"))
+            else:
+                vertices, normals = folded_sheet_mesh(
+                    node["sheet_path_m"], node["sheet_thickness_m"], center, node["sheet_axis"],
+                    node["sheet_half_length_m"], node["sheet_u"], node["sheet_v"])
+            group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
+            name = node["identity"].replace("/", "_").replace(".", "_")
+            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
+                                   name=f"node_{name}", declared_material=node.get("material")))
+            continue
         if shape == "drum" and drum_axis is not None:
             from mesh_primitives import capped_tube_mesh
             ax = np.array(drum_axis, dtype=np.float64)

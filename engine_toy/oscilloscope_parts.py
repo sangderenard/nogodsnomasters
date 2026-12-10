@@ -45,6 +45,7 @@ import math
 import numpy as np
 
 import crt_scope_panel as panel
+import lab_instrument as lab
 import modular_assembly as modular
 import signal_ports
 from assembly_ports import PartPort
@@ -70,24 +71,33 @@ FACES = ("round", "rectangular")
 #: radius (round) or half side (rectangular)
 BEZEL_RIM = 0.012
 WINDOW_HALF = FACE_RADIUS + BEZEL_RIM
-#: the front's one margin: from the case's edges to the bezel and to the
-#: fascia, and between the bezel and the fascia
+#: the front's one margin: from the front panel's border bevel to the bezel
+#: and to the fascia, and between the bezel and the fascia
 PANEL_MARGIN = 0.023
 #: the fascia's grid: six columns of cells, each a knob (or jack) with a
-#: region under it for its label
+#: region under it for its label; a knob sits in a white scale ring and
+#: carries a white pointer
 KNOB_COLUMNS = 6
-KNOB_RADIUS, KNOB_HEIGHT = 0.0075, 0.012
-CELL_PITCH = (0.028, 0.029)
+from lab_instrument import KNOB_HEIGHT, KNOB_RADIUS, SCALE_RING  # noqa: E402
+CELL_PITCH = (0.028, 0.032)
 LABEL_HALF = (0.012, 0.0035)
 LABEL_GAP = 0.002
 FASCIA_INSET = 0.010
 FASCIA_HALF = (0.5 * KNOB_COLUMNS * CELL_PITCH[0] + FASCIA_INSET, WINDOW_HALF, 0.002)
-#: the case: half extents (m), made from what its front carries: margin,
-#: window, margin, fascia, margin across; margin, window, margin up
-CASE_HALF = (0.5 * (3 * PANEL_MARGIN + 2 * WINDOW_HALF + 2 * FASCIA_HALF[0]),
-             WINDOW_HALF + PANEL_MARGIN, 0.27)
-TUBE_X = -CASE_HALF[0] + PANEL_MARGIN + WINDOW_HALF
-FASCIA_X = CASE_HALF[0] - PANEL_MARGIN - FASCIA_HALF[0]
+#: the hull: lab_instrument's folded sheet, its border bevel BORDER wide
+from lab_instrument import BORDER, OVERHANG  # noqa: E402
+#: the front panel's half extents: margin, window, margin, fascia, margin
+#: across inside the border; margin, window, margin up
+FRONT_HALF = (0.5 * (3 * PANEL_MARGIN + 2 * WINDOW_HALF + 2 * FASCIA_HALF[0]) + BORDER,
+              WINDOW_HALF + PANEL_MARGIN + BORDER)
+#: the front panel stands on the bottom (y 0), its centre FRONT_Y up; it
+#: overhangs the wrapper at the top and sides only
+FRONT_Y = FRONT_HALF[1]
+#: the case body (wrapper, back panel, bottom pan): half extents (m), from the
+#: bottom (y 0) to the front panel's face (z = CASE_HALF[2])
+CASE_HALF = lab.case_half(FRONT_HALF, 0.27)
+TUBE_X = -FRONT_HALF[0] + BORDER + PANEL_MARGIN + WINDOW_HALF
+FASCIA_X = FRONT_HALF[0] - BORDER - PANEL_MARGIN - FASCIA_HALF[0]
 FUNNEL_STEPS = 4
 #: where each bay's module seats in the chassis (the centre of its seat)
 BOARD_HALF = (0.07, 0.001, 0.09)
@@ -117,12 +127,13 @@ def cell_x(column):
 
 def knob_y(row):
     """The centre y of the knob in grid row `row`, counted from the top."""
-    return 2 * CASE_HALF[1] - PANEL_MARGIN - FASCIA_INSET - KNOB_RADIUS - row * CELL_PITCH[1]
+    return FRONT_Y + FASCIA_HALF[1] - FASCIA_INSET - SCALE_RING[1] - row * CELL_PITCH[1]
 
 
 #: the jacks' row: along the fascia's bottom, their labels under them
 JACK_RADIUS = 0.006
-JACK_Y = PANEL_MARGIN + FASCIA_INSET + 2 * LABEL_HALF[1] + LABEL_GAP + JACK_RADIUS
+JACK_Y = (FRONT_Y - FASCIA_HALF[1] + FASCIA_INSET + 2 * LABEL_HALF[1] + LABEL_GAP
+          + JACK_RADIUS)
 FACE_Z = CASE_HALF[2] + 2 * FASCIA_HALF[2]
 
 
@@ -135,16 +146,17 @@ def label_region(x, y, radius):
 
 def grid_rows():
     """How many knob rows fit above the jacks' row."""
-    top = 2 * CASE_HALF[1] - PANEL_MARGIN - FASCIA_INSET
+    top = FRONT_Y + FASCIA_HALF[1] - FASCIA_INSET
     floor = JACK_Y + JACK_RADIUS + LABEL_GAP
     return int((top - floor) // CELL_PITCH[1])
 
 
 def _tube_frame(p):
-    """(axis height, law z -> chassis z) for the tube in this case."""
-    _hx, hy, hz = CASE_HALF
+    """(axis height, law z -> chassis z) for the tube in this case: its axis
+    at the front panel's centre."""
+    _hx, _hy, hz = CASE_HALF
     z0 = hz - 0.004 - (p["screen_z"] + p["faceplate_thickness"])
-    return hy, (lambda z_law: z0 + z_law)
+    return FRONT_Y, (lambda z_law: z0 + z_law)
 
 
 def _law(module, *stages, rows="sample"):
@@ -426,9 +438,11 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
     axis_y, at = _tube_frame(p)
     front = hz
     m = _machine(identity, label, note)
-    case = MachinePart(f"{identity}.case", "structural-member", (0.0, hy, 0.0), CASE_HALF,
-                       mass_kg=_box_mass((hx, hy, 0.002), STEEL_KG_M3) * 6.0,
-                       material="steel-plate", part_role="structure")
+    # ---- the hull, folded sheet (lab_instrument): the bottom pan carries the
+    # case's mounts; the front panel's window is behind the screen's bezel
+    window = WINDOW_HALF - 0.004
+    case, *hull = lab.hull(identity, FRONT_HALF, hz, opening=(
+        TUBE_X, axis_y, window, window, window if face == "round" else 0.002))
     _port(case, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, hz, role="ground-anchor")
     for sign, pole in ((-1.0, "negative"), (1.0, "positive")):
         _port(case, f"input_{pole}", "electrical-contact", (sign * 0.03, 0.05, -hz),
@@ -459,11 +473,10 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
                               mass_kg=_box_mass((hx_, hy_, 0.003), 2700.0), material=PANEL,
                               part_role="structure", attributes={"bezel_window_half_m": WINDOW_HALF})
                   for side, ((dx, dy), (hx_, hy_)) in bars.items()]
-    fascia = MachinePart(f"{identity}.fascia", "structural-member",
-                         (FASCIA_X, hy, front + FASCIA_HALF[2]), FASCIA_HALF,
-                         mass_kg=_box_mass(FASCIA_HALF, 2700.0), material=PANEL,
-                         part_role="structure")
-    m.parts = [case, *bezels, fascia]
+    fascia, bevel = lab.control_area(identity, "fascia", (FASCIA_X, FRONT_Y), FASCIA_HALF[:2],
+                                     front, thickness=2 * FASCIA_HALF[2])
+    hull.append(bevel)
+    m.parts = [case, *hull, *bezels, fascia]
     # ---- knobs: one drum per control of the installed modules, six columns
     # from the top, each with the region under it kept for its label
     if len(controls) > KNOB_COLUMNS * grid_rows():
@@ -474,22 +487,16 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
         step, multiplicative, label_ = rows[name]
         column, row = index % KNOB_COLUMNS, index // KNOB_COLUMNS
         x, y = cell_x(column), knob_y(row)
-        knob = MachinePart(f"{identity}.knob_{name}", "structural-member",
-                           (x, y, FACE_Z + 0.5 * KNOB_HEIGHT),
-                           (KNOB_RADIUS, KNOB_RADIUS, 0.5 * KNOB_HEIGHT),
-                           mass_kg=_drum_mass(KNOB_RADIUS, KNOB_HEIGHT, 2700.0), material="aluminium",
-                           part_role="control-knob",
-                           attributes={"shape": "drum", "drum_axis": list(AXIS),
-                                       "drum_radius_m": KNOB_RADIUS, "drum_length_m": KNOB_HEIGHT,
-                                       "control_role": name, "control_label": label_,
-                                       "control_step": step,
-                                       "control_multiplicative": multiplicative,
-                                       "law_column": name,
-                                       "label_region": label_region(x, y, KNOB_RADIUS)})
-        m.parts.append(knob)
+        parts, lines = lab.knob(identity, name, x, y, FACE_Z, {
+            "control_role": name, "control_label": label_, "control_step": step,
+            "control_multiplicative": multiplicative, "law_column": name,
+            "label_region": label_region(x, y, SCALE_RING[1])})
+        knob = parts[0]
+        m.parts += parts
+        m.lines += lines
         m.lines.append(_contact(f"{identity}.fascia_holds_{name}", fascia.identity,
                                 knob.identity))
-    for part in (*bezels, fascia):
+    for part in (*hull, *bezels, fascia):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
                                 case.identity, part.identity))
     return m

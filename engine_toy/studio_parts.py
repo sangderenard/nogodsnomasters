@@ -30,6 +30,7 @@ import numpy as np
 import engine_mesh
 import light_table_parts as ltp
 import oscilloscope_parts
+import tone_generator_parts
 import studio_materials
 
 SCHEMA = "engine_toy.light-table-studio-parts.v1"
@@ -78,7 +79,10 @@ DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "s
                 # column a knob sets and how it steps
                 "law", "law_column", "control_step", "control_multiplicative",
                 # the panel region a control keeps clear for its label
-                "label_region")
+                "label_region",
+                # a tone generator's readout, switch positions, tuning and output
+                "readout", "control_positions", "control_sweep_deg", "control_carry",
+                "setting", "output_of", "pointer_angle_deg")
 
 #: the parameter values the Studio chooses from: catalogue key -> builder
 # Each laser key is a physical fixed-line module identity, not a wavelength pot.
@@ -170,5 +174,7 @@ def studio_part_catalog() -> dict:
             "programmer": studio_part("stage-programmer", ltp.stage_programmer()),
             # Bench instruments, like the programmer, are not optics: the
             # CRT oscilloscope (oscilloscope_parts), its tube drawn from its law.
+            # and the tone generator (tone_generator_parts) that feeds it.
             "instruments": [studio_part(key, build())
-                            for key, build in oscilloscope_parts.OSCILLOSCOPE_PARTS.items()]}
+                            for key, build in {**oscilloscope_parts.OSCILLOSCOPE_PARTS,
+                                               **tone_generator_parts.TONE_GENERATOR_PARTS}.items()]}
