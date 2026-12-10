@@ -229,5 +229,10 @@ BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
 #: how a bench is set up when its page opens (`placement/column`: value): the
 #: whole bench draws the raster source's picture, so its scope is in X-Y, and its
 #: speakers are turned up from the scope's preamp level to be heard
-BENCH_SETUP = {"crt-whole-bench": {"scope/xy_mode": 1.0, "speaker_left/volume": 16.0,
-                                   "speaker_right/volume": 16.0}}
+BENCH_SETUP = {"crt-whole-bench": {
+    "scope/xy_mode": 1.0, "speaker_left/volume": 10.0, "speaker_right/volume": 10.0,
+    # the raster sized to the round faceplate: 113 x 85 mm, its corners 70 mm
+    # from the centre inside the 73 mm phosphor; the position knobs trim the
+    # beam's standing offset (earth field) back to the centre
+    "raster/raster_x_amplitude": 1.01, "raster/raster_y_amplitude": 0.557,
+    "scope/x_position_voltage": 19.0, "scope/y_position_voltage": -5.8}}

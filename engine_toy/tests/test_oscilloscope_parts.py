@@ -261,7 +261,8 @@ def test_a_rectangular_tube_shows_the_whole_raster():
     face = _node(doc, "tube/electrostatic_tube.faceplate")
     assert face["faceplate"] == "rectangular" and "shape" not in face
     assert min(face["body_half_extent_m"][:2]) >= 0.5 * panel.SPAN
-    assert face["screen"] == _node(_doc("lab_scope"), "tube/electrostatic_tube.faceplate")["screen"]
+    round_screen = _node(_doc("lab_scope"), "tube/electrostatic_tube.faceplate")["screen"]
+    assert face["screen"] == {**round_screen, "shape": "rectangular"} and round_screen["shape"] == "round"
     top = _node(doc, "chassis/crt-oscilloscope.bezel_top")
     assert top["reference_position"][1] - top["body_half_extent_m"][1] - face["reference_position"][1] \
         >= 0.5 * panel.SPAN

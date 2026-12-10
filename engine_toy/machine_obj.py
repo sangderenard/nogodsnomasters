@@ -170,7 +170,7 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
                             if p["part"] == ident and p["port_role"] == "screen-face")
                 half = 0.5 * float(screen["span_m"])
                 regions.append({"id": ident + ".raster", "role": "screen", "of": ident,
-                                 "grid": screen["grid"],
+                                 "grid": screen["grid"], "shape": screen.get("shape", "rectangular"),
                                  "points_m": rectangle(face["position"], (half, half),
                                                        screen["tangent"])})
             continue

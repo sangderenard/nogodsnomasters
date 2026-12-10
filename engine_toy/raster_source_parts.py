@@ -85,7 +85,7 @@ def raster_source():
                              "stages": ["raster_scan"], "rows": "sample"})]
     # ---- the floppy drive: its bezel, the slot, the eject button, the busy lamp
     drive, drive_lines = lab.floppy_drive(identity, ITEM_X[0], ROW_Y, FACE_Z, {
-        "kind": "floppy-3.5", "accepts": ["image"], "setting": "frame_store", "label": "DISK"})
+        "kind": "floppy-3.5", "accepts": ["image", "video"], "setting": "frame_store", "label": "DISK"})
     m.parts += drive
     m.lines += [_contact(f"{identity}.fascia_holds_disk_drive", fascia.identity, drive[0].identity),
                 *drive_lines]

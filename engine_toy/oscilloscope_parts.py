@@ -62,8 +62,8 @@ BOARD_KG_M3 = 1850.0
 PANEL = "black_matte_paint"
 
 #: the faceplate's drawn radius (round tube) or half side (rectangular tube):
-#: the screen span with a margin for the bezel
-FACE_RADIUS = 0.075
+#: crt_scope_panel's, so the mesh and the screen grid are one faceplate
+FACE_RADIUS = panel.FACE_RADIUS
 #: the tube's faceplate: a round tube, or a rectangular one whose window shows
 #: the whole raster
 FACES = ("round", "rectangular")
@@ -276,7 +276,7 @@ def crt_tube(kind: str = "electrostatic", params: dict | None = None, face: str 
     face_part = slab("faceplate", screen_z, screen_z + face_t, FACE_RADIUS, GLASS, GLASS_KG_M3,
                      "screen", law=_law("crt_envelope", "crt_landing", "crt_aluminium", "crt_spot"),
                      screen={"face_normal": [0.0, 0.0, 1.0], "tangent": [1.0, 0.0, 0.0],
-                             "span_m": panel.SPAN, "grid": panel.GRID,
+                             "span_m": panel.SPAN, "grid": panel.GRID, "shape": shape,
                              "radius_of_curvature_m": p["faceplate_radius"], "emits": "luminance"})
     face = face_part
     _port(face, "face", "optical-screen", (TUBE_X, axis_y, at(screen_z + face_t)), AXIS,
@@ -286,7 +286,7 @@ def crt_tube(kind: str = "electrostatic", params: dict | None = None, face: str 
     m.parts.append(face)
     # the screen: the phosphor coat on the faceplate's inner face
     coat = 2e-5
-    m.parts.append(slab("phosphor", screen_z - coat, screen_z, FACE_RADIUS - 0.002,
+    m.parts.append(slab("phosphor", screen_z - coat, screen_z, panel.PHOSPHOR_RADIUS,
                         "crt-phosphor", 4000.0, "phosphor-screen",
                         law=_law("crt_screen", "crt_texel", "crt_phosphor", rows="texel"),
                         controls=["fast_lifetime"]))

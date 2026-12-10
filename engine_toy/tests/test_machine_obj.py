@@ -72,7 +72,8 @@ def test_regions_name_every_control_jack_label_and_raster(scope):
     assert len(roles["label"]) == len(knobs) + len(roles["jack"]) + 1   # and the ground post
     (raster,) = roles["screen"]
     xs = [p[0] for p in raster["points_m"]]
-    assert max(xs) - min(xs) == pytest.approx(0.12)
+    # the screen spans the whole phosphor coat
+    assert max(xs) - min(xs) == pytest.approx(2 * 0.073) and raster["shape"] == "round"
     # the regions turn with the OBJ: a half turn puts the front at -Z
     obj, _ = machine_obj.part_obj(scope, 180.0)
     zs = [float(line.split()[3]) for line in obj.splitlines() if line.startswith("v ")]

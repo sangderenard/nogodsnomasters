@@ -14,9 +14,14 @@ control of the modules installed in it; `exposure` is the display's and
 """
 
 QE = 1.602176634e-19
-#: beam samples per frame, the phosphor grid and the screen span it covers (m)
+#: beam samples per frame; the faceplate's radius (round tube) or half side
+#: (rectangular), and the phosphor coat's, 2 mm inside it
 SAMPLES = 1024
-GRID, SPAN = 128, 0.12
+FACE_RADIUS = 0.075
+PHOSPHOR_RADIUS = FACE_RADIUS - 0.002
+#: the phosphor grid and the span it covers (m): the whole coat, so the
+#: screen is everything the faceplate shows
+GRID, SPAN = 128, 2 * PHOSPHOR_RADIUS
 TEXEL = SPAN/GRID
 
 PARAMS = dict(

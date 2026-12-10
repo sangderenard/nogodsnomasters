@@ -117,7 +117,7 @@ def stereo_sampler():
                                       "rows": "sample"})
     xs = spread([lab.DRIVE_HALF[0], max(lab.BUTTON_HALF[0], tone.LABEL_HALF[0])])
     drive, drive_lines = lab.floppy_drive(identity, xs[0], ROW_Y, FACE_Z, {
-        "kind": "floppy-3.5", "accepts": ["audio"], "setting": "sample", "label": "DISK"})
+        "kind": "floppy-3.5", "accepts": ["audio", "video"], "setting": "sample", "label": "DISK"})
     play = lab.push_button(identity, "play", xs[1], ROW_Y, FACE_Z, {
         "control_role": "play", "control_label": "PLAY", "law_column": "play",
         "control_step": 1.0, "control_multiplicative": False,
