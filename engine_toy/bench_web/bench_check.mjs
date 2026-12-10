@@ -25,7 +25,10 @@ const card = { kind: "image", width: 4, height: 4, lum: new Float32Array(16).fil
 console.log(`${Object.keys(pkg.compiled).length} stages; ${Object.keys(pkg.instances).length} processes; ${edges.length} edges`,
   `(${edges.filter(e => e.primed).length} primed)`);
 
-async function run(groups) {
+// `off`: placements switched off from the start; `cycle`: every machine
+// switched off and on again before it runs (a fresh process, its settings
+// and media given back)
+async function run(groups, { off = [], cycle = false } = {}) {
   const seen = { hits: [], audio: {}, ms: 0 };
   const hosts = groups.map(placements => new Host(pkg, kinds, placements, rate, {
     paced: false, limit: frames,
@@ -36,9 +39,13 @@ async function run(groups) {
   }));
   const hostOf = new Map(hosts.flatMap(h => [...h.processes.keys()].map(p => [p, h])));
   for (const h of hosts) for (const [n, v] of Object.entries(model.settings)) {
-    const [p, c] = n.split("/"); h.processes.get(p)?.set(c, v);
+    const [p, c] = n.split("/");
+    if (!h.processes.has(p) || typeof v !== "number") continue;
+    if (c === "power") h.power(p, v >= 0.5); else h.set(p, c, v);
   }
-  hostOf.get("raster").processes.get("raster").load("raster/frame_store", card);
+  hostOf.get("raster").load("raster", "raster/frame_store", card);
+  if (cycle) for (const [p, h] of hostOf) { h.power(p, false); h.power(p, true); }
+  for (const p of off) hostOf.get(p).power(p, false);
   const plan = new Map(hosts.map(h => [h, { edges: [], ports: {} }]));
   for (const e of edges) {
     const a = hostOf.get(e.from.placement), b = hostOf.get(e.to.placement);
@@ -72,6 +79,18 @@ const same = (a, b) => a.length === b.length && a.every((x, i) => x.length === b
 if (!same(one.hits, three.hits)) fail("the screen differs between one host and three");
 for (const ch of Object.keys(one.audio)) if (!same(one.audio[ch], three.audio[ch])) fail(`speaker ${ch} differs between one host and three`);
 console.log("one host and three: identical landings and audio");
+
+// power: switched off and on again, every machine runs as before (built
+// afresh with what it was given); the scope switched off, the network runs
+// on with its beam off and the speakers it feeds silent
+const cycled = await run([all], { cycle: true });
+if (!same(one.hits, cycled.hits)) fail("a power cycle changes the screen");
+for (const ch of Object.keys(one.audio)) if (!same(one.audio[ch], cycled.audio[ch])) fail(`a power cycle changes speaker ${ch}`);
+const dark = await run([all], { off: [sc.placement] });
+if (dark.hits.length !== one.hits.length) fail("the scope switched off stopped the network");
+if (dark.hits.some(h => h.some(v => v !== 0))) fail("the scope switched off still lands a beam");
+if (Object.values(dark.audio).some(fs => fs.some(f => f.some(v => v !== 0)))) fail("the scope switched off still drives the speakers");
+console.log("power: a cycled bench runs as before; the scope off, its beam and the speakers it feeds go quiet");
 
 // what it does: the beam lands and moves; the speakers sound
 const scope = new Scope(await loadStages(sc.manifest, bytes), sc.manifest, sc.panel, rate);

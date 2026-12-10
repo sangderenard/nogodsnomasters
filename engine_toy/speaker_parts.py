@@ -82,7 +82,7 @@ def speaker_cabinet(height, channel):
     hx, _hy, _hz = lab.case_half(front_half, DEPTH)
     back = [lab.bnc_jack(identity, "input", 0.0, fy + 0.1, -DEPTH, (0.0, 0.0, -1.0),
                          label="INPUT", carries="input", flow="in"),
-            lab.power_inlet(identity, hx - 0.03, lab.FOOT_HEIGHT + 0.04, DEPTH)]
+            *lab.power_inlet(identity, hx - 0.03, lab.FOOT_HEIGHT + 0.04, DEPTH)]
     m.parts += [*front, *back]
     m.lines += [_contact(f"{identity}.baffle_holds_{p.identity.rsplit('.', 1)[1]}",
                          baffle.identity, p.identity)

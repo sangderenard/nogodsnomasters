@@ -58,14 +58,14 @@ def _rear(identity, sockets, *, mains, y=FRONT_Y):
     """A row of rear BNCs (name, label, column, flow[, closure]) left to
     right at height `y`, and the mains inlet at its right end."""
     hx, _hy, _hz = lab.case_half(FRONT_HALF, DEPTH)
-    right = hx - (0.065 if mains else 0.015)
+    right = hx - (0.095 if mains else 0.015)
     pitch = (right - (-hx + 0.015)) / max(len(sockets) - 1, 1)
     parts = [lab.bnc_jack(identity, name, -hx + 0.015 + k * pitch, y, -DEPTH, BACK,
                           label=label, carries=column, flow=flow, closure=closure)
              for k, (name, label, column, flow, *rest) in enumerate(sockets)
              for closure in [rest[0] if rest else ""]]
     if mains:
-        parts.append(lab.power_inlet(identity, hx - 0.025, y, DEPTH))
+        parts += lab.power_inlet(identity, hx - 0.025, y, DEPTH)
     return parts
 
 
@@ -83,8 +83,8 @@ def _finish(m, identity, case, hull, fascia, bevel, front, back):
 AB_POSITIONS, AB_SWEEP_DEG = ("A", "B"), 60.0
 
 
-def ab_switch():
-    """The two-channel A/B switch."""
+def ab_switch(mount=None):
+    """The two-channel A/B switch; in its rack form with `mount`."""
     identity = "ab-switch"
     m, case, hull, fascia, bevel = _case(
         identity, "A/B switch",
@@ -104,11 +104,12 @@ def ab_switch():
         (f"in_a_{n}", f"CH{n} IN A", f"in_a_{n}", "in"),
         (f"in_b_{n}", f"CH{n} IN B", f"in_b_{n}", "in"),
         (f"out_{n}", f"CH{n} OUT", f"out_{n}", "out"))], mains=False)
-    return _finish(m, identity, case, hull, fascia, bevel, front, back)
+    return lab.mounted(_finish(m, identity, case, hull, fascia, bevel, front, back), mount)
 
 
-def stereo_sampler():
-    """The stereo sampler: a floppy drive and PLAY."""
+def stereo_sampler(mount=None):
+    """The stereo sampler: a floppy drive and PLAY; in its rack form with
+    `mount`."""
     identity = "stereo-sampler"
     m, case, hull, fascia, bevel = _case(
         identity, "Stereo sampler",
@@ -135,7 +136,7 @@ def stereo_sampler():
                               ("fm_left_input", "FM IN L", "fm_left", "in"),
                               ("fm_right_input", "FM IN R", "fm_right", "in", "fm_left")],
                    mains=False, y=FRONT_Y + 0.017)]
-    return _finish(m, identity, case, hull, fascia, bevel, [drive[0], play], back)
+    return lab.mounted(_finish(m, identity, case, hull, fascia, bevel, [drive[0], play], back), mount)
 
 
 HALF_WIDTH_PARTS = {"ab-switch": ab_switch, "stereo-sampler": stereo_sampler}

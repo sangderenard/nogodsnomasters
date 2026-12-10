@@ -62,13 +62,14 @@ def test_regions_name_every_control_jack_label_and_raster(scope):
     for r in regions:
         roles.setdefault(r["role"], []).append(r)
     knobs = [b for b in scope["bodies"] if b["role"] == "control-knob"]
-    assert sorted(r["control"] for r in roles["control"]) == sorted(b["control_role"] for b in knobs)
+    # every knob, and the power rocker on the back
+    assert sorted(r["control"] for r in roles["control"]) == sorted([b["control_role"] for b in knobs] + ["power"])
     assert sorted(r["input"] for r in roles["jack"]) == ["ext_trigger", "signal", "x_signal"]
     assert {(r["connector"], r["carries"], r["flow"]) for r in roles["connector"]} == {
         ("binding-post", "ground", None), ("BNC", "z_axis", "in"),
         ("BNC", "x_preamp_out", "out"), ("BNC", "y_preamp_out", "out"),
         ("IEC-60320-C14", None, None)}
-    assert sorted(r["of"] for r in roles["pointer"]) == sorted(r["id"] for r in roles["control"])
+    assert sorted(r["of"] for r in roles["pointer"]) == sorted(r["id"] for r in roles["control"] if r["control"] != "power")
     assert len(roles["label"]) == len(knobs) + len(roles["jack"]) + 1   # and the ground post
     (raster,) = roles["screen"]
     xs = [p[0] for p in raster["points_m"]]
@@ -88,7 +89,9 @@ def test_every_region_says_which_way_it_faces_turned_with_the_machine():
     back = machine_obj.part_regions(entry, 180.0)
     assert all(len(r["normal_m"]) == 3 for r in front)
     rear = {r["id"] for r in back if r["normal_m"][2] > 0.5}
-    assert rear and all(r["role"] == "connector" for r in back if r["id"] in rear)
+    # the back carries sockets and, by each mains inlet, the power rocker
+    assert rear and all(r["role"] == "connector" or (r["role"] == "control" and r["control"] == "power")
+                        for r in back if r["id"] in rear)
     assert {r["label"] for r in back if r["id"] in rear} >= {"Z-AXIS IN", "REF IN 10 MHz",
                                                             "REF OUT 10 MHz", "MAINS"}
     assert not rear & {r["id"] for r in front if r["normal_m"][2] > 0.5}

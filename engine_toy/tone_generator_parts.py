@@ -85,8 +85,9 @@ def label_region(x, y=None, radius=None, half=LABEL_HALF):
             "half_extent_m": list(half), "normal": list(AXIS)}
 
 
-def tone_generator():
-    """The one-channel tone generator."""
+def tone_generator(mount=None):
+    """The one-channel tone generator; in its rack form with `mount`
+    (lab_instrument.mounted)."""
     identity = "tone-generator"
     m = _machine(identity, "Tone generator",
                  "A synthesized tone generator: a liquid-crystal frequency readout, waveform "
@@ -157,13 +158,13 @@ def tone_generator():
                          label="REF IN 10 MHz", carries="ref", flow="in"),
             lab.bnc_jack(identity, "ref_output", -0.02, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),
                          label="REF OUT 10 MHz", carries="ref", flow="out"),
-            lab.power_inlet(identity, hx - 0.05, FRONT_Y, DEPTH)]
+            *lab.power_inlet(identity, hx - 0.05, FRONT_Y, DEPTH)]
     m.parts += back
     hull += back
     for part in (*hull, fascia, bevel):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
                                 case.identity, part.identity))
-    return m
+    return lab.mounted(m, mount)
 
 
 TONE_GENERATOR_PARTS = {"tone-generator": tone_generator}

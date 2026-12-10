@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import numpy as np
 
+import amplifier_parts as amp
 import half_width_parts as half
+import rack_parts as rack
 import oscilloscope_parts as scope
 import raster_source_parts as raster
 import speaker_parts as speaker
@@ -111,6 +113,54 @@ def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=Tr
     if not cabled:
         doc.update(identity=identity, label=label)
         return AssembledMachine(identity, label, note, doc)
+    cables = [Placement(name, bnc_cable(name, ports[a], ports[b], slack_fraction=slack,
+                                        boxes=machines + [box for (other, _e), box in plugs.items()
+                                                          if other != name]),
+                        (0.0, 0.0, 0.0))
+              for name, a, b, slack in patches]
+    doc = compose([*placements, *cables])
+    doc.update(identity=identity, label=label)
+    return AssembledMachine(identity, label, note, doc)
+
+
+def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True):
+    """A rack: an equipment rack `units` tall with `rows` bottom up, each a
+    list of (placement name, machine in its rack form): one full-width
+    instrument, or two half-rack ones side by side. Each hangs on the front
+    rails by its ears (its rack origin on the slot of its lowest unit), its
+    panel on the rails' face. `beside` and `patches` as in stacked_bench:
+    floor-standing machines as tall as the rack to its sides, their fronts
+    flush with its front, and the BNC cables."""
+    frame = rack.equipment_rack(units)
+    placements = [Placement("rack", frame, (0.0, 0.0, 0.0))]
+    u = 0
+    for row in rows:
+        tallest = 0
+        for name, machine in row:
+            front = next(n for n in machine.build_graph()["nodes"]
+                         if n.get("hull") == "front-panel" and n.get("rack"))
+            at = np.asarray(rack.slot(u)) - np.asarray(front["rack"]["origin_m"])
+            at[2] += 2 * rack.HOLE_HALF * 0.1          # proud of the rails' hole marks
+            placements.append(Placement(name, machine, tuple(at.tolist())))
+            tallest = max(tallest, front["rack"]["units"])
+        u += tallest
+    if u > units:
+        raise ValueError(f"{identity}: its rows take {u}U of a {units}U rack")
+    for name, build, side in beside:
+        m = build(rack.rack_height(units))
+        graph = m.build_graph()
+        m_lo, m_hi = machine_box(graph)
+        m_front = max(n["reference_position"][2] for n in graph["nodes"] if n.get("hull") == "front-panel")
+        x = (rack.OUTSIDE_HALF + BESIDE_GAP - m_lo[0]) if side > 0 else (-rack.OUTSIDE_HALF - BESIDE_GAP - m_hi[0])
+        placements.append(Placement(name, m, (x, 0.0, 0.01 - m_front)))
+    doc = compose(placements)
+    doc.update(identity=identity, label=label)
+    if not cabled:
+        return AssembledMachine(identity, label, note, doc)
+    ports = _ports(doc)
+    machines = [machine_box(doc, pl.name) for pl in placements if pl.name != "rack"]
+    plugs = {(name, end): plug_box(ports[socket]) for name, a, b, _s in patches
+             for end, socket in (("a", a), ("b", b))}
     cables = [Placement(name, bnc_cable(name, ports[a], ports[b], slack_fraction=slack,
                                         boxes=machines + [box for (other, _e), box in plugs.items()
                                                           if other != name]),
@@ -218,12 +268,56 @@ def full_bench(*, cabled=True):
         cabled=cabled)
 
 
+#: the studio bench's instruments in a rack, bottom up: the scope, the raster
+#: source, the two tone generators, the A/B switch and sampler side by side
+#: in half-rack panels on top
+def _rack_rows():
+    return [[("scope", scope.oscilloscope(mount={}))], [("raster", raster.raster_source({}))],
+            [("tone_ch1", tone.tone_generator({}))], [("tone_ch2", tone.tone_generator({}))],
+            [("ab", half.ab_switch({"width": 0.5, "side": "left"})),
+             ("sampler", half.stereo_sampler({"width": 0.5, "side": "right"}))]]
+
+
+#: the amplifier takes the scope's X and Y OUT where the speakers did
+AMP_PATCHES = (*WHOLE_PATCHES[:-2],
+               ("patch_amp_l", "scope/chassis/crt-oscilloscope.x_preamp_output.centre",
+                "amp/stereo-amplifier.left_input.centre", 0.3),
+               ("patch_amp_r", "scope/chassis/crt-oscilloscope.y_preamp_output.centre",
+                "amp/stereo-amplifier.right_input.centre", 0.3))
+
+
+def rack_bench(*, cabled=True):
+    """The studio bench in a 14U rack, a powered speaker each side."""
+    return racked_bench(
+        "crt-rack-bench", "CRT studio rack",
+        "The studio bench's instruments in their rack forms in a 14U rack: the scope at the "
+        "bottom, then the raster source and the two tone generators, the A/B switch and the "
+        "sampler in half-rack panels on top; a powered speaker each side.",
+        14, _rack_rows(), WHOLE_PATCHES,
+        beside=(("speaker_left", lambda h: speaker.speaker_cabinet(h, "left"), -1),
+                ("speaker_right", lambda h: speaker.speaker_cabinet(h, "right"), 1)),
+        cabled=cabled)
+
+
+def rack_amp_bench(*, cabled=True):
+    """The studio bench in a 16U rack, a 2U amplifier with VU meters under the scope."""
+    return racked_bench(
+        "crt-rack-amp-bench", "CRT studio rack with amplifier",
+        "The studio rack with a 2U stereo amplifier at the bottom in place of the speakers: "
+        "the scope's X and Y OUT into its inputs, a VU meter on each channel.",
+        16, [[("amp", amp.amplifier({}))], *_rack_rows()], AMP_PATCHES, cabled=cabled)
+
+
 BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
                "crt-full-bench": full_bench,
                # the full bench without its cables: the machine page's photograph
                "crt-full-bench/uncabled": lambda: full_bench(cabled=False),
                "crt-whole-bench": whole_bench,
-               "crt-whole-bench/uncabled": lambda: whole_bench(cabled=False)}
+               "crt-whole-bench/uncabled": lambda: whole_bench(cabled=False),
+               "crt-rack-bench": rack_bench,
+               "crt-rack-bench/uncabled": lambda: rack_bench(cabled=False),
+               "crt-rack-amp-bench": rack_amp_bench,
+               "crt-rack-amp-bench/uncabled": lambda: rack_amp_bench(cabled=False)}
 
 
 #: how a bench is set up when its page opens (`placement/column`: value): the

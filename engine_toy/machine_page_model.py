@@ -27,6 +27,10 @@ def bench_page_model(machine) -> dict:
         if media:
             placement = bench_laws._placement(n["identity"], composed["instances"])
             settings[f"{placement}/{media['setting']}" if placement else media["setting"]] = None
+        if n.get("power_switch"):
+            # a rocker on the instrument's power: ON (1) to start
+            placement = bench_laws._placement(n["identity"], composed["instances"])
+            settings[f"{placement}/power" if placement else "power"] = 1
     ports = {p["identity"]: p for n in graph["nodes"] for p in n.get("ports", ())}
     parts = {n["identity"]: n for n in graph["nodes"]}
     cables = []

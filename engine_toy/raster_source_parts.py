@@ -72,8 +72,9 @@ def label_region(x, half=LABEL_HALF):
             "half_extent_m": list(half), "normal": list(AXIS)}
 
 
-def raster_source():
-    """The raster video source."""
+def raster_source(mount=None):
+    """The raster video source; in its rack form with `mount`
+    (lab_instrument.mounted)."""
     identity = "raster-source"
     m = _machine(identity, "Raster video source",
                  "A frame store loaded from a floppy disk, played out as X, Y and Z ramps "
@@ -123,13 +124,13 @@ def raster_source():
                          label="REF IN 10 MHz", carries="ref", flow="in"),
             lab.bnc_jack(identity, "ref_output", -0.02, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),
                          label="REF OUT 10 MHz", carries="ref", flow="out"),
-            lab.power_inlet(identity, hx - 0.05, FRONT_Y, DEPTH)]
+            *lab.power_inlet(identity, hx - 0.05, FRONT_Y, DEPTH)]
     m.parts += back
     hull += back
     for part in (*hull, fascia, bevel):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
                                 case.identity, part.identity))
-    return m
+    return lab.mounted(m, mount)
 
 
 RASTER_SOURCE_PARTS = {"raster-source": raster_source}

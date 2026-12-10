@@ -33,6 +33,8 @@ import oscilloscope_parts
 import tone_generator_parts
 import crt_bench
 import half_width_parts
+import amplifier_parts
+import rack_parts
 import raster_source_parts
 import studio_materials
 
@@ -90,6 +92,8 @@ DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "s
                 "media",
                 # a speaker's cone: the band envelope that moves it, the audio it plays
                 "driver",
+                # an amplifier's VU meter: the needle's column, where 0 VU stands, its arc
+                "meter",
                 # panel connectors: what a socket is and carries
                 "connector", "connector_gender", "connector_flow", "carries",
                 # a switched input's normal: the column it reads with nothing plugged in
@@ -191,4 +195,6 @@ def studio_part_catalog() -> dict:
                                                **tone_generator_parts.TONE_GENERATOR_PARTS,
                                                **raster_source_parts.RASTER_SOURCE_PARTS,
                                                **half_width_parts.HALF_WIDTH_PARTS,
+                                               **amplifier_parts.AMPLIFIER_PARTS,
+                                               **rack_parts.RACK_PARTS,
                                                **crt_bench.BENCH_PARTS}.items()]}

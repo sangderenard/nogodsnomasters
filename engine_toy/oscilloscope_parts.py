@@ -447,7 +447,7 @@ def deflection_board(bay: str = "drive_b"):
 #  THE CHASSIS AND THE PRODUCTS
 # ---------------------------------------------------------------------
 def chassis(identity, label, note, controls, bays, params: dict | None = None,
-            face: str = "round"):
+            face: str = "round", mount=None):
     """The case, bezel and fascia with one knob per control, and a seat for
     each bay named (the tube's cradle among them). The bezel fits the tube's
     faceplate (`face`)."""
@@ -509,8 +509,8 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
                            flow="out")
               for axis, x in (("x", -0.02), ("y", 0.02))]
     inlet = lab.power_inlet(identity, hx - 0.06, lab.FOOT_HEIGHT + 0.04, hz)
-    m.parts += [post, z_axis, *preamp, inlet]
-    hull += [post, z_axis, *preamp, inlet]
+    m.parts += [post, z_axis, *preamp, *inlet]
+    hull += [post, z_axis, *preamp, *inlet]
     # ---- knobs: one drum per control of the installed modules, six columns
     # from the top, each with the region under it kept for its label
     if len(controls) > KNOB_COLUMNS * grid_rows():
@@ -535,7 +535,7 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
     for part in (*hull, *bezels, fascia):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
                                 case.identity, part.identity))
-    return m
+    return lab.mounted(m, mount)
 
 
 #: panel controls no module carries: the page's display and the TV station's clock
@@ -575,22 +575,24 @@ def product_modules(product: str, params: dict | None = None, face: str = "round
     raise KeyError(f"unknown CRT product {product!r}; known: {sorted(PRODUCTS)}")
 
 
-def crt_machine(product: str = "lab_scope", params: dict | None = None, face: str = "round"):
+def crt_machine(product: str = "lab_scope", params: dict | None = None, face: str = "round",
+                mount=None):
     """A CRT product at an operating point (default: the panel's PARAMS), its
-    tube's faceplate round or rectangular (`face`)."""
+    tube's faceplate round or rectangular (`face`); its case in its rack
+    form with `mount` (lab_instrument.mounted)."""
     modules, columns = product_modules(product, params, face)
     info = PRODUCTS[product]
     controls = modular.controls_of([m for _n, m, _b, _h in modules])
     bays = [bay for _n, _m, bay, host in modules if host == "chassis"]
-    root = chassis(info["identity"], info["label"], info["note"], controls, bays, params, face)
+    root = chassis(info["identity"], info["label"], info["note"], controls, bays, params, face, mount)
     return modular.assemble(info["identity"], info["label"], info["note"], ("chassis", root),
                             [modular.Fit(name, m, bay, host) for name, m, bay, host in modules],
                             columns)
 
 
-def oscilloscope(params: dict | None = None):
+def oscilloscope(params: dict | None = None, mount=None):
     """The lab scope (`crt_machine("lab_scope")`)."""
-    return crt_machine("lab_scope", params)
+    return crt_machine("lab_scope", params, mount=mount)
 
 
 def tv_set(params: dict | None = None):

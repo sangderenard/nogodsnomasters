@@ -340,7 +340,132 @@ def binding_post(identity, name, x, y, z, *, label, label_region=None):
     return part
 
 
+# ---------------------------------------------------------------------
+#  RACK FORM
+# ---------------------------------------------------------------------
+#: EIA-310 rack: one unit, the panel's width, a panel's clearance under its
+#: units' height, the rails' hole spacing across, and the opening between them
+RACK_U, RACK_PANEL_WIDTH, RACK_CLEARANCE = 0.04445, 0.4826, 0.0008
+RACK_HOLE_SPAN, RACK_OPENING = 0.4651, 0.450
+#: a hole's height in its unit (the outer two of three: 1/4" and 1 1/2")
+RACK_HOLES = (0.00635, 0.0381)
+#: half-rack panels meet with this gap at the rack's centre line
+HALF_RACK_GAP = 0.0008
+
+
+def rack_form(m, *, units=None, width=1.0, side=None):
+    """The instrument `m` in its rack form, changed in place and returned:
+    no feet and no stacking seat; its front panel widened to the rack panel
+    (`width` 1: 19 inches, ears both sides; 0.5: half a rack, one ear on
+    `side` "left" or "right", meeting its neighbour at the centre line) and
+    `units` rack units tall less the clearance (fewest that hold the
+    instrument's own front, when not given). The case behind and everything
+    on the panel keep their places: the panel grows round them, centred on
+    the instrument's own front. Each ear carries a rack screw at the outer
+    holes of its bottom and top unit, and a `rack-ear` mount at its lowest
+    hole for a rack's rail to take. The panel declares `rack` = {units,
+    width, side, origin_m}: origin_m, where the rack's centre line crosses
+    the bottom of the panel's lowest unit on its face."""
+    import numpy as np
+    from assembly_ports import PartPort
+    front = next(p for p in m.parts if p.attributes.get("hull") == "front-panel")
+    fx, fy = front.attributes["loft_half_m"]
+    cx, cy, cz = front.position
+    need = math.ceil((2 * fy + RACK_CLEARANCE) / RACK_U - 1e-9)
+    units = need if units is None else units
+    if units < need:
+        raise ValueError(f"{m.identity}: its front is {2 * fy * 1000:.1f} mm tall; {units}U "
+                         f"holds {(units * RACK_U - RACK_CLEARANCE) * 1000:.1f} mm")
+    if width not in (1.0, 0.5) or (width == 0.5) != (side in ("left", "right")):
+        raise ValueError(f"{m.identity}: rack width {width!r} side {side!r}: a full panel, "
+                         "or half a rack with its ear's side")
+    body = max(abs(p.position[0]) + p.half_extent_m[0] for p in m.parts
+               if p.attributes.get("hull") == "wrapper")
+    room = 0.5 * RACK_OPENING if width == 1.0 else 0.25 * RACK_OPENING
+    if body > room:
+        raise ValueError(f"{m.identity}: its case is {2 * body * 1000:.1f} mm wide; "
+                         f"the rack's {'' if width == 1.0 else 'half '}opening holds {2 * room * 1000:.1f}")
+    # the rack's centre line in the instrument's frame: a half-rack case sits
+    # in the middle of its half of the opening
+    out = {"left": -1.0, "right": 1.0}.get(side, 0.0)
+    centre_x = cx - out * 0.25 * RACK_OPENING
+    if width == 1.0:
+        half_w, panel_x = 0.5 * RACK_PANEL_WIDTH, centre_x
+    else:
+        half_w = 0.25 * RACK_PANEL_WIDTH - 0.5 * HALF_RACK_GAP
+        panel_x = centre_x + out * (0.5 * HALF_RACK_GAP + half_w)
+    half_h = 0.5 * (units * RACK_U - RACK_CLEARANCE)
+    bottom = cy - half_h - 0.5 * RACK_CLEARANCE
+    hole = front.attributes.get("loft_hole_m")
+    if hole is not None:
+        hole[0] -= panel_x - cx
+    front.position = (panel_x, cy, cz)
+    front.half_extent_m = (half_w, half_h, front.half_extent_m[2])
+    front.attributes["loft_half_m"] = [half_w, half_h]
+    front.attributes["rack"] = {"units": units, "width": width, "side": side,
+                                "origin_m": [centre_x, bottom, cz]}
+    # no feet, and nothing stands on it or under it
+    feet = {p.identity for p in m.parts if p.part_role == "foot"}
+    m.parts = [p for p in m.parts if p.identity not in feet]
+    m.lines = [line for line in m.lines if line.a not in feet and line.b not in feet]
+    for p in m.parts:
+        p.ports = [q for q in p.ports if q.role not in ("ground-anchor", "instrument-seat")]
+    # the ears: a rack screw in a cup washer at each outer hole, the mount at the lowest
+    ears = (-1.0, 1.0) if width == 1.0 else (out,)
+    for sign in ears:
+        x = centre_x + sign * 0.5 * RACK_HOLE_SPAN
+        name = "left" if sign < 0 else "right"
+        for k, y in enumerate((bottom + RACK_HOLES[0], bottom + (units - 1) * RACK_U + RACK_HOLES[1])):
+            screw = MachinePart(f"{m.identity}.rack_screw_{name}_{k}", "structural-member",
+                                (x, y, cz + 0.0025), (0.0045, 0.0045, 0.0015), mass_kg=0.004,
+                                material="steel-plate", part_role="fastener",
+                                attributes={"shape": "drum", "drum_axis": list(AXIS),
+                                            "drum_radius_m": 0.0045, "drum_length_m": 0.003})
+            m.parts.append(screw)
+            m.lines.append(_contact(f"{m.identity}.rack_screw_{name}_{k}_in_ear", front.identity,
+                                    screw.identity))
+        front.ports.append(PartPort(f"{front.identity}.rack_ear_{name}", front.identity,
+                                    "structural-mount", np.array((x, bottom + RACK_HOLES[0], cz)),
+                                    np.array((0.0, 0.0, -1.0)), 0.003, True, role="rack-ear"))
+    return m
+
+
+def mounted(m, mount):
+    """`m` as built (`mount` None: its own size, on its feet) or in its rack
+    form (`mount` = rack_form's keywords, {} for the fewest units)."""
+    return m if mount is None else rack_form(m, **mount)
+
+
+#: a rocker power switch's black bezel and its paddle
+ROCKER_HALF, PADDLE_HALF = (0.0105, 0.0075, 0.003), (0.0085, 0.0055, 0.003)
+#: the rocker sits this far left of the inlet, both on the back panel
+ROCKER_OFFSET = 0.032
+
+
 def power_inlet(identity, x, y, depth):
+    """The back panel's mains: [IEC inlet, rocker bezel, rocker] with the
+    rocker ROCKER_OFFSET left of the inlet (the back seen from behind)."""
+    return [_iec_inlet(identity, x, y, depth), *power_switch(identity, x - ROCKER_OFFSET, y, depth)]
+
+
+def power_switch(identity, x, y, depth):
+    """A rocker power switch on the back panel (its face at z = -depth): its
+    bezel and the paddle, a two-position control on the instrument's
+    `power` setting. A host runs the instrument's laws only while it is ON;
+    OFF, the instrument has no process and what it outputs is silence."""
+    bezel = MachinePart(f"{identity}.power_bezel", "structural-member",
+                        (x, y, -depth - ROCKER_HALF[2]), ROCKER_HALF, mass_kg=0.004,
+                        material="black_matte_paint", part_role="structure")
+    paddle = MachinePart(f"{identity}.power_switch", "structural-member",
+                         (x, y, -depth - 2 * ROCKER_HALF[2] - 0.5 * PADDLE_HALF[2]), PADDLE_HALF,
+                         mass_kg=0.002, material="white-enamel", part_role="control-button",
+                         attributes={"control_role": "power", "control_label": "POWER",
+                                     "control_positions": ["OFF", "ON"], "setting": "power",
+                                     "power_switch": True, "face_normal": [0.0, 0.0, -1.0]})
+    return [bezel, paddle]
+
+
+def _iec_inlet(identity, x, y, depth):
     """The IEC power inlet on the back panel (its face at z = -depth)."""
     import numpy as np
     from assembly_ports import PartPort
