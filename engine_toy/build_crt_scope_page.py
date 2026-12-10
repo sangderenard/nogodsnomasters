@@ -36,7 +36,12 @@ HERE = Path(__file__).resolve().parent
 # texels.
 
 
-BATCH_ROWS = {"crt_texel": 16384, "crt_phosphor": 4096}
+# A batch core runs all its rows every call, and the column-at-a-time batch
+# lane streams every operation through memory: 1024 texel rows keep the
+# columns in cache and waste at most 1023 rows a pass. Measured 2026-12-09
+# against 16384 rows, same output to the bit: 588 -> 488 ns a row, and the
+# sweep frame's deposit 20 -> 10 ms (its last call was mostly padding).
+BATCH_ROWS = {"crt_texel": 1024, "crt_phosphor": 4096}
 
 
 def _law_return(source, name):
@@ -95,6 +100,7 @@ def main(turing_root, out, revision, product="lab_scope"):
     )
     from src.common.tensors.extended_precision import Precision
     from src.compiler.fortran_c_shell import lower_ast_source_to_ssa
+    from src.compiler.ir_identities import two_product_flavor_scope
     from src.compiler.native_law_kernels import batch_contract
     from src.compiler.ssa_wasm_backend import emit_ssa_module_to_wasm_core
     from src.compiler.vehicle_python_compilation import symbolic_abstract_tensor_source
@@ -150,7 +156,11 @@ def main(turing_root, out, revision, product="lab_scope"):
             # (the native law pieces' route), emitted as one Wasm core.
             started = time.time()
             name = compiled.function.name
-            with scoped_work_contract(PRESETS["deploy"]):
+            # Deploy routes the law's transcendentals to the signal cores
+            # (owner, 2026-12-09); Wasm has no single-rounding fma, so a
+            # Wasm build lowers them with the split two_product, as the
+            # scalar Wasm lane's cores do (owner: chosen in the Wasm builders).
+            with scoped_work_contract(PRESETS["deploy"]), two_product_flavor_scope("split"):
                 source = symbolic_abstract_tensor_source(compiled, name)
                 module, _lowered, exports = lower_ast_source_to_ssa(
                     source, name,
