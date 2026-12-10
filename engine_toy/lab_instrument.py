@@ -140,6 +140,23 @@ def hull(identity, front_half, depth, *, opening=None):
     return [pan, front, wrapper, plate, *flanges, *screws, *feet]
 
 
+def control_strip(half_widths, *, row_half_height, label_band, gap=0.005, inset=0.005):
+    """Lay a one-row control strip out centred on its panel.
+
+    `half_widths` are the items' half widths left to right (an item's is the
+    larger of its body's and its label's), `gap` the clear space between
+    neighbours and `inset` between the outer ones and the panel's edge on
+    every side. The row sits on the panel's centre line with a band of
+    `label_band` below it for the labels and the same band above, so the
+    row is centred both ways. Returns the panel's half extents and each
+    item's centre x, measured from the panel's centre."""
+    width = sum(2.0 * h for h in half_widths) + gap * (len(half_widths) - 1)
+    xs, left = [], -0.5 * width
+    for h in half_widths:
+        xs.append(left + h)
+        left += 2.0 * h + gap
+    return (0.5 * width + inset, inset + label_band + row_half_height), xs
+
 def control_area(identity, name, centre_xy, half_xy, depth, *, thickness=FASCIA_THICKNESS):
     """A black fascia on the front panel and the raised tighter-cornered
     bevel framing it: (fascia, bevel). The fascia's face is at depth +

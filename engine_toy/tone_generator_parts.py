@@ -41,37 +41,40 @@ INTEGER_DIGITS, DECIMAL_DIGITS = 5, 2
 #: a small box: a narrow margin round one snug control strip
 PANEL_MARGIN = 0.010
 FASCIA_INSET = 0.005
-#: each cell's width: three knobs, then the two BNCs and the ground post
-CELL_WIDTHS = (0.024, 0.024, 0.024, 0.020, 0.020, 0.020)
 LABEL_HALF = (0.010, 0.0032)
 SOCKET_LABEL_HALF = (0.0085, 0.0032)
 LABEL_GAP = 0.0015
 READOUT_HALF = (0.036, 0.010)
-READOUT_GAP = 0.006
-KNOB_CELL = 2 * lab.SCALE_RING[1] + LABEL_GAP + 2 * LABEL_HALF[1]
-#: the strip: inset, readout, gap, the cells, inset across; a knob's cell
-#: (the knob and its label) up
-FASCIA_HALF = (0.5 * (2 * FASCIA_INSET + 2 * READOUT_HALF[0] + READOUT_GAP + sum(CELL_WIDTHS)),
-               0.5 * (2 * FASCIA_INSET + KNOB_CELL))
+#: the readout's black bezel round its window
+BEZEL = 0.003
+#: the row: the readout, the wave, coarse and fine knobs, then OUTPUT, SYNC
+#: and GND; an item's width is the larger of its body's and its label's
+ITEM_HALF_WIDTHS = (READOUT_HALF[0] + BEZEL,
+                    *(max(lab.SCALE_RING[1], LABEL_HALF[0]),) * 3,
+                    *(max(lab.BNC_RADIUS, lab.POST_RADIUS, SOCKET_LABEL_HALF[0]),) * 3)
+ROW_HALF_HEIGHT = max(READOUT_HALF[1] + BEZEL, lab.SCALE_RING[1])
+LABEL_BAND = LABEL_GAP + 2 * LABEL_HALF[1]
+FASCIA_HALF, ITEM_X = lab.control_strip(ITEM_HALF_WIDTHS, row_half_height=ROW_HALF_HEIGHT,
+                                        label_band=LABEL_BAND, inset=FASCIA_INSET)
 FRONT_HALF = (FASCIA_HALF[0] + PANEL_MARGIN + lab.BORDER,
               FASCIA_HALF[1] + PANEL_MARGIN + lab.BORDER)
 DEPTH = 0.09
 FRONT_Y = lab.front_y(FRONT_HALF)
 FACE_Z = DEPTH + lab.FASCIA_THICKNESS
-#: the row's centre line: the knobs' centres, and the readout's and jack's
-ROW_Y = FRONT_Y + FASCIA_HALF[1] - FASCIA_INSET - lab.SCALE_RING[1]
+#: the row's centre line: the panel's
+ROW_Y = FRONT_Y
 
 
 def cell_x(k):
     """The centre x of the k-th control cell (0 wave, 1 coarse, 2 fine, 3 output,
     4 sync, 5 ground)."""
-    return (-FASCIA_HALF[0] + FASCIA_INSET + 2 * READOUT_HALF[0] + READOUT_GAP
-            + sum(CELL_WIDTHS[:k]) + 0.5 * CELL_WIDTHS[k])
+    return ITEM_X[k + 1]
 
 
-def label_region(x, y, radius, half=LABEL_HALF):
-    """The region under a control (radius from its centre) kept for its label."""
-    return {"center_m": [x, ROW_Y - lab.SCALE_RING[1] - LABEL_GAP - half[1], FACE_Z + 0.0002],
+def label_region(x, y=None, radius=None, half=LABEL_HALF):
+    """The region under a control kept for its label: every label in the row
+    on one line, in the band below the row."""
+    return {"center_m": [x, ROW_Y - ROW_HALF_HEIGHT - LABEL_GAP - half[1], FACE_Z + 0.0002],
             "half_extent_m": list(half), "normal": list(AXIS)}
 
 
@@ -85,7 +88,7 @@ def tone_generator():
     fascia, bevel = lab.control_area(identity, "fascia", (0.0, FRONT_Y), FASCIA_HALF, DEPTH)
     m.parts = [case, *hull, fascia, bevel]
     # ---- the readout: a reflective LCD under its glass, in a black bezel
-    rx = -FASCIA_HALF[0] + FASCIA_INSET + READOUT_HALF[0]
+    rx = ITEM_X[0]
     lcd = MachinePart(
         f"{identity}.readout", "structural-member", (rx, ROW_Y, FACE_Z + 0.0005),
         (*READOUT_HALF, 0.0005), mass_kg=0.004, material="lcd-reflector", part_role="readout",
@@ -95,7 +98,7 @@ def tone_generator():
     glass = MachinePart(
         f"{identity}.readout_glass", "structural-member", (rx, ROW_Y, FACE_Z + 0.0015),
         (*READOUT_HALF, 0.0005), mass_kg=0.003, material="crt-glass", part_role="structure")
-    rim_half = [READOUT_HALF[0] + 0.003, READOUT_HALF[1] + 0.003]
+    rim_half = [READOUT_HALF[0] + BEZEL, READOUT_HALF[1] + BEZEL]
     rim = MachinePart(
         f"{identity}.readout_bezel", "structural-member", (rx, ROW_Y, FACE_Z), (*rim_half, 0.002),
         mass_kg=0.003, material="black_matte_paint", part_role="structure",

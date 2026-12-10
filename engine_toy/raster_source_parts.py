@@ -30,7 +30,6 @@ LABEL_HALF, SOCKET_LABEL_HALF, LABEL_GAP = tone.LABEL_HALF, tone.SOCKET_LABEL_HA
 #: the drive's bezel on the panel, and its slot
 DRIVE_HALF = (0.046, 0.011)
 SLOT_HALF = (0.032, 0.0018)
-DRIVE_GAP = 0.006
 #: the knobs (SIZE X, SIZE Y, CONTRAST, RATE), then X, Y, Z, SYNC and GND
 KNOBS = (("size_x", "SIZE X", "raster_x_amplitude", 0.05, False),
          ("size_y", "SIZE Y", "raster_y_amplitude", 0.05, False),
@@ -38,26 +37,29 @@ KNOBS = (("size_x", "SIZE X", "raster_x_amplitude", 0.05, False),
          ("rate", "RATE", "raster_pixel_rate", 1.25, True))
 OUTPUTS = (("x_output", "X OUT", "raster_x"), ("y_output", "Y OUT", "raster_y"),
            ("z_output", "Z OUT", "raster_z"), ("sync_output", "SYNC", "raster_sync"))
-CELL_WIDTHS = (0.024,) * len(KNOBS) + (0.020,) * (len(OUTPUTS) + 1)
-KNOB_CELL = tone.KNOB_CELL
-FASCIA_HALF = (0.5 * (2 * FASCIA_INSET + 2 * DRIVE_HALF[0] + DRIVE_GAP + sum(CELL_WIDTHS)),
-               0.5 * (2 * FASCIA_INSET + KNOB_CELL))
+#: the row: the drive, the knobs, the outputs, GND; an item's width is the
+#: larger of its body's and its label's
+ITEM_HALF_WIDTHS = (DRIVE_HALF[0],
+                    *(max(lab.SCALE_RING[1], LABEL_HALF[0]),) * len(KNOBS),
+                    *(max(lab.BNC_RADIUS, lab.POST_RADIUS, SOCKET_LABEL_HALF[0]),) * (len(OUTPUTS) + 1))
+ROW_HALF_HEIGHT = max(DRIVE_HALF[1], lab.SCALE_RING[1])
+FASCIA_HALF, ITEM_X = lab.control_strip(ITEM_HALF_WIDTHS, row_half_height=ROW_HALF_HEIGHT,
+                                        label_band=tone.LABEL_BAND, inset=FASCIA_INSET)
 FRONT_HALF = (FASCIA_HALF[0] + PANEL_MARGIN + lab.BORDER,
               FASCIA_HALF[1] + PANEL_MARGIN + lab.BORDER)
 DEPTH = 0.16
 FRONT_Y = lab.front_y(FRONT_HALF)
 FACE_Z = DEPTH + lab.FASCIA_THICKNESS
-ROW_Y = FRONT_Y + FASCIA_HALF[1] - FASCIA_INSET - lab.SCALE_RING[1]
+ROW_Y = FRONT_Y
 
 
 def cell_x(k):
-    """The centre x of the k-th cell after the drive: the knobs, the outputs, GND."""
-    return (-FASCIA_HALF[0] + FASCIA_INSET + 2 * DRIVE_HALF[0] + DRIVE_GAP
-            + sum(CELL_WIDTHS[:k]) + 0.5 * CELL_WIDTHS[k])
+    """The centre x of the k-th item after the drive: the knobs, the outputs, GND."""
+    return ITEM_X[k + 1]
 
 
 def label_region(x, half=LABEL_HALF):
-    return {"center_m": [x, ROW_Y - lab.SCALE_RING[1] - LABEL_GAP - half[1], FACE_Z + 0.0002],
+    return {"center_m": [x, ROW_Y - ROW_HALF_HEIGHT - LABEL_GAP - half[1], FACE_Z + 0.0002],
             "half_extent_m": list(half), "normal": list(AXIS)}
 
 
@@ -71,7 +73,7 @@ def raster_source():
     fascia, bevel = lab.control_area(identity, "fascia", (0.0, FRONT_Y), FASCIA_HALF, DEPTH)
     m.parts = [case, *hull, fascia, bevel]
     # ---- the floppy drive: its bezel, the slot, the eject button, the busy lamp
-    dx = -FASCIA_HALF[0] + FASCIA_INSET + DRIVE_HALF[0]
+    dx = ITEM_X[0]
     bezel = MachinePart(
         f"{identity}.disk_drive", "structural-member", (dx, ROW_Y, FACE_Z + 0.0015),
         (*DRIVE_HALF, 0.0015), mass_kg=0.02, material="beige-wrinkle-paint", part_role="media-drive",
