@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const dir = process.argv[2], frames = Number(process.argv[3] || 24);
-const { loadKinds, network } = await import(pathToFileURL(join(dir, "bench_core.js")).href);
+const { loadKinds, network, selections } = await import(pathToFileURL(join(dir, "bench_core.js")).href);
 const { Host } = await import(pathToFileURL(join(dir, "bench_host.js")).href);
 const { loadStages, Scope } = await import(pathToFileURL(join(dir, "scope_core.js")).href);
 const bytes = f => readFile(join(dir, f)).then(b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
@@ -89,4 +89,17 @@ console.log(`lit landings ${lit} of ${one.hits.length * S}, x span ${((hi - lo) 
 if (!(lit > 0)) fail("no landing deposited energy");
 if (!(hi - lo > 0.005)) fail("the beam does not move across the screen");
 if (!(Object.values(peak).length === 2 && Object.values(peak).every(v => v > 0))) fail("the speakers are silent");
+// a drive's selections: a decode that finishes after a later choice of the
+// same drive is dropped (choose A, then B; B decodes first, then A)
+{
+  const chosen = selections(), loaded = [];
+  const later = () => { let done; const p = new Promise(r => (done = r)); return [p, done]; };
+  const load = async (name, file, decoded) => { const current = chosen.begin(name); const f = await decoded; if (current()) loaded.push(`${name}:${f}`); };
+  const [a, doneA] = later(), [b, doneB] = later(), [c, doneC] = later();
+  const runs = [load("raster", "A", a), load("raster", "B", b), load("sampler", "S", c)];
+  doneB("B"); doneC("S"); await Promise.resolve(); doneA("A");
+  await Promise.all(runs);
+  if (loaded.join() !== "raster:B,sampler:S") fail(`selections published ${loaded.join()}, not raster:B,sampler:S`);
+  console.log("drive selections: a late earlier decode is dropped");
+}
 console.log("bench check: ok");
