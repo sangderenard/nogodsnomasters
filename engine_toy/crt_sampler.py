@@ -1,13 +1,22 @@
 """The stereo sampler's law: a sample loaded from a floppy disk, played out
-of the L and R outputs while PLAY is latched, looping.
+of the L and R outputs while PLAY is latched, looping, each channel with an
+amplitude and a frequency modulation input.
 
-  position   seconds into the sample; it advances by dt while playing and
-             wraps at `length` (0 s, nothing loaded: it stays at 0);
-  left, right
-             `level` times the sample's value at this step's position
-             while playing, 0 V stopped. The sample's values are the
-             caller's lookup at `position` (`left_sample`, `right_sample`,
-             -1 .. 1), the same rule as the raster source's frame store.
+For each channel c (left, right):
+  position_c  seconds into the sample; it advances by dt times the channel's
+              playback rate while playing and wraps at `length` (0 s,
+              nothing loaded: it stays at 0); stopped, it holds;
+  rate        1 + `fm_depth` per volt at the channel's FM input, never
+              below 0 (a varispeed: FM bends the pitch, the sample's
+              position follows it);
+  c           `level` times (1 + `am_depth` per volt at the channel's AM
+              input) times the sample's value at this step's position while
+              playing, 0 V stopped. The sample's values are the caller's
+              lookup at `position_c` (`c_sample`, -1 .. 1), the same rule
+              as the raster source's frame store.
+
+The R inputs are normalled to the L ones (half_width_parts: the R jack's
+`closure`): with nothing in an R jack, its channel reads the L input.
 """
 import sympy as sp
 
@@ -15,18 +24,21 @@ from crt_law_kit import LawSystem, s
 
 LAW = LawSystem()
 playing = s("play") > sp.Rational(1, 2)
-advanced = s("position") + s("dt")
-LAW.let("position_next", sp.Piecewise(
-    (0, s("length") <= 0),
-    (sp.Piecewise((advanced - s("length"), advanced >= s("length")), (advanced, True)), playing),
-    (s("position"), True)))
-LAW.let("left_next", sp.Piecewise((s("level")*s("left_sample"), playing), (0, True)))
-LAW.let("right_next", sp.Piecewise((s("level")*s("right_sample"), playing), (0, True)))
+for c in ("left", "right"):
+    rate = sp.Max(1 + s("fm_depth")*s(f"fm_{c}"), 0)
+    advanced = s(f"position_{c}") + rate*s("dt")
+    LAW.let(f"position_{c}_next", sp.Piecewise(
+        (0, s("length") <= 0),
+        (sp.Piecewise((advanced - s("length"), advanced >= s("length")), (advanced, True)), playing),
+        (s(f"position_{c}"), True)))
+    LAW.let(f"{c}_next", sp.Piecewise(
+        (s("level")*(1 + s("am_depth")*s(f"am_{c}"))*s(f"{c}_sample"), playing), (0, True)))
 
-STAGES = (("sampler", ["left_next", "right_next", "position_next"]),)
+STAGES = (("sampler", ["left_next", "right_next", "position_left_next", "position_right_next"]),)
 
-PARAMS = dict(position=0.0, length=0.0, play=0.0, level=0.5, left_sample=0.0, right_sample=0.0,
-              left=0.0, right=0.0)
+PARAMS = dict(position_left=0.0, position_right=0.0, length=0.0, play=0.0, level=0.5,
+              left_sample=0.0, right_sample=0.0, left=0.0, right=0.0,
+              am_left=0.0, am_right=0.0, am_depth=1.0, fm_left=0.0, fm_right=0.0, fm_depth=0.5)
 
 
 def stage_laws():

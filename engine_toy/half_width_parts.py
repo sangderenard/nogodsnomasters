@@ -7,8 +7,9 @@ width, so a pair stands as one more row on the stack.
                   and OUT for each channel.
   stereo sampler  a 3.5-inch floppy drive (the page loads a sound file
                   through it: `media` "audio", setting "sample") and a
-                  latching PLAY button on the front; L OUT and R OUT and
-                  the mains inlet on the back (law crt_sampler).
+                  latching PLAY button on the front; on the back L OUT, R
+                  OUT and the mains inlet, and two-channel AM and FM
+                  inputs, each R normalled to its L (law crt_sampler).
 """
 from __future__ import annotations
 
@@ -53,16 +54,18 @@ def _case(identity, label, note, law):
     return m, case, hull, fascia, bevel
 
 
-def _rear(identity, sockets, *, mains):
-    """Rear BNCs (name, label, column, flow) left to right, and the inlet."""
+def _rear(identity, sockets, *, mains, y=FRONT_Y):
+    """A row of rear BNCs (name, label, column, flow[, closure]) left to
+    right at height `y`, and the mains inlet at its right end."""
     hx, _hy, _hz = lab.case_half(FRONT_HALF, DEPTH)
     right = hx - (0.065 if mains else 0.015)
     pitch = (right - (-hx + 0.015)) / max(len(sockets) - 1, 1)
-    parts = [lab.bnc_jack(identity, name, -hx + 0.015 + k * pitch, FRONT_Y, -DEPTH, BACK,
-                          label=label, carries=column, flow=flow)
-             for k, (name, label, column, flow) in enumerate(sockets)]
+    parts = [lab.bnc_jack(identity, name, -hx + 0.015 + k * pitch, y, -DEPTH, BACK,
+                          label=label, carries=column, flow=flow, closure=closure)
+             for k, (name, label, column, flow, *rest) in enumerate(sockets)
+             for closure in [rest[0] if rest else ""]]
     if mains:
-        parts.append(lab.power_inlet(identity, hx - 0.025, FRONT_Y, DEPTH))
+        parts.append(lab.power_inlet(identity, hx - 0.025, y, DEPTH))
     return parts
 
 
@@ -122,8 +125,16 @@ def stereo_sampler():
         "label_region": label_region(xs[1], radius=lab.BUTTON_HALF[1])})
     m.parts += drive[1:]
     m.lines += drive_lines
-    back = _rear(identity, [("left_output", "L OUT", "left", "out"),
-                            ("right_output", "R OUT", "right", "out")], mains=True)
+    # the back: the outputs and the mains inlet, and above them the AM and
+    # FM inputs, each R normalled to its L (nothing in R: R reads L)
+    back = [*_rear(identity, [("left_output", "L OUT", "left", "out"),
+                              ("right_output", "R OUT", "right", "out")], mains=True,
+                   y=FRONT_Y - 0.017),
+            *_rear(identity, [("am_left_input", "AM IN L", "am_left", "in"),
+                              ("am_right_input", "AM IN R", "am_right", "in", "am_left"),
+                              ("fm_left_input", "FM IN L", "fm_left", "in"),
+                              ("fm_right_input", "FM IN R", "fm_right", "in", "fm_left")],
+                   mains=False, y=FRONT_Y + 0.017)]
     return _finish(m, identity, case, hull, fascia, bevel, [drive[0], play], back)
 
 

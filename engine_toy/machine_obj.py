@@ -157,6 +157,7 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
             # a socket a cable lands on: what it carries, in or out
             regions.append({"id": ident, "role": "connector", "connector": body["connector"],
                             "carries": body.get("carries"), "flow": body.get("connector_flow"),
+                            **({"closure": body["closure"]} if body.get("closure") else {}),
                             "label": body.get("control_label", ""), "points_m": box(index)})
         elif body["role"] == "signal-jack":
             regions.append({"id": ident, "role": "jack", "input": feeds.get(ident),

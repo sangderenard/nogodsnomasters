@@ -12,7 +12,9 @@ part's `law` = {"module", "stages", "rows"}).
             writer). A socket names its column (`carries`); a cable whose
             ends carry no law column of their instruments (a ground, the
             10 MHz reference no law models yet) joins nothing and is
-            reported as `unmodelled`.
+            reported as `unmodelled`. An unpatched input whose socket
+            names a `closure` (a switched jack normalled to another input)
+            reads that input's column, cabled or not.
   order     modular_assembly.order_stages over the placed stages: an
             instrument's own wires and every cable are carried columns.
   defaults  each instrument kind's operating point (`KIND_PARAMETERS`).
@@ -111,6 +113,17 @@ def bench_laws(machine) -> dict:
             unmodelled.append({"cable": name, "from": out["identity"], "to": into["identity"],
                                "carries": [co, ci]})
 
+    # an unpatched input with a closure reads the column it is normalled to
+    # (and that one's cable, if it has one)
+    for n in graph["nodes"]:
+        if n.get("closure") and n.get("connector_flow") == "in":
+            p = _placement(n["identity"], placed)
+            own = column(p, n["carries"])
+            if own not in binding:
+                to = column(p, n["closure"])
+                binding[own] = binding.get(to, to)
+                cables.append({"cable": f"{n['identity']}:closure", "from": binding[own], "to": own,
+                               "closure": True})
     laws = {key: [_rename(eq, key[0], binding) for eq in eqs] for key, eqs in raw.items()}
     io = {key: ({str(f) for eq in eqs for f in eq.rhs.free_symbols},
                 {modular._column(eq.lhs): str(eq.lhs).endswith("_next") for eq in eqs})

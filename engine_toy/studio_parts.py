@@ -91,7 +91,9 @@ DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "s
                 # a speaker's cone: the band envelope that moves it, the audio it plays
                 "driver",
                 # panel connectors: what a socket is and carries
-                "connector", "connector_gender", "connector_flow", "carries")
+                "connector", "connector_gender", "connector_flow", "carries",
+                # a switched input's normal: the column it reads with nothing plugged in
+                "closure")
 
 #: the parameter values the Studio chooses from: catalogue key -> builder
 # Each laser key is a physical fixed-line module identity, not a wavelength pot.

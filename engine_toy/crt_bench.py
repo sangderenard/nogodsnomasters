@@ -37,6 +37,10 @@ PATCHES = (("patch_ch1", "tone_ch1/tone-generator.output.centre",
             "tone_ch2/tone-generator.ref_input.centre", 0.6))
 
 
+#: the clear space between the stack and a machine standing beside it
+BESIDE_GAP = 0.012
+
+
 def _ports(doc):
     return {p["identity"]: p for n in doc["nodes"] for p in n.get("ports", ())}
 
@@ -96,7 +100,7 @@ def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=Tr
             m_lo, m_hi = machine_box(graph)
             m_front = max(n["reference_position"][2] for n in graph["nodes"]
                           if n.get("hull") == "front-panel")
-            x = (hi[0] + 0.03 - m_lo[0]) if side > 0 else (lo[0] - 0.03 - m_hi[0])
+            x = (hi[0] + BESIDE_GAP - m_lo[0]) if side > 0 else (lo[0] - BESIDE_GAP - m_hi[0])
             placements.append(Placement(name, m, (x, 0.0, front - m_front)))
     doc = compose(placements)
     ports = _ports(doc)

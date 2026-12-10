@@ -14,7 +14,7 @@ from light_table_parts import AXIS, _contact, _drum_mass, _machine
 from machines import MachinePart
 
 #: the cabinet's front half width, its depth; the baffle's margin
-HALF_WIDTH, DEPTH, MARGIN = 0.11, 0.22, 0.012
+HALF_WIDTH, DEPTH, MARGIN = 0.125, 0.22, 0.012
 #: (band, cone radius, surround width, height as a share of the baffle's)
 DRIVERS = (("tweeter", 0.026, 0.006, 0.78), ("woofer", 0.078, 0.012, 0.42))
 CONE_DEPTH, CAP_RADIUS = 0.006, 0.4

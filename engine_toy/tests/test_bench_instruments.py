@@ -24,12 +24,38 @@ def test_ab_switch_passes_a_or_b():
 
 
 def test_sampler_plays_loops_and_stops():
-    v = dict(crt_sampler.PARAMS, dt=0.01, length=1.0, left_sample=0.8, position=0.995)
+    v = dict(crt_sampler.PARAMS, dt=0.01, length=1.0, left_sample=0.8, position_left=0.995)
     assert _value(crt_sampler, "sampler", "left_next", **v) == 0.0
     v["play"] = 1.0
     assert _value(crt_sampler, "sampler", "left_next", **v) == pytest.approx(0.4)
-    assert _value(crt_sampler, "sampler", "position_next", **v) == pytest.approx(0.005)
-    assert _value(crt_sampler, "sampler", "position_next", **{**v, "length": 0.0}) == 0.0
+    assert _value(crt_sampler, "sampler", "position_left_next", **v) == pytest.approx(0.005)
+    assert _value(crt_sampler, "sampler", "position_left_next", **{**v, "length": 0.0}) == 0.0
+
+
+def test_sampler_am_scales_and_fm_bends_each_channel():
+    v = dict(crt_sampler.PARAMS, dt=0.01, length=10.0, play=1.0, right_sample=0.8)
+    assert _value(crt_sampler, "sampler", "right_next", **{**v, "am_right": 0.5}) == pytest.approx(0.6)
+    assert _value(crt_sampler, "sampler", "position_right_next", **{**v, "fm_right": 1.0}) == pytest.approx(0.015)
+    assert _value(crt_sampler, "sampler", "position_right_next", **{**v, "fm_right": -4.0}) == 0.0
+
+
+def test_sampler_right_inputs_are_normalled_to_left():
+    import light_table_scene as lts
+    import tone_generator_parts as tg
+    graph = half.stereo_sampler().build_graph()
+    closures = {n["carries"]: n["closure"] for n in graph["nodes"] if n.get("closure")}
+    assert closures == {"am_right": "am_left", "fm_right": "fm_left"}
+    # unpatched, R reads L; with L cabled, R reads the cable
+    b = bench_laws.bench_laws(crt_bench.whole_bench(cabled=False))
+    law = next(eqs for key, eqs in b["laws"].items() if key[0] == "sampler")
+    free = {str(f) for eq in law for f in eq.rhs.free_symbols}
+    assert "sampler__am_left" in free and "sampler__am_right" not in free
+    patched = crt_bench.stacked_bench(
+        "t", "t", "t", [("tone", tg.tone_generator()), ("sampler", half.stereo_sampler())],
+        [("p", "tone/tone-generator.output.centre", "sampler/stereo-sampler.am_left_input.centre", 0.4)])
+    law = next(eqs for key, eqs in bench_laws.bench_laws(patched)["laws"].items() if key[0] == "sampler")
+    out = next(eq for eq in law if str(eq.lhs) == "sampler__right_next")
+    assert "tone__output" in {str(f) for f in out.rhs.free_symbols}
 
 
 def test_speaker_band_detectors_follow_their_bands():

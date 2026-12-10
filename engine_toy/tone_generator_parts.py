@@ -50,7 +50,8 @@ FASCIA_INSET = 0.005
 LABEL_HALF = (0.010, 0.0032)
 SOCKET_LABEL_HALF = (0.0085, 0.0032)
 LABEL_GAP = 0.0015
-READOUT_HALF = (0.036, 0.010)
+#: the window holds the frequency alone: 00000.00 and its unit
+READOUT_HALF = (0.027, 0.0085)
 #: the readout's black bezel round its window
 BEZEL = 0.003
 #: the row: the readout, the wave, coarse and fine knobs, then OUTPUT, SYNC
