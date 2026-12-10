@@ -82,7 +82,9 @@ def raster_source():
                  "for a lab scope's X-Y inputs and Z axis.")
     case, *hull = lab.hull(identity, FRONT_HALF, DEPTH)
     fascia, bevel = lab.control_area(identity, "fascia", (0.0, FRONT_Y), FASCIA_HALF, DEPTH)
-    m.parts = [case, *hull, fascia, bevel]
+    m.parts = [case, *hull, fascia, bevel,
+               lab.law_board(identity, FRONT_HALF, DEPTH, {"module": "crt_raster_source",
+                             "stages": ["raster_scan"], "rows": "sample"})]
     # ---- the floppy drive: its bezel, the slot, the eject button, the busy lamp
     dx = ITEM_X[0]
     bezel = MachinePart(

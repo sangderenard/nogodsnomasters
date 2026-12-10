@@ -52,6 +52,18 @@ def case_half(front_half, depth):
     return (front_half[0] - OVERHANG, front_half[1] - 0.5 * OVERHANG, depth)
 
 
+def law_board(identity, front_half, depth, law, *, controls=()):
+    """The instrument's circuit board: an FR4 card on standoffs over the
+    bottom pan, carrying the instrument's law ({"module", "stages", "rows"},
+    modular_assembly's vocabulary) and the law columns its panel sets."""
+    hx, _hy, hz = case_half(front_half, depth)
+    half = (0.85 * hx, 0.0008, 0.7 * hz)
+    return MachinePart(f"{identity}.board", "structural-member",
+                       (0.0, FOOT_HEIGHT + SHEET + 0.008 + half[1], -0.1 * hz), half,
+                       mass_kg=_box_mass(half, 1850.0), material="fr4-laminate",
+                       part_role="circuit-board", attributes={"law": law, "controls": list(controls)})
+
+
 def hull(identity, front_half, depth, *, opening=None):
     """The folded-sheet case: [bottom pan, front panel, wrapper, back panel,
     flanges..., screws..., feet...]. `opening` = (x, y, half_w, half_h,

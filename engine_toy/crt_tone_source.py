@@ -1,9 +1,9 @@
 """The tone generator's law: a phase-accumulating oscillator with the page's
 five waveforms, amplitude modulation and frequency modulation.
 
-One law per generator: its columns carry the generator's placement name as a
-prefix (`tone_ch1_frequency`, `tone_ch1_output`, ...), so two generators on a
-bench are two independent sets of columns in one dt system.
+The generator's own columns are bare (`frequency`, `output`, ...): a bench
+gives each placement its own (crt_bench_laws). `tone_law(prefix)` names them
+`<prefix>_<column>` for a caller that composes generators by hand.
 
   phase       0 .. 1 through a cycle; it advances by the instantaneous
               frequency times dt and wraps once (the frequency stays below
@@ -46,29 +46,31 @@ def waveform(index, phase):
                         (triangle, sp.Eq(index, 2)), (saw, sp.Eq(index, 3)), (harmonic, True))
 
 
-def tone_law(prefix):
-    """The law of the generator placed as `prefix`: (LawSystem, STAGES)."""
+def tone_law(prefix=None):
+    """The generator's law, its columns bare or named `<prefix>_<column>`:
+    (LawSystem, STAGES)."""
     law = LawSystem()
-    c = lambda name: s(f"{prefix}_{name}")  # noqa: E731
+    pre = f"{prefix}_" if prefix else ""
+    c = lambda name: s(f"{pre}{name}")  # noqa: E731
     phase = c("phase")
     f = sp.Max(c("frequency") + c("fm_deviation")*c("fm_input"), 0)
-    law.let(f"{prefix}_output_next",
+    law.let(f"{pre}output_next",
             c("amplitude")*(1 + c("am_depth")*c("am_input"))*waveform(c("waveform"), phase))
-    law.let(f"{prefix}_sync_next", sp.Piecewise((c("sync_level"), phase < sp.Rational(1, 2)), (0, True)))
-    law.let(f"{prefix}_phase_next", _wrap(phase + f*s("dt")))
-    stages = ((f"{prefix}_oscillator",
-               [f"{prefix}_output_next", f"{prefix}_sync_next", f"{prefix}_phase_next"]),)
+    law.let(f"{pre}sync_next", sp.Piecewise((c("sync_level"), phase < sp.Rational(1, 2)), (0, True)))
+    law.let(f"{pre}phase_next", _wrap(phase + f*s("dt")))
+    stages = ((f"{pre}oscillator", [f"{pre}output_next", f"{pre}sync_next", f"{pre}phase_next"]),)
     return law, stages
 
 
-def params(prefix):
+def params(prefix=None):
     """The generator's defaults: 440 Hz sine, 0.5 V peak, no modulation
     patched (the inputs read 0 V); AM 100 % per volt, FM 100 Hz per volt."""
-    return {f"{prefix}_{k}": v for k, v in dict(
+    pre = f"{prefix}_" if prefix else ""
+    return {f"{pre}{k}": v for k, v in dict(
         phase=0.0, frequency=440.0, waveform=0.0, amplitude=0.5, sync_level=1.0,
         am_input=0.0, am_depth=1.0, fm_input=0.0, fm_deviation=100.0).items()}
 
 
-def stage_laws(prefix):
+def stage_laws(prefix=None):
     law, stages = tone_law(prefix)
     return law.stage_laws(stages)

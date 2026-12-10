@@ -1,0 +1,131 @@
+"""A bench's laws: the laws of every instrument on it, each placement with
+its own columns, joined by the bench's cables. One composition for any
+bench of machines that carry their laws (modular_assembly's vocabulary: a
+part's `law` = {"module", "stages", "rows"}).
+
+  columns   each instrument's columns are its own: column `c` of the
+            instrument placed as `p` is `p__c`. `dt` is the bench's.
+  cables    a cable from an output socket to an input socket carries the
+            output's column to the input: the reading instrument's input
+            column is replaced by the writer's output column, in its laws
+            (and is carried within the step, so the reader runs after the
+            writer). A socket names its column (`carries`); a cable whose
+            ends carry no law column of their instruments (a ground, the
+            10 MHz reference no law models yet) joins nothing and is
+            reported as `unmodelled`.
+  order     modular_assembly.order_stages over the placed stages: an
+            instrument's own wires and every cable are carried columns.
+  defaults  each instrument kind's operating point (`KIND_PARAMETERS`).
+
+`bench_laws` returns {"stages": [(placement, module, stage)], "laws":
+{stage: [Eq]}, "rows": {stage: "sample" | "texel"}, "parameters": {column: value}, "cables": [...],
+"unmodelled": [...], "missing": [...]}: every column a stage reads that no
+stage writes and no parameter gives (a missing instrument).
+"""
+from __future__ import annotations
+
+import importlib
+
+import sympy as sp
+
+import modular_assembly as modular
+
+#: columns every instrument shares: the bench's step
+SHARED = frozenset({"dt"})
+
+#: each instrument kind's operating point, in its own column names
+KIND_PARAMETERS = {
+    "crt-oscilloscope": lambda: dict(importlib.import_module("crt_scope_panel").PARAMS),
+    "raster-source": lambda: dict(importlib.import_module("crt_raster_source").PARAMS),
+    "tone-generator": lambda: dict(importlib.import_module("crt_tone_source").params()),
+}
+
+
+def column(placement, name):
+    return name if name in SHARED or not placement else f"{placement}__{name}"
+
+
+def _kind(identity):
+    return identity.rsplit("/", 1)[-1].split(".")[0]
+
+
+def instances(graph) -> dict:
+    """{placement: kind} of the instruments on a bench (each front panel)."""
+    return {(n.get("placement") or ""): _kind(n["identity"])
+            for n in graph["nodes"] if n.get("hull") == "front-panel"}
+
+
+def _placement(identity, placements):
+    head = identity.split("/", 1)[0] if "/" in identity else ""
+    return head if head in placements else ""
+
+
+def _rename(eq, placement, binding):
+    names = {sym: sp.Symbol(binding.get(column(placement, str(sym)), column(placement, str(sym))), real=True)
+             for sym in eq.free_symbols}
+    lhs = sp.Symbol(column(placement, str(eq.lhs)), real=True)
+    return sp.Eq(lhs, eq.rhs.xreplace(names), evaluate=False)
+
+
+def bench_laws(machine) -> dict:
+    graph = machine.build_graph()
+    placed = instances(graph)
+    laws_by_module = {}
+    placed_stages, rows = [], {}
+    for n in graph["nodes"]:
+        law = n.get("law")
+        if not law:
+            continue
+        placement = _placement(n["identity"], placed)
+        module = law["module"]
+        if module not in laws_by_module:
+            laws_by_module[module] = importlib.import_module(module).stage_laws()
+        placed_stages += [(placement, module, stage) for stage in law["stages"]]
+        rows.update({(placement, module, stage): law.get("rows", "sample") for stage in law["stages"]})
+    if len(placed_stages) != len(set(placed_stages)):
+        raise ValueError(f"{graph['identity']}: a stage installed twice in one placement")
+    raw = {key: laws_by_module[key[1]][key[2]] for key in placed_stages}
+    written = {key: {modular._column(eq.lhs) for eq in eqs} for key, eqs in raw.items()}
+    read = {key: {str(f) for eq in eqs for f in eq.rhs.free_symbols} for key, eqs in raw.items()}
+
+    parts = {n["identity"]: n for n in graph["nodes"]}
+    ports = modular.ports_of(graph)
+    binding, cables, unmodelled = {}, [], []
+    for e in graph["edges"]:
+        if not e.get("connects"):
+            continue
+        ends = [parts[ports[p]["part"]] for p in e["connects"]]
+        out, into = sorted(ends, key=lambda n: n.get("connector_flow") != "out")
+        po, pi = _placement(out["identity"], placed), _placement(into["identity"], placed)
+        co, ci = out.get("carries"), into.get("carries")
+        writes_co = any(co in written[k] for k in placed_stages if k[0] == po)
+        reads_ci = any(ci in read[k] for k in placed_stages if k[0] == pi)
+        name = e["identity"].split("/")[0]
+        if out.get("connector_flow") == "out" and into.get("connector_flow") == "in" and writes_co and reads_ci:
+            binding[column(pi, ci)] = column(po, co)
+            cables.append({"cable": name, "from": column(po, co), "to": column(pi, ci)})
+        else:
+            unmodelled.append({"cable": name, "from": out["identity"], "to": into["identity"],
+                               "carries": [co, ci]})
+
+    laws = {key: [_rename(eq, key[0], binding) for eq in eqs] for key, eqs in raw.items()}
+    io = {key: ({str(f) for eq in eqs for f in eq.rhs.free_symbols},
+                {modular._column(eq.lhs): str(eq.lhs).endswith("_next") for eq in eqs})
+          for key, eqs in laws.items()}
+    wired = set(binding.values())
+    for w in graph.get("wires", ()):
+        a = ports.get(w["a_port"], {})
+        if a.get("column"):
+            wired.add(column(_placement(a["part"], placed), a["column"]))
+    order = modular.order_stages(placed_stages, io, wired, graph["identity"])
+
+    parameters = {}
+    for placement, kind in placed.items():
+        for name, value in KIND_PARAMETERS[kind]().items():
+            parameters[column(placement, name)] = value
+    writes_all = {c for _r, w in io.values() for c in w}
+    missing = sorted({c for r, _w in io.values() for c in r} - writes_all - set(parameters) - set(SHARED))
+    return {"identity": graph["identity"], "instances": placed, "stages": list(order),
+            "laws": {key: laws[key] for key in order}, "rows": {key: rows[key] for key in order},
+            "parameters": parameters,
+            "cables": cables, "unmodelled": unmodelled, "missing": missing}

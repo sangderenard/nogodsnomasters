@@ -92,7 +92,9 @@ def tone_generator():
                  "switch, coarse and fine tuning and an output jack in one row.")
     case, *hull = lab.hull(identity, FRONT_HALF, DEPTH)
     fascia, bevel = lab.control_area(identity, "fascia", (0.0, FRONT_Y), FASCIA_HALF, DEPTH)
-    m.parts = [case, *hull, fascia, bevel]
+    m.parts = [case, *hull, fascia, bevel,
+               lab.law_board(identity, FRONT_HALF, DEPTH, {"module": "crt_tone_source",
+                             "stages": ["oscillator"], "rows": "sample"})]
     # ---- the readout: a reflective LCD under its glass, in a black bezel
     rx = ITEM_X[0]
     lcd = MachinePart(

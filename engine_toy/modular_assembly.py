@@ -149,9 +149,17 @@ def recurrences(doc, rows="sample") -> set:
 def law_chain(doc) -> tuple:
     """The installed stages in dt order (imports the law modules)."""
     stages = installed_laws(doc)
-    io = _stage_io(stages)
     ports = ports_of(doc)
     wired = {ports[w["a_port"]].get("column") for w in doc.get("wires", ())} - {None, ""}
+    return order_stages(stages, _stage_io(stages), wired, doc.get("identity"))
+
+
+def order_stages(stages, io, wired, identity=None) -> tuple:
+    """`stages` in dt order. A stage is a tuple ending in its stage name; the
+    rest of the tuple is its law unit (a law module, or a placement and its
+    module), whose declared stage order holds. `io[stage]` is (columns read,
+    {column written: is state}); `wired` the columns carried between units
+    within the step (see `law_chain`)."""
     after = {s: set() for s in stages}         # s runs after every stage in after[s]
     for w in stages:
         _reads_w, writes = io[w]
@@ -160,10 +168,10 @@ def law_chain(doc) -> tuple:
                 continue
             reads, _ = io[r]
             for column, is_state in writes.items():
-                if column in reads and (not is_state or (column in wired and r[0] != w[0])):
+                if column in reads and (not is_state or (column in wired and r[:-1] != w[:-1])):
                     after[r].add(w)
-    for module in {m for m, _ in stages}:
-        own = [s for s in stages if s[0] == module]
+    for unit in {s[:-1] for s in stages}:
+        own = [s for s in stages if s[:-1] == unit]
         for earlier, later in zip(own, own[1:]):
             after[later].add(earlier)
     order, done = [], set()
@@ -171,7 +179,7 @@ def law_chain(doc) -> tuple:
         ready = [s for s in stages if s not in done and after[s] <= done]
         if not ready:
             stuck = [s for s in stages if s not in done]
-            raise ValueError(f"{doc.get('identity')}: the stages {stuck} read each "
+            raise ValueError(f"{identity}: the stages {stuck} read each "
                              f"other's outputs in a cycle")
         order.append(ready[0])
         done.add(ready[0])
