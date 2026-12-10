@@ -92,7 +92,7 @@ FRONT_HALF = (0.5 * (3 * PANEL_MARGIN + 2 * WINDOW_HALF + 2 * FASCIA_HALF[0]) + 
               WINDOW_HALF + PANEL_MARGIN + BORDER)
 #: the front panel stands on the bottom (y 0), its centre FRONT_Y up; it
 #: overhangs the wrapper at the top and sides only
-FRONT_Y = FRONT_HALF[1]
+FRONT_Y = lab.front_y(FRONT_HALF)
 #: the case body (wrapper, back panel, bottom pan): half extents (m), from the
 #: bottom (y 0) to the front panel's face (z = CASE_HALF[2])
 CASE_HALF = lab.case_half(FRONT_HALF, 0.27)
@@ -101,8 +101,9 @@ FASCIA_X = FRONT_HALF[0] - BORDER - PANEL_MARGIN - FASCIA_HALF[0]
 FUNNEL_STEPS = 4
 #: where each bay's module seats in the chassis (the centre of its seat)
 BOARD_HALF = (0.07, 0.001, 0.09)
-BAYS = {"drive_a": (0.10, 0.011, 0.10), "drive_b": (TUBE_X, 0.011, -0.12),
-        "hv": (0.11, 0.01, -0.15)}
+BAYS = {"drive_a": (0.10, lab.FOOT_HEIGHT + 0.011, 0.10),
+        "drive_b": (TUBE_X, lab.FOOT_HEIGHT + 0.011, -0.12),
+        "hv": (0.11, lab.FOOT_HEIGHT + 0.01, -0.15)}
 YOKE_DRIVER_STAGES = ("yoke_vertical_amp", "hout_edge", "hout_newton_1", "hout_newton_2",
                       "hout_newton_3", "hout_newton_4", "hout_advance")
 
@@ -358,6 +359,11 @@ def _edge(board, k):
     return (x - BOARD_HALF[0] + 0.01 + 0.012 * k, y, z - BOARD_HALF[2]), (0.0, 0.0, -1.0)
 
 
+#: the panel's names for its input jacks
+JACK_LABELS = {"signal": "CH1", "x_signal": "CH2 (X)", "ext_trigger": "EXT TRIG",
+               "tv_input": "VIDEO"}
+
+
 def _front_jack(m, board, identity, column, k):
     """A panel jack in the fascia's bottom row (grid column k), its path to
     the board's input."""
@@ -367,6 +373,17 @@ def _front_jack(m, board, identity, column, k):
         # an input with no gain stage of its own: the probe voltage is the column
         insert=signal_ports.PASS_THROUGH)
     jack.attributes["label_region"] = label_region(cell_x(k), JACK_Y, JACK_RADIUS)
+    # a BNC socket on the panel (its insert board behind it)
+    jack.attributes.update({"shape": "drum", "drum_axis": list(AXIS), "drum_radius_m": lab.BNC_RADIUS,
+                            "drum_length_m": 0.012, "connector": "BNC", "connector_gender": "female",
+                            "carries": column, "connector_flow": "in",
+                            "control_label": JACK_LABELS[column]})
+    jack.material = "steel-plate"
+    # its face: the centre pin a cable's plug lands on, out of the panel
+    jack.ports.append(PartPort(f"{identity}.centre", jack.identity, "signal-contact",
+                               np.asarray((cell_x(k), JACK_Y, FACE_Z + 0.012)),
+                               np.asarray(AXIS, np.float64), 0.0005, False, fluid="signal",
+                               role="bnc-centre"))
     m.parts.append(jack)
     m.lines += [path, _contact(f"{identity}.to_board", board.identity, jack.identity)]
 
@@ -377,13 +394,15 @@ def scope_amplifier(bay: str = "drive_a"):
     m, board = _board("scope_amplifier", "scope amplifier board",
                       "Triggered timebase and plate deflection amplifiers with an X-Y switch.",
                       bay, _law("crt_scope_board", "crt_timebase", "crt_amplifiers"),
-                      ["sweep_time", "trigger_level", "trigger_slope", "xy_mode", "y_gain",
+                      ["sweep_time", "trigger_level", "trigger_slope", "trigger_source", "xy_mode",
+                       "y_gain",
                        "y_position_voltage", "x_gain", "x_position_voltage", "slew_limit",
                        "ringing_frequency", "decay_rate"])
     for k, column in enumerate(("x_deflection_voltage", "y_deflection_voltage", "blank")):
         _contact_pin(board, column, "out", *_edge(board, k))
     _front_jack(m, board, "scope_amplifier.ch1_jack", "signal", 0)
     _front_jack(m, board, "scope_amplifier.ch2_jack", "x_signal", 1)
+    _front_jack(m, board, "scope_amplifier.ext_trigger_jack", "ext_trigger", 2)
     return m
 
 
@@ -443,9 +462,8 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
     window = WINDOW_HALF - 0.004
     case, *hull = lab.hull(identity, FRONT_HALF, hz, opening=(
         TUBE_X, axis_y, window, window, window if face == "round" else 0.002))
-    _port(case, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, hz, role="ground-anchor")
     for sign, pole in ((-1.0, "negative"), (1.0, "positive")):
-        _port(case, f"input_{pole}", "electrical-contact", (sign * 0.03, 0.05, -hz),
+        _port(case, f"input_{pole}", "electrical-contact", (sign * 0.03, lab.FOOT_HEIGHT + 0.05, -hz),
               (0.0, 0.0, -1.0), 2e-3, mating=False, role=f"supply-input-{pole}")
     seats = {"tube": (TUBE_X, axis_y - FACE_RADIUS,
                       at(p["screen_z"] + 0.5 * p["faceplate_thickness"])), **BAYS}
@@ -477,6 +495,16 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
                                      front, thickness=2 * FASCIA_HALF[2])
     hull.append(bevel)
     m.parts = [case, *hull, *bezels, fascia]
+    # ---- the chassis's own connectors: a ground post in the jack row, and
+    # on the back the Z-axis (beam intensity) input and the mains inlet
+    post = lab.binding_post(identity, "ground_post", cell_x(KNOB_COLUMNS - 1), JACK_Y, FACE_Z,
+                            label="GND", label_region=label_region(cell_x(KNOB_COLUMNS - 1), JACK_Y,
+                                                                   lab.POST_RADIUS))
+    z_axis = lab.bnc_jack(identity, "z_axis_input", -0.06, lab.FOOT_HEIGHT + hy + 0.03, -hz,
+                          (0.0, 0.0, -1.0), label="Z-AXIS IN", carries="z_axis", flow="in")
+    inlet = lab.power_inlet(identity, hx - 0.06, lab.FOOT_HEIGHT + 0.04, hz)
+    m.parts += [post, z_axis, inlet]
+    hull += [post, z_axis, inlet]
     # ---- knobs: one drum per control of the installed modules, six columns
     # from the top, each with the region under it kept for its label
     if len(controls) > KNOB_COLUMNS * grid_rows():

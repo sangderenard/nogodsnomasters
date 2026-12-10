@@ -13,10 +13,12 @@ Shared by every bench instrument (oscilloscope_parts, tone_generator_parts):
            pointer raised on its top (pointer_angle_deg, 0 is twelve
            o'clock), joined to its knob by contact lines.
 
-The instrument stands on y = 0 with its front panel's face at z =
-`depth` and its front centred on x = 0; the front panel is FRONT_HALF of
-the instrument's own choosing, and the case behind it is OVERHANG smaller
-at the top and sides.
+The instrument stands on four rubber feet on y = 0 (FOOT_HEIGHT tall, its
+ground anchor at their soles), its bottom pan at y = FOOT_HEIGHT, its front
+panel's face at z = `depth` and its front centred on x = 0; the front panel
+is FRONT_HALF of the instrument's own choosing, centred FOOT_HEIGHT +
+FRONT_HALF[1] up, and the case behind it is OVERHANG smaller at the top
+and sides. A seat on the top is where another instrument's feet stand.
 """
 from __future__ import annotations
 
@@ -36,6 +38,15 @@ KNOB_RADIUS, KNOB_HEIGHT = 0.0075, 0.012
 SCALE_RING = (KNOB_RADIUS + 0.0008, KNOB_RADIUS + 0.0028, 0.0006)
 
 
+#: rubber feet under the bottom pan, inset from its corners
+FOOT_RADIUS, FOOT_HEIGHT, FOOT_INSET = 0.009, 0.008, 0.025
+
+
+def front_y(front_half):
+    """The front panel's centre height for a front of `front_half`."""
+    return FOOT_HEIGHT + front_half[1]
+
+
 def case_half(front_half, depth):
     """The case body's half extents behind a front panel of `front_half`."""
     return (front_half[0] - OVERHANG, front_half[1] - 0.5 * OVERHANG, depth)
@@ -43,11 +54,17 @@ def case_half(front_half, depth):
 
 def hull(identity, front_half, depth, *, opening=None):
     """The folded-sheet case: [bottom pan, front panel, wrapper, back panel,
-    flanges..., screws...]. `opening` = (x, y, half_w, half_h, radius) in the
-    instrument's frame leaves a window through the front panel."""
+    flanges..., screws..., feet...]. `opening` = (x, y, half_w, half_h,
+    radius) in the instrument's frame leaves a window through the front
+    panel. The bottom pan carries the ground anchor at the feet's soles, the
+    wrapper the stacking seat on its top (both structural mounts, so a
+    stacked instrument's anchor mates the seat below)."""
+    import numpy as np
+    from assembly_ports import PartPort
     hx, hy, hz = case_half(front_half, depth)
     fx, fy = front_half
-    pan = MachinePart(f"{identity}.case", "structural-member", (0.0, 0.5 * SHEET, 0.0),
+    base = FOOT_HEIGHT
+    pan = MachinePart(f"{identity}.case", "structural-member", (0.0, base + 0.5 * SHEET, 0.0),
                       (hx, 0.5 * SHEET, hz), mass_kg=_box_mass((hx, 0.5 * SHEET, hz), 2700.0),
                       material="aluminium", part_role="structure", attributes={"hull": "bottom-pan"})
     loft = {"hull": "front-panel", "shape": "rounded-loft", "loft_normal": list(AXIS),
@@ -58,8 +75,8 @@ def hull(identity, front_half, depth, *, opening=None):
             "loft_cap": True}
     if opening is not None:
         x, y, w, h, r = opening
-        loft["loft_hole_m"] = [x, y - fy, w, h, r]
-    front = MachinePart(f"{identity}.front_panel", "structural-member", (0.0, fy, hz),
+        loft["loft_hole_m"] = [x, y - base - fy, w, h, r]
+    front = MachinePart(f"{identity}.front_panel", "structural-member", (0.0, base + fy, hz),
                         (fx, fy, 0.5 * LIP_DEPTH), mass_kg=_box_mass((fx, fy, 0.001), 2700.0),
                         material="aluminium", part_role="structure", attributes=loft)
     # the wrapper's section: up the right side, a bend, across the top, a
@@ -73,7 +90,7 @@ def hull(identity, front_half, depth, *, opening=None):
     path += [(-hx, SHEET)]
     back, front_z = -hz, hz - 0.001
     wrapper = MachinePart(
-        f"{identity}.wrapper", "structural-member", (0.0, 0.0, 0.5 * (back + front_z)),
+        f"{identity}.wrapper", "structural-member", (0.0, base, 0.5 * (back + front_z)),
         (hx, 2 * hy, 0.5 * (front_z - back)), mass_kg=_box_mass((hx + hy, SHEET, hz), 7850.0),
         material="beige-wrinkle-paint", part_role="structure",
         attributes={"hull": "wrapper", "shape": "folded-sheet", "sheet_path_m": [list(q) for q in path],
@@ -81,7 +98,7 @@ def hull(identity, front_half, depth, *, opening=None):
                     "sheet_half_length_m": 0.5 * (front_z - back),
                     "sheet_u": [1.0, 0.0, 0.0], "sheet_v": [0.0, 1.0, 0.0]})
     plate = MachinePart(
-        f"{identity}.back_panel", "structural-member", (0.0, hy, back + 0.001),
+        f"{identity}.back_panel", "structural-member", (0.0, base + hy, back + 0.001),
         (hx - SHEET, hy - SHEET, 0.001), mass_kg=_box_mass((hx, hy, 0.001), 2700.0),
         material="aluminium", part_role="structure", attributes={"hull": "back-panel"})
     z = back - 0.5 * SHEET
@@ -89,9 +106,9 @@ def hull(identity, front_half, depth, *, opening=None):
                            mass_kg=_box_mass(half, 7850.0), material="beige-wrinkle-paint",
                            part_role="structure", attributes={"hull": "wrapper-flange"})
                for side, centre, half in (
-                   ("top", (0.0, 2 * hy - 0.5 * FLANGE, z), (hx, 0.5 * FLANGE, 0.5 * SHEET)),
-                   ("left", (-hx + 0.5 * FLANGE, hy, z), (0.5 * FLANGE, hy - FLANGE, 0.5 * SHEET)),
-                   ("right", (hx - 0.5 * FLANGE, hy, z), (0.5 * FLANGE, hy - FLANGE, 0.5 * SHEET)))]
+                   ("top", (0.0, base + 2 * hy - 0.5 * FLANGE, z), (hx, 0.5 * FLANGE, 0.5 * SHEET)),
+                   ("left", (-hx + 0.5 * FLANGE, base + hy, z), (0.5 * FLANGE, hy - FLANGE, 0.5 * SHEET)),
+                   ("right", (hx - 0.5 * FLANGE, base + hy, z), (0.5 * FLANGE, hy - FLANGE, 0.5 * SHEET)))]
     # screws through the flanges into the back panel, round its edge
     head_z = back - SHEET - 0.001
     across = max(int((2 * hx - 2 * FLANGE) // SCREW_PITCH), 1)
@@ -100,13 +117,27 @@ def hull(identity, front_half, depth, *, opening=None):
              for k in range(across + 1)]
     spots += [(side * (hx - 0.5 * FLANGE), FLANGE + (2 * hy - 3 * FLANGE) * k / max(up, 1))
               for side in (-1, 1) for k in range(up + 1)]
-    screws = [MachinePart(f"{identity}.back_screw_{k}", "structural-member", (x, y, head_z),
+    screws = [MachinePart(f"{identity}.back_screw_{k}", "structural-member", (x, base + y, head_z),
                           (0.0035, 0.0035, 0.001), mass_kg=0.002, material="steel-plate",
                           part_role="fastener",
                           attributes={"shape": "drum", "drum_axis": [0.0, 0.0, -1.0],
                                       "drum_radius_m": 0.0035, "drum_length_m": 0.002})
               for k, (x, y) in enumerate(spots)]
-    return [pan, front, wrapper, plate, *flanges, *screws]
+    feet = []
+    for k, (sx, sz) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
+        feet.append(MachinePart(
+            f"{identity}.foot_{k}", "structural-member",
+            (sx * (hx - FOOT_INSET), 0.5 * base, sz * (hz - FOOT_INSET)),
+            (FOOT_RADIUS, 0.5 * base, FOOT_RADIUS), mass_kg=0.004, material="black_felt",
+            part_role="foot", attributes={"shape": "drum", "drum_axis": [0.0, -1.0, 0.0],
+                                          "drum_radius_m": FOOT_RADIUS, "drum_length_m": base}))
+    pan.ports.append(PartPort(f"{pan.identity}.contact", pan.identity, "structural-mount",
+                              np.zeros(3), np.array((0.0, -1.0, 0.0)), hz, True,
+                              role="ground-anchor"))
+    wrapper.ports.append(PartPort(f"{wrapper.identity}.stack_seat", wrapper.identity,
+                                  "structural-mount", np.array((0.0, base + 2 * hy, 0.0)),
+                                  np.array((0.0, 1.0, 0.0)), hz, True, role="instrument-seat"))
+    return [pan, front, wrapper, plate, *flanges, *screws, *feet]
 
 
 def control_area(identity, name, centre_xy, half_xy, depth, *, thickness=FASCIA_THICKNESS):
@@ -164,3 +195,73 @@ def knob(identity, name, x, y, face_z, attributes, *, angle_deg=0.0):
     lines = [_contact(f"{identity}.knob_carries_pointer_{name}", part.identity, pointer.identity),
              _contact(f"{identity}.knob_scale_{name}", part.identity, ring.identity)]
     return [part, ring, pointer], lines
+
+
+# ---------------------------------------------------------------------
+#  PANEL CONNECTORS
+# ---------------------------------------------------------------------
+#: a panel BNC jack: the nickel-plated bushing and its insulator
+BNC_RADIUS, BNC_LENGTH = 0.0048, 0.011
+#: a binding post (ground): its knurled cap
+POST_RADIUS, POST_LENGTH = 0.0055, 0.014
+#: an IEC power inlet's moulded shell
+INLET_HALF = (0.0135, 0.0105, 0.004)
+def bnc_jack(identity, name, x, y, z, normal, *, label, carries, flow, label_region=None):
+    """A panel BNC socket at (x, y, z) on a face whose outward normal is
+    `normal` (+Z the front, -Z the back): its bushing, and its centre pin
+    and shield as contacts a cable's plug lands on. `carries` names the
+    signal (output, sync, ref, ext_trigger, z_axis...), `flow` "out" or
+    "in". Returns the part."""
+    import numpy as np
+    from assembly_ports import PartPort
+    n = np.asarray(normal, np.float64)
+    centre = np.asarray((x, y, z), np.float64) + n * 0.5 * BNC_LENGTH
+    attrs = {"shape": "drum", "drum_axis": n.tolist(), "drum_radius_m": BNC_RADIUS,
+             "drum_length_m": BNC_LENGTH, "connector": "BNC", "connector_gender": "female",
+             "carries": carries, "connector_flow": flow, "control_label": label}
+    if label_region is not None:
+        attrs["label_region"] = label_region
+    part = MachinePart(f"{identity}.{name}", "structural-member", tuple(centre),
+                       (BNC_RADIUS, BNC_RADIUS, 0.5 * BNC_LENGTH),
+                       mass_kg=_drum_mass(BNC_RADIUS, BNC_LENGTH, 8900.0), material="steel-plate",
+                       part_role="bnc-jack", attributes=attrs)
+    tip = centre + n * 0.5 * BNC_LENGTH
+    for k, (contact, role) in enumerate((("centre", "bnc-centre"), ("shield", "bnc-shield"))):
+        part.ports.append(PartPort(f"{part.identity}.{contact}", part.identity, "signal-contact",
+                                   tip + np.array((0.0, 0.0006 * k, 0.0)), n, 0.0005, False,
+                                   fluid="signal", role=role))
+    return part
+
+
+def binding_post(identity, name, x, y, z, *, label, label_region=None):
+    """A ground binding post on the front face (+Z): a banana plug or a bare
+    wire lands on it."""
+    import numpy as np
+    from assembly_ports import PartPort
+    attrs = {"shape": "drum", "drum_axis": list(AXIS), "drum_radius_m": POST_RADIUS,
+             "drum_length_m": POST_LENGTH, "connector": "binding-post", "carries": "ground",
+             "control_label": label}
+    if label_region is not None:
+        attrs["label_region"] = label_region
+    part = MachinePart(f"{identity}.{name}", "structural-member", (x, y, z + 0.5 * POST_LENGTH),
+                       (POST_RADIUS, POST_RADIUS, 0.5 * POST_LENGTH),
+                       mass_kg=_drum_mass(POST_RADIUS, POST_LENGTH, 1200.0), material="pvc-insulation",
+                       part_role="ground-post", attributes=attrs)
+    part.ports.append(PartPort(f"{part.identity}.post", part.identity, "signal-contact",
+                               np.asarray((x, y, z + POST_LENGTH)), np.asarray(AXIS, np.float64),
+                               0.002, False, fluid="signal", role="chassis-ground"))
+    return part
+
+
+def power_inlet(identity, x, y, depth):
+    """The IEC power inlet on the back panel (its face at z = -depth)."""
+    import numpy as np
+    from assembly_ports import PartPort
+    hx, hy, hz = INLET_HALF
+    part = MachinePart(f"{identity}.power_inlet", "structural-member", (x, y, -depth - hz),
+                       INLET_HALF, mass_kg=0.02, material="pvc-insulation", part_role="power-inlet",
+                       attributes={"connector": "IEC-60320-C14", "control_label": "MAINS"})
+    part.ports.append(PartPort(f"{part.identity}.mains", part.identity, "electrical-contact",
+                               np.asarray((x, y, -depth - 2 * hz)), np.asarray((0.0, 0.0, -1.0)),
+                               0.004, False, fluid="electricity", role="mains-input"))
+    return part

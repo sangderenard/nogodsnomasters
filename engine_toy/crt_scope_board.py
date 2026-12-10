@@ -15,10 +15,14 @@ let = LAW.let
 
 # ---- timebase (triggered sweep): mode 0 armed, 1 sweeping, 2 flyback
 mode, phase = s("mode"), s("phase")
-# trigger: this sample at/after the level on the chosen slope, the previous one before it
-armed_hit = sp.Piecewise((sp.Piecewise((1, s("trigger_slope")*(s("signal_previous") - s("trigger_level")) < 0),
+# trigger: this sample at/after the level on the chosen slope, the previous one before it,
+# on the source the INT/EXT switch picks: CH1 or the EXT TRIG jack
+ext = s("trigger_source") > 0
+trig = sp.Piecewise((s("ext_trigger"), ext), (s("signal"), True))
+trig_previous = sp.Piecewise((s("ext_trigger_previous"), ext), (s("signal_previous"), True))
+armed_hit = sp.Piecewise((sp.Piecewise((1, s("trigger_slope")*(trig_previous - s("trigger_level")) < 0),
                                        (0, True)),
-                          s("trigger_slope")*(s("signal") - s("trigger_level")) >= 0), (0, True))
+                          s("trigger_slope")*(trig - s("trigger_level")) >= 0), (0, True))
 sw = let("sweep_phase", phase + s("dt")/s("sweep_time"))
 fb = let("flyback_phase", phase + s("dt")/s("flyback_time"))
 let("mode_next", sp.Piecewise((armed_hit, sp.Eq(mode, 0)),

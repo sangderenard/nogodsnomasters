@@ -27,9 +27,16 @@ def test_one_row_readout_wave_coarse_fine_output():
     assert (knobs["coarse"]["control_step"], knobs["fine"]["control_step"]) == (1.0, 0.01)
     assert (knobs["coarse"]["control_carry"], knobs["fine"]["control_carry"]) == ("fine", "coarse")
     assert knobs["wave"]["pointer_angle_deg"] == pytest.approx(-0.5 * tone.WAVE_SWEEP_DEG)
-    (output,) = [n for n in nodes if n.get("part_role") == "signal-output"]
-    # one row, left to right: readout, wave, coarse, fine, output; one centre line
-    row = [readout, knobs["wave"], knobs["coarse"], knobs["fine"], output]
+    sockets = {n["control_label"]: n for n in nodes if n.get("connector")}
+    assert {k: (v["connector"], v.get("carries"), v.get("connector_flow")) for k, v in sockets.items()} == {
+        "OUTPUT": ("BNC", "output", "out"), "SYNC": ("BNC", "sync", "out"),
+        "GND": ("binding-post", "ground", None), "REF IN 10 MHz": ("BNC", "ref", "in"),
+        "REF OUT 10 MHz": ("BNC", "ref", "out"), "MAINS": ("IEC-60320-C14", None, None)}
+    for back in ("REF IN 10 MHz", "REF OUT 10 MHz", "MAINS"):
+        assert sockets[back]["reference_position"][2] < -tone.DEPTH
+    # one row, left to right: readout, wave, coarse, fine, output, sync, ground; one centre line
+    row = [readout, knobs["wave"], knobs["coarse"], knobs["fine"], sockets["OUTPUT"],
+           sockets["SYNC"], sockets["GND"]]
     xs = [n["reference_position"][0] for n in row]
     assert xs == sorted(xs)
     assert {round(n["reference_position"][1], 9) for n in row} == {round(tone.ROW_Y, 9)}
@@ -59,8 +66,9 @@ def test_it_is_a_lab_instrument_hull_with_one_margin_round_its_row():
 def test_every_control_and_output_keeps_its_label_region_clear():
     nodes = _doc()["nodes"]
     labelled = [n for n in nodes if n.get("label_region")]
-    assert len(labelled) == 4
-    solid = [n for n in nodes if n.get("part_role") in ("control-knob", "signal-output", "readout")]
+    assert len(labelled) == 6
+    solid = [n for n in nodes if n.get("part_role") in ("control-knob", "bnc-jack", "ground-post",
+                                                         "readout")]
 
     def rect(n):
         if n.get("part_role") == "control-knob":

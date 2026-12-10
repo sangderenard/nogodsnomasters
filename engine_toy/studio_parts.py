@@ -82,7 +82,9 @@ DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "s
                 "label_region",
                 # a tone generator's readout, switch positions, tuning and output
                 "readout", "control_positions", "control_sweep_deg", "control_carry",
-                "setting", "output_of", "pointer_angle_deg")
+                "setting", "pointer_angle_deg",
+                # panel connectors: what a socket is and carries
+                "connector", "connector_gender", "connector_flow", "carries")
 
 #: the parameter values the Studio chooses from: catalogue key -> builder
 # Each laser key is a physical fixed-line module identity, not a wavelength pot.

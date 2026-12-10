@@ -18,17 +18,18 @@ page channel an instance drives is the instance's, not the instrument's:
             hundredths. Both turn the one setting: fine carries into the
             hertz going up through .99 and borrows going down through .00
             (`control_carry`), as on a synthesized signal generator.
-  output    a BNC jack, `output_of` "tone".
+  output    a BNC jack carrying "output"; SYNC, a BNC carrying "sync" (a
+            square wave in step with the tone, for a scope's EXT TRIG); GND,
+            a binding post.
+  back      REF IN and REF OUT, BNCs carrying the 10 MHz "ref" clock that
+            locks generators to each other, and the mains inlet.
 
 Nothing here runs a law: the page's oscillator is the browser's.
 """
 from __future__ import annotations
 
-import numpy as np
-
 import lab_instrument as lab
-from assembly_ports import PartPort
-from light_table_parts import AXIS, DOWN, _contact, _drum_mass, _machine, _port
+from light_table_parts import AXIS, _contact, _machine
 from machines import MachinePart
 
 #: the waveforms, as the page names them, in the switch's order
@@ -46,21 +47,22 @@ READOUT_HALF = (0.040, 0.011)
 READOUT_GAP = 0.008
 JACK_RADIUS = 0.006
 KNOB_CELL = 2 * lab.SCALE_RING[1] + LABEL_GAP + 2 * LABEL_HALF[1]
-#: the row: inset, readout, gap, wave, coarse, fine, output, inset across;
+#: the row: inset, readout, gap, wave, coarse, fine, output, sync, ground, inset across;
 #: a knob's cell (the knob and its label) up
-FASCIA_HALF = (0.5 * (2 * FASCIA_INSET + 2 * READOUT_HALF[0] + READOUT_GAP + 4 * CELL_PITCH),
+FASCIA_HALF = (0.5 * (2 * FASCIA_INSET + 2 * READOUT_HALF[0] + READOUT_GAP + 6 * CELL_PITCH),
                0.5 * (2 * FASCIA_INSET + KNOB_CELL))
 FRONT_HALF = (FASCIA_HALF[0] + PANEL_MARGIN + lab.BORDER,
               FASCIA_HALF[1] + PANEL_MARGIN + lab.BORDER)
 DEPTH = 0.12
-FRONT_Y = FRONT_HALF[1]
+FRONT_Y = lab.front_y(FRONT_HALF)
 FACE_Z = DEPTH + lab.FASCIA_THICKNESS
 #: the row's centre line: the knobs' centres, and the readout's and jack's
 ROW_Y = FRONT_Y + FASCIA_HALF[1] - FASCIA_INSET - lab.SCALE_RING[1]
 
 
 def cell_x(k):
-    """The centre x of the k-th control cell (0 wave, 1 coarse, 2 fine, 3 output)."""
+    """The centre x of the k-th control cell (0 wave, 1 coarse, 2 fine, 3 output,
+    4 sync, 5 ground)."""
     return (-FASCIA_HALF[0] + FASCIA_INSET + 2 * READOUT_HALF[0] + READOUT_GAP
             + (k + 0.5) * CELL_PITCH)
 
@@ -78,7 +80,6 @@ def tone_generator():
                  "A synthesized tone generator: a liquid-crystal frequency readout, waveform "
                  "switch, coarse and fine tuning and an output jack in one row.")
     case, *hull = lab.hull(identity, FRONT_HALF, DEPTH)
-    _port(case, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, DEPTH, role="ground-anchor")
     fascia, bevel = lab.control_area(identity, "fascia", (0.0, FRONT_Y), FASCIA_HALF, DEPTH)
     m.parts = [case, *hull, fascia, bevel]
     # ---- the readout: a reflective LCD under its glass, in a black bezel
@@ -117,22 +118,26 @@ def tone_generator():
         m.parts += parts
         m.lines += [*lines, _contact(f"{identity}.fascia_holds_{role}", fascia.identity,
                                      parts[0].identity)]
-    # ---- the output: a BNC jack, last in the row
-    jx = cell_x(3)
-    jack = MachinePart(
-        f"{identity}.output", "structural-member", (jx, ROW_Y, FACE_Z + 0.006),
-        (JACK_RADIUS, JACK_RADIUS, 0.006), mass_kg=_drum_mass(JACK_RADIUS, 0.012, 7850.0),
-        material="steel-plate", part_role="signal-output",
-        attributes={"shape": "drum", "drum_axis": list(AXIS), "drum_radius_m": JACK_RADIUS,
-                    "drum_length_m": 0.012, "output_of": "tone", "control_label": "OUTPUT",
-                    "label_region": label_region(jx, ROW_Y, lab.SCALE_RING[1])})
-    for n_, (contact, role) in enumerate((("tip", "signal out"), ("sleeve", "signal ground"))):
-        jack.ports.append(PartPort(
-            f"{jack.identity}.{contact}", jack.identity, "signal-contact",
-            np.asarray((jx + 0.001 * n_, ROW_Y, FACE_Z + 0.012)), np.asarray(AXIS, np.float64),
-            0.0002, False, fluid="signal", role=role))
-    m.parts.append(jack)
-    m.lines.append(_contact(f"{identity}.fascia_holds_output", fascia.identity, jack.identity))
+    # ---- the outputs and the ground post, last in the row
+    region = lambda k: label_region(cell_x(k), ROW_Y, lab.SCALE_RING[1])  # noqa: E731
+    output = lab.bnc_jack(identity, "output", cell_x(3), ROW_Y, FACE_Z, AXIS, label="OUTPUT",
+                          carries="output", flow="out", label_region=region(3))
+    sync = lab.bnc_jack(identity, "sync_output", cell_x(4), ROW_Y, FACE_Z, AXIS, label="SYNC",
+                        carries="sync", flow="out", label_region=region(4))
+    post = lab.binding_post(identity, "ground_post", cell_x(5), ROW_Y, FACE_Z, label="GND",
+                            label_region=region(5))
+    m.parts += [output, sync, post]
+    m.lines += [_contact(f"{identity}.fascia_holds_{p.identity.rsplit('.', 1)[1]}", fascia.identity,
+                         p.identity) for p in (output, sync, post)]
+    # ---- the back: the reference clock in and out, the mains inlet
+    hx, hy, _ = lab.case_half(FRONT_HALF, DEPTH)
+    back = [lab.bnc_jack(identity, "ref_input", -0.05, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),
+                         label="REF IN 10 MHz", carries="ref", flow="in"),
+            lab.bnc_jack(identity, "ref_output", -0.02, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),
+                         label="REF OUT 10 MHz", carries="ref", flow="out"),
+            lab.power_inlet(identity, hx - 0.05, FRONT_Y, DEPTH)]
+    m.parts += back
+    hull += back
     for part in (*hull, fascia, bevel):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
                                 case.identity, part.identity))

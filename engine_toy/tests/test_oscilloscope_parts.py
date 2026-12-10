@@ -306,7 +306,7 @@ def test_probe_jacks_feed_the_amplifier_signal_columns():
     doc = _doc("lab_scope")
     # CH1 is the Y input; CH2 is the X input the X-Y switch routes to the X plates
     jacks = signal_ports.signal_jacks(doc)
-    assert [j["device_input"] for j in jacks] == ["signal", "x_signal"]
+    assert [j["device_input"] for j in jacks] == ["signal", "x_signal", "ext_trigger"]
     for jack in jacks:
         assert jack["device_part"] == "drive/scope_amplifier.board"
         assert jack["device_input"] in panel.PARAMS

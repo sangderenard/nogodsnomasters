@@ -22,6 +22,8 @@ TEXEL = SPAN/GRID
 PARAMS = dict(
     mode=0.0, phase=0.0, signal=0.0, signal_previous=0.0, trigger_level=0.0, trigger_slope=1.0,
     xy_mode=0.0, x_signal=0.0,
+    # the trigger source switch: 0 INT (CH1), 1 EXT (the EXT TRIG jack)
+    trigger_source=0.0, ext_trigger=0.0, ext_trigger_previous=0.0,
     sweep_time=1e-2, flyback_time=5e-4, sweep_amplitude=1.0, dt=1e-6,
     # plate amplifier gains: 200 V on the plates per input volt puts the sweep's
     # +-1 V across most of the screen (the launcher drove the yoke, at gain 0)
@@ -82,6 +84,7 @@ CONTROLS = [
     ("sweep_time", 1.06, True, "TIME/DIV sweep s"),
     ("trigger_level", 0.05, False, "trigger level"),
     ("trigger_slope", 2.0, False, "trigger slope +/-"),
+    ("trigger_source", 1.0, False, "trigger source INT/EXT"),
     ("xy_mode", 1.0, False, "X-Y switch (CH2 -> X)"),
     ("y_gain", 1.06, True, "VOLTS/DIV y gain"),
     ("y_position_voltage", 2.0, False, "y position V"),
