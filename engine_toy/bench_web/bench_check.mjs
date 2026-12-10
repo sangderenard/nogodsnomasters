@@ -57,6 +57,7 @@ async function run(groups) {
   });
   seen.ms = performance.now() - t0;
   for (const h of hosts) for (const e of h.edges.values()) e.port?.close();
+  for (const h of hosts) h.close();
   return seen;
 }
 
