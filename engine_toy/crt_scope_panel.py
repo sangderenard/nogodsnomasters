@@ -87,13 +87,21 @@ PARAMS = dict(
     v_input=0.0, v_yoke_current=0.0, amp_gain=100.0, amp_rail=30.0, sense_resistance=1.0,
     v_yoke_inductance=1e-2, v_yoke_resistance=2.0,
 )
+#: the controls that are switches: their positions in order (position i
+#: sets the control to i) and the angle the pointer turns through
+SWITCHES = {
+    # the horizontal source: the scope's own timebase sweeps X, or CH2 drives
+    # it (X-Y), as a lab scope's TIME/DIV switch has an X-Y position
+    "xy_mode": (("SWEEP", "X-Y"), 60.0),
+    "trigger_source": (("INT", "EXT"), 60.0),
+}
 # (name, step, multiplicative, label)
 CONTROLS = [
     ("sweep_time", 1.06, True, "TIME/DIV sweep s"),
     ("trigger_level", 0.05, False, "trigger level"),
     ("trigger_slope", 2.0, False, "trigger slope +/-"),
-    ("trigger_source", 1.0, False, "trigger source INT/EXT"),
-    ("xy_mode", 1.0, False, "X-Y switch (CH2 -> X)"),
+    ("trigger_source", 1.0, False, "TRIG SOURCE"),
+    ("xy_mode", 1.0, False, "HORIZ"),
     ("y_gain", 1.06, True, "VOLTS/DIV y gain"),
     ("y_position_voltage", 2.0, False, "y position V"),
     ("x_gain", 1.06, True, "x gain"),
