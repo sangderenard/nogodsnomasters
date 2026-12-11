@@ -134,8 +134,7 @@ def amplifier(mount=None, *, needle_left=0.0, needle_right=0.0):
                  for k, (name, label, column, flow) in enumerate(row)]
     # provisional nameplate: a 2U A/V receiver idling; its meter lamps (both
     # bulbs, one lamp law) on their own 6.3 V winding
-    back += lab.power_inlet(identity, hx - 0.03, FRONT_Y, DEPTH, rated_w=150.0,
-                            windings=[{"column": "lamp_voltage_v", "volts": 6.3, "lamps": 2}])
+    back += lab.power_inlet(identity, hx - 0.03, FRONT_Y, DEPTH, rated_w=150.0, winding_volts=6.3)
     m.parts += back
     for part in (*hull, *back, fascia, bevel):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
@@ -144,10 +143,10 @@ def amplifier(mount=None, *, needle_left=0.0, needle_right=0.0):
     return modular.assemble(identity, m.label, m.note, ("chassis", chassis),
                             # both bulbs on the receiver's one lamp supply: the left insert carries the
                             # filament law, the right one shows the same filament temperature
-                            [modular.Fit(f"meter_{channel}", vu_meter_parts.meter_insert(needle, channel, lamp_law),
+                            [modular.Fit(f"meter_{channel}", vu_meter_parts.meter_insert(needle, channel, lamps),
                                          f"meter_{channel}", "chassis")
-                             for channel, needle, lamp_law in (("left", needle_left, True),
-                                                               ("right", needle_right, False))])
+                             for channel, needle, lamps in (("left", needle_left, 2),
+                                                            ("right", needle_right, 0))])
 
 
 AMPLIFIER_PARTS = {"av-receiver": amplifier}

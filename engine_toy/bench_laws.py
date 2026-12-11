@@ -20,9 +20,19 @@ part's `law` = {"module", "stages", "rows"}).
             close a loop of machines. An unpatched input whose socket
             names a `closure` (a switched jack normalled to another input)
             reads that input's column, cabled or not.
+  law ports a part's `law_ports` [{name, carries, flow[, delay_frames]}] are
+            its law's wires on an electrical cable (MachineSim's routed
+            Machine cable, light_table_cabling): the cable joins the two
+            parts its conductors end on, and each pair of their law ports
+            of one name is a cable from the `out` port's column to the
+            `in` port's (as a socket's). An instrument's mains inlet and the
+            strip outlet it is plugged into trade its load's admittance and
+            its inlet volts this way (mains_inlet_law, power_strip_law).
   order     modular_assembly.order_stages over the placed stages: an
             instrument's own wires and every cable are carried columns.
-  defaults  each instrument kind's operating point (`KIND_PARAMETERS`).
+  defaults  each instrument kind's operating point (`KIND_PARAMETERS`), each
+            installed law module's own (`PARAMS`) under it, and a law's
+            declared `parameters` over both.
 
 `bench_laws` returns {"stages": [(placement, module, stage)], "laws":
 {stage: [Eq]}, "rows": {stage: "sample" | "texel"}, "parameters": {column: value}, "cables": [...],
@@ -50,6 +60,7 @@ KIND_PARAMETERS = {
     "speaker-cabinet": lambda: dict(importlib.import_module("crt_speaker").PARAMS),
     "av-receiver": lambda: dict(importlib.import_module("crt_amplifier").PARAMS),
     "vu-meter": lambda: dict(importlib.import_module("vu_meter_law").PARAMS),
+    "power-strip": lambda: dict(importlib.import_module("power_strip_law").PARAMS),
 }
 
 
@@ -62,9 +73,46 @@ def _kind(identity):
 
 
 def instances(graph) -> dict:
-    """{placement: kind} of the instruments on a bench (each front panel)."""
+    """{placement: kind} of the instruments on a bench (each front panel, or
+    a body that declares itself an instrument's: a rack's power strip)."""
     return {(n.get("placement") or ""): _kind(n["identity"])
-            for n in graph["nodes"] if n.get("hull") == "front-panel"}
+            for n in graph["nodes"] if n.get("hull") == "front-panel" or n.get("instrument")}
+
+
+def law_ports(graph) -> dict:
+    """{socket id: {part, name, carries, flow[, delay_frames]}} for every
+    part's law ports; a law port's socket id is "<part>#<name>"."""
+    return {f"{n['identity']}#{p['name']}": {"part": n["identity"], **p}
+            for n in graph["nodes"] for p in n.get("law_ports", ())}
+
+
+def law_port_cables(graph) -> list:
+    """[(cable name, out socket id, in socket id)]: the law wires each
+    electrical cable carries between the law ports of the two parts its
+    conductors end on."""
+    ports = {p["identity"]: p for n in graph["nodes"] for p in n.get("ports", ())}
+    by_part = {}
+    for ident, lp in law_ports(graph).items():
+        by_part.setdefault(lp["part"], {})[lp["name"]] = (ident, lp)
+    found = []
+    for e in graph["edges"]:
+        if e.get("transport_domain") != "electrical" or not e.get("conductors"):
+            continue
+        ends = []
+        for end in (e["a"], e["b"]):
+            couplers = {ports[q["connected_to"]]["part"] for n in graph["nodes"] if n["identity"] == end
+                        for q in n.get("ports", ()) if q.get("connected_to") in ports}
+            ends += [c for c in couplers if c in by_part]
+        if len(ends) != 2:
+            continue
+        a, b = (by_part[c] for c in ends)
+        for name in sorted(set(a) & set(b)):
+            (ia, pa), (ib, pb) = a[name], b[name]
+            if {pa["flow"], pb["flow"]} != {"in", "out"}:
+                raise ValueError(f"{e['identity']}: law port {name} joins two {pa['flow']} ports")
+            out, into = (ia, ib) if pa["flow"] == "out" else (ib, ia)
+            found.append((e["identity"].split("/")[0], out, into))
+    return found
 
 
 def _placement(identity, placements):
@@ -103,16 +151,24 @@ def bench_laws(machine) -> dict:
     parts = {n["identity"]: n for n in graph["nodes"]}
     ports = modular.ports_of(graph)
     binding, cables, unmodelled = {}, [], []
+    lports = law_ports(graph)
+    joins = []
     for e in graph["edges"]:
         if not e.get("connects"):
             continue
         ends = [parts[ports[p]["part"]] for p in e["connects"]]
         out, into = sorted(ends, key=lambda n: n.get("connector_flow") != "out")
+        joins.append((e["identity"].split("/")[0], out["identity"], out, into["identity"], into))
+    for name, out, into in law_port_cables(graph):
+        a, b = lports[out], lports[into]
+        joins.append((name, a["part"], {"identity": a["part"], "connector_flow": "out", "carries": a["carries"]},
+                      b["part"], {"identity": b["part"], "connector_flow": "in", "carries": b["carries"],
+                                  **({"delay_frames": b["delay_frames"]} if b.get("delay_frames") else {})}))
+    for name, _o, out, _i, into in joins:
         po, pi = _placement(out["identity"], placed), _placement(into["identity"], placed)
         co, ci = out.get("carries"), into.get("carries")
         writes_co = any(co in written[k] for k in placed_stages if k[0] == po)
         reads_ci = any(ci in read[k] for k in placed_stages if k[0] == pi)
-        name = e["identity"].split("/")[0]
         if out.get("connector_flow") == "out" and into.get("connector_flow") == "in" and writes_co and reads_ci:
             if into.get("delay_frames"):
                 cables.append({"cable": name, "from": column(po, co), "to": column(pi, ci),
@@ -149,6 +205,15 @@ def bench_laws(machine) -> dict:
     parameters = {}
     for placement, kind in placed.items():
         for name, value in KIND_PARAMETERS[kind]().items():
+            parameters[column(placement, name)] = value
+    for n in graph["nodes"]:
+        law = n.get("law")
+        if not law:
+            continue
+        placement = _placement(n["identity"], placed)
+        for name, value in getattr(importlib.import_module(law["module"]), "PARAMS", {}).items():
+            parameters.setdefault(column(placement, name), value)
+        for name, value in law.get("parameters", {}).items():
             parameters[column(placement, name)] = value
     writes_all = {c for _r, w in io.values() for c in w}
     missing = sorted({c for r, _w in io.values() for c in r} - writes_all - set(parameters) - set(SHARED))

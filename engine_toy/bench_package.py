@@ -68,6 +68,13 @@ def bench_package(machine) -> dict:
                                   "flow": n.get("connector_flow"),
                                   **({"closure": n["closure"]} if n.get("closure") else {}),
                                   **({"delay_frames": int(n["delay_frames"])} if n.get("delay_frames") else {})}
+    # a part's law ports (its law's wires on an electrical cable) are sockets too
+    for ident, lp in bench_laws.law_ports(graph).items():
+        p = bench_laws._placement(lp["part"], placed)
+        c = lp["carries"]
+        used = any(c in (io[k][0] | set(io[k][1])) for k in order if k[0] == p)
+        sockets[ident] = {"placement": p, "column": c if used else None, "flow": lp["flow"],
+                          **({"delay_frames": int(lp["delay_frames"])} if lp.get("delay_frames") else {})}
     socket_columns = {(s["placement"], s["column"]) for s in sockets.values() if s["column"]}
 
     # how each stage runs

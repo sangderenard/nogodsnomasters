@@ -20,6 +20,7 @@ import numpy as np
 import amplifier_parts as amp
 import half_width_parts as half
 import lab_instrument as lab
+import rack_cabinet
 import rack_parts as rack
 import rack_power
 import oscilloscope_parts as scope
@@ -126,7 +127,14 @@ def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=Tr
     return AssembledMachine(identity, label, note, doc)
 
 
-def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None):
+def machine_front_units(machine):
+    """The rack units a machine's rack-form front panel takes."""
+    return next(n for n in machine.build_graph()["nodes"]
+                if n.get("hull") == "front-panel" and n.get("rack"))["rack"]["units"]
+
+
+def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
+                 cabinet=None):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -139,14 +147,26 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     The rows are hung deepest at the bottom, shallowest at the top (a row as
     deep as its deepest machine; equal depths keep their order), so from the
     camera's height behind the rack no machine's back hides the sockets of
-    the ones under it."""
+    the ones under it.
+
+    `cabinet`: None for an open rack, or the door's opening in degrees for a
+    rack closed in a cabinet (rack_cabinet). In a cabinet the instruments
+    hang at the top of the rack and steel blanks fill the units under them."""
     def depth(row):
         return max(float(np.subtract(*machine_box(machine.build_graph())[::-1])[2]) for _name, machine in row)
 
     rows = sorted(rows, key=depth, reverse=True)
     frame = rack.equipment_rack(units)
     placements = [Placement("rack", frame, (0.0, 0.0, 0.0))]
+    used = sum(max(machine_front_units(machine) for _name, machine in row) for row in rows)
+    if used > units:
+        raise ValueError(f"{identity}: its rows take {used}U of a {units}U rack")
     u = 0
+    if cabinet is not None:
+        u = units - used
+        enclosure = rack_cabinet.rack_cabinet(units, door_open_deg=float(cabinet))
+        enclosure.parts += rack_cabinet.blank_panels("rack-cabinet", 0, u)
+        placements.append(Placement("cabinet", enclosure, (0.0, 0.0, 0.0)))
     for row in rows:
         tallest = 0
         for name, machine in row:
@@ -157,8 +177,6 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
             placements.append(Placement(name, machine, tuple(at.tolist())))
             tallest = max(tallest, front["rack"]["units"])
         u += tallest
-    if u > units:
-        raise ValueError(f"{identity}: its rows take {u}U of a {units}U rack")
     for name, build, side in beside:
         m = build(rack.rack_height(units))
         graph = m.build_graph()
@@ -166,10 +184,9 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         m_front = max(n["reference_position"][2] for n in graph["nodes"] if n.get("hull") == "front-panel")
         x = (rack.OUTSIDE_HALF + BESIDE_GAP - m_lo[0]) if side > 0 else (-rack.OUTSIDE_HALF - BESIDE_GAP - m_hi[0])
         placements.append(Placement(name, m, (x, 0.0, 0.01 - m_front)))
-    # the mains: a zero-U strip on the rear right rail, an outlet for every
-    # instrument's inlet and a spare
-    doc = compose(placements)
-    strip = rack_power.power_strip(units * lab.RACK_U, len(rack_power.inlets(doc)) + 1,
+    # the mains: a zero-U strip on the rear right rail, its circuit the law
+    # every instrument's inlet meets on its cord (rack_power)
+    strip = rack_power.power_strip(units * lab.RACK_U,
                                    x=0.5 * lab.RACK_OPENING + 0.5 * rack.RAIL_FACE,
                                    z=-rack.REAR_RAILS - rack.RAIL_SHEET - rack_power.STRIP_HALF[2],
                                    bottom=rack.bottom_of_units())
@@ -179,7 +196,7 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     if not cabled:
         return AssembledMachine(identity, label, note, doc)
     ports = _ports(doc)
-    machines = [machine_box(doc, pl.name) for pl in placements if pl.name != "rack"]
+    machines = [machine_box(doc, pl.name) for pl in placements if pl.name not in ("rack", "cabinet")]
     plugs = {(name, end): plug_box(ports[socket]) for name, a, b, _s in patches
              for end, socket in (("a", a), ("b", b))}
     cables = [Placement(name, bnc_cable(name, ports[a], ports[b], slack_fraction=slack,
@@ -191,6 +208,7 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     # like the patch cables round the machines and the plugs
     power = [Placement(name, cord, (0.0, 0.0, 0.0)) for name, cord in rack_power.power_cords(doc, machines)]
     doc = compose([*placements, *cables, *power])
+    rack_power.wire_strip(doc)
     doc.update(identity=identity, label=label, setup=dict(setup or {}))
     return AssembledMachine(identity, label, note, doc)
 
@@ -332,6 +350,25 @@ def whole_bench(*, cabled=True, needle_left=0.0, needle_right=0.0,
     return machine
 
 
+#: a full-height rack: 42 units, the instruments at its top
+CABINET_UNITS = 42
+
+
+def cabinet_bench(*, door_open_deg=0.0, cabled=True):
+    """The whole bench's instruments at the top of a 42U rack closed in a
+    smoked glass cabinet, blanks under them, a bookshelf speaker on the floor
+    each side; the door open `door_open_deg` degrees."""
+    return racked_bench(
+        "crt-cabinet-bench", "CRT studio cabinet",
+        "The studio rack's instruments at the top of a full-height 42U rack in a cabinet with a "
+        "smoked glass door, steel blanks filling the units under them, a bookshelf speaker on "
+        "the floor each side.",
+        CABINET_UNITS, _rack_rows(0.0, 0.0, None, None), WHOLE_PATCHES,
+        beside=(("speaker_left", lambda _height: speaker.speaker_cabinet("left"), -1),
+                ("speaker_right", lambda _height: speaker.speaker_cabinet("right"), 1)),
+        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP}, cabinet=door_open_deg)
+
+
 def full_bench(*, cabled=True):
     """The scope, the raster source and two tone generators, all patched."""
     return stacked_bench(
@@ -350,4 +387,8 @@ BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
                # the full bench without its cables: the machine page's photograph
                "crt-full-bench/uncabled": lambda: full_bench(cabled=False),
                "crt-whole-bench": whole_bench,
-               "crt-whole-bench/uncabled": lambda: whole_bench(cabled=False)}
+               "crt-whole-bench/uncabled": lambda: whole_bench(cabled=False),
+               "crt-cabinet-bench": cabinet_bench,
+               # the cabinet's photographs: the door closed, and open 100 degrees
+               "crt-cabinet-bench/closed": lambda: cabinet_bench(cabled=False),
+               "crt-cabinet-bench/open": lambda: cabinet_bench(door_open_deg=100.0, cabled=False)}
