@@ -134,6 +134,22 @@ def machine_front_units(machine):
                 if n.get("hull") == "front-panel" and n.get("rack"))["rack"]["units"]
 
 
+def rack_views(doc, units, cabinet):
+    """The frames a rack is shown in beside its whole picture: its cabinet
+    (closed, whatever the door's opening), or the bare rack; and the rack's
+    interior, every unit at the width of its opening, which a page scrolls."""
+    rlo, rhi = machine_box(doc, "rack")
+    lo, hi = rlo, rhi
+    if cabinet is not None:     # the enclosure round the rack's front, its door shut
+        clo, chi = machine_box(rack_cabinet.rack_cabinet(units).build_graph())
+        lo, hi = np.minimum(lo, clo).tolist(), np.maximum(hi, chi).tolist()
+    half = 0.5 * lab.RACK_OPENING + rack.RAIL_FACE
+    bottom = rack.bottom_of_units()
+    return [{"name": "cabinet", "box_m": [list(lo), list(hi)]},
+            {"name": "interior", "scroll": True,
+             "box_m": [[-half, bottom, rlo[2]], [half, bottom + units * lab.RACK_U, rhi[2]]]}]
+
+
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
                  cabinet=None):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
@@ -193,7 +209,7 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
                                    bottom=rack.bottom_of_units())
     placements.append(Placement("power_strip", strip, (0.0, 0.0, 0.0)))
     doc = compose(placements)
-    doc.update(identity=identity, label=label, setup=dict(setup or {}))
+    doc.update(identity=identity, label=label, setup=dict(setup or {}), views=rack_views(doc, units, cabinet))
     if not cabled:
         return AssembledMachine(identity, label, note, doc)
     ports = _ports(doc)
@@ -218,7 +234,7 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     doc = compose([*placements, *cables, *power, *earth])
     rack_power.wire_strip(doc)
     rack_ground.wire_ground(doc)
-    doc.update(identity=identity, label=label, setup=dict(setup or {}))
+    doc.update(identity=identity, label=label, setup=dict(setup or {}), views=rack_views(doc, units, cabinet))
     return AssembledMachine(identity, label, note, doc)
 
 
@@ -401,3 +417,12 @@ BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
                # the cabinet's photographs: the door closed, and open 100 degrees
                "crt-cabinet-bench/closed": lambda: cabinet_bench(cabled=False),
                "crt-cabinet-bench/open": lambda: cabinet_bench(door_open_deg=100.0, cabled=False)}
+
+#: what a bench's machine page photographs, and at what size: its uncabled
+#: form by default (the page draws the cables); a cabinet open, so its
+#: interior shows (the page darkens what the closed door covers), at a size
+#: its scrolled interior is legible at, standing on the studio floor (the
+#: photography table off; Studio takes the underlight and background light
+#: with it)
+PAGE_PHOTOGRAPHS = {"crt-cabinet-bench": {"part": "crt-cabinet-bench/open", "width": 3200, "height": 3200,
+                                          "table": {"version": 2, "enabled": False}}}

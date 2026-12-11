@@ -62,6 +62,7 @@ KIND_PARAMETERS = {
     "vu-meter": lambda: dict(importlib.import_module("vu_meter_law").PARAMS),
     "power-strip": lambda: {**importlib.import_module("power_strip_law").PARAMS,
                             **importlib.import_module("ground_law").PARAMS},
+    "rack-cabinet": lambda: dict(importlib.import_module("rack_cabinet").PARAMS),
 }
 
 

@@ -24,7 +24,9 @@ HERE = Path(__file__).resolve().parent
 
 
 def photograph(turing_root, key, yaw, out_stem):
-    """The bench's machine-page photograph from one side (Studio Phong)."""
+    """The bench's machine-page photograph from one side (Studio Phong): the
+    part and size crt_bench.PAGE_PHOTOGRAPHS names for it, or its uncabled
+    form at the shot's size."""
     import base64
     import os
     import tempfile
@@ -32,9 +34,13 @@ def photograph(turing_root, key, yaw, out_stem):
     turing_root = Path(turing_root)
     sys.path[:0] = [str(turing_root / "examples"), str(turing_root / "examples" / "meowdoku")]
     from meowdoku import obj_assets
+    from meowdoku import studio_phong
     from meowdoku.studio_phong import StudioPhongSettingsHost
     shot = json.loads((HERE / "bench_web" / "bench_shot.json").read_text())
-    part = f"{key}/uncabled"
+    sys.path.insert(0, str(HERE))
+    import crt_bench
+    page = crt_bench.PAGE_PHOTOGRAPHS.get(key, {})
+    part = page.get("part", f"{key}/uncabled")
     source = obj_assets.studio_part_source({"name": part, "studio_part": part, "yaw_deg": yaw})
     store = obj_assets.Store(Path(tempfile.mkdtemp()), None,
                              Path(os.environ.get("SPECTRAL_ANALYZER_ROOT", turing_root.parent / "spectral-analyzer")))
@@ -43,7 +49,8 @@ def photograph(turing_root, key, yaw, out_stem):
     mapped = obj_assets.studio_part_regions({"studio_part": part, "yaw_deg": yaw}, sha)
     xs = geometry["vertices"][0::3]
     camera = shot["camera"]
-    settings = {"object": shot["object"], "lighting": shot["lighting"],
+    lighting = {**shot["lighting"], "table": {**shot["lighting"]["table"], **page.get("table", {})}}
+    settings = {"object": shot["object"], "lighting": lighting,
                 "scene": {**shot["scene"], "source_asset": sha, "width": (max(xs) - min(xs)) / 0.3048},
                 "camera": {"eye_m": [0, 0, 1], "target_m": [0, 0, 0], "fov_degrees": 18,
                            "aperture_radius_m": 0.002, "focus_distance_m": 1,
@@ -53,7 +60,7 @@ def photograph(turing_root, key, yaw, out_stem):
     phong = shot["phong"]
     request = {"schema": "turing.studio-agent-request.v1", "operation": "phong", "settings": settings,
                "objAssets": [{"digest": sha, "name": part, "source_sha256": sha, "geometry": geometry}],
-               "phong": {"width": phong["width"], "height": phong["height"],
+               "phong": {"width": page.get("width", phong["width"]), "height": page.get("height", phong["height"]),
                          "exposure_stops": phong["exposure_stops"],
                          "machine_page": {**mapped, "oblique": [camera["oblique"]] * 2,
                                           "pad": phong["pad"], "margin": phong["margin"]}}}
@@ -62,13 +69,58 @@ def photograph(turing_root, key, yaw, out_stem):
         assets=str(turing_root / "build" / "meowdoku" / "web" / "assets.json"),
         defaults=str(turing_root / "examples" / "meowdoku" / "deploy" / "studio_defaults.json"),
         timeout=240, modules=str(turing_root / "examples" / "meowdoku" / "web"))
-    product = host.render(request)
-    Path(f"{out_stem}.png").write_bytes(base64.b64decode(product["blob"]))
-    Path(f"{out_stem}.json").write_text(json.dumps(product["machine_page"], indent=1))
+    if max(request["phong"]["width"], request["phong"]["height"]) <= studio_phong.MAX_RASTER:
+        product = host.render(request)
+        Path(f"{out_stem}.png").write_bytes(base64.b64decode(product["blob"]))
+        Path(f"{out_stem}.json").write_text(json.dumps(product["machine_page"], indent=1))
+        return
+    # a sensor past one raster: drawn in tiles, joined, then cropped to the
+    # machine page (its crop and regions are in the whole sensor's pixels)
+    image, machine_page = studio_phong.render_tiled(host, request)
+    crop = machine_page["crop"]
+    image.crop((crop["x"], crop["y"], crop["x"] + crop["width"], crop["y"] + crop["height"])).save(f"{out_stem}.png")
+    Path(f"{out_stem}.json").write_text(json.dumps(machine_page, indent=1))
+
+
+#: the widest a view's picture is kept (the wide view is scaled down to it; a
+#: cabinet or interior view keeps its photograph's pixels up to it)
+VIEW_WIDTH = 1600
+
+
+def cut_views(side, image, regions):
+    """One side's views from its photograph: the whole picture (scaled to
+    VIEW_WIDTH), and each frame the machine declares (its "view" regions: a
+    rack's cabinet, its interior, scrolled), cut from the same pixels with the
+    regions whose centre it holds. [(name, image, regions, scroll)]"""
+    frames = [r for r in regions if r["role"] == "view"]
+    regions = [r for r in regions if r["role"] != "view"]
+
+    def view(name, box, scroll):
+        x0, y0, x1, y1 = box
+        k = min(1.0, VIEW_WIDTH / (x1 - x0))
+        cut = image.crop((x0, y0, x1, y1))
+        if k < 1.0:
+            cut = cut.resize((round((x1 - x0) * k), round((y1 - y0) * k)))
+        held = []
+        for r in regions:
+            bx0, by0, bx1, by1 = r["box_px"]
+            if x0 <= 0.5 * (bx0 + bx1) <= x1 and y0 <= 0.5 * (by0 + by1) <= y1:
+                held.append({**r, "box_px": [(bx0 - x0) * k, (by0 - y0) * k, (bx1 - x0) * k, (by1 - y0) * k]})
+        return name, cut, held, scroll
+
+    out = [view(side, (0, 0, *image.size), False)]
+    for f in frames:
+        fx0, fy0, fx1, fy1 = f["box_px"]
+        m = 0.02 * max(fx1 - fx0, fy1 - fy0)
+        box = (max(0, round(fx0 - m)), max(0, round(fy0 - m)),
+               min(image.size[0], round(fx1 + m)), min(image.size[1], round(fy1 + m)))
+        out.append(view(f"{side} {f['name']}", box, f["scroll"]))
+    return out
 
 
 def views(turing_root, key, cache, photos=None):
-    """The bench's front and back photographs as origin views."""
+    """The bench's front and back photographs as origin views, and the views
+    cut from them."""
     import io
 
     from PIL import Image
@@ -86,10 +138,12 @@ def views(turing_root, key, cache, photos=None):
         if not Path(f"{stem}.json").exists():
             photograph(turing_root, key, yaw, stem)
         page = json.loads(Path(f"{stem}.json").read_text())
-        buffer = io.BytesIO()
-        Image.open(f"{stem}.png").convert("RGB").save(buffer, "JPEG", quality=82)
-        out.append({"name": side, "width": page["width"], "height": page["height"],
-                    "regions": page["regions"], "image": buffer.getvalue()})
+        for name, image, regions, scroll in cut_views(side, Image.open(f"{stem}.png").convert("RGB"),
+                                                      page["regions"]):
+            buffer = io.BytesIO()
+            image.save(buffer, "JPEG", quality=82)
+            out.append({"name": name, "width": image.size[0], "height": image.size[1], "scroll": scroll,
+                        "regions": regions, "image": buffer.getvalue()})
     return out
 
 

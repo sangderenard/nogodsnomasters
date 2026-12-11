@@ -117,7 +117,13 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
                             for a in range(3))))
                 for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
 
-    regions = []
+    # the frames the machine declares it is shown in beside its whole picture
+    # (racked_bench: the cabinet, and the rack's interior, scrolled)
+    regions = [{"id": f"view/{v['name']}", "role": "view", "name": v["name"], "scroll": bool(v.get("scroll")),
+                "points_m": [list(turn(x, y, z)) for x in (v["box_m"][0][0], v["box_m"][1][0])
+                             for y in (v["box_m"][0][1], v["box_m"][1][1])
+                             for z in (v["box_m"][0][2], v["box_m"][1][2])]}
+               for v in entry["graph"].get("views", ())]
     for index, body in enumerate(entry["bodies"]):
         ident = body["identity"]
         if body["role"] in ("control-knob", "control-button"):
@@ -185,6 +191,25 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
             regions.append({"id": ident, "role": "driver", **body["driver"],
                             "points_m": box(index)})
             continue
+        elif body["role"] == "door-glass":
+            # a cabinet door's glass where it stands closed, whatever its
+            # opening in this picture: what the closed door covers. A page dims
+            # the cables and photographs behind it and takes no control input
+            # through it while the door is closed.
+            lo, hi = body["door_closed_m"]
+            regions.append({"id": ident, "role": "door", "setting": "door_closed",
+                            "points_m": [list(turn(x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
+                                         for z in (lo[2], hi[2])]})
+            continue
+        elif body["role"] == "door-pull":
+            # the open door's pull, which closes it: it names its door, the one
+            # door glass of the cabinet it belongs to
+            doors = [b["identity"] for b in entry["bodies"] if b["role"] == "door-glass"]
+            if len(doors) != 1:
+                raise ValueError(f"{entry['key']}: a door pull needs exactly one door glass, found {doors}")
+            regions.append({"id": ident, "role": "door-handle", "of": doors[0], "setting": "door_closed",
+                            "points_m": box(index)})
+            continue
         elif body["role"] == "media-drive":
             # a slot the page loads a file through: the medium and what it holds
             regions.append({"id": ident, "role": "media", **body["media"],
@@ -220,6 +245,8 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
     nodes = {n["identity"]: n for n in entry["graph"]["nodes"]}
     faces = {p["part"]: p["direction"] for p in entry["ports"] if p["port_role"] == "screen-face"}
     for r in regions:
+        if r["role"] == "view":     # a frame the machine is shown in, from either side: it faces no way
+            continue
         body = nodes.get(r.get("of") if r["role"] in ("label", "pointer", "screen") else r["id"], {})
         if r["role"] == "label":
             normal = body["label_region"].get("normal", (0.0, 0.0, 1.0))

@@ -6,7 +6,9 @@ laws of every instrument on a bench, each kind compiled once.
 
   instances  {placement: kind}
   steps      every placed stage in dt order: {placement, module, stage, key,
-             run}. `key` names the compiled stage ("module.stage"), shared
+             run, canvas}. `canvas` is the canvas the stage runs on: its
+             module's CANVAS ("power" for the rack's power laws), else
+             "bench", the signal canvas. `key` names the compiled stage ("module.stage"), shared
              by every placement of one kind. `run` says how a host runs it:
                sample  one row a sample, in order (it keeps state, or what
                        it writes reaches a socket or a sample step);
@@ -33,6 +35,13 @@ laws of every instrument on a bench, each kind compiled once.
   screens    [{placement, samples, grid, span, landing, clock}]: a screen's
              draw, from the screen law's SCREEN declaration.
   frame      samples a frame: the screens' frame (1024 without one).
+  canvases   the canvases the bench runs on, "bench" first; each runs on
+             its own at its own speed.
+  crossings  [{placement, column, from, to}]: a column one canvas's stage
+             writes and the other's reads in the same placement; the host
+             carries its latest value across, as it sets a setting.
+
+A socket carries `canvas` too: the canvas of the stages that use its column.
 """
 import importlib
 
@@ -134,6 +143,22 @@ def bench_package(machine) -> dict:
             screens.append({"placement": p, **modules[m].SCREEN})
     frame = screens[0]["samples"] if screens else 1024
 
+    canvas_of = {key: getattr(modules[key[1]], "CANVAS", "bench") for key in order}
+    for ident, sock in sockets.items():
+        users = {canvas_of[k] for k in order if k[0] == sock["placement"] and sock["column"]
+                 and sock["column"] in (io[k][0] | set(io[k][1]))}
+        if len(users) > 1:
+            raise ValueError(f"socket {ident}: its column {sock['column']} is used on canvases {sorted(users)}")
+        sock["canvas"] = users.pop() if users else "bench"
+    crossings = []
+    for p in placed:
+        mine = [k for k in order if k[0] == p]
+        for k in mine:
+            for c in io[k][1]:
+                for to in sorted({canvas_of[r] for r in mine if c in io[r][0]} - {canvas_of[k]}):
+                    crossings.append({"placement": p, "column": c, "from": canvas_of[k], "to": to})
+    canvases = ["bench", *sorted(set(canvas_of.values()) - {"bench"})]
+
     columns = {p: {} for p in placed}
     shared = {}
     for name, value in laws["parameters"].items():
@@ -146,7 +171,8 @@ def bench_package(machine) -> dict:
             "instances": placed, "frame": frame, "shared": sorted(bench_laws.SHARED),
             "shared_values": shared,
             "steps": [{"placement": p, "module": m, "stage": s, "key": f"{m}.{s}",
-                       "run": run[(p, m, s)]} for p, m, s in order],
+                       "run": run[(p, m, s)], "canvas": canvas_of[(p, m, s)]} for p, m, s in order],
+            "canvases": canvases, "crossings": crossings,
             "columns": columns, "sockets": sockets, "lookups": lookups, "media": media,
             "previous": previous,
             "audio": audio, "displays": displays, "screens": screens}

@@ -78,7 +78,7 @@ def _prism_block_aligned_to_laser() -> object:
     return ltp.optical_block(height_m=post_top + laser_axis - sphere["center_m"][1])
 
 #: node keys copied to the Studio as declarations, unchanged
-DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "sensor",
+DECLARATIONS = ("door_closed_m", "emitter", "optic", "apertures", "context_spheres", "screen", "sensor",
                 "optical_axis", "drawn_by", "control_role", "control_label",
                 # instruments (oscilloscope_parts): the law stages a part runs, the
                 # column a knob sets and how it steps

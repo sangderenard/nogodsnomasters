@@ -19,6 +19,10 @@ import sympy as sp
 
 from crt_law_kit import s
 
+#: the canvas these laws run on: the rack's power, its own canvas at its own
+#: speed, apart from the signal bench (bench_canvas)
+CANVAS = "power"
+
 PARAMS = dict(mains_volts=120.0, mains_rated_w=0.0, mains_inlet_v=120.0,
               winding_volts=0.0, winding_admittance_s=0.0)
 
