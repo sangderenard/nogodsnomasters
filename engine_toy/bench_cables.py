@@ -290,6 +290,16 @@ def _baked_bnc_cable(identity, a, b, ends, length, *, slack_fraction, floor_y, b
             parts += cb.bnc_plug_parts(f"{identity}.plug_{name}", at, out, COAX_RADIUS,
                                        connected_to=port["identity"], band=band)
     report["elbows"] = sorted(elbows)
+    for name in ("a", "b"):
+        # the flexible relief carrying on from the boot over the cable
+        rl, rr = cb.relief_line(rested, COAX_RADIUS, from_end=name)
+        rc = rl.mean(axis=0)
+        parts.append(MachinePart(
+            f"{identity}.plug_{name}.relief", "structural-member", tuple(rc.tolist()),
+            tuple(np.maximum(0.5 * (rl.max(axis=0) - rl.min(axis=0)), float(rr.max())).tolist()),
+            mass_kg=0.002, material="pvc-insulation", part_role="bnc-plug-dress",
+            attributes={"shape": "swept-tube", "sweep_points_m": (rl - rc).tolist(),
+                        "sweep_radius_m": float(rr.max()), "sweep_radii_m": rr.tolist(), "sweep_sides": 24}))
     line, sides, err = cb.reduce(rested, COAX_RADIUS, tolerance_m)
     centre = line.mean(axis=0)
     half = np.maximum(0.5 * (line.max(axis=0) - line.min(axis=0)), COAX_RADIUS)

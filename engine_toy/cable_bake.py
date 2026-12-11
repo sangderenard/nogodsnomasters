@@ -54,6 +54,22 @@ CABLES = {
 }
 GRAVITY = 9.81
 MIN_BEND_DIAMETERS = 10.0
+#: each plug's flexible strain relief: a moulded sleeve RELIEF_M long that
+#: carries on from the rigid boot, its stiffness falling from RELIEF_GAIN
+#: times the cable's at the boot to the cable's own at its tip (a graded
+#: stiffness is what a relief is for: the bend spreads along it instead of
+#: kinking where the rigid boot lets go), drawn ribbed and tapering from
+#: RELIEF_ROOT_OVER proud of the cable to RELIEF_TIP_OVER
+RELIEF_M, RELIEF_GAIN, RELIEF_ROOT_OVER, RELIEF_TIP_OVER, RELIEF_RIBS = 0.032, 30.0, 0.0012, 0.00025, 6
+
+
+def relief_stiffness(count, rest, gain=RELIEF_GAIN, reach=RELIEF_M):
+    """Each interior joint's bending stiffness as a multiple of the cable's:
+    graded down each relief from `gain` at the boot to 1 at its tip."""
+    j = np.arange(1, count - 1, dtype=np.float64)
+    s = np.minimum(j, count - 1 - j) * rest
+    f = np.clip(1.0 - s / reach, 0.0, 1.0)
+    return 1.0 + (gain - 1.0) * f ** 2
 #: how far along from each plug a too-tight bend makes that plug an elbow
 END_CHECK_M = 0.06
 
@@ -75,7 +91,15 @@ def end_bend_radii(points, reach=END_CHECK_M):
 LINK_M, REFERENCE_RING_M, REFERENCE_SIDES = 0.012, 0.0012, 32   # the finest link: the drawing splines it
 #: where baked cables are kept (override with CABLE_BAKE_DIR)
 BAKE_DIR = Path(os.environ.get("CABLE_BAKE_DIR", Path(__file__).with_name("cable_bakes")))
-BAKE_VERSION = 12
+BAKE_VERSION = 13
+#: how hard a bake tries: "standard", or "max" for reference renders (finer
+#: links, a stiller rest, more rounds). Chosen by CABLE_BAKE_QUALITY.
+QUALITIES = {"standard": {"link_m": 0.012, "move_tol": 1e-5, "gtol": 2e-2, "rounds": 12, "max_iter": 3000},
+             "max": {"link_m": 0.006, "move_tol": 2e-6, "gtol": 4e-3, "rounds": 24, "max_iter": 12000}}
+
+
+def quality():
+    return QUALITIES[os.environ.get("CABLE_BAKE_QUALITY", "standard")]
 
 
 # ---------------------------------------------------------------------
@@ -141,8 +165,9 @@ def _energy(AT, x, k):
     link a spring to its rest length, and penalties for the floor, the boxes
     and the cable passing through itself. `k` holds the constants."""
     c = x[:-2] - 2.0 * x[1:-1] + x[2:]
-    e = 0.5 * k["kb"] * (c * c).sum() + k["mg"] * x[:, 1:2].sum()
-    g = k["kb"] * (_pad(AT, c, 0, 2) - 2.0 * _pad(AT, c, 1, 1) + _pad(AT, c, 2, 0)) + _up(AT, x) * k["mg"]
+    kc_ = c * k["kbj"]                                       # each joint's own stiffness (the reliefs)
+    e = 0.5 * (kc_ * c).sum() + k["mg"] * x[:, 1:2].sum()
+    g = _pad(AT, kc_, 0, 2) - 2.0 * _pad(AT, kc_, 1, 1) + _pad(AT, kc_, 2, 0) + _up(AT, x) * k["mg"]
     d = x[1:] - x[:-1]
     n = ((d * d).sum(dim=1) + 1e-30).sqrt().unsqueeze(1)
     stretch = n - k["rest"]
@@ -270,8 +295,9 @@ def relax(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), s
     the points four at a time, and each halving of the link slows the
     settling of its long waves sixteenfold.)"""
     report = None
-    for level in range(COARSE_LEVELS, -1, -1):
-        link = LINK_M * 2 ** level
+    base = quality()["link_m"]
+    for level in range(COARSE_LEVELS + (1 if base < LINK_M else 0), -1, -1):
+        link = base * 2 ** level
         if length / link < 8 and level:
             continue
         seed, report = _relax_level(a, a_dir, b, b_dir, length, cable=cable, floor_y=floor_y,
@@ -280,8 +306,8 @@ def relax(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), s
     return seed, report
 
 
-def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), rounds=12,
-                 max_iter=3000, seed=None, link_m=LINK_M):
+def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), rounds=None,
+                 max_iter=None, seed=None, link_m=LINK_M):
     """The rested centreline of a cable `length` long from end `a` (leaving
     along `a_dir`) to end `b` (leaving along `b_dir`, out of its own plug):
     (points, report). The energy (bending, gravity, the contacts' springs)
@@ -292,6 +318,9 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
     minimiser's conditioning; then the links are projected exact.
     Everything the minimiser touches is an AbstractTensor expression."""
     AT, T = _tensors()
+    q = quality()
+    rounds = q["rounds"] if rounds is None else rounds
+    max_iter = q["max_iter"] if max_iter is None else max_iter
     spec = CABLES[cable]
     r, w, ei = spec["radius"], spec["kg_per_m"], spec["ei"]
     a, b = np.asarray(a, np.float64), np.asarray(b, np.float64)
@@ -305,7 +334,7 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
     free[[0, 1, -1, -2]] = 0.0
     idx = np.arange(count)
     kb = ei / rest ** 3
-    k = {"kb": kb, "mg": w * rest * GRAVITY, "rest": rest, "r": r, "floor": floor_y,
+    k = {"kb": kb, "kbj": T(kb * relief_stiffness(count, rest)[:, None]), "mg": w * rest * GRAVITY, "rest": rest, "r": r, "floor": floor_y,
          "free": T(free),
 
          "lo": T(np.array([q[0] for q in boxes], np.float64)[None] - r) if boxes else None,
@@ -314,12 +343,12 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
     x = T(x0)
     k["ks"] = k["kc"] = LINK_SPRING_PER_BEND * kb
     k["lam"] = T(np.zeros((count - 1, 1)))
-    iters, gmax, tol = 0, float("inf"), GTOL_PER_WEIGHT * k["mg"]
+    iters, gmax, tol = 0, float("inf"), q["gtol"] * k["mg"]
     far = int(math.ceil(2.5 * r / rest)) + 1
     for i in range(rounds):
         k["pairs"] = _candidate_pairs(T, x.numpy(), r, far, 6.0 * r + 2.0 * rest)
         x, n, gmax = _lbfgs(AT, lambda y: _energy(AT, y, k), x, max_iter=max_iter, gtol=tol,
-                            move_tol=MOVE_TOL_M, energy_tol=w * length * GRAVITY * MOVE_TOL_M)
+                            move_tol=q["move_tol"], energy_tol=w * length * GRAVITY * q["move_tol"])
         iters += n
         d = x[1:] - x[:-1]
         stretch = ((d * d).sum(dim=1) + 1e-30).sqrt().unsqueeze(1) - rest
@@ -373,7 +402,7 @@ def _key(**inputs):
 def baked(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), **kw):
     """`relax`, kept in BAKE_DIR by its inputs: the first call bakes, the
     rest read back. (points, report)."""
-    key = _key(a=a, a_dir=a_dir, b=b, b_dir=b_dir, length=length, cable=cable, floor_y=floor_y,
+    key = _key(quality=quality(), a=a, a_dir=a_dir, b=b, b_dir=b_dir, length=length, cable=cable, floor_y=floor_y,
                boxes=[list(map(list, q)) for q in boxes], kw=kw)
     path = BAKE_DIR / f"{key}.npz"
     if path.exists():
@@ -381,7 +410,9 @@ def baked(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), *
             return f["points"], json.loads(str(f["report"]))
     points, report = relax(a, a_dir, b, b_dir, length, cable=cable, floor_y=floor_y, boxes=boxes, **kw)
     BAKE_DIR.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, points=points, report=json.dumps(report))
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp.npz")      # bakes may run side by side
+    np.savez_compressed(tmp, points=points, report=json.dumps(report))
+    os.replace(tmp, path)
     return points, report
 
 
@@ -444,7 +475,9 @@ def cable_mesh(points, radius, sides=REFERENCE_SIDES):
     b = np.cross(t, n)
     ang = np.arange(sides) * 2 * math.pi / sides
     radial = (np.cos(ang)[None, :, None] * n[:, None, :] + np.sin(ang)[None, :, None] * b[:, None, :])
-    ring = p[:, None, :] + radius * radial
+    rad = np.asarray(radius, np.float64).reshape(-1)
+    rad = rad[:, None, None] if rad.size == len(p) else float(rad[0])
+    ring = p[:, None, :] + rad * radial
     i = np.arange(len(p) - 1)[:, None]
     j = np.arange(sides)[None, :]
     j1 = (j + 1) % sides
@@ -565,9 +598,9 @@ def bnc_plug_parts(identity, at, out, cable_radius, *, connected_to, band=None):
     for k in range(BOOT_RIBS):
         za = o0 + (o1 - o0) * (k + 0.15) / BOOT_RIBS
         zb = o0 + (o1 - o0) * (k + 0.85) / BOOT_RIBS
-        rr = ro + (cable_radius + 0.0004 - ro) * (k + 0.5) / BOOT_RIBS
+        rr = ro + (cable_radius + RELIEF_ROOT_OVER - ro) * (k + 0.5) / BOOT_RIBS
         prof += [[za, rr], [za + 0.0004, rr + 0.0004], [zb - 0.0004, rr + 0.0004], [zb, rr]]
-    prof += [[o1, cable_radius + 0.0003], [o1, 0.0]]
+    prof += [[o1, cable_radius + RELIEF_ROOT_OVER], [o1, 0.0]]
     boot = lathe(f"{identity}.boot", prof, "pvc-insulation")
     parts = [body, sleeve, boot]
     if band is not None:
@@ -648,9 +681,9 @@ def bnc_elbow_parts(identity, at, out, exit, cable_radius, *, connected_to, band
     for k in range(ribs):
         za = o0 + (o1 - o0) * (k + 0.15) / ribs
         zb = o0 + (o1 - o0) * (k + 0.85) / ribs
-        rr = ro + (cable_radius + 0.0004 - ro) * (k + 0.5) / ribs
+        rr = ro + (cable_radius + RELIEF_ROOT_OVER - ro) * (k + 0.5) / ribs
         prof += [[za, rr], [za + 0.0004, rr + 0.0004], [zb - 0.0004, rr + 0.0004], [zb, rr]]
-    prof += [[o1, cable_radius + 0.0003], [o1, 0.0]]
+    prof += [[o1, cable_radius + RELIEF_ROOT_OVER], [o1, 0.0]]
     boot = lathe(f"{identity}.boot", exit, turn, prof, "pvc-insulation")
     parts = [body, sleeve, arm, boot]
     if band is not None:
@@ -661,3 +694,20 @@ def bnc_elbow_parts(identity, at, out, exit, cable_radius, *, connected_to, band
                             [z1b - 0.0003, rb_], [z1b, rb_ - 0.0003], [z1b, ro - 0.0002]],
                            f"cable-band-{band}", role="cable-band"))
     return parts
+
+
+def relief_line(points, cable_radius, from_end="a", spacing=0.0008):
+    """The strain relief over the rested cable at one end: (centreline, radii)
+    RELIEF_M along it from the boot, ribbed and tapering from the boot's
+    RELIEF_ROOT_OVER over the jacket to RELIEF_TIP_OVER."""
+    p = np.asarray(points, np.float64)
+    p = p if from_end == "a" else p[::-1]
+    seg = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    reach = min(RELIEF_M, 0.45 * s[-1])
+    ts = np.linspace(0.0, reach, max(int(reach / spacing), 8) + 1)
+    line = np.stack([np.interp(ts, s, p[:, i]) for i in range(3)], axis=1)
+    f = ts / reach
+    over = RELIEF_ROOT_OVER + (RELIEF_TIP_OVER - RELIEF_ROOT_OVER) * f
+    rib = 0.00035 * (1.0 - f) * np.clip(np.sin(np.pi * RELIEF_RIBS * f), 0.0, None) ** 0.5
+    return line, cable_radius + over + rib

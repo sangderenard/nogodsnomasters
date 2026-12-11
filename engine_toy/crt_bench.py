@@ -552,7 +552,7 @@ def whole_bench(*, cabled=True, needle_left=0.0, needle_right=0.0,
 CABINET_UNITS = 42
 
 
-def cabinet_bench(*, door_open_deg=0.0, cabled=True):
+def cabinet_bench(*, door_open_deg=0.0, cabled=True, dressed=False):
     """The whole bench's instruments at the top of a 42U rack closed in a
     smoked glass cabinet, blanks under them, a bookshelf speaker on the floor
     each side; the door open `door_open_deg` degrees."""
@@ -564,7 +564,7 @@ def cabinet_bench(*, door_open_deg=0.0, cabled=True):
         CABINET_UNITS, _rack_rows(0.0, 0.0, None, None), WHOLE_PATCHES,
         beside=(("speaker_left", lambda _height: speaker.speaker_cabinet("left"), -1),
                 ("speaker_right", lambda _height: speaker.speaker_cabinet("right"), 1)),
-        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP}, cabinet=door_open_deg)
+        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP}, cabinet=door_open_deg, dressed=dressed)
 
 
 def full_bench(*, cabled=True):

@@ -702,7 +702,8 @@ def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float =
             # the points are offsets from the node's reference position
             from cable_bake import cable_mesh
             line = center + np.asarray(node["sweep_points_m"], np.float64)
-            vertices, normals = cable_mesh(line, float(node["sweep_radius_m"]),
+            radius = node.get("sweep_radii_m") or float(node["sweep_radius_m"])
+            vertices, normals = cable_mesh(line, radius,
                                            int(node.get("sweep_sides", 8)))
             group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
             name = node["identity"].replace("/", "_").replace(".", "_")

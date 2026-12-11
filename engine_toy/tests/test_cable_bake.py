@@ -15,7 +15,7 @@ def test_the_energy_gradient_is_the_energy_s_derivative():
     x = np.cumsum(rng.normal(0, 0.004, (n, 3)), 0)
     x[:, 1] += 0.003
     idx = np.arange(n)
-    k = {"kb": 7.0, "mg": 0.002, "rest": 0.006, "r": 0.0025, "floor": 0.0, "ks": 500.0, "kc": 900.0,
+    k = {"kb": 7.0, "kbj": T(7.0 * cb.relief_stiffness(n, 0.006)[:, None]), "mg": 0.002, "rest": 0.006, "r": 0.0025, "floor": 0.0, "ks": 500.0, "kc": 900.0,
          "lam": T(rng.normal(0, 0.1, (n - 1, 1))), "free": T(np.ones((n, 1))),
          "pairs": cb._candidate_pairs(T, x, 0.0025, 3, 1.0),
          "lo": T(np.array([[[-.01, -.01, -.01]]])), "hi": T(np.array([[[.01, .02, .01]]])),
@@ -123,3 +123,15 @@ def test_the_band_is_on_both_plugs_and_the_label_held_once(tmp_path, monkeypatch
     with pytest.raises(ValueError):
         bench_cables.bnc_cable("c", _port("a/o.centre", (0, 0.3, 0), (0, 0, 1)),
                                _port("b/i.centre", (0.2, 0.3, 0), (0, 0, 1)), band="mauve")
+
+
+def test_a_relief_grades_the_cable_stiff_at_its_boots_and_draws_a_tapered_sleeve():
+    f = cb.relief_stiffness(41, 0.002)
+    assert f[0] == pytest.approx(1 + (cb.RELIEF_GAIN - 1) * (1 - 0.002 / cb.RELIEF_M) ** 2)
+    assert f[0] == f[-1] and f[20] == 1.0 and (np.diff(f[:10]) < 0).all()
+    pts = np.stack([np.linspace(0, 0.3, 61), np.zeros(61), np.zeros(61)], axis=1)
+    line, radii = cb.relief_line(pts, 0.0025)
+    assert line[-1, 0] == pytest.approx(cb.RELIEF_M)
+    assert radii[0] == pytest.approx(0.0025 + cb.RELIEF_ROOT_OVER) and radii[-1] < radii[0]
+    back, _ = cb.relief_line(pts, 0.0025, from_end="b")
+    assert back[0, 0] == pytest.approx(0.3)
