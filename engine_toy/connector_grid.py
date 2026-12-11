@@ -164,6 +164,14 @@ def back_region(host, *, clear=0.014):
     reach = lab.SLIM_END_TAB + 0.01                    # what counts as at an end
     over = sorted((p for p in host.parts if p.attributes.get("hull") in EDGE_HULLS),
                   key=lambda p: abs(p.position[0] - px), reverse=True)
+    for p in host.parts:                               # a fan or heatsink on the back
+        if not p.attributes.get("back_keepout"):
+            continue
+        (x, _y, _z), (ex, _ey, _ez) = p.position, p.half_extent_m
+        if x < px:
+            x0 = max(x0, x + ex + clear)
+        else:
+            x1 = min(x1, x - ex - clear)
     for p in over:                                     # the ends first: they shorten the span
         (x, y, _z), (ex, ey, _ez) = p.position, p.half_extent_m
         if abs(y - py) < 0.5 * hy:                     # down a side: keep the span off it

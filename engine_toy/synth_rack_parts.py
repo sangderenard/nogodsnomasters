@@ -44,7 +44,8 @@ def panel_room(units):
     return 0.5 * (units * lab.RACK_U - lab.RACK_CLEARANCE) - RIM - 0.0005
 
 
-def rack_chassis(identity, label, note, *, units, depth, law=None, rated_w=15.0):
+def rack_chassis(identity, label, note, *, units, depth, law=None, rated_w=15.0,
+                 supply="auto", cooling="auto"):
     """A rack-form lab case `units` tall and `depth` deep, its panel's border
     flattened to a rim: (machine, (panel centre x, y), panel face z). `law`
     puts the instrument's board over the bottom pan; the mains inlet is on the
@@ -67,6 +68,8 @@ def rack_chassis(identity, label, note, *, units, depth, law=None, rated_w=15.0)
     lab.fit_ground_block(m)
     lab.rack_form(m, units=units)
     lab.clear_mains_top(m)
+    import cooling_parts
+    cooling_parts.fit_power_and_cooling(m, supply=supply, cooling=cooling)
     front = next(p for p in m.parts if p.attributes.get("hull") == "front-panel")
     front.attributes["loft_profile_m"] = [list(q) for q in RIM_PROFILE]
     return m, (0.0, lab.front_y(front_half)), depth

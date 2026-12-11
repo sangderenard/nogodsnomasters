@@ -312,8 +312,9 @@ def detailed(doc):
     import led_parts
     import mains_detail
     import panel_controls
-    return led_parts.detailed_lights(mains_detail.detailed_mains(
-        panel_controls.detailed_controls(detailed_fasteners(lab.detailed_bnc(doc)))))
+    import cooling_parts
+    return cooling_parts.detailed_cooling(led_parts.detailed_lights(mains_detail.detailed_mains(
+        panel_controls.detailed_controls(detailed_fasteners(lab.detailed_bnc(doc))))))
 
 
 def with_detail(machine):

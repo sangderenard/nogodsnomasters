@@ -1122,7 +1122,7 @@ def set_back(m, style, **kw):
 # ---------------------------------------------------------------------
 #: what comes off with the cover: the folded wrapper (sides and top), its
 #: rear flanges and the screws through them into the back panel
-COVER_HULLS = ("wrapper", "wrapper-flange", "wrapper-screw", "shell-screw")
+COVER_HULLS = ("wrapper", "wrapper-flange", "wrapper-screw", "shell-screw", "wrapper-grille")
 
 
 def _unit_of(identity):
