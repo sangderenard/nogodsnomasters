@@ -17,7 +17,7 @@ def test_the_energy_gradient_is_the_energy_s_derivative():
     idx = np.arange(n)
     k = {"kb": 7.0, "mg": 0.002, "rest": 0.006, "r": 0.0025, "floor": 0.0, "ks": 500.0, "kc": 900.0,
          "lam": T(rng.normal(0, 0.1, (n - 1, 1))), "free": T(np.ones((n, 1))),
-         "far": T((abs(idx[:, None] - idx[None]) > 3).astype(float)),
+         "pairs": cb._candidate_pairs(T, x, 0.0025, 3, 1.0),
          "lo": T(np.array([[[-.01, -.01, -.01]]])), "hi": T(np.array([[[.01, .02, .01]]])),
          "face_sign": T(np.array([1, 1, 1, -1, -1, -1.]))}
     _, g = cb._energy(AT, T(x), k)

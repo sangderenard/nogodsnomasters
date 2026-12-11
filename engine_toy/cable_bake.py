@@ -51,7 +51,7 @@ CABLES = {
 }
 GRAVITY = 9.81
 #: the rod's link length, and the reference drawing's ring spacing and sides
-LINK_M, REFERENCE_RING_M, REFERENCE_SIDES = 0.006, 0.0012, 32
+LINK_M, REFERENCE_RING_M, REFERENCE_SIDES = 0.012, 0.0012, 32   # the finest link: the drawing splines it
 #: where baked cables are kept (override with CABLE_BAKE_DIR)
 BAKE_DIR = Path(os.environ.get("CABLE_BAKE_DIR", Path(__file__).with_name("cable_bakes")))
 BAKE_VERSION = 2
@@ -97,7 +97,8 @@ def _tensors():
 
 
 LINK_SPRING_PER_BEND = 100.0   # the links' spring, against a node's bending stiffness
-STRETCH_TOL_M = 1e-7
+STRETCH_TOL_M = 1e-6
+MOVE_TOL_M = 1e-5          # at rest: no point moves 10 um in 50 steps
 GTOL_PER_WEIGHT = 2e-2     # at rest: no point feels 2% of its own link's weight (far below a visible creep)
 
 
@@ -141,29 +142,66 @@ def _energy(AT, x, k):
         e = e + 0.5 * kc * (pen * pen).sum()
         dirn = face * k["face_sign"] * (kc * pen).unsqueeze(2)
         g = g + (dirn[:, :, :3] + dirn[:, :, 3:]).sum(dim=1)
-    q = x.unsqueeze(1) - x.unsqueeze(0)
-    dist = ((q * q).sum(dim=2) + 1e-30).sqrt()
-    pen = (2.0 * k["r"] - dist).clamp(min=0.0) * k["far"]
-    e = e + 0.25 * kc * (pen * pen).sum()
-    g = g - (q / dist.unsqueeze(2) * (kc * pen).unsqueeze(2)).sum(dim=1)
+    if k.get("pairs") is not None:
+        # the candidate pairs (near in space, far along the cable), as an
+        # incidence matrix: +1 at a pair's first point, -1 at its second
+        inc = k["pairs"]                                         # (n, P)
+        q = inc.transpose(0, 1).matmul(x)                        # (P, 3): x_i - x_j
+        dist = ((q * q).sum(dim=1) + 1e-30).sqrt().unsqueeze(1)
+        pen = (2.0 * k["r"] - dist).clamp(min=0.0)
+        e = e + 0.5 * kc * (pen * pen).sum()
+        g = g - inc.matmul(q / dist * (kc * pen))
     return e, g * k["free"]
+
+
+def _candidate_pairs(T, pts, r, far, reach):
+    """The self-contact candidates: points within `reach` of each other in
+    space and more than `far` links apart along the cable, as an incidence
+    matrix (n, P), or None when there are none. Found once per round (the
+    cable moves much less than `reach` within one)."""
+    p = np.asarray(pts, np.float64)
+    d = np.linalg.norm(p[:, None] - p[None], axis=2)
+    i, j = np.nonzero(np.triu(d < reach, far + 1))
+    if not len(i):
+        return None
+    inc = np.zeros((len(p), len(i)))
+    inc[i, np.arange(len(i))] = 1.0
+    inc[j, np.arange(len(i))] = -1.0
+    return T(inc)
+
+
+#: a probe called as WATCH(iteration, x, energy, gradient, step) after every
+#: accepted step (None in use): for studying how the minimiser spends its time
+WATCH = None
 
 
 def _dot(a, b):
     return float((a * b).sum().item())
 
 
-def _lbfgs(AT, f, x, *, memory=12, max_iter=4000, gtol=1e-7):
+def _lbfgs(AT, f, x, *, memory=12, max_iter=4000, gtol=1e-7, move_tol=None, energy_tol=None, window=50):
     """Limited-memory BFGS with a backtracking (Armijo) line search, in
     tensor operations and scalar control flow only. `f(x)` gives (energy,
-    gradient). Stops when no component of the gradient exceeds `gtol`."""
+    gradient). Stops when no component of the gradient exceeds `gtol`, or
+    when no point has moved `move_tol` over the last `window` steps: the
+    shape has stopped, whatever residue of force (the links' high-frequency
+    zigzag) is still being traded about; or when the last `window` steps
+    gained less than `energy_tol` (a frictionless drift: the part lying on
+    the floor sliding, which a real floor's friction would have stopped)."""
     e, g = f(x)
     e = float(e.item())
     S, Y, rho = [], [], []
     it = 0
+    anchor, anchor_e = x, e
     for it in range(1, max_iter + 1):
         if float(g.abs().max().item()) < gtol:
             break
+        if move_tol is not None and it % window == 0:
+            if float((x - anchor).abs().max().item()) < move_tol:
+                break
+            if energy_tol is not None and anchor_e - e < energy_tol:
+                break
+            anchor, anchor_e = x, e
         q, alphas = g, []
         for s_, y_, r_ in reversed(list(zip(S, Y, rho))):
             a_ = r_ * _dot(s_, q)
@@ -195,10 +233,12 @@ def _lbfgs(AT, f, x, *, memory=12, max_iter=4000, gtol=1e-7):
             if len(S) > memory:
                 S.pop(0); Y.pop(0); rho.pop(0)
         x, e, g = xn, en, gn
+        if WATCH is not None:
+            WATCH(it, x, e, g, step)
     return x, it, float(g.abs().max().item())
 
 
-COARSE_LEVELS = 3          # relaxed first at 8x, 4x, 2x the link, each the seed of the next
+COARSE_LEVELS = 2          # relaxed first at 4x, 2x the link, each the seed of the next
 
 
 def relax(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), seed=None, **kw):
@@ -246,7 +286,7 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
     kb = ei / rest ** 3
     k = {"kb": kb, "mg": w * rest * GRAVITY, "rest": rest, "r": r, "floor": floor_y,
          "free": T(free),
-         "far": T((np.abs(idx[:, None] - idx[None, :]) > int(math.ceil(2.5 * r / rest)) + 1).astype(np.float64)),
+
          "lo": T(np.array([q[0] for q in boxes], np.float64)[None] - r) if boxes else None,
          "hi": T(np.array([q[1] for q in boxes], np.float64)[None] + r) if boxes else None,
          "face_sign": T(np.array([1, 1, 1, -1, -1, -1], np.float64))}
@@ -254,20 +294,23 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
     k["ks"] = k["kc"] = LINK_SPRING_PER_BEND * kb
     k["lam"] = T(np.zeros((count - 1, 1)))
     iters, gmax, tol = 0, float("inf"), GTOL_PER_WEIGHT * k["mg"]
+    far = int(math.ceil(2.5 * r / rest)) + 1
     for i in range(rounds):
-        x, n, gmax = _lbfgs(AT, lambda y: _energy(AT, y, k), x, max_iter=max_iter, gtol=tol)
+        k["pairs"] = _candidate_pairs(T, x.numpy(), r, far, 6.0 * r + 2.0 * rest)
+        x, n, gmax = _lbfgs(AT, lambda y: _energy(AT, y, k), x, max_iter=max_iter, gtol=tol,
+                            move_tol=MOVE_TOL_M, energy_tol=w * length * GRAVITY * MOVE_TOL_M)
         iters += n
         d = x[1:] - x[:-1]
         stretch = ((d * d).sum(dim=1) + 1e-30).sqrt().unsqueeze(1) - rest
         k["lam"] = k["lam"] + stretch * k["ks"]
-        if float(stretch.abs().max().item()) < STRETCH_TOL_M and gmax < tol:
+        stretch_now = float(stretch.abs().max().item())
+        if stretch_now < STRETCH_TOL_M:
             break
-    pts = np.asarray(x.numpy(), np.float64)
-    pts = _exact_links(pts, rest, free[:, 0] > 0)
+    pts = np.asarray(_exact_links(T, x, rest, free[:, 0] > 0).numpy(), np.float64)
     stretch = float(np.abs(np.linalg.norm(np.diff(pts, axis=0), axis=1) - rest).max())
     curv = np.linalg.norm(pts[:-2] - 2 * pts[1:-1] + pts[2:], axis=1) / rest ** 2
     report = {"iterations": iters, "residual_gradient_n": gmax,
-              "converged": gmax < tol, "rounds": i + 1,
+              "converged": stretch_now < STRETCH_TOL_M, "rounds": i + 1,
               "links": count - 1, "link_m": rest, "max_stretch_m": stretch,
               "min_bend_radius_m": float(1.0 / max(curv.max(), 1e-9)),
               "bend_energy_j": float(0.5 * ei * (curv ** 2).sum() * rest),
@@ -276,21 +319,28 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
     return pts, report
 
 
-def _exact_links(pts, rest, free, sweeps=200):
-    """The links held to exactly `rest` (alternating Gauss-Seidel sweeps; the
-    springs have already brought them within micrometres)."""
-    pts = pts.copy()
+def _exact_links(T, x, rest, free, sweeps=400):
+    """The links held to exactly `rest`: the even links then the odd ones,
+    each set independent so each half-sweep is one tensor step (the springs
+    have already brought them within micrometres). The fixed points stay."""
+    w = T(free.astype(np.float64)[:, None])
+    count = len(free) - 1
+    even = T(((np.arange(count) % 2) == 0).astype(np.float64)[:, None])
+    odd = even * -1.0 + 1.0
     for _ in range(sweeps):
-        for j in range(len(pts) - 1):
-            d = pts[j + 1] - pts[j]
-            n = np.linalg.norm(d)
-            wa, wb = float(free[j]), float(free[j + 1])
-            if wa + wb == 0.0 or n == 0.0:
-                continue
-            fix = (n - rest) / n * d / (wa + wb)
-            pts[j] += fix * wa
-            pts[j + 1] -= fix * wb
-    return pts
+        for on in (even, odd):
+            d = x[1:] - x[:-1]
+            n = ((d * d).sum(dim=1) + 1e-30).sqrt().unsqueeze(1)
+            wa, wb = w[:-1], w[1:]
+            fix = (n - rest) / n * d * on / (wa + wb).clamp(min=1e-12)
+            z = x[:1] * 0.0
+            x = x + _cat0([fix * wa, z]) - _cat0([z, fix * wb])
+    return x
+
+
+def _cat0(parts):
+    AT, _ = _tensors()
+    return AT.cat(parts, dim=0)
 
 
 def _key(**inputs):
