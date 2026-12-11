@@ -93,7 +93,7 @@ def test_ab_switch_sockets_are_all_on_the_back():
 def test_whole_bench_composes_every_instrument():
     b = bench_laws.bench_laws(crt_bench.whole_bench())
     assert set(b["instances"]) == {"receiver", "scope", "raster", "tone_ch1", "tone_ch2", "ab", "sampler",
-                                   "speaker_left", "speaker_right"}
+                                   "speaker_left", "speaker_right", "power_strip"}
     assert b["missing"] == []
     joins = {(c["from"], c["to"]) for c in b["cables"]}
     assert ("sampler__left", "receiver__audio_1_left") in joins and ("receiver__rec_left", "ab__in_b_1") in joins
@@ -107,7 +107,8 @@ def test_whole_bench_composes_every_instrument():
     assert ("ab__out_2", "raster__raster_y_input") in joins and ("receiver__drive_left", "speaker_left__input") in joins
     order = b["stages"]
     assert ("receiver", "incandescent_law", "lamp") in order
-    signal = [placement for placement, module, _stage in order if module != "incandescent_law"]
+    signal = [placement for placement, module, _stage in order
+              if module not in ("incandescent_law", "mains_inlet_law", "power_strip_law")]
     assert signal.index("sampler") < signal.index("receiver") < signal.index("ab") < signal.index("raster")
     assert signal.index("raster") < signal.index("scope")
 
