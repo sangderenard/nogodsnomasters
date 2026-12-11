@@ -34,6 +34,8 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+
 import ground_law
 import lab_instrument as lab
 import power_strip_law
@@ -94,12 +96,50 @@ def strap_patches(doc):
     return out
 
 
+#: an earth lead's ends: insulated ring lugs for its gauge (12 AWG: yellow,
+#: 12-10), sat on the panel under each screw's head, the wire leaving the
+#: lug's barrel along the panel toward the lead's other end
+LUG_GAUGE = "12-10"
+LUG_REACH = 0.0026 + 0.0045 + 0.0100      # past the stud's hole to the barrel's end (connector_bin)
+
+
+def _lugged(identity, port, toward, stud="#10"):
+    """The ring lug on `port` (a screw's contact) and the port as the wire
+    leaves its barrel: (lug parts, moved port)."""
+    import connector_bin as cbin
+    n = np.asarray(port["direction"], np.float64)
+    n /= np.linalg.norm(n)
+    at = np.asarray(port["position"], np.float64)
+    d = np.asarray(toward, np.float64) - at
+    a = d - n * float(d @ n)                        # along the panel, toward the far end
+    if np.linalg.norm(a) < 1e-9:
+        a = np.cross(n, (1.0, 0.0, 0.0)) if abs(n[0]) < 0.9 else np.cross(n, (0.0, 1.0, 0.0))
+    a /= np.linalg.norm(a)
+    seat = at - n * 0.0010                          # under the head, on its washer
+    parts = cbin.ring_terminal(identity, seat, a, n, gauge=LUG_GAUGE, stud=stud)
+    moved = dict(port, position=tuple((seat + a * (cbin.STUDS[stud] + LUG_REACH) + n * 0.0003).tolist()))
+    return parts, moved
+
+
+
+def _earth_lead(name, a, b, *, slack_fraction, boxes):
+    """A green earth lead from screw contact `a` to `b`, ring-lugged both ends."""
+    stud = lambda p: "1/4" if _role(p) == "rack-earth-stud" else "#10"     # noqa: E731
+    lug_a, a2 = _lugged(f"{name}.lug_a", a, b["position"], stud(a))
+    lug_b, b2 = _lugged(f"{name}.lug_b", b, a["position"], stud(b))
+    lead = _routed_lead(name, {"protective-earth": a2}, {"protective-earth": b2}, ("protective-earth",),
+                        slack_fraction=slack_fraction, floor_y=None, temperature_c=20.0,
+                        service=_service(), sector="home", awg=STRAP_AWG, preview_radius_m=0.0022,
+                        boxes=boxes)
+    for line in lead.lines:
+        line.material = "pvc-green"
+    lead.parts += [*lug_a, *lug_b]
+    return lead
+
+
 def earth_straps(doc, boxes=()):
     """[(name, routed strap)] for every strap patch."""
-    return [(name, _routed_lead(name, {"protective-earth": a}, {"protective-earth": b},
-                                ("protective-earth",), slack_fraction=0.18, floor_y=None,
-                                temperature_c=20.0, service=_service(), sector="home",
-                                awg=STRAP_AWG, preview_radius_m=0.0022, boxes=boxes))
+    return [(name, _earth_lead(name, a, b, slack_fraction=0.18, boxes=boxes))
             for name, a, b in strap_patches(doc)]
 
 
@@ -111,11 +151,7 @@ def earth_bond(doc, boxes=()):
     strip = next((p for p in ports.values() if _role(p) == "strip-earth"), None)
     if stud is None or strip is None:
         return None
-    return ("earth_bond", _routed_lead("earth_bond", {"protective-earth": stud},
-                                       {"protective-earth": strip}, ("protective-earth",),
-                                       slack_fraction=0.25, floor_y=None, temperature_c=20.0,
-                                       service=_service(), sector="home", awg=STRAP_AWG,
-                                       preview_radius_m=0.0022, boxes=boxes))
+    return ("earth_bond", _earth_lead("earth_bond", stud, strip, slack_fraction=0.25, boxes=boxes))
 
 
 def _lead_ohm(doc, name):

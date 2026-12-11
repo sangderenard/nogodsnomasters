@@ -182,12 +182,36 @@ def bench_laws(machine) -> dict:
     binding, cables, unmodelled = {}, [], []
     lports = law_ports(graph)
     joins = []
-    for e in graph["edges"]:
-        if not e.get("connects"):
+    # a cable onto a patch panel's feed-through coupler joins the cable on its
+    # twin: the two make one run from jack to jack
+    linked = [e for e in graph["edges"] if e.get("connects")]
+    at_coupler = {}
+    for e in linked:
+        for p in e["connects"]:
+            if parts[ports[p]["part"]].get("feeds_through"):
+                at_coupler[ports[p]["part"]] = e
+    done = set()
+    for e in linked:
+        if id(e) in done:
             continue
-        ends = [parts[ports[p]["part"]] for p in e["connects"]]
-        out, into = sorted(ends, key=lambda n: n.get("connector_flow") != "out")
-        joins.append((e["identity"].split("/")[0], out["identity"], out, into["identity"], into))
+        done.add(id(e))
+        ends = [ports[p]["part"] for p in e["connects"]]
+        for k, c in enumerate(ends):
+            for _ in range(8):
+                twin = parts[c].get("feeds_through")
+                if not twin:
+                    break
+                onward = at_coupler.get(c.rsplit(".", 1)[0] + "." + twin)
+                if onward is None or id(onward) in done:
+                    break
+                done.add(id(onward))
+                c = next(ports[p]["part"] for p in onward["connects"]
+                         if ports[p]["part"] != c.rsplit(".", 1)[0] + "." + twin)
+            ends[k] = c
+        nodes_ = [parts[c] for c in ends]
+        out, into = sorted(nodes_, key=lambda n: n.get("connector_flow") != "out")
+        joins.append((e["identity"].split("/")[0].removesuffix("_rear"), out["identity"], out,
+                      into["identity"], into))
     for name, out, into in law_port_cables(graph):
         a, b = lports[out], lports[into]
         joins.append((name, a["part"], {"identity": a["part"], "connector_flow": "out", "carries": a["carries"]},

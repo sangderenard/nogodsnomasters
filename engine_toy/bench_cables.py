@@ -26,6 +26,32 @@ from machines import Machine, MachineLine, MachinePart
 PLUG_RADIUS, PLUG_LENGTH, RELIEF_LENGTH = 0.0065, 0.024, 0.018
 #: RG-58 coax
 COAX_RADIUS = 0.0025
+#: an RCA plug (connector_bin.rca_plug): its pin tip sits RCA_SEAT inside the
+#: socket's barrel tip (the port), its body ends RCA_TAIL out past it, where
+#: the cable leaves; its radius
+RCA_SEAT, RCA_TAIL, RCA_PLUG_RADIUS = 0.0075, 0.0325, 0.0058
+
+
+def plug_kind(port):
+    """"RCA" or "BNC": the plug a cable needs in socket `port`."""
+    return "RCA" if port.get("port_role", port.get("role")) == "rca-centre" else "BNC"
+
+
+def rca_colour(port):
+    """The colour of an RCA socket (and its plug's ring), from its name."""
+    import lab_instrument as lab
+    name = port["identity"].rsplit(".", 2)[-2]
+    if name.endswith("_left"):
+        return "white"
+    if name.endswith("_right"):
+        return "red"
+    return lab.RCA_COLOURS.get(name.rsplit("_", 1)[-1], "yellow")
+
+
+def plug_tail(port):
+    """How far out of its socket's contact a straight plug lets the cable go."""
+    import cable_bake as cb
+    return RCA_TAIL if plug_kind(port) == "RCA" else cb.BOOT[1]
 
 #: the colour bands cables are dealt from, in dealing order: the resistor
 #: colour code, black (unseen on a black jacket) and the dull ones last
@@ -116,8 +142,9 @@ def plug_box(port):
     at = np.asarray(port["position"], np.float64)
     out = np.asarray(port["direction"], np.float64)
     out = out / np.linalg.norm(out)
-    tail = at + out * (PLUG_LENGTH + RELIEF_LENGTH)
-    pad = PLUG_RADIUS * np.sqrt(np.clip(1.0 - out * out, 0.0, 1.0))
+    rca = plug_kind(port) == "RCA"
+    tail = at + out * (RCA_TAIL if rca else PLUG_LENGTH + RELIEF_LENGTH)
+    pad = (RCA_PLUG_RADIUS if rca else PLUG_RADIUS) * np.sqrt(np.clip(1.0 - out * out, 0.0, 1.0))
     return (np.minimum(at, tail) - pad).tolist(), (np.maximum(at, tail) + pad).tolist()
 
 
@@ -162,13 +189,14 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
     b): a rack's brush panel, round a rack's corner."""
     ends = []
     for name, port in (("a", a), ("b", b)):
-        if port.get("port_role", port.get("role")) != "bnc-centre":
-            raise ValueError(f"{identity}: end {name} is not a BNC socket's centre pin "
+        if port.get("port_role", port.get("role")) not in ("bnc-centre", "rca-centre"):
+            raise ValueError(f"{identity}: end {name} is not a BNC or RCA socket's centre pin "
                              f"({port.get('identity')})")
         at = np.asarray(port["position"], np.float64)
         out = np.asarray(port["direction"], np.float64)
         out = out / np.linalg.norm(out)
-        ends.append((name, port, at, out, at + out * (PLUG_LENGTH + RELIEF_LENGTH)))
+        reach = RCA_TAIL if plug_kind(port) == "RCA" else PLUG_LENGTH + RELIEF_LENGTH
+        ends.append((name, port, at, out, at + out * reach))
     tails = [e[4] for e in ends]
     route = _through(tails, via, slack_fraction=slack_fraction, samples=samples, floor_y=floor_y, boxes=boxes)
     if band is not None and band not in BAND_COLOURS:
@@ -184,6 +212,15 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
                                 via=via)
     parts = []
     for name, port, at, out, tail in ends:
+        if plug_kind(port) == "RCA":
+            import connector_bin as cbin
+            plug = cbin.rca_plug(f"{identity}.plug_{name}", at - out * RCA_SEAT, out, colour=rca_colour(port))
+            plug[0].attributes["connected_to"] = port["identity"]
+            parts += plug
+            if band is not None:
+                parts.append(_band_sleeve(f"{identity}.plug_{name}.band", at + out * (RCA_TAIL + 0.003), out, band,
+                                          COAX_RADIUS + 0.0016))
+            continue
         centre = at + out * 0.5 * (PLUG_LENGTH + RELIEF_LENGTH)
         parts.append(MachinePart(
             f"{identity}.plug_{name}", "structural-member", tuple(centre),
@@ -216,14 +253,25 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
                    lines=[run], note="RG-58 coax between two BNC plugs, hung as a catenary.")
 
 
-def _relax_via(ta, oa, tb, ob, length, via, *, floor_y, boxes):
+def _band_sleeve(identity, at, out, band, radius):
+    """A colour band's PVC sleeve round a cable at `at`, `radius` out."""
+    import cable_bake as cb
+    return MachinePart(identity, "structural-member", tuple(np.asarray(at, float).tolist()),
+                       (radius + BAND_PROUD,) * 2 + (0.5 * cb.BAND_LENGTH,), mass_kg=0.0005,
+                       material=f"cable-band-{band}", part_role="cable-band",
+                       attributes={"shape": "drum", "drum_axis": np.asarray(out, float).tolist(),
+                                   "drum_radius_m": radius + BAND_PROUD, "drum_length_m": cb.BAND_LENGTH})
+
+
+def _relax_via(ta, oa, tb, ob, length, via, *, floor_y, boxes, cable="RG-58", relief=True):
     """cable_bake.baked from (ta, oa) to (tb, ob) through `via`: each stretch
     between stops relaxed on its own (the stop held, the cable passing it in
     its direction), the length shared by the stretches' straight lengths;
     the stretches joined, their reports merged (the worst of each)."""
     import cable_bake as cb
     if not via:
-        return cb.baked(ta, oa, tb, ob, length, cable="RG-58", floor_y=floor_y, boxes=boxes)
+        return cb.baked(ta, oa, tb, ob, length, cable=cable, floor_y=floor_y, boxes=boxes,
+                        **({} if relief else {"relief": False}))
     stops = [(np.asarray(ta, float), np.asarray(oa, float))]
     stops += [(np.asarray(p, float), np.asarray(d, float) / np.linalg.norm(d)) for p, d in via]
     stops.append((np.asarray(tb, float), -np.asarray(ob, float)))   # the b end's travel: into its plug
@@ -232,7 +280,8 @@ def _relax_via(ta, oa, tb, ob, length, via, *, floor_y, boxes):
     pts, reports = [], []
     for k, ((p, dp), (q, dq)) in enumerate(zip(stops, stops[1:])):
         seg_len = float(max(length * chords[k] / total, chords[k] * 1.02))
-        rested, rep_ = cb.baked(p, dp, q, -dq, seg_len, cable="RG-58", floor_y=floor_y, boxes=boxes)
+        rested, rep_ = cb.baked(p, dp, q, -dq, seg_len, cable=cable, floor_y=floor_y, boxes=boxes,
+                                **({} if relief else {"relief": False}))
         pts += list(rested if not pts else rested[1:])
         reports.append(rep_)
     report = dict(reports[0])
@@ -265,11 +314,12 @@ def _baked_bnc_cable(identity, a, b, ends, length, *, slack_fraction, floor_y, b
             if name in elbows:
                 tails.append((cb.elbow_tail(at, out, elbows[name]), elbows[name]))
             else:
-                tails.append((at + out * cb.BOOT[1], out))
+                tails.append((at + out * plug_tail(port), out))
         (ta, oa), (tb, ob) = tails
         rested, report = _relax_via(ta, oa, tb, ob, length, via, floor_y=floor_y, boxes=boxes)
+        kinds = {e[0]: plug_kind(e[1]) for e in ends}
         tight = [name for name, r in zip(("a", "b"), cb.end_bend_radii(rested))
-                 if r < cb.min_bend_radius("RG-58") and name not in elbows]
+                 if r < cb.min_bend_radius("RG-58") and name not in elbows and kinds[name] == "BNC"]
         if not tight:
             break
         for name in tight:
@@ -283,7 +333,15 @@ def _baked_bnc_cable(identity, a, b, ends, length, *, slack_fraction, floor_y, b
             elbows[name] = cb.elbow_exit(out, toward)
     parts = []
     for name, port, at, out, _ in ends:
-        if name in elbows:
+        if plug_kind(port) == "RCA":
+            import connector_bin as cbin
+            plug = cbin.rca_plug(f"{identity}.plug_{name}", at - out * RCA_SEAT, out, colour=rca_colour(port))
+            plug[0].attributes["connected_to"] = port["identity"]
+            parts += plug
+            if band is not None:
+                parts.append(_band_sleeve(f"{identity}.plug_{name}.band", at + out * (RCA_TAIL + 0.003), out, band,
+                                          COAX_RADIUS + 0.0016))
+        elif name in elbows:
             parts += cb.bnc_elbow_parts(f"{identity}.plug_{name}", at, out, elbows[name], COAX_RADIUS,
                                         connected_to=port["identity"], band=band)
         else:
@@ -325,3 +383,115 @@ def _baked_bnc_cable(identity, a, b, ends, length, *, slack_fraction, floor_y, b
                                   "connects": [a["identity"], b["identity"]]})
     return Machine(identity, "BNC patch cable", power="passive", medium="electrical", parts=parts,
                    lines=[run], note="RG-58 coax between two BNC plugs, relaxed to its rest and baked.")
+
+
+
+# ---------------------------------------------------------------------
+#  SPEAKER WIRE
+# ---------------------------------------------------------------------
+#: 16 AWG zip cord: each conductor's insulation radius and the two conductors'
+#: spacing; how far out of the terminals the pair splits, the insulation
+#: stops (the bare end from there into the clip), the bare copper's radius
+ZIP_R, ZIP_PITCH = 0.00105, 0.0021
+SPLIT_OUT, STRIP_OUT, BARE_R, BARE_IN = 0.040, 0.008, 0.00065, 0.004
+
+
+def _twisted_bare(identity, p0, p1):
+    """A stripped conductor's bare copper from `p0` to `p1`, its strands
+    twisted (one lay every 6 mm)."""
+    import connector_bin as cbin
+    import cable_bake as cb
+    line = np.linspace(np.asarray(p0, float), np.asarray(p1, float), 12)
+    t, n = cb.frames(line)
+    b = np.cross(t, n)
+    s_ = np.linspace(0.0, float(np.linalg.norm(np.asarray(p1) - np.asarray(p0))), len(line))
+    rs = BARE_R / 3.0
+    parts = [cbin._tube(identity, line, rs, "copper", role="wire-end", kind="straight", finish="bare",
+                        strands="twisted")]
+    for k in range(6):
+        ph = 2 * np.pi * (k / 6 + s_ / 0.006)
+        helix = line + 2 * rs * (np.cos(ph)[:, None] * n + np.sin(ph)[:, None] * b)
+        parts.append(cbin._tube(f"{identity}.strand_{k + 1}", helix, rs, "copper", sides=8))
+    return parts
+
+
+def _tube_part(identity, line, radius, material, role="speaker-wire", **attrs):
+    line = np.asarray(line, float)
+    c = line.mean(axis=0)
+    half = np.maximum(0.5 * (line.max(axis=0) - line.min(axis=0)), radius)
+    return MachinePart(identity, "structural-member", tuple(c.tolist()), tuple(half.tolist()), mass_kg=0.002,
+                       material=material, part_role=role,
+                       attributes={"shape": "swept-tube", "sweep_points_m": (line - c).tolist(),
+                                   "sweep_radius_m": float(radius), "sweep_sides": 16, "in_view": True, **attrs})
+
+
+def speaker_wire(identity, a_plus, a_minus, b_plus, b_minus, *, slack_fraction=0.2, floor_y=0.0, boxes=(),
+                 baked=False, via=(), label=None, **_unused):
+    """A pair of 16 AWG zip cord from a speaker terminal's two clips (ports
+    `a_plus`, `a_minus`: the amplifier's) to another's: the cord laid (or
+    relaxed and baked, cable_bake "zip-16") between the terminals, split
+    SPLIT_OUT out of each, each conductor's insulation stripped STRIP_OUT
+    from its clip and its bare, twisted copper pushed into the clip's hole.
+    Red is the + conductor, black the -; the run connects the + clips."""
+    import cable_bake as cb
+    ends = []
+    for name, plus, minus in (("a", a_plus, a_minus), ("b", b_plus, b_minus)):
+        p, q = (np.asarray(x["position"], float) for x in (plus, minus))
+        n = np.asarray(plus["direction"], float)
+        n /= np.linalg.norm(n)
+        ends.append((name, p, q, n, 0.5 * (p + q) + n * SPLIT_OUT))
+    (_, pa, qa, na, ta), (_, pb, qb, nb, tb) = ends
+    route = _through([ta, tb], via, slack_fraction=slack_fraction, samples=48, floor_y=floor_y, boxes=boxes)
+    length = route_length_m(route)
+    if baked:
+        run_m = stock_length(route_length_m(_through([ta, tb], via, slack_fraction=0.0, samples=48,
+                                                     floor_y=floor_y, boxes=boxes)))
+        if via:
+            line, report = _relax_via(ta, na, tb, nb, run_m, via, floor_y=floor_y, boxes=boxes, cable="zip-16",
+                                      relief=False)
+        else:
+            line, report = cb.baked(ta, na, tb, nb, run_m, cable="zip-16", floor_y=floor_y, boxes=boxes,
+                                    relief=False)
+        line = np.asarray(line, float)
+        length = run_m
+    else:
+        line, report = np.asarray(route, float), None
+    # the pair: two conductors side by side along the cord, the + one on the
+    # side its clip is, rotation-minimising frames carrying the flat round
+    t, nrm = cb.frames(line)
+    side0 = pa - qa
+    side0 -= t[0] * float(side0 @ t[0])
+    side0 /= max(np.linalg.norm(side0), 1e-12)
+    # rotate the frame so its normal starts on the + side
+    b0 = np.cross(t[0], nrm[0])
+    ang = np.arctan2(float(side0 @ b0), float(side0 @ nrm[0]))
+    bb = np.cross(t, nrm)
+    side = np.cos(ang) * nrm + np.sin(ang) * bb
+    parts = []
+    for pole, sign, material in (("plus", 0.5, "cable-band-red"), ("minus", -0.5, "pvc-insulation")):
+        cond = line + side * (sign * ZIP_PITCH)
+        parts.append(_tube_part(f"{identity}.{pole}", cond, ZIP_R, material,
+                                rest=report if pole == "plus" and report is not None else None))
+        for name, p, q, n, tail, at in ((ends[0][0], pa, qa, na, ta, 0), (ends[1][0], pb, qb, nb, tb, -1)):
+            hole = p if pole == "plus" else q
+            # the split: from the cord's end to the clip, out of it straight
+            start = cond[at]
+            lead = cb.smooth(np.array([start, start - n * 0.4 * (SPLIT_OUT - STRIP_OUT) + 0.5 * (hole - start) * 0.6,
+                                       hole + n * (STRIP_OUT + 0.006), hole + n * STRIP_OUT]), 0.001)
+            parts.append(_tube_part(f"{identity}.{pole}_{name}_lead", lead, ZIP_R, material))
+            parts += _twisted_bare(f"{identity}.{pole}_{name}_bare", hole + n * STRIP_OUT, hole - n * BARE_IN)
+            parts[-7].attributes["connected_to"] = (a_plus if name == "a" else b_plus)["identity"] \
+                if pole == "plus" else (a_minus if name == "a" else b_minus)["identity"]
+    if label is not None:
+        for name, pts in (("a", line), ("b", line[::-1])):
+            parts += cord_label(f"{identity}.label_{name}", pts, f"{identity}.run")
+    run = MachineLine(f"{identity}.run", f"{identity}.plus_a_bare", f"{identity}.plus_b_bare",
+                      constraint="flexible-cable", radius=ZIP_PITCH, circuit_identity=identity,
+                      material="pvc-insulation",
+                      attributes={"waypoints": line.tolist(), "cable_length_m": length, "cable": "16 AWG zip cord",
+                                  "transport_domain": "signal-electrical", "routed": True, "baked": bool(baked),
+                                  "drawn_by": f"{identity}.plus", "cord_label": label,
+                                  **({"stock_length_ft": round(length / 0.3048, 2)} if baked else {}),
+                                  "connects": [a_plus["identity"], b_plus["identity"]]})
+    return Machine(identity, "Speaker wire", power="passive", medium="electrical", parts=parts, lines=[run],
+                   note="16 AWG zip cord, red + and black -, bare twisted ends in spring clips.")

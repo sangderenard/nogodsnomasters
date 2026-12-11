@@ -50,6 +50,8 @@ import numpy as np
 CABLES = {
     "RG-58": {"radius": 0.0025, "kg_per_m": 0.039, "ei": 1.5e-3, "material": "pvc-insulation", "mu": 0.6},
     "RG-174": {"radius": 0.00140, "kg_per_m": 0.012, "ei": 1.5e-4, "material": "pvc-insulation", "mu": 0.6},
+    # 16 AWG zip cord, the pair moulded side by side (its width taken as round)
+    "zip-16": {"radius": 0.0021, "kg_per_m": 0.026, "ei": 4.0e-4, "material": "pvc-insulation", "mu": 0.6},
     "mains-3core": {"radius": 0.0035, "kg_per_m": 0.080, "ei": 6.0e-3, "material": "pvc-insulation", "mu": 0.7},
 }
 GRAVITY = 9.81
@@ -307,7 +309,7 @@ def relax(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), s
 
 
 def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), rounds=None,
-                 max_iter=None, seed=None, link_m=LINK_M):
+                 max_iter=None, seed=None, link_m=LINK_M, relief=True):
     """The rested centreline of a cable `length` long from end `a` (leaving
     along `a_dir`) to end `b` (leaving along `b_dir`, out of its own plug):
     (points, report). The energy (bending, gravity, the contacts' springs)
@@ -334,7 +336,7 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
     free[[0, 1, -1, -2]] = 0.0
     idx = np.arange(count)
     kb = ei / rest ** 3
-    k = {"kb": kb, "kbj": T(kb * relief_stiffness(count, rest)[:, None]), "mg": w * rest * GRAVITY, "rest": rest, "r": r, "floor": floor_y,
+    k = {"kb": kb, "kbj": T(kb * relief_stiffness(count, rest, gain=RELIEF_GAIN if relief else 1.0)[:, None]), "mg": w * rest * GRAVITY, "rest": rest, "r": r, "floor": floor_y,
          "free": T(free),
 
          "lo": T(np.array([q[0] for q in boxes], np.float64)[None] - r) if boxes else None,

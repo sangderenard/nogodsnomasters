@@ -433,6 +433,84 @@ def bnc_jack(identity, name, x, y, z, normal, *, label, carries, flow, label_reg
     return part
 
 
+#: a panel RCA (phono) socket: its barrel's radius and how far it stands off
+#: the panel (connector_bin.rca_jack, the detailed drawing)
+RCA_RADIUS, RCA_LENGTH = 0.0042, 0.0085
+#: the colour code of an RCA socket's insulator: audio left white, right red;
+#: component video red, green, blue; composite (and its kin) yellow
+RCA_COLOURS = {"left": "white", "right": "red", "r": "red", "g": "green", "b": "blue", "key": "black",
+               "y": "yellow"}
+
+
+def rca_jack(identity, name, x, y, z, normal, *, label, carries, flow, colour="black",
+             label_region=None, closure="", delay_frames=0):
+    """A panel RCA socket at (x, y, z) on a face whose outward normal is
+    `normal`, the consumer twin of `bnc_jack`: its barrel, insulator in the
+    socket's `colour`, and its centre and shell as contacts a plug lands on
+    (roles "rca-centre", "rca-shield"). Returns the part."""
+    import numpy as np
+    from assembly_ports import PartPort
+    n = np.asarray(normal, np.float64)
+    centre = np.asarray((x, y, z), np.float64) + n * 0.5 * RCA_LENGTH
+    attrs = {"shape": "drum", "drum_axis": n.tolist(), "drum_radius_m": RCA_RADIUS,
+             "drum_length_m": RCA_LENGTH, "connector": "RCA", "connector_gender": "female",
+             "carries": carries, "connector_flow": flow, "control_label": label, "rca_colour": colour}
+    if label_region is not None:
+        attrs["label_region"] = label_region
+    if closure:
+        attrs["closure"] = closure
+    if delay_frames:
+        attrs["delay_frames"] = int(delay_frames)
+    part = MachinePart(f"{identity}.{name}", "structural-member", tuple(centre),
+                       (RCA_RADIUS, RCA_RADIUS, 0.5 * RCA_LENGTH),
+                       mass_kg=_drum_mass(RCA_RADIUS, RCA_LENGTH, 8900.0), material="gold-plate",
+                       part_role="rca-jack", attributes=attrs)
+    tip = centre + n * 0.5 * RCA_LENGTH
+    for k, (contact, role) in enumerate((("centre", "rca-centre"), ("shield", "rca-shield"))):
+        part.ports.append(PartPort(f"{part.identity}.{contact}", part.identity, "signal-contact",
+                                   tip + np.array((0.0, 0.0006 * k, 0.0)), n, 0.0005, False,
+                                   fluid="signal", role=role))
+    return part
+
+
+#: a pair of loudspeaker spring clips: each clip's block (connector_bin.
+#: spring_terminal: 12 mm deep, 16 tall), the pair's spacing across, the
+#: wire hole below each clip's centre
+SPRING_CLIP_DEPTH, SPRING_PAIR_PITCH, SPRING_HOLE_DROP = 0.012, 0.014, 0.0045
+
+
+def speaker_terminal(identity, name, x, y, z, normal, *, label, carries, flow, label_region=None):
+    """A loudspeaker terminal on a face at z (outward `normal`): a red (+)
+    and a black (-) spring clip side by side on a moulded plate, each a
+    contact a bare wire end is pushed into (roles "speaker-plus",
+    "speaker-minus"). The plate is the terminal (`carries`, `flow`); returns
+    its parts, the plate first."""
+    import numpy as np
+    import connector_bin as cbin
+    from assembly_ports import PartPort
+    n = np.asarray(normal, np.float64)
+    n /= np.linalg.norm(n)
+    up = np.array((0.0, 1.0, 0.0))
+    across = np.cross(up, n)
+    face = np.asarray((x, y, z), np.float64)
+    attrs = {"connector": "spring-clip", "connector_gender": "female", "carries": carries,
+             "connector_flow": flow, "control_label": label, "face_normal": n.tolist()}
+    if label_region is not None:
+        attrs["label_region"] = label_region
+    half = np.abs(across) * (SPRING_PAIR_PITCH + 0.0005) + np.abs(up) * 0.0105 + np.abs(n) * 0.001
+    plate = MachinePart(f"{identity}.{name}", "structural-member", tuple(face + n * 0.001), tuple(half.tolist()),
+                        mass_kg=0.004, material="black-nylon", part_role="speaker-terminal", attributes=attrs)
+    parts = [plate]
+    for sign, pole, colour in ((-1.0, "plus", "red"), (1.0, "minus", "black")):
+        at = face + across * (0.5 * sign * SPRING_PAIR_PITCH) + n * (0.002 + SPRING_CLIP_DEPTH)
+        clip = cbin.spring_terminal(f"{plate.identity}_{pole}", at, n, up, colour=colour)
+        parts += clip
+        hole = at - up * SPRING_HOLE_DROP
+        plate.ports.append(PartPort(f"{plate.identity}.{pole}", plate.identity, "signal-contact", hole, n,
+                                    0.0012, False, fluid="signal", role=f"speaker-{pole}"))
+    return parts
+
+
 #: the detailed BNC (`detailed_bnc`), its dimensions from a panel jack of the
 #: 31-10 family, z out from the panel face, r from the axis: the hex nut
 #: (7/16" across flats, 2.4 thick, its outer edge chamfered); the shell
@@ -471,6 +549,9 @@ def detailed_bnc(doc):
     doc = copy.deepcopy(doc)
     extra = []
     for node in doc["nodes"]:
+        if node.get("part_role") == "rca-jack" and node.get("shape") != "lathe":
+            extra += _detailed_rca(node)
+            continue
         if node.get("part_role") != "bnc-jack" or node.get("shape") == "lathe":
             continue
         n, u = _bnc_frame(node["drum_axis"])
@@ -529,6 +610,31 @@ def detailed_bnc(doc):
         doc["edges"] = list(doc.get("edges", [])) + list(graph["edges"])
     doc["nodes"] = list(doc["nodes"]) + extra
     return doc
+
+
+def _detailed_rca(node):
+    """An RCA socket's drum made its barrel, and the nodes of its coloured
+    insulator, centre socket and nut (connector_bin.rca_jack)."""
+    import numpy as np
+    import connector_bin as cbin
+    from machines import Machine
+    n = np.asarray(node["drum_axis"], np.float64)
+    length = float(node["drum_length_m"])
+    centre = np.asarray(node["reference_position"], np.float64)
+    face = centre - n * 0.5 * length
+    ident = node["identity"]
+    barrel, *dress = cbin.rca_jack(ident, face, n, colour=node.get("rca_colour", "black"))
+    node.update(shape="lathe", lathe_axis=barrel.attributes["lathe_axis"], lathe_u=barrel.attributes["lathe_u"],
+                lathe_segments=barrel.attributes["lathe_segments"], material=barrel.material,
+                lathe_profile_m=[[z - 0.5 * length, r] for z, r in barrel.attributes["lathe_profile_m"]])
+    host = Machine(identity=ident, label="RCA dress", power="self-contained", medium="mechanical", note="")
+    host.parts = dress
+    host.lines = [_contact(f"{ident}.dress_{k}", dress[0].identity, p.identity) for k, p in enumerate(dress[1:])]
+    out = host.build_graph()["nodes"]
+    for added in out:
+        if node.get("placement") is not None:
+            added["placement"] = node["placement"]
+    return out
 
 
 def with_detailed_bnc(machine):

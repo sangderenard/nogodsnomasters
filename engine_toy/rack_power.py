@@ -149,7 +149,13 @@ def cord_patches(doc):
 
 def power_cords(doc, boxes=()):
     """A routed mains cord (light_table_cabling.mains_lead) for every patch."""
-    return [(name, mains_lead(name, outlet, inlet, boxes=boxes)) for name, outlet, inlet in cord_patches(doc)]
+    out = []
+    for name, outlet, inlet in cord_patches(doc):
+        cord = mains_lead(name, outlet, inlet, boxes=boxes)
+        for line in cord.lines:
+            line.material = "pvc-grey-light"          # a light grey PVC jacket
+        out.append((name, cord))
+    return out
 
 
 def plugged(doc):

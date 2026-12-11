@@ -28,7 +28,7 @@ import oscilloscope_parts as scope
 import raster_source_parts as raster
 import speaker_parts as speaker
 import tone_generator_parts as tone
-from bench_cables import bnc_cable, machine_box, plug_box
+from bench_cables import bnc_cable, machine_box, plug_box, speaker_wire
 from light_table_parts import _machine
 from light_table_scene import Placement, compose
 from modular_assembly import AssembledMachine
@@ -386,12 +386,15 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         dress = {name: {"baked": True, "band": band_colour(bases.index(name.removesuffix("_rear"))),
                         "label": f"{jack_name(a)} > {jack_name(b)}"}
                  for name, a, b, _s in patches}
-    cables = [Placement(name, bnc_cable(name, ports[a], ports[b], slack_fraction=slack,
-                                        boxes=machines + walls + [box for (other, _e), box in plugs.items()
-                                                                  if other != name],
-                                        via=via[name], **dress.get(name, {})),
-                        (0.0, 0.0, 0.0))
-              for name, a, b, slack in patches]
+    def cable(name, a, b, slack):
+        boxes = machines + walls + [box for (other, _e), box in plugs.items() if other != name]
+        if a.endswith(".plus"):          # speaker wire: the pair of clips at each end
+            minus = lambda p: ports[p.removesuffix(".plus") + ".minus"]   # noqa: E731
+            return speaker_wire(name, ports[a], minus(a), ports[b], minus(b), slack_fraction=slack, boxes=boxes,
+                                via=via[name], **dress.get(name, {}))
+        return bnc_cable(name, ports[a], ports[b], slack_fraction=slack, boxes=boxes, via=via[name],
+                         **dress.get(name, {}))
+    cables = [Placement(name, cable(name, a, b, slack), (0.0, 0.0, 0.0)) for name, a, b, slack in patches]
     # a cord from the strip to every instrument's inlet (rack_power), routed
     # like the patch cables round the machines and the plugs
     power = [Placement(name, cord, (0.0, 0.0, 0.0)) for name, cord in rack_power.power_cords(doc, machines)]
@@ -489,8 +492,9 @@ WHOLE_PATCHES = (("patch_tone_a1", "tone_ch1/tone-generator.output.centre", f"{A
                   f"{RX}.monitor_in_left.centre", 0.4),
                  ("patch_monitor_r", "scope/chassis/crt-oscilloscope.y_preamp_output.centre",
                   f"{RX}.monitor_in_right.centre", 0.4),
-                 ("patch_speaker_l", f"{RX}.pre_left.centre", "speaker_left/speaker-cabinet.input.centre", 0.3),
-                 ("patch_speaker_r", f"{RX}.pre_right.centre", "speaker_right/speaker-cabinet.input.centre", 0.3))
+                 # speaker wire from the receiver's amplifier to each passive speaker's clips
+                 ("speaker_wire_l", f"{RX}.speaker_left.plus", "speaker_left/speaker-cabinet.input.plus", 0.3),
+                 ("speaker_wire_r", f"{RX}.speaker_right.plus", "speaker_right/speaker-cabinet.input.plus", 0.3))
 
 
 #: the studio bench's starting point, its instruments' own settings
@@ -504,7 +508,7 @@ STUDIO_SETUP = {"scope/xy_mode": 1.0,
                 "scope/x_position_voltage": 19.0, "scope/y_position_voltage": -5.8}
 #: the speakers turned up from the scope's preamp level, to be heard; the
 #: receiver starts on MONITOR, the scope's preamp outputs
-SPEAKER_SETUP = {"speaker_left/volume": 10.0, "speaker_right/volume": 10.0, "receiver/monitor": 1.0}
+SPEAKER_SETUP = {"receiver/monitor": 1.0}
 
 
 #: the studio bench's instruments in their rack forms, a row each (the A/B

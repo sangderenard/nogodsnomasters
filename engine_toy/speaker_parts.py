@@ -1,6 +1,8 @@
-"""The powered speaker cabinet: a lab-style folded-sheet bookshelf cabinet, a
-woofer and a tweeter on a black baffle, a VOLUME knob, and on the back a line
-INPUT BNC and the mains inlet (law crt_speaker).
+"""The passive speaker cabinet: a lab-style folded-sheet bookshelf cabinet, a
+woofer and a tweeter on a black baffle, and on the back a pair of spring-clip
+terminals its speaker wire clips into from an amplifier's SPEAKER terminals
+(law crt_speaker: its crossover and the cones' travel; no amplifier of its
+own, no mains).
 
 Its height is a parameter: left out, the cabinet is as tall as its baffle needs
 to hold the knob, the woofer and the tweeter with GAP between each and at the
@@ -31,7 +33,7 @@ def _baffle_layout(baffle_height=None):
     """The baffle's height and each driver's centre above its bottom: the
     least height that holds them, or `baffle_height` with the extra shared
     among the gaps."""
-    knob_top = KNOB_Y + lab.SCALE_RING[1]
+    knob_top = 0.0
     outer = [radius + surround for _band, radius, surround in DRIVERS]
     least = knob_top + sum(2.0 * r for r in outer) + GAP * (len(outer) + 1)
     if baffle_height is None:
@@ -55,9 +57,10 @@ def speaker_cabinet(channel, height=None):
     baffle_height, centres = _baffle_layout(None if height is None
                                             else height - lab.FOOT_HEIGHT - 2.0 * inset)
     front_half = (HALF_WIDTH, 0.5 * baffle_height + inset)
-    m = _machine(identity, "Powered speaker",
-                 "A two-way powered speaker: woofer and tweeter driven by a built-in "
-                 "amplifier, cheap band detectors moving its cones.")
+    m = _machine(identity, "Passive speaker",
+                 "A two-way passive speaker: woofer and tweeter behind a crossover, driven "
+                 "through its spring-clip terminals by an amplifier; cheap band detectors "
+                 "moving its cones.")
     case, *hull = lab.hull(identity, front_half, DEPTH)
     fy = lab.front_y(front_half)
     baffle_half = (front_half[0] - MARGIN - lab.BORDER, front_half[1] - MARGIN - lab.BORDER)
@@ -99,27 +102,15 @@ def speaker_cabinet(channel, height=None):
         front += [ring, cone, cap]
         m.lines += [_contact(f"{identity}.{band}_in_surround", ring.identity, cone.identity),
                     _contact(f"{identity}.{band}_cap", cone.identity, cap.identity)]
-    # the volume knob, under the woofer
-    kx, ky = 0.0, bottom + KNOB_Y
-    knob, knob_lines = lab.knob(identity, "volume", kx, ky, face_z, {
-        "control_role": "volume", "control_label": "VOLUME", "law_column": "volume",
-        "control_step": 1.25, "control_multiplicative": True,
-        "label_region": {"center_m": [kx, ky - lab.SCALE_RING[1] - 0.0015 - 0.0032, face_z + 0.0002],
-                         "half_extent_m": [0.012, 0.0032], "normal": list(AXIS)}})
-    front += knob
-    m.lines += knob_lines
-    # the back: the line input, the mains inlet
-    hx, _hy, _hz = lab.case_half(front_half, DEPTH)
-    back = [lab.bnc_jack(identity, "input", 0.0, fy + 0.1, -DEPTH, (0.0, 0.0, -1.0),
-                         label="INPUT", carries="input", flow="in"),
-            *lab.power_inlet(identity, hx - 0.03, lab.FOOT_HEIGHT + 0.04, DEPTH,
-                              rated_w=40.0)]  # provisional nameplate, idling
+    # the back: the spring-clip terminals, low on the back as a bookshelf
+    # speaker's terminal cup sits
+    back = lab.speaker_terminal(identity, "input", 0.0, lab.FOOT_HEIGHT + 0.06, -DEPTH, (0.0, 0.0, -1.0),
+                                label="INPUT", carries="input", flow="in")
     m.parts += [*front, *back]
     m.lines += [_contact(f"{identity}.baffle_holds_{p.identity.rsplit('.', 1)[1]}",
                          baffle.identity, p.identity)
-                for p in front if p.identity.endswith(("_surround", "knob_volume"))]
+                for p in front if p.identity.endswith("_surround")]
     for part in (*hull, *back, baffle, bevel):
-        m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
+        m.lines.append(_contact(f"{identity}.case_to_{part.identity[len(identity) + 1:].replace('.', '_')}",
                                 case.identity, part.identity))
-    lab.fit_ground_block(m)
     return m
