@@ -158,6 +158,17 @@ def test_a_bezel_shell_screws_into_rails_tapped_deep_enough(fix):
     for s in screws:
         a = s.attributes
         assert a["engaged_m"] >= lab.ENGAGE_PER_D * d and a["engaged_m"] <= a["tapped_depth_m"]
+    # flush: nothing stands proud of the shell where a rack rail runs
+    panel = next(p for p in m.parts if p.attributes.get("hull") == "back-panel")
+    hx = panel.half_extent_m[0] + lab.SHEET
+    base = panel.position[1] - panel.half_extent_m[1] - lab.SHEET
+    for s in screws:
+        assert s.attributes["fastener"]["head"] == "flat"
+        (x, y, _z), (ex, ey, _ez) = s.position, s.half_extent_m
+        if fix == "sides":
+            assert abs(x) + ex <= hx + 1e-9
+        else:
+            assert y - ey >= base - lab.SHEET - 1e-9
     # the cover comes off with its screws; the rails stay with the chassis
     nodes = lab.case_open(m.build_graph())["nodes"]
     assert not [n for n in nodes if n.get("hull") == "shell-screw"]

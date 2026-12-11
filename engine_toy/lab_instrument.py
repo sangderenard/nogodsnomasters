@@ -1021,7 +1021,10 @@ def bezel_back(m, *, fix="sides", thread=CASE_SCREW_THREAD):
     tapped to at least ENGAGE_PER_D thread diameters. `fix` "sides": the
     screws go in through the shell's sides; "bottom": the shell's sides
     wrap under the pan and the screws go up into the rails from below.
-    Every connector region then runs edge to edge. Idempotent, in place."""
+    Every connector region then runs edge to edge. The shell's screws are
+    flat (countersunk) heads, flush in a dimple pressed into the sheet: a
+    rack's support rails run along a unit's sides (and it slides on its
+    bottom), so nothing there may stand proud to catch. Idempotent, in place."""
     import fasteners
     if fix not in ("sides", "bottom"):
         raise ValueError(f"bezel fix {fix!r}: 'sides' or 'bottom'")
@@ -1036,6 +1039,8 @@ def bezel_back(m, *, fix="sides", thread=CASE_SCREW_THREAD):
     base = py - phy - SHEET
     behind = pz + phz                                  # the panel's inner face
     d, _ = fasteners.spec(thread)
+    # a flat head's top stands this far over its seat: seat it that far in
+    sink = fasteners.envelope(thread, "flat")[1]
     rails, screws = [], []
     rail_hy = phy - SHEET                              # the pan below, the shell's top above
     for side, name in ((-1, "left"), (1, "right")):
@@ -1051,18 +1056,18 @@ def bezel_back(m, *, fix="sides", thread=CASE_SCREW_THREAD):
             ys = side_screw_heights(phy + SHEET, lo=SHEET + 0.006, top=SHEET + 0.006)
             for k, y in enumerate(ys):
                 screws.append(fasteners.fastener(
-                    f"{ident}.shell_screw_{name}_{k}", (side * hx, base + y, behind + 0.5 * RAIL_D),
-                    (side, 0.0, 0.0), thread=thread, head="pan", material="steel-plate", mass_kg=0.002,
+                    f"{ident}.shell_screw_{name}_{k}", (side * (hx - sink), base + y, behind + 0.5 * RAIL_D),
+                    (side, 0.0, 0.0), thread=thread, head="flat", material="steel-plate", mass_kg=0.002,
                     attributes={"hull": "shell-screw", "into": rail.identity, "tapped_depth_m": depth,
-                                "engaged_m": depth - 0.0005, "min_engaged_m": ENGAGE_PER_D * d}))
+                                "engaged_m": depth - 0.0005, "min_engaged_m": ENGAGE_PER_D * d, "flush": True, "dimple": True}))
         else:
             depth = 2 * rail_hy - 0.002
             screws.append(fasteners.fastener(
-                f"{ident}.shell_screw_{name}", (rx, base - SHEET, behind + 0.5 * RAIL_D),
-                (0.0, -1.0, 0.0), thread=thread, head="pan", material="steel-plate", mass_kg=0.002,
+                f"{ident}.shell_screw_{name}", (rx, base - SHEET + sink, behind + 0.5 * RAIL_D),
+                (0.0, -1.0, 0.0), thread=thread, head="flat", material="steel-plate", mass_kg=0.002,
                 attributes={"hull": "shell-screw", "into": rail.identity,
                             "tapped_depth_m": min(depth, 0.010), "engaged_m": min(depth, 0.010) - 0.0005,
-                            "min_engaged_m": ENGAGE_PER_D * d}))
+                            "min_engaged_m": ENGAGE_PER_D * d, "flush": True, "dimple": True}))
     if fix == "bottom":
         wrap = 0.014                                   # the sides' return under the pan
         path = [list(q) for q in wrapper.attributes["sheet_path_m"]]
