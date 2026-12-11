@@ -45,6 +45,7 @@ HEADS = {
     "socket": (1.5, 1.0),       # ISO 4762 socket cap
     "hex-washer": (2.2, 0.55),  # a flange with a hex on it
     "nut": (1.75, 0.85),        # a hex nut (across flats), on its own
+    "set": (1.0, 0.0),          # a socket set screw: headless, its hex socket flush in its hole
 }
 DRIVES = ("phillips", "slot", "combo", "hex-socket", None)
 #: washer -> (outer diameter, inner, thickness) per major diameter
@@ -71,7 +72,7 @@ def envelope(thread, head, washer=None):
     d, _ = spec(thread)
     hd, hk = HEADS[head]
     r, k = 0.5 * hd * d, hk * d
-    if head == "flat":
+    if head in ("flat", "set"):
         k = 0.02 * d
     if washer is not None:
         wo, _wi, wt = WASHERS[washer]
@@ -148,6 +149,10 @@ def head_profile(thread, head):
         return [(-(R - s), 0), (-(R - s), s), (0, R), (t, R), (t, 0)], 0.95 * R, t
     if head == "socket":
         return [(0, 0), (0, R), (0.92 * k, R), (k, 0.92 * R), (k, 0)], 0.6 * R, k
+    if head == "set":
+        # the screw's end, sunk a hair below the surface it sits in: its thread's crest ring
+        t = 0.02 * d
+        return [(-0.3 * d, 0), (-0.3 * d, R), (t, R), (t, 0)], 0.95 * R, t
     if head == "hex-washer":
         t = 0.14 * d
         return [(0, 0), (0, R), (t, R), (t, 0)], 0.6 * R, k
@@ -300,10 +305,11 @@ def detailed_fasteners(doc):
 
 
 def detailed(doc):
-    """`doc` with every fastener and every BNC detailed: the close-up's
-    drawing."""
+    """`doc` with every fastener, every BNC and every knob and fader
+    (panel_controls) detailed: the close-up's drawing."""
     import lab_instrument as lab
-    return detailed_fasteners(lab.detailed_bnc(doc))
+    import panel_controls
+    return panel_controls.detailed_controls(detailed_fasteners(lab.detailed_bnc(doc)))
 
 
 def with_detail(machine):

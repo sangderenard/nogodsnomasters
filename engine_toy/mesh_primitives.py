@@ -520,7 +520,7 @@ def folded_sheet_mesh(path_uv, thickness: float, center, axis, half_length: floa
 
 def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
                phase_deg: float = 0.0, smooth: bool = True,
-               lobes=None) -> tuple[np.ndarray, np.ndarray]:
+               lobes=None, flat=None) -> tuple[np.ndarray, np.ndarray]:
     """A body turned on a lathe: the profile [(z, r), ...] (z along `axis`
     from `centre`, r from it) revolved through a full turn in `segments`
     steps. Trace the profile the way a turned part's section reads with its
@@ -532,7 +532,8 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
     root_fraction) cuts teeth: on every odd angle step, the profile beyond
     radius from_r is pulled in to root_fraction of its reach (with
     `segments` = twice the teeth, a star washer's teeth or a knurl's ridges);
-    its facets are then shaded flat."""
+    its facets are then shaded flat. `flat`, a distance along `u_dir`: the
+    body is cut by the plane there (a D-shaft's flat, a D-bore's key)."""
     import math
     centre = np.asarray(centre, dtype=np.float64)
     axis = _normalized3(np.asarray(axis, dtype=np.float64))
@@ -563,6 +564,12 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
             ka, kb = k % segments, (k + 1) % segments
             p00, p01 = centre + axis * z0 + ra * reach(r0, ka), centre + axis * z0 + rb * reach(r0, kb)
             p10, p11 = centre + axis * z1 + ra * reach(r1, ka), centre + axis * z1 + rb * reach(r1, kb)
+            if flat is not None:
+                cut = []
+                for p in (p00, p01, p10, p11):
+                    over = float((p - centre) @ u) - flat
+                    cut.append(p - u * over if over > 0.0 else p)
+                p00, p01, p10, p11 = cut
             if smooth:
                 na, nb = axis * nz + ra * nr, axis * nz + rb * nr
             else:
@@ -576,9 +583,9 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
                 if float(cross @ (tn[0] + tn[2])) < 0.0:
                     tri, tn = (a, c, b), (tn[0], tn[2], tn[1])
                     cross = -cross
-                if lobes is not None:
-                    flat = cross / float(np.linalg.norm(cross))
-                    tn = (flat, flat, flat)
+                if lobes is not None or flat is not None:
+                    facet = cross / float(np.linalg.norm(cross))
+                    tn = (facet, facet, facet)
                 verts.extend(tri)
                 norms.extend(tn)
     return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)
