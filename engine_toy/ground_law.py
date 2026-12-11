@@ -1,63 +1,108 @@
-"""The rack's earth: its network, solved once, read every ground row.
+"""The rack's earth as a law: its network, solved in the compiled law.
 
-The earth network is linear and its copper does not change while the rack
-runs: wall earth (the reference) <- the strip's own cord's earth core <- the
-strip's earth bus -> the bond lead -> the rack's earth bar; each instrument's
-chassis on its cord's earth core (to the bus) and on its strap (to the bar);
-each instrument's signal common on its chassis through its ground mode
-(lab_instrument.ground_common_components: the link, the lift's R||C, or a
-floating isolation's); the commons joined by every patch cable's shield.
-What drives it is current into each chassis: the line filter's
-Y-capacitance leaking the outlet's volts in (j w C V, in quadrature with the
-line), and any live-to-chassis fault.
+The rack's earth at mains frequency, a phasor network (circuit_law's
+complex_nodal_law: one linear_solve, which Turing lowers to AbstractTensor's
+LU, every admittance a column, so nothing is solved ahead of the law and
+nothing is re-solved outside it):
 
-So the network is solved exactly once, when the rack is assembled
-(rack_ground.wire_ground, with circuit_graph's nodal solver at mains
-frequency): its transfer impedances, from current into chassis k to every
-node's potential, complex, are this law's parameters
-`z_<node>_<k>_re` / `_im`. The law itself is that matrix times its sources:
+    wall earth (the reference)
+      <- the strip's own cord's earth core            strip_cord_earth_s
+    strip_earth, the strip's earth bus
+      <- the bond lead from the bar's main stud       earth_bond_s
+    rack_bar, the rack's earth bar
+    chassis_<k>, the instrument on outlet k:
+      <- its cord's earth core and its inside bond    outlet_<k>_earth_s
+      <- its strap to the bar, if fitted              strap_<k>_s * strap_<k>_fitted
+    common_<k>, its signal common, on its chassis through its ground mode,
+      the setting chassis_<k>_mode: 0 linked (the link, 2 mohm), 1 lifted
+      (100 ohm || 47 nF), 2 floating (10 Mohm || 100 pF) -- the admittance
+      lab_instrument.ground_common_components gives, at mains frequency
+    junction_<j>, an instrument with no ground terminals (the A/B switch's
+      shells), patch cables' shields meeting there
+    shields: between any two of the commons and junctions, the patched
+      cables' braid conductance (shield_<a>__<b>_s, 0 unpatched)
 
-    V_node = sum_k z_node_k * (j * chassis_k_leak_s * outlet_k_v + chassis_k_fault_a)
+and every node's insulation to the room (INSULATION_S) so a node nothing
+reaches is held, not singular. What drives it is current into each chassis:
+its line filter's Y-capacitance leaking the outlet's volts in, j w C V
+(chassis_<k>_leak_s = w C, outlet_<k>_v the strip's live outlet volts, the
+same placement's column, the phase reference), and any live-to-chassis
+fault (chassis_<k>_fault_a, in phase with the line).
 
-with outlet_k_v the strip's live outlet volts (power_strip_law, the same
-placement's column) as the phase reference; each output is the phasor's
-magnitude (RMS volts). It runs on its own rows, "ground": a table of its own,
-at its own pace, beside the mains frame. Nothing about it is reduced: a
-mode, a strap or a cable changed is a new solve (rack_ground).
+A mode flipped, a strap taken off or a cable patched is a new value in a
+column: the next ground row solves the network as it now is. The outputs
+are RMS volts: each chassis, common and junction, the bar, the strip's
+bus, and each shield pair's hum (`hum_<a>__<b>_v`, the voltage between
+the two commons a cable's shield joins: the ground loop's, riding on its
+signal). rack_ground builds the network's values from the placed
+conductors (`wire_ground`) and solves the same network directly
+(`solve_earth`), the reference this law is checked against.
 
-Nodes: chassis_<k> and common_<k> for the instrument on outlet k (k <
-OUTLETS), rack_bar, strip_earth.
+It runs on the rack's power canvas at its own speed, apart from the signal
+bench, its rows "ground".
 """
+import math
+
 import sympy as sp
 
+from circuit_law import complex_nodal_law, phi_im, phi_re
 from crt_law_kit import s
 from power_strip_law import OUTLETS
 
-NODES = (*(f"chassis_{k}" for k in range(OUTLETS)), *(f"common_{k}" for k in range(OUTLETS)),
-         "rack_bar", "strip_earth")
+#: the canvas: the rack's power, beside the signal bench
+CANVAS = "power"
 
-PARAMS = {**{f"chassis_{k}_leak_s": 0.0 for k in range(OUTLETS)},
+#: instruments without ground terminals a shield may meet at
+JUNCTIONS = 2
+MAINS_HZ = 60.0
+OMEGA = 2.0 * math.pi * MAINS_HZ
+#: each node's insulation to the room (1 Gohm)
+INSULATION_S = 1e-9
+#: the ground modes' components (lab_instrument.ground_common_components)
+LINK_OHM, LIFT_OHM, LIFT_F, FLOAT_OHM, FLOAT_F = 0.002, 100.0, 47e-9, 1e7, 100e-12
+MODES = ("linked", "lifted", "floating")
+
+SHIELD_NODES = (*(f"common_{k}" for k in range(OUTLETS)), *(f"junction_{j}" for j in range(JUNCTIONS)))
+PAIRS = tuple((a, b) for i, a in enumerate(SHIELD_NODES) for b in SHIELD_NODES[i + 1:])
+NODES = (*(f"chassis_{k}" for k in range(OUTLETS)), *SHIELD_NODES, "rack_bar", "strip_earth")
+
+PARAMS = {"strip_cord_earth_s": 1.0 / (2.0 * 0.00828), "earth_bond_s": 0.0,
+          **{f"outlet_{k}_earth_s": 0.0 for k in range(OUTLETS)},
+          **{f"strap_{k}_s": 0.0 for k in range(OUTLETS)},
+          **{f"strap_{k}_fitted": 0.0 for k in range(OUTLETS)},
+          **{f"chassis_{k}_mode": 0.0 for k in range(OUTLETS)},
+          **{f"chassis_{k}_leak_s": 0.0 for k in range(OUTLETS)},
           **{f"chassis_{k}_fault_a": 0.0 for k in range(OUTLETS)},
-          **{f"z_{n}_{k}_{part}": 0.0 for n in NODES for k in range(OUTLETS) for part in ("re", "im")}}
+          **{f"shield_{a}__{b}_s": 0.0 for a, b in PAIRS}}
 
 
-def outputs():
-    """{column: expression} of the earth stage."""
-    out = {}
-    for n in NODES:
-        re = im = sp.Integer(0)
-        for k in range(OUTLETS):
-            v = s(f"outlet_{k}_v")
-            leak = s(f"chassis_{k}_leak_s") * v          # j * leak: the source's imaginary part
-            fault = s(f"chassis_{k}_fault_a")
-            zr, zi = s(f"z_{n}_{k}_re"), s(f"z_{n}_{k}_im")
-            # (zr + j zi) (fault + j leak)
-            re += zr * fault - zi * leak
-            im += zi * fault + zr * leak
-        out[f"{n}_v"] = sp.sqrt(re ** 2 + im ** 2)
-    return out
+def mode_admittance(mode):
+    """(G, B) between a common and its chassis for the setting `mode`."""
+    linked, lifted = mode < sp.Rational(1, 2), mode < sp.Rational(3, 2)
+    g = sp.Piecewise((1 / LINK_OHM, linked), (1 / LIFT_OHM, lifted), (1 / FLOAT_OHM, True))
+    b = sp.Piecewise((0.0, linked), (OMEGA * LIFT_F, lifted), (OMEGA * FLOAT_F, True))
+    return g, b
+
+
+def circuit():
+    """(branches, sources, reference, outputs) for complex_nodal_law."""
+    branches = [("strip_cord_earth", "wall_earth", "strip_earth", s("strip_cord_earth_s"), 0),
+                ("earth_bond", "strip_earth", "rack_bar", s("earth_bond_s"), 0)]
+    sources = []
+    for k in range(OUTLETS):
+        chassis, common = f"chassis_{k}", f"common_{k}"
+        g, b = mode_admittance(s(f"chassis_{k}_mode"))
+        branches += [(f"outlet_{k}_earth", chassis, "strip_earth", s(f"outlet_{k}_earth_s"), 0),
+                     (f"strap_{k}", chassis, "rack_bar", s(f"strap_{k}_s") * s(f"strap_{k}_fitted"), 0),
+                     (f"common_{k}_mode", common, chassis, g, b)]
+        sources.append((chassis, s(f"chassis_{k}_fault_a"), s(f"chassis_{k}_leak_s") * s(f"outlet_{k}_v")))
+    branches += [(f"shield_{a}__{b}", a, b, s(f"shield_{a}__{b}_s"), 0) for a, b in PAIRS]
+    branches += [(f"{n}_insulation", n, "wall_earth", INSULATION_S, 0) for n in NODES]
+    mag = lambda re, im: sp.sqrt(re ** 2 + im ** 2)  # noqa: E731
+    outputs = {f"{n}_v": mag(phi_re(n), phi_im(n)) for n in NODES}
+    outputs.update({f"hum_{a}__{b}_v": mag(phi_re(a) - phi_re(b), phi_im(a) - phi_im(b)) for a, b in PAIRS})
+    return branches, sources, "wall_earth", outputs
 
 
 def stage_laws():
-    return {"earth": [sp.Eq(sp.Symbol(name, real=True), expr, evaluate=False)
-                      for name, expr in outputs().items()]}
+    return {"earth": complex_nodal_law(*circuit())}

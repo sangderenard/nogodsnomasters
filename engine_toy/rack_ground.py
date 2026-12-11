@@ -20,22 +20,24 @@ the bond, the bar, each chassis on its cord's earth core (plus its internal
 bond) and its strap, each common on its chassis through its mode's
 components, every patch cable's shield between the commons it joins (an
 instrument with no ground terminals, the passive A/B switch, is a node of
-its own its shields meet at). `wire_ground` solves it with circuit_graph at
-mains frequency for unit current into each chassis and writes the transfer
-impedances into ground_law's parameters on the strip's earth bus: the
-static solve the "ground" rows read. Change a mode (`set_ground_mode`) or a
-strap and wire again.
+its own its shields meet at).
+
+The running rack solves that network itself: ground_law is the network as
+a compiled nodal law, every admittance a column. `wire_ground` only writes
+the columns' values from the placed conductors when the rack is assembled
+(slot k is the instrument on outlet k); `set_ground_mode`, `unstrap` and
+`unpatch` change values, as a user flipping a mode or pulling a strap or a
+cable does at run time. `solve_earth` solves the network directly with
+circuit_graph: the reference the compiled law is checked against.
 """
 from __future__ import annotations
 
 import math
 
-import numpy as np
-
+import ground_law
 import lab_instrument as lab
 import power_strip_law
-from circuit_graph import Branch, CircuitGraph, CurrentSource, assemble
-from ground_law import NODES, OUTLETS
+from circuit_graph import Branch, assemble
 from light_table_cabling import _routed_lead, authored
 from rack_power import _copper, plugged
 
@@ -46,8 +48,8 @@ STRAP_AWG = 12
 #: a patch cable's shield: RG-58/U braid, about 16 mohm a metre, and the
 #: two mated BNC shells
 COAX_SHIELD_OHM_PER_M, BNC_SHELL_OHM = 0.0161, 0.002
-#: what keeps an isolated node defined: its insulation to the room
-INSULATION_OHM = 1e12
+#: what keeps an isolated node defined: its insulation to the room (the law's)
+INSULATION_OHM = 1.0 / ground_law.INSULATION_S
 #: a screw terminal's contact
 TERMINAL_OHM = 0.0005
 REFERENCE = "wall_earth"
@@ -183,61 +185,77 @@ def earth_circuit(doc, faults=None, outlet_v=None):
     return circuit, injections, slots
 
 
-def _slot_node(name, slots):
-    """A ground_law node name -> the circuit's node (None: no instrument)."""
-    if name in ("rack_bar", "strip_earth"):
-        return name
-    kind, k = name.rsplit("_", 1)
-    pl = slots.get(int(k))
-    return f"{kind}@{pl}" if pl is not None else None
-
-
-def transfer(doc):
-    """({law node: {k: complex ohms}}, slots, circuit): the potential at
-    every ground_law node per ampere into chassis k."""
-    circuit, _inj, slots = earth_circuit(doc)
-    have = set(circuit.nodes)
-    out = {n: {} for n in NODES}
-    for k, pl in slots.items():
-        src = f"chassis@{pl}"
-        if src not in have:
-            continue
-        phi = circuit.solve(lab.MAINS_HZ, reference=REFERENCE, injected={src: 1.0 + 0j})
-        for n in NODES:
-            node = _slot_node(n, slots)
-            if node is not None and node in phi:
-                out[n][k] = complex(phi[node])
-    return out, slots, circuit
-
-
 def ground_law_node(doc):
     return next((n for n in doc["nodes"] if (n.get("law") or {}).get("module") == "ground_law"), None)
 
 
+def slots_of(doc):
+    """({outlet k: placement}, {junction j: placement}): which instrument
+    each of ground_law's chassis/common and junction nodes is."""
+    blocks = ground_blocks(doc)
+    slots = {k: pl for pl, (k, _run) in plugged(doc).items() if pl in blocks}
+    passive = sorted({p for _n, a, b, _o in _shield_runs(doc) for p in (a, b) if p not in blocks})
+    if len(passive) > ground_law.JUNCTIONS:
+        raise ValueError(f"{len(passive)} instruments without ground terminals carry shields; "
+                         f"ground_law has {ground_law.JUNCTIONS} junctions")
+    return slots, dict(enumerate(passive))
+
+
+def _law_node_name(placement, slots, junctions):
+    for k, pl in slots.items():
+        if pl == placement:
+            return f"common_{k}"
+    for j, pl in junctions.items():
+        if pl == placement:
+            return f"junction_{j}"
+    return None
+
+
 def wire_ground(doc):
-    """Solve the rack's earth and write it into ground_law's parameters on
-    the strip's earth bus (in place); returns that node, or None."""
+    """Write the rack's earth network's values into ground_law's columns on
+    the strip's earth bus (in place), from the placed conductors: each
+    cord's earth copper and inside bond, each strap's copper (fitted), the
+    bond lead's, each instrument's ground mode and leakage, each patched
+    cable's shield. Values only: the law solves the network itself, every
+    ground row. Returns that node, or None."""
     node = ground_law_node(doc)
     if node is None:
         return None
-    z, slots, _ = transfer(doc)
     params = node["law"].setdefault("parameters", {})
+    params.update({k: v for k, v in ground_law.PARAMS.items() if k not in params})
+    slots, junctions = slots_of(doc)
+    blocks, cords = ground_blocks(doc), plugged(doc)
     w = 2.0 * math.pi * lab.MAINS_HZ
-    blocks = ground_blocks(doc)
-    for k in range(OUTLETS):
+    params["strip_cord_earth_s"] = 1.0 / STRIP_CORD_EARTH_OHM
+    bond = _lead_ohm(doc, "earth_bond")
+    params["earth_bond_s"] = 0.0 if bond is None else 1.0 / (bond + 2 * TERMINAL_OHM)
+    for k in range(ground_law.OUTLETS):
         pl = slots.get(k)
-        leak = blocks[pl]["ground_terminals"]["leakage_f"] if pl in blocks else 0.0
-        params[f"chassis_{k}_leak_s"] = w * leak
-        for n in NODES:
-            v = z[n].get(k, 0j)
-            params[f"z_{n}_{k}_re"], params[f"z_{n}_{k}_im"] = v.real, v.imag
+        terms = blocks[pl]["ground_terminals"] if pl else None
+        strap = _lead_ohm(doc, f"earth_strap_{pl}") if pl else None
+        params[f"outlet_{k}_earth_s"] = (1.0 / (_copper(cords[pl][1], "protective-earth") + terms["bond_ohm"])
+                                         if pl else 0.0)
+        params[f"strap_{k}_s"] = 0.0 if strap is None else 1.0 / (strap + 2 * TERMINAL_OHM)
+        params[f"strap_{k}_fitted"] = 0.0 if strap is None else 1.0
+        params[f"chassis_{k}_mode"] = float(lab.GROUND_MODES.index(terms["mode"])) if pl else 0.0
+        params[f"chassis_{k}_leak_s"] = w * terms["leakage_f"] if pl else 0.0
+    for a, b in ground_law.PAIRS:
+        params[f"shield_{a}__{b}_s"] = 0.0
+    for _name, a, b, ohm in _shield_runs(doc):
+        na, nb = (_law_node_name(p, slots, junctions) for p in (a, b))
+        if na is None or nb is None or na == nb:
+            continue
+        pair = tuple(sorted((na, nb), key=ground_law.SHIELD_NODES.index))
+        params[f"shield_{pair[0]}__{pair[1]}_s"] += 1.0 / ohm
     node["law"]["slots"] = {str(k): pl for k, pl in slots.items()}
+    node["law"]["junctions"] = {str(j): pl for j, pl in junctions.items()}
     return node
 
 
 def solve_earth(doc, faults=None, outlet_v=None):
     """The reference: every node's potential (complex volts) solved directly
-    from the network with its sources (what the compiled law must give)."""
+    from the placed network with its sources (what the compiled law must
+    give), by circuit_graph."""
     circuit, injections, _slots = earth_circuit(doc, faults, outlet_v)
     return circuit.solve(lab.MAINS_HZ, reference=REFERENCE, injected=injections)
 
@@ -252,29 +270,56 @@ def cable_hum(doc, outlet_v=None):
             for name, a, b, _ohm in _shield_runs(doc)}
 
 
+def _slot(doc, placement):
+    node = ground_law_node(doc)
+    k = next((int(k) for k, pl in node["law"]["slots"].items() if pl == placement), None)
+    if k is None:
+        raise ValueError(f"{placement}: not on the rack's earth")
+    return node["law"]["parameters"], k
+
+
 def set_ground_mode(doc, placement, mode):
-    """Set one placed instrument's ground mode in an assembled rack's graph
-    (in place) and re-solve: its block's declaration, its link bar shown
-    only when linked (a link taken out is kept, out of view, in the
-    instrument's spares)."""
+    """Flip one placed instrument's ground mode (in place): the value of its
+    column `chassis_<k>_mode`, which is all the running law needs, and its
+    block's declaration and link bar in view (what the reference reads and
+    the photograph shows)."""
     if mode not in lab.GROUND_MODES:
         raise ValueError(f"ground mode {mode!r}: one of {lab.GROUND_MODES}")
-    block = ground_blocks(doc).get(placement)
-    if block is None:
-        raise ValueError(f"{placement}: no ground terminals")
-    block["ground_terminals"]["mode"] = mode
+    params, k = _slot(doc, placement)
+    params[f"chassis_{k}_mode"] = float(lab.GROUND_MODES.index(mode))
+    ground_blocks(doc)[placement]["ground_terminals"]["mode"] = mode
     for n in doc["nodes"]:
         if n.get("placement") == placement and n.get("part_role") == "ground-link":
             n["in_view"] = mode == "linked"
-    wire_ground(doc)
     return doc
 
 
 def unstrap(doc, placement):
-    """Take one instrument's strap off (in place) and re-solve: its earth
-    then is its cord's alone."""
+    """Take one instrument's strap off (in place): `strap_<k>_fitted` 0, and
+    the strap out of the graph."""
+    params, k = _slot(doc, placement)
+    params[f"strap_{k}_fitted"] = 0.0
     prefix = f"earth_strap_{placement}/"
     doc["nodes"] = [n for n in doc["nodes"] if not n["identity"].startswith(prefix)]
     doc["edges"] = [e for e in doc["edges"] if not e["identity"].startswith(prefix)]
-    wire_ground(doc)
+    return doc
+
+
+def unpatch(doc, cable):
+    """Take one patch cable out (in place): its shield's conductance off its
+    pair's column, and the cable out of the graph."""
+    node = ground_law_node(doc)
+    slots = {int(k): pl for k, pl in node["law"]["slots"].items()}
+    junctions = {int(j): pl for j, pl in node["law"]["junctions"].items()}
+    for name, a, b, ohm in _shield_runs(doc):
+        if name != cable:
+            continue
+        na, nb = (_law_node_name(p, slots, junctions) for p in (a, b))
+        if na is not None and nb is not None and na != nb:
+            pair = tuple(sorted((na, nb), key=ground_law.SHIELD_NODES.index))
+            column = f"shield_{pair[0]}__{pair[1]}_s"
+            node["law"]["parameters"][column] = max(0.0, node["law"]["parameters"][column] - 1.0 / ohm)
+    prefix = f"{cable}/"
+    doc["nodes"] = [n for n in doc["nodes"] if not n["identity"].startswith(prefix)]
+    doc["edges"] = [e for e in doc["edges"] if not e["identity"].startswith(prefix)]
     return doc

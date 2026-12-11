@@ -123,42 +123,89 @@ def test_every_instrument_is_strapped_to_the_bar_and_the_bar_to_the_strip(rack):
     assert rack_ground._lead_ohm(rack, "earth_bond") is not None
 
 
-def _law_potentials(doc, outlet_v):
+def _earth_law(doc, outlet_v=120.0, faults=None):
+    """ground_law's outputs at the columns wire_ground and the helpers set,
+    its one linear solve done by numpy (as test_rack_power does the strip's)."""
+    from src.common.tensors.symbolic_linalg import LinearSolve, LinearSolveComponent
     node = rack_ground.ground_law_node(doc)
+    slots = {pl: int(k) for k, pl in node["law"]["slots"].items()}
     values = {**ground_law.PARAMS, **node["law"]["parameters"],
-              **{f"outlet_{k}_v": outlet_v for k in range(ground_law.OUTLETS)}}
-    subs = {sp.Symbol(k, real=True): v for k, v in values.items()}
-    return {str(eq.lhs): float(eq.rhs.xreplace(subs))
-            for eq in ground_law.stage_laws()["earth"]}, node["law"]["slots"]
+              **{f"outlet_{k}_v": outlet_v for k in range(ground_law.OUTLETS)},
+              **{f"chassis_{slots[pl]}_fault_a": a for pl, a in (faults or {}).items()}}
+    sub = {sp.Symbol(k, real=True): v for k, v in values.items()}
+    eqs = _EARTH[0] if _EARTH else _EARTH.append(ground_law.stage_laws()["earth"]) or _EARTH[0]
+    solve = next(iter(eqs[0].rhs.atoms(LinearSolve)))
+    x = np.linalg.solve(np.array(solve.matrix.xreplace(sub).tolist(), dtype=float),
+                        np.array(solve.rhs.xreplace(sub).tolist(), dtype=float).ravel())
+    comp = {c: x[c.index] for e in eqs for c in e.rhs.atoms(LinearSolveComponent)}
+    return {str(e.lhs): float(e.rhs.xreplace(comp).xreplace(sub)) for e in eqs}, node["law"]
 
 
-def test_the_earth_law_is_the_network_solved(rack):
-    law, slots = _law_potentials(rack, 120.0)
-    ref = rack_ground.solve_earth(rack)
-    assert slots
-    for k, pl in slots.items():
+_EARTH = []
+
+
+def _agrees(doc, faults=None):
+    law, meta = _earth_law(doc, faults=faults)
+    ref = rack_ground.solve_earth(doc, faults=faults)
+    assert meta["slots"]
+    for k, pl in meta["slots"].items():
         for kind in ("chassis", "common"):
-            assert law[f"{kind}_{k}_v"] == pytest.approx(abs(ref[f"{kind}@{pl}"]), rel=1e-6, abs=1e-12)
-    assert law["rack_bar_v"] == pytest.approx(abs(ref["rack_bar"]), rel=1e-6)
+            want = abs(ref[f"{kind}@{pl}"])
+            assert law[f"{kind}_{k}_v"] == pytest.approx(want, rel=1e-6, abs=1e-12), (kind, pl)
+    assert law["rack_bar_v"] == pytest.approx(abs(ref["rack_bar"]), rel=1e-6, abs=1e-12)
+    assert law["strip_earth_v"] == pytest.approx(abs(ref["strip_earth"]), rel=1e-6, abs=1e-12)
+    return law, meta
+
+
+def test_the_earth_law_is_a_nodal_law_on_the_power_canvas():
+    from src.common.tensors.symbolic_linalg import LinearSolve
+    assert ground_law.CANVAS == "power"
+    eqs = ground_law.stage_laws()["earth"]
+    assert len({a for e in eqs for a in e.rhs.atoms(LinearSolve)}) == 1
+    # its modes are the terminals' own components
+    for mode, comps in (("linked", [("resistor", ground_law.LINK_OHM)]),
+                        ("lifted", [("resistor", ground_law.LIFT_OHM), ("capacitor", ground_law.LIFT_F)]),
+                        ("floating", [("resistor", ground_law.FLOAT_OHM), ("capacitor", ground_law.FLOAT_F)])):
+        assert lab.ground_common_components(mode) == comps
+
+
+def test_the_earth_law_solves_the_network_the_placed_conductors_make(rack):
+    law, _meta = _agrees(rack)
     # leakage only: microvolts to millivolts on the chassis, never more
     assert 0.0 < law["rack_bar_v"] < 0.05
 
 
-def test_lifting_a_ground_opens_its_loop(rack):
+@pytest.mark.parametrize("mode", ["lifted", "floating"])
+def test_a_ground_mode_is_a_column_and_the_law_follows_it(rack, mode):
     doc = copy.deepcopy(rack)
-    before = rack_ground.cable_hum(doc)
     pl = next(iter(rack_ground.ground_blocks(doc)))
-    rack_ground.set_ground_mode(doc, pl, "floating")
-    after = rack_ground.cable_hum(doc)
-    common = rack_ground.solve_earth(doc)
-    chassis = rack_ground.solve_earth(rack)
-    assert common[f"chassis@{pl}"] != chassis[f"chassis@{pl}"] or before != after
+    before, meta = _earth_law(doc)
+    rack_ground.set_ground_mode(doc, pl, mode)
+    after, _ = _agrees(doc)
+    k = next(k for k, p in meta["slots"].items() if p == pl)
+    assert after[f"common_{k}_v"] != pytest.approx(before[f"common_{k}_v"], rel=1e-9)
     link = [n for n in doc["nodes"] if n.get("placement") == pl and n.get("part_role") == "ground-link"]
     assert link and link[0]["in_view"] is False
 
 
+def test_a_strap_taken_off_is_a_column_and_the_law_follows_it(rack):
+    doc = copy.deepcopy(rack)
+    pl = next(iter(rack_ground.ground_blocks(doc)))
+    rack_ground.unstrap(doc, pl)
+    _agrees(doc)
+
+
+def test_a_cable_unpatched_is_a_column_and_the_law_follows_it(rack):
+    doc = copy.deepcopy(rack)
+    runs = rack_ground._shield_runs(doc)
+    assert runs
+    rack_ground.unpatch(doc, runs[0][0])
+    _agrees(doc)
+
+
 def test_a_fault_lifts_the_chassis_and_the_earth_carries_it(rack):
     pl = next(iter(rack_ground.ground_blocks(rack)))
-    phi = rack_ground.solve_earth(rack, faults={pl: 10.0})
+    law, meta = _agrees(rack, faults={pl: 10.0})
+    k = next(k for k, p in meta["slots"].items() if p == pl)
     # 10 A through milliohms of earth: tens of millivolts, not mains
-    assert 0.001 < abs(phi[f"chassis@{pl}"]) < 1.0
+    assert 0.001 < law[f"chassis_{k}_v"] < 1.0
