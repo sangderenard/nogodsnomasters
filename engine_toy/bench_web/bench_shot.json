@@ -391,7 +391,7 @@
     }
    ],
    "shopDimmer": 1,
-   "houseDimmer": 0,
+   "houseDimmer": 1,
    "allOut": false,
    "solo": null,
    "craneX": 0,
