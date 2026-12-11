@@ -18,7 +18,7 @@ What it declares for a page:
             column it sets.
   inputs    X IN and Y IN, summed into X OUT and Y OUT (a tone generator
             patched in moves the picture); on the back, R, G and B IN.
-  outputs   X OUT, Y OUT, Z OUT and SYNC BNCs and a GND post in the row;
+  outputs   X OUT, Y OUT, Z OUT and SYNC BNCs in the row (the ground is the earth block on the back);
             on the back, Z R, Z G and Z B OUT (a colour tube's three guns),
             REF IN and REF OUT (the 10 MHz clock: on a bench
             the raster source is the lead, its frame timing the one the
@@ -36,7 +36,7 @@ PANEL_MARGIN = tone.PANEL_MARGIN
 FASCIA_INSET = tone.FASCIA_INSET
 LABEL_HALF, SOCKET_LABEL_HALF, LABEL_GAP = tone.LABEL_HALF, tone.SOCKET_LABEL_HALF, tone.LABEL_GAP
 #: the knobs (SIZE X, SIZE Y, CONTRAST, H HOLD, CHANNEL, SCAN), then the
-#: sockets and GND
+#: sockets
 KNOBS = (("size_x", "SIZE X", "raster_x_amplitude", 0.05, False),
          ("size_y", "SIZE Y", "raster_y_amplitude", 0.05, False),
          ("contrast", "CONTRAST", "raster_z_white", 0.5, False),
@@ -54,11 +54,11 @@ BACK_SOCKETS = (*((f"video_{c}", f"{WIRE_LABEL[c]} IN", f"raster_video_{c}", "in
                 *((f"z_{c}_output", f"Z {WIRE_LABEL[c]} OUT", f"raster_z_{c}", "out") for c in crt_video.COLOURS))
 OUTPUTS = (("x_output", "X OUT", "raster_x"), ("y_output", "Y OUT", "raster_y"),
            ("z_output", "Z OUT", "raster_z"), ("sync_output", "SYNC", "raster_sync"))
-#: the row: the knobs, the sockets, GND; an item's width is the larger of
+#: the row: the knobs, then the sockets; an item's width is the larger of
 #: its body's and its label's
 ITEM_HALF_WIDTHS = (*(max(lab.SCALE_RING[1], LABEL_HALF[0]),) * len(KNOBS),
-                    *(max(lab.BNC_RADIUS, lab.POST_RADIUS, SOCKET_LABEL_HALF[0]),)
-                    * (len(INPUTS) + len(OUTPUTS) + 1))
+                    *(max(lab.BNC_RADIUS, SOCKET_LABEL_HALF[0]),)
+                    * (len(INPUTS) + len(OUTPUTS)))
 ROW_HALF_HEIGHT = lab.SCALE_RING[1]
 FASCIA_HALF, ITEM_X = lab.control_strip(ITEM_HALF_WIDTHS, row_half_height=ROW_HALF_HEIGHT,
                                         label_band=tone.LABEL_BAND, inset=FASCIA_INSET)
@@ -71,7 +71,7 @@ ROW_Y = FRONT_Y
 
 
 def cell_x(k):
-    """The centre x of the k-th item: the knobs, the sockets, GND."""
+    """The centre x of the k-th item: the knobs, then the sockets."""
     return ITEM_X[k]
 
 
@@ -107,16 +107,13 @@ def raster_source(mount=None):
         m.parts += parts
         m.lines += [*lines, _contact(f"{identity}.fascia_holds_{role}", fascia.identity,
                                      parts[0].identity)]
-    # ---- the outputs and the ground post
+    # ---- the inputs and outputs
     sockets = []
     for k, (name, label, column, flow) in enumerate(
             [(*i, "in") for i in INPUTS] + [(*o, "out") for o in OUTPUTS]):
         x = cell_x(len(KNOBS) + k)
         sockets.append(lab.bnc_jack(identity, name, x, ROW_Y, FACE_Z, AXIS, label=label,
                                     carries=column, flow=flow,
-                                    label_region=label_region(x, SOCKET_LABEL_HALF)))
-    x = cell_x(len(KNOBS) + len(INPUTS) + len(OUTPUTS))
-    sockets.append(lab.binding_post(identity, "ground_post", x, ROW_Y, FACE_Z, label="GND",
                                     label_region=label_region(x, SOCKET_LABEL_HALF)))
     m.parts += sockets
     m.lines += [_contact(f"{identity}.fascia_holds_{p.identity.rsplit('.', 1)[1]}", fascia.identity,

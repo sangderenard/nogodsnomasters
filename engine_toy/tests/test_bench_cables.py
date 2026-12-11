@@ -53,7 +53,7 @@ def test_a_generator_stacked_on_the_scope_patches_into_ch1():
 
 def test_a_cable_only_plugs_into_bnc_sockets():
     gen = _ports(tone.tone_generator().build_graph())
-    post = gen["tone-generator.ground_post.post"]
+    post = gen["tone-generator.ground_chassis_screw.contact"]
     out = gen["tone-generator.output.centre"]
     with pytest.raises(ValueError, match="BNC"):
         bnc_cable("bad", {**out, "role": out["port_role"]}, {**post, "role": post["port_role"]})

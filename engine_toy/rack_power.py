@@ -71,6 +71,30 @@ def power_strip(height, *, x, z, bottom):
         outlet.ports += lab.mains_contacts(outlet.identity, x, y, face - OUTLET_HALF[2], -1.0, "output")
         m.parts.append(outlet)
         m.lines.append(_contact(f"{identity}.body_holds_outlet_{k}", body.identity, outlet.identity))
+    # its earth bus's terminal: a green screw at its foot, the end the rack's
+    # earth lead lands on (rack_ground)
+    import fasteners
+    import numpy as np
+    from assembly_ports import PartPort
+    screw = fasteners.fastener(f"{identity}.earth_screw", (x, bottom + 0.012, z - hz), (0.0, 0.0, -1.0),
+                               thread="10-32", head="hex-washer", drive="slot",
+                               material="green-earth-screw", part_role="ground-terminal")
+    _r, k = fasteners.envelope("10-32", "hex-washer")
+    screw.ports.append(PartPort(f"{screw.identity}.contact", screw.identity, "electrical-contact",
+                                np.array((x, bottom + 0.012, z - hz - k)), np.array((0.0, 0.0, -1.0)),
+                                0.002, False, fluid="electricity", role="strip-earth"))
+    # the earth bus inside the body: its law is the rack's earth network
+    # (ground_law), a table of its own on its own rows, "ground", so the
+    # earth runs at its own pace beside the mains frame and never holds it
+    bus = MachinePart(f"{identity}.earth_bus", "structural-member", (x, bottom + 0.5 * height, z),
+                      (0.003, 0.5 * height - 0.004, 0.001), mass_kg=0.05, material="copper",
+                      part_role="circuit-board",
+                      attributes={"in_view": False,
+                                  "law": {"module": "ground_law", "stages": ["earth"],
+                                          "rows": "ground", "parameters": {}}})
+    m.parts += [screw, bus]
+    m.lines += [_contact(f"{identity}.body_holds_earth_screw", body.identity, screw.identity),
+                _contact(f"{identity}.earth_bus_to_screw", bus.identity, screw.identity)]
     return m
 
 

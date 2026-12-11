@@ -23,8 +23,8 @@ page channel an instance drives is the instance's, not the instrument's:
   am in,    BNC inputs carrying "am_input" and "fm_input": another
   fm in     instrument's output patched in modulates this one.
   output    a BNC jack carrying "output"; SYNC, a BNC carrying "sync" (a
-            square wave in step with the tone, for a scope's EXT TRIG); GND,
-            a binding post.
+            square wave in step with the tone, for a scope's EXT TRIG). The
+            ground is on the back, at the earth terminal block.
   back      REF IN and REF OUT, BNCs carrying the 10 MHz "ref" clock that
             locks generators to each other, and the mains inlet.
 
@@ -56,11 +56,11 @@ LABEL_GAP = 0.0015
 READOUT_HALF = (0.034, 0.0085)
 #: the readout's black bezel round its window
 BEZEL = 0.003
-#: the row: the readout, the wave, coarse and fine knobs, then OUTPUT, SYNC
-#: and GND; an item's width is the larger of its body's and its label's
+#: the row: the readout, the wave, coarse and fine knobs, then OUTPUT and
+#: SYNC; an item's width is the larger of its body's and its label's
 ITEM_HALF_WIDTHS = (READOUT_HALF[0] + BEZEL,
                     *(max(lab.SCALE_RING[1], LABEL_HALF[0]),) * 5,
-                    *(max(lab.BNC_RADIUS, lab.POST_RADIUS, SOCKET_LABEL_HALF[0]),) * 5)
+                    *(max(lab.BNC_RADIUS, SOCKET_LABEL_HALF[0]),) * 4)
 ROW_HALF_HEIGHT = max(READOUT_HALF[1] + BEZEL, lab.SCALE_RING[1])
 LABEL_BAND = LABEL_GAP + 2 * LABEL_HALF[1]
 FASCIA_HALF, ITEM_X = lab.control_strip(ITEM_HALF_WIDTHS, row_half_height=ROW_HALF_HEIGHT,
@@ -76,7 +76,7 @@ ROW_Y = FRONT_Y
 
 def cell_x(k):
     """The centre x of the k-th control cell: 0 wave, 1 coarse, 2 fine, 3 AM
-    depth, 4 FM deviation, 5 AM IN, 6 FM IN, 7 output, 8 sync, 9 ground."""
+    depth, 4 FM deviation, 5 AM IN, 6 FM IN, 7 output, 8 sync."""
     return ITEM_X[k + 1]
 
 
@@ -91,7 +91,7 @@ def control_row(identity, fascia_id, ox, oy, face_z, *, lcd_glyphs=None, lcd_k=F
                 labels="below"):
     """The generator's one control row on a fascia (`fascia_id`) whose face is
     at `face_z`, the row's centre at (ox, oy): the readout under its glass in
-    its bezel, the five knobs, the AM and FM inputs, OUTPUT, SYNC and GND, as
+    its bezel, the five knobs, the AM and FM inputs, OUTPUT and SYNC, as
     (parts, lines). Shared by the generator (on its own fascia) and its insert
     (tone_cell, on a faceplate of its own). `labels`: "below" keeps each
     control's label region under it, "above" over it (the top cell of a
@@ -159,7 +159,7 @@ def control_row(identity, fascia_id, ox, oy, face_z, *, lcd_glyphs=None, lcd_k=F
         parts += knob
         lines += [*knob_lines, _contact(f"{identity}.fascia_holds_{role}", fascia_id,
                                         knob[0].identity)]
-    # ---- the outputs and the ground post, last in the row
+    # ---- the inputs and outputs, last in the row
     region = lambda k: label_region(cell_x(k), oy, lab.SCALE_RING[1], SOCKET_LABEL_HALF)  # noqa: E731
     am_in = lab.bnc_jack(identity, "am_input", cell_x(5), oy, face_z, AXIS, label="AM IN",
                          carries="am_input", flow="in", label_region=region(5))
@@ -169,9 +169,7 @@ def control_row(identity, fascia_id, ox, oy, face_z, *, lcd_glyphs=None, lcd_k=F
                           carries="output", flow="out", label_region=region(7))
     sync = lab.bnc_jack(identity, "sync_output", cell_x(8), oy, face_z, AXIS, label="SYNC",
                         carries="sync", flow="out", label_region=region(8))
-    post = lab.binding_post(identity, "ground_post", cell_x(9), oy, face_z, label="GND",
-                            label_region=region(9))
-    sockets = (am_in, fm_in, output, sync, post)
+    sockets = (am_in, fm_in, output, sync)
     parts += sockets
     lines += [_contact(f"{identity}.fascia_holds_{p.identity.rsplit('.', 1)[1]}", fascia_id,
                        p.identity) for p in sockets]
@@ -233,7 +231,7 @@ def tone_cell(bay="tone", *, lcd_glyphs=None, lcd_k=False, labels="below"):
     identity = "tone-cell"
     m = _machine(identity, "Tone cell",
                  "The tone generator's insert: a frequency readout, waveform switch, coarse and "
-                 "fine tuning, AM and FM depth, AM IN, FM IN, OUTPUT, SYNC and GND on one "
+                 "fine tuning, AM and FM depth, AM IN, FM IN, OUTPUT and SYNC on one "
                  "faceplate, its oscillator card behind.")
     above, below = cell_half_height(labels)
     half = (FASCIA_HALF[0], 0.5 * (above + below), 0.5 * CELL_PLATE)

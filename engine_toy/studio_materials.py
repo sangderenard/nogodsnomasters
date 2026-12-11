@@ -104,6 +104,9 @@ BRIDGE = {
     "nickel-plate": {"studio": "metal_chrome", "optical": None, "milspec": None, "em": None},
     "gold-plate": {"studio": "metal_gold", "optical": None, "milspec": None, "em": None},
     "ptfe": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
+    # an earth terminal's green screw (lab_instrument.ground_block)
+    "green-earth-screw": {"studio": "reference_green_matte", "optical": None, "milspec": None,
+                          "em": None},
     # signal_ports.build_signal_jack's body until a jack part is chosen
     "unresolved-polymer": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                            "em": None},

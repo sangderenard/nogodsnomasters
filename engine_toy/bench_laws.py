@@ -60,7 +60,8 @@ KIND_PARAMETERS = {
     "speaker-cabinet": lambda: dict(importlib.import_module("crt_speaker").PARAMS),
     "av-receiver": lambda: dict(importlib.import_module("crt_amplifier").PARAMS),
     "vu-meter": lambda: dict(importlib.import_module("vu_meter_law").PARAMS),
-    "power-strip": lambda: dict(importlib.import_module("power_strip_law").PARAMS),
+    "power-strip": lambda: {**importlib.import_module("power_strip_law").PARAMS,
+                            **importlib.import_module("ground_law").PARAMS},
 }
 
 

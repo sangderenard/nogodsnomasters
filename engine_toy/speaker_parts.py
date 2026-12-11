@@ -121,4 +121,5 @@ def speaker_cabinet(channel, height=None):
     for part in (*hull, *back, baffle, bevel):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
                                 case.identity, part.identity))
+    lab.fit_ground_block(m)
     return m

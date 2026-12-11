@@ -101,6 +101,7 @@ def equipment_rack(units, depth=REAR_RAILS):
                 rail.ports.append(PartPort(f"{rail.identity}.unit_{u}", rail.identity, "structural-mount",
                                            np.array((sign * holes_x, low + u * lab.RACK_U + lab.RACK_HOLES[0], 0.0)),
                                            np.array(AXIS), 0.003, True, role="rack-rail"))
+    earth_bar(m, units, back, rail_x)
     for k, (sx, sz) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
         foot = MachinePart(f"{identity}.foot_{k}", "structural-member",
                            (sx * (OUTSIDE_HALF - 0.04), 0.5 * FOOT_HEIGHT, zc + sz * (0.5 * depth - 0.04)),
@@ -115,6 +116,76 @@ def equipment_rack(units, depth=REAR_RAILS):
     plinth.ports.append(PartPort(f"{plinth.identity}.contact", plinth.identity, "structural-mount",
                                  np.zeros(3), np.array((0.0, -1.0, 0.0)), 0.3, True, role="ground-anchor"))
     return m
+
+
+#: the rack's earth bar: a tinned copper bar 3/4" x 3/16" on the front face
+#: of the rear right rail, bolted through the rail's holes at its ends with
+#: star washers that bite through the paint (it bonds the frame); a tapped
+#: hole for a strap at every unit, at the unit's middle hole height, each
+#: with its 10-32 screw and star washer; at its foot the rack's main earth
+#: stud (1/4-20, its nut and star washer), the strip's earth lead's
+EARTH_BAR_HALF = (0.5 * 0.01905, None, 0.5 * 0.0048)
+EARTH_TAP_THREAD, EARTH_STUD_THREAD = "10-32", "1/4-20"
+#: the bar's foot: below the lowest unit, room for the stud
+EARTH_STUD_DROP = 0.016
+
+
+def earth_bar(m, units, back, rail_x):
+    """Fit the rack's earth bar (see EARTH_BAR_HALF) to `m`, in place: the
+    bar, its taps (contacts of role "rack-ground", one per unit, facing the
+    units) and its main stud (role "rack-earth-stud")."""
+    import fasteners
+    identity = m.identity
+    hx, _, hz = EARTH_BAR_HALF
+    low = bottom_of_units() - EARTH_STUD_DROP
+    high = bottom_of_units() + units * lab.RACK_U
+    x = rail_x
+    face = back + RAIL_SHEET                 # the rear rail's front face
+    bar = MachinePart(f"{identity}.earth_bar", "structural-member",
+                      (x, 0.5 * (low + high), face + hz), (hx, 0.5 * (high - low), hz),
+                      mass_kg=_box_mass((2 * hx, high - low, 2 * hz), 8900.0), material="copper",
+                      part_role="earth-bar",
+                      attributes={"earth_bar": {"taps": units, "tap_thread": EARTH_TAP_THREAD,
+                                                "stud_thread": EARTH_STUD_THREAD}})
+    m.parts.append(bar)
+    rail = f"{identity}.rear_rail_right"
+    m.lines.append(_contact(f"{identity}.rail_holds_earth_bar", rail, bar.identity))
+    top = face + 2 * hz
+    # bolted to the rail at both ends, through its holes
+    for k, y in enumerate((bottom_of_units() + lab.RACK_HOLES[0],
+                           bottom_of_units() + (units - 1) * lab.RACK_U + lab.RACK_HOLES[1])):
+        bolt = fasteners.fastener(f"{identity}.earth_bar_bolt_{k}", (x, y, top), AXIS,
+                                  thread=EARTH_TAP_THREAD, head="hex-washer", drive="slot",
+                                  washer="star", material="nickel-plate")
+        m.parts.append(bolt)
+        m.lines.append(_contact(f"{identity}.earth_bar_bolt_{k}_in", bar.identity, bolt.identity))
+    # a tap for every unit, offset from the bolts' line toward the opening
+    tx = x - 0.4 * hx
+    for u in range(units):
+        y = bottom_of_units() + (u + 0.5) * lab.RACK_U
+        screw = fasteners.fastener(f"{identity}.earth_tap_{u}", (tx, y, top), AXIS,
+                                   thread=EARTH_TAP_THREAD, head="pan", washer="star",
+                                   material="nickel-plate", part_role="earth-tap")
+        _r, k_ = fasteners.envelope(EARTH_TAP_THREAD, "pan", "star")
+        screw.ports.append(PartPort(f"{screw.identity}.contact", screw.identity, "electrical-contact",
+                                    np.array((tx, y, top + k_)), np.array(AXIS), 0.002, False,
+                                    fluid="electricity", role="rack-ground"))
+        screw.attributes["earth_tap"] = u
+        m.parts.append(screw)
+        m.lines.append(_contact(f"{identity}.earth_bar_tap_{u}", bar.identity, screw.identity))
+    # the main stud at the foot: a stud, its star washer and nut
+    sy = low + 0.008
+    stud = fasteners.fastener(f"{identity}.earth_stud", (x, sy, top), AXIS, thread=EARTH_STUD_THREAD,
+                              head="nut", washer="star", material="nickel-plate",
+                              part_role="earth-stud", shank_m=0.006,
+                              attributes={"control_label": "EARTH"})
+    _r, k_ = fasteners.envelope(EARTH_STUD_THREAD, "nut", "star")
+    stud.ports.append(PartPort(f"{stud.identity}.contact", stud.identity, "electrical-contact",
+                               np.array((x, sy, top + k_)), np.array(AXIS), 0.003, False,
+                               fluid="electricity", role="rack-earth-stud"))
+    m.parts.append(stud)
+    m.lines.append(_contact(f"{identity}.earth_bar_stud", bar.identity, stud.identity))
+    return bar
 
 
 def rack_height(units):

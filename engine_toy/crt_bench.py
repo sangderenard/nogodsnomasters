@@ -22,6 +22,7 @@ import half_width_parts as half
 import lab_instrument as lab
 import rack_cabinet
 import rack_parts as rack
+import rack_ground
 import rack_power
 import oscilloscope_parts as scope
 import raster_source_parts as raster
@@ -207,8 +208,16 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     # a cord from the strip to every instrument's inlet (rack_power), routed
     # like the patch cables round the machines and the plugs
     power = [Placement(name, cord, (0.0, 0.0, 0.0)) for name, cord in rack_power.power_cords(doc, machines)]
-    doc = compose([*placements, *cables, *power])
+    # the earth: a strap from every instrument's CHASSIS screw to the rack's
+    # bar, the bar's stud to the strip's earth screw (rack_ground), and the
+    # network solved into the strip's earth law
+    earth = [Placement(name, lead, (0.0, 0.0, 0.0)) for name, lead in rack_ground.earth_straps(doc, machines)]
+    bond = rack_ground.earth_bond(doc)
+    if bond is not None:
+        earth.append(Placement(bond[0], bond[1], (0.0, 0.0, 0.0)))
+    doc = compose([*placements, *cables, *power, *earth])
     rack_power.wire_strip(doc)
+    rack_ground.wire_ground(doc)
     doc.update(identity=identity, label=label, setup=dict(setup or {}))
     return AssembledMachine(identity, label, note, doc)
 

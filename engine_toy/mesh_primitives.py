@@ -519,7 +519,8 @@ def folded_sheet_mesh(path_uv, thickness: float, center, axis, half_length: floa
 
 
 def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
-               phase_deg: float = 0.0, smooth: bool = True) -> tuple[np.ndarray, np.ndarray]:
+               phase_deg: float = 0.0, smooth: bool = True,
+               lobes=None) -> tuple[np.ndarray, np.ndarray]:
     """A body turned on a lathe: the profile [(z, r), ...] (z along `axis`
     from `centre`, r from it) revolved through a full turn in `segments`
     steps. Trace the profile the way a turned part's section reads with its
@@ -527,7 +528,11 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
     (a bore traced back toward the back); each step's outward normal is
     (-dr, dz) in (z, r). `segments` 6 with `smooth` False is a hex (a nut),
     `phase_deg` turning its flats; `u_dir` the direction angle 0 points
-    (perpendicular to the axis; any when None)."""
+    (perpendicular to the axis; any when None). `lobes` = (from_r,
+    root_fraction) cuts teeth: on every odd angle step, the profile beyond
+    radius from_r is pulled in to root_fraction of its reach (with
+    `segments` = twice the teeth, a star washer's teeth or a knurl's ridges);
+    its facets are then shaded flat."""
     import math
     centre = np.asarray(centre, dtype=np.float64)
     axis = _normalized3(np.asarray(axis, dtype=np.float64))
@@ -541,6 +546,12 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
     radial = [math.cos(phase + 2 * math.pi * k / segments) * u +
               math.sin(phase + 2 * math.pi * k / segments) * v for k in range(segments + 1)]
     verts, norms = [], []
+
+    def reach(r, k):
+        if lobes is None or k % 2 == 0 or r <= lobes[0]:
+            return r
+        return lobes[0] + (r - lobes[0]) * lobes[1]
+
     for (z0, r0), (z1, r1) in zip(profile, profile[1:]):
         dz, dr = z1 - z0, r1 - r0
         length = math.hypot(dz, dr)
@@ -549,8 +560,9 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
         nz, nr = -dr / length, dz / length
         for k in range(segments):
             ra, rb = radial[k], radial[k + 1]
-            p00, p01 = centre + axis * z0 + ra * r0, centre + axis * z0 + rb * r0
-            p10, p11 = centre + axis * z1 + ra * r1, centre + axis * z1 + rb * r1
+            ka, kb = k % segments, (k + 1) % segments
+            p00, p01 = centre + axis * z0 + ra * reach(r0, ka), centre + axis * z0 + rb * reach(r0, kb)
+            p10, p11 = centre + axis * z1 + ra * reach(r1, ka), centre + axis * z1 + rb * reach(r1, kb)
             if smooth:
                 na, nb = axis * nz + ra * nr, axis * nz + rb * nr
             else:
@@ -563,6 +575,10 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
                     continue                      # a step on the axis: its sliver has no area
                 if float(cross @ (tn[0] + tn[2])) < 0.0:
                     tri, tn = (a, c, b), (tn[0], tn[2], tn[1])
+                    cross = -cross
+                if lobes is not None:
+                    flat = cross / float(np.linalg.norm(cross))
+                    tn = (flat, flat, flat)
                 verts.extend(tri)
                 norms.extend(tn)
     return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)

@@ -30,6 +30,8 @@ from machines import MachinePart
 SHEET = 0.0012
 BORDER, BORDER_RADIUS, OVERHANG, LIP_DEPTH = 0.008, 0.014, 0.003, 0.008
 WRAPPER_BEND, FLANGE, SCREW_PITCH = 0.004, 0.012, 0.07
+#: the case's screws (fasteners.THREADS): 6-32 pan heads
+CASE_SCREW_THREAD = "6-32"
 #: the raised bevel round a control area: tighter corners
 CONTROL_BEVEL = dict(width=0.005, height=0.006, radius=0.003, outside=0.001)
 FASCIA_PAINT = "black_matte_paint"
@@ -183,11 +185,10 @@ def hull(identity, front_half, depth, *, opening=None):
              for k in range(across + 1)]
     spots += [(side * (hx - 0.5 * FLANGE), FLANGE + (2 * hy - 3 * FLANGE) * k / max(up, 1))
               for side in (-1, 1) for k in range(up + 1)]
-    screws = [MachinePart(f"{identity}.back_screw_{k}", "structural-member", (x, base + y, head_z),
-                          (0.0035, 0.0035, 0.001), mass_kg=0.002, material="steel-plate",
-                          part_role="fastener",
-                          attributes={"shape": "drum", "drum_axis": [0.0, 0.0, -1.0],
-                                      "drum_radius_m": 0.0035, "drum_length_m": 0.002})
+    import fasteners
+    screws = [fasteners.fastener(f"{identity}.back_screw_{k}", (x, base + y, head_z + 0.001),
+                                 (0.0, 0.0, -1.0), thread=CASE_SCREW_THREAD, head="pan",
+                                 material="steel-plate", mass_kg=0.002)
               for k, (x, y) in enumerate(spots)]
     feet = []
     for k, (sx, sz) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
@@ -512,6 +513,189 @@ def binding_post(identity, name, x, y, z, *, label, label_region=None):
 
 
 # ---------------------------------------------------------------------
+#  THE GROUND TERMINALS
+# ---------------------------------------------------------------------
+#: a powered instrument's ground on its back: a two-way barrier strip, its
+#: CHASSIS screw green (bonded inside to the inlet's protective-earth pin,
+#: never optional) and its COMMON screw (the signal circuits' common), a
+#: link bar across the two when the common is bonded. The strip's base, a
+#: screw's pitch and its pan head, and the link
+GROUND_BLOCK_HALF = (0.0135, 0.0065, 0.0025)
+GROUND_SCREW_PITCH = 0.014
+#: how a common may stand to its chassis: the link fitted; lifted (the link
+#: out, the lift network across: 100 ohm in parallel with 47 nF, as studio
+#: gear's GND LIFT); floating (the link out, the common isolated: its
+#: insulation's 10 Mohm and the isolation's 100 pF, as a floating-output
+#: generator's)
+GROUND_MODES = ("linked", "lifted", "floating")
+GROUND_LINK_OHM, GROUND_LIFT_OHM, GROUND_LIFT_F = 0.002, 100.0, 47e-9
+GROUND_FLOAT_OHM, GROUND_FLOAT_F = 1e7, 100e-12
+#: the chassis's bond to its inlet's earth pin (the green/yellow lead inside)
+GROUND_BOND_OHM = 0.005
+#: the line filter's Y capacitance, line to chassis: what leaks to earth
+GROUND_LEAKAGE_F = 2.2e-9
+MAINS_HZ = 60.0
+
+
+def ground_common_components(mode):
+    """The components between a common and its chassis, for each ground
+    mode: [(kind, value)] in circuit_graph's kinds, all in parallel."""
+    if mode == "linked":
+        return [("resistor", GROUND_LINK_OHM)]
+    if mode == "lifted":
+        return [("resistor", GROUND_LIFT_OHM), ("capacitor", GROUND_LIFT_F)]
+    if mode == "floating":
+        return [("resistor", GROUND_FLOAT_OHM), ("capacitor", GROUND_FLOAT_F)]
+    raise ValueError(f"ground mode {mode!r}: one of {GROUND_MODES}")
+
+
+def ground_common_admittance(mode, frequency_hz=MAINS_HZ):
+    """The admittance between a common and its chassis (complex siemens)."""
+    w = 2.0 * math.pi * frequency_hz
+    return sum(complex(1.0 / v, 0.0) if kind == "resistor" else complex(0.0, w * v)
+               for kind, v in ground_common_components(mode))
+
+
+def set_ground_mode(m, mode):
+    """Set `m`'s ground terminals (a Machine with its block fitted) to
+    `mode`, in place: the declaration, and the link bar fitted or taken
+    out."""
+    base = next((p for p in m.parts if p.part_role == "ground-terminal-block"), None)
+    if base is None:
+        raise ValueError(f"{m.identity}: no ground terminals")
+    if mode not in GROUND_MODES:
+        raise ValueError(f"{m.identity}: ground mode {mode!r}: one of {GROUND_MODES}")
+    link_id = f"{m.identity}.ground_link"
+    m.parts = [p for p in m.parts if p.identity != link_id]
+    m.lines = [ln for ln in m.lines if link_id not in (ln.a, ln.b)]
+    base.attributes["ground_terminals"]["mode"] = mode
+    if mode == "linked":
+        hz = GROUND_BLOCK_HALF[2]
+        parts, lines = ground_block(m.identity, base.position[0], base.position[1],
+                                    base.position[2] + hz, mode="linked")
+        m.parts += [p for p in parts if p.identity == link_id]
+        m.lines += [ln for ln in lines if link_id in (ln.a, ln.b)]
+    return m
+
+
+#: the terminals' screws (fasteners): CHASSIS the green earth screw (UL's:
+#: a 10-32 slotted hex washer head), COMMON a 6-32 binding head
+GROUND_SCREWS = {"chassis": ("10-32", "hex-washer", "slot"), "common": ("6-32", "binding", "combo")}
+
+
+def _ground_screw(identity, name, x, y, z, material):
+    """A terminal screw on a face at z looking -z, its square clamp plate
+    under it (and the link's room between): (plate, head)."""
+    import fasteners
+    plate = MachinePart(f"{identity}.ground_{name}_plate", "structural-member", (x, y, z - 0.0003),
+                        (0.0042, 0.0042, 0.0003), mass_kg=0.0003, material="nickel-plate",
+                        part_role="ground-terminal")
+    thread, head_style, drive = GROUND_SCREWS[name]
+    head = fasteners.fastener(f"{identity}.ground_{name}_screw", (x, y, z - 0.0012), (0.0, 0.0, -1.0),
+                              thread=thread, head=head_style, drive=drive, material=material,
+                              part_role="ground-terminal", mass_kg=0.0008)
+    return plate, head
+
+
+def ground_block(identity, x, y, back_z, *, mode="linked", leakage_f=GROUND_LEAKAGE_F):
+    """The ground terminal block on a back face at z = back_z (looking -z),
+    centred on (x, y): (parts, lines). CHASSIS (green, left seen from behind)
+    and COMMON, each an electrical contact a strap or a lead lands on
+    (roles "ground-chassis" and "ground-common"); with `mode` "linked" the
+    link bar across them. The base declares `ground_terminals`: the mode,
+    the bond to the inlet's earth, the line filter's leakage capacitance."""
+    import numpy as np
+    from assembly_ports import PartPort
+    if mode not in GROUND_MODES:
+        raise ValueError(f"{identity}: ground mode {mode!r}: one of {GROUND_MODES}")
+    hx, hy, hz = GROUND_BLOCK_HALF
+    base = MachinePart(f"{identity}.ground_block", "structural-member", (x, y, back_z - hz),
+                       (hx, hy, hz), mass_kg=_box_mass((hx, hy, hz), 1400.0),
+                       material="pvc-insulation", part_role="ground-terminal-block",
+                       attributes={"control_label": "GROUND", "face_normal": [0.0, 0.0, -1.0],
+                                   "ground_terminals": {
+                                       "mode": mode, "bond_ohm": GROUND_BOND_OHM,
+                                       "leakage_f": float(leakage_f),
+                                       "labels": {"chassis": "CHASSIS", "common": "COMMON"}}})
+    face = back_z - 2 * hz
+    barrier = MachinePart(f"{identity}.ground_barrier", "structural-member",
+                          (x, y, face - 0.0015), (0.0006, hy, 0.0015), mass_kg=0.0002,
+                          material="pvc-insulation", part_role="structure")
+    parts, lines = [base, barrier], [_contact(f"{identity}.ground_block_barrier", base.identity,
+                                              barrier.identity)]
+    # seen from behind the instrument's +x is to the left: CHASSIS outboard (+x)
+    for name, dx, material, role in (("chassis", 0.5, "green-earth-screw", "ground-chassis"),
+                                     ("common", -0.5, "nickel-plate", "ground-common")):
+        sx = x + dx * GROUND_SCREW_PITCH
+        plate, head = _ground_screw(identity, name, sx, y, face, material)
+        head.ports.append(PartPort(f"{head.identity}.contact", head.identity, "electrical-contact",
+                                   np.asarray((sx, y, head.position[2] - head.half_extent_m[2])),
+                                   np.asarray((0.0, 0.0, -1.0)), 0.002, False,
+                                   fluid="electricity", role=role))
+        parts += [plate, head]
+        lines += [_contact(f"{identity}.ground_block_holds_{name}", base.identity, plate.identity),
+                  _contact(f"{identity}.ground_{name}_clamps", plate.identity, head.identity)]
+    if mode == "linked":
+        link = MachinePart(f"{identity}.ground_link", "structural-member", (x, y, face - 0.0009),
+                           (0.5 * GROUND_SCREW_PITCH + 0.0035, 0.0022, 0.0003), mass_kg=0.0004,
+                           material="nickel-plate", part_role="ground-link")
+        parts.append(link)
+        lines.append(_contact(f"{identity}.ground_link_across", f"{identity}.ground_chassis_plate",
+                              link.identity))
+    return parts, lines
+
+
+def _rear_boxes(m, back_z):
+    """The boxes (x0, x1, y0, y1) every part standing off the back takes."""
+    out = []
+    for p in m.parts:
+        z0, z1 = p.position[2] - p.half_extent_m[2], p.position[2] + p.half_extent_m[2]
+        if z1 > back_z + 0.0005 or p.attributes.get("hull"):
+            continue
+        out.append((p.position[0] - p.half_extent_m[0], p.position[0] + p.half_extent_m[0],
+                    p.position[1] - p.half_extent_m[1], p.position[1] + p.half_extent_m[1]))
+    return out
+
+
+def fit_ground_block(m, *, mode="linked"):
+    """Fit `m`'s ground terminal block on its back, beside its mains inlet,
+    in place: the nearest spot (left of the rocker, then over or under the
+    inlet, then further out) whose box clears every other part on the back
+    by 3 mm and stays on the back panel. Nothing changes on a machine with
+    no inlet (it is not mains powered) or with its block already fitted."""
+    inlet = next((p for p in m.parts if p.part_role == "power-inlet"), None)
+    if inlet is None or any(p.part_role == "ground-terminal-block" for p in m.parts):
+        return m
+    back_z = inlet.position[2] + inlet.half_extent_m[2]
+    panel = next((p for p in m.parts if p.attributes.get("hull") == "back-panel"), None)
+    hx, hy, _hz = GROUND_BLOCK_HALF
+    if panel is not None:
+        px, py = panel.position[0], panel.position[1]
+        pw, ph = panel.half_extent_m[0] - 0.004, panel.half_extent_m[1] - 0.004
+    boxes = _rear_boxes(m, back_z)
+    ix, iy = inlet.position[0], inlet.position[1]
+    candidates = []
+    for ring in range(1, 9):
+        for dx, dy in ((-ROCKER_OFFSET - 0.03, 0.0), (0.0, 0.022), (0.0, -0.022),
+                       (-ROCKER_OFFSET, 0.022), (-ROCKER_OFFSET, -0.022), (-ROCKER_OFFSET - 0.06, 0.0)):
+            candidates.append((ix + dx * (1 + 0.5 * (ring - 1)) if dx else ix,
+                               iy + dy * (1 + 0.25 * (ring - 1)) if dy else iy))
+    clear = 0.003
+    for x, y in candidates:
+        if panel is not None and (abs(x - px) + hx > pw or abs(y - py) + hy > ph):
+            continue
+        if all(x + hx + clear < b[0] or x - hx - clear > b[1] or
+               y + hy + clear < b[2] or y - hy - clear > b[3] for b in boxes):
+            parts, lines = ground_block(m.identity, x, y, back_z, mode=mode)
+            case = m.parts[0]
+            m.parts += parts
+            m.lines += [*lines, _contact(f"{m.identity}.case_to_ground_block", case.identity,
+                                         parts[0].identity)]
+            return m
+    raise ValueError(f"{m.identity}: no room on its back for the ground terminals")
+
+
+# ---------------------------------------------------------------------
 #  RACK FORM
 # ---------------------------------------------------------------------
 #: EIA-310 rack: one unit, the panel's width, a panel's clearance under its
@@ -520,6 +704,9 @@ RACK_U, RACK_PANEL_WIDTH, RACK_CLEARANCE = 0.04445, 0.4826, 0.0008
 RACK_HOLE_SPAN, RACK_OPENING = 0.4651, 0.450
 #: a hole's height in its unit (the outer two of three: 1/4" and 1 1/2")
 RACK_HOLES = (0.00635, 0.0381)
+#: the rack's screws (fasteners.THREADS): 10-32, the US rail thread (M6 on
+#: European rails)
+RACK_SCREW_THREAD = "10-32"
 #: half-rack panels meet with this gap at the rack's centre line
 HALF_RACK_GAP = 0.0008
 
@@ -582,17 +769,18 @@ def rack_form(m, *, units=None, width=1.0, side=None):
     m.lines = [line for line in m.lines if line.a not in feet and line.b not in feet]
     for p in m.parts:
         p.ports = [q for q in p.ports if q.role not in ("ground-anchor", "instrument-seat")]
-    # the ears: a rack screw in a cup washer at each outer hole, the mount at the lowest
+    # the ears: a rack screw in a cup washer at each outer hole (the lowest
+    # unit's bottom hole and the highest's top: EIA-310's holes stand
+    # 1/4", 7/8" and 1 1/2" up each unit), the mount at the lowest
+    import fasteners
     ears = (-1.0, 1.0) if width == 1.0 else (out,)
     for sign in ears:
         x = centre_x + sign * 0.5 * RACK_HOLE_SPAN
         name = "left" if sign < 0 else "right"
         for k, y in enumerate((bottom + RACK_HOLES[0], bottom + (units - 1) * RACK_U + RACK_HOLES[1])):
-            screw = MachinePart(f"{m.identity}.rack_screw_{name}_{k}", "structural-member",
-                                (x, y, cz + 0.0025), (0.0045, 0.0045, 0.0015), mass_kg=0.004,
-                                material="steel-plate", part_role="fastener",
-                                attributes={"shape": "drum", "drum_axis": list(AXIS),
-                                            "drum_radius_m": 0.0045, "drum_length_m": 0.003})
+            screw = fasteners.fastener(f"{m.identity}.rack_screw_{name}_{k}", (x, y, cz + 0.001),
+                                       AXIS, thread=RACK_SCREW_THREAD, head="oval",
+                                       washer="cup", material="nickel-plate", mass_kg=0.004)
             m.parts.append(screw)
             m.lines.append(_contact(f"{m.identity}.rack_screw_{name}_{k}_in_ear", front.identity,
                                     screw.identity))
@@ -604,7 +792,10 @@ def rack_form(m, *, units=None, width=1.0, side=None):
 
 def mounted(m, mount):
     """`m` as built (`mount` None: its own size, on its feet) or in its rack
-    form (`mount` = rack_form's keywords, {} for the fewest units)."""
+    form (`mount` = rack_form's keywords, {} for the fewest units); a
+    mains-powered one with its ground terminals on its back
+    (fit_ground_block)."""
+    fit_ground_block(m)
     return m if mount is None else rack_form(m, **mount)
 
 

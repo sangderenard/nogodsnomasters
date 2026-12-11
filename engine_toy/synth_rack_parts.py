@@ -63,6 +63,7 @@ def rack_chassis(identity, label, note, *, units, depth, law=None, rated_w=15.0)
             continue
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
                                 case.identity, part.identity))
+    lab.fit_ground_block(m)
     lab.rack_form(m, units=units)
     front = next(p for p in m.parts if p.attributes.get("hull") == "front-panel")
     front.attributes["loft_profile_m"] = [list(q) for q in RIM_PROFILE]
