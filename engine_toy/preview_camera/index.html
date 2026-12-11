@@ -1,0 +1,49 @@
+<!DOCTYPE html><html><body style="margin:0;background:#ddd">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OBJLoader} from 'three/addons/loaders/OBJLoader.js';
+import {MTLLoader} from 'three/addons/loaders/MTLLoader.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const q=new URLSearchParams(location.search);
+const W=+q.get('w')||1600,H=+q.get('h')||1000, name=q.get('m');
+const yaw=+(q.get('yaw')||0), pitch=+(q.get('pitch')||8), fov=+(q.get('fov')||20);
+const r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+r.setSize(W,H); r.toneMapping=THREE.ACESFilmicToneMapping; r.toneMappingExposure=1.0;
+r.shadowMap.enabled=true; r.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(r.domElement);
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0xe8e6e2);
+const pm=new THREE.PMREMGenerator(r); scene.environment=pm.fromScene(new RoomEnvironment(),0.04).texture;
+scene.environmentIntensity=0.55;
+const mtl=await new MTLLoader().loadAsync(name+'.mtl');
+const mats={};
+for(const [k,info] of Object.entries(mtl.materialsInfo)){
+  const kd=(info.kd||[.5,.5,.5]).map(Number), ke=(info.ke||[0,0,0]).map(Number);
+  const ns=+(info.ns||0), rough=Math.sqrt(Math.max(0,(1000-ns)/1000));
+  const metal=/metal|alumin|steel|chrome|nickel|brass|copper/.test(k);
+  const glass=info.d!==undefined && +info.d<0.5;
+  mats[k]=new THREE.MeshPhysicalMaterial({color:new THREE.Color(...kd),roughness:Math.max(rough,0.08),
+    metalness:metal?0.85:0.0, emissive:new THREE.Color(...ke), emissiveIntensity:3.0,
+    transparent:glass, opacity:glass?0.18:1, transmission:0, side:THREE.DoubleSide});
+}
+const obj=await new OBJLoader().loadAsync(name+'.obj');
+obj.traverse(o=>{ if(o.isMesh){ const n=Array.isArray(o.material)?o.material.map(m=>mats[m.name]||m):(mats[o.material.name]||o.material);
+  o.material=n; o.castShadow=true; o.receiveShadow=true; }});
+scene.add(obj);
+const box=new THREE.Box3().setFromObject(obj), c=box.getCenter(new THREE.Vector3()), s=box.getSize(new THREE.Vector3());
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(40,40),new THREE.MeshStandardMaterial({color:0xd8d4cc,roughness:0.9}));
+floor.rotation.x=-Math.PI/2; floor.position.y=box.min.y; floor.receiveShadow=true; scene.add(floor);
+const key=new THREE.DirectionalLight(0xfff4e6,2.2); key.position.set(c.x-2,c.y+3,c.z+4); key.target.position.copy(c);
+key.castShadow=true; key.shadow.mapSize.set(4096,4096); const sc=key.shadow.camera; const R=Math.max(s.x,s.y,s.z);
+sc.left=-R;sc.right=R;sc.top=R;sc.bottom=-R;sc.near=0.1;sc.far=20; key.shadow.bias=-0.0003; key.shadow.normalBias=0.002;
+scene.add(key,key.target); scene.add(new THREE.HemisphereLight(0xffffff,0x8a8070,0.6));
+const fill=new THREE.DirectionalLight(0xe6eeff,0.7); fill.position.set(c.x+3,c.y+1,c.z+3); scene.add(fill);
+const cam=new THREE.PerspectiveCamera(fov,W/H,0.01,100);
+const fit=+(q.get('fit')||1.12);
+const aspect=W/H, vf=THREE.MathUtils.degToRad(fov);
+const dist=fit*Math.max(s.y/2/Math.tan(vf/2), s.x/2/(Math.tan(vf/2)*aspect))+s.z/2;
+const yr=THREE.MathUtils.degToRad(yaw), pr=THREE.MathUtils.degToRad(pitch);
+cam.position.set(c.x+dist*Math.sin(yr)*Math.cos(pr), c.y+dist*Math.sin(pr), c.z+dist*Math.cos(yr)*Math.cos(pr));
+cam.lookAt(c);
+r.render(scene,cam); window.DONE=true;
+</script></body></html>

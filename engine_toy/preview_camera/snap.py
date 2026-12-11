@@ -1,0 +1,58 @@
+"""A quick preview photograph of an engine_toy machine: its Studio part
+(studio_parts.studio_part) written as OBJ and MTL (machine_obj.part_obj) and
+drawn by three.js in headless Chromium, with an environment, a key light and
+soft shadows. For looking at a machine while building it, anywhere Chromium
+runs; the machine page's photographs are Studio Phong's (build_bench_page).
+
+    npm install                       # once, here: three and playwright
+    python snap.py <catalogue key> <out.png> [yaw=-15 pitch=10 fov=20 fit=1.12 w=1600 h=1000]
+
+The key is one of studio_parts.instrument_builders(). Needs turing beside the
+workspace (MARBLE_TURING_ROOT, default ../../turing) for material_catalog.
+"""
+import functools
+import http.server
+import os
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ENGINE_TOY = HERE.parent
+TURING = Path(os.environ.get("MARBLE_TURING_ROOT", ENGINE_TOY.parent / "turing"))
+sys.path[:0] = [str(ENGINE_TOY), str(TURING), str(TURING / "examples"),
+                str(TURING / "examples" / "meowdoku")]
+
+
+def snap(key, machine, out, **view):
+    """Photograph `machine` (catalogued as `key`) into `out`."""
+    import machine_obj
+    import studio_parts
+    obj, mtl = machine_obj.part_obj(studio_parts.studio_part(key, machine))
+    stem = key.replace("/", "_")
+    work = HERE / "work"
+    work.mkdir(exist_ok=True)
+    (work / f"{stem}.obj").write_text(obj.replace(obj.split("\n", 1)[0], f"mtllib {stem}.mtl", 1))
+    (work / f"{stem}.mtl").write_text(mtl)
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *_args):
+            pass
+
+    handler = functools.partial(Quiet, directory=str(HERE))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        subprocess.run(["node", str(HERE / "shoot.mjs"), str(server.server_port), f"work/{stem}",
+                        str(Path(out).resolve()), *(f"{k}={v}" for k, v in view.items())],
+                       check=True, cwd=HERE)
+    finally:
+        server.shutdown()
+    return out
+
+
+if __name__ == "__main__":
+    import studio_parts
+    key, out, *rest = sys.argv[1:]
+    snap(key, studio_parts.instrument_builders()[key](), out,
+         **dict(arg.split("=", 1) for arg in rest))

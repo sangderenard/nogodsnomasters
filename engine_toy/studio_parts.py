@@ -88,6 +88,9 @@ DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "s
                 # a tone generator's readout, switch positions, tuning and output
                 "readout", "control_positions", "control_sweep_deg", "control_carry",
                 "setting", "pointer_angle_deg",
+                # a slide fader's travel, the direction it rises along, where its cap stands
+                # (0 bottom .. 1 top) and its taper
+                "control_travel_m", "control_axis", "control_position", "control_taper",
                 # a raster source's disk drive: the medium a page loads a file through
                 "media",
                 # a speaker's cone: the band envelope that moves it, the audio it plays
@@ -198,7 +201,8 @@ def studio_part_catalog() -> dict:
 def instrument_builders() -> dict:
     """Every bench instrument and assembled bench: catalogue key -> builder."""
     import vu_meter_parts
-    return {**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
+    import synth_rack_parts
+    return {**synth_rack_parts.SYNTH_RACK_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
             **amplifier_parts.AMPLIFIER_PARTS, **vu_meter_parts.VU_METER_PARTS,
             **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}

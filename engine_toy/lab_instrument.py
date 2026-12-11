@@ -280,6 +280,67 @@ def knob(identity, name, x, y, face_z, attributes, *, angle_deg=0.0):
     return [part, ring, pointer], lines
 
 
+#: a slide fader (a linear-motion potentiometer, as on a graphic equaliser):
+#: its travel, the slot's half width, the cap (half width, half length along
+#: the travel, height above the face) and the scale's tick marks
+FADER_TRAVEL = 0.045
+FADER_SLOT_HALF_WIDTH = 0.0011
+FADER_CAP = (0.0055, 0.0040, 0.009)
+FADER_TICKS = (0.0, 0.25, 0.5, 0.75, 1.0)
+#: an item's half width in a row of faders: the cap's, and the scale beside the slot
+FADER_HALF_WIDTH = FADER_CAP[0] + 0.004
+#: its half height on the panel: half the travel and half the cap past each end
+FADER_HALF_HEIGHT = 0.5 * FADER_TRAVEL + FADER_CAP[1] + 0.001
+
+
+def fader(identity, name, x, y, face_z, attributes, *, travel=FADER_TRAVEL, position=0.5):
+    """A vertical slide fader on a fascia whose face is at `face_z`, its
+    travel centred on (x, y): (parts, lines). Its parts: the slot (a black
+    anodised strip on the face), the white scale ticks to the slot's left
+    (the middle one long: the centre detent, 0 dB on a band's level), the
+    stem through the slot and the aluminium cap riding on it with a white
+    index line across its top. `position` is the cap's place along the
+    travel, 0 at the bottom and 1 at the top; `attributes` declare what it
+    sets (control_role, setting or law_column...), as a knob's do. The cap
+    declares `control_travel_m`, `control_axis` (the direction position 1
+    lies) and `control_position`; rack_control_pose.pose_fader moves it."""
+    if not 0.0 <= position <= 1.0:
+        raise ValueError(f"{identity}.fader_{name}: position {position} is off its travel")
+    half_slot = 0.5 * travel + 0.0015
+    slot = MachinePart(f"{identity}.fader_slot_{name}", "structural-member", (x, y, face_z + 0.0002),
+                       (FADER_SLOT_HALF_WIDTH, half_slot, 0.0002), mass_kg=0.0005,
+                       material="black_anodize", part_role="fader-slot")
+    ticks = []
+    for k, at in enumerate(FADER_TICKS):
+        long = abs(at - 0.5) < 1e-9
+        half = (0.0022 if long else 0.0014, 0.0003, 0.0002)
+        ticks.append(MachinePart(
+            f"{identity}.fader_tick_{name}_{k}", "structural-member",
+            (x - FADER_CAP[0] - 0.0005 - half[0], y + (at - 0.5) * travel, face_z + 0.0002), half,
+            mass_kg=0.00001, material="white-enamel", part_role="control-scale"))
+    cy = y + (position - 0.5) * travel
+    stem = MachinePart(f"{identity}.fader_stem_{name}", "structural-member",
+                       (x, cy, face_z + 0.002), (0.0008, 0.0012, 0.002), mass_kg=0.0003,
+                       material="black_anodize", part_role="fader-stem")
+    cap_half = (FADER_CAP[0], FADER_CAP[1], 0.5 * (FADER_CAP[2] - 0.004))
+    cap = MachinePart(f"{identity}.fader_{name}", "structural-member",
+                      (x, cy, face_z + 0.004 + cap_half[2]), cap_half,
+                      mass_kg=_box_mass(cap_half, 2700.0), material="aluminium",
+                      part_role="control-fader",
+                      attributes={"control_travel_m": travel, "control_axis": [0.0, 1.0, 0.0],
+                                  "control_position": position, **attributes})
+    index = MachinePart(f"{identity}.fader_index_{name}", "structural-member",
+                        (x, cy, face_z + FADER_CAP[2] + 0.0002), (FADER_CAP[0] - 0.0006, 0.0004, 0.0002),
+                        mass_kg=0.00001, material="white-enamel", part_role="fader-index",
+                        attributes={"control_position": position})
+    lines = [_contact(f"{identity}.fader_stem_carries_cap_{name}", stem.identity, cap.identity),
+             _contact(f"{identity}.fader_cap_carries_index_{name}", cap.identity, index.identity),
+             _contact(f"{identity}.fader_slot_guides_{name}", slot.identity, stem.identity),
+             *(_contact(f"{identity}.fader_scale_{name}_{k}", slot.identity, t.identity)
+               for k, t in enumerate(ticks))]
+    return [slot, cap, stem, index, *ticks], lines
+
+
 # ---------------------------------------------------------------------
 #  PANEL CONNECTORS
 # ---------------------------------------------------------------------

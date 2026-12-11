@@ -128,6 +128,18 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
                                                     "control_multiplicative",
                                                     "control_positions", "control_sweep_deg",
                                                     "pointer_angle_deg") if k in body}})
+        elif body["role"] == "control-fader":
+            # a slide fader: the cap is the control; its travel is the slot's
+            regions.append({"id": ident, "role": "control", "control": body["control_role"],
+                            "label": body.get("control_label", ""),
+                            "law_column": body.get("law_column"), "points_m": box(index),
+                            **{k: body[k] for k in ("setting", "control_step", "control_travel_m",
+                                                    "control_axis", "control_position",
+                                                    "control_taper") if k in body}})
+            slot = ident.replace(".fader_", ".fader_slot_", 1)
+            slot_index = next(i for i, b in enumerate(entry["bodies"]) if b["identity"] == slot)
+            regions.append({"id": slot, "role": "fader-travel", "of": ident,
+                            "points_m": box(slot_index)})
         elif body["role"] == "control-pointer":
             # the pointer on a knob's top: where it points is the control's position
             node = next(n for n in entry["graph"]["nodes"] if n["identity"] == ident)

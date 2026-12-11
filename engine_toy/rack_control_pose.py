@@ -58,3 +58,43 @@ def pose_knob(machine, control_id: str, angle_deg: float):
     pointer["pointer_angle_deg"] = angle_deg
     knob["pointer_angle_deg"] = angle_deg
     return machine
+
+
+def fader_extents(machine) -> list[dict]:
+    """Every slide fader (lab_instrument.fader): its cap, the parts that ride
+    with it, its travel, the direction it rises along and where it stands."""
+    graph = machine.build_graph()
+    ids = {n["identity"] for n in graph["nodes"]}
+    faders = []
+    for node in graph["nodes"]:
+        if node.get("part_role") != "control-fader":
+            continue
+        cap = node["identity"]
+        riders = [cap.replace(".fader_", f".fader_{kind}_", 1) for kind in ("stem", "index")]
+        if any(r not in ids for r in riders):
+            raise ValueError(f"{cap}: missing its stem or index")
+        faders.append({"id": cap, "riders": riders, "setting": node.get("setting"),
+                       "law_column": node.get("law_column"),
+                       "travel_m": float(node["control_travel_m"]),
+                       "axis": [float(v) for v in node["control_axis"]],
+                       "position": float(node["control_position"])})
+    return faders
+
+
+def pose_fader(machine, control_id: str, position: float):
+    """Slide a fader's cap, stem and index to `position` (0 bottom .. 1 top)
+    along its travel, in the machine's document."""
+    extents = {f["id"]: f for f in fader_extents(machine)}
+    if control_id not in extents:
+        raise KeyError(control_id)
+    fader = extents[control_id]
+    if not math.isfinite(position) or not 0.0 <= position <= 1.0:
+        raise ValueError(f"{control_id}: position outside its travel")
+    step = (position - fader["position"]) * fader["travel_m"]
+    nodes = {n["identity"]: n for n in machine.document["nodes"]}
+    for ident in (control_id, *fader["riders"]):
+        node = nodes[ident]
+        node["reference_position"] = [p + step * a for p, a in
+                                      zip(node["reference_position"], fader["axis"])]
+        node["control_position"] = position
+    return machine
