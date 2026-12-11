@@ -305,13 +305,15 @@ def detailed_fasteners(doc):
 
 
 def detailed(doc):
-    """`doc` with every fastener, every BNC and every knob and fader
-    (panel_controls) detailed: the close-up's drawing."""
+    """`doc` with every fastener, every BNC, every knob and fader
+    (panel_controls) and the mains inlet and rocker (mains_detail) detailed:
+    the close-up's drawing."""
     import lab_instrument as lab
     import led_parts
+    import mains_detail
     import panel_controls
-    return led_parts.detailed_lights(
-        panel_controls.detailed_controls(detailed_fasteners(lab.detailed_bnc(doc))))
+    return led_parts.detailed_lights(mains_detail.detailed_mains(
+        panel_controls.detailed_controls(detailed_fasteners(lab.detailed_bnc(doc)))))
 
 
 def with_detail(machine):
