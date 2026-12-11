@@ -45,12 +45,25 @@ def slot(u):
 REAR_RAILS = 0.62
 
 
-def equipment_rack(units, depth=REAR_RAILS):
-    """A rack `units` units tall, `depth` from its front rails to its rear."""
+#: a rack's styles: "enclosed" (side panels, a top, a plinth: a closed frame
+#: with no doors; a cabinet's door goes round it) or "open" (a four-post
+#: open frame: posts and rails, a base and a top of perimeter bars, nothing
+#: between the posts, cables free to pass along its sides)
+RACK_STYLES = ("enclosed", "open")
+#: an open frame's perimeter bars
+FRAME_BAR = 0.03
+
+
+def equipment_rack(units, depth=REAR_RAILS, *, style="enclosed"):
+    """A rack `units` units tall, `depth` from its front rails to its rear,
+    in one of RACK_STYLES."""
+    if style not in RACK_STYLES:
+        raise ValueError(f"rack style {style!r} is not one of {RACK_STYLES}")
     identity = "equipment-rack"
     m = _machine(identity, f"{units}U equipment rack",
-                 f"A {units}U floor-standing EIA-310 rack: front and rear rails, black side "
-                 "panels, on a plinth.")
+                 f"A {units}U floor-standing EIA-310 rack: front and rear rails, " +
+                 ("black side panels, on a plinth." if style == "enclosed" else
+                  "an open four-post frame on its base."))
     span = units * lab.RACK_U
     low, high = bottom_of_units(), bottom_of_units() + span
     back = -depth
@@ -69,6 +82,29 @@ def equipment_rack(units, depth=REAR_RAILS):
                          (0.5 * PANEL_SHEET, 0.5 * (high + ROOF - PLINTH), 0.5 * depth + 0.01),
                          mass_kg=_box_mass((PANEL_SHEET, high, depth), 7850.0), **black)
              for name, sign in (("left", -1.0), ("right", 1.0))]
+    if style == "open":
+        # the open frame: the plinth, the bottom and the top become rings of
+        # bars round the posts, and no sides
+        bar = dict(material="black_matte_paint", part_role="structure")
+        rings = []
+        for name, y in (("base", FOOT_HEIGHT + 0.5 * FRAME_BAR), ("bottom", PLINTH + 0.5 * FLOOR),
+                        ("top", high + 0.5 * ROOF)):
+            for side, sx in (("left", -1.0), ("right", 1.0)):
+                rings.append(MachinePart(f"{identity}.{name}_bar_{side}", "structural-member",
+                                         (sx * (OUTSIDE_HALF - 0.5 * FRAME_BAR), y, zc - 0.01),
+                                         (0.5 * FRAME_BAR, 0.5 * FRAME_BAR, 0.5 * depth + 0.01),
+                                         mass_kg=2.0, **bar))
+            for end, z in (("front", 0.0 - 0.5 * FRAME_BAR), ("rear", back + 0.5 * FRAME_BAR)):
+                rings.append(MachinePart(f"{identity}.{name}_bar_{end}", "structural-member",
+                                         (0.0, y, z), (OUTSIDE_HALF, 0.5 * FRAME_BAR, 0.5 * FRAME_BAR),
+                                         mass_kg=2.0, **bar))
+        plinth = rings[0]
+        floor = next(r for r in rings if r.identity.endswith("bottom_bar_left"))
+        roof = next(r for r in rings if r.identity.endswith("top_bar_left"))
+        sides = [r for r in rings if r not in (plinth, floor, roof)]
+        m.attributes = {**getattr(m, "attributes", {}), "rack_style": "open"}
+    else:
+        m.attributes = {**getattr(m, "attributes", {}), "rack_style": "enclosed"}
     m.parts = [plinth, floor, roof, *sides]
     rail_x = 0.5 * lab.RACK_OPENING + 0.5 * RAIL_FACE
     holes_x = 0.5 * lab.RACK_HOLE_SPAN
@@ -114,6 +150,15 @@ def equipment_rack(units, depth=REAR_RAILS):
     for part in (floor, roof, *sides):
         m.lines.append(_contact(f"{identity}.plinth_holds_{part.identity.rsplit('.', 1)[1]}",
                                 plinth.identity, part.identity))
+    if style == "open":                                     # the posts reach the base bars
+        for part in m.parts:
+            if "_post_" in part.identity:
+                x, y, z = part.position
+                hx, hy, hz = part.half_extent_m
+                lo = FOOT_HEIGHT
+                top = y + hy
+                part.position = (x, 0.5 * (lo + top), z)
+                part.half_extent_m = (hx, 0.5 * (top - lo), hz)
     plinth.ports.append(PartPort(f"{plinth.identity}.contact", plinth.identity, "structural-mount",
                                  np.zeros(3), np.array((0.0, -1.0, 0.0)), 0.3, True, role="ground-anchor"))
     return m
@@ -312,3 +357,60 @@ def slides(name, u, units_tall, case_half_w, y_mid, z_front_case, z_back_case, *
                   *[_contact(f"{ident}_holds_{b.identity.rsplit('.', 1)[1]}", outer.identity, b.identity)
                     for b in brackets]]
     return parts, lines
+
+
+def wall_boxes(units, depth=REAR_RAILS, *, style="enclosed"):
+    """What a cable may not pass through in the rack: (lo, hi) boxes. An
+    enclosed rack's side panels and top, its plinth and bottom; an open
+    frame's posts (cables pass between them)."""
+    high = bottom_of_units() + units * lab.RACK_U
+    back = -depth
+    if style == "enclosed":
+        sides = [([-OUTSIDE_HALF, 0.0, back - 0.01], [-OUTSIDE_HALF + PANEL_SHEET, high + ROOF, 0.01]),
+                 ([OUTSIDE_HALF - PANEL_SHEET, 0.0, back - 0.01], [OUTSIDE_HALF, high + ROOF, 0.01])]
+        return sides + [([-OUTSIDE_HALF, high, back - 0.01], [OUTSIDE_HALF, high + ROOF, 0.01])]
+    rail_x = 0.5 * lab.RACK_OPENING + 0.5 * RAIL_FACE
+    px = rail_x + 0.5 * RAIL_FACE + 0.5 * POST - 0.002
+    out = []
+    for sx in (-1.0, 1.0):
+        for z_face, facing in ((0.0, 1.0), (back, -1.0)):
+            zc = z_face - facing * 0.5 * POST
+            out.append(([sx * px - 0.5 * POST, 0.0, zc - 0.5 * POST], [sx * px + 0.5 * POST, high + ROOF, zc + 0.5 * POST]))
+    return out
+
+
+#: a brush pass-through panel (1U): a steel blank with a long slot, two rows
+#: of nylon brush meeting in it; cables pass between the bristles from the
+#: front of the rack to its back, and the brush closes round them
+BRUSH_SLOT = (0.4064, 0.0200)          # 16" by 20 mm, the common slot
+
+
+def brush_panel(identity, u):
+    """A 1U brush pass-through panel hung in unit `u`: (machine, the slot's
+    centre). Its plate on the rails' face like any panel's."""
+    m = _machine(identity, "1U brush panel", "A 1U blank with a brush-lined slot for cables to pass the rack.")
+    y0 = bottom_of_units() + u * lab.RACK_U
+    yc = y0 + 0.5 * lab.RACK_U
+    pw, ph, t = 0.5 * lab.RACK_PANEL_WIDTH, 0.5 * (lab.RACK_U - 0.0008), 0.0015
+    sw, sh = 0.5 * BRUSH_SLOT[0], 0.5 * BRUSH_SLOT[1]
+    z = 0.5 * t + 2 * HOLE_HALF * 0.1
+    steel = dict(material="black_matte_paint", part_role="panel")
+    band = 0.5 * (ph - sh)
+    m.parts = [MachinePart(f"{identity}.plate_top", "structural-member", (0.0, yc + sh + band, z), (pw, band, 0.5 * t),
+                           mass_kg=0.2, **steel),
+               MachinePart(f"{identity}.plate_bottom", "structural-member", (0.0, yc - sh - band, z),
+                           (pw, band, 0.5 * t), mass_kg=0.2, **steel),
+               *(MachinePart(f"{identity}.plate_{side}", "structural-member",
+                             (sx * 0.5 * (pw + sw), yc, z), (0.5 * (pw - sw), sh, 0.5 * t), mass_kg=0.05, **steel)
+                 for side, sx in (("left", -1.0), ("right", 1.0))),
+               *(MachinePart(f"{identity}.brush_{row}", "structural-member", (0.0, yc + sy * 0.5 * sh, z - 0.001),
+                             (sw, 0.5 * sh, 0.0015), mass_kg=0.01, material="black-nylon", part_role="brush")
+                 for row, sy in (("top", 1.0), ("bottom", -1.0)))]
+    for k, sx in enumerate((-1.0, 1.0)):                     # its two ear screws
+        m.parts.append(MachinePart(f"{identity}.screw_{k}", "structural-member",
+                                   (sx * 0.5 * lab.RACK_HOLE_SPAN, y0 + lab.RACK_HOLES[0], z + 0.5 * t + 0.0008),
+                                   (0.0035, 0.0035, 0.0008), mass_kg=0.002, material="steel-plate",
+                                   part_role="fastener",
+                                   attributes={"shape": "drum", "drum_axis": [0.0, 0.0, 1.0],
+                                               "drum_radius_m": 0.0035, "drum_length_m": 0.0016}))
+    return m, (0.0, yc, 0.0)

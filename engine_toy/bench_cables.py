@@ -132,8 +132,21 @@ def machine_box(doc, placement=None):
     return lo.tolist(), hi.tolist()
 
 
+def _through(tails, via, *, slack_fraction, samples, floor_y, boxes):
+    """A route from tails[0] to tails[1] passing each of `via` (points, in
+    order): the hanging routes between them, joined."""
+    stops = [np.asarray(tails[0], np.float64), *(np.asarray(p, np.float64) for p, _d in via),
+             np.asarray(tails[1], np.float64)]
+    route = []
+    for p, q in zip(stops, stops[1:]):
+        seg = relaxed_cable_route(p, q, slack_fraction=slack_fraction, samples=max(8, samples // len(stops)),
+                                  floor_y=floor_y, boxes=boxes)
+        route += [list(x) for x in (seg if not route else seg[1:])]
+    return route
+
+
 def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, boxes=(), baked=False,
-              tolerance_m=0.0002, band=None, label=None, length=None):
+              tolerance_m=0.0002, band=None, label=None, length=None, via=()):
     """A BNC patch cable from socket port `a` to socket port `b` (each a port
     record: identity, position, direction out of its panel, role
     "bnc-centre"), routed when made, draped over any of `boxes` (machine
@@ -142,7 +155,9 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
     `label`: the cable's cord label, written once on its run and flagged in
     masking tape near both plugs (None, no tape). `length`: None, the route
     with `slack_fraction`; "stock", the shortest stock length covering the
-    route (stock_length; a baked cable's default); or metres."""
+    route (stock_length; a baked cable's default); or metres. `via`: points
+    the cable must pass, each (point, the direction it passes in, a toward
+    b): a rack's brush panel, round a rack's corner."""
     ends = []
     for name, port in (("a", a), ("b", b)):
         if port.get("port_role", port.get("role")) != "bnc-centre":
@@ -153,19 +168,18 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
         out = out / np.linalg.norm(out)
         ends.append((name, port, at, out, at + out * (PLUG_LENGTH + RELIEF_LENGTH)))
     tails = [e[4] for e in ends]
-    route = relaxed_cable_route(tails[0], tails[1], slack_fraction=slack_fraction,
-                                samples=samples, floor_y=floor_y, boxes=boxes)
+    route = _through(tails, via, slack_fraction=slack_fraction, samples=samples, floor_y=floor_y, boxes=boxes)
     if band is not None and band not in BAND_COLOURS:
         raise ValueError(f"{identity}: band {band!r}: one of {BAND_COLOURS}")
     if baked:
         if length is None or length == "stock":
-            run_m = stock_length(route_length_m(relaxed_cable_route(tails[0], tails[1], slack_fraction=0.0,
-                                                                    samples=samples, floor_y=floor_y,
-                                                                    boxes=boxes)))
+            run_m = stock_length(route_length_m(_through(tails, via, slack_fraction=0.0, samples=samples,
+                                                         floor_y=floor_y, boxes=boxes)))
         else:
             run_m = float(length)
         return _baked_bnc_cable(identity, a, b, ends, run_m, slack_fraction=slack_fraction,
-                                floor_y=floor_y, boxes=boxes, tolerance_m=tolerance_m, band=band, label=label)
+                                floor_y=floor_y, boxes=boxes, tolerance_m=tolerance_m, band=band, label=label,
+                                via=via)
     parts = []
     for name, port, at, out, tail in ends:
         centre = at + out * 0.5 * (PLUG_LENGTH + RELIEF_LENGTH)
@@ -200,7 +214,39 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
                    lines=[run], note="RG-58 coax between two BNC plugs, hung as a catenary.")
 
 
-def _baked_bnc_cable(identity, a, b, ends, length, *, slack_fraction, floor_y, boxes, tolerance_m, band, label):
+def _relax_via(ta, oa, tb, ob, length, via, *, floor_y, boxes):
+    """cable_bake.baked from (ta, oa) to (tb, ob) through `via`: each stretch
+    between stops relaxed on its own (the stop held, the cable passing it in
+    its direction), the length shared by the stretches' straight lengths;
+    the stretches joined, their reports merged (the worst of each)."""
+    import cable_bake as cb
+    if not via:
+        return cb.baked(ta, oa, tb, ob, length, cable="RG-58", floor_y=floor_y, boxes=boxes)
+    stops = [(np.asarray(ta, float), np.asarray(oa, float))]
+    stops += [(np.asarray(p, float), np.asarray(d, float) / np.linalg.norm(d)) for p, d in via]
+    stops.append((np.asarray(tb, float), -np.asarray(ob, float)))   # the b end's travel: into its plug
+    chords = [np.linalg.norm(q[0] - p[0]) for p, q in zip(stops, stops[1:])]
+    total = sum(chords)
+    pts, reports = [], []
+    for k, ((p, dp), (q, dq)) in enumerate(zip(stops, stops[1:])):
+        seg_len = max(length * chords[k] / total, chords[k] * 1.02)
+        rested, rep_ = cb.baked(p, dp, q, -dq, seg_len, cable="RG-58", floor_y=floor_y, boxes=boxes)
+        pts += list(rested if not pts else rested[1:])
+        reports.append(rep_)
+    report = dict(reports[0])
+    for key in ("min_bend_radius_m", "lowest_m"):
+        if all(key in r for r in reports):
+            report[key] = min(r[key] for r in reports)
+    for key in ("iterations", "rounds"):
+        if all(isinstance(r.get(key), (int, float)) for r in reports):
+            report[key] = sum(r[key] for r in reports)
+    report["converged"] = all(r.get("converged", True) for r in reports)
+    report["via"] = [list(map(float, p)) for p, _d in via]
+    return np.asarray(pts), report
+
+
+def _baked_bnc_cable(identity, a, b, ends, length, *, slack_fraction, floor_y, boxes, tolerance_m, band, label,
+                     via=()):
     """The same cable at its rest (cable_bake): turned plugs with their
     knurled sleeves and ribbed boots, the jacket swept along the rested
     centreline, cut to `tolerance_m` (the reference is kept beside it, for a
@@ -219,7 +265,7 @@ def _baked_bnc_cable(identity, a, b, ends, length, *, slack_fraction, floor_y, b
             else:
                 tails.append((at + out * cb.BOOT[1], out))
         (ta, oa), (tb, ob) = tails
-        rested, report = cb.baked(ta, oa, tb, ob, length, cable="RG-58", floor_y=floor_y, boxes=boxes)
+        rested, report = _relax_via(ta, oa, tb, ob, length, via, floor_y=floor_y, boxes=boxes)
         tight = [name for name, r in zip(("a", "b"), cb.end_bend_radii(rested))
                  if r < cb.min_bend_radius("RG-58") and name not in elbows]
         if not tight:

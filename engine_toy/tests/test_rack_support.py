@@ -114,3 +114,27 @@ def test_with_the_cover_off_its_grilles_taps_flanges_and_screws_go_and_the_air_i
     # no vent declares an opening any more: the case is gone, its air the rack's
     assert not [n for n in nodes if n.get("grille")]
     assert next(n for n in nodes if n.get("hull") == "bottom-pan")["air_volume"] == "shared"
+
+
+def test_an_enclosed_rack_passes_its_cables_through_a_brush_panel_and_an_open_one_round_its_side():
+    import crt_bench as cb
+    import rack_parts as rk
+    back = -rk.REAR_RAILS
+    front = {"position": (0.1, 0.6, 0.016)}
+    rear = {"position": (-0.1, 0.5, -0.25)}
+    through = cb._passage(front, rear, back, "enclosed", (0.05, 0.9))
+    assert [p[0][0] for p in through] == [0.05, 0.05] and all(p[1][2] < 0 for p in through)
+    round_side = cb._passage(front, rear, back, "open", None)
+    assert all(abs(p[0][0]) > rk.OUTSIDE_HALF for p in round_side)
+    assert cb._passage(rear, front, back, "enclosed", (0.0, 0.9))[0][1][2] > 0    # b toward a: the other way
+    beside = cb._passage(rear, {"position": (0.5, 0.3, -0.2)}, back, "enclosed", None)
+    assert len(beside) == 1 and beside[0][0][0] > rk.OUTSIDE_HALF
+
+
+def test_an_open_rack_has_no_side_panels_and_a_brush_panel_fills_a_free_unit():
+    import rack_parts as rk
+    open_rack = rk.equipment_rack(8, style="open")
+    assert not any(p.identity.endswith(("side_left", "side_right")) for p in open_rack.parts)
+    panel, centre = rk.brush_panel("b", 3)
+    assert abs(centre[1] - (rk.bottom_of_units() + 3.5 * 0.04445)) < 1e-9
+    assert {p.identity.rsplit(".", 1)[1] for p in panel.parts} >= {"brush_top", "brush_bottom", "plate_top"}

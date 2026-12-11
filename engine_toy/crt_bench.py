@@ -186,8 +186,48 @@ def _rack_support(name, machine, at, u, rack_meta, rack_units):
     return m
 
 
+def _region(port, back):
+    """Where a socket is, for a cable's passage: "front" (on a front panel),
+    "rear" (inside the rack's depth, behind), or "left"/"right" (beside
+    the rack)."""
+    x, _y, z = port["position"]
+    if abs(x) > rack.OUTSIDE_HALF:
+        return "left" if x < 0 else "right"
+    return "front" if z > -0.03 else "rear"
+
+
+def _passage(pa, pb, back, style, brush):
+    """The points a cable from socket `pa` to `pb` must pass to get between
+    them through the rack's walls: [(point, direction a toward b)].
+    Front to rear: through the brush panel's slot and straight back along
+    its empty unit (enclosed), or out round the side of the frame (open).
+    Rear or front to a machine beside: round the rack's corner."""
+    ra, rb = _region(pa, back), _region(pb, back)
+    pa_, pb_ = np.asarray(pa["position"]), np.asarray(pb["position"])
+    ymid = 0.5 * (pa_[1] + pb_[1])
+    if {ra, rb} == {"front", "rear"}:
+        sign = -1.0 if ra == "front" else 1.0                # travel along z, a toward b
+        if style == "enclosed":
+            x, yb = brush
+            pts = [((x, yb, 0.004), (0.0, 0.0, sign)), ((x, yb, back + 0.02), (0.0, 0.0, sign))]
+        else:
+            front = pa_ if ra == "front" else pb_
+            sx = 1.0 if front[0] >= 0 else -1.0
+            vx = sx * (rack.OUTSIDE_HALF + 0.02)
+            pts = [((vx, ymid, 0.03), (0.0, 0.0, sign)), ((vx, ymid, back - 0.03), (0.0, 0.0, sign))]
+        return pts if ra == "front" else pts[::-1]
+    side = {"left", "right"} & {ra, rb}
+    inner = ({"front", "rear"} & {ra, rb})
+    if len(side) == 1 and len(inner) == 1:
+        sx = -1.0 if side == {"left"} else 1.0
+        z = back - 0.04 if inner == {"rear"} else 0.06
+        d = (sx, 0.0, 0.0) if ra in ("front", "rear") else (-sx, 0.0, 0.0)
+        return [((sx * (rack.OUTSIDE_HALF + 0.03), ymid, z), d)]
+    return []
+
+
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
-                 cabinet=None, dressed=False):
+                 cabinet=None, dressed=False, rack_style="enclosed"):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -210,21 +250,35 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     relaxed to rest and baked (cable_bake), turned plugs (a right-angle one
     where a straight plug would bend the cable too tight), a colour band
     dealt from the palette on both plugs and a masking-tape label at each
-    end naming the cable once."""
+    end naming the cable once.
+
+    `rack_style`: "enclosed" (side panels and a top: cables may not pass
+    them) or "open" (a bare four-post frame). Every cable gets a valid way
+    between the rack's front and its back: in an enclosed rack (or a
+    cabinet) a 1U brush pass-through panel takes the first free unit (the
+    rack grows a unit if none is free) and each front-to-back cable passes
+    its slot; in an open frame such a cable goes round the frame's side;
+    a cable to a machine beside the rack goes round its corner."""
     def depth(row):
         return max(float(np.subtract(*machine_box(machine.build_graph())[::-1])[2]) for _name, machine in row)
 
     rows = sorted(rows, key=depth, reverse=True)
-    frame = rack.equipment_rack(units)
-    placements = [Placement("rack", frame, (0.0, 0.0, 0.0))]
     used = sum(max(machine_front_units(machine) for _name, machine in row) for row in rows)
     if used > units:
         raise ValueError(f"{identity}: its rows take {used}U of a {units}U rack")
+    walled = rack_style == "enclosed" or cabinet is not None
+    brush_u = None
+    if walled and cabled and patches:
+        if used == units:                                  # no free unit: the rack grows one for the brush
+            units += 1
+        brush_u = (units - used - 1) if cabinet is not None else used
+    frame = rack.equipment_rack(units, style=rack_style)
+    placements = [Placement("rack", frame, (0.0, 0.0, 0.0))]
     u = 0
     if cabinet is not None:
         u = units - used
         enclosure = rack_cabinet.rack_cabinet(units, door_open_deg=float(cabinet))
-        enclosure.parts += rack_cabinet.blank_panels("rack-cabinet", 0, u)
+        enclosure.parts += rack_cabinet.blank_panels("rack-cabinet", 0, u if brush_u is None else brush_u)
         placements.append(Placement("cabinet", enclosure, (0.0, 0.0, 0.0)))
     for row in rows:
         tallest = 0
@@ -239,6 +293,11 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
                 placements.append(Placement(f"{name}_support", held, (0.0, 0.0, 0.0)))
             tallest = max(tallest, front["rack"]["units"])
         u += tallest
+    brush_slot = None
+    if brush_u is not None:
+        panel, centre = rack.brush_panel("brush-panel", brush_u)
+        placements.append(Placement("brush_panel", panel, (0.0, 0.0, 0.0)))
+        brush_slot = centre
     for name, build, side in beside:
         m = build(rack.rack_height(units))
         graph = m.build_graph()
@@ -262,7 +321,21 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     # its cabinet, or the supports under the units, inside the rack, whose
     # boxes would span it)
     machines = [machine_box(doc, pl.name) for pl in placements
-                if pl.name not in ("rack", "cabinet") and not pl.name.endswith("_support")]
+                if pl.name not in ("rack", "cabinet", "brush_panel") and not pl.name.endswith("_support")]
+    walls = rack.wall_boxes(units, style=rack_style)
+    back = -rack.REAR_RAILS
+    # the brush's slot shared out along it, in the order of the cables' front ends
+    def front_x(a, b):
+        return ports[a]["position"][0] if _region(ports[a], back) == "front" else ports[b]["position"][0]
+    crossing = sorted((n for n, a, b, _s in patches
+                       if {_region(ports[a], back), _region(ports[b], back)} == {"front", "rear"}),
+                      key=lambda n: next(front_x(a, b) for m_, a, b, _s in patches if m_ == n))
+    half = 0.5 * rack.BRUSH_SLOT[0] - 0.02
+    slot_x = {n: (-half + 2 * half * k / (len(crossing) - 1)) if len(crossing) > 1 else 0.0
+              for k, n in enumerate(crossing)}
+    via = {name: _passage(ports[a], ports[b], back, "enclosed" if walled else "open",
+                          (slot_x.get(name, 0.0), brush_slot[1] if brush_slot else 0.0))
+           for name, a, b, _s in patches}
     plugs = {(name, end): plug_box(ports[socket]) for name, a, b, _s in patches
              for end, socket in (("a", a), ("b", b))}
     dress = {}
@@ -271,8 +344,9 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         dress = {name: {"baked": True, "band": band_colour(i), "label": f"{jack_name(a)} > {jack_name(b)}"}
                  for i, (name, a, b, _s) in enumerate(patches)}
     cables = [Placement(name, bnc_cable(name, ports[a], ports[b], slack_fraction=slack,
-                                        boxes=machines + [box for (other, _e), box in plugs.items()
-                                                          if other != name], **dress.get(name, {})),
+                                        boxes=machines + walls + [box for (other, _e), box in plugs.items()
+                                                                  if other != name],
+                                        via=via[name], **dress.get(name, {})),
                         (0.0, 0.0, 0.0))
               for name, a, b, slack in patches]
     # a cord from the strip to every instrument's inlet (rack_power), routed
@@ -407,9 +481,9 @@ def _rack_rows(needle_left=0.0, needle_right=0.0, lcd_glyphs=None, lcd_k=None):
 
 
 def whole_bench(*, cabled=True, needle_left=0.0, needle_right=0.0,
-                lcd_glyphs=None, lcd_k=None, control_angles=None, dressed=False):
+                lcd_glyphs=None, lcd_k=None, control_angles=None, dressed=False, rack_style="enclosed"):
     """Every instrument in its rack form in a 16U rack, a bookshelf speaker
-    each side."""
+    each side; `rack_style` enclosed or open (rack_parts.RACK_STYLES)."""
     machine = racked_bench(
         "crt-whole-bench", "CRT studio rack",
         "The studio bench's instruments in their rack forms in a 16U rack: the A/V receiver at "
@@ -421,7 +495,7 @@ def whole_bench(*, cabled=True, needle_left=0.0, needle_right=0.0,
         16, _rack_rows(needle_left, needle_right, lcd_glyphs, lcd_k), WHOLE_PATCHES,
         beside=(("speaker_left", lambda _height: speaker.speaker_cabinet("left"), -1),
                 ("speaker_right", lambda _height: speaker.speaker_cabinet("right"), 1)),
-        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP}, dressed=dressed)
+        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP}, dressed=dressed, rack_style=rack_style)
     if control_angles:
         from rack_control_pose import pose_knob
         for identity, angle in control_angles.items():
@@ -466,6 +540,7 @@ BENCH_PARTS = {"crt-bench": crt_bench, "crt-raster-bench": raster_bench,
                # the full bench without its cables: the machine page's photograph
                "crt-full-bench/uncabled": lambda: full_bench(cabled=False),
                "crt-whole-bench": whole_bench,
+               "crt-whole-bench/open": lambda: whole_bench(rack_style="open"),
                "crt-whole-bench/uncabled": lambda: whole_bench(cabled=False),
                "crt-cabinet-bench": cabinet_bench,
                # the cabinet's photographs: the door closed, and open 100 degrees
