@@ -283,18 +283,24 @@ SPEAKER_SETUP = {"speaker_left/volume": 10.0, "speaker_right/volume": 10.0, "rec
 #: the studio bench's instruments in their rack forms, a row each (the A/B
 #: switch and sampler side by side in half-rack panels); racked_bench hangs
 #: them deepest at the bottom
-def _rack_rows(needle_left=0.0):
+def _rack_rows(needle_left=0.0, lcd_glyphs=None, lcd_k=None):
+    lcd_glyphs = lcd_glyphs or {}
+    lcd_k = lcd_k or {}
     return [[("receiver", amp.amplifier({}, needle_left=needle_left))], [("scope", scope.oscilloscope(mount={}))],
             [("raster", raster.raster_source({}))],
-            [("tone_ch1", tone.tone_generator({}))], [("tone_ch2", tone.tone_generator({}))],
+            [("tone_ch1", tone.tone_generator({}, lcd_glyphs=lcd_glyphs.get("tone_ch1"),
+                                             lcd_k=lcd_k.get("tone_ch1", False)))],
+            [("tone_ch2", tone.tone_generator({}, lcd_glyphs=lcd_glyphs.get("tone_ch2"),
+                                             lcd_k=lcd_k.get("tone_ch2", False)))],
             [("ab", half.ab_switch({"width": 0.5, "side": "left"})),
              ("sampler", half.stereo_sampler({"width": 0.5, "side": "right"}))]]
 
 
-def whole_bench(*, cabled=True, needle_left=0.0):
+def whole_bench(*, cabled=True, needle_left=0.0, lcd_glyphs=None, lcd_k=None,
+                control_angles=None):
     """Every instrument in its rack form in a 16U rack, a bookshelf speaker
     each side."""
-    return racked_bench(
+    machine = racked_bench(
         "crt-whole-bench", "CRT studio rack",
         "The studio bench's instruments in their rack forms in a 16U rack: the A/V receiver at "
         "the bottom, the scope, the raster scan generator and the two tone generators, the A/B "
@@ -302,10 +308,15 @@ def whole_bench(*, cabled=True, needle_left=0.0):
         "The sampler's picture goes through the receiver to the raster, which drives the scope; "
         "its sound through the receiver to the speakers, and back to the A/B switch, which picks "
         "tones or the sound to move the picture.",
-        16, _rack_rows(needle_left), WHOLE_PATCHES,
+        16, _rack_rows(needle_left, lcd_glyphs, lcd_k), WHOLE_PATCHES,
         beside=(("speaker_left", lambda _height: speaker.speaker_cabinet("left"), -1),
                 ("speaker_right", lambda _height: speaker.speaker_cabinet("right"), 1)),
         cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP})
+    if control_angles:
+        from rack_control_pose import pose_knob
+        for identity, angle in control_angles.items():
+            pose_knob(machine, identity, angle)
+    return machine
 
 
 def full_bench(*, cabled=True):

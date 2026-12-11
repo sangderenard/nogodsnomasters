@@ -8,9 +8,9 @@ scope input.
 What it declares for a page. Its settings are its own, named here; which
 page channel an instance drives is the instance's, not the instrument's:
 
-  readout   an LCD window: `readout` = {"setting": "frequency",
-            "integer_digits", "decimal_digits", "unit"}. A reflective panel,
-            its segments drawn by the page.
+  readout   an illuminated LCD window: `readout` = {"setting": "frequency",
+            "integer_digits", "decimal_digits", "unit"}. Its seven-segment
+            numerals and Hz/k marks are physical parts under the cover glass.
   wave      a rotary switch on "waveform": `control_positions`, the
             waveforms in order, spread over `control_sweep_deg`; its
             pointer at the first.
@@ -35,13 +35,15 @@ AM and FM on its gain and frequency.
 from __future__ import annotations
 
 import lab_instrument as lab
+import lcd_digits
 from light_table_parts import AXIS, _contact, _machine
 from machines import MachinePart
 
 #: the waveforms, as the page names them, in the switch's order
 WAVES = ("sine", "square", "triangle", "sawtooth", "harmonic")
 WAVE_SWEEP_DEG = 120.0
-#: frequency readout: 00000.00 Hz (0.01 to 20000 Hz)
+#: frequency readout: five large whole digits, two small fractional digits;
+#: a separate k mark switches the fixed Hz legend to kHz from 1000 Hz.
 INTEGER_DIGITS, DECIMAL_DIGITS = 5, 2
 
 #: a small box: a narrow margin round one snug control strip
@@ -51,7 +53,7 @@ LABEL_HALF = (0.010, 0.0032)
 SOCKET_LABEL_HALF = (0.0085, 0.0032)
 LABEL_GAP = 0.0015
 #: the window holds the frequency alone: 00000.00 and its unit
-READOUT_HALF = (0.027, 0.0085)
+READOUT_HALF = (0.034, 0.0085)
 #: the readout's black bezel round its window
 BEZEL = 0.003
 #: the row: the readout, the wave, coarse and fine knobs, then OUTPUT, SYNC
@@ -85,7 +87,7 @@ def label_region(x, y=None, radius=None, half=LABEL_HALF):
             "half_extent_m": list(half), "normal": list(AXIS)}
 
 
-def tone_generator(mount=None):
+def tone_generator(mount=None, *, lcd_glyphs=None, lcd_k=False):
     """The one-channel tone generator; in its rack form with `mount`
     (lab_instrument.mounted)."""
     identity = "tone-generator"
@@ -97,17 +99,20 @@ def tone_generator(mount=None):
     m.parts = [case, *hull, fascia, bevel,
                lab.law_board(identity, FRONT_HALF, DEPTH, {"module": "crt_tone_source",
                              "stages": ["oscillator"], "rows": "sample"})]
-    # ---- the readout: a reflective LCD under its glass, in a black bezel
+    # ---- the readout: a lit LCD and its segments under glass in a black bezel
     rx = ITEM_X[0]
     lcd = MachinePart(
         f"{identity}.readout", "structural-member", (rx, ROW_Y, FACE_Z + 0.0005),
         (*READOUT_HALF, 0.0005), mass_kg=0.004, material="lcd-reflector", part_role="readout",
         attributes={"readout": {"setting": "frequency", "integer_digits": INTEGER_DIGITS,
                                 "decimal_digits": DECIMAL_DIGITS, "unit": "Hz",
+                                "prefix_annunciator": {"symbol": "k",
+                                                       "threshold_hz": 1000.0,
+                                                       "scale": 1000.0},
                                 "label": "FREQUENCY"}})
     glass = MachinePart(
-        f"{identity}.readout_glass", "structural-member", (rx, ROW_Y, FACE_Z + 0.0015),
-        (*READOUT_HALF, 0.0005), mass_kg=0.003, material="crt-glass", part_role="structure")
+        f"{identity}.readout_glass", "structural-member", (rx, ROW_Y, FACE_Z + 0.0020),
+        (*READOUT_HALF, 0.00035), mass_kg=0.003, material="crt-glass", part_role="structure")
     rim_half = [READOUT_HALF[0] + BEZEL, READOUT_HALF[1] + BEZEL]
     rim = MachinePart(
         f"{identity}.readout_bezel", "structural-member", (rx, ROW_Y, FACE_Z), (*rim_half, 0.002),
@@ -115,7 +120,12 @@ def tone_generator(mount=None):
         attributes={"shape": "rounded-loft", "loft_normal": list(AXIS), "loft_u": [1.0, 0.0, 0.0],
                     "loft_half_m": rim_half, "loft_radius_m": 0.002,
                     "loft_profile_m": [[0.0, 0.0], [0.001, 0.002], [0.003, 0.002]]})
-    m.parts += [lcd, glass, rim]
+    glyphs = lcd_digits.frequency_glyphs(440.0) if lcd_glyphs is None else lcd_glyphs
+    segments = [*lcd_digits.digit_parts(identity, rx, ROW_Y, FACE_Z, glyphs),
+                *lcd_digits.unit_parts(identity, rx, ROW_Y, FACE_Z, kilo=lcd_k)]
+    m.parts += [lcd, glass, rim, *segments]
+    m.lines += [_contact(f"{identity}.readout_holds_{part.identity.rsplit('.', 1)[1]}",
+                         lcd.identity, part.identity) for part in segments]
     m.lines += [_contact(f"{identity}.fascia_holds_readout", fascia.identity, rim.identity),
                 _contact(f"{identity}.readout_stack", rim.identity, lcd.identity),
                 _contact(f"{identity}.readout_cover", lcd.identity, glass.identity)]

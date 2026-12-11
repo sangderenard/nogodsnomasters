@@ -138,8 +138,28 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
                             "angle_deg": node["pointer_angle_deg"], "points_m": box(index)})
             continue
         elif body["role"] == "readout":
-            # a display the page draws: the setting it shows and its format
+            # Keep the readout declaration and expose each physical digit slot
+            # separately for the Studio sensor-window glyph atlas.
             regions.append({"id": ident, "role": "readout", **body["readout"],
+                            "points_m": box(index)})
+            import lcd_digits
+            node = next(n for n in entry["graph"]["nodes"] if n["identity"] == ident)
+            x, y, z = node["reference_position"]
+            for slot, offset in enumerate(lcd_digits.SLOT_X_M):
+                cx = x + offset
+                cy = y if slot < 5 else y - 0.0015
+                regions.append({"id": f"{ident}/digit/{slot}", "role": "digit-slot",
+                                "of": ident, "slot": slot,
+                                "points_m": rectangle((cx, cy, z + 0.0009),
+                                                      (0.0029 if slot < 5 else 0.0020,
+                                                       0.0053 if slot < 5 else 0.0037))})
+            regions.append({"id": f"{ident}/annunciator/k", "role": "annunciator",
+                            "of": ident, "symbol": "k",
+                            "points_m": rectangle((x + lcd_digits.K_X_M, y - 0.0015,
+                                                   z + 0.0009), (0.0025, 0.0034))})
+            continue
+        elif body["role"] == "indicator":
+            regions.append({"id": ident, "role": "indicator", **body["indicator"],
                             "points_m": box(index)})
             continue
         elif body["role"] == "vu-meter":

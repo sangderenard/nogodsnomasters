@@ -117,7 +117,7 @@ def stereo_sampler(mount=None):
         identity, "A/V sampler",
         "A sound, a picture or a video loaded from a floppy disk: the sound played out of "
         "L OUT and R OUT while PLAY is latched, looping; the picture out of VIDEO OUT.",
-        {"module": "crt_sampler", "stages": ["sampler"], "rows": "sample"})
+        {"module": "crt_sampler", "stages": ["sampler", "led"], "rows": "sample"})
     xs = spread([lab.DRIVE_HALF[0], max(lab.BUTTON_HALF[0], tone.LABEL_HALF[0])])
     drive, drive_lines = lab.floppy_drive(identity, xs[0], ROW_Y, FACE_Z, {
         "kind": "floppy-3.5", "accepts": ["audio", "image", "video"], "setting": "sample",
