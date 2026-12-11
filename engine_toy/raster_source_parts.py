@@ -131,7 +131,7 @@ def raster_source(mount=None):
                           label="REF IN 10 MHz", carries="ref", flow="in"),
              lab.bnc_jack(identity, "ref_output", back_x[-1], FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),
                           label="REF OUT 10 MHz", carries="ref", flow="out"),
-             *lab.power_inlet(identity, hx - 0.05, FRONT_Y, DEPTH)]
+             *lab.power_inlet(identity, hx - 0.05, FRONT_Y, DEPTH, rated_w=25.0)]  # provisional nameplate
     m.parts += back
     hull += back
     for part in (*hull, fascia, bevel):

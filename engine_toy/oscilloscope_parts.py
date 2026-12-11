@@ -508,7 +508,7 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
                            (0.0, 0.0, -1.0), label=f"{axis.upper()} OUT", carries=f"{axis}_preamp_out",
                            flow="out")
               for axis, x in (("x", -0.02), ("y", 0.02))]
-    inlet = lab.power_inlet(identity, hx - 0.06, lab.FOOT_HEIGHT + 0.04, hz)
+    inlet = lab.power_inlet(identity, hx - 0.06, lab.FOOT_HEIGHT + 0.04, hz, rated_w=75.0)  # provisional nameplate
     m.parts += [post, z_axis, *preamp, *inlet]
     hull += [post, z_axis, *preamp, *inlet]
     # ---- knobs: one drum per control of the installed modules, six columns

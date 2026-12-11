@@ -41,7 +41,11 @@ def slot(u):
     return (0.0, bottom_of_units() + u * lab.RACK_U, 0.0)
 
 
-def equipment_rack(units, depth=0.62):
+#: how far behind the front rails the rear rails stand
+REAR_RAILS = 0.62
+
+
+def equipment_rack(units, depth=REAR_RAILS):
     """A rack `units` units tall, `depth` from its front rails to its rear."""
     identity = "equipment-rack"
     m = _machine(identity, f"{units}U equipment rack",

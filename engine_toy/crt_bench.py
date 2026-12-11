@@ -19,7 +19,9 @@ import numpy as np
 
 import amplifier_parts as amp
 import half_width_parts as half
+import lab_instrument as lab
 import rack_parts as rack
+import rack_power
 import oscilloscope_parts as scope
 import raster_source_parts as raster
 import speaker_parts as speaker
@@ -164,6 +166,14 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         m_front = max(n["reference_position"][2] for n in graph["nodes"] if n.get("hull") == "front-panel")
         x = (rack.OUTSIDE_HALF + BESIDE_GAP - m_lo[0]) if side > 0 else (-rack.OUTSIDE_HALF - BESIDE_GAP - m_hi[0])
         placements.append(Placement(name, m, (x, 0.0, 0.01 - m_front)))
+    # the mains: a zero-U strip on the rear right rail, an outlet for every
+    # instrument's inlet and a spare
+    doc = compose(placements)
+    strip = rack_power.power_strip(units * lab.RACK_U, len(rack_power.inlets(doc)) + 1,
+                                   x=0.5 * lab.RACK_OPENING + 0.5 * rack.RAIL_FACE,
+                                   z=-rack.REAR_RAILS - rack.RAIL_SHEET - rack_power.STRIP_HALF[2],
+                                   bottom=rack.bottom_of_units())
+    placements.append(Placement("power_strip", strip, (0.0, 0.0, 0.0)))
     doc = compose(placements)
     doc.update(identity=identity, label=label, setup=dict(setup or {}))
     if not cabled:
@@ -177,7 +187,12 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
                                                           if other != name]),
                         (0.0, 0.0, 0.0))
               for name, a, b, slack in patches]
-    doc = compose([*placements, *cables])
+    # a cord from the strip to every instrument's inlet (rack_power), routed
+    # like the patch cables round the machines and the plugs
+    outlets = [p for p in ports.values() if p.get("port_role", p.get("role")) == "mains-output"]
+    power = [Placement(name, rack_power.power_cord(name, outlet, inlet, boxes=machines), (0.0, 0.0, 0.0))
+             for name, outlet, inlet in rack_power.cord_patches(doc, outlets)]
+    doc = compose([*placements, *cables, *power])
     doc.update(identity=identity, label=label, setup=dict(setup or {}))
     return AssembledMachine(identity, label, note, doc)
 
