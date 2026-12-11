@@ -130,6 +130,13 @@ BRIDGE = {
     "cable-band-white": {"studio": "cable_band_white", "optical": None, "milspec": None, "em": None},
     # a patch cable's masking-tape cord label (bench_cables.cord_label)
     "masking-tape": {"studio": "masking_tape", "optical": None, "milspec": None, "em": None},
+    # the connector parts bin (connector_bin): brass contacts, tinned wire,
+    # a modular plug's clear body, nylon housings
+    "brass": {"studio": "metal_brass", "optical": None, "milspec": None, "em": "copper"},
+    "tinned-copper": {"studio": "metal_chrome", "optical": None, "milspec": None, "em": "copper"},
+    "clear-polycarbonate": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": None},
+    "natural-nylon": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
+    "black-nylon": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},
     # signal_ports.build_signal_jack's body until a jack part is chosen
     "unresolved-polymer": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                            "em": None},
