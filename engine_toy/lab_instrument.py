@@ -448,10 +448,22 @@ ROCKER_HALF, PADDLE_HALF = (0.0105, 0.0075, 0.003), (0.0085, 0.0055, 0.003)
 ROCKER_OFFSET = 0.032
 
 
-def power_inlet(identity, x, y, depth):
+#: the mains a bench instrument is rated for (North American line)
+MAINS_V, MAINS_HZ = 120.0, 60.0
+
+
+def power_inlet(identity, x, y, depth, *, rated_w, windings=()):
     """The back panel's mains: [IEC inlet, rocker bezel, rocker] with the
-    rocker ROCKER_OFFSET left of the inlet (the back seen from behind)."""
-    return [_iec_inlet(identity, x, y, depth), *power_switch(identity, x - ROCKER_OFFSET, y, depth)]
+    rocker ROCKER_OFFSET left of the inlet (the back seen from behind).
+
+    The inlet declares the instrument's load on the mains (rack_power solves
+    the rack's supply from these): `rated_w`, its nameplate draw at MAINS_V,
+    taken as a resistive load; `windings`, any secondary whose load is not
+    constant and is solved with it, each {"column": the law column it
+    supplies, "volts": its rated secondary volts, "lamps": how many lamps
+    of the column's lamp law it feeds in parallel}."""
+    return [_iec_inlet(identity, x, y, depth, rated_w, windings),
+            *power_switch(identity, x - ROCKER_OFFSET, y, depth)]
 
 
 def power_switch(identity, x, y, depth):
@@ -471,7 +483,7 @@ def power_switch(identity, x, y, depth):
     return [bezel, paddle]
 
 
-def _iec_inlet(identity, x, y, depth):
+def _iec_inlet(identity, x, y, depth, rated_w, windings):
     """The IEC power inlet on the back panel (its face at z = -depth)."""
     import numpy as np
     from assembly_ports import PartPort
@@ -479,8 +491,30 @@ def _iec_inlet(identity, x, y, depth):
     part = MachinePart(f"{identity}.power_inlet", "structural-member", (x, y, -depth - hz),
                        INLET_HALF, mass_kg=0.02, material="pvc-insulation", part_role="power-inlet",
                        attributes={"connector": "IEC-60320-C14", "control_label": "MAINS",
-                                   "face_normal": [0.0, 0.0, -1.0]})
-    part.ports.append(PartPort(f"{part.identity}.mains", part.identity, "electrical-contact",
-                               np.asarray((x, y, -depth - 2 * hz)), np.asarray((0.0, 0.0, -1.0)),
-                               0.004, False, fluid="electricity", role="mains-input"))
+                                   "face_normal": [0.0, 0.0, -1.0],
+                                   "mains_load": {"volts": MAINS_V, "hz": MAINS_HZ,
+                                                  "rated_w": float(rated_w),
+                                                  "windings": [dict(w) for w in windings]}})
+    part.ports += mains_contacts(part.identity, x, y, -depth - 2 * hz, -1.0, "input")
     return part
+
+
+#: where an IEC coupler's contacts sit on its face: line and neutral side by
+#: side, protective earth between and above them
+MAINS_CONTACT_AT = {"line": (0.007, 0.0), "neutral": (-0.007, 0.0), "protective-earth": (0.0, 0.004)}
+
+
+def mains_contacts(part, x, y, face_z, facing, side):
+    """An IEC coupler's line, neutral and protective-earth contacts on a face
+    at z = face_z looking along z `facing` (+1 or -1): ports of kind
+    "electrical-contact", role "mains-<side>-<core>" (`side` "input" for an
+    instrument's inlet, "output" for an outlet), the ends a mains cord
+    (light_table_cabling.mains_lead) connects."""
+    import numpy as np
+    from assembly_ports import PartPort
+    from light_table_cabling import MAINS_CORES
+    return [PartPort(f"{part}.{core}", part, "electrical-contact",
+                     np.asarray((x + facing * -MAINS_CONTACT_AT[core][0], y + MAINS_CONTACT_AT[core][1], face_z)),
+                     np.asarray((0.0, 0.0, facing)), 0.002, False, fluid="electricity",
+                     role=f"mains-{side}-{core}")
+            for core in MAINS_CORES]

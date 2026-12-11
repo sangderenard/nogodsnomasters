@@ -168,7 +168,7 @@ def tone_generator(mount=None, *, lcd_glyphs=None, lcd_k=False):
                          label="REF IN 10 MHz", carries="ref", flow="in"),
             lab.bnc_jack(identity, "ref_output", -0.02, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),
                          label="REF OUT 10 MHz", carries="ref", flow="out"),
-            *lab.power_inlet(identity, hx - 0.05, FRONT_Y, DEPTH)]
+            *lab.power_inlet(identity, hx - 0.05, FRONT_Y, DEPTH, rated_w=15.0)]  # provisional nameplate
     m.parts += back
     hull += back
     for part in (*hull, fascia, bevel):

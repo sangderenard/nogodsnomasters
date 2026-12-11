@@ -132,7 +132,10 @@ def amplifier(mount=None, *, needle_left=0.0, needle_right=0.0):
                               label=label, carries=column, flow=flow,
                               delay_frames=MONITOR_DELAY_FRAMES if name.startswith("monitor_in") else 0)
                  for k, (name, label, column, flow) in enumerate(row)]
-    back += lab.power_inlet(identity, hx - 0.03, FRONT_Y, DEPTH)
+    # provisional nameplate: a 2U A/V receiver idling; its meter lamps (both
+    # bulbs, one lamp law) on their own 6.3 V winding
+    back += lab.power_inlet(identity, hx - 0.03, FRONT_Y, DEPTH, rated_w=150.0,
+                            windings=[{"column": "lamp_voltage_v", "volts": 6.3, "lamps": 2}])
     m.parts += back
     for part in (*hull, *back, fascia, bevel):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",

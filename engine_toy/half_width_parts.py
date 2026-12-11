@@ -57,17 +57,18 @@ def _case(identity, label, note, law):
 
 
 def _rear(identity, sockets, *, mains, y=FRONT_Y):
+    # `mains`: the instrument's nameplate watts (lab.power_inlet), or None for no inlet
     """A row of rear BNCs (name, label, column, flow[, closure]) left to
     right at height `y`, and the mains inlet at its right end."""
     hx, _hy, _hz = lab.case_half(FRONT_HALF, DEPTH)
-    right = hx - (0.095 if mains else 0.015)
+    right = hx - (0.095 if mains is not None else 0.015)
     pitch = (right - (-hx + 0.015)) / max(len(sockets) - 1, 1)
     parts = [lab.bnc_jack(identity, name, -hx + 0.015 + k * pitch, y, -DEPTH, BACK,
                           label=label, carries=column, flow=flow, closure=closure)
              for k, (name, label, column, flow, *rest) in enumerate(sockets)
              for closure in [rest[0] if rest else ""]]
-    if mains:
-        parts += lab.power_inlet(identity, hx - 0.025, y, DEPTH)
+    if mains is not None:
+        parts += lab.power_inlet(identity, hx - 0.025, y, DEPTH, rated_w=mains)
     return parts
 
 
@@ -105,7 +106,7 @@ def ab_switch(mount=None):
     back = _rear(identity, [s for n in (1, 2) for s in (
         (f"in_a_{n}", f"CH{n} IN A", f"in_a_{n}", "in"),
         (f"in_b_{n}", f"CH{n} IN B", f"in_b_{n}", "in"),
-        (f"out_{n}", f"CH{n} OUT", f"out_{n}", "out"))], mains=False)
+        (f"out_{n}", f"CH{n} OUT", f"out_{n}", "out"))], mains=None)
     return lab.mounted(_finish(m, identity, case, hull, fascia, bevel, front, back), mount)
 
 
@@ -134,16 +135,16 @@ def stereo_sampler(mount=None):
     # the top the AM and FM inputs, each R normalled to its L (nothing in R:
     # R reads L)
     back = [*_rear(identity, [("left_output", "L OUT", "left", "out"),
-                              ("right_output", "R OUT", "right", "out")], mains=True,
+                              ("right_output", "R OUT", "right", "out")], mains=20.0,  # provisional nameplate
                    y=FRONT_Y - 0.025),
             *_rear(identity, [(f"video_{w}_output", f"VIDEO {label} OUT", f"video_{w}", "out")
                               for w, label in (("r", "R"), ("g", "G"), ("b", "B"), ("key", "KEY"))],
-                   mains=False, y=FRONT_Y),
+                   mains=None, y=FRONT_Y),
             *_rear(identity, [("am_left_input", "AM IN L", "am_left", "in"),
                               ("am_right_input", "AM IN R", "am_right", "in", "am_left"),
                               ("fm_left_input", "FM IN L", "fm_left", "in"),
                               ("fm_right_input", "FM IN R", "fm_right", "in", "fm_left")],
-                   mains=False, y=FRONT_Y + 0.025)]
+                   mains=None, y=FRONT_Y + 0.025)]
     return lab.mounted(_finish(m, identity, case, hull, fascia, bevel, [drive[0], play], back), mount)
 
 
