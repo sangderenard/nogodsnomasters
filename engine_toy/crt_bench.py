@@ -166,10 +166,9 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         m_front = max(n["reference_position"][2] for n in graph["nodes"] if n.get("hull") == "front-panel")
         x = (rack.OUTSIDE_HALF + BESIDE_GAP - m_lo[0]) if side > 0 else (-rack.OUTSIDE_HALF - BESIDE_GAP - m_hi[0])
         placements.append(Placement(name, m, (x, 0.0, 0.01 - m_front)))
-    # the mains: a zero-U strip on the rear right rail, an outlet for every
-    # instrument's inlet and a spare
-    doc = compose(placements)
-    strip = rack_power.power_strip(units * lab.RACK_U, len(rack_power.inlets(doc)) + 1,
+    # the mains: a zero-U strip on the rear right rail, its circuit the law
+    # every instrument's inlet meets on its cord (rack_power)
+    strip = rack_power.power_strip(units * lab.RACK_U,
                                    x=0.5 * lab.RACK_OPENING + 0.5 * rack.RAIL_FACE,
                                    z=-rack.REAR_RAILS - rack.RAIL_SHEET - rack_power.STRIP_HALF[2],
                                    bottom=rack.bottom_of_units())
@@ -191,6 +190,7 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     # like the patch cables round the machines and the plugs
     power = [Placement(name, cord, (0.0, 0.0, 0.0)) for name, cord in rack_power.power_cords(doc, machines)]
     doc = compose([*placements, *cables, *power])
+    rack_power.wire_strip(doc)
     doc.update(identity=identity, label=label, setup=dict(setup or {}))
     return AssembledMachine(identity, label, note, doc)
 

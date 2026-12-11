@@ -19,11 +19,13 @@ SWEEP_DEG = 90.0
 FILAMENT_K = 2800.0
 
 
-def meter_insert(deflection: float = 0.0, channel: str = "left", lamp_law: bool = True):
+def meter_insert(deflection: float = 0.0, channel: str = "left", lamp_count: int = 1):
     """A replaceable illuminated movement seated in the receiver face, showing
     `channel`'s needle (crt_amplifier's needle_<channel>). Its lamp board
-    carries the filament law (incandescent_law) unless `lamp_law` is False:
-    bulbs on one supply share one law, whose temperature each shows.
+    carries the filament law (incandescent_law) standing for `lamp_count`
+    bulbs on one supply (each shows the law's temperature), or none when
+    `lamp_count` is 0: another insert's law stands for its bulb. The law's
+    lamp_port publishes those bulbs' admittance on their supply.
 
     Local origin is the fascia opening's centre. The dial is recessed behind
     its bezel and cover; the magnet, former and spring sit behind its plate.
@@ -106,8 +108,9 @@ def meter_insert(deflection: float = 0.0, channel: str = "left", lamp_law: bool 
     board = MachinePart("meter.lamp_board", "structural-member", (0, 0, -0.014),
                         (0.009, 0.003, 0.0008), mass_kg=0.0007,
                         material="fr4-laminate", part_role="circuit-board",
-                        attributes={"law": {"module": "incandescent_law", "stages": ["lamp"], "rows": "sample"}}
-                        if lamp_law else {})
+                        attributes={"law": {"module": "incandescent_law", "stages": ["lamp_port", "lamp"],
+                                            "rows": "sample", "parameters": {"lamp_count": float(lamp_count)}}}
+                        if lamp_count else {})
     m.parts = [frame, dial, *cavity, magnet, coil, pivot, tip,
                lamp_a, lamp_b, bulb, bulb_left, bulb_right, reflector, shield, glass, board]
     m.lines = [MachineLine("meter.pointer", pivot.identity, tip.identity, "pinned-joint",

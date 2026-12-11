@@ -451,17 +451,25 @@ ROCKER_OFFSET = 0.032
 MAINS_V, MAINS_HZ = 120.0, 60.0
 
 
-def power_inlet(identity, x, y, depth, *, rated_w, windings=()):
+#: an inlet's law ports on its cord (mains_inlet_law, power_strip_law): the
+#: admittance its laws present, out; its inlet volts, in, a frame late (the
+#: loop instrument -> strip -> instrument is primed by it)
+INLET_LAW_PORTS = ({"name": "admittance", "carries": "inlet_admittance_s", "flow": "out"},
+                   {"name": "supply", "carries": "mains_inlet_v", "flow": "in", "delay_frames": 1})
+
+
+def power_inlet(identity, x, y, depth, *, rated_w, winding_volts=None):
     """The back panel's mains: [IEC inlet, rocker bezel, rocker] with the
     rocker ROCKER_OFFSET left of the inlet (the back seen from behind).
 
-    The inlet declares the instrument's load on the mains (rack_power solves
-    the rack's supply from these): `rated_w`, its nameplate draw at MAINS_V,
-    taken as a resistive load; `windings`, any secondary whose load is not
-    constant and is solved with it, each {"column": the law column it
-    supplies, "volts": its rated secondary volts, "lamps": how many lamps
-    of the column's lamp law it feeds in parallel}."""
-    return [_iec_inlet(identity, x, y, depth, rated_w, windings),
+    The inlet is the instrument's law port on the rack's circuit: it carries
+    mains_inlet_law, which publishes the instrument's load on its cord
+    (`rated_w`, its nameplate draw at MAINS_V, as a conductance, plus the load
+    of a secondary winding of `winding_volts` reflected through its turns)
+    and reads back its inlet volts (INLET_LAW_PORTS). A winding's load is
+    published by the law it feeds (incandescent_law's lamp_port); its volts,
+    `lamp_voltage_v`, by the inlet's `winding` stage."""
+    return [_iec_inlet(identity, x, y, depth, rated_w, winding_volts),
             *power_switch(identity, x - ROCKER_OFFSET, y, depth)]
 
 
@@ -482,7 +490,7 @@ def power_switch(identity, x, y, depth):
     return [bezel, paddle]
 
 
-def _iec_inlet(identity, x, y, depth, rated_w, windings):
+def _iec_inlet(identity, x, y, depth, rated_w, winding_volts):
     """The IEC power inlet on the back panel (its face at z = -depth)."""
     import numpy as np
     from assembly_ports import PartPort
@@ -491,9 +499,12 @@ def _iec_inlet(identity, x, y, depth, rated_w, windings):
                        INLET_HALF, mass_kg=0.02, material="pvc-insulation", part_role="power-inlet",
                        attributes={"connector": "IEC-60320-C14", "control_label": "MAINS",
                                    "face_normal": [0.0, 0.0, -1.0],
-                                   "mains_load": {"volts": MAINS_V, "hz": MAINS_HZ,
-                                                  "rated_w": float(rated_w),
-                                                  "windings": [dict(w) for w in windings]}})
+                                   "law": {"module": "mains_inlet_law",
+                                           "stages": ["inlet", *(["winding"] if winding_volts else [])],
+                                           "rows": "sample",
+                                           "parameters": {"mains_volts": MAINS_V, "mains_rated_w": float(rated_w),
+                                                          "winding_volts": float(winding_volts or 0.0)}},
+                                   "law_ports": [dict(p) for p in INLET_LAW_PORTS]})
     part.ports += mains_contacts(part.identity, x, y, -depth - 2 * hz, -1.0, "input")
     return part
 

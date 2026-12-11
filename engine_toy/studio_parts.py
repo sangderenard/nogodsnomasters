@@ -161,8 +161,10 @@ def studio_part(key: str, machine) -> dict:
                        **{k: _jsonable(o[k]) for k in DECLARATIONS if o.get(k) is not None}})
     position = {b.pop("_owner"): j for j, b in enumerate(bodies)}
     body_of = np.array([position[int(i)] for i in body_of], np.int32)
-    ports = [_jsonable({k: p[k] for k in ("identity", "part", "kind", "port_role", "position",
-                                          "direction", "radius_m", "mating")})
+    # a port's role is optional (assembly_ports writes it only when set: a cable's ends have none)
+    ports = [_jsonable({k: p.get(k, "") if k == "port_role" else p[k]
+                        for k in ("identity", "part", "kind", "port_role", "position",
+                                  "direction", "radius_m", "mating")})
              for n in graph["nodes"] for p in n.get("ports", ())]
     tri = mesh.tri_vertices().reshape(-1)
     nrm = mesh.tri_normals().reshape(-1)
