@@ -26,7 +26,8 @@ def test_every_stage_runs_one_way_and_each_kind_compiles_once(package):
 
 def test_sockets_carry_law_columns(package):
     sockets = package["sockets"]
-    assert sockets["tone_ch1/tone-generator.output"] == {"placement": "tone_ch1", "column": "output", "flow": "out"}
+    assert sockets["tone_ch1/tone-generator.output"] == {"placement": "tone_ch1", "column": "output", "flow": "out",
+                                                          "canvas": "bench"}
     assert sockets["sampler/stereo-sampler.am_right_input"]["closure"] == "am_left"
     # the reference clock is no law's yet
     assert sockets["raster/raster-source.ref_output"]["column"] is None

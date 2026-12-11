@@ -29,7 +29,8 @@ def test_a_module_per_instrument_its_rows_its_laws_in_order(bench):
     assert len(doc.modules) == len(pkg["instances"])
     for module, placement in zip(doc.modules, pkg["instances"]):
         tools = [r for r in module.rows if r.kind == ROW_TOOL]
-        laws = [s["key"] for s in pkg["steps"] if s["placement"] == placement]
+        # the signal laws only: the rack's power runs on a canvas of its own
+        laws = [s["key"] for s in pkg["steps"] if s["placement"] == placement and s["canvas"] == "bench"]
         assert [(r.tool_origin, r.plugin_id) for r in tools] == [
             (ORIGIN_PLUGIN, f"{bench_canvas.LAW_ROW}{key}") for key in laws]
         assert len(module.rows) == module.in_count + len(laws) + module.out_count
