@@ -68,6 +68,7 @@ def rack_chassis(identity, label, note, *, units, depth, law=None, rated_w=15.0,
     lab.fit_ground_block(m)
     lab.rack_form(m, units=units)
     lab.clear_mains_top(m)
+    lab.fit_slide_taps(m)
     import cooling_parts
     cooling_parts.fit_power_and_cooling(m, supply=supply, cooling=cooling)
     front = next(p for p in m.parts if p.attributes.get("hull") == "front-panel")

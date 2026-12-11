@@ -349,6 +349,8 @@ def fit_cooling(m, mode="auto", *, bay=None):
     rated = _rated_w(m) or 0.0
     if mode == "auto":
         mode = "fan" if rated >= AUTO_FAN_W else "passive"
+    if mode == "fan" and any(p.part_role == "slide-tap" for p in m.parts):
+        mode = "rear"                                  # the slide runs down the side the fan would use
     height = room["y1"] - room["y0"]
     y_mid = 0.5 * (room["y0"] + room["y1"])
     z_front, z_back = room["z_front"], room["z_back"]

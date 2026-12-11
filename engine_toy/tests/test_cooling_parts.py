@@ -60,7 +60,8 @@ def test_the_fan_is_the_largest_the_case_stands(height, size):
 
 
 def test_a_side_fan_stands_flush_and_inside():
-    m = srp.SYNTH_RACK_PARTS["band-split"]()
+    # short of a slide's length, so its side is free for the fan
+    m, _xy, _z = srp.rack_chassis("unit", "unit", "", units=2, depth=0.14, rated_w=30.0, cooling="fan")
     room, h = _inside(m)
     fan = next(p for p in m.parts if p.part_role == "fan")
     assert fan.attributes["fan"]["size_m"] <= h

@@ -29,6 +29,7 @@ import raster_source_parts as raster
 import speaker_parts as speaker
 import tone_generator_parts as tone
 from bench_cables import bnc_cable, machine_box, plug_box
+from light_table_parts import _machine
 from light_table_scene import Placement, compose
 from modular_assembly import AssembledMachine
 
@@ -150,6 +151,34 @@ def rack_views(doc, units, cabinet):
              "box_m": [[-half, bottom, rlo[2]], [half, bottom + units * lab.RACK_U, rhi[2]]]}]
 
 
+def _rack_support(name, machine, at, u, rack_meta, rack_units):
+    """What holds `machine` (placed at `at`, its lowest unit at slot `u`) up
+    at the back: chassis slides when its sides are tapped for them, else a
+    pair of support angles under its case, front rails to rear (rack_parts).
+    A machine with no case of its own (an assembly of inserts) is held by
+    its ears alone."""
+    graph = machine.build_graph()
+    pan = next((n for n in graph["nodes"] if n.get("hull") == "bottom-pan" and "/" not in n["identity"]), None)
+    if pan is None:
+        return None
+    units_tall = rack_meta["units"]
+    m = _machine(f"{name}-support", f"{name} support", "What holds the unit up at the back.")
+    if rack_meta.get("slides_m"):
+        back = next(n for n in graph["nodes"] if n.get("hull") == "back-panel")
+        hx = back["body_half_extent_m"][0] + lab.SHEET
+        zf = pan["reference_position"][2] + pan["body_half_extent_m"][2] + at[2]
+        zb = back["reference_position"][2] - back["body_half_extent_m"][2] + at[2]
+        parts, lines = rack.slides(name, u, units_tall, hx, back["reference_position"][1] + at[1], zf, zb,
+                                   rack_units=rack_units)
+    else:
+        ledge_top = pan["reference_position"][1] - pan["body_half_extent_m"][1] + at[1]
+        # a half-rack unit has a rail on its outer side only
+        sides = ("left", "right") if rack_meta.get("width", 1.0) == 1.0 else (rack_meta.get("side"),)
+        parts, lines = rack.support_angles(name, u, units_tall, ledge_top, rack_units=rack_units, sides=sides)
+    m.parts, m.lines = parts, lines
+    return m
+
+
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
                  cabinet=None):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
@@ -192,6 +221,9 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
             at = np.asarray(rack.slot(u)) - np.asarray(front["rack"]["origin_m"])
             at[2] += 2 * rack.HOLE_HALF * 0.1          # proud of the rails' hole marks
             placements.append(Placement(name, machine, tuple(at.tolist())))
+            held = _rack_support(name, machine, at, u, front["rack"], units)
+            if held is not None:
+                placements.append(Placement(f"{name}_support", held, (0.0, 0.0, 0.0)))
             tallest = max(tallest, front["rack"]["units"])
         u += tallest
     for name, build, side in beside:

@@ -89,18 +89,19 @@ def equipment_rack(units, depth=REAR_RAILS):
             m.parts += [rail, post]
             m.lines += [_contact(f"{identity}.{where}_post_carries_rail_{name}", post.identity, rail.identity),
                         _contact(f"{identity}.floor_holds_{where}_post_{name}", floor.identity, post.identity)]
-            if where != "front":
-                continue
+            # the same square holes front and rear (EIA-310), the rear's facing back
+            tag = "" if where == "front" else "rear_"
             for u in range(units):
                 for k, h in enumerate((lab.RACK_HOLES[0], 0.5 * lab.RACK_U, lab.RACK_HOLES[1])):
                     y = low + u * lab.RACK_U + h
-                    hole = MachinePart(f"{identity}.hole_{name}_{u}_{k}", "structural-member",
-                                       (sign * holes_x, y, 0.0002), (HOLE_HALF, HOLE_HALF, 0.0002),
+                    hole = MachinePart(f"{identity}.{tag}hole_{name}_{u}_{k}", "structural-member",
+                                       (sign * holes_x, y, z_face + facing * 0.0002), (HOLE_HALF, HOLE_HALF, 0.0002),
                                        mass_kg=0.0, material="black_matte_paint", part_role="structure")
                     m.parts.append(hole)
                 rail.ports.append(PartPort(f"{rail.identity}.unit_{u}", rail.identity, "structural-mount",
-                                           np.array((sign * holes_x, low + u * lab.RACK_U + lab.RACK_HOLES[0], 0.0)),
-                                           np.array(AXIS), 0.003, True, role="rack-rail"))
+                                           np.array((sign * holes_x, low + u * lab.RACK_U + lab.RACK_HOLES[0], z_face)),
+                                           np.array((0.0, 0.0, facing)), 0.003, True,
+                                           role="rack-rail" if where == "front" else "rack-rail-rear"))
     earth_bar(m, units, back, rail_x)
     for k, (sx, sz) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
         foot = MachinePart(f"{identity}.foot_{k}", "structural-member",
@@ -194,3 +195,120 @@ def rack_height(units):
 
 
 RACK_PARTS = {"equipment-rack/16U": lambda: equipment_rack(16)}
+
+
+# ---------------------------------------------------------------------
+#  SUPPORT BEHIND THE FRONT RAILS
+# ---------------------------------------------------------------------
+#: an adjustable support angle (Hammond RAAB, Chatsworth's support
+#: brackets): sheet, the ledge's reach in under a unit, its upright leg,
+#: its end flanges' reach across the rails
+ANGLE_SHEET, LEDGE_REACH, ANGLE_LEG = 0.002, 0.024, 0.016
+#: chassis slides: the pair's thickness beside a case (the opening leaves
+#: about 9 mm a side beside a 17" case), the members' height
+SLIDE_T, SLIDE_H = 0.0085, 0.0127
+
+
+def _rear_face(units, depth, sign):
+    """The rear rails' front face z, and in front of the earth bar on the
+    right (a bracket there stacks on the bar, bolted through both)."""
+    face = -depth + RAIL_SHEET
+    if sign > 0:
+        face += 2 * EARTH_BAR_HALF[2]
+    return face
+
+
+def support_angles(name, u, units_tall, ledge_top, *, rack_units, depth=REAR_RAILS,
+                   sides=("left", "right")):
+    """The pair of support angles a unit `units_tall` high at slot `u` rests
+    on, front rails to rear: (parts, lines) in the rack's frame. Each angle's
+    ledge lies under the case's edge with its top at `ledge_top` (the case's
+    underside), its leg up the rack's side of the opening; its front flange
+    sits behind the front rail, held by the unit's own ear screws through
+    ear, rail and flange; its rear flange is bolted to the rear rail by two
+    10-32 screws in the unit's bottom and top holes (in front of the earth
+    bar on the right, through it), a screw the earth bar's own bolt already
+    takes left out."""
+    import fasteners
+    parts, lines = [], []
+    edge = 0.5 * lab.RACK_OPENING
+    holes_x = 0.5 * lab.RACK_HOLE_SPAN
+    z_front = -RAIL_SHEET - 0.0005
+    base = bottom_of_units() + u * lab.RACK_U
+    if ledge_top - ANGLE_SHEET < base - 1e-9:
+        raise ValueError(f"{name}: no room under its case for a support ledge")
+    for side, sign in (("left", -1.0), ("right", 1.0)):
+        if side not in sides:
+            continue
+        z_rear = _rear_face(rack_units, depth, sign) + 0.0005
+        zc, zh = 0.5 * (z_front + z_rear), 0.5 * (z_front - z_rear)
+        ident = f"{name}.support_{side}"
+        ledge = MachinePart(f"{ident}", "structural-member",
+                            (sign * (edge - 0.5 * LEDGE_REACH), ledge_top - 0.5 * ANGLE_SHEET, zc),
+                            (0.5 * LEDGE_REACH, 0.5 * ANGLE_SHEET, zh),
+                            mass_kg=_box_mass((LEDGE_REACH, ANGLE_SHEET, 2 * zh), 7850.0),
+                            material="steel-plate", part_role="rack-support",
+                            attributes={"supports": name, "rack_support": "angle"})
+        leg = MachinePart(f"{ident}_leg", "structural-member",
+                          (sign * (edge - 0.5 * ANGLE_SHEET), ledge_top + 0.5 * ANGLE_LEG - ANGLE_SHEET, zc),
+                          (0.5 * ANGLE_SHEET, 0.5 * ANGLE_LEG, zh),
+                          mass_kg=_box_mass((ANGLE_SHEET, ANGLE_LEG, 2 * zh), 7850.0),
+                          material="steel-plate", part_role="rack-support")
+        span = units_tall * lab.RACK_U - 0.001
+        reach = holes_x + 0.008 - edge
+        flanges = [MachinePart(f"{ident}_{end}_flange", "structural-member",
+                               (sign * (edge + 0.5 * reach), base + 0.5 * span, z + direction * 0.5 * ANGLE_SHEET),
+                               (0.5 * reach, 0.5 * span, 0.5 * ANGLE_SHEET),
+                               mass_kg=_box_mass((reach, span, ANGLE_SHEET), 7850.0),
+                               material="steel-plate", part_role="rack-support")
+                   for end, z, direction in (("front", z_front + 0.0005, -1.0), ("rear", z_rear - 0.0005, 1.0))]
+        parts += [ledge, leg, *flanges]
+        lines += [_contact(f"{ident}_holds_{p.identity.rsplit('.', 1)[1]}", ledge.identity, p.identity)
+                  for p in (leg, *flanges)]
+        for k, h in enumerate((lab.RACK_HOLES[0], (units_tall - 1) * lab.RACK_U + lab.RACK_HOLES[1])):
+            y = base + h
+            taken = sign > 0 and ((u == 0 and k == 0) or (u + units_tall == rack_units and k == 1))
+            if taken:
+                continue                                       # the earth bar's bolt holds it here
+            screw = fasteners.fastener(f"{ident}_screw_{k}", (sign * holes_x, y, -depth), (0.0, 0.0, -1.0),
+                                       thread=lab.RACK_SCREW_THREAD, head="pan", material="nickel-plate",
+                                       mass_kg=0.003, attributes={"rack_support_screw": True})
+            parts.append(screw)
+            lines.append(_contact(f"{ident}_screw_{k}_in", flanges[1].identity, screw.identity))
+    return parts, lines
+
+
+def slides(name, u, units_tall, case_half_w, y_mid, z_front_case, z_back_case, *, rack_units,
+           depth=REAR_RAILS):
+    """A pair of chassis slides for a unit with side taps: the inner member
+    on the case's side (screwed to its taps), the outer member and its end
+    brackets to the front and rear rails. (parts, lines) in the rack's
+    frame."""
+    parts, lines = [], []
+    edge = 0.5 * lab.RACK_OPENING
+    holes_x = 0.5 * lab.RACK_HOLE_SPAN
+    base = bottom_of_units() + u * lab.RACK_U
+    for side, sign in (("left", -1.0), ("right", 1.0)):
+        ident = f"{name}.slide_{side}"
+        z_rear = _rear_face(rack_units, depth, sign) + 0.0005
+        inner = MachinePart(ident, "structural-member",
+                            (sign * (case_half_w + 0.25 * SLIDE_T), y_mid, 0.5 * (z_front_case + z_back_case)),
+                            (0.25 * SLIDE_T, 0.5 * SLIDE_H, 0.5 * (z_front_case - z_back_case)),
+                            mass_kg=0.2, material="nickel-plate", part_role="rack-support",
+                            attributes={"supports": name, "rack_support": "slide"})
+        outer = MachinePart(f"{ident}_outer", "structural-member",
+                            (sign * (case_half_w + 0.75 * SLIDE_T), y_mid, 0.5 * (-RAIL_SHEET + z_rear)),
+                            (0.25 * SLIDE_T, 0.5 * SLIDE_H + 0.001, 0.5 * (-RAIL_SHEET - z_rear)),
+                            mass_kg=0.3, material="steel-plate", part_role="rack-support")
+        reach = holes_x + 0.008 - (case_half_w + SLIDE_T)
+        span = units_tall * lab.RACK_U - 0.001
+        brackets = [MachinePart(f"{ident}_{end}_bracket", "structural-member",
+                                (sign * (case_half_w + SLIDE_T + 0.5 * reach), base + 0.5 * span, z),
+                                (0.5 * reach, 0.5 * span, 0.5 * ANGLE_SHEET), mass_kg=0.05,
+                                material="steel-plate", part_role="rack-support")
+                    for end, z in (("front", -RAIL_SHEET - 0.5 * ANGLE_SHEET), ("rear", z_rear + 0.5 * ANGLE_SHEET))]
+        parts += [inner, outer, *brackets]
+        lines += [_contact(f"{ident}_rides_outer", outer.identity, inner.identity),
+                  *[_contact(f"{ident}_holds_{b.identity.rsplit('.', 1)[1]}", outer.identity, b.identity)
+                    for b in brackets]]
+    return parts, lines

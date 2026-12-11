@@ -1118,11 +1118,77 @@ def set_back(m, style, **kw):
 
 
 # ---------------------------------------------------------------------
+#  SIDE TAPS FOR CHASSIS SLIDES
+# ---------------------------------------------------------------------
+#: chassis slides' lengths (inches): a case at least as deep as the
+#: shortest takes the longest that fits, and taps for it down each side
+SLIDE_LENGTHS_IN = (12, 14, 16, 18, 20, 22, 24, 26, 28)
+#: the inner member's holes (provisional: slide makers each publish their
+#: own; this one's first hole 1" behind the front, then every 3", the last
+#: 1" short of the member's end), and their thread, in self-clinching nuts
+#: pressed in from outside, flush there, their bodies inside
+SLIDE_FIRST, SLIDE_PITCH, SLIDE_TAP_THREAD = 0.0254, 0.0762, "10-32"
+CLINCH_NUT = (0.0045, 0.0028)              # body radius, length inside
+
+
+def slide_length(case_depth):
+    """The longest chassis slide (m) a case `case_depth` deep takes, or
+    None when it is shorter than the shortest."""
+    fits = [n * 0.0254 for n in SLIDE_LENGTHS_IN if n * 0.0254 <= case_depth]
+    return fits[-1] if fits else None
+
+
+def fit_slide_taps(m):
+    """`m`'s sides tapped for chassis slides when its case is deep enough
+    (slide_length), in place: down each side at the case's middle height,
+    a flush self-clinching nut at every hole of the inner member's pattern.
+    Returns the slide's length, or None (and nothing changes)."""
+    pan = next((p for p in m.parts if p.attributes.get("hull") == "bottom-pan"), None)
+    panel = next((p for p in m.parts if p.attributes.get("hull") == "back-panel"), None)
+    if pan is None or panel is None or any(p.attributes.get("hull") == "wrapper-tap" for p in m.parts):
+        return None
+    z_front = pan.position[2] + pan.half_extent_m[2]
+    z_back = panel.position[2] - panel.half_extent_m[2]
+    length = slide_length(z_front - z_back)
+    if length is None:
+        return None
+    hx = panel.half_extent_m[0] + SHEET
+    y = panel.position[1]
+    zs = []
+    z = z_front - SLIDE_FIRST
+    while z >= z_front - length + SLIDE_FIRST - 1e-9:
+        zs.append(z)
+        z -= SLIDE_PITCH
+    d, _ = __import__("fasteners").spec(SLIDE_TAP_THREAD)
+    parts = []
+    for side, sign in (("left", -1.0), ("right", 1.0)):
+        for k, z in enumerate(zs):
+            mouth = MachinePart(f"{m.identity}.slide_tap_{side}_{k}", "structural-member",
+                                (sign * (hx + 0.00005), y, z), (0.00005, 0.5 * d, 0.5 * d), mass_kg=1e-6,
+                                material="black_matte_paint", part_role="slide-tap",
+                                attributes={"hull": "wrapper-tap", "shape": "drum", "drum_axis": [sign, 0.0, 0.0],
+                                            "drum_radius_m": 0.5 * d, "drum_length_m": 0.0001,
+                                            "slide_tap": {"thread": SLIDE_TAP_THREAD, "slide_m": length}})
+            r, l = CLINCH_NUT
+            nut = MachinePart(f"{m.identity}.slide_nut_{side}_{k}", "structural-member",
+                              (sign * (hx - SHEET - 0.5 * l), y, z), (0.5 * l, r, r), mass_kg=0.001,
+                              material="steel-plate", part_role="slide-tap",
+                              attributes={"hull": "wrapper-tap", "shape": "drum", "drum_axis": [-sign, 0.0, 0.0],
+                                          "drum_radius_m": r, "drum_length_m": l})
+            parts += [mouth, nut]
+    _hold(m, parts)
+    front = next((p for p in m.parts if p.attributes.get("hull") == "front-panel"), None)
+    if front is not None and front.attributes.get("rack") is not None:
+        front.attributes["rack"]["slides_m"] = length
+    return length
+
+
+# ---------------------------------------------------------------------
 #  THE CASE ON OR OFF
 # ---------------------------------------------------------------------
 #: what comes off with the cover: the folded wrapper (sides and top), its
 #: rear flanges and the screws through them into the back panel
-COVER_HULLS = ("wrapper", "wrapper-flange", "wrapper-screw", "shell-screw", "wrapper-grille")
+COVER_HULLS = ("wrapper", "wrapper-flange", "wrapper-screw", "shell-screw", "wrapper-grille", "wrapper-tap")
 
 
 def _unit_of(identity):

@@ -79,10 +79,13 @@ if __name__ == "__main__":
         values = {k: float(v) for k, v in (kv.rsplit(":", 1) for kv in levels.split(","))}
         machine = AssembledMachine(machine.identity, machine.label, machine.note,
                                    led_parts.lit_state(machine.build_graph(), values))
-    if view.pop("case", "on") == "off":
+    strip = [w for w in view.pop("strip", "").split(",") if w]
+    if view.pop("case", "on") == "off" or "wrapper" in strip:
+        # the cover is one piece: off, it takes its flanges, its screws, its
+        # grilles and its slide taps with it (lab_instrument.case_open)
         import lab_instrument
         machine = lab_instrument.with_case_open(machine)
-    strip = [w for w in view.pop("strip", "").split(",") if w]
+        strip = [w for w in strip if w != "wrapper"]
     if strip:
         # a reference view with the named parts lifted off (strip=wrapper,back_panel:
         # the case open, what is behind the panel in sight)
