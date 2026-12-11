@@ -403,7 +403,8 @@ def rack_form(m, *, units=None, width=1.0, side=None):
     bottom = cy - half_h - 0.5 * RACK_CLEARANCE
     hole = front.attributes.get("loft_hole_m")
     if hole is not None:
-        hole[0] -= panel_x - cx
+        for h in (hole if isinstance(hole[0], list) else [hole]):   # one opening, or several
+            h[0] -= panel_x - cx
     front.position = (panel_x, cy, cz)
     front.half_extent_m = (half_w, half_h, front.half_extent_m[2])
     front.attributes["loft_half_m"] = [half_w, half_h]

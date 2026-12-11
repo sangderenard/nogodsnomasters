@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import lab_instrument as lab
 from light_table_parts import AXIS, _contact, _machine, _port
-from machines import MachinePart
 import modular_assembly as modular
 import vu_meter_parts
 import tone_generator_parts as tone
@@ -78,7 +77,7 @@ def label_region(x, radius):
             "half_extent_m": list(half), "normal": list(AXIS)}
 
 
-def amplifier(mount=None, *, needle_left=0.0):
+def amplifier(mount=None, *, needle_left=0.0, needle_right=0.0):
     """The A/V receiver; in its rack form with `mount` (lab_instrument.mounted)."""
     identity = "av-receiver"
     m = _machine(identity, "A/V receiver",
@@ -94,38 +93,16 @@ def amplifier(mount=None, *, needle_left=0.0):
                               "loft_half_m": list(FASCIA_HALF[:2]), "loft_radius_m": 0.002,
                               "loft_profile_m": [[-0.5 * lab.FASCIA_THICKNESS, 0],
                                                  [0.5 * lab.FASCIA_THICKNESS, 0]],
-                              "loft_hole_m": [ITEM_X[0], 0, METER_HALF[0], METER_HALF[1], 0.001],
+                              "loft_hole_m": [[ITEM_X[k], 0, METER_HALF[0], METER_HALF[1], 0.001] for k in (0, 1)],
                               "loft_cap": True})
     m.parts = [case, *hull, fascia, bevel,
                lab.law_board(identity, FRONT_HALF, DEPTH, {"module": "crt_amplifier",
                              "stages": ["receiver"], "rows": "sample"})]
-    _port(fascia, "meter_left_seat", "structural-mount", (ITEM_X[0], ROW_Y, FACE_Z),
-          AXIS, 0.004, role="seat:meter_left")
-    zero = float(crt_amplifier.VU_ZERO)
+    # each channel's meter is a seated illuminated moving-coil insert (vu_meter_parts), which owns its dial and lamp
+    for k, channel in enumerate(("left", "right")):
+        _port(fascia, f"meter_{channel}_seat", "structural-mount", (ITEM_X[k], ROW_Y, FACE_Z),
+              AXIS, 0.004, role=f"seat:meter_{channel}")
     for k, (channel, mark) in enumerate((("left", "L"), ("right", "R"))):
-        x = ITEM_X[k]
-        if channel == "left":
-            continue  # the seated moving-coil machine owns its dial and lamp
-        face = MachinePart(
-            f"{identity}.meter_{channel}", "structural-member", (x, ROW_Y, FACE_Z + 0.0005),
-            (*METER_HALF, 0.0005), mass_kg=0.006, material="white-enamel", part_role="vu-meter",
-            attributes={"meter": {"column": f"needle_{channel}", "zero": zero,
-                                  "sweep_deg": METER_SWEEP_DEG, "label": f"VU {mark}"},
-                        "label_region": label_region(x, ROW_HALF_HEIGHT)})
-        glass = MachinePart(
-            f"{identity}.meter_{channel}_glass", "structural-member", (x, ROW_Y, FACE_Z + 0.0015),
-            (*METER_HALF, 0.0005), mass_kg=0.004, material="crt-glass", part_role="structure")
-        rim_half = [METER_HALF[0] + METER_BEZEL, METER_HALF[1] + METER_BEZEL]
-        rim = MachinePart(
-            f"{identity}.meter_{channel}_bezel", "structural-member", (x, ROW_Y, FACE_Z),
-            (*rim_half, 0.002), mass_kg=0.004, material="black_matte_paint", part_role="structure",
-            attributes={"shape": "rounded-loft", "loft_normal": list(AXIS), "loft_u": [1.0, 0.0, 0.0],
-                        "loft_half_m": rim_half, "loft_radius_m": 0.002,
-                        "loft_profile_m": [[0.0, 0.0], [0.001, 0.002], [0.0025, 0.002]]})
-        m.parts += [face, glass, rim]
-        m.lines += [_contact(f"{identity}.fascia_holds_meter_{channel}", fascia.identity, rim.identity),
-                    _contact(f"{identity}.meter_{channel}_stack", rim.identity, face.identity),
-                    _contact(f"{identity}.meter_{channel}_cover", face.identity, glass.identity)]
         kx = ITEM_X[2 + k]
         parts, lines = lab.knob(identity, f"level_{channel}", kx, ROW_Y, FACE_Z, {
             "control_role": f"level_{channel}", "control_label": f"LEVEL {mark}",
@@ -162,8 +139,12 @@ def amplifier(mount=None, *, needle_left=0.0):
                                 case.identity, part.identity))
     chassis = lab.mounted(m, mount)
     return modular.assemble(identity, m.label, m.note, ("chassis", chassis),
-                            [modular.Fit("meter_left", vu_meter_parts.meter_insert(needle_left),
-                                         "meter_left", "chassis")])
+                            # both bulbs on the receiver's one lamp supply: the left insert carries the
+                            # filament law, the right one shows the same filament temperature
+                            [modular.Fit(f"meter_{channel}", vu_meter_parts.meter_insert(needle, channel, lamp_law),
+                                         f"meter_{channel}", "chassis")
+                             for channel, needle, lamp_law in (("left", needle_left, True),
+                                                               ("right", needle_right, False))])
 
 
 AMPLIFIER_PARTS = {"av-receiver": amplifier}

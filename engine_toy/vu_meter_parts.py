@@ -19,8 +19,11 @@ SWEEP_DEG = 90.0
 FILAMENT_K = 2800.0
 
 
-def meter_insert(deflection: float = 0.0):
-    """A replaceable illuminated movement seated in the receiver face.
+def meter_insert(deflection: float = 0.0, channel: str = "left", lamp_law: bool = True):
+    """A replaceable illuminated movement seated in the receiver face, showing
+    `channel`'s needle (crt_amplifier's needle_<channel>). Its lamp board
+    carries the filament law (incandescent_law) unless `lamp_law` is False:
+    bulbs on one supply share one law, whose temperature each shows.
 
     Local origin is the fascia opening's centre. The dial is recessed behind
     its bezel and cover; the magnet, former and spring sit behind its plate.
@@ -39,11 +42,11 @@ def meter_insert(deflection: float = 0.0):
                                                                          HALF[1] + BEZEL],
                                     "loft_radius_m": 0.002, "loft_hole_m": [0, 0, HALF[0], HALF[1], 0.001],
                                     "loft_profile_m": [[-0.002, 0], [0.001, 0], [0.003, 0.001]]})
-    _port(frame, "seat", "structural-mount", (0, 0, 0), AXIS, 0.004, role="seat:meter_left")
+    _port(frame, "seat", "structural-mount", (0, 0, 0), AXIS, 0.004, role=f"seat:meter_{channel}")
     dial = MachinePart("meter.dial", "structural-member", (0, 0, -0.003),
                        (HALF[0] - 0.001, HALF[1] - 0.001, 0.00035), mass_kg=0.005,
                        material="vu-dial-card", part_role="vu-meter",
-                       attributes={"meter": {"column": "needle_left", "zero": float(crt_amplifier.VU_ZERO),
+                       attributes={"meter": {"column": f"needle_{channel}", "zero": float(crt_amplifier.VU_ZERO),
                                               "sweep_deg": SWEEP_DEG, "label": "VU"}})
     cavity = [MachinePart(f"meter.cavity_{side}", "structural-member", centre, half,
                           mass_kg=0.0007, material="black_matte_paint", part_role="meter-cavity")
@@ -103,7 +106,8 @@ def meter_insert(deflection: float = 0.0):
     board = MachinePart("meter.lamp_board", "structural-member", (0, 0, -0.014),
                         (0.009, 0.003, 0.0008), mass_kg=0.0007,
                         material="fr4-laminate", part_role="circuit-board",
-                        attributes={"law": {"module": "incandescent_law", "stages": ["lamp"], "rows": "sample"}})
+                        attributes={"law": {"module": "incandescent_law", "stages": ["lamp"], "rows": "sample"}}
+                        if lamp_law else {})
     m.parts = [frame, dial, *cavity, magnet, coil, pivot, tip,
                lamp_a, lamp_b, bulb, bulb_left, bulb_right, reflector, shield, glass, board]
     m.lines = [MachineLine("meter.pointer", pivot.identity, tip.identity, "pinned-joint",

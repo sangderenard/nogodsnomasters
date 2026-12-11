@@ -355,6 +355,23 @@ def _rounded_rect_contour(half_w: float, half_h: float, radius: float, corner_se
     return points, outward
 
 
+def _clip_vertical(polygon, x, keep):
+    """The convex `polygon` (u, v points) cut by the line u = x, keeping the side
+    where keep * (u - x) >= 0; an infinite x keeps it whole."""
+    import math
+    if math.isinf(x):
+        return polygon
+    out = []
+    for i in range(len(polygon)):
+        a, b = polygon[i], polygon[(i + 1) % len(polygon)]
+        da, db = keep * (a[0] - x), keep * (b[0] - x)
+        if da >= 0:
+            out.append(a)
+        if (da >= 0) != (db >= 0):
+            out.append(a + (b - a) * (da / (da - db)))
+    return out
+
+
 def _ray_hit(origin, angle, polygon):
     """Where a ray from `origin` (inside the convex `polygon`) at `angle` leaves it."""
     import math
@@ -384,7 +401,9 @@ def rounded_rect_loft_mesh(center, normal, u_dir, half_w: float, half_h: float, 
     outline flat (a panel's face); `hole` = (du, dv, half_w, half_h, radius)
     leaves a rounded-rectangle (or, with radius = half, round) opening in that
     face, centred (du, dv) from the centre: the face is then tiled as rays from
-    the opening's centre, which sees both convex outlines whole. Normals point
+    the opening's centre, which sees both convex outlines whole. A list of
+    such holes leaves one opening each, side by side along u: the face is cut
+    into one cell per opening at the midpoints between them. Normals point
     away from the material, which lies on the panel's side of the section."""
     center = np.asarray(center, dtype=np.float64)
     n = _normalized3(np.asarray(normal, dtype=np.float64))
@@ -426,18 +445,25 @@ def rounded_rect_loft_mesh(center, normal, u_dir, half_w: float, half_h: float, 
         import math
         inset, height = profile[-1]
         outer, _ = _rounded_rect_contour(half_w - inset, half_h - inset, radius - inset, corner_segments)
-        du, dv, hw, hh, hr = (float(x) for x in hole)
-        opening, _ = _rounded_rect_contour(hw, hh, hr, 4 * corner_segments)
-        origin = np.array([du, dv])
-        opening = [origin + np.asarray(q) for q in opening]
-        angles = sorted({round(math.atan2(q[1] - dv, q[0] - du) % (2 * math.pi), 12)
-                         for q in list(outer) + [tuple(q) for q in opening]})
+        # several openings: the face is cut into vertical cells at the midpoints
+        # between neighbouring openings, each cell (convex: the outline clipped
+        # by two verticals) tiled from its own opening's centre
+        holes = sorted(([float(x) for x in h] for h in (hole if np.ndim(hole) == 2 else [hole])),
+                       key=lambda h: h[0])
+        cuts = [-math.inf] + [0.5 * (a[0] + b[0]) for a, b in zip(holes, holes[1:])] + [math.inf]
         lift = lambda q: center + u * q[0] + v * q[1] + n * height
-        ring = [(lift(_ray_hit(origin, a, outer)), lift(_ray_hit(origin, a, opening))) for a in angles]
-        for j in range(len(ring)):
-            (o0, i0), (o1, i1) = ring[j], ring[(j + 1) % len(ring)]
-            emit(o0, o1, i1, n)
-            emit(o0, i1, i0, n)
+        for (du, dv, hw, hh, hr), left, right in zip(holes, cuts, cuts[1:]):
+            cell = _clip_vertical(_clip_vertical([np.asarray(q) for q in outer], left, +1), right, -1)
+            opening, _ = _rounded_rect_contour(hw, hh, hr, 4 * corner_segments)
+            origin = np.array([du, dv])
+            opening = [origin + np.asarray(q) for q in opening]
+            angles = sorted({round(math.atan2(q[1] - dv, q[0] - du) % (2 * math.pi), 12)
+                             for q in [tuple(c) for c in cell] + [tuple(q) for q in opening]})
+            ring = [(lift(_ray_hit(origin, a, cell)), lift(_ray_hit(origin, a, opening))) for a in angles]
+            for j in range(len(ring)):
+                (o0, i0), (o1, i1) = ring[j], ring[(j + 1) % len(ring)]
+                emit(o0, o1, i1, n)
+                emit(o0, i1, i0, n)
     return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)
 
 
