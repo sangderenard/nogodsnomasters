@@ -258,7 +258,11 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     if not cabled:
         return AssembledMachine(identity, label, note, doc)
     ports = _ports(doc)
-    machines = [machine_box(doc, pl.name) for pl in placements if pl.name not in ("rack", "cabinet")]
+    # what a cable hangs clear of: each machine's box (not the rack's frame,
+    # its cabinet, or the supports under the units, inside the rack, whose
+    # boxes would span it)
+    machines = [machine_box(doc, pl.name) for pl in placements
+                if pl.name not in ("rack", "cabinet") and not pl.name.endswith("_support")]
     plugs = {(name, end): plug_box(ports[socket]) for name, a, b, _s in patches
              for end, socket in (("a", a), ("b", b))}
     dress = {}
