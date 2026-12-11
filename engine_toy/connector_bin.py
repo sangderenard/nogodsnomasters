@@ -358,15 +358,20 @@ def _wire_path(kind, screw_r, lead):
     """The centreline of a wire end in its own (x along the lead, back
     toward the cable; y across) plane: a closed loop wrapped clockwise round
     the screw (as it is laid, so tightening draws it in) or an open hook."""
-    pts = [[lead + 0.002 - k * 0.001, 0.0] for k in range(int(lead / 0.001) + 1)]
     if kind == "loop":
         sweep, r = 2 * math.pi * 0.95, screw_r + 0.0006
     else:
         sweep, r = math.pi * 1.25, screw_r + 0.0010
+    # the lead comes in along -x, meeting the screw's circle tangentially,
+    # and carries straight on into the curl: clockwise seen from the screw's
+    # head (y is across, so that the turn is toward -y)
+    n = int(round(lead / 0.001))
+    pts = [[lead - k * 0.001, 0.0] for k in range(n + 1)]
     for k in range(1, 41):
         th = sweep * k / 40
-        pts.append([r * math.sin(th), r * (1 - math.cos(th))])
-    return np.array(pts) - np.array([0.0, r])
+        pts.append([-r * math.sin(th), r * (math.cos(th) - 1.0)])
+    # the screw's centre at the origin
+    return np.array(pts) + np.array([0.0, r])
 
 
 def wire_end(identity, at, axis, up, *, kind="loop", finish="tinned", strands="solid", screw="#8",
@@ -430,7 +435,7 @@ MOLEX_FAMILIES = {
 
 
 def molex(identity, at, axis, up, *, family="Mini-Fit-Jr", rows=2, cols=4, gender="female", pinout=None,
-          material="natural-nylon", wire_lead=0.03):
+          material="natural-nylon", wire_lead=0.03, side=None):
     """A pin-header housing of `family` with `rows` x `cols` cavities.
     `gender` "female" (the cable's receptacle: sockets in cavities) or
     "male" (the header: pins in a shroud). `pinout`: a list, row by row,
@@ -439,6 +444,9 @@ def molex(identity, at, axis, up, *, family="Mini-Fit-Jr", rows=2, cols=4, gende
     side draws the wire leaving the back), "key" ("square" or "d", the
     polarising shape Mini-Fit and Micro-Fit cavities take), "label" (the
     signal). Default: every cavity fitted, black wires, square cavities.
+    `side` "cable" or "board": where the housing lives (default: a female
+    on a cable, a male on a board); a cable-side male (an extension's plug)
+    has its wires leaving its back like a female's.
     The housing's latch is the family's own; KK's friction ramp, the 8981's
     chamfered corners."""
     fam = MOLEX_FAMILIES[family]
@@ -471,6 +479,7 @@ def molex(identity, at, axis, up, *, family="Mini-Fit-Jr", rows=2, cols=4, gende
     elif fam["latch"] == "ramp":
         parts.append(_box(f"{identity}.ramp", at + a * (0.3 * depth) + u * (0.5 * H + 0.0004),
                           (0.5 * W - wall, 0.0004, 0.15 * depth), [v, u, a], material))
+    lives = side or ("cable" if gender == "female" else "board")
     for k, cell in enumerate(pinout):
         rr, cc = divmod(k, cols)
         c = at + v * ((cc - 0.5 * (cols - 1)) * p) + u * ((0.5 * (rows - 1) - rr) * p)
@@ -499,6 +508,7 @@ def molex(identity, at, axis, up, *, family="Mini-Fit-Jr", rows=2, cols=4, gende
         else:
             parts.append(_box(f"{identity}.socket_{k + 1}", c + a * 0.003, (0.36 * cav, 0.36 * cav, 0.0025),
                               [v, u, a], "tinned-copper"))
+        if lives == "cable":
             wire = cell.get("wire", "black")
             stripe = wire if isinstance(wire, str) else wire[0]
             back = c + a * depth
@@ -580,3 +590,537 @@ def parts_bin():
 
 
 CONNECTOR_PARTS = {"connector-bin": parts_bin}
+
+
+# ---------------------------------------------------------------------
+#  INLINE FEMALES (extensions, Y leads) AND PCB MOUNTS
+# ---------------------------------------------------------------------
+def _pcb_pins(identity, at, a, u, v, spots, *, length=0.0035, r=0.0004, board_at=None):
+    """Solder pins down out of a part through a board: `spots` (along a,
+    across v) on the part's underside `board_at` (its height along u)."""
+    parts = []
+    for k, (da, dv) in enumerate(spots):
+        c = at + a * da + v * dv + u * (board_at - 0.5 * length)
+        parts.append(_box(f"{identity}.pin_{k + 1}", c, (r, 0.5 * length, r), [v, u, a], "tinned-copper",
+                          role="pcb-pin"))
+    return parts
+
+
+def bnc_cable_jack(identity, at, axis, *, band=None):
+    """A BNC female on a cable (an extension's far end): the bayonet barrel
+    with its two lugs, the white dielectric and socket inside, the crimp
+    ferrule and the boot. `axis` from its mouth back toward the cable."""
+    parts = [_lathe(f"{identity}", at, axis,
+                    [[0.0, 0.0041], [0.0, 0.00475], [0.0105, 0.00475], [0.0110, 0.0052], [0.0190, 0.0052],
+                     [0.0195, 0.0040], [0.0240, 0.0040], [0.0240, 0.0041]],
+                    "nickel-plate", role="bnc-cable-jack", connector="BNC", connector_gender="female"),
+             _lathe(f"{identity}.dielectric", at, axis, [[0.0020, 0.0006], [0.0020, 0.0033], [0.0110, 0.0033],
+                                                         [0.0110, 0.0006]], "ptfe"),
+             _lathe(f"{identity}.socket", at, axis, [[0.0018, 0.00045], [0.0018, 0.00075], [0.0100, 0.00075],
+                                                     [0.0100, 0.00045]], "gold-plate")]
+    a = _unit(axis)
+    u = _across(a)
+    for side in (-1, 1):
+        c = np.asarray(at, np.float64) + a * 0.0030 + u * side * (0.00475 + 0.0006)
+        parts.append(_lathe(f"{identity}.lug_{'l' if side < 0 else 'r'}", c, u * side,
+                            [[0.0, 0.0], [0.0, 0.0006], [0.0012, 0.0006], [0.0012, 0.0]], "nickel-plate", segments=12))
+    import cable_bake as cb
+    o0, o1, ro = 0.0240, 0.0400, cb.BOOT[2]
+    prof = [[o0, 0.0], [o0, ro], [o0 + 0.002, ro], [o1, 0.0028], [o1, 0.0]]
+    parts.append(_lathe(f"{identity}.boot", at, axis, prof, "pvc-insulation"))
+    if band:
+        parts.append(_lathe(f"{identity}.band", at, axis, [[o0 + 0.0002, ro - 0.0002], [o0 + 0.0002, ro + 0.0006],
+                                                           [o0 + 0.0052, ro + 0.0004], [o0 + 0.0052, ro - 0.0002]],
+                            f"cable-band-{band}"))
+    return parts
+
+
+def phone_cable_jack(identity, at, axis, *, size="1/4", poles=3):
+    """An inline phone socket on a cable (an extension or a Y lead's
+    tail): a barrel like the plug's handle, its nose an insulated mouth."""
+    d = PHONE[size]
+    hr, hl = d["handle_r"], d["handle"]
+    r = d["r"]
+    return [_lathe(f"{identity}", at, axis,
+                   [[0.0, 1.05 * r], [0.0, 0.85 * hr], [0.0015, hr], [hl, hr], [hl + 0.002, 0.7 * hr],
+                    [hl + 0.002, 1.05 * r]], "nickel-plate", role="phone-cable-jack", connector=f"phone-{size}",
+                   connector_gender="female", poles=poles, segments=48),
+            _lathe(f"{identity}.mouth", at, axis, [[-0.0003, r * 1.02], [-0.0003, 0.8 * hr], [0.0020, 0.8 * hr],
+                                                   [0.0020, r * 1.02]], "black-nylon"),
+            _lathe(f"{identity}.boot", at, axis, [[hl + 0.002, 0.0], [hl + 0.002, 0.6 * hr], [hl + 0.6 * hl, 0.35 * hr],
+                                                  [hl + 0.6 * hl, 0.0]], "pvc-insulation")]
+
+
+def rca_cable_jack(identity, at, axis, *, colour="red"):
+    """An inline RCA socket: the barrel, its coloured insulator and socket,
+    a body and boot like the plug's."""
+    return [_lathe(f"{identity}", at, axis,
+                   [[0.0, 0.0034], [0.0, 0.0042], [0.0090, 0.0042], [0.0095, 0.0058], [0.0330, 0.0058],
+                    [0.0400, 0.0034]], "nickel-plate", role="rca-cable-jack", connector="RCA",
+                   connector_gender="female", segments=48),
+            _lathe(f"{identity}.insulator", at, axis, [[-0.0002, 0.0010], [-0.0002, 0.0034], [0.0070, 0.0034],
+                                                       [0.0070, 0.0010]], f"cable-band-{colour}"),
+            _lathe(f"{identity}.socket", at, axis, [[-0.0002, 0.0006], [-0.0002, 0.0010], [0.0068, 0.0010],
+                                                    [0.0068, 0.0006]], "gold-plate")]
+
+
+def banana_cable_jack(identity, at, axis, *, colour="red"):
+    """An inline 4 mm banana socket: an insulated sleeve round the socket."""
+    return [_lathe(f"{identity}", at, axis,
+                   [[0.0, 0.0020], [0.0, 0.0042], [0.0010, 0.0046], [0.0360, 0.0046], [0.0400, 0.0030],
+                    [0.0400, 0.0020]], f"cable-band-{colour}", role="banana-cable-jack", connector="banana-4mm",
+                   connector_gender="female", segments=48),
+            _lathe(f"{identity}.socket", at, axis, [[0.0002, 0.0020], [0.0002, 0.0026], [0.0200, 0.0026],
+                                                    [0.0200, 0.0020]], "nickel-plate")]
+
+
+def modular_coupler(identity, at, axis, up, *, positions=8):
+    """An inline modular coupler: a female mouth at each end of a short
+    body (two cables joined straight through)."""
+    a, u, v = _frame(axis, up)
+    w, _ = MODULAR[positions]
+    at = np.asarray(at, np.float64)
+    W, H, D = w + 0.0040, 0.0120, 0.0300
+    parts = [_box(f"{identity}", at + a * (0.5 * D), (0.5 * W, 0.5 * H, 0.5 * D), [v, u, a], "black-nylon",
+                  role="modular-coupler", connector=f"{positions}P", connector_gender="female")]
+    for end, z in (("front", -0.0001), ("back", D + 0.0001)):
+        parts.append(_box(f"{identity}.mouth_{end}", at + a * z, (0.5 * w + 0.0002, 0.5 * MODULAR_HEIGHT + 0.0005, 0.0002),
+                          [v, u, a], "pvc-insulation"))
+    return parts
+
+
+def phone_pcb_jack(identity, at, axis, up, *, size="3.5mm", poles=3):
+    """A board-mount phone jack (the 3.5 mm PJ-320 style): its barrel through
+    the faceplate, a rectangular body behind on the board, solder pins down."""
+    a, u, v = _frame(axis, up)
+    at = np.asarray(at, np.float64)
+    d = PHONE[size]
+    bw, bh, bl = (0.006, 0.005, 0.012) if size == "3.5mm" else (0.016, 0.014, 0.025)
+    parts = [_lathe(f"{identity}", at, a, [[0.0, d["r"] * 1.02], [0.0, d["r"] + 0.0010], [0.0025, d["r"] + 0.0010],
+                                          [0.0025, d["r"] * 1.02]], "black-nylon", role="phone-pcb-jack",
+                    connector=f"phone-{size}", connector_gender="female", poles=poles),
+             _box(f"{identity}.body", at - a * (0.0015 + 0.5 * bl) - u * (0.5 * bh - d["r"] - 0.001),
+                  (0.5 * bw, 0.5 * bh, 0.5 * bl), [v, u, a], "black-nylon")]
+    board = -(bh - d["r"] - 0.001)
+    spots = [(-0.003 - 0.003 * k, (0.5 * bw - 0.0005) * (1 if k % 2 else -1)) for k in range(poles + 1)]
+    parts += _pcb_pins(identity, at, a, u, v, spots, board_at=board)
+    return parts
+
+
+def rca_pcb_jack(identity, at, axis, up, *, colour="red"):
+    """A board-mount RCA jack: the barrel and its coloured insulator in
+    front, the moulded body on the board, two pins and a ground tab down."""
+    a, u, v = _frame(axis, up)
+    at = np.asarray(at, np.float64)
+    parts = rca_jack(identity, at, a, colour=colour)[:3]
+    parts.append(_box(f"{identity}.body", at - a * 0.0065 - u * 0.0015, (0.005, 0.0065, 0.0065), [v, u, a],
+                      f"cable-band-{colour}" if colour == "black" else "black-nylon"))
+    parts += _pcb_pins(identity, at, a, u, v, [(-0.003, 0.0), (-0.010, 0.0025), (-0.010, -0.0025)], board_at=-0.008)
+    return parts
+
+
+def bnc_pcb_jack(identity, at, axis, up):
+    """A right-angle board-mount BNC: the bayonet barrel through the
+    faceplate, its square body on the board, the centre pin and four
+    ground legs down."""
+    a, u, v = _frame(axis, up)
+    at = np.asarray(at, np.float64)
+    parts = [_lathe(f"{identity}", at, a, [[0.0, 0.0041], [0.0, 0.00475], [0.0105, 0.00475], [0.0105, 0.0041]],
+                    "nickel-plate", role="bnc-pcb-jack", connector="BNC", connector_gender="female"),
+             _lathe(f"{identity}.dielectric", at, a, [[0.0, 0.0006], [0.0, 0.0033], [0.0090, 0.0033], [0.0090, 0.0006]],
+                    "ptfe"),
+             _box(f"{identity}.body", at - a * 0.0075 - u * 0.0010, (0.0072, 0.0072, 0.0075), [v, u, a], "nickel-plate")]
+    spots = [(-0.0075, 0.0)] + [(-0.0075 + da, dv) for da in (-0.005, 0.005) for dv in (-0.005, 0.005)]
+    parts += _pcb_pins(identity, at, a, u, v, spots, board_at=-0.0082, r=0.0006)
+    return parts
+
+
+def modular_pcb_jack(identity, at, axis, up, *, positions=8, leds=True):
+    """A board-mount modular jack: the panel jack's housing and mouth with
+    its contact pins and two plastic pegs down into the board."""
+    a, u, v = _frame(axis, up)
+    at = np.asarray(at, np.float64)
+    parts = modular_jack(identity, at, a, u, positions=positions, leds=leds)
+    pitch = 0.00127
+    spots = [(-0.012 - 0.0025 * (k % 2), (k - 0.5 * (positions - 1)) * pitch) for k in range(positions)]
+    parts += _pcb_pins(identity, at, a, u, v, spots, board_at=-0.00675, r=0.00025)
+    return parts
+
+
+# ---------------------------------------------------------------------
+#  OPTICAL: TOSLINK (S/PDIF optical) AND FIBRE (LC, SC, ST)
+# ---------------------------------------------------------------------
+#: a fibre plug's housing colour says what fibre it carries (TIA-598)
+FIBRE_COLOURS = {"multimode": "fibre-beige", "om3": "fibre-aqua", "singlemode": "cable-band-blue",
+                 "apc": "cable-band-green"}
+
+
+def toslink_plug(identity, at, axis, up, *, jacket="black"):
+    """A TOSLINK (JIS F05) plug: the 2.5 mm ferrule with the fibre's polished
+    end, the keyed housing (its two top corners cut away, so it only goes
+    in one way up) and the boot. `axis` from the tip back."""
+    a, u, v = _frame(axis, up)
+    at = np.asarray(at, np.float64)
+    parts = [_lathe(f"{identity}", at, a, [[0.0, 0.0], [0.0, 0.0011], [0.0004, 0.00125], [0.0050, 0.00125],
+                                          [0.0050, 0.0]], "black-nylon", role="toslink-plug", connector="TOSLINK",
+                    connector_gender="male"),
+             _lathe(f"{identity}.fibre", at - a * 0.00005, a, [[0.0, 0.0], [0.0, 0.0005], [0.0002, 0.0005],
+                                                              [0.0002, 0.0]], "clear-polycarbonate")]
+    W, H, L = 0.0070, 0.0062, 0.0150
+    c = at + a * (0.0050 + 0.5 * L)
+    parts.append(_box(f"{identity}.housing", c - u * 0.0006, (0.5 * W, 0.5 * H - 0.0006, 0.5 * L), [v, u, a],
+                      "black-nylon"))
+    parts.append(_box(f"{identity}.key", c + u * (0.5 * H - 0.0006), (0.5 * W - 0.0013, 0.0006, 0.5 * L), [v, u, a],
+                      "black-nylon"))
+    o = 0.0050 + L
+    parts.append(_lathe(f"{identity}.boot", at, a, [[o, 0.0], [o, 0.0032], [o + 0.002, 0.0030], [o + 0.020, 0.0024],
+                                                    [o + 0.020, 0.0]], "pvc-insulation"))
+    return parts
+
+
+def toslink_jack(identity, at, axis, up, *, lit=True, shutter=False):
+    """A TOSLINK receptacle (the Toshiba TOTX/TORX style that sits behind a
+    faceplate): a black housing with a keyed square port. A transmitter's
+    LED is at the back of the port and glows red while it sends: `lit`
+    picks the glowing or the dark lens. `shutter`: the spring flap some
+    jacks have, shut over an empty port. `axis` the panel's outward normal."""
+    a, u, v = _frame(-np.asarray(axis, np.float64), up)
+    at = np.asarray(at, np.float64)
+    W, H, D = 0.0100, 0.0095, 0.0140
+    pw, ph = 0.0072, 0.0064                                  # the port, a little bigger than the plug
+    wall_x, wall_y = 0.5 * (W - pw), 0.5 * (H - ph)
+    # the port's nose stands `depth` out of the panel's cutout, the housing
+    # behind; the port's floor (and the LED's lens in it) at the panel face
+    depth = 0.0040
+    parts = [_box(f"{identity}", at + a * 0.5 * D, (0.5 * W, 0.5 * H, 0.5 * D),
+                  [v, u, a], "black-nylon", role="toslink-jack", connector="TOSLINK", connector_gender="female"),
+             _box(f"{identity}.floor", at - a * 0.00005, (0.5 * pw, 0.5 * ph, 0.00005), [v, u, a], "black-nylon")]
+    at = at - a * depth                                      # from here on: the nose's mouth
+    for side in (-1, 1):                                      # the port's walls
+        parts.append(_box(f"{identity}.wall_{'l' if side < 0 else 'r'}", at + a * (0.5 * depth) + v * side * (0.5 * W - 0.5 * wall_x),
+                          (0.5 * wall_x, 0.5 * H, 0.5 * depth), [v, u, a], "black-nylon"))
+        parts.append(_box(f"{identity}.wall_{'b' if side < 0 else 't'}", at + a * (0.5 * depth) + u * side * (0.5 * H - 0.5 * wall_y),
+                          (0.5 * pw, 0.5 * wall_y, 0.5 * depth), [v, u, a], "black-nylon"))
+    for side in (-1, 1):                                      # the key: the port's top corners filled
+        parts.append(_box(f"{identity}.key_{'l' if side < 0 else 'r'}",
+                          at + a * (0.5 * depth) + u * (0.5 * ph - 0.0006) + v * side * (0.5 * pw - 0.00065),
+                          (0.00065, 0.0006, 0.5 * depth), [v, u, a], "black-nylon"))
+    parts.append(_lathe(f"{identity}.lens", at + a * (depth - 0.00015), -a,
+                        [[0.0, 0.0], [0.0, 0.0011], [0.0004, 0.0011], [0.0004, 0.0]],
+                        "led-lens-red" if lit else "led-lens-red-off", role="toslink-emitter",
+                        light_group=f"{identity}.lens"))
+    if shutter:
+        parts.append(_box(f"{identity}.shutter", at + a * 0.0006, (0.5 * pw - 0.0002, 0.5 * ph - 0.0002, 0.0002),
+                          [v, u, a], "black-nylon"))
+    return parts
+
+
+def _ferrule(identity, at, a, r, reach):
+    return [_lathe(f"{identity}.ferrule", at, a, [[0.0, 0.0], [0.0, 0.8 * r], [0.0003, r], [reach, r], [reach, 0.0]],
+                   "ptfe"),
+            _lathe(f"{identity}.fibre", at - a * 0.00003, a, [[0.0, 0.0], [0.0, 0.0000625 * 4], [0.0001, 0.00025],
+                                                              [0.0001, 0.0]], "clear-polycarbonate")]
+
+
+def lc_plug(identity, at, axis, up, *, fibre="om3", duplex=False):
+    """An LC plug: the 1.25 mm zirconia ferrule, the 4.5 mm square housing
+    in the fibre's colour, its latch lever on top, the boot; `duplex` two
+    side by side under one clip (6.25 mm apart, as the duplex standard)."""
+    a, u, v = _frame(axis, up)
+    at = np.asarray(at, np.float64)
+    col = FIBRE_COLOURS[fibre]
+    parts = []
+    offs = (-0.003125, 0.003125) if duplex else (0.0,)
+    for k, dv in enumerate(offs):
+        n = f"{identity}" if k == 0 else f"{identity}.b"
+        p0 = at + v * dv
+        parts += [_box(n, p0 + a * (0.0025 + 0.0060), (0.00225, 0.00225, 0.0060), [v, u, a], col,
+                       role="lc-plug", connector="LC", connector_gender="male", fibre=fibre,
+                       duplex=bool(duplex))] if k == 0 else [
+            _box(n, p0 + a * (0.0025 + 0.0060), (0.00225, 0.00225, 0.0060), [v, u, a], col)]
+        parts += _ferrule(n, p0, a, 0.000625, 0.0030)
+        lever = [p0 + u * (0.00225 + 0.0002 + 0.0016 * t) + a * (0.0045 + 0.010 * t) for t in np.linspace(0, 1, 6)]
+        parts.append(_tube(f"{n}.latch", lever, 0.0005, col, role="connector-dress", sides=6))
+        parts.append(_lathe(f"{n}.boot", p0, a, [[0.0145, 0.0], [0.0145, 0.0021], [0.0300, 0.0013], [0.0300, 0.0]],
+                            col))
+    if duplex:
+        parts.append(_box(f"{identity}.clip", at + a * 0.0130 + u * 0.0030, (0.0055, 0.0006, 0.0030), [v, u, a], col))
+    return parts
+
+
+def sc_plug(identity, at, axis, up, *, fibre="singlemode"):
+    """An SC plug: the push-pull square housing (9.0 by 7.4 mm) in the fibre's
+    colour, the inner body showing at the front, the 2.5 mm ferrule."""
+    a, u, v = _frame(axis, up)
+    at = np.asarray(at, np.float64)
+    col = FIBRE_COLOURS[fibre]
+    parts = [_box(f"{identity}", at + a * (0.0040 + 0.0120), (0.0045, 0.0037, 0.0120), [v, u, a], col,
+                  role="sc-plug", connector="SC", connector_gender="male", fibre=fibre),
+             _box(f"{identity}.key", at + a * (0.0040 + 0.0120) + u * 0.0039, (0.0012, 0.0003, 0.0100), [v, u, a], col)]
+    parts += _ferrule(identity, at, a, 0.00125, 0.0045)
+    parts.append(_lathe(f"{identity}.boot", at, a, [[0.0280, 0.0], [0.0280, 0.0030], [0.0500, 0.0016],
+                                                    [0.0500, 0.0]], col))
+    return parts
+
+
+def st_plug(identity, at, axis, *, fibre="multimode"):
+    """An ST plug: the 2.5 mm ferrule standing out of a nickel bayonet
+    collar with its slot, a key on the body and the boot."""
+    at = np.asarray(at, np.float64)
+    a = _unit(axis)
+    col = FIBRE_COLOURS[fibre]
+    parts = _ferrule(identity, at, a, 0.00125, 0.0080)
+    parts.insert(0, _lathe(f"{identity}", at, a, [[0.0050, 0.0018], [0.0050, 0.0040], [0.0060, 0.0044],
+                                                 [0.0140, 0.0044], [0.0145, 0.0030], [0.0145, 0.0018]],
+                           "nickel-plate", role="st-plug", connector="ST", connector_gender="male", fibre=fibre,
+                           segments=36))
+    parts.append(_lathe(f"{identity}.boot", at, a, [[0.0145, 0.0], [0.0145, 0.0030], [0.0350, 0.0016],
+                                                    [0.0350, 0.0]], col))
+    return parts
+
+
+def lc_adapter(identity, at, axis, up, *, fibre="om3", duplex=True, caps=True):
+    """An LC bulkhead adapter as fitted to a panel: a square body in the
+    fibre's colour with a port each side, its flange against the panel,
+    a split zirconia sleeve inside each port; `caps` a dust cap in the
+    front ports (fibre light is infrared, so a live port does not glow).
+    `axis` the panel's outward normal."""
+    a, u, v = _frame(-np.asarray(axis, np.float64), up)
+    at = np.asarray(at, np.float64)
+    col = FIBRE_COLOURS[fibre]
+    W = 0.0094 if duplex else 0.0050
+    parts = [_box(f"{identity}", at + a * 0.0080, (0.5 * W + 0.0005, 0.0027, 0.0090), [v, u, a], col,
+                  role="lc-adapter", connector="LC", connector_gender="female", duplex=bool(duplex), fibre=fibre),
+             _box(f"{identity}.flange", at - a * 0.0004, (0.5 * W + 0.0030, 0.0040, 0.0004), [v, u, a], col)]
+    for k, dv in enumerate((-0.003125, 0.003125) if duplex else (0.0,)):
+        parts.append(_box(f"{identity}.port_{k + 1}", at - a * 0.0001 + v * dv, (0.0021, 0.0021, 0.0002), [v, u, a],
+                          "black-nylon" if not caps else "pvc-insulation"))
+    return parts
+
+
+# ---------------------------------------------------------------------
+#  D-SUBMINIATURE: any shell, either density, either gender, any mount
+# ---------------------------------------------------------------------
+#: shell: the male shell's inside width across its top (the female shell
+#: fits it), its inside height, the flange's width and height, and the
+#: mounting holes' spacing (MIL-DTL-24308)
+DSUB_SHELLS = {
+    "E": dict(w=0.01692, h=0.00793, flange=(0.03081, 0.01255), holes=0.02499),
+    "A": dict(w=0.02525, h=0.00793, flange=(0.03914, 0.01255), holes=0.03332),
+    "B": dict(w=0.03896, h=0.00793, flange=(0.05304, 0.01255), holes=0.04704),
+    "C": dict(w=0.05542, h=0.00793, flange=(0.06932, 0.01255), holes=0.06350),
+    "D": dict(w=0.05281, h=0.01067, flange=(0.06693, 0.01400), holes=0.06111),
+}
+#: contacts per row, top row first: standard density (2.77 mm pitch, rows
+#: 2.84 apart) and high density (2.29 mm, rows 1.98 apart; the "HD" shells
+#: a VGA port is)
+DSUB_ROWS = {"standard": {"E": (5, 4), "A": (8, 7), "B": (13, 12), "C": (19, 18), "D": (17, 16, 17)},
+             "high": {"E": (5, 5, 5), "A": (9, 9, 8), "B": (15, 15, 14), "C": (22, 21, 21), "D": (26, 26, 26)}}
+DSUB_PITCH = {"standard": (0.00277, 0.00284), "high": (0.00229, 0.00198)}
+DSUB_SLANT = math.radians(10.0)          # the D's sides lean in 10 degrees
+DSUB_WALL = 0.0004
+
+
+def dsub_name(shell, density="standard"):
+    """The usual name: DE-9, DA-15, DB-25, DC-37, DD-50; DE-15 HD and so on."""
+    n = sum(DSUB_ROWS[density][shell])
+    return f"D{shell}-{n}" + (" HD" if density == "high" else "")
+
+
+def _d_path(w, h, r=0.0009, grow=0.0):
+    """The D outline in (across, up): top `w` wide, sides leaning in by the
+    slant, corners rounded `r`; counter-clockwise, closed."""
+    w, h = w + 2 * grow, h + 2 * grow
+    t = math.tan(DSUB_SLANT)
+    tl, tr = np.array([-0.5 * w, 0.5 * h]), np.array([0.5 * w, 0.5 * h])
+    br, bl = np.array([0.5 * w - h * t, -0.5 * h]), np.array([-0.5 * w + h * t, -0.5 * h])
+    corners = [bl, br, tr, tl]
+    pts = []
+    for k, c in enumerate(corners):
+        p, nx = corners[k - 1], corners[(k + 1) % 4]
+        d0, d1 = (c - p) / np.linalg.norm(c - p), (nx - c) / np.linalg.norm(nx - c)
+        a0, a1 = c - d0 * r, c + d1 * r
+        for s in np.linspace(0.0, 1.0, 5):                  # a quadratic round across the corner
+            pts.append(list((1 - s) ** 2 * a0 + 2 * (1 - s) * s * c + s * s * a1))
+    pts.append(pts[0])
+    return pts
+
+
+def _d_sheet(identity, at, a, u, v, w, h, length, material, *, grow=0.0, thickness=DSUB_WALL, **attrs):
+    node = _box(identity, at + a * (0.5 * length), (0.5 * w, 0.5 * h, 0.5 * length), [v, u, a], material, **attrs)
+    node.attributes.update({"shape": "folded-sheet", "sheet_path_m": _d_path(w, h, grow=grow),
+                            "sheet_thickness_m": thickness, "sheet_axis": list(a), "sheet_half_length_m": 0.5 * length,
+                            "sheet_u": list(v), "sheet_v": list(u)})
+    node.attributes.pop("box_axes", None)
+    return node
+
+
+def _d_fill(identity, at, a, u, v, w, h, length, material, bands=4):
+    """A solid D (an insert, a female's mating face) as stacked bands, each
+    as wide as the D at its middle."""
+    t = math.tan(DSUB_SLANT)
+    out = []
+    for k in range(bands):
+        y0 = -0.5 * h + h * (k + 0.5) / bands
+        wk = w - 2 * (0.5 * h - y0) * t
+        out.append(_box(f"{identity}.band_{k + 1}", at + a * (0.5 * length) + u * y0,
+                        (0.5 * wk, 0.5 * h / bands, 0.5 * length), [v, u, a], material))
+    return out
+
+
+def dsub_contacts(shell, density="standard"):
+    """Each contact's number and its (across, up) spot on the face, seen
+    from the male's mating side: pin 1 top left, rows offset half a pitch."""
+    rows = DSUB_ROWS[density][shell]
+    px, py = DSUB_PITCH[density]
+    out, k = [], 0
+    for r, count in enumerate(rows):
+        y = (0.5 * (len(rows) - 1) - r) * py
+        x0 = -0.5 * (count - 1) * px
+        for c in range(count):
+            k += 1
+            out.append((k, x0 + c * px, y))
+    return out
+
+
+def dsub(identity, at, axis, up, *, shell="E", density="standard", gender="male", mount="cable",
+         hood="grey", pinout=None, screws="jack"):
+    """A D-subminiature connector of any shell and density.
+
+    `gender` male (pins in a D shell) or female (sockets in a D insert that
+    goes into the male's shell). `mount`:
+      * "cable": the plug or socket on a cable: a moulded hood behind the
+        flange, its thumbscrews through the flange holes, a strain relief;
+        a female on a cable is the inline female an extension ends in;
+      * "panel": flange against a faceplate, 4-40 hex jackscrews (`screws`
+        "jack") in the holes, solder cups behind;
+      * "pcb": a right-angle board connector: a metal bracket and board
+        locks below, the contacts turning down into the board.
+    `pinout` maps contact numbers to a signal name (each its own wire
+    colour on a cable). On a cable `at` is the mating face and `axis` runs
+    from it back into the cable; on a panel or a board `at` is the panel's
+    front face and `axis` its outward normal (the shell stands out of the
+    cutout, the flange behind a 1.5 mm panel), as every panel part here."""
+    if shell not in DSUB_SHELLS:
+        raise ValueError(f"D-sub shell {shell!r} is not one of {sorted(DSUB_SHELLS)}")
+    if gender not in ("male", "female") or mount not in ("cable", "panel", "pcb"):
+        raise ValueError("gender is male or female; mount is cable, panel or pcb")
+    at = np.asarray(at, np.float64)
+    if mount == "cable":
+        a, u, v = _frame(axis, up)
+    else:
+        a, u, v = _frame(-np.asarray(axis, np.float64), up)
+        at = at - a * ((0.0060 if gender == "male" else 0.0055) - 0.0015)
+    s = DSUB_SHELLS[shell]
+    w, h = s["w"], s["h"]
+    fw, fh = s["flange"]
+    shell_len = 0.0060
+    name = dsub_name(shell, density)
+    pinout = dict(pinout or {})
+    # the flange sits shell_len back from the male's mouth; a female's
+    # shell stands a little shorter, its insert flush with its mouth
+    flange_at = at + a * (shell_len if gender == "male" else 0.0055)
+    parts = []
+    head = dict(role="dsub", connector=name, connector_gender=gender, mount=mount,
+                contacts=sum(DSUB_ROWS[density][shell]), pinout={str(k): v_ for k, v_ in pinout.items()})
+    if gender == "male":
+        parts.append(_d_sheet(identity, at, a, u, v, w, h, shell_len, "nickel-plate", grow=DSUB_WALL, **head))
+        parts += _d_fill(f"{identity}.insert", at + a * (shell_len - 0.0012), a, u, v, w, h, 0.0012, "black-nylon")
+        for k, x, y in dsub_contacts(shell, density):
+            r = 0.00051 if density == "standard" else 0.00038
+            parts.append(_lathe(f"{identity}.pin_{k}", at + a * 0.0008 + v * x + u * y, a,
+                                [[0.0, 0.0], [0.0, 0.7 * r], [0.0003, r], [shell_len - 0.0008 - 0.0012, r],
+                                 [shell_len - 0.0008 - 0.0012, 0.0]], "gold-plate", segments=10))
+    else:
+        wi, hi = w - 2 * DSUB_WALL - 0.0002, h - 2 * DSUB_WALL - 0.0002
+        parts.append(_d_sheet(identity, at, a, u, v, wi, hi, 0.0055, "nickel-plate", grow=0.0, **head))
+        parts += _d_fill(f"{identity}.insert", at, a, u, v, wi - 2 * DSUB_WALL, hi - 2 * DSUB_WALL, 0.0055,
+                         "black-nylon")
+        for k, x, y in dsub_contacts(shell, density):
+            x = -x                                           # a female's face is the male's mirrored
+            r = 0.00055 if density == "standard" else 0.00042
+            parts.append(_lathe(f"{identity}.socket_{k}", at - a * 0.00005 + v * x + u * y, a,
+                                [[0.0, 0.6 * r], [0.0, r], [0.0003, r], [0.0003, 0.6 * r]], "gold-plate",
+                                segments=10))
+    # the flange, with its two holes (a clear ring round each)
+    parts.append(_box(f"{identity}.flange", flange_at + a * 0.0005, (0.5 * fw, 0.5 * fh, 0.0005), [v, u, a],
+                      "nickel-plate"))
+    holes = [flange_at + v * side * 0.5 * s["holes"] for side in (-1, 1)]
+    back = flange_at + a * 0.0010
+    if mount == "panel":
+        for k, p in enumerate(holes):                       # 4-40 hex jackscrews standing proud of the panel side
+            parts.append(_lathe(f"{identity}.jackscrew_{k + 1}", p - a * 0.0048, a,
+                                [[0.0, 0.0012], [0.0, 0.0024], [0.0048, 0.0024], [0.0048, 0.0012]],
+                                "nickel-plate", segments=6))
+        parts += _d_fill(f"{identity}.body", back, a, u, v, w - 0.002, h - 0.001, 0.0045, "black-nylon", bands=3)
+        for k, x, y in dsub_contacts(shell, density):        # the solder cups out of the back
+            x = x if gender == "male" else -x
+            parts.append(_lathe(f"{identity}.cup_{k}", back + a * 0.0045 + v * x + u * y, a,
+                                [[0.0, 0.0], [0.0, 0.0005], [0.0030, 0.0005], [0.0030, 0.0]], "gold-plate",
+                                segments=8))
+    elif mount == "cable":
+        L = 0.030 + 0.25 * fw                               # a hood long enough to dress the wires
+        hood_m = {"grey": "pvc-insulation", "black": "black-nylon", "metal": "nickel-plate"}[hood]
+        parts.append(_box(f"{identity}.hood", back + a * (0.25 * L), (0.5 * fw - 0.0005, 0.5 * fh + 0.0010, 0.25 * L),
+                          [v, u, a], hood_m))
+        parts.append(_box(f"{identity}.hood_tail", back + a * (0.75 * L), (0.30 * fw, 0.5 * fh, 0.25 * L),
+                          [v, u, a], hood_m))
+        for k, p in enumerate(holes):                       # thumbscrews: knurled heads behind, threads through
+            parts.append(_lathe(f"{identity}.thumbscrew_{k + 1}", p, a,
+                                [[-0.0030, 0.0], [-0.0030, 0.0012], [0.0015, 0.0012], [0.0015, 0.0035],
+                                 [0.0090, 0.0035], [0.0090, 0.0]], "nickel-plate", segments=16))
+        cable_at = back + a * L
+        parts.append(_lathe(f"{identity}.strain_relief", cable_at, a,
+                            [[0.0, 0.0], [0.0, 0.0050], [0.0150, 0.0035], [0.0150, 0.0]], hood_m))
+        parts.append(_tube(f"{identity}.cable", [cable_at + a * (0.015 + 0.04 * t) - u * 0.01 * t * t
+                                                  for t in np.linspace(0, 1, 10)], 0.0030, "pvc-insulation"))
+        for k, sig in sorted(pinout.items()):               # the cable carries each named contact
+            parts[-1].attributes.setdefault("signals", {})[str(k)] = sig
+    else:                                                   # pcb, right-angle
+        dy = 0.5 * fh + 0.0010
+        parts += _d_fill(f"{identity}.body", back, a, u, v, w - 0.002, h - 0.001, 0.0080, "black-nylon", bands=3)
+        parts.append(_box(f"{identity}.bracket", back + a * 0.0045 - u * (dy - 0.0005),
+                          (0.5 * fw, 0.0004, 0.0045), [v, u, a], "nickel-plate"))
+        for k, p in enumerate(holes):
+            parts.append(_lathe(f"{identity}.boardlock_{k + 1}", p + a * 0.0045 - u * dy, -u,
+                                [[0.0, 0.0], [0.0, 0.0012], [0.0030, 0.0008], [0.0030, 0.0]], "nickel-plate", segments=8))
+        for k, x, y in dsub_contacts(shell, density):        # each contact out the back and down to the board
+            x = x if gender == "male" else -x
+            run = 0.0080 + (y + 0.5 * h) * 0.9
+            line = [back + v * x + u * y + a * (0.0080 + (run - 0.0080) * t) for t in np.linspace(0, 1, 3)]
+            line += [line[-1] - u * (y + dy + 0.0030) * t for t in np.linspace(0.2, 1, 3)]
+            parts.append(_tube(f"{identity}.lead_{k}", line, 0.0003, "tinned-copper", sides=6))
+    return parts
+
+
+def sc_adapter(identity, at, axis, up, *, fibre="singlemode", cap=True):
+    """An SC bulkhead adapter on a panel: its square body in the fibre's
+    colour through the cutout, the flange with its two screw ears in front,
+    a dust cap in the port. `axis` the panel's outward normal."""
+    a, u, v = _frame(-np.asarray(axis, np.float64), up)
+    at = np.asarray(at, np.float64)
+    col = FIBRE_COLOURS[fibre]
+    return [_box(f"{identity}", at + a * 0.0100, (0.0063, 0.0052, 0.0130), [v, u, a], col, role="sc-adapter",
+                 connector="SC", connector_gender="female", fibre=fibre),
+            _box(f"{identity}.flange", at - a * 0.0005, (0.0125, 0.0052, 0.0005), [v, u, a], col),
+            _box(f"{identity}.port", at - a * 0.0011, (0.0046, 0.0038, 0.0001), [v, u, a],
+                 "pvc-insulation" if cap else "black-nylon")]
+
+
+def st_adapter(identity, at, axis, *, fibre="multimode"):
+    """An ST bulkhead adapter: a nickel barrel through the panel, its
+    bayonet nose with the two lugs a plug's collar locks on, a hex nut
+    behind. `axis` the panel's outward normal."""
+    a = _unit(axis)
+    at = np.asarray(at, np.float64)
+    u = _across(a)
+    parts = [_lathe(f"{identity}", at, a, [[0.0, 0.0013], [0.0, 0.0040], [0.0015, 0.0040], [0.0015, 0.0030],
+                                          [0.0090, 0.0030], [0.0090, 0.0013]], "nickel-plate", role="st-adapter",
+                    connector="ST", connector_gender="female", fibre=fibre, segments=36),
+             _lathe(f"{identity}.nut", at - a * 0.0040, a, [[0.0, 0.0030], [0.0, 0.0055], [0.0025, 0.0055],
+                                                            [0.0025, 0.0030]], "nickel-plate", segments=6)]
+    for side in (-1, 1):
+        parts.append(_lathe(f"{identity}.lug_{'l' if side < 0 else 'r'}", at + a * 0.0060 + u * side * 0.0030,
+                            u * side, [[0.0, 0.0], [0.0, 0.0005], [0.0010, 0.0005], [0.0010, 0.0]], "nickel-plate",
+                            segments=10))
+    return parts

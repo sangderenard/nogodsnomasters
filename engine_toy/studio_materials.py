@@ -118,6 +118,8 @@ BRIDGE = {
     "green-earth-screw": {"studio": "reference_green_matte", "optical": None, "milspec": None,
                           "em": None},
     # a patch cable's colour band on both its plugs (bench_cables.BAND_COLOURS)
+    "fibre-beige": {"studio": "fibre_beige", "optical": None, "milspec": None, "em": None},
+    "fibre-aqua": {"studio": "fibre_aqua", "optical": None, "milspec": None, "em": None},
     "cable-band-black": {"studio": "cable_band_black", "optical": None, "milspec": None, "em": None},
     "cable-band-brown": {"studio": "cable_band_brown", "optical": None, "milspec": None, "em": None},
     "cable-band-red": {"studio": "cable_band_red", "optical": None, "milspec": None, "em": None},
