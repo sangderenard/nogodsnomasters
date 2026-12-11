@@ -23,8 +23,9 @@ for(const [k,info] of Object.entries(mtl.materialsInfo)){
   const metal=/metal|alumin|steel|chrome|nickel|brass|copper/.test(k);
   const glass=info.d!==undefined && +info.d<0.5;
   mats[k]=new THREE.MeshPhysicalMaterial({color:new THREE.Color(...kd),roughness:Math.max(rough,0.08),
-    metalness:metal?0.85:0.0, emissive:new THREE.Color(...ke), emissiveIntensity:3.0,
+    metalness:metal?0.85:0.0, emissive:new THREE.Color(...ke.map(v=>v/Math.max(1e-6,...ke))), emissiveIntensity:Math.max(...ke)>0?Math.min(1.6,0.6+0.1*Math.max(...ke)):0,
     transparent:glass, opacity:glass?0.18:1, transmission:0, side:THREE.DoubleSide});
+  mats[k].name=k;
 }
 const obj=await new OBJLoader().loadAsync(name+'.obj');
 obj.traverse(o=>{ if(o.isMesh){ const n=Array.isArray(o.material)?o.material.map(m=>mats[m.name]||m):(mats[o.material.name]||o.material);
@@ -39,10 +40,41 @@ key.castShadow=true; key.shadow.mapSize.set(4096,4096); const sc=key.shadow.came
 sc.left=-R;sc.right=R;sc.top=R;sc.bottom=-R;sc.near=0.1;sc.far=20; key.shadow.bias=-0.0003; key.shadow.normalBias=0.002;
 scene.add(key,key.target); scene.add(new THREE.HemisphereLight(0xffffff,0x8a8070,0.6));
 const fill=new THREE.DirectionalLight(0xe6eeff,0.7); fill.position.set(c.x+3,c.y+1,c.z+3); scene.add(fill);
+// lights=emit: Studio's way. The room and the lamps dim to `ambient` (a
+// trace), and every emissive body is a point light at its emitting area's
+// area-weighted centroid, its power its area (studio_phong_lights.js), softened
+// by the area as Studio's shader does; group=material merges a material's
+// bodies into one light at their joint centroid. window.LIGHTS = the count.
+if(q.get('lights')==='emit'){
+  const amb=+(q.get('ambient')||0.03), gain=+(q.get('gain')||1);
+  scene.background=new THREE.Color(0x0b0b0c); scene.environmentIntensity*=amb;
+  scene.traverse(o=>{ if(o.isLight) o.intensity*=amb; }); floor.material.color.set(0x2a2824);
+  obj.updateMatrixWorld(true);
+  const groups=new Map(), byMat=q.get('group')==='material';
+  obj.traverse(o=>{ if(!o.isMesh) return;
+    const m=Array.isArray(o.material)?o.material[0]:o.material;
+    if(!m.emissiveIntensity) return;
+    const pos=o.geometry.attributes.position, a=new THREE.Vector3(), b=new THREE.Vector3(), d=new THREE.Vector3();
+    let area=0; const w=new THREE.Vector3();
+    for(let i=0;i<pos.count;i+=3){
+      a.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld); b.fromBufferAttribute(pos,i+1).applyMatrix4(o.matrixWorld);
+      d.fromBufferAttribute(pos,i+2).applyMatrix4(o.matrixWorld);
+      const t=new THREE.Triangle(a,b,d), ar=t.getArea(); if(!(ar>0)) continue;
+      area+=ar; w.addScaledVector(t.getMidpoint(new THREE.Vector3()),ar); }
+    if(!(area>0)) return;
+    const k=byMat?m.name:o.uuid, g=groups.get(k)||{area:0,w:new THREE.Vector3(),color:m.emissive.clone()};
+    g.area+=area; g.w.add(w); groups.set(k,g); });
+  for(const g of groups.values()){
+    const L=new THREE.PointLight(g.color, gain*g.area, 0, 2);   // candela per m^2 of emitter: about 1 at 1 cm from a 1 cm^2 lamp
+    L.position.copy(g.w.multiplyScalar(1/g.area));
+    // nudged off its own surface, as Studio's light skips its own group
+    scene.add(L); }
+  window.LIGHTS=groups.size;
+}
 const cam=new THREE.PerspectiveCamera(fov,W/H,0.01,100);
 const fit=+(q.get('fit')||1.12);
 const aspect=W/H, vf=THREE.MathUtils.degToRad(fov);
-const dist=fit*Math.max(s.y/2/Math.tan(vf/2), s.x/2/(Math.tan(vf/2)*aspect))+(q.get('tx')||q.get('ty')?0.02:s.z/2);
+const dist=fit*Math.max(s.y/2/Math.tan(vf/2), s.x/2/(Math.tan(vf/2)*aspect))+Math.max(0,s.z/2-(+(q.get('tz')||0)))+0.02;
 const yr=THREE.MathUtils.degToRad(yaw), pr=THREE.MathUtils.degToRad(pitch);
 cam.position.set(aim.x+dist*Math.sin(yr)*Math.cos(pr), aim.y+dist*Math.sin(pr), aim.z+dist*Math.cos(yr)*Math.cos(pr));
 cam.lookAt(aim);

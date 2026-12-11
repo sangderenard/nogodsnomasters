@@ -97,6 +97,9 @@ DECLARATIONS = ("door_closed_m", "emitter", "optic", "apertures", "context_spher
                 "driver",
                 # an amplifier's VU meter: the needle's column, where 0 VU stands, its arc
                 "meter", "indicator",
+                # lit parts (led_parts): an LED's form and colour, a bar meter's scale, the
+                # value a radio button sets on its column
+                "led", "led_ladder", "control_value",
                 # panel connectors: what a socket is and carries
                 "connector", "connector_gender", "connector_flow", "carries",
                 # a switched input's normal: the column it reads with nothing plugged in
@@ -201,8 +204,9 @@ def studio_part_catalog() -> dict:
 def instrument_builders() -> dict:
     """Every bench instrument and assembled bench: catalogue key -> builder."""
     import vu_meter_parts
+    import led_parts
     import synth_rack_parts
-    return {**synth_rack_parts.SYNTH_RACK_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
+    return {**synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
             **amplifier_parts.AMPLIFIER_PARTS, **vu_meter_parts.VU_METER_PARTS,
             **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}

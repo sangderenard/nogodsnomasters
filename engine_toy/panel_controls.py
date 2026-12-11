@@ -19,6 +19,15 @@ A fader (lab_instrument.fader) declares its `fader_pot`; in detail its stem
 is the pot's stamped steel tab up through the slot, its cap a moulded body
 with ribs across its top and a slot underneath that grips the tab.
 
+Behind the panel (PANEL_T, a rack panel's 3 mm) the detail draws what a
+machine reference sees with the case off: each knob's pot body (a 9 mm pot's
+steel cover on its black base, its three pins and two frame legs out of the
+back, its anti-rotation tab in the panel; a 16 mm pot's crimped can on its
+base with three solder lugs down), each fader's body (its steel channel
+frame and black resin base the length of the travel and its end stops, five
+pins out of the back, and the two black M3 screws through the panel into
+its ends, either end of the slot, as a real slide pot is mounted).
+
 Everything is placed from the posed parts (the pointer's direction is the
 knob's angle), so a knob or fader posed with rack_control_pose and then
 detailed shows its pose.
@@ -39,6 +48,16 @@ POTS = {
     "16mm-6D": (0.006, "D", 0.007, 0.010, 0.002, "M3"),
 }
 DEFAULT_POT = "9mm-6D"
+#: a rack panel's thickness: what lies behind it starts this far in
+PANEL_T = 0.003
+#: a 9 mm pot's body (half across, half down, depth behind the panel) and
+#: how far its centre sits below the shaft; its pins' pitch
+POT9_BODY, POT9_DROP, PIN_PITCH = (0.00475, 0.0053, 0.0052), 0.0008, 0.0025
+#: a 16 mm pot's can (radius, depth) and its base's thickness
+POT16_CAN, POT16_BASE = (0.008, 0.0072), 0.0013
+#: a slide pot's body beyond its travel at each end, its half width, depth;
+#: its mounting screws' distance beyond the travel's end
+FADER_BODY_END, FADER_BODY_HALF_W, FADER_BODY_DEPTH, FADER_SCREW_BEYOND = 0.0088, 0.0045, 0.0074, 0.0062
 #: a D-shaft's flat: how far from the axis (6 mm shaft, 4.5 mm across the flat)
 D_FLAT = 0.0015
 KNOB_STYLES = ("skirted", "fluted")
@@ -68,6 +87,67 @@ def _box(ident, centre, axes, half, material, role="control-dress"):
     return MachinePart(ident, "structural-member", tuple(centre.tolist()), tuple(half), mass_kg=0.0001,
                        material=material, part_role=role,
                        attributes={"box_axes": [list(map(float, a)) for a in axes]})
+
+
+def panel_frame(n):
+    """(down, side) in a panel whose outward normal is `n`: down is the
+    world's -y laid in the panel's plane, side completes the frame."""
+    import numpy as np
+    n = np.asarray(n, np.float64)
+    n = n / np.linalg.norm(n)
+    up = np.array((0.0, 1.0, 0.0))
+    if abs(float(up @ n)) > 0.9:
+        up = np.array((0.0, 0.0, -1.0))
+    up = up - n * float(up @ n)
+    down = -up / np.linalg.norm(up)
+    return down, np.cross(n, down)
+
+
+def pins(ident, at, n, across, count, *, pitch=PIN_PITCH, length=0.0035, half=(0.0004, 0.00015),
+         material="nickel-plate"):
+    """`count` pins in a row along `across`, centred on `at` (a face behind
+    the panel), standing `length` straight back from it (along -n)."""
+    import numpy as np
+    out = []
+    for k in range(count):
+        c = at + across * (k - 0.5 * (count - 1)) * pitch - n * 0.5 * length
+        out.append(_box(f"{ident}_{k}", c, [across, np.cross(n, across), n],
+                        (half[0], half[1], 0.5 * length), material, role="interior"))
+    return out
+
+
+def _pot_body(ident, face, n, family):
+    """The pot behind the panel (see the module's note)."""
+    down, side = panel_frame(n)
+    back = face - n * PANEL_T
+    parts = [_box(f"{ident}.pot_antirotation", face - n * 0.0005 - down * 0.0045, [side, down, n],
+                  (0.0006, 0.0003, 0.0008), "steel-plate", role="interior")]
+    if family == "16mm":
+        r, d = POT16_CAN
+        parts.append(_lathe(f"{ident}.pot_can", back - n * d, n, side,
+                            [(0, 0), (0, r - 0.0004), (0.0004, r), (d - 0.0006, r), (d, r - 0.0003), (d, 0)],
+                            "nickel-plate", segments=40, role="interior"))
+        parts.append(_lathe(f"{ident}.pot_base", back - n * (d + POT16_BASE), n, side,
+                            [(0, 0), (0, r - 0.0002), (POT16_BASE, r - 0.0002), (POT16_BASE, 0)],
+                            "black_matte_paint", segments=40, role="interior"))
+        for k in range(3):
+            parts.append(_box(f"{ident}.pot_lug_{k}", back - n * (d + 0.5 * POT16_BASE)
+                              + side * (k - 1) * 0.005 + down * (r + 0.0018),
+                              [side, down, n], (0.0012, 0.0024, 0.00015), "nickel-plate", role="interior"))
+        return parts
+    hw, hh, d = POT9_BODY
+    centre = back + down * POT9_DROP
+    parts.append(_box(f"{ident}.pot_cover", centre - n * 0.5 * (d - 0.0012), [side, down, n],
+                      (hw, hh, 0.5 * (d - 0.0012)), "steel-plate", role="interior"))
+    parts.append(_box(f"{ident}.pot_base", centre - n * (d - 0.0006), [side, down, n],
+                      (hw - 0.0002, hh - 0.0002, 0.0006), "black_matte_paint", role="interior"))
+    rear = centre - n * d
+    parts += pins(f"{ident}.pot_pin", rear + down * (hh - 0.0015), n, side, 3)
+    for k, sgn in enumerate((-1, 1)):
+        parts.append(_box(f"{ident}.pot_leg_{k}", rear + side * sgn * (hw - 0.0003) - down * 0.0015
+                          - n * 0.002, [side, down, n], (0.00015, 0.0010, 0.002), "steel-plate",
+                          role="interior"))
+    return parts
 
 
 def _pointer_direction(doc, knob):
@@ -174,6 +254,8 @@ def _knob_dress(doc, node):
                                    thread=set_thread, head="set", drive="hex-socket",
                                    material="blackened_steel", part_role="control-dress")
         parts.append(screw)
+    # ---- behind the panel: the pot's body
+    parts += _pot_body(ident, face, n, "16mm" if node.get("pot", DEFAULT_POT).startswith("16mm") else "9mm")
     return parts
 
 
@@ -189,14 +271,20 @@ def _fader_dress(doc, node):
     n = np.array((0.0, 0.0, 1.0))
     across = np.cross(axis, n)
     parts = []
+    slot = next((s for s in doc["nodes"] if s["identity"] == f"{host}.fader_slot_{name}"), None)
+    face = (float(slot["reference_position"][2]) - float(slot["body_half_extent_m"][2]) if slot is not None
+            else None)
     if stem is not None:
-        # the pot's tab: a stamped blade, thin across the slot, up into the cap
+        # the pot's tab: a stamped blade, thin across the slot, from inside
+        # the pot's body behind the panel up into the cap
         sc = np.asarray(stem["reference_position"], np.float64)
         sh = stem["body_half_extent_m"]
-        face = sc[2] - sh[2]
+        if face is None:
+            face = sc[2] - sh[2]
+        bottom = face - PANEL_T - 0.0025
         top = c[2] - hz + 0.002
-        stem.update(material="nickel-plate", reference_position=[sc[0], sc[1], 0.5 * (face + top)],
-                    body_half_extent_m=[0.00025, 0.0021, 0.5 * (top - face)])
+        stem.update(material="nickel-plate", reference_position=[sc[0], sc[1], 0.5 * (bottom + top)],
+                    body_half_extent_m=[0.00025, 0.0021, 0.5 * (top - bottom)])
         stem.pop("shape", None)
     # the cap: its body (the node) a little narrower, ribs across its top, a
     # skirt flare at its foot, the slot underneath gripping the tab
@@ -214,6 +302,33 @@ def _fader_dress(doc, node):
     if index is not None:
         p = np.asarray(index["reference_position"], np.float64)
         index["reference_position"] = [p[0], p[1], c[2] + hz + 0.00075]
+    if slot is not None:
+        parts += _fader_body(ident, np.asarray(slot["reference_position"], np.float64), face, axis, across, n,
+                             float(node.get("control_travel_m", 0.06)))
+    return parts
+
+
+def _fader_body(ident, slot_c, face, axis, across, n, travel):
+    """The slide pot behind the panel and its two mounting screws (see the
+    module's note)."""
+    import numpy as np
+    centre = np.array((slot_c[0], slot_c[1], face)) - n * PANEL_T
+    half_l = 0.5 * travel + FADER_BODY_END
+    d = FADER_BODY_DEPTH
+    parts = [_box(f"{ident}.pot_frame", centre - n * 0.5 * (d - 0.0016), [across, axis, n],
+                  (FADER_BODY_HALF_W, half_l, 0.5 * (d - 0.0016)), "steel-plate", role="interior"),
+             _box(f"{ident}.pot_base", centre - n * (d - 0.0008), [across, axis, n],
+                  (FADER_BODY_HALF_W - 0.0003, half_l - 0.0004, 0.0008), "black_matte_paint", role="interior")]
+    rear = centre - n * d
+    # three pins at the bottom end (the track's two ends and its wiper's
+    # collector), two at the top (a second track's, a dual-gang's ganged pair)
+    parts += pins(f"{ident}.pot_pin_low", rear - axis * (half_l - 0.0025), n, across, 3)
+    parts += pins(f"{ident}.pot_pin_high", rear + axis * (half_l - 0.0025), n, across, 2)
+    for k, sgn in enumerate((-1, 1)):
+        parts.append(fasteners.fastener(
+            f"{ident}.mount_screw_{k}", np.array((slot_c[0], slot_c[1], face)) + axis * sgn
+            * (0.5 * travel + FADER_SCREW_BEYOND), n, thread="M3", head="pan", drive="phillips",
+            material="blackened_steel", part_role="control-dress", shank_m=PANEL_T + 0.003))
     return parts
 
 

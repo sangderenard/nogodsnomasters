@@ -6,7 +6,7 @@ runs; the machine page's photographs are Studio Phong's (build_bench_page).
 
     npm install                       # once, here: three and playwright
     python snap.py <catalogue key> <out.png> [yaw=-15 pitch=10 fov=20 fit=1.12 w=1600 h=1000]
-                   [tx= ty= tz=: aim that far (m) from the machine's centre] [detail=full | bnc=detailed]
+                   [tx= ty= tz=: aim that far (m) from the machine's centre] [detail=full | bnc=detailed] [strip=wrapper,back_panel]
 
 The key is one of studio_parts.instrument_builders(). Needs turing beside the
 workspace (MARBLE_TURING_ROOT, default ../../turing) for material_catalog.
@@ -63,4 +63,15 @@ if __name__ == "__main__":
     elif view.pop("bnc", "simple") == "detailed":
         import lab_instrument
         machine = lab_instrument.with_detailed_bnc(machine)
+    strip = [w for w in view.pop("strip", "").split(",") if w]
+    if strip:
+        # a reference view with the named parts lifted off (strip=wrapper,back_panel:
+        # the case open, what is behind the panel in sight)
+        from modular_assembly import AssembledMachine
+        doc = machine.build_graph()
+        gone = {n["identity"] for n in doc["nodes"] if n["identity"].rsplit(".", 1)[-1] in strip}
+        doc["nodes"] = [n for n in doc["nodes"] if n["identity"] not in gone]
+        doc["edges"] = [e for e in doc.get("edges", []) if not {e.get("source"), e.get("target"),
+                                                                 e.get("a"), e.get("b")} & gone]
+        machine = AssembledMachine(machine.identity, machine.label, machine.note, doc)
     snap(key, machine, out, **view)

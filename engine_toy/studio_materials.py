@@ -87,6 +87,11 @@ BRIDGE = {
     # An indicator lens for the sampler's physical disk reads.
     "lamp-lens-green": {"studio": "rack_disk_read_led_green", "optical": None, "milspec": None,
                         "em": None},
+    # LED lenses and a lamp button's cap (led_parts), each colour its own emitter
+    "led-lens-green": {"studio": "rack_led_green", "optical": None, "milspec": None, "em": None},
+    "led-lens-amber": {"studio": "rack_led_amber", "optical": None, "milspec": None, "em": None},
+    "led-lens-red": {"studio": "rack_led_red", "optical": None, "milspec": None, "em": None},
+    "lamp-lens-white": {"studio": "rack_lamp_white", "optical": None, "milspec": None, "em": None},
     "white-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None,
                      "em": None},
     "vu-dial-card": {"studio": "vu_dial_gloss_white", "optical": None, "milspec": None,

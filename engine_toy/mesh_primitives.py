@@ -437,10 +437,33 @@ def rounded_rect_loft_mesh(center, normal, u_dir, half_w: float, half_h: float, 
             emit(p0[j], p0[k], p1[k], expected)
             emit(p0[j], p1[k], p1[j], expected)
     if cap and hole is None:
+        # a strip zipped between the outline's upper and lower chains, both
+        # walked along u (the outline is convex): no fan of slivers meeting
+        # at one point, whose pinholes show at a wide panel's centre
         last = rings[-1][0]
-        middle = sum(last) / len(last)
-        for j in range(len(last)):
-            emit(middle, last[j], last[(j + 1) % len(last)], n)
+        uv = [(float(np.dot(q - center, u)), float(np.dot(q - center, v))) for q in last]
+        order = sorted(range(len(last)), key=lambda j: (uv[j][0], uv[j][1]))
+        lo, hi = order[0], order[-1]
+        count = len(last)
+
+        def chain(step):
+            out, j = [lo], lo
+            while j != hi:
+                j = (j + step) % count
+                out.append(j)
+            return out
+
+        a_chain, b_chain = chain(1), chain(-1)
+        upper, lower = (a_chain, b_chain) if (sum(uv[j][1] for j in a_chain) / len(a_chain)
+                                              >= sum(uv[j][1] for j in b_chain) / len(b_chain)) else (b_chain, a_chain)
+        i = k = 0
+        while i < len(upper) - 1 or k < len(lower) - 1:
+            if k >= len(lower) - 1 or (i < len(upper) - 1 and uv[upper[i + 1]][0] <= uv[lower[k + 1]][0]):
+                emit(last[upper[i]], last[lower[k]], last[upper[i + 1]], n)
+                i += 1
+            else:
+                emit(last[upper[i]], last[lower[k]], last[lower[k + 1]], n)
+                k += 1
     elif cap:
         import math
         inset, height = profile[-1]
