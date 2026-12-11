@@ -414,3 +414,52 @@ def brush_panel(identity, u):
                                    attributes={"shape": "drum", "drum_axis": [0.0, 0.0, 1.0],
                                                "drum_radius_m": 0.0035, "drum_length_m": 0.0016}))
     return m, (0.0, yc, 0.0)
+
+
+#: a BNC feed-through patch panel (1U): isolated bulkhead couplers in a row,
+#: a jack on the front and its twin behind the panel, numbered; a patch from
+#: a front panel lands on a coupler's front, a short cable from its back
+#: reaches the instrument's rear jack. Isolated: each coupler's shell is
+#: insulated from the panel, so a shield runs straight through it
+PATCH_COUPLERS, PATCH_PITCH = 16, 0.0254
+PATCH_COUPLER_DEPTH = 0.032            # a bulkhead coupler's length behind the panel
+
+
+def bnc_patch_panel(identity, u, couplers=PATCH_COUPLERS):
+    """A 1U BNC patch panel hung in unit `u`: (machine, [(front jack id,
+    rear jack id, x)] per coupler, left to right). Each coupler is two
+    lab.bnc_jack parts, the front facing out of the rack and the rear into
+    it, each naming its twin (`feeds_through`)."""
+    m = _machine(identity, f"1U BNC patch panel, {couplers} way",
+                 f"A 1U panel of {couplers} isolated BNC feed-through couplers, numbered.")
+    y0 = bottom_of_units() + u * lab.RACK_U
+    yc = y0 + 0.5 * lab.RACK_U
+    t = 0.0015
+    z = 0.5 * t + 2 * HOLE_HALF * 0.1
+    m.parts = [MachinePart(f"{identity}.plate", "structural-member", (0.0, yc, z),
+                           (0.5 * lab.RACK_PANEL_WIDTH, 0.5 * (lab.RACK_U - 0.0008), 0.5 * t), mass_kg=0.3,
+                           material="black_matte_paint", part_role="panel")]
+    pairs = []
+    for k in range(couplers):
+        x = (k - 0.5 * (couplers - 1)) * PATCH_PITCH
+        front = lab.bnc_jack(identity, f"front_{k + 1}", x, yc - 0.004, z + 0.5 * t, (0.0, 0.0, 1.0),
+                             label=str(k + 1), carries="patch", flow="through")
+        rear = lab.bnc_jack(identity, f"rear_{k + 1}", x, yc - 0.004, z - 0.5 * t - PATCH_COUPLER_DEPTH,
+                            (0.0, 0.0, -1.0), label=str(k + 1), carries="patch", flow="through")
+        front.attributes["feeds_through"] = f"rear_{k + 1}"
+        rear.attributes["feeds_through"] = f"front_{k + 1}"
+        body = MachinePart(f"{identity}.coupler_{k + 1}", "structural-member",
+                           (x, yc - 0.004, z - 0.5 * PATCH_COUPLER_DEPTH), (0.0055, 0.0055, 0.5 * PATCH_COUPLER_DEPTH),
+                           mass_kg=0.01, material="nickel-plate", part_role="bnc-coupler",
+                           attributes={"shape": "drum", "drum_axis": [0.0, 0.0, 1.0], "drum_radius_m": 0.0055,
+                                       "drum_length_m": PATCH_COUPLER_DEPTH})
+        m.parts += [front, rear, body]
+        pairs.append((front.identity, rear.identity, x))
+    for k, sx in enumerate((-1.0, 1.0)):
+        m.parts.append(MachinePart(f"{identity}.screw_{k}", "structural-member",
+                                   (sx * 0.5 * lab.RACK_HOLE_SPAN, y0 + lab.RACK_HOLES[0], z + 0.5 * t + 0.0008),
+                                   (0.0035, 0.0035, 0.0008), mass_kg=0.002, material="steel-plate",
+                                   part_role="fastener",
+                                   attributes={"shape": "drum", "drum_axis": [0.0, 0.0, 1.0],
+                                               "drum_radius_m": 0.0035, "drum_length_m": 0.0016}))
+    return m, pairs

@@ -130,13 +130,44 @@ def _shield_runs(doc):
     """[(cable name, placement a, placement b, shield ohm)] for every BNC
     patch cable, from the sockets its run connects."""
     part_of = {p["identity"]: p["part"] for n in doc["nodes"] for p in n.get("ports", ())}
-    out = []
+    nodes = {n["identity"]: n for n in doc["nodes"]}
+    runs = []
     for e in doc.get("edges", ()):
         if e.get("cable") != "RG-58 coax" or not e.get("connects"):
             continue
-        a, b = (part_of[c].split("/", 1)[0] for c in e["connects"])
+        jacks = [part_of[c] for c in e["connects"]]
         ohm = COAX_SHIELD_OHM_PER_M * float(e.get("cable_length_m", 1.0)) + 2 * BNC_SHELL_OHM
-        out.append((e["identity"].split("/", 1)[0], a, b, ohm))
+        runs.append([e["identity"].split("/", 1)[0], jacks, ohm])
+    # a patch panel's couplers are isolated feed-throughs: the two cables on
+    # a coupler's front and back are one shield from instrument to instrument
+    at = {j: r for r in runs for j in r[1]}
+    out, done = [], set()
+    for r in runs:
+        if id(r) in done:
+            continue
+        name, (a, b), ohm = r
+        chain = [r]
+        for side in (0, 1):
+            j = (a, b)[side]
+            for _ in range(8):
+                twin = (nodes.get(j) or {}).get("feeds_through")
+                if not twin:
+                    break
+                other = at.get(j.rsplit(".", 1)[0] + "." + twin)
+                if other is None or other in chain:
+                    j = None
+                    break
+                chain.append(other)
+                j = next(x for x in other[1] if x != j.rsplit(".", 1)[0] + "." + twin)
+            if side == 0:
+                a = j
+            else:
+                b = j
+        for c in chain:
+            done.add(id(c))
+        if a is None or b is None:
+            continue
+        out.append((name, a.split("/", 1)[0], b.split("/", 1)[0], sum(c[2] for c in chain) + 2 * BNC_SHELL_OHM * (len(chain) - 1)))
     return out
 
 

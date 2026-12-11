@@ -96,17 +96,44 @@ def law_port_cables(graph) -> list:
     by_part = {}
     for ident, lp in law_ports(graph).items():
         by_part.setdefault(lp["part"], {})[lp["name"]] = (ident, lp)
-    found = []
-    for e in graph["edges"]:
-        if e.get("transport_domain") != "electrical" or not e.get("conductors"):
-            continue
-        ends = []
+    found, seen = [], set()
+    cables = [e for e in graph["edges"] if e.get("transport_domain") == "electrical" and e.get("conductors")]
+    nodes = {n["identity"]: n for n in graph["nodes"]}
+
+    def couplers_of(e):
+        out = []
         for end in (e["a"], e["b"]):
-            couplers = {ports[q["connected_to"]]["part"] for n in graph["nodes"] if n["identity"] == end
-                        for q in n.get("ports", ()) if q.get("connected_to") in ports}
-            ends += [c for c in couplers if c in by_part]
-        if len(ends) != 2:
+            out += sorted({ports[q["connected_to"]]["part"] for q in nodes.get(end, {}).get("ports", ())
+                           if q.get("connected_to") in ports})
+        return out
+
+    ends_of = {id(e): couplers_of(e) for e in cables}
+    at_jack = {}
+    for e in cables:
+        for c in ends_of[id(e)]:
+            at_jack.setdefault(c, []).append(e)
+
+    def through(c, came):
+        """Past any feed-through couplers (a patch panel's): the jack the
+        signal finally reaches from jack `c`, arriving on cable `came`."""
+        for _ in range(8):
+            twin = (nodes.get(c) or {}).get("feeds_through")
+            if not twin:
+                return c
+            twin_id = c.rsplit(".", 1)[0] + "." + twin
+            onward = [e for e in at_jack.get(twin_id, ()) if e is not came]
+            if not onward:
+                return None
+            came = onward[0]
+            c = next((x for x in ends_of[id(came)] if x != twin_id), None)
+        return c
+
+    for e in cables:
+        ends = [through(c, e) for c in ends_of[id(e)]]
+        ends = [c for c in ends if c in by_part]
+        if len(ends) != 2 or frozenset(ends) in seen:
             continue
+        seen.add(frozenset(ends))
         a, b = (by_part[c] for c in ends)
         for name in sorted(set(a) & set(b)):
             (ia, pa), (ib, pb) = a[name], b[name]

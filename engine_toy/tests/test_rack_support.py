@@ -138,3 +138,27 @@ def test_an_open_rack_has_no_side_panels_and_a_brush_panel_fills_a_free_unit():
     panel, centre = rk.brush_panel("b", 3)
     assert abs(centre[1] - (rk.bottom_of_units() + 3.5 * 0.04445)) < 1e-9
     assert {p.identity.rsplit(".", 1)[1] for p in panel.parts} >= {"brush_top", "brush_bottom", "plate_top"}
+
+
+def test_a_patch_panel_feeds_each_coupler_through_from_front_to_back():
+    import rack_parts as rk
+    panel, couplers = rk.bnc_patch_panel("pp", 3)
+    assert len(couplers) == rk.PATCH_COUPLERS
+    xs = [x for _, _, x in couplers]
+    assert xs == sorted(xs) and abs(xs[1] - xs[0] - rk.PATCH_PITCH) < 1e-9
+    feeds = {n["identity"]: n["feeds_through"] for n in panel.build_graph()["nodes"] if n.get("feeds_through")}
+    assert len(feeds) == 2 * rk.PATCH_COUPLERS
+    assert feeds["pp.front_1"] == "rear_1" and feeds["pp.rear_1"] == "front_1"
+
+
+def test_front_to_back_patches_land_on_the_patch_panel_and_their_laws_and_shields_pass_through():
+    import crt_bench as cb
+    import bench_laws as bl
+    import rack_ground as rg
+    via_panel = cb.whole_bench(cabled=True).build_graph()
+    via_brush = cb.whole_bench(cabled=True, passage="brush").build_graph()
+    assert any("patch_panel" in n["identity"] for n in via_panel["nodes"])
+    wires = lambda g: {(a, b) for _, a, b in bl.law_port_cables(g)}
+    assert wires(via_panel) == wires(via_brush)
+    shields = lambda g: {frozenset((a, b)) for _, a, b, _ in rg._shield_runs(g)}
+    assert shields(via_panel) == shields(via_brush)

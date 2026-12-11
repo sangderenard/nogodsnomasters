@@ -64,6 +64,8 @@ def jack_name(port_identity):
     placement = port_identity.split("/")[0]
     jack = port_identity.rsplit(".", 2)[-2] if port_identity.count(".") >= 2 else port_identity
     jack = jack.replace("_jack", "").replace("_", " ")
+    if placement == "patch_panel":                    # a coupler: its number, front or back alike
+        return f"PATCH {jack.split()[-1]}"
     return f"{placement.replace('_', ' ')} {jack}".upper()
 
 
