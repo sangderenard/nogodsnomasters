@@ -35,7 +35,7 @@ RIM = 0.003
 RIM_PROFILE = [[0.0015, -lab.LIP_DEPTH], [0.0, -lab.LIP_DEPTH], [0.0, 0.0],
                [0.0012, 0.0012], [RIM, 0.0]]
 #: the room a panel keeps inside its rim and the ears' screws, across
-PANEL_ROOM_HALF_WIDTH = 0.5 * lab.RACK_OPENING - 0.006
+PANEL_ROOM_HALF_WIDTH = 0.5 * lab.RACK_OPENING - 0.002
 
 
 def panel_room(units):
@@ -89,14 +89,33 @@ def _label(x, y, face_z, half=tone.LABEL_HALF):
 MATRIX_PITCH = 2.0 * (tone.ROW_HALF_HEIGHT + tone.CELL_PAD)
 
 
+#: the OUT jacks' column: its pitch from the LEVEL column's edge
+OUT_JACK_PITCH = 0.018
+
+
+def matrix_width(cols, *, inputs=False, masters=True, pitch=MATRIX_PITCH):
+    """The faceplate's width of a matrix cell (matrix_cell's arguments)."""
+    left = (-pitch if inputs else 0.0) - 0.5 * pitch
+    return _matrix_right(cols, masters, pitch) - left
+
+
+def _matrix_right(cols, masters, pitch):
+    if not masters:
+        return (cols - 1) * pitch + 0.5 * pitch
+    return cols * pitch + 0.5 * pitch + OUT_JACK_PITCH + 0.0005
+
+
 def matrix_cell(rows, cols, bay="matrix", *, pitch=(MATRIX_PITCH, MATRIX_PITCH),
-                heading=True, inputs=False):
+                heading=True, inputs=False, masters=True):
     """The matrix mixer's insert: a knob at every crossing of `rows` inputs
     and `cols` outputs on a faceplate, each the gain of input r into output c
     (law column gain_<r>_<c>, stepping by a factor), the mixing card behind.
     `heading` keeps a label band over the top row for the outputs' names;
     `inputs` puts an IN BNC at the left of each row (a standalone mixer's;
-    a host that feeds the rows itself leaves them off). Its frame: the top
+    a host that feeds the rows itself leaves them off). `masters` collects
+    each output: to the right of the matrix a LEVEL column and an OUT column,
+    row k holding output k's master level (law column level_<k>) and its OUT
+    BNC, so a matrix has at least as many rows as outputs. Its frame: the top
     row's left knob at the origin on the faceplate's back, its face at
     z = CELL_PLATE; rows run down, columns right."""
     identity = "matrix-cell"
@@ -107,7 +126,9 @@ def matrix_cell(rows, cols, bay="matrix", *, pitch=(MATRIX_PITCH, MATRIX_PITCH),
     face = tone.CELL_PLATE
     edge = tone.ROW_HALF_HEIGHT + tone.CELL_PAD
     first = -px if inputs else 0.0
-    left, right = first - 0.5 * px, (cols - 1) * px + 0.5 * px
+    if masters and cols > rows:
+        raise ValueError(f"{identity}: {cols} outputs' masters need {cols} rows; it has {rows}")
+    left, right = first - 0.5 * px, _matrix_right(cols, masters, px)
     top = edge + (tone.LABEL_BAND if heading else 0.0)
     bottom = -(rows - 1) * py - edge
     half = (0.5 * (right - left), 0.5 * (top - bottom), 0.5 * face)
@@ -123,8 +144,10 @@ def matrix_cell(rows, cols, bay="matrix", *, pitch=(MATRIX_PITCH, MATRIX_PITCH),
                        mass_kg=0.03, material="fr4-laminate", part_role="circuit-board",
                        attributes={"law": {"module": "matrix_mixer", "stages": ["mix"],
                                            "rows": "sample", "inputs": rows, "outputs": cols},
-                                   "controls": [f"gain_{r + 1}_{c + 1}" for r in range(rows)
-                                                for c in range(cols)]})
+                                   "controls": [*(f"gain_{r + 1}_{c + 1}" for r in range(rows)
+                                                  for c in range(cols)),
+                                                *((f"level_{c + 1}" for c in range(cols))
+                                                  if masters else ())]})
     m.parts = [plate, card]
     m.lines = [_contact(f"{identity}.faceplate_holds_card", plate.identity, card.identity)]
     head_y = tone.ROW_HALF_HEIGHT + tone.LABEL_GAP + tone.LABEL_HALF[1]
@@ -147,25 +170,50 @@ def matrix_cell(rows, cols, bay="matrix", *, pitch=(MATRIX_PITCH, MATRIX_PITCH),
             m.parts.append(jack)
             m.lines.append(_contact(f"{identity}.faceplate_holds_input_{r + 1}", plate.identity,
                                     jack.identity))
+    if masters:
+        lx = cols * px
+        jx = lx + 0.5 * px + 0.5 * OUT_JACK_PITCH
+        # a white rule between the matrix and its masters, top to bottom of the rows
+        rule_half = (0.0004, 0.5 * (rows - 1) * py + edge - 0.001, 0.0002)
+        rule = MachinePart(f"{identity}.master_rule", "structural-member",
+                           (lx - 0.5 * px, -0.5 * (rows - 1) * py, face + 0.0002), rule_half,
+                           mass_kg=0.00001, material="white-enamel", part_role="structure")
+        m.parts.append(rule)
+        m.lines.append(_contact(f"{identity}.faceplate_holds_master_rule", plate.identity,
+                                rule.identity))
+        for c in range(cols):
+            name = f"level_{c + 1}"
+            region = {"label_region": _label(lx, head_y, face)} if heading and c == 0 else {}
+            parts, lines = lab.knob(identity, name, lx, -c * py, face, {
+                "control_role": name, "control_label": f"LEVEL {c + 1}", "law_column": name,
+                "control_step": 1.25, "control_multiplicative": True, **region}, angle_deg=0.0)
+            jack = lab.bnc_jack(identity, f"output_{c + 1}", jx, -c * py, face, AXIS,
+                                label=f"OUT {c + 1}", carries=f"output_{c + 1}", flow="out",
+                                label_region=_label(jx, head_y, face, tone.SOCKET_LABEL_HALF)
+                                if heading and c == 0 else None)
+            m.parts += [*parts, jack]
+            m.lines += [*lines, _contact(f"{identity}.faceplate_holds_{name}", plate.identity,
+                                         parts[0].identity),
+                        _contact(f"{identity}.faceplate_holds_output_{c + 1}", plate.identity,
+                                 jack.identity)]
     return m
 
 
 def matrix_mixer(*, rows=4, cols=4):
     """A standalone matrix mixer: a `rows` x `cols` matrix cell in a 3U case,
-    an IN BNC at the head of each row on the front, each output's OUT BNC on
-    the back."""
+    an IN BNC at the head of each row, each output's LEVEL and OUT BNC in the
+    column at its right."""
     units = 3
     host, (cx, cy), face = rack_chassis(
         "matrix-mixer", f"{rows}x{cols} matrix mixer",
         f"A {rows} by {cols} matrix mixer: each input on a row, each output a column, a gain "
-        "knob at every crossing; the outputs on the back.", units=units, depth=0.12, rated_w=10.0)
+        "knob at every crossing; each output's level and jack beside them.", units=units, depth=0.12, rated_w=10.0)
     block_h = (rows - 1) * MATRIX_PITCH + 2 * (tone.ROW_HALF_HEIGHT + tone.CELL_PAD) + tone.LABEL_BAND
     top_y = cy + 0.5 * block_h - tone.LABEL_BAND - tone.ROW_HALF_HEIGHT - tone.CELL_PAD
-    x0 = cx - 0.5 * (cols - 2) * MATRIX_PITCH       # the block, IN column included, centred
+    width = matrix_width(cols, inputs=True)
+    x0 = cx - 0.5 * width + 1.5 * MATRIX_PITCH      # the block, IN and OUT columns included, centred
     front = next(p for p in host.parts if p.attributes.get("hull") == "front-panel")
     _port(front, "matrix_seat", "structural-mount", (x0, top_y, face), AXIS, 0.004, role="seat:matrix")
-    host.parts += rear_row("matrix-mixer", [(f"output_{c + 1}", f"OUT {c + 1}", f"output_{c + 1}", "out")
-                                            for c in range(cols)], cy, 0.12, left=-0.12, right=0.06)
     return modular.assemble("matrix-mixer", host.label, host.note, ("chassis", host),
                             [modular.Fit("matrix", matrix_cell(rows, cols, inputs=True),
                                          "matrix", "chassis")])
@@ -178,13 +226,15 @@ def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0)):
     """Three tone generator inserts stacked tight in 2U, the top one carrying
     the column labels, and a 3x3 matrix cell packed to their right, its rows
     beside the oscillators that feed them (the oscillators' OUTPUT normalled
-    into their rows); the mixes' outputs and the 10 MHz reference on the back."""
+    into their rows), each mix's LEVEL and OUT in the columns at its right;
+    the 10 MHz reference on the back."""
     import lcd_digits
     identity = "triple-oscillator"
     host, (cx, cy), face = rack_chassis(
         identity, "Triple oscillator",
         "Three tone generator inserts stacked in 2U, one row each, and a three by three matrix "
-        "mixer beside them: each oscillator's row of gains into three mixes.",
+        "mixer beside them: each oscillator's row of gains into three mixes, each mix's "
+        "level and output at the right.",
         units=2, depth=0.14, rated_w=30.0)
     rows = [("osc_1", "above"), ("osc_2", None), ("osc_3", None)]
     heights = [tone.cell_half_height(labels) for _name, labels in rows]
@@ -193,8 +243,8 @@ def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0)):
     if stack > 2 * room:
         raise ValueError(f"{identity}: the cells stand {stack * 1000:.1f} mm; the panel keeps "
                          f"{2 * room * 1000:.1f}")
-    matrix_w = 3 * MATRIX_PITCH
-    width = 2 * tone.FASCIA_HALF[0] + 0.002 + matrix_w
+    gap = 0.001
+    width = 2 * tone.FASCIA_HALF[0] + gap + matrix_width(3)
     if width > 2 * PANEL_ROOM_HALF_WIDTH:
         raise ValueError(f"{identity}: the row is {width * 1000:.1f} mm wide")
     left = cx - 0.5 * width
@@ -208,13 +258,12 @@ def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0)):
         _port(front, f"{name}_seat", "structural-mount", (tone_x, y, face), AXIS, 0.004,
               role=f"seat:{name}")
         y -= below
-    mx = left + 2 * tone.FASCIA_HALF[0] + 0.002 + 0.5 * MATRIX_PITCH
+    mx = left + 2 * tone.FASCIA_HALF[0] + gap + 0.5 * MATRIX_PITCH
     _port(front, "matrix_seat", "structural-mount", (mx, centres[0], face), AXIS, 0.004,
           role="seat:matrix")
     host.parts += rear_row(identity, [
-        *((f"mix_{c}", f"MIX {c} OUT", f"mix_{c}", "out") for c in (1, 2, 3)),
         ("ref_input", "REF IN 10 MHz", "ref", "in"), ("ref_output", "REF OUT 10 MHz", "ref", "out")],
-        cy, 0.14, left=-0.17, right=0.08)
+        cy, 0.14, left=-0.05, right=-0.02)
     fits = []
     for (name, labels), f in zip(rows, frequencies):
         glyphs, kilo = lcd_digits.frequency_state(f)

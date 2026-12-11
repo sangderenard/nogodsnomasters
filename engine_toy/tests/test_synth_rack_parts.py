@@ -95,3 +95,41 @@ def test_faders_are_page_controls():
     travels = [r for r in regions if r["role"] == "fader-travel"]
     assert len(controls) == len(travels) == len(synth.BANDS)
     assert [r["control_position"] for r in controls] == list(synth.SMILE)
+
+
+def test_each_mix_is_collected_to_a_level_and_an_out():
+    """The matrix's master column: row k holds output k's LEVEL and OUT jack."""
+    doc = synth.triple_oscillator().build_graph()
+    nodes = {n["identity"]: n for n in doc["nodes"]}
+    for k in (1, 2, 3):
+        level = nodes[f"matrix/matrix-cell.knob_level_{k}"]
+        gain = nodes[f"matrix/matrix-cell.knob_gain_{k}_1"]
+        assert level["law_column"] == f"level_{k}"
+        assert np.isclose(level["reference_position"][1], gain["reference_position"][1])
+        jack = next(n for i, n in nodes.items() if i.startswith(f"matrix/matrix-cell.output_{k}"))
+        assert jack["reference_position"][0] > level["reference_position"][0]
+    with pytest.raises(ValueError):
+        synth.matrix_cell(2, 3)
+
+
+def test_triple_oscillator_fits_a_real_2u():
+    """Measured on its mesh: everything in front of the panel stays inside the
+    2U panel's height (88.1 mm, the neighbours' units untouched) and inside
+    the ears' screws; everything behind it passes the rails' 450 mm opening."""
+    import studio_parts
+    entry = studio_parts.studio_part("triple-oscillator", synth.triple_oscillator())
+    panel = next(n for n in entry["graph"]["nodes"] if n.get("hull") == "front-panel")
+    assert np.isclose(2 * panel["loft_half_m"][1], 2 * lab.RACK_U - lab.RACK_CLEARANCE)
+    y0 = panel["reference_position"][1] - panel["loft_half_m"][1]
+    y1 = panel["reference_position"][1] + panel["loft_half_m"][1]
+    face = panel["rack"]["origin_m"][2]
+    v = np.asarray(entry["triangles"]["vertices_m"]).reshape(-1, 3)
+    owner = np.repeat(entry["triangles"]["body"], 3)
+    names = [entry["bodies"][i]["identity"] for i in range(len(entry["bodies"]))]
+    own = np.array([("front_panel" in names[i]) or ("rack_screw" in names[i]) for i in owner])
+    ahead = v[(v[:, 2] > face + 1e-4) & ~own]
+    behind = v[(v[:, 2] < face - 1e-4) & ~own]
+    assert y0 < ahead[:, 1].min() and ahead[:, 1].max() < y1
+    assert np.abs(ahead[:, 0]).max() < 0.5 * lab.RACK_HOLE_SPAN - 0.0045 - 0.002
+    assert np.abs(behind[:, 0]).max() < 0.5 * lab.RACK_OPENING
+    assert y0 <= behind[:, 1].min() and behind[:, 1].max() <= y1
