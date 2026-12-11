@@ -283,15 +283,15 @@ SPEAKER_SETUP = {"speaker_left/volume": 10.0, "speaker_right/volume": 10.0, "rec
 #: the studio bench's instruments in their rack forms, a row each (the A/B
 #: switch and sampler side by side in half-rack panels); racked_bench hangs
 #: them deepest at the bottom
-def _rack_rows(needle_left=0.0):
-    return [[("receiver", amp.amplifier({}, needle_left=needle_left))], [("scope", scope.oscilloscope(mount={}))],
+def _rack_rows(needle_left=0.0, needle_right=0.0):
+    return [[("receiver", amp.amplifier({}, needle_left=needle_left, needle_right=needle_right))], [("scope", scope.oscilloscope(mount={}))],
             [("raster", raster.raster_source({}))],
             [("tone_ch1", tone.tone_generator({}))], [("tone_ch2", tone.tone_generator({}))],
             [("ab", half.ab_switch({"width": 0.5, "side": "left"})),
              ("sampler", half.stereo_sampler({"width": 0.5, "side": "right"}))]]
 
 
-def whole_bench(*, cabled=True, needle_left=0.0):
+def whole_bench(*, cabled=True, needle_left=0.0, needle_right=0.0):
     """Every instrument in its rack form in a 16U rack, a bookshelf speaker
     each side."""
     return racked_bench(
@@ -302,7 +302,7 @@ def whole_bench(*, cabled=True, needle_left=0.0):
         "The sampler's picture goes through the receiver to the raster, which drives the scope; "
         "its sound through the receiver to the speakers, and back to the A/B switch, which picks "
         "tones or the sound to move the picture.",
-        16, _rack_rows(needle_left), WHOLE_PATCHES,
+        16, _rack_rows(needle_left, needle_right), WHOLE_PATCHES,
         beside=(("speaker_left", lambda _height: speaker.speaker_cabinet("left"), -1),
                 ("speaker_right", lambda _height: speaker.speaker_cabinet("right"), 1)),
         cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP})
