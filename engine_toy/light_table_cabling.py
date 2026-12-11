@@ -287,9 +287,28 @@ def pose_control_lead(identity, programmer_ports, mount_ports, *, slack_fraction
                         service_identity="light-table.5v-control-data")
 
 
+def mains_lead(identity, outlet_ports, inlet_ports, *, slack_fraction=0.2, floor_y=None,
+               boxes=(), temperature_c=20.0, line_voltage_v=120.0, frequency_hz=60.0):
+    """A three-core 18 AWG mains cord from an outlet's line, neutral and
+    protective-earth contacts to an instrument inlet's."""
+    service = authored({"identity": "rack.mains", "arrangement": "single-phase",
+                        "line_voltage_v": line_voltage_v, "frequency_hz": frequency_hz,
+                        "line_neutral_voltage_v": line_voltage_v}, "electrical-service",
+                       "The rack's strip feeds each instrument from one branch circuit")
+    return _routed_lead(identity, outlet_ports, inlet_ports, MAINS_CORES,
+                        slack_fraction=slack_fraction, floor_y=floor_y, boxes=boxes,
+                        temperature_c=temperature_c, service=service, sector="home", awg=18,
+                        preview_radius_m=0.0035)
+
+
+#: a single-phase cord's cores
+MAINS_CORES = ("line", "neutral", "protective-earth")
+
+
 def _routed_lead(identity, source_ports, load_ports, roles, *, slack_fraction,
                  floor_y, temperature_c, service_identity="light-table.5vdc",
-                 arrangement="dc-two-wire"):
+                 arrangement="dc-two-wire", service=None, sector="industrial", awg=20,
+                 preview_radius_m=0.002, boxes=()):
     for end in (source_ports, load_ports):
         if set(end) != set(roles):
             raise ValueError(f"{identity}: lead needs {roles} contacts at both ends")
@@ -299,14 +318,15 @@ def _routed_lead(identity, source_ports, load_ports, roles, *, slack_fraction,
     midpoint = lambda end: tuple(sum(float(end[role]["position"][k]) for role in roles)/len(roles)  # noqa: E731
                                  for k in range(3))
     points = relaxed_cable_route(midpoint(source_ports), midpoint(load_ports),
-                                 slack_fraction=slack_fraction, floor_y=floor_y)
-    service = authored({"identity": service_identity, "arrangement": arrangement,
-                        "line_voltage_v": 5.0, "frequency_hz": 0.0,
-                        "line_neutral_voltage_v": None}, "electrical-service",
-                       "Existing bench supply feeds the stage programmer")
-    specimen = flexible_power(identity, "industrial", 20, roles, service)
+                                 slack_fraction=slack_fraction, floor_y=floor_y, boxes=boxes)
+    if service is None:
+        service = authored({"identity": service_identity, "arrangement": arrangement,
+                            "line_voltage_v": 5.0, "frequency_hz": 0.0,
+                            "line_neutral_voltage_v": None}, "electrical-service",
+                           "Existing bench supply feeds the stage programmer")
+    specimen = flexible_power(identity, sector, awg, roles, service)
     cable = build_cable(specimen, identity=identity, points=points,
-                        preview_radius_m=0.002, temperature_c=temperature_c)
+                        preview_radius_m=preview_radius_m, temperature_c=temperature_c)
     for part, end in zip(cable.parts, (source_ports, load_ports)):
         first = part.ports[0]
         first.position = np.asarray(end[roles[0]]["position"], dtype=float)

@@ -494,7 +494,26 @@ def _iec_inlet(identity, x, y, depth, rated_w, windings):
                                    "mains_load": {"volts": MAINS_V, "hz": MAINS_HZ,
                                                   "rated_w": float(rated_w),
                                                   "windings": [dict(w) for w in windings]}})
-    part.ports.append(PartPort(f"{part.identity}.mains", part.identity, "electrical-contact",
-                               np.asarray((x, y, -depth - 2 * hz)), np.asarray((0.0, 0.0, -1.0)),
-                               0.004, False, fluid="electricity", role="mains-input"))
+    part.ports += mains_contacts(part.identity, x, y, -depth - 2 * hz, -1.0, "input")
     return part
+
+
+#: where an IEC coupler's contacts sit on its face: line and neutral side by
+#: side, protective earth between and above them
+MAINS_CONTACT_AT = {"line": (0.007, 0.0), "neutral": (-0.007, 0.0), "protective-earth": (0.0, 0.004)}
+
+
+def mains_contacts(part, x, y, face_z, facing, side):
+    """An IEC coupler's line, neutral and protective-earth contacts on a face
+    at z = face_z looking along z `facing` (+1 or -1): ports of kind
+    "electrical-contact", role "mains-<side>-<core>" (`side` "input" for an
+    instrument's inlet, "output" for an outlet), the ends a mains cord
+    (light_table_cabling.mains_lead) connects."""
+    import numpy as np
+    from assembly_ports import PartPort
+    from light_table_cabling import MAINS_CORES
+    return [PartPort(f"{part}.{core}", part, "electrical-contact",
+                     np.asarray((x + facing * -MAINS_CONTACT_AT[core][0], y + MAINS_CONTACT_AT[core][1], face_z)),
+                     np.asarray((0.0, 0.0, facing)), 0.002, False, fluid="electricity",
+                     role=f"mains-{side}-{core}")
+            for core in MAINS_CORES]

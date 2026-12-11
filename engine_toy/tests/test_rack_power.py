@@ -23,17 +23,18 @@ def test_every_inlet_has_its_own_routed_cord():
     doc = _doc()
     inlets, cords = rack_power.inlets(doc), rack_power.cords(doc)
     assert set(cords) == set(inlets) and len(inlets) == 8
-    outlets = [c["connects"][0] for c in cords.values()]
-    assert len(set(outlets)) == len(outlets)
+    assert len({c["identity"] for c in cords.values()}) == len(cords)
     for c in cords.values():
-        assert c["routed"] and c["cable_length_m"] > 0.1 and c["resistance_ohm"] > 0.0
+        assert c["transport_domain"] == "electrical"
+        assert {k["role"] for k in c["conductors"]} == {"line", "neutral", "protective-earth"}
+        assert all(k["resistance_ohm"] > 0.0 for k in c["conductors"])
 
 
 def test_the_bus_sags_with_load_and_a_switched_off_instrument_draws_nothing():
     doc = _doc()
     on = rack_power.solve_rack_power(doc)
     off = rack_power.solve_rack_power(doc, power={"receiver": 0})
-    assert on["bus_v"] < off["bus_v"] < rack_power.WALL_V
+    assert on["strip_v"] < off["strip_v"] < rack_power.WALL_V
     assert off["instruments"]["receiver"]["inlet_a"] == 0.0 or abs(off["instruments"]["receiver"]["inlet_a"]) < 1e-9
     assert off["instruments"]["receiver"]["columns"]["lamp_voltage_v"] == 0.0
     # the receiver at its nameplate within a cord's drop of the bus

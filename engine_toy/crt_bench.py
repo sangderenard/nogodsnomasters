@@ -189,9 +189,7 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
               for name, a, b, slack in patches]
     # a cord from the strip to every instrument's inlet (rack_power), routed
     # like the patch cables round the machines and the plugs
-    outlets = [p for p in ports.values() if p.get("port_role", p.get("role")) == "mains-output"]
-    power = [Placement(name, rack_power.power_cord(name, outlet, inlet, boxes=machines), (0.0, 0.0, 0.0))
-             for name, outlet, inlet in rack_power.cord_patches(doc, outlets)]
+    power = [Placement(name, cord, (0.0, 0.0, 0.0)) for name, cord in rack_power.power_cords(doc, machines)]
     doc = compose([*placements, *cables, *power])
     doc.update(identity=identity, label=label, setup=dict(setup or {}))
     return AssembledMachine(identity, label, note, doc)
