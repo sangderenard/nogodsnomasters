@@ -76,13 +76,13 @@ BRIDGE = {
     # and the white enamel of the knobs' scale rings and pointers
     "beige-wrinkle-paint": {"studio": "stucco_plaster", "optical": None, "milspec": None,
                             "em": None},
-    # a reflective liquid-crystal readout's back (tone_generator_parts): drawn as
-    # the Studio's 18% grey reference until it has a record; its segments are
-    # the page's
-    "lcd-reflector": {"studio": "reference_gray18_matte", "optical": None, "milspec": None,
+    # The tone generator LCD backing and its dark physical segment electrodes.
+    "lcd-reflector": {"studio": "rack_lcd_backlight_green", "optical": None, "milspec": None,
                       "em": None},
-    # an indicator lamp's lens (a disk drive's busy light)
-    "lamp-lens-green": {"studio": "reference_green_matte", "optical": None, "milspec": None,
+    "lcd-segment-ink": {"studio": "rack_lcd_segment_ink", "optical": None, "milspec": None,
+                        "em": None},
+    # An indicator lens for the sampler's physical disk reads.
+    "lamp-lens-green": {"studio": "rack_disk_read_led_green", "optical": None, "milspec": None,
                         "em": None},
     "white-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None,
                      "em": None},

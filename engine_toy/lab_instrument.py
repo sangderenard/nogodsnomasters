@@ -81,9 +81,10 @@ def floppy_drive(identity, x, y, face_z, media):
     lamp = MachinePart(
         f"{identity}.disk_busy_lamp", "structural-member",
         (x - DRIVE_HALF[0] + 0.008, y - 0.005, face_z + 0.0033), (0.0018, 0.0018, 0.0012),
-        mass_kg=0.0005, material="lamp-lens-green", part_role="structure",
+        mass_kg=0.0005, material="lamp-lens-green", part_role="indicator",
         attributes={"shape": "drum", "drum_axis": list(AXIS), "drum_radius_m": 0.0018,
-                    "drum_length_m": 0.0024})
+                    "drum_length_m": 0.0024,
+                    "indicator": {"column": "disk_led_level", "event": "disk_read"}})
     lines = [_contact(f"{identity}.disk_drive_holds_{p.identity.rsplit('.', 1)[1]}",
                       bezel.identity, p.identity) for p in (slot, eject, lamp)]
     return [bezel, slot, eject, lamp], lines

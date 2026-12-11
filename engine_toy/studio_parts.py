@@ -93,7 +93,7 @@ DECLARATIONS = ("emitter", "optic", "apertures", "context_spheres", "screen", "s
                 # a speaker's cone: the band envelope that moves it, the audio it plays
                 "driver",
                 # an amplifier's VU meter: the needle's column, where 0 VU stands, its arc
-                "meter",
+                "meter", "indicator",
                 # panel connectors: what a socket is and carries
                 "connector", "connector_gender", "connector_flow", "carries",
                 # a switched input's normal: the column it reads with nothing plugged in
