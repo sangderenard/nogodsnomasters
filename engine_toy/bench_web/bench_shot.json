@@ -390,8 +390,9 @@
      "dimmer": null
     }
    ],
-   "shopDimmer": 1,
-   "houseDimmer": 0,
+   "shopDimmer": 0.1,
+   "houseDimmer": 0.2,
+   "glowDimmer": 1,
    "allOut": false,
    "solo": null,
    "craneX": 0,
