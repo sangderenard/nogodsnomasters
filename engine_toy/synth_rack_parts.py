@@ -57,7 +57,7 @@ def rack_chassis(identity, label, note, *, units, depth, law=None, rated_w=15.0)
     if law is not None:
         m.parts.append(lab.law_board(identity, front_half, depth, law))
     hx, _hy, _hz = lab.case_half(front_half, depth)
-    inlet = lab.power_inlet(identity, hx - 0.05, lab.front_y(front_half), depth, rated_w=rated_w)
+    inlet = lab.power_inlet(identity, hx - 0.05, lab.mains_y(), depth, rated_w=rated_w)
     m.parts += inlet
     for part in m.parts[1:]:
         if part.part_role in ("foot",):
@@ -66,6 +66,7 @@ def rack_chassis(identity, label, note, *, units, depth, law=None, rated_w=15.0)
                                 case.identity, part.identity))
     lab.fit_ground_block(m)
     lab.rack_form(m, units=units)
+    lab.clear_mains_top(m)
     front = next(p for p in m.parts if p.attributes.get("hull") == "front-panel")
     front.attributes["loft_profile_m"] = [list(q) for q in RIM_PROFILE]
     return m, (0.0, lab.front_y(front_half)), depth

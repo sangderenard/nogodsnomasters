@@ -42,6 +42,7 @@ def test_the_paddle_tips_the_way_it_is_thrown():
         d = copy.deepcopy(doc)
         next(n for n in d["nodes"] if n["identity"].endswith(".power_switch"))["control_position"] = pos
         p = next(n for n in mains_detail.detailed_mains(d)["nodes"] if n["identity"].endswith(".power_switch"))
-        path = p["sheet_path_m"]                       # traced from the "I" (+y) end
+        path = p["sheet_path_m"]                       # traced from +x ("O") to -x ("I")
+        assert p["sheet_axis"] == [0.0, 1.0, 0.0]      # rocking along its long side
         tops[pos] = path[0][1] - path[-1][1]
-    assert tops["ON"] < 0 < tops["OFF"]                 # ON: the "I" half pressed in
+    assert tops["OFF"] < 0 < tops["ON"]                 # ON: the "I" half pressed in

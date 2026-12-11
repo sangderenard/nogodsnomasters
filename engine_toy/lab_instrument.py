@@ -49,6 +49,33 @@ def front_y(front_half):
     return FOOT_HEIGHT + front_half[1]
 
 
+#: the mains end's clearance over the back panel's foot
+MAINS_FOOT_CLEAR = 0.0015
+
+
+def mains_y():
+    """The height of a back's mains end (inlet and rocker on one centre
+    line): as low as the inlet's flange sits on the back panel, so a top
+    flange or lip never meets it."""
+    return FOOT_HEIGHT + SHEET + INLET_HALF[1] + MAINS_FOOT_CLEAR
+
+
+def clear_mains_top(m):
+    """`m`'s back taken down BACK_STYLES until its top flange clears every
+    part of its mains end (inlet, rocker, ground block), in place."""
+    ends = [p for p in m.parts if p.part_role in ("power-inlet", "ground-terminal-block")
+            or p.identity.endswith((".power_bezel", ".power_switch"))]
+    for style in BACK_STYLES[1:]:
+        tops = [p for p in m.parts if p.attributes.get("hull") == "wrapper-flange"
+                and "_top" in p.identity.rsplit(".", 1)[-1]]
+        if not any(abs(e.position[0] - t.position[0]) < e.half_extent_m[0] + t.half_extent_m[0]
+                   and e.position[1] + e.half_extent_m[1] > t.position[1] - t.half_extent_m[1]
+                   for e in ends for t in tops):
+            return m
+        set_back(m, style)
+    return m
+
+
 def case_half(front_half, depth):
     """The case body's half extents behind a front panel of `front_half`."""
     return (front_half[0] - OVERHANG, front_half[1] - 0.5 * OVERHANG, depth)
@@ -369,7 +396,7 @@ BNC_RADIUS, BNC_LENGTH = 0.0048, 0.011
 #: a binding post (ground): its knurled cap
 POST_RADIUS, POST_LENGTH = 0.0055, 0.014
 #: an IEC power inlet's moulded shell
-INLET_HALF = (0.0135, 0.0105, 0.004)
+INLET_HALF = (0.01525, 0.01125, 0.004)   # a snap-in C14's flange, 30.5 x 22.5 mm
 def bnc_jack(identity, name, x, y, z, normal, *, label, carries, flow, label_region=None,
              closure="", delay_frames=0):
     """A panel BNC socket at (x, y, z) on a face whose outward normal is

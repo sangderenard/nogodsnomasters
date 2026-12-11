@@ -18,10 +18,11 @@ added beside it as nodes of its own:
 
   rocker switch, snap-in (21 x 15 mm bezel)
     the bezel (its node): a moulded rounded frame, its rim rolled; the
-    paddle (its node): a rocker with a dished top, tipped toward the side
-    pressed -- "I" pressed is ON -- with the marks `.mark_on` (a bar) and
-    `.mark_off` (a ring) on its two halves; behind the panel `.body`, its
-    latches and its two tabs.
+    paddle (its node): a rocker with a dished top rocking along its long
+    side, as the common 21 x 15 mm snap-in rockers do, tipped toward the
+    half pressed -- "I" pressed is ON, "I" on the right seen from behind --
+    with the marks `.mark_on` (a bar) and `.mark_off` (a ring) on its two
+    halves; behind the panel `.body`, its latches and its two tabs.
 
 The paddle reads its position from its node's `control_position` ("ON" or
 "OFF"; ON when not set), so a posed or a lit-state page draws it the way it
@@ -38,7 +39,7 @@ from machines import Machine, MachinePart
 #: the C14's keyed recess (half width, half height, the chamfer on the
 #: earth side's two corners), its shroud's wall, the flange round it
 C14_RECESS = (0.01225, 0.00825, 0.0035)
-C14_WALL, C14_FLANGE, C14_FLANGE_T = 0.0016, 0.0032, 0.0025
+C14_WALL, C14_FLANGE, C14_FLANGE_T = 0.0016, 0.0014, 0.0025
 #: the blades: (half across, half along their length on the face, length);
 #: the earth blade stands this much further out (it makes first)
 C14_BLADE, C14_EARTH_LONGER = (0.0009, 0.002, 0.0054), 0.0012
@@ -47,7 +48,7 @@ C14_BODY, QC_TAB = (0.0125, 0.0092, 0.0095), (0.0004, 0.00315, 0.004)
 #: the rocker: the bezel's rim radius and roll, the opening, the paddle's
 #: travel (its top's tilt each way) and dish
 ROCKER_RADIUS, ROCKER_OPENING = 0.002, (0.0088, 0.0058, 0.0008)
-PADDLE_TILT, PADDLE_DISH, PADDLE_THICK = 0.36, 22.0, 0.0045
+PADDLE_TILT, PADDLE_DISH, PADDLE_THICK = 0.26, 12.0, 0.0045
 ROCKER_BODY = (0.0098, 0.0068, 0.0085)
 
 
@@ -122,11 +123,12 @@ def _inlet_dress(node):
     return out
 
 
-def _paddle_height(y, on):
-    """The paddle's top over the panel at `y` (m from its middle, +y the "I"
-    half): the pressed half low, the other proud, the whole dished."""
-    tilt = PADDLE_TILT if not on else -PADDLE_TILT
-    return 0.0062 + tilt * y + PADDLE_DISH * y * y
+def _paddle_height(s, on):
+    """The paddle's top over the panel at `s` (m along x from its middle;
+    -x is the "I" half, on the right seen from behind): the pressed half
+    low, the other proud, the whole dished."""
+    tilt = PADDLE_TILT if on else -PADDLE_TILT
+    return 0.0064 + tilt * s + PADDLE_DISH * s * s
 
 
 def _rocker_dress(bezel, paddle):
@@ -148,29 +150,30 @@ def _rocker_dress(bezel, paddle):
     on = str(paddle.get("control_position", "ON")).upper() != "OFF"
     ident = paddle["identity"]
     u, v = np.array((1.0, 0.0, 0.0)), np.array((0.0, 1.0, 0.0))
-    ys = np.linspace(oh - 0.0003, -(oh - 0.0003), 13)  # traced +y to -y: the body lies panel-side
-    rise = float((np.asarray(paddle["reference_position"], np.float64) - face) @ n)
-    py = float((np.asarray(paddle["reference_position"], np.float64) - face) @ v)
-    path = [[float(y) - py, _paddle_height(float(y), on) - rise] for y in ys]
+    xs = np.linspace(ow - 0.0003, -(ow - 0.0003), 15)  # traced +x to -x: the body lies panel-side
+    centre = np.asarray(paddle["reference_position"], np.float64)
+    rise = float((centre - face) @ n)
+    px = float((centre - face) @ u)
+    path = [[float(x) - px, _paddle_height(float(x), on) - rise] for x in xs]
     paddle.update(shape="folded-sheet", sheet_path_m=path, sheet_thickness_m=PADDLE_THICK,
-                  sheet_axis=u.tolist(), sheet_half_length_m=ow - 0.0004,
-                  sheet_u=v.tolist(), sheet_v=n.tolist(), material="pvc-insulation",
+                  sheet_axis=v.tolist(), sheet_half_length_m=oh - 0.0004,
+                  sheet_u=u.tolist(), sheet_v=n.tolist(), material="pvc-insulation",
                   mains_detailed=True, control_position="ON" if on else "OFF")
     # the marks, lying on the paddle's top: a bar on the "I" half, a ring on "O"
-    for name, y, shape in (("mark_on", 0.0029, "bar"), ("mark_off", -0.0029, "ring")):
-        h = _paddle_height(y, on)
-        slope = PADDLE_TILT * (-1 if on else 1) + 2 * PADDLE_DISH * y
-        t = v + n * slope
+    for name, x, shape in (("mark_on", -0.0045, "bar"), ("mark_off", 0.0045, "ring")):
+        h = _paddle_height(x, on)
+        slope = (PADDLE_TILT if on else -PADDLE_TILT) + 2 * PADDLE_DISH * x
+        t = u + n * slope
         t = t / np.linalg.norm(t)
-        up = n - v * slope
+        up = n - u * slope
         up = up / np.linalg.norm(up)
-        at = face + v * y + n * h + up * 0.00005
+        at = face + u * x + n * h + up * 0.00005
         if shape == "bar":
             out.append(_part(f"{ident}.{name}", at, (0.00028, 0.0013, 0.00005), "white-enamel",
-                             "mains-dress", box_axes=[u.tolist(), t.tolist(), up.tolist()]))
+                             "mains-dress", box_axes=[t.tolist(), v.tolist(), up.tolist()]))
         else:
             out.append(_part(f"{ident}.{name}", at, (0.0013, 0.0013, 0.00005), "white-enamel",
-                             "mains-dress", shape="lathe", lathe_axis=up.tolist(), lathe_u=u.tolist(),
+                             "mains-dress", shape="lathe", lathe_axis=up.tolist(), lathe_u=v.tolist(),
                              lathe_segments=28,
                              lathe_profile_m=[[0.0, 0.0009], [0.0, 0.0013], [0.0001, 0.0013],
                                               [0.0001, 0.0009], [0.0, 0.0009]]))
