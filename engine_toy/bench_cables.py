@@ -52,7 +52,8 @@ def machine_box(doc, placement=None):
     return lo.tolist(), hi.tolist()
 
 
-def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, boxes=()):
+def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, boxes=(), baked=False,
+              tolerance_m=0.0002):
     """A BNC patch cable from socket port `a` to socket port `b` (each a port
     record: identity, position, direction out of its panel, role
     "bnc-centre"), routed when made, draped over any of `boxes` (machine
@@ -69,6 +70,9 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
     tails = [e[4] for e in ends]
     route = relaxed_cable_route(tails[0], tails[1], slack_fraction=slack_fraction,
                                 samples=samples, floor_y=floor_y, boxes=boxes)
+    if baked:
+        return _baked_bnc_cable(identity, a, b, ends, route_length_m(route), slack_fraction=slack_fraction,
+                                floor_y=floor_y, boxes=boxes, tolerance_m=tolerance_m)
     parts = []
     for name, port, at, out, tail in ends:
         centre = at + out * 0.5 * (PLUG_LENGTH + RELIEF_LENGTH)
@@ -89,3 +93,41 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
                                   "connects": [a["identity"], b["identity"]]})
     return Machine(identity, "BNC patch cable", power="passive", medium="electrical", parts=parts,
                    lines=[run], note="RG-58 coax between two BNC plugs, hung as a catenary.")
+
+
+def _baked_bnc_cable(identity, a, b, ends, length, *, slack_fraction, floor_y, boxes, tolerance_m):
+    """The same cable at its rest (cable_bake): turned plugs with their
+    knurled sleeves and ribbed boots, the jacket swept along the rested
+    centreline, cut to `tolerance_m` (the reference is kept beside it, for a
+    live cable to settle towards). The run between the plugs is the same
+    circuit; the jacket draws it."""
+    import cable_bake as cb
+    parts = []
+    tails = []
+    for name, port, at, out, _ in ends:
+        plug = cb.bnc_plug_parts(f"{identity}.plug_{name}", at, out, COAX_RADIUS,
+                                 connected_to=port["identity"])
+        parts += plug
+        tails.append((at + out * cb.BOOT[1], out))
+    (ta, oa), (tb, ob) = tails
+    rested, report = cb.baked(ta, oa, tb, ob, length, cable="RG-58", floor_y=floor_y, boxes=boxes)
+    line, sides, err = cb.reduce(rested, COAX_RADIUS, tolerance_m)
+    centre = line.mean(axis=0)
+    half = np.maximum(0.5 * (line.max(axis=0) - line.min(axis=0)), COAX_RADIUS)
+    jacket = MachinePart(
+        f"{identity}.jacket", "structural-member", tuple(centre.tolist()), tuple(half.tolist()),
+        mass_kg=cb.CABLES["RG-58"]["kg_per_m"] * length, material="pvc-insulation", part_role="cable-jacket",
+        attributes={"shape": "swept-tube", "sweep_points_m": (line - centre).tolist(),
+                    "sweep_radius_m": COAX_RADIUS, "sweep_sides": sides, "sweep_error_m": err,
+                    "rested_points_m": rested.tolist(), "rest": report, "in_view": True})
+    parts.append(jacket)
+    run = MachineLine(f"{identity}.run", parts[0].identity, parts[3].identity,
+                      constraint="flexible-cable", radius=COAX_RADIUS, circuit_identity=identity,
+                      material="pvc-insulation",
+                      attributes={"waypoints": rested.tolist(), "cable_length_m": length,
+                                  "slack_fraction": slack_fraction, "cable": "RG-58 coax",
+                                  "transport_domain": "signal-electrical", "routed": True, "baked": True,
+                                  "drawn_by": jacket.identity,
+                                  "connects": [a["identity"], b["identity"]]})
+    return Machine(identity, "BNC patch cable", power="passive", medium="electrical", parts=parts,
+                   lines=[run], note="RG-58 coax between two BNC plugs, relaxed to its rest and baked.")

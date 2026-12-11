@@ -365,6 +365,8 @@ def build_drivetrain_mesh(graph: dict[str, Any]) -> list[tuple[np.ndarray, np.nd
     parts: list[tuple[np.ndarray, np.ndarray, str]] = []
 
     for edge in graph["edges"]:
+        if edge.get("drawn_by"):
+            continue                  # a part draws it (a baked cable's jacket)
         a = positions.get(edge["a"])
         b = positions.get(edge["b"])
         if a is None or b is None:
@@ -559,6 +561,8 @@ def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float =
     for edge in graph["edges"]:
         if edge["a"] in chassis_side_ids or edge["b"] in chassis_side_ids:
             continue
+        if edge.get("drawn_by"):
+            continue                  # a part draws it (a baked cable's jacket)
         a = positions.get(edge["a"])
         b = positions.get(edge["b"])
         if a is None or b is None or np.allclose(a, b):
@@ -693,6 +697,18 @@ def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float =
             parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
                                    name=f"node_{name}", declared_material=node.get("material")))
             continue
+        if shape == "swept-tube":
+            # a cable's jacket swept along its rested centreline (cable_bake):
+            # the points are offsets from the node's reference position
+            from cable_bake import cable_mesh
+            line = center + np.asarray(node["sweep_points_m"], np.float64)
+            vertices, normals = cable_mesh(line, float(node["sweep_radius_m"]),
+                                           int(node.get("sweep_sides", 8)))
+            group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
+            name = node["identity"].replace("/", "_").replace(".", "_")
+            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
+                                   name=f"node_{name}", declared_material=node.get("material")))
+            continue
         if shape == "lathe":
             # a turned part: its section revolved about its axis (mesh_primitives.lathe_mesh)
             from mesh_primitives import lathe_mesh
@@ -794,6 +810,8 @@ def build_drivetrain_wireframe(graph: dict[str, Any]) -> list[WireframePart]:
     parts: list[WireframePart] = []
 
     for edge in graph["edges"]:
+        if edge.get("drawn_by"):
+            continue                  # a part draws it (a baked cable's jacket)
         a = positions.get(edge["a"])
         b = positions.get(edge["b"])
         if a is None or b is None or np.allclose(a, b):

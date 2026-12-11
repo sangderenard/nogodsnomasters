@@ -36,3 +36,6 @@ baked/
 # Editor backups.
 *.bak
 *.bak2
+
+# baked cable rest shapes (cable_bake.baked): rebuilt on demand
+cable_bakes/

@@ -1,0 +1,500 @@
+"""Baked cables: a patch cable relaxed to rest as the elastic rod it is, drawn
+in full, and reduced from that reference for live use.
+
+`relax(...)` takes a cable's two clamped ends (where each plug's strain
+relief lets go of it, and the direction it leaves along), its length, and
+what it may lie on or against (axis-aligned boxes: the machines and the
+other plugs; a floor), and settles it under gravity. The cable is a
+discrete elastic rod (CABLES: its radius, weight per metre and bending
+stiffness EI): inextensible links, bending resisted at every joint, each
+end clamped in place and direction for one link (a BNC boot is rigid), kept
+a radius off every box, the floor and itself, with friction where it lies.
+Its rest shape is the minimum of that energy (bending, gravity, the links'
+and the contacts' springs), found by our own L-BFGS from
+light_table_cabling's catenary-and-drape route, the springs stiffened round
+by round until the links hold their length and nothing is inside anything. The relaxer is written in AbstractTensor's
+operations only, so it ports to the compiled engine; the seed route and the
+drawing below are still NumPy.
+
+The bake is long (thousands of evaluations) and deterministic: `baked(...)`
+keeps each result in BAKE_DIR keyed by every input, so a cable is relaxed
+once and then read back.
+
+`cable_mesh(points, radius, sides)` sweeps the jacket round the rested
+centreline with rotation-minimising frames, the reference drawing
+(`REFERENCE_SIDES` round, a ring every `REFERENCE_RING_M`). `reduce(points,
+radius, tolerance_m)` is that drawing cut for live use: the centreline
+kept where it bends (Ramer-Douglas-Peucker to `tolerance_m`) and the sides
+cut until the polygon's sagitta is within the same tolerance; `lod_ladder`
+the reductions at a few tolerances with their triangle counts and errors.
+
+`bnc_plug_parts(...)` draws a BNC plug as built along its socket's axis:
+the knurled coupling sleeve, the body, the crimp ferrule and the tapered,
+ribbed strain-relief boot the cable leaves from.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+
+import numpy as np
+
+#: cable stock: outer radius, mass per metre, bending stiffness EI (N m^2),
+#: jacket material, the friction it lies with
+CABLES = {
+    "RG-58": {"radius": 0.0025, "kg_per_m": 0.039, "ei": 1.5e-3, "material": "pvc-insulation", "mu": 0.6},
+    "RG-174": {"radius": 0.00140, "kg_per_m": 0.012, "ei": 1.5e-4, "material": "pvc-insulation", "mu": 0.6},
+    "mains-3core": {"radius": 0.0035, "kg_per_m": 0.080, "ei": 6.0e-3, "material": "pvc-insulation", "mu": 0.7},
+}
+GRAVITY = 9.81
+#: the rod's link length, and the reference drawing's ring spacing and sides
+LINK_M, REFERENCE_RING_M, REFERENCE_SIDES = 0.006, 0.0012, 32
+#: where baked cables are kept (override with CABLE_BAKE_DIR)
+BAKE_DIR = Path(os.environ.get("CABLE_BAKE_DIR", Path(__file__).with_name("cable_bakes")))
+BAKE_VERSION = 2
+
+
+# ---------------------------------------------------------------------
+#  RELAXING THE ROD
+# ---------------------------------------------------------------------
+def _resample(points, count):
+    p = np.asarray(points, np.float64)
+    seg = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    t = np.linspace(0.0, s[-1], count)
+    return np.stack([np.interp(t, s, p[:, k]) for k in range(3)], axis=1)
+
+
+def _seed(a, a_dir, b, b_dir, length, floor_y, boxes, count):
+    """Clamp links at both ends, the catenary/drape between them."""
+    from light_table_cabling import relaxed_cable_route
+    a1, b1 = a + a_dir * LINK_M, b + b_dir * LINK_M
+    chord = float(np.linalg.norm(b1 - a1))
+    inner = length - 2 * LINK_M
+    slack = min(max(inner / max(chord, 1e-9) - 1.0, 0.0), 1.0)
+    floor = None if floor_y is None else min(floor_y, a1[1], b1[1])
+    route = relaxed_cable_route(tuple(a1), tuple(b1), slack_fraction=slack, samples=64,
+                                floor_y=floor, boxes=boxes)
+    mid = _resample(route, count - 2)
+    return np.vstack([a, mid, b])
+
+
+def _tensors():
+    """AbstractTensor on its NumPy backend: the relaxer is written in its
+    operations only (slices, concatenation, elementwise arithmetic, masks
+    and reductions), so it compiles with the rest of the engine."""
+    import sys
+    turing = os.environ.get("TURING_ROOT", "/home/user/Turing")
+    if turing not in sys.path:
+        sys.path.insert(0, turing)
+    from src.common.tensors.abstraction import AbstractTensor
+    from src.common.tensors.numpy_backend import NumPyTensorOperations
+    return AbstractTensor, (lambda v: AbstractTensor.get_tensor(np.asarray(v, np.float64),
+                                                                 cls=NumPyTensorOperations))
+
+
+LINK_SPRING_PER_BEND = 100.0   # the links' spring, against a node's bending stiffness
+STRETCH_TOL_M = 1e-7
+GTOL_PER_WEIGHT = 2e-2     # at rest: no point feels 2% of its own link's weight (far below a visible creep)
+
+
+def _pad(AT, t, before, after):
+    """`t` with `before` and `after` rows of zeros (a slice-add, written as
+    concatenation so it stays one tensor expression)."""
+    z = t[:1] * 0.0
+    return AT.cat([z] * before + [t] + [z] * after, dim=0)
+
+
+def _up(AT, x):
+    zero = x[:, :1] * 0.0
+    return AT.cat([zero, zero + 1.0, zero], dim=1)
+
+
+def _energy(AT, x, k):
+    """The cable's energy and its gradient, both as AbstractTensor
+    expressions: bending (the discrete curvature squared), gravity, every
+    link a spring to its rest length, and penalties for the floor, the boxes
+    and the cable passing through itself. `k` holds the constants."""
+    c = x[:-2] - 2.0 * x[1:-1] + x[2:]
+    e = 0.5 * k["kb"] * (c * c).sum() + k["mg"] * x[:, 1:2].sum()
+    g = k["kb"] * (_pad(AT, c, 0, 2) - 2.0 * _pad(AT, c, 1, 1) + _pad(AT, c, 2, 0)) + _up(AT, x) * k["mg"]
+    d = x[1:] - x[:-1]
+    n = ((d * d).sum(dim=1) + 1e-30).sqrt().unsqueeze(1)
+    stretch = n - k["rest"]
+    e = e + 0.5 * k["ks"] * (stretch * stretch).sum() + (k["lam"] * stretch).sum()
+    t = (k["ks"] * stretch + k["lam"]) / n * d
+    g = g + _pad(AT, t, 1, 0) - _pad(AT, t, 0, 1)
+    kc = k["kc"]
+    if k["floor"] is not None:
+        pen = (k["floor"] + k["r"] - x[:, 1:2]).clamp(min=0.0)
+        e = e + 0.5 * kc * (pen * pen).sum()
+        g = g - _up(AT, x) * (kc * pen)
+    if k["lo"] is not None:
+        p = x.unsqueeze(1)
+        gaps = AT.cat([p - k["lo"], k["hi"] - p], dim=2)        # (n, B, 6)
+        depth = gaps.min(dim=2)                                  # (n, B)
+        pen = depth * (gaps > 0.0).float().min(dim=2)            # inside only
+        face = (gaps <= depth.unsqueeze(2)).float()
+        e = e + 0.5 * kc * (pen * pen).sum()
+        dirn = face * k["face_sign"] * (kc * pen).unsqueeze(2)
+        g = g + (dirn[:, :, :3] + dirn[:, :, 3:]).sum(dim=1)
+    q = x.unsqueeze(1) - x.unsqueeze(0)
+    dist = ((q * q).sum(dim=2) + 1e-30).sqrt()
+    pen = (2.0 * k["r"] - dist).clamp(min=0.0) * k["far"]
+    e = e + 0.25 * kc * (pen * pen).sum()
+    g = g - (q / dist.unsqueeze(2) * (kc * pen).unsqueeze(2)).sum(dim=1)
+    return e, g * k["free"]
+
+
+def _dot(a, b):
+    return float((a * b).sum().item())
+
+
+def _lbfgs(AT, f, x, *, memory=12, max_iter=4000, gtol=1e-7):
+    """Limited-memory BFGS with a backtracking (Armijo) line search, in
+    tensor operations and scalar control flow only. `f(x)` gives (energy,
+    gradient). Stops when no component of the gradient exceeds `gtol`."""
+    e, g = f(x)
+    e = float(e.item())
+    S, Y, rho = [], [], []
+    it = 0
+    for it in range(1, max_iter + 1):
+        if float(g.abs().max().item()) < gtol:
+            break
+        q, alphas = g, []
+        for s_, y_, r_ in reversed(list(zip(S, Y, rho))):
+            a_ = r_ * _dot(s_, q)
+            alphas.append(a_)
+            q = q - y_ * a_
+        if Y:
+            q = q * (_dot(S[-1], Y[-1]) / _dot(Y[-1], Y[-1]))
+        for (s_, y_, r_), a_ in zip(zip(S, Y, rho), reversed(alphas)):
+            q = q + s_ * (a_ - r_ * _dot(y_, q))
+        p = q * -1.0
+        slope = _dot(g, p)
+        if slope >= 0.0:                      # not downhill: forget, steepest descent
+            S, Y, rho = [], [], []
+            p, slope = g * -1.0, -_dot(g, g)
+        step = 1.0 if S else min(1.0, 1e-3 / max(float(g.abs().max().item()), 1e-30))
+        for _ in range(40):
+            xn = x + p * step
+            en, gn = f(xn)
+            en = float(en.item())
+            if en <= e + 1e-4 * step * slope:
+                break
+            step *= 0.5
+        else:
+            break
+        s_, y_ = xn - x, gn - g
+        sy = _dot(s_, y_)
+        if sy > 1e-30:
+            S.append(s_); Y.append(y_); rho.append(1.0 / sy)
+            if len(S) > memory:
+                S.pop(0); Y.pop(0); rho.pop(0)
+        x, e, g = xn, en, gn
+    return x, it, float(g.abs().max().item())
+
+
+COARSE_LEVELS = 3          # relaxed first at 8x, 4x, 2x the link, each the seed of the next
+
+
+def relax(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), seed=None, **kw):
+    """`_relax_level` coarse to fine: the rod relaxed with links 2^k times
+    LINK_M long, each shape the seed of the next, so the fine level starts
+    near its rest and only settles what the coarse links could not bend.
+    (A finely divided rod is stiff to a gradient method: its bending couples
+    the points four at a time, and each halving of the link slows the
+    settling of its long waves sixteenfold.)"""
+    report = None
+    for level in range(COARSE_LEVELS, -1, -1):
+        link = LINK_M * 2 ** level
+        if length / link < 8 and level:
+            continue
+        seed, report = _relax_level(a, a_dir, b, b_dir, length, cable=cable, floor_y=floor_y,
+                                    boxes=boxes, seed=seed, link_m=link, **kw)
+    report["levels"] = COARSE_LEVELS + 1
+    return seed, report
+
+
+def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), rounds=12,
+                 max_iter=3000, seed=None, link_m=LINK_M):
+    """The rested centreline of a cable `length` long from end `a` (leaving
+    along `a_dir`) to end `b` (leaving along `b_dir`, out of its own plug):
+    (points, report). The energy (bending, gravity, the contacts' springs)
+    is minimised by our own L-BFGS with the links' lengths held by an
+    augmented Lagrangian: a moderate spring on each link plus its tension,
+    the tension raised round by round by what the spring still carries,
+    until the links hold their length without a stiff spring spoiling the
+    minimiser's conditioning; then the links are projected exact.
+    Everything the minimiser touches is an AbstractTensor expression."""
+    AT, T = _tensors()
+    spec = CABLES[cable]
+    r, w, ei = spec["radius"], spec["kg_per_m"], spec["ei"]
+    a, b = np.asarray(a, np.float64), np.asarray(b, np.float64)
+    a_dir = np.asarray(a_dir, np.float64) / np.linalg.norm(a_dir)
+    b_dir = np.asarray(b_dir, np.float64) / np.linalg.norm(b_dir)
+    count = max(int(round(length / link_m)) + 1, 8)
+    rest = length / (count - 1)
+    x0 = _seed(a, a_dir, b, b_dir, length, floor_y, boxes, count) if seed is None else _resample(seed, count)
+    x0[0], x0[1], x0[-1], x0[-2] = a, a + a_dir * rest, b, b + b_dir * rest
+    free = np.ones((count, 1))
+    free[[0, 1, -1, -2]] = 0.0
+    idx = np.arange(count)
+    kb = ei / rest ** 3
+    k = {"kb": kb, "mg": w * rest * GRAVITY, "rest": rest, "r": r, "floor": floor_y,
+         "free": T(free),
+         "far": T((np.abs(idx[:, None] - idx[None, :]) > int(math.ceil(2.5 * r / rest)) + 1).astype(np.float64)),
+         "lo": T(np.array([q[0] for q in boxes], np.float64)[None] - r) if boxes else None,
+         "hi": T(np.array([q[1] for q in boxes], np.float64)[None] + r) if boxes else None,
+         "face_sign": T(np.array([1, 1, 1, -1, -1, -1], np.float64))}
+    x = T(x0)
+    k["ks"] = k["kc"] = LINK_SPRING_PER_BEND * kb
+    k["lam"] = T(np.zeros((count - 1, 1)))
+    iters, gmax, tol = 0, float("inf"), GTOL_PER_WEIGHT * k["mg"]
+    for i in range(rounds):
+        x, n, gmax = _lbfgs(AT, lambda y: _energy(AT, y, k), x, max_iter=max_iter, gtol=tol)
+        iters += n
+        d = x[1:] - x[:-1]
+        stretch = ((d * d).sum(dim=1) + 1e-30).sqrt().unsqueeze(1) - rest
+        k["lam"] = k["lam"] + stretch * k["ks"]
+        if float(stretch.abs().max().item()) < STRETCH_TOL_M and gmax < tol:
+            break
+    pts = np.asarray(x.numpy(), np.float64)
+    pts = _exact_links(pts, rest, free[:, 0] > 0)
+    stretch = float(np.abs(np.linalg.norm(np.diff(pts, axis=0), axis=1) - rest).max())
+    curv = np.linalg.norm(pts[:-2] - 2 * pts[1:-1] + pts[2:], axis=1) / rest ** 2
+    report = {"iterations": iters, "residual_gradient_n": gmax,
+              "converged": gmax < tol, "rounds": i + 1,
+              "links": count - 1, "link_m": rest, "max_stretch_m": stretch,
+              "min_bend_radius_m": float(1.0 / max(curv.max(), 1e-9)),
+              "bend_energy_j": float(0.5 * ei * (curv ** 2).sum() * rest),
+              "floor_penetration_m": float(max(0.0, (floor_y + r - pts[:, 1]).max())) if floor_y is not None else 0.0,
+              "lowest_m": float(pts[:, 1].min())}
+    return pts, report
+
+
+def _exact_links(pts, rest, free, sweeps=200):
+    """The links held to exactly `rest` (alternating Gauss-Seidel sweeps; the
+    springs have already brought them within micrometres)."""
+    pts = pts.copy()
+    for _ in range(sweeps):
+        for j in range(len(pts) - 1):
+            d = pts[j + 1] - pts[j]
+            n = np.linalg.norm(d)
+            wa, wb = float(free[j]), float(free[j + 1])
+            if wa + wb == 0.0 or n == 0.0:
+                continue
+            fix = (n - rest) / n * d / (wa + wb)
+            pts[j] += fix * wa
+            pts[j + 1] -= fix * wb
+    return pts
+
+
+def _key(**inputs):
+    blob = json.dumps({"v": BAKE_VERSION, **inputs}, sort_keys=True, default=lambda o: np.round(
+        np.asarray(o, np.float64), 6).tolist())
+    return hashlib.sha1(blob.encode()).hexdigest()[:20]
+
+
+def baked(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), **kw):
+    """`relax`, kept in BAKE_DIR by its inputs: the first call bakes, the
+    rest read back. (points, report)."""
+    key = _key(a=a, a_dir=a_dir, b=b, b_dir=b_dir, length=length, cable=cable, floor_y=floor_y,
+               boxes=[list(map(list, q)) for q in boxes], kw=kw)
+    path = BAKE_DIR / f"{key}.npz"
+    if path.exists():
+        with np.load(path, allow_pickle=False) as f:
+            return f["points"], json.loads(str(f["report"]))
+    points, report = relax(a, a_dir, b, b_dir, length, cable=cable, floor_y=floor_y, boxes=boxes, **kw)
+    BAKE_DIR.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(path, points=points, report=json.dumps(report))
+    return points, report
+
+
+# ---------------------------------------------------------------------
+#  DRAWING IT
+# ---------------------------------------------------------------------
+def smooth(points, spacing):
+    """The centreline through `points` (a centripetal Catmull-Rom spline)
+    resampled every `spacing` along its length."""
+    p = np.asarray(points, np.float64)
+    ext = np.vstack([2 * p[0] - p[1], p, 2 * p[-1] - p[-2]])
+    out = []
+    for i in range(1, len(ext) - 2):
+        p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+        t0 = 0.0
+        t1 = t0 + max(np.linalg.norm(p1 - p0), 1e-9) ** 0.5
+        t2 = t1 + max(np.linalg.norm(p2 - p1), 1e-9) ** 0.5
+        t3 = t2 + max(np.linalg.norm(p3 - p2), 1e-9) ** 0.5
+        n = max(int(np.linalg.norm(p2 - p1) / spacing), 1)
+        for t in np.linspace(t1, t2, n, endpoint=False):
+            a1 = (t1 - t) / (t1 - t0) * p0 + (t - t0) / (t1 - t0) * p1
+            a2 = (t2 - t) / (t2 - t1) * p1 + (t - t1) / (t2 - t1) * p2
+            a3 = (t3 - t) / (t3 - t2) * p2 + (t - t2) / (t3 - t2) * p3
+            b1 = (t2 - t) / (t2 - t0) * a1 + (t - t0) / (t2 - t0) * a2
+            b2 = (t3 - t) / (t3 - t1) * a2 + (t - t1) / (t3 - t1) * a3
+            out.append((t2 - t) / (t2 - t1) * b1 + (t - t1) / (t2 - t1) * b2)
+    out.append(p[-1])
+    return np.asarray(out)
+
+
+def frames(points):
+    """Rotation-minimising frames along a polyline (the double reflection
+    method): (tangents, normals) per point."""
+    p = np.asarray(points, np.float64)
+    t = np.gradient(p, axis=0)
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-15)
+    helper = np.array((0.0, 1.0, 0.0)) if abs(t[0, 1]) < 0.9 else np.array((1.0, 0.0, 0.0))
+    n = [np.cross(t[0], helper)]
+    n[0] /= np.linalg.norm(n[0])
+    for i in range(len(p) - 1):
+        v1 = p[i + 1] - p[i]
+        c1 = float(v1 @ v1)
+        if c1 < 1e-24:
+            n.append(n[-1])
+            continue
+        rl = n[-1] - (2.0 / c1) * float(v1 @ n[-1]) * v1
+        tl = t[i] - (2.0 / c1) * float(v1 @ t[i]) * v1
+        v2 = t[i + 1] - tl
+        c2 = float(v2 @ v2)
+        ni = rl - (2.0 / c2) * float(v2 @ rl) * v2 if c2 > 1e-24 else rl
+        n.append(ni / np.linalg.norm(ni))
+    return t, np.asarray(n)
+
+
+def cable_mesh(points, radius, sides=REFERENCE_SIDES):
+    """The jacket swept round `points`: (vertices, normals) as a triangle
+    soup, smooth-shaded, ends open (the boots cover them)."""
+    p = np.asarray(points, np.float64)
+    t, n = frames(p)
+    b = np.cross(t, n)
+    ang = np.arange(sides) * 2 * math.pi / sides
+    radial = (np.cos(ang)[None, :, None] * n[:, None, :] + np.sin(ang)[None, :, None] * b[:, None, :])
+    ring = p[:, None, :] + radius * radial
+    i = np.arange(len(p) - 1)[:, None]
+    j = np.arange(sides)[None, :]
+    j1 = (j + 1) % sides
+    quads = [(i, j), (i + 1, j), (i + 1, j1), (i, j1)]
+    v = np.stack([ring[a, c] for a, c in quads], axis=2)      # (segments, sides, 4, 3)
+    nn = np.stack([radial[a, c] for a, c in quads], axis=2)
+    # wound counter-clockwise seen from outside
+    tri_v = np.concatenate([v[:, :, [0, 2, 1]], v[:, :, [0, 3, 2]]], axis=2).reshape(-1, 3)
+    tri_n = np.concatenate([nn[:, :, [0, 2, 1]], nn[:, :, [0, 3, 2]]], axis=2).reshape(-1, 3)
+    return tri_v, tri_n
+
+
+def reference(points, radius):
+    """The reference drawing's centreline (every REFERENCE_RING_M)."""
+    return smooth(points, REFERENCE_RING_M)
+
+
+def _rdp(p, tol):
+    keep = np.zeros(len(p), bool)
+    keep[[0, -1]] = True
+    stack = [(0, len(p) - 1)]
+    while stack:
+        i, j = stack.pop()
+        if j <= i + 1:
+            continue
+        a, b = p[i], p[j]
+        ab = b - a
+        L = float(ab @ ab)
+        seg = p[i + 1:j]
+        if L < 1e-24:
+            d = np.linalg.norm(seg - a, axis=1)
+        else:
+            s = np.clip((seg - a) @ ab / L, 0.0, 1.0)
+            d = np.linalg.norm(seg - (a + s[:, None] * ab), axis=1)
+        k = int(np.argmax(d))
+        if d[k] > tol:
+            keep[i + 1 + k] = True
+            stack += [(i, i + 1 + k), (i + 1 + k, j)]
+    return p[keep]
+
+
+def reduce(points, radius, tolerance_m):
+    """The reference cut to `tolerance_m`: (centreline, sides, error_m):
+    the centreline's points kept where it strays further than the
+    tolerance, sides the fewest (at least 4) whose sagitta r(1 - cos(pi/n))
+    is within it; error_m bounds the surface's deviation (their sum)."""
+    ref = reference(points, radius)
+    line = _rdp(ref, tolerance_m)
+    sides = 4
+    while radius * (1 - math.cos(math.pi / sides)) > tolerance_m and sides < REFERENCE_SIDES:
+        sides += 2
+    # the reduced centreline's distance from the reference, measured
+    seg = np.linalg.norm(np.diff(line, axis=0), axis=1)
+    s = np.concatenate([[0.0], np.cumsum(seg)])
+    ref_s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(ref, axis=0), axis=1))])
+    on = np.stack([np.interp(ref_s * s[-1] / ref_s[-1], s, line[:, k]) for k in range(3)], axis=1)
+    err = float(np.linalg.norm(on - ref, axis=1).max()) + radius * (1 - math.cos(math.pi / sides))
+    return line, sides, err
+
+
+def lod_ladder(points, radius, tolerances=(0.0, 0.0002, 0.001, 0.004)):
+    """The reference and its reductions: [{tolerance_m, triangles, sides,
+    rings, error_m}] (tolerance 0: the reference itself)."""
+    out = []
+    for tol in tolerances:
+        if tol <= 0:
+            line, sides, err = reference(points, radius), REFERENCE_SIDES, 0.0
+        else:
+            line, sides, err = reduce(points, radius, tol)
+        out.append({"tolerance_m": tol, "rings": len(line), "sides": sides,
+                    "triangles": 2 * sides * (len(line) - 1), "error_m": err, "points": line})
+    return out
+
+
+# ---------------------------------------------------------------------
+#  THE PLUG
+# ---------------------------------------------------------------------
+#: a crimp BNC plug (Amphenol 31-320 class) along its axis from the
+#: socket's face: coupling sleeve (knurled), body, crimp ferrule, boot
+PLUG_SLEEVE = (0.0, 0.0105, 0.00715)       # z0, z1, radius
+PLUG_BODY = (0.0105, 0.0195, 0.0052)
+PLUG_FERRULE = (0.0195, 0.0240, 0.0040)
+BOOT = (0.0240, 0.0420, 0.0047)            # z0, z1, radius at its root (it tapers to the cable)
+BOOT_RIBS = 5
+
+
+def bnc_plug_parts(identity, at, out, cable_radius, *, connected_to):
+    """The plug in the socket at `at` (its face), its axis `out` of the
+    panel: [plug body (the node that names the plug), sleeve, ferrule,
+    boot] as MachineParts, lathes about `out`."""
+    from machines import MachinePart
+    at, out = np.asarray(at, np.float64), np.asarray(out, np.float64)
+    out = out / np.linalg.norm(out)
+    u = np.cross(out, (0.0, 1.0, 0.0) if abs(out[1]) < 0.9 else (1.0, 0.0, 0.0))
+    u /= np.linalg.norm(u)
+
+    def lathe(name, profile, material, **kw):
+        z0, z1 = profile[0][0], max(q[0] for q in profile)
+        rmax = max(q[1] for q in profile)
+        return MachinePart(name, "structural-member", tuple(at.tolist()), (rmax, rmax, rmax),
+                           mass_kg=0.003, material=material, part_role=kw.pop("role", "bnc-plug-dress"),
+                           attributes={"shape": "lathe", "lathe_axis": out.tolist(), "lathe_u": u.tolist(),
+                                       "lathe_segments": kw.pop("segments", 40), "lathe_profile_m": profile,
+                                       **kw})
+    z0, z1, rs = PLUG_SLEEVE
+    sleeve = lathe(f"{identity}.sleeve", [[z0, 0.0026], [z0, rs - 0.0004], [z0 + 0.0004, rs], [z1 - 0.0004, rs],
+                                          [z1, rs - 0.0005], [z1, 0.0026]], "nickel-plate",
+                   segments=72, lathe_lobes=[rs - 0.00035, 0.96])
+    b0, b1, rb = PLUG_BODY
+    f0, f1, rf = PLUG_FERRULE
+    body = lathe(f"{identity}", [[b0, 0.0], [b0, rb], [b1 - 0.0005, rb], [b1, rb - 0.0004],
+                                 [b1, rf], [f0, rf], [f1 - 0.0003, rf], [f1, rf - 0.0003], [f1, 0.0]],
+                 "nickel-plate", role="bnc-plug", connector="BNC", connector_gender="male",
+                 connected_to=connected_to)
+    o0, o1, ro = BOOT
+    prof = [[o0, 0.0], [o0, ro]]
+    for k in range(BOOT_RIBS):
+        za = o0 + (o1 - o0) * (k + 0.15) / BOOT_RIBS
+        zb = o0 + (o1 - o0) * (k + 0.85) / BOOT_RIBS
+        rr = ro + (cable_radius + 0.0004 - ro) * (k + 0.5) / BOOT_RIBS
+        prof += [[za, rr], [za + 0.0004, rr + 0.0004], [zb - 0.0004, rr + 0.0004], [zb, rr]]
+    prof += [[o1, cable_radius + 0.0003], [o1, 0.0]]
+    boot = lathe(f"{identity}.boot", prof, "pvc-insulation")
+    return [body, sleeve, boot]

@@ -31,9 +31,13 @@ def test_every_cased_unit_is_held_at_the_back_by_slides_or_angles(synth_rack_doc
     by = {}
     for n in held:
         by.setdefault(n["supports"], set()).add(n["rack_support"])
-    # the fader units are deep enough for a 12" slide: they ride on slides
-    assert by == {k: {"slide"} for k in ("band_split", "band_combine", "fft_split", "fft_combine")}
-    assert len(held) == 8
+    # the fader units are deep enough for a 12" slide: they ride on slides;
+    # the insert-built units rest their host's pan on a pair of angles
+    slid = ("band_split", "band_combine", "fft_split", "fft_combine")
+    assert {k: v for k, v in by.items() if k in slid} == {k: {"slide"} for k in slid}
+    rest = {k: v for k, v in by.items() if k not in slid}
+    assert rest and all(v == {"angle"} for v in rest.values())
+    assert len(held) == 4 * 2 + 2 * len(rest)
 
 
 def test_a_short_unit_rests_on_angles_under_its_case():

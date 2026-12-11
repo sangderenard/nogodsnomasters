@@ -155,10 +155,11 @@ def _rack_support(name, machine, at, u, rack_meta, rack_units):
     """What holds `machine` (placed at `at`, its lowest unit at slot `u`) up
     at the back: chassis slides when its sides are tapped for them, else a
     pair of support angles under its case, front rails to rear (rack_parts).
-    A machine with no case of its own (an assembly of inserts) is held by
-    its ears alone."""
+    An assembly of inserts rests on its host's pan, the widest one; a
+    machine with no pan at all is held by its ears alone."""
     graph = machine.build_graph()
-    pan = next((n for n in graph["nodes"] if n.get("hull") == "bottom-pan" and "/" not in n["identity"]), None)
+    pans = [n for n in graph["nodes"] if n.get("hull") == "bottom-pan"]
+    pan = max(pans, key=lambda n: n["body_half_extent_m"][0], default=None)
     if pan is None:
         return None
     units_tall = rack_meta["units"]
