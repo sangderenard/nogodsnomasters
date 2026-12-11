@@ -229,7 +229,7 @@ def _relax_via(ta, oa, tb, ob, length, via, *, floor_y, boxes):
     total = sum(chords)
     pts, reports = [], []
     for k, ((p, dp), (q, dq)) in enumerate(zip(stops, stops[1:])):
-        seg_len = max(length * chords[k] / total, chords[k] * 1.02)
+        seg_len = float(max(length * chords[k] / total, chords[k] * 1.02))
         rested, rep_ = cb.baked(p, dp, q, -dq, seg_len, cable="RG-58", floor_y=floor_y, boxes=boxes)
         pts += list(rested if not pts else rested[1:])
         reports.append(rep_)

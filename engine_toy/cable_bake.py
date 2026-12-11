@@ -153,7 +153,7 @@ def _energy(AT, x, k):
     if k["floor"] is not None:
         pen = (k["floor"] + k["r"] - x[:, 1:2]).clamp(min=0.0)
         e = e + 0.5 * kc * (pen * pen).sum()
-        g = g - _up(AT, x) * (kc * pen)
+        g = g - _up(AT, x) * (pen * float(kc))
     if k["lo"] is not None:
         p = x.unsqueeze(1)
         gaps = AT.cat([p - k["lo"], k["hi"] - p], dim=2)        # (n, B, 6)
@@ -161,7 +161,7 @@ def _energy(AT, x, k):
         pen = depth * (gaps > 0.0).float().min(dim=2)            # inside only
         face = (gaps <= depth.unsqueeze(2)).float()
         e = e + 0.5 * kc * (pen * pen).sum()
-        dirn = face * k["face_sign"] * (kc * pen).unsqueeze(2)
+        dirn = face * k["face_sign"] * (pen * float(kc)).unsqueeze(2)
         g = g + (dirn[:, :, :3] + dirn[:, :, 3:]).sum(dim=1)
     if k.get("pairs") is not None:
         # the candidate pairs (near in space, far along the cable), as an
