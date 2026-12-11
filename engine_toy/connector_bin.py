@@ -606,31 +606,77 @@ def _pcb_pins(identity, at, a, u, v, spots, *, length=0.0035, r=0.0004, board_at
     return parts
 
 
+def _bnc_front(identity, at, a, u, *, role, mount):
+    """The BNC female's front, the same on every mount (the panel jack's
+    dimensions, lab_instrument's 31-10 figures): the bayonet sleeve with
+    its chamfered mouth and bore, the PTFE dielectric recessed in it, the
+    gold socket contact, the two bayonet lugs. `at` the mouth's base (the
+    panel face, or the shoulder of an inline body), `a` out of the mouth."""
+    import lab_instrument as lab
+    L = lab.BNC_LENGTH
+    sr, b, floor = lab.BNC_SLEEVE_R, lab.BNC_BORE_R, lab.BNC_BORE_FLOOR
+    dr, d0, d1 = lab.BNC_DIELECTRIC
+    so, si, s0, s1 = lab.BNC_SOCKET
+    parts = [_lathe(identity, at, a, [[0.0, 0.0], [0.0, sr], [L - 0.0004, sr], [L, sr - 0.0003], [L, b + 0.0001],
+                                      [L - 0.0003, b], [floor, b], [floor, 0.0]], "nickel-plate", role=role,
+                    connector="BNC", connector_gender="female", mount=mount),
+             _lathe(f"{identity}.dielectric", at, a, [[d0, 0.0], [d0, dr], [d1 - 0.0002, dr], [d1, dr - 0.0002],
+                                                      [d1, so + 0.0001], [s0, so + 0.0001], [s0, 0.0]], "ptfe"),
+             _lathe(f"{identity}.socket", at, a, [[s0, 0.0], [s0, so], [s1 - 0.0002, so], [s1, so - 0.00015],
+                                                  [s1, si], [s0 + 0.0003, si], [s0 + 0.0003, 0.0]], "gold-plate",
+                    segments=24)]
+    lug_r, lug_len, lug_z = lab.BNC_LUG
+    for side in (-1, 1):
+        c = np.asarray(at, np.float64) + a * lug_z + u * side * (sr - 0.0002)
+        parts.append(_lathe(f"{identity}.lug_{'l' if side < 0 else 'r'}", c, u * side,
+                            [[0.0, 0.0], [0.0, lug_r], [lug_len, lug_r], [lug_len, 0.0]], "nickel-plate",
+                            segments=12))
+    return parts
+
+
+def bnc_panel_jack(identity, at, axis, up=None):
+    """The panel BNC as the bench draws it in detail (`lab.detailed_bnc`):
+    the hex nut on the panel, the sleeve, dielectric, socket and lugs.
+    `axis` the panel's outward normal."""
+    import lab_instrument as lab
+    a = _unit(axis)
+    u = _across(a, up)
+    at = np.asarray(at, np.float64)
+    t, c = lab.BNC_NUT_THICK, 0.0006
+    corner = lab.BNC_NUT_ACROSS_FLATS / math.sqrt(3.0)
+    parts = _bnc_front(identity, at, a, u, role="bnc-jack", mount="panel")
+    parts.append(_lathe(f"{identity}.nut", at, a, [[0.0, 0.00476], [0.0, corner - c], [c, corner], [t - c, corner],
+                                                  [t, corner - c], [t, 0.00476], [0.0, 0.00476]], "nickel-plate",
+                        segments=6, lathe_smooth=False, lathe_phase_deg=30.0))
+    return parts
+
+
 def bnc_cable_jack(identity, at, axis, *, band=None):
-    """A BNC female on a cable (an extension's far end): the bayonet barrel
-    with its two lugs, the white dielectric and socket inside, the crimp
-    ferrule and the boot. `axis` from its mouth back toward the cable."""
-    parts = [_lathe(f"{identity}", at, axis,
-                    [[0.0, 0.0041], [0.0, 0.00475], [0.0105, 0.00475], [0.0110, 0.0052], [0.0190, 0.0052],
-                     [0.0195, 0.0040], [0.0240, 0.0040], [0.0240, 0.0041]],
-                    "nickel-plate", role="bnc-cable-jack", connector="BNC", connector_gender="female"),
-             _lathe(f"{identity}.dielectric", at, axis, [[0.0020, 0.0006], [0.0020, 0.0033], [0.0110, 0.0033],
-                                                         [0.0110, 0.0006]], "ptfe"),
-             _lathe(f"{identity}.socket", at, axis, [[0.0018, 0.00045], [0.0018, 0.00075], [0.0100, 0.00075],
-                                                     [0.0100, 0.00045]], "gold-plate")]
+    """A BNC female on a cable (an extension's far end, a Y lead's tail):
+    the same front as the panel jack, its knurled body behind (where a
+    panel jack has its nut), the crimp ferrule and the boot the plugs
+    share. `at` the mouth, `axis` from it back into the cable."""
+    import cable_bake as cb
+    import lab_instrument as lab
     a = _unit(axis)
     u = _across(a)
-    for side in (-1, 1):
-        c = np.asarray(at, np.float64) + a * 0.0030 + u * side * (0.00475 + 0.0006)
-        parts.append(_lathe(f"{identity}.lug_{'l' if side < 0 else 'r'}", c, u * side,
-                            [[0.0, 0.0], [0.0, 0.0006], [0.0012, 0.0006], [0.0012, 0.0]], "nickel-plate", segments=12))
-    import cable_bake as cb
-    o0, o1, ro = 0.0240, 0.0400, cb.BOOT[2]
-    prof = [[o0, 0.0], [o0, ro], [o0 + 0.002, ro], [o1, 0.0028], [o1, 0.0]]
-    parts.append(_lathe(f"{identity}.boot", at, axis, prof, "pvc-insulation"))
+    at = np.asarray(at, np.float64)
+    L = lab.BNC_LENGTH
+    base = at + a * L                                       # the front's base, its mouth at `at`
+    parts = _bnc_front(identity, base, -a, u, role="bnc-cable-jack", mount="inline")
+    body = [[0.0, 0.0], [0.0, 0.0056], [0.0005, 0.0060], [0.0120, 0.0060], [0.0125, 0.0050], [0.0140, 0.0042],
+            [0.0140, 0.0]]
+    parts.append(_lathe(f"{identity}.body", base, a, body, "nickel-plate", segments=48,
+                        lathe_lobes=[0.0057, 0.96]))            # a knurled grip
+    ferrule = base + a * 0.0140
+    parts.append(_lathe(f"{identity}.ferrule", ferrule, a, [[0.0, 0.0], [0.0, 0.0040], [0.0080, 0.0040],
+                                                           [0.0080, 0.0]], "nickel-plate"))
+    o0, o1, ro = 0.0060, cb.BOOT[1], cb.BOOT[2]
+    parts.append(_lathe(f"{identity}.boot", ferrule, a, [[o0, 0.0], [o0, ro], [o0 + 0.002, ro],
+                                                         [o1, 0.0028], [o1, 0.0]], "pvc-insulation"))
     if band:
-        parts.append(_lathe(f"{identity}.band", at, axis, [[o0 + 0.0002, ro - 0.0002], [o0 + 0.0002, ro + 0.0006],
-                                                           [o0 + 0.0052, ro + 0.0004], [o0 + 0.0052, ro - 0.0002]],
+        parts.append(_lathe(f"{identity}.band", ferrule, a, [[o0 + 0.0022, ro - 0.0002], [o0 + 0.0022, ro + 0.0004],
+                                                             [o0 + 0.0072, ro + 0.0002], [o0 + 0.0072, ro - 0.0002]],
                             f"cable-band-{band}"))
     return parts
 
@@ -720,17 +766,17 @@ def rca_pcb_jack(identity, at, axis, up, *, colour="red"):
 
 
 def bnc_pcb_jack(identity, at, axis, up):
-    """A right-angle board-mount BNC: the bayonet barrel through the
-    faceplate, its square body on the board, the centre pin and four
-    ground legs down."""
+    """A right-angle board-mount BNC: the panel jack's front through the
+    faceplate (with its nut), its square body on the board behind, the
+    centre pin and four ground legs down. `axis` the panel's outward
+    normal."""
     a, u, v = _frame(axis, up)
     at = np.asarray(at, np.float64)
-    parts = [_lathe(f"{identity}", at, a, [[0.0, 0.0041], [0.0, 0.00475], [0.0105, 0.00475], [0.0105, 0.0041]],
-                    "nickel-plate", role="bnc-pcb-jack", connector="BNC", connector_gender="female"),
-             _lathe(f"{identity}.dielectric", at, a, [[0.0, 0.0006], [0.0, 0.0033], [0.0090, 0.0033], [0.0090, 0.0006]],
-                    "ptfe"),
-             _box(f"{identity}.body", at - a * 0.0075 - u * 0.0010, (0.0072, 0.0072, 0.0075), [v, u, a], "nickel-plate")]
-    spots = [(-0.0075, 0.0)] + [(-0.0075 + da, dv) for da in (-0.005, 0.005) for dv in (-0.005, 0.005)]
+    parts = bnc_panel_jack(identity, at, a, u)
+    parts[0].attributes["role_mount"] = "pcb"
+    parts.append(_box(f"{identity}.body", at - a * 0.0090 - u * 0.0010, (0.0072, 0.0072, 0.0075), [v, u, a],
+                      "nickel-plate"))
+    spots = [(-0.0090, 0.0)] + [(-0.0090 + da, dv) for da in (-0.005, 0.005) for dv in (-0.005, 0.005)]
     parts += _pcb_pins(identity, at, a, u, v, spots, board_at=-0.0082, r=0.0006)
     return parts
 

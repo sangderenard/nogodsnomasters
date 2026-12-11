@@ -44,24 +44,116 @@ class ConnectorSpec:
     ratings: dict = field(default_factory=dict)
     build: Callable | None = None    # build(identity, at, axis, up) -> [MachinePart]
     variant: str = ""                # what tells it from its siblings (poles, shell, fibre)
+    simple_build: Callable | None = None  # a hand-made simple version, where the rule's is not the best
 
     @property
     def key(self):
         return (self.family, self.gender, self.mount, self.variant)
 
-    def parts(self, identity, at, axis, up=(0.0, 1.0, 0.0)):
+    def parts(self, identity, at, axis, up=(0.0, 1.0, 0.0), *, detail="full"):
+        """The connector's parts: `detail` "full" (every turned edge, pin and
+        lug: near, uncased views) or "simple" (its envelope and mating face
+        only: far views, closed cabinets, crowds of cables)."""
         if self.build is None:
             raise ValueError(f"{self.family} {self.gender} on a {self.mount} has no drawing yet")
-        return self.build(identity, at, axis, up)
+        if detail == "simple" and self.simple_build is not None:
+            return self.simple_build(identity, at, axis, up)
+        parts = self.build(identity, at, axis, up)
+        if detail == "simple":
+            return simplify(parts, self.simple_keep)
+        if detail != "full":
+            raise ValueError(f"detail is full or simple, not {detail!r}")
+        return parts
+
+    @property
+    def simple_keep(self):
+        return SIMPLE_KEEP.get(self.family, ())
 
 
 REGISTRY: list[ConnectorSpec] = []
 
+#: a part smaller than this (its largest half extent) is dress a simple
+#: version leaves out: pins, lugs, cups, keys, latches, fibres
+SIMPLE_DROP_M = 0.0016
+#: parts a family's simple version keeps however small (named by the
+#: suffix after the connector's own identity): what tells it from its
+#: neighbours at a distance
+SIMPLE_KEEP = {"TOSLINK": ("lens",), "RCA": ("insulator",), "BNC": ("dielectric",),
+               "modular-8P": ("mouth", "mouth_front", "led_l", "led_r"),
+               "modular-6P": ("mouth", "mouth_front"), "LC": ("ferrule",), "SC": ("ferrule", "port"),
+               "ST": ("ferrule",)}
 
-def declare(family, gender, mount, contacts, build, *, medium="electrical", variant="", **ratings):
+
+def _envelope(profile):
+    """A turned profile's outside only: its back face, its widest station,
+    its front face, and a mouth kept as a shallow bore: 4 to 8 points."""
+    zs = [q[0] for q in profile]
+    z0, z1 = min(zs), max(zs)
+    r0 = max(q[1] for q in profile if abs(q[0] - z0) < 1e-9)
+    r1 = max(q[1] for q in profile if abs(q[0] - z1) < 1e-9)
+    zm, rm = max(profile, key=lambda q: q[1])
+    out = [[z0, 0.0], [z0, r0]]
+    if z0 + 1e-9 < zm < z1 - 1e-9 and rm > max(r0, r1) + 1e-6:
+        out.append([zm, rm])
+    elif rm > max(r0, r1) + 1e-6:                             # widest at an end: a straight barrel
+        out = [[z0, 0.0], [z0, rm]]
+        r1 = rm if abs(zm - z1) < 1e-9 else r1
+    out += [[z1, r1], [z1, 0.0]]
+    # a mouth (a bore open at an end face) stays, shallow: it is what says
+    # socket rather than plug from across a room
+    for z_end, r_end, inward in ((z1, r1, -1.0), (z0, r0, 1.0)):
+        rb = [q[1] for q in profile if abs(q[0] - z_end) < 1e-9 and 1e-6 < q[1] < 0.85 * max(r_end, rm)]
+        if rb and max(r_end, rm) > 0.0015:
+            b, deep = min(rb), min(0.002, 0.4 * (z1 - z0))
+            if z_end == z1:
+                out = out[:-2] + [[z1, out[-2][1]], [z1, b], [z1 - deep, b], [z1 - deep, 0.0]]
+            else:
+                out = [[z0 + deep, 0.0], [z0 + deep, b], [z0, b]] + out[1:]
+            break
+    return out
+
+
+def simplify(parts, keep=()):
+    """A connector's simple version from its full one: the head part (it
+    names the connector and carries its ports) and every part big enough
+    to read from across a room, each drawn coarse: lathes in 10 facets
+    (a hex stays 6), tubes in 4 sides, knurling and teeth smoothed; pins,
+    lugs, cups and the like left out unless the family keeps them."""
+    import copy
+    head, out = parts[0].identity, []
+    for k, p in enumerate(parts):
+        tail = p.identity[len(head) + 1:] if p.identity.startswith(head + ".") else ""
+        span = max(p.half_extent_m)
+        at = p.attributes
+        if at.get("shape") == "lathe":
+            span = max(max(q[1] for q in at["lathe_profile_m"]),
+                       0.5 * (max(q[0] for q in at["lathe_profile_m"]) - min(q[0] for q in at["lathe_profile_m"])))
+        if k and span < SIMPLE_DROP_M and not any(tail.startswith(x) for x in keep):
+            continue
+        q = copy.deepcopy(p)
+        a = q.attributes
+        if a.get("shape") == "lathe":
+            if a.get("lathe_segments", 40) > 6:
+                a["lathe_segments"] = 10
+            a.pop("lathe_lobes", None)
+            a["lathe_profile_m"] = _envelope(a["lathe_profile_m"])
+        if a.get("shape") == "swept-tube":
+            pts = a["sweep_points_m"]
+            idx = sorted({0, len(pts) - 1, *range(0, len(pts), max(1, len(pts) // 4))})
+            a["sweep_points_m"] = [pts[i] for i in idx]
+            a["sweep_sides"] = 4
+        if a.get("shape") == "folded-sheet" and len(a["sheet_path_m"]) > 6:
+            path = a["sheet_path_m"]                              # the corners' middle points only
+            a["sheet_path_m"] = [path[i] for i in range(2, len(path) - 1, 5)] + [path[2]]
+        a["detail"] = "simple"
+        out.append(q)
+    return out
+
+
+def declare(family, gender, mount, contacts, build, *, medium="electrical", variant="", simple=None, **ratings):
     if mount not in MOUNTS:
         raise ValueError(f"mount {mount!r} is not one of {MOUNTS}")
-    spec = ConnectorSpec(family, gender, mount, contacts, medium, dict(ratings), build, variant)
+    spec = ConnectorSpec(family, gender, mount, contacts, medium, dict(ratings), build, variant, simple)
     REGISTRY.append(spec)
     return spec
 
@@ -111,11 +203,13 @@ def y_lead(family, variant=None, *, split="female"):
 # ---------------------------------------------------------------------
 #  THE DECLARATIONS
 # ---------------------------------------------------------------------
-def _bnc_panel(identity, at, axis, up):
-    """The bench's own panel BNC (lab_instrument), `axis` its face normal."""
+def _bnc_panel_simple(identity, at, axis, up):
+    """The bench's own simple panel BNC (lab_instrument's drum), `axis` its
+    face normal."""
     import numpy as np
     n = np.asarray(axis, float)
-    out = lab.bnc_jack(identity, "in", *map(float, at), tuple(n.tolist()), label="IN", carries="signal",
+    host, _, name = identity.rpartition(".")
+    out = lab.bnc_jack(host or identity, name, *map(float, at), tuple(n.tolist()), label="IN", carries="signal",
                        flow="in")
     parts = out[0] if isinstance(out, tuple) else out
     return list(parts) if isinstance(parts, (list, tuple)) else [parts]
@@ -129,7 +223,8 @@ def _bnc_plug(identity, at, axis, up):
 _BNC = dict(impedance_ohm=50.0, voltage_v=500.0, current_a=None, bandwidth_hz=4e9, cycles=500)
 declare("BNC", "male", "cable", 2, _bnc_plug, **_BNC)
 declare("BNC", "female", "inline", 2, lambda n, at, ax, up: cbin.bnc_cable_jack(n, at, ax), **_BNC)
-declare("BNC", "female", "panel", 2, _bnc_panel, **_BNC)
+declare("BNC", "female", "panel", 2, lambda n, at, ax, up: cbin.bnc_panel_jack(n, at, ax, up),
+        simple=_bnc_panel_simple, **_BNC)
 declare("BNC", "female", "pcb", 2, lambda n, at, ax, up: cbin.bnc_pcb_jack(n, at, ax, up), **_BNC)
 
 for _size, _cur in (("1/4", 5.0), ("3.5mm", 1.0)):
@@ -298,3 +393,87 @@ declare("SC", "female", "panel", 1, lambda n, at, ax, up: cbin.sc_adapter(n, at,
         variant="singlemode", wavelength_m=1310e-9, insertion_loss_db=0.3, cycles=500)
 declare("ST", "female", "panel", 1, lambda n, at, ax, up: cbin.st_adapter(n, at, ax), medium="optical",
         variant="multimode", wavelength_m=850e-9, insertion_loss_db=0.5, cycles=500)
+
+
+# ---------------------------------------------------------------------
+#  THE CATALOGUE: every declared connector on one tray
+# ---------------------------------------------------------------------
+CATALOGUE_WIDTH = 0.62
+
+
+def catalogue(detail="full"):
+    """Every connector in the registry, a family to a row: the cable and
+    inline parts lying along the row, the panel and board parts standing in
+    a strip of aluminium plate at the row's end, mouths up, their backs
+    hanging under it as they would behind a faceplate."""
+    import numpy as np
+    from light_table_parts import _machine
+    from machines import MachinePart
+    key = "connector-catalogue" + ("" if detail == "full" else "-simple")
+    m = _machine(key, "Connector catalogue" + ("" if detail == "full" else " (simple)"),
+                 "Every connector the registry declares, " + detail + ".")
+    lying, standing = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)
+    rows, order = {}, []
+    for spec in REGISTRY:
+        fam = spec.family if spec.family != "D-sub" else f"D-sub {spec.variant}"
+        if fam not in rows:
+            rows[fam] = []
+            order.append(fam)
+        rows[fam].append(spec)
+    parts, z, gap = [], 0.0, 0.010
+    for r, fam in enumerate(order):
+        x, depth = -0.5 * CATALOGUE_WIDTH, 0.0
+        for c, spec in enumerate(rows[fam]):
+            name = f"{key}.r{r + 1}_{c + 1}"
+            panel = spec.mount in ("panel", "pcb")
+            axis, up = (standing, (0.0, 0.0, -1.0)) if panel else (lying, standing)
+            probe = spec.parts(name, (0.0, 0.0, 0.0), axis, up, detail=detail)
+            lo = min(_x_span(p)[0] for p in probe)
+            hi = max(_x_span(p)[1] for p in probe)
+            zs = [_z_span(p) for p in probe]
+            zlo, zhi = min(q[0] for q in zs), max(q[1] for q in zs)
+            if x + (hi - lo) > 0.5 * CATALOGUE_WIDTH and x > -0.5 * CATALOGUE_WIDTH:
+                x, z = -0.5 * CATALOGUE_WIDTH, z - depth - gap
+                depth = 0.0
+            y = 0.035 if panel else 0.010
+            at = (x - lo, y, z - zhi)
+            parts += spec.parts(name, at, axis, up, detail=detail)
+            if panel:                                         # its patch of faceplate
+                parts.append(MachinePart(f"{name}_plate", "structural-member",
+                                         (x + 0.5 * (hi - lo), y - 0.00075, z - 0.5 * (zhi - zlo)),
+                                         (0.5 * (hi - lo) + 0.003, 0.00075, 0.5 * (zhi - zlo) + 0.003),
+                                         mass_kg=0.01, material="aluminium", part_role="panel"))
+            x += (hi - lo) + gap
+            depth = max(depth, zhi - zlo)
+        z -= depth + 2.0 * gap
+    span = -z
+    parts.insert(0, MachinePart(f"{key}.tray", "structural-member", (0.0, -0.002, -0.5 * span + 0.01),
+                                (0.5 * CATALOGUE_WIDTH + 0.02, 0.002, 0.5 * span + 0.02), mass_kg=1.0,
+                                material="black_matte_paint", part_role="tray"))
+    m.parts = parts
+    return m
+
+
+def _z_span(p):
+    """A part's reach along z: (low, high)."""
+    import numpy as np
+    pos = np.asarray(p.position, float)
+    at = p.attributes
+    if at.get("sweep_points_m"):
+        zs = [pos[2] + q[2] for q in at["sweep_points_m"]]
+        r = at.get("sweep_radius_m", 0.0)
+        return min(zs) - r, max(zs) + r
+    if at.get("shape") == "lathe":
+        ax = np.asarray(at["lathe_axis"], float)
+        rmax = max(q[1] for q in at["lathe_profile_m"])
+        zs = [pos[2] + ax[2] * q[0] for q in at["lathe_profile_m"]]
+        pad = rmax * (1.0 - abs(ax[2]))
+        return min(zs) - pad, max(zs) + pad
+    if at.get("box_axes"):
+        h = sum(abs(row[2]) * e for row, e in zip(at["box_axes"], p.half_extent_m))
+        return pos[2] - h, pos[2] + h
+    return pos[2] - p.half_extent_m[2], pos[2] + p.half_extent_m[2]
+
+
+CONNECTOR_PARTS["connector-catalogue"] = lambda: catalogue("full")
+CONNECTOR_PARTS["connector-catalogue-simple"] = lambda: catalogue("simple")

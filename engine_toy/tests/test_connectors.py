@@ -56,3 +56,32 @@ def test_toslink_lens_is_lit_or_dark_and_fibre_is_coloured_by_kind():
     lc = cbin.lc_plug("p", (0, 0, 0), (1, 0, 0), (0, 1, 0), fibre="om3")
     assert lc[0].material == "fibre-aqua"
     assert C.find("LC", "female", "panel").medium == "optical"
+
+
+def test_every_connector_has_a_simple_version_lighter_than_its_full_one():
+    for s in C.REGISTRY:
+        full = s.parts("t.x", (0, 0, 0), (0, 0, 1), (0, 1, 0))
+        simple = s.parts("t.x", (0, 0, 0), (0, 0, 1), (0, 1, 0), detail="simple")
+        assert simple and len(simple) <= len(full), s.key
+        assert simple[0].identity == full[0].identity          # the head that carries its ports stays
+    with pytest.raises(ValueError):
+        C.find("BNC", "male", "cable").parts("t", (0, 0, 0), (0, 0, 1), detail="medium")
+
+
+def test_a_simple_jack_keeps_its_mouth():
+    prof = C._envelope([[0.0, 0.0034], [0.0, 0.0042], [0.0080, 0.0042], [0.0085, 0.0038], [0.0085, 0.0034]])
+    assert any(abs(z - 0.0085) < 1e-9 and abs(r - 0.0034) < 1e-9 for z, r in prof)
+
+
+def test_every_bnc_female_shares_the_panel_jacks_front():
+    import lab_instrument as lab
+    for mount in ("panel", "inline", "pcb"):
+        head = C.find("BNC", "female", mount).parts("t.j", (0, 0, 0), (0, 0, 1), (0, 1, 0))[0]
+        assert max(r for _z, r in head.attributes["lathe_profile_m"]) == lab.BNC_SLEEVE_R
+
+
+def test_the_catalogue_shows_every_declared_connector():
+    m = C.catalogue("full")
+    heads = [p for p in m.parts if p.identity.count(".") == 1 and "_plate" not in p.identity
+             and not p.identity.endswith(".tray")]
+    assert len(heads) == len(C.REGISTRY)
