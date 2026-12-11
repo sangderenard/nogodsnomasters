@@ -6,7 +6,7 @@ runs; the machine page's photographs are Studio Phong's (build_bench_page).
 
     npm install                       # once, here: three and playwright
     python snap.py <catalogue key> <out.png> [yaw=-15 pitch=10 fov=20 fit=1.12 w=1600 h=1000]
-                   [tx= ty= tz=: aim that far (m) from the machine's centre] [detail=full | bnc=detailed] [case=off] [strip=back_panel]
+                   [tx= ty= tz=: aim that far (m) from the machine's centre] [detail=full | bnc=detailed] [case=off] [strip=back_panel] [back=lip|bezel|bezel:bottom]
 
 The key is one of studio_parts.instrument_builders(). Needs turing beside the
 workspace (MARBLE_TURING_ROOT, default ../../turing) for material_catalog.
@@ -57,6 +57,13 @@ if __name__ == "__main__":
     key, out, *rest = sys.argv[1:]
     view = dict(arg.split("=", 1) for arg in rest)
     machine = studio_parts.instrument_builders()[key]()
+    back = view.pop("back", "")
+    if back:
+        # back=lip, back=bezel, back=bezel:bottom -- the back built further
+        # down lab_instrument.BACK_STYLES than it needs
+        import lab_instrument
+        style, _, fix = back.partition(":")
+        lab_instrument.set_back(machine, style, **({"fix": fix} if fix else {}))
     if view.pop("detail", "simple") == "full":
         import fasteners
         machine = fasteners.with_detail(machine)

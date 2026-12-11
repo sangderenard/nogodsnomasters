@@ -140,10 +140,17 @@ def layout(groups, region, *, titled=None):
     return groups, titled
 
 
+#: what lies over a back panel's edge: the wrapper's flanges and their screws
+EDGE_HULLS = ("wrapper-flange", "wrapper-screw")
+#: a group frame's clearance under a flange or screw over it
+OVER_CLEAR = 0.0015
+
+
 def back_region(host, *, clear=0.014):
     """The free region of `host`'s back panel (x0, x1, y0, y1) and its face's
     z: inside its edge margin, left of its mains end (lab_instrument's inlet
-    and ground block) by `clear`."""
+    and ground block) by `clear`, and under (over) any flange or screw that
+    lies across that span along its top (bottom) edge."""
     panel = next(p for p in host.parts if p.attributes.get("hull") == "back-panel")
     px, py, pz = panel.position
     hx, hy, hz = panel.half_extent_m
@@ -152,7 +159,30 @@ def back_region(host, *, clear=0.014):
             if p.part_role in ("power-inlet", "ground-terminal-block")]
     if ends:
         x1 = min(x1, min(ends) - clear)
-    return (x0, x1, py - hy + BOTTOM_MARGIN, py + hy - TOP_MARGIN), pz - hz
+    y0, y1 = py - hy + BOTTOM_MARGIN, py + hy - TOP_MARGIN
+    import lab_instrument as lab
+    reach = lab.SLIM_END_TAB + 0.01                    # what counts as at an end
+    over = sorted((p for p in host.parts if p.attributes.get("hull") in EDGE_HULLS),
+                  key=lambda p: abs(p.position[0] - px), reverse=True)
+    for p in over:                                     # the ends first: they shorten the span
+        (x, y, _z), (ex, ey, _ez) = p.position, p.half_extent_m
+        if abs(y - py) < 0.5 * hy:                     # down a side: keep the span off it
+            if x < px:
+                x0 = max(x0, x + ex + OVER_CLEAR)
+            else:
+                x1 = min(x1, x - ex - OVER_CLEAR)
+            continue
+        if x + ex <= x0 or x - ex >= x1:
+            continue                                   # beside the span
+        if x + ex < px - hx + reach:
+            x0 = max(x0, x + ex + OVER_CLEAR)          # a slim back's end tab, its screw
+        elif x - ex > px + hx - reach:
+            x1 = min(x1, x - ex - OVER_CLEAR)
+        elif y > py:
+            y1 = min(y1, y - ey - OVER_CLEAR)          # along the top edge
+        else:
+            y0 = max(y0, y + ey + OVER_CLEAR)          # along the bottom edge
+    return (x0, x1, y0, y1), pz - hz
 
 
 def _rule(identity, name, centre, half, face_z, label=None, region=None):
@@ -173,7 +203,18 @@ def rear_grid(host, identity, sockets, *, region=None, titled=None):
     screen: rules and titles)."""
     import lab_instrument as lab
     reg, face_z = back_region(host) if region is None else (region, back_region(host)[1])
-    groups, titled = layout(group_sockets(sockets), reg, titled=titled)
+    # too packed for the back as built: down lab.BACK_STYLES (slim end tabs,
+    # a top lip, a bezel) until the region it leaves holds the grid
+    ladder = [s for s in lab.BACK_STYLES if lab.BACK_STYLES.index(s) > lab.BACK_STYLES.index(lab.back_style(host) or "full")]
+    while True:
+        try:
+            groups, titled = layout(group_sockets(sockets), reg, titled=titled)
+            break
+        except ValueError:
+            if region is not None or not ladder:
+                raise
+            lab.set_back(host, ladder.pop(0))
+            reg, face_z = back_region(host)
     out, screen = [], []
     normal = (0.0, 0.0, -1.0)
     for g in groups:

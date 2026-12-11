@@ -175,16 +175,17 @@ def hull(identity, front_half, depth, *, opening=None):
                            part_role="structure", attributes={"hull": "wrapper-flange"})
                for side, centre, half in (
                    ("top", (0.0, base + 2 * hy - 0.5 * FLANGE, z), (hx, 0.5 * FLANGE, 0.5 * SHEET)),
-                   ("left", (-hx + 0.5 * FLANGE, base + hy, z), (0.5 * FLANGE, hy - FLANGE, 0.5 * SHEET)),
-                   ("right", (hx - 0.5 * FLANGE, base + hy, z), (0.5 * FLANGE, hy - FLANGE, 0.5 * SHEET)))]
+                   # down to the pan: no gap below for a screw to hang off
+                   ("left", (-hx + 0.5 * FLANGE, base + SIDE_LO + 0.5 * (2 * hy - FLANGE - SIDE_LO), z),
+                    (0.5 * FLANGE, 0.5 * (2 * hy - FLANGE - SIDE_LO), 0.5 * SHEET)),
+                   ("right", (hx - 0.5 * FLANGE, base + SIDE_LO + 0.5 * (2 * hy - FLANGE - SIDE_LO), z),
+                    (0.5 * FLANGE, 0.5 * (2 * hy - FLANGE - SIDE_LO), 0.5 * SHEET)))]
     # screws through the flanges into the back panel, round its edge
     head_z = back - SHEET - 0.001
     across = max(int((2 * hx - 2 * FLANGE) // SCREW_PITCH), 1)
-    up = int((2 * hy - 2 * FLANGE) // SCREW_PITCH)
     spots = [(-hx + FLANGE + (2 * hx - 2 * FLANGE) * k / across, 2 * hy - 0.5 * FLANGE)
              for k in range(across + 1)]
-    spots += [(side * (hx - 0.5 * FLANGE), FLANGE + (2 * hy - 3 * FLANGE) * k / max(up, 1))
-              for side in (-1, 1) for k in range(up + 1)]
+    spots += [(side * (hx - 0.5 * FLANGE), y) for side in (-1, 1) for y in side_screw_heights(hy)]
     import fasteners
     screws = [fasteners.fastener(f"{identity}.back_screw_{k}", (x, base + y, head_z + 0.001),
                                  (0.0, 0.0, -1.0), thread=CASE_SCREW_THREAD, head="pan",
@@ -205,6 +206,24 @@ def hull(identity, front_half, depth, *, opening=None):
                                   "structural-mount", np.array((0.0, base + 2 * hy, 0.0)),
                                   np.array((0.0, 1.0, 0.0)), hz, True, role="instrument-seat"))
     return [pan, front, wrapper, plate, *flanges, *screws, *feet]
+
+
+#: a side flange runs from the pan (its sheet) up to the top flange
+SIDE_LO = SHEET
+#: a case screw's head clear of a flange's end
+SCREW_EDGE = 0.0045
+
+
+def side_screw_heights(hy, *, pitch=SCREW_PITCH, lo=SIDE_LO + SCREW_EDGE, top=FLANGE + SCREW_EDGE, head=0.012):
+    """Heights (above the case's base) for the screws down a side flange that
+    runs from SIDE_LO to 2*hy - FLANGE: every screw's head wholly on the
+    flange (SCREW_EDGE from each end), at most `pitch` apart, and one in the
+    middle when the flange is too short for two heads."""
+    hi = 2 * hy - top
+    if hi - lo < head:
+        return [0.5 * (lo + hi)]
+    n = max(int((hi - lo) // pitch), 1)
+    return [lo + (hi - lo) * k / n for k in range(n + 1)]
 
 
 def control_strip(half_widths, *, row_half_height, label_band, gap=0.005, inset=0.005):
@@ -889,11 +908,189 @@ def mains_contacts(part, x, y, face_z, facing, side):
 
 
 # ---------------------------------------------------------------------
+#  A SLIM BACK
+# ---------------------------------------------------------------------
+#: a slim back's top flange: two tabs this long at the ends, nothing between
+SLIM_END_TAB = 0.030
+
+
+def slim_back(m):
+    """`m`'s back made slim, in place: the wrapper's top flange cut back to
+    two end tabs (SLIM_END_TAB long) and the screws along its top kept only
+    on them, so the middle of the back is clear to its top edge for
+    connectors; the side flanges and their screws hold it as before. A valid
+    build for a back too packed for the full flange (connector_grid reaches
+    for it only then). The back panel says so (`back` "slim"). Idempotent."""
+    panel = next((p for p in m.parts if p.attributes.get("hull") == "back-panel"), None)
+    top = next((p for p in m.parts if p.attributes.get("hull") == "wrapper-flange"
+                and p.identity.endswith("_top")), None)
+    if panel is None or top is None or back_style(m) != "full":
+        return m
+    (tx, ty, tz), (thx, thy, thz) = top.position, top.half_extent_m
+    m.parts.remove(top)
+    tabs = []
+    for side in (-1, 1):
+        half = (0.5 * SLIM_END_TAB, thy, thz)
+        tab = MachinePart(f"{top.identity}_{'left' if side < 0 else 'right'}", "structural-member",
+                          (tx + side * (thx - 0.5 * SLIM_END_TAB), ty, tz), half,
+                          mass_kg=_box_mass(half, 7850.0), material=top.material, part_role="structure",
+                          attributes={**top.attributes})
+        tabs.append(tab)
+    inner = thx - SLIM_END_TAB
+    # in place: a caller may hold the lists (`m.parts += rear_grid(m, ...)`)
+    _drop(m, [top.identity] + [p.identity for p in m.parts if p.attributes.get("hull") == "wrapper-screw"
+                               and abs(p.position[1] - ty) < thy and abs(p.position[0] - tx) < inner])
+    _hold(m, tabs)
+    panel.attributes["back"] = "slim"
+    return m
+
+
+# ---------------------------------------------------------------------
+#  BACK STYLES, FROM ROOMY TO PACKED
+# ---------------------------------------------------------------------
+#: the ladder connector_grid climbs when a back is too packed: the full
+#: folded flange; "slim" (end tabs); "lip" (a 2 mm top lip, screws down the
+#: sides only); "bezel" (no rear flanges: the panel is the back, the shell
+#: of top and sides screwed into tapped rails behind it)
+BACK_STYLES = ("full", "slim", "lip", "bezel")
+#: a lip back's top return: enough to square the shell, carrying no screw
+LIP_TOP = 0.002
+#: a bezel back's side rails: aluminium bar inside each side of the shell,
+#: behind the panel (x width, z depth), tapped across for the shell's screws
+RAIL_W, RAIL_D = 0.009, 0.014
+#: the least thread engaged in a tapped aluminium hole, per major diameter
+ENGAGE_PER_D = 1.5
+
+
+def back_style(m):
+    panel = next((p for p in m.parts if p.attributes.get("hull") == "back-panel"), None)
+    return None if panel is None else panel.attributes.get("back", "full")
+
+
+def _hold(m, parts):
+    """`parts` added to `m`, each held by the case (its bottom pan)."""
+    pan = next(p for p in m.parts if p.attributes.get("hull") == "bottom-pan")
+    m.parts += parts
+    m.lines += [_contact(f"{pan.identity}_to_{p.identity.rsplit('.', 1)[1]}", pan.identity, p.identity)
+                for p in parts]
+
+
+def _drop(m, gone):
+    gone = set(gone)
+    m.parts[:] = [p for p in m.parts if p.identity not in gone]
+    m.lines[:] = [ln for ln in m.lines if ln.a not in gone and ln.b not in gone]
+
+
+def _top_flange(m):
+    return [p for p in m.parts if p.attributes.get("hull") == "wrapper-flange"
+            and "_top" in p.identity.rsplit(".", 1)[-1]]
+
+
+def lip_back(m):
+    """`m`'s back with its top flange cut to a LIP_TOP lip the full width,
+    carrying no screw: the shell is held by the side flanges' screws alone
+    (a rack unit's cover meets no load that would lift it), so the whole
+    width of the back is clear to within the lip. Idempotent, in place."""
+    panel = next((p for p in m.parts if p.attributes.get("hull") == "back-panel"), None)
+    tops = _top_flange(m)
+    if panel is None or not tops or back_style(m) in ("lip", "bezel"):
+        return m
+    full = next((p for p in tops if p.identity.endswith("_top")), None)
+    ident = full.identity if full else tops[0].identity.rsplit("_", 1)[0]
+    (px, _py, _pz), (phx, phy, _phz) = panel.position, panel.half_extent_m
+    t = tops[0]
+    y_top = t.position[1] + t.half_extent_m[1]
+    hx = max(abs(p.position[0]) + p.half_extent_m[0] for p in tops)
+    band = (y_top - FLANGE - 1e-4, y_top + 1e-4)
+    screws = [p.identity for p in m.parts if p.attributes.get("hull") == "wrapper-screw"
+              and band[0] <= p.position[1] <= band[1] and abs(p.position[0]) < hx - FLANGE + 1e-4]
+    _drop(m, [p.identity for p in tops] + screws)
+    half = (hx, 0.5 * LIP_TOP, t.half_extent_m[2])
+    _hold(m, [MachinePart(f"{ident}", "structural-member",
+                          (px, y_top - 0.5 * LIP_TOP, t.position[2]), half,
+                          mass_kg=_box_mass(half, 7850.0), material=t.material,
+                          part_role="structure", attributes={**t.attributes, "lip": True})])
+    panel.attributes["back"] = "lip"
+    return m
+
+
+def bezel_back(m, *, fix="sides", thread=CASE_SCREW_THREAD):
+    """`m`'s back with no rear flange at all: the back panel is the whole
+    back (a bezel the shell of top and sides closes over), the shell held by
+    screws into two aluminium rails behind the panel, one inside each side,
+    tapped to at least ENGAGE_PER_D thread diameters. `fix` "sides": the
+    screws go in through the shell's sides; "bottom": the shell's sides
+    wrap under the pan and the screws go up into the rails from below.
+    Every connector region then runs edge to edge. Idempotent, in place."""
+    import fasteners
+    if fix not in ("sides", "bottom"):
+        raise ValueError(f"bezel fix {fix!r}: 'sides' or 'bottom'")
+    panel = next((p for p in m.parts if p.attributes.get("hull") == "back-panel"), None)
+    wrapper = next((p for p in m.parts if p.attributes.get("hull") == "wrapper"), None)
+    if panel is None or wrapper is None or back_style(m) == "bezel":
+        return m
+    ident = wrapper.identity.rsplit(".", 1)[0]
+    _drop(m, [p.identity for p in m.parts if p.attributes.get("hull") in ("wrapper-flange", "wrapper-screw")])
+    (px, py, pz), (phx, phy, phz) = panel.position, panel.half_extent_m
+    hx = phx + SHEET
+    base = py - phy - SHEET
+    behind = pz + phz                                  # the panel's inner face
+    d, _ = fasteners.spec(thread)
+    rails, screws = [], []
+    rail_hy = phy - SHEET                              # the pan below, the shell's top above
+    for side, name in ((-1, "left"), (1, "right")):
+        rx = side * (phx - 0.5 * RAIL_W)
+        half = (0.5 * RAIL_W, rail_hy, 0.5 * RAIL_D)
+        rail = MachinePart(f"{ident}.shell_rail_{name}", "structural-member",
+                           (rx, py, behind + 0.5 * RAIL_D), half, mass_kg=_box_mass(half, 2700.0),
+                           material="aluminium", part_role="structure",
+                           attributes={"hull": "shell-rail", "tapped": thread})
+        rails.append(rail)
+        if fix == "sides":
+            depth = RAIL_W - 0.001                     # tapped across the bar, not through
+            ys = side_screw_heights(phy + SHEET, lo=SHEET + 0.006, top=SHEET + 0.006)
+            for k, y in enumerate(ys):
+                screws.append(fasteners.fastener(
+                    f"{ident}.shell_screw_{name}_{k}", (side * hx, base + y, behind + 0.5 * RAIL_D),
+                    (side, 0.0, 0.0), thread=thread, head="pan", material="steel-plate", mass_kg=0.002,
+                    attributes={"hull": "shell-screw", "into": rail.identity, "tapped_depth_m": depth,
+                                "engaged_m": depth - 0.0005, "min_engaged_m": ENGAGE_PER_D * d}))
+        else:
+            depth = 2 * rail_hy - 0.002
+            screws.append(fasteners.fastener(
+                f"{ident}.shell_screw_{name}", (rx, base - SHEET, behind + 0.5 * RAIL_D),
+                (0.0, -1.0, 0.0), thread=thread, head="pan", material="steel-plate", mass_kg=0.002,
+                attributes={"hull": "shell-screw", "into": rail.identity,
+                            "tapped_depth_m": min(depth, 0.010), "engaged_m": min(depth, 0.010) - 0.0005,
+                            "min_engaged_m": ENGAGE_PER_D * d}))
+    if fix == "bottom":
+        wrap = 0.014                                   # the sides' return under the pan
+        path = [list(q) for q in wrapper.attributes["sheet_path_m"]]
+        path = [[hx - wrap, -SHEET], [hx, -SHEET]] + path + [[-hx, -SHEET], [-hx + wrap, -SHEET]]
+        wrapper.attributes["sheet_path_m"] = path
+    _hold(m, rails + screws)
+    panel.attributes["back"] = "bezel"
+    panel.attributes["shell_fix"] = fix
+    return m
+
+
+def set_back(m, style, **kw):
+    """`m`'s back built in `style` (BACK_STYLES; going down the ladder only:
+    a flange cut away is not put back)."""
+    order = BACK_STYLES.index(style)
+    if BACK_STYLES.index(back_style(m) or "full") >= order:
+        return m
+    if style == "slim":
+        return slim_back(m)
+    return {"lip": lip_back, "bezel": bezel_back}[style](m, **kw)
+
+
+# ---------------------------------------------------------------------
 #  THE CASE ON OR OFF
 # ---------------------------------------------------------------------
 #: what comes off with the cover: the folded wrapper (sides and top), its
 #: rear flanges and the screws through them into the back panel
-COVER_HULLS = ("wrapper", "wrapper-flange", "wrapper-screw")
+COVER_HULLS = ("wrapper", "wrapper-flange", "wrapper-screw", "shell-screw")
 
 
 def _unit_of(identity):
