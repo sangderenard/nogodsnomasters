@@ -1,5 +1,5 @@
 """The baked cable: its relaxer (AbstractTensor operations, our own
-L-BFGS), its drawing, its reductions and its plugs."""
+L-BFGS), its drawing, its reductions, its plugs, band and labels."""
 import math
 
 import numpy as np
@@ -37,7 +37,8 @@ def test_a_short_cable_rests_smooth_inextensible_and_off_the_floor():
     a, b = (0.0, 0.10, 0.0), (0.12, 0.08, 0.0)
     pts, rep = cb.relax(a, (0, 0, 1), b, (0, 0, 1), 0.30)
     assert np.allclose(pts[0], a) and np.allclose(pts[-1], b)
-    assert rep["max_stretch_m"] < 1e-6
+    assert rep["max_stretch_m"] < 1e-5
+    assert np.linalg.norm(np.diff(pts, axis=0), axis=1).sum() == pytest.approx(0.30, rel=1e-4)
     assert rep["floor_penetration_m"] < 1e-5
     # no kink: RG-58's minimum bend radius is about ten times its diameter
     assert rep["min_bend_radius_m"] > 0.025
@@ -76,3 +77,49 @@ def test_a_baked_patch_cable_has_turned_plugs_and_a_swept_jacket(tmp_path, monke
     assert "node_patch_jacket" in names
     # the jacket draws the run: no second tube along it
     assert not [n for n in names if "patch_run" in n or "patch.run" in n]
+
+
+def _port(identity, position, direction):
+    return {"identity": identity, "position": position, "direction": direction, "port_role": "bnc-centre"}
+
+
+def test_a_cable_is_cut_to_a_stock_length():
+    import bench_cables
+    assert bench_cables.stock_length(0.10) == pytest.approx(0.3048)
+    assert bench_cables.stock_length(0.20) == pytest.approx(2 * 0.3048)
+    with pytest.raises(ValueError):
+        bench_cables.stock_length(9.0)
+
+
+def test_a_cramped_end_takes_a_right_angle_plug_and_its_bend_eases(tmp_path, monkeypatch):
+    import bench_cables
+    monkeypatch.setattr(cb, "BAKE_DIR", tmp_path)
+    # two sockets facing each other 12 cm apart: a straight plug at each end
+    # would bend the cable back on itself
+    m = bench_cables.bnc_cable("c", _port("x/a.out.centre", (0, 0.2, 0), (0, 0, 1)),
+                               _port("y/b.in.centre", (0, 0.2, 0.12), (0, 0, -1)), baked=True)
+    jacket = next(p for p in m.parts if p.identity == "c.jacket")
+    assert jacket.attributes["rest"]["elbows"] == ["a", "b"]
+    forms = {p.identity: p.attributes.get("connector_form") for p in m.parts if p.part_role == "bnc-plug"}
+    assert forms == {"c.plug_a": "right-angle", "c.plug_b": "right-angle"}
+    ends = cb.end_bend_radii(np.asarray(jacket.attributes["rested_points_m"]))
+    assert min(ends) >= cb.min_bend_radius("RG-58")
+
+
+def test_the_band_is_on_both_plugs_and_the_label_held_once(tmp_path, monkeypatch):
+    import bench_cables
+    monkeypatch.setattr(cb, "BAKE_DIR", tmp_path)
+    for baked in (False, True):
+        m = bench_cables.bnc_cable("c", _port("gen/out.centre", (0, 0.3, 0), (0, 0, 1)),
+                                   _port("scope/in.centre", (0.2, 0.3, 0), (0, 0, 1)), baked=baked,
+                                   band="blue", label="TONE 1 > SCOPE CH1")
+        bands = [p for p in m.parts if p.part_role == "cable-band"]
+        assert len(bands) == 2 and {p.material for p in bands} == {"cable-band-blue"}
+        flags = [p for p in m.parts if p.part_role == "cord-label"]
+        assert len(flags) == 2
+        assert {p.attributes["label_of"] for p in flags} == {"c.run"}
+        assert all("control_label" not in p.attributes for p in flags)
+        assert m.lines[0].attributes["cord_label"] == "TONE 1 > SCOPE CH1"
+    with pytest.raises(ValueError):
+        bench_cables.bnc_cable("c", _port("a/o.centre", (0, 0.3, 0), (0, 0, 1)),
+                               _port("b/i.centre", (0.2, 0.3, 0), (0, 0, 1)), band="mauve")

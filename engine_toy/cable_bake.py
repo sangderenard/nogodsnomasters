@@ -11,8 +11,10 @@ end clamped in place and direction for one link (a BNC boot is rigid), kept
 a radius off every box, the floor and itself, with friction where it lies.
 Its rest shape is the minimum of that energy (bending, gravity, the links'
 and the contacts' springs), found by our own L-BFGS from
-light_table_cabling's catenary-and-drape route, the springs stiffened round
-by round until the links hold their length and nothing is inside anything. The relaxer is written in AbstractTensor's
+light_table_cabling's catenary-and-drape route, the links held to length by
+an augmented Lagrangian, coarse links first; it stops when the shape stops
+(no point moving 10 um in 50 steps, or the energy gained below lifting the
+cable 10 um). The relaxer is written in AbstractTensor's
 operations only, so it ports to the compiled engine; the seed route and the
 drawing below are still NumPy.
 
@@ -43,18 +45,37 @@ from pathlib import Path
 import numpy as np
 
 #: cable stock: outer radius, mass per metre, bending stiffness EI (N m^2),
-#: jacket material, the friction it lies with
+#: jacket material, the friction it lies with; its minimum bend radius is
+#: ten times its diameter (MIN_BEND_DIAMETERS), the usual rule for coax
 CABLES = {
     "RG-58": {"radius": 0.0025, "kg_per_m": 0.039, "ei": 1.5e-3, "material": "pvc-insulation", "mu": 0.6},
     "RG-174": {"radius": 0.00140, "kg_per_m": 0.012, "ei": 1.5e-4, "material": "pvc-insulation", "mu": 0.6},
     "mains-3core": {"radius": 0.0035, "kg_per_m": 0.080, "ei": 6.0e-3, "material": "pvc-insulation", "mu": 0.7},
 }
 GRAVITY = 9.81
+MIN_BEND_DIAMETERS = 10.0
+#: how far along from each plug a too-tight bend makes that plug an elbow
+END_CHECK_M = 0.06
+
+
+def min_bend_radius(cable):
+    return MIN_BEND_DIAMETERS * 2.0 * CABLES[cable]["radius"]
+
+
+def end_bend_radii(points, reach=END_CHECK_M):
+    """The tightest bend radius within `reach` of each end of a rested
+    centreline: (at a, at b)."""
+    p = np.asarray(points, np.float64)
+    seg = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    link = float(seg.mean())
+    curv = np.linalg.norm(p[:-2] - 2 * p[1:-1] + p[2:], axis=1) / link ** 2
+    k = max(int(reach / link), 1)
+    return 1.0 / max(curv[:k].max(), 1e-9), 1.0 / max(curv[-k:].max(), 1e-9)
 #: the rod's link length, and the reference drawing's ring spacing and sides
 LINK_M, REFERENCE_RING_M, REFERENCE_SIDES = 0.012, 0.0012, 32   # the finest link: the drawing splines it
 #: where baked cables are kept (override with CABLE_BAKE_DIR)
 BAKE_DIR = Path(os.environ.get("CABLE_BAKE_DIR", Path(__file__).with_name("cable_bakes")))
-BAKE_VERSION = 2
+BAKE_VERSION = 12
 
 
 # ---------------------------------------------------------------------
@@ -508,9 +529,10 @@ PLUG_BODY = (0.0105, 0.0195, 0.0052)
 PLUG_FERRULE = (0.0195, 0.0240, 0.0040)
 BOOT = (0.0240, 0.0420, 0.0047)            # z0, z1, radius at its root (it tapers to the cable)
 BOOT_RIBS = 5
+BAND_LENGTH = 0.005                        # a colour band over the boot's root
 
 
-def bnc_plug_parts(identity, at, out, cable_radius, *, connected_to):
+def bnc_plug_parts(identity, at, out, cable_radius, *, connected_to, band=None):
     """The plug in the socket at `at` (its face), its axis `out` of the
     panel: [plug body (the node that names the plug), sleeve, ferrule,
     boot] as MachineParts, lathes about `out`."""
@@ -547,4 +569,95 @@ def bnc_plug_parts(identity, at, out, cable_radius, *, connected_to):
         prof += [[za, rr], [za + 0.0004, rr + 0.0004], [zb - 0.0004, rr + 0.0004], [zb, rr]]
     prof += [[o1, cable_radius + 0.0003], [o1, 0.0]]
     boot = lathe(f"{identity}.boot", prof, "pvc-insulation")
-    return [body, sleeve, boot]
+    parts = [body, sleeve, boot]
+    if band is not None:
+        # the colour band: a PVC sleeve over the boot's root, rounded at its
+        # edges, standing just proud of the boot's first rib
+        rb_ = ro + 0.0009
+        z0b, z1b = o0 + 0.0002, o0 + 0.0002 + BAND_LENGTH
+        parts.append(lathe(f"{identity}.band", [[z0b, ro - 0.0002], [z0b, rb_ - 0.0003], [z0b + 0.0003, rb_],
+                                                [z1b - 0.0003, rb_], [z1b, rb_ - 0.0003], [z1b, ro - 0.0002]],
+                           f"cable-band-{band}", role="cable-band"))
+    return parts
+
+
+#: a right-angle BNC plug (a stock part): the coupling sleeve on the socket,
+#: the body turning through 90 degrees in a short square-shouldered housing,
+#: the cable leaving its arm through a short boot
+ELBOW_TURN = 0.0165       # from the socket's face to the arm's axis
+ELBOW_ARM = 0.0150        # from the plug's axis to the arm's end
+ELBOW_BOOT = 0.0120
+ELBOW_BODY_RADIUS = 0.0058
+
+
+def elbow_exit(out, toward):
+    """The direction a right-angle plug's arm leaves in: across the socket's
+    axis `out`, as near `toward` (where the cable goes) as it can be."""
+    out = np.asarray(out, np.float64) / np.linalg.norm(out)
+    t = np.asarray(toward, np.float64)
+    e = t - out * float(np.dot(t, out))
+    if np.linalg.norm(e) < 1e-9:
+        e = np.array([0.0, -1.0, 0.0]) - out * (-out[1])
+    return e / np.linalg.norm(e)
+
+
+def elbow_tail(at, out, exit):
+    """Where a right-angle plug's boot lets the cable go."""
+    return (np.asarray(at, np.float64) + np.asarray(out, np.float64) * ELBOW_TURN
+            + np.asarray(exit, np.float64) * (ELBOW_ARM + ELBOW_BOOT))
+
+
+def bnc_elbow_parts(identity, at, out, exit, cable_radius, *, connected_to, band=None):
+    """A right-angle BNC plug in the socket at `at` (its face), its axis
+    `out` of the panel, its arm leaving along `exit`: [body (the node that
+    names the plug), sleeve, housing, arm, boot (, band)] as MachineParts."""
+    from machines import MachinePart
+    at, out, exit = (np.asarray(q, np.float64) for q in (at, out, exit))
+    out, exit = out / np.linalg.norm(out), exit / np.linalg.norm(exit)
+    u = np.cross(out, exit)
+    u /= np.linalg.norm(u)
+
+    def lathe(name, axis, origin, profile, material, **kw):
+        rmax = max(q[1] for q in profile)
+        uu = np.cross(axis, u if abs(float(np.dot(axis, u))) < 0.9 else exit)
+        return MachinePart(name, "structural-member", tuple(origin.tolist()), (rmax, rmax, rmax),
+                           mass_kg=0.003, material=material, part_role=kw.pop("role", "bnc-plug-dress"),
+                           attributes={"shape": "lathe", "lathe_axis": axis.tolist(),
+                                       "lathe_u": (uu / np.linalg.norm(uu)).tolist(),
+                                       "lathe_segments": kw.pop("segments", 40), "lathe_profile_m": profile,
+                                       **kw})
+    z0, z1, rs = PLUG_SLEEVE
+    sleeve = lathe(f"{identity}.sleeve", out, at,
+                   [[z0, 0.0026], [z0, rs - 0.0004], [z0 + 0.0004, rs], [z1 - 0.0004, rs],
+                    [z1, rs - 0.0005], [z1, 0.0026]], "nickel-plate", segments=72, lathe_lobes=[rs - 0.00035, 0.96])
+    rb = ELBOW_BODY_RADIUS
+    # the body: up the plug's axis to the turn, its end rounded over
+    body = lathe(f"{identity}", out, at,
+                 [[z1, 0.0], [z1, rb], [ELBOW_TURN + rb - 0.0015, rb], [ELBOW_TURN + rb - 0.0005, rb - 0.001],
+                  [ELBOW_TURN + rb, rb - 0.0025], [ELBOW_TURN + rb, 0.0]],
+                 "nickel-plate", role="bnc-plug", connector="BNC", connector_gender="male",
+                 connector_form="right-angle", connected_to=connected_to)
+    turn = at + out * ELBOW_TURN
+    arm = lathe(f"{identity}.arm", exit, turn,
+                [[0.0, 0.0], [0.0, rb - 0.0004], [ELBOW_ARM - 0.0004, rb - 0.0004], [ELBOW_ARM, rb - 0.0008],
+                 [ELBOW_ARM, PLUG_FERRULE[2]], [ELBOW_ARM, 0.0]], "nickel-plate")
+    o0, o1 = ELBOW_ARM, ELBOW_ARM + ELBOW_BOOT
+    ro = PLUG_FERRULE[2] + 0.0006
+    prof = [[o0, 0.0], [o0, ro]]
+    ribs = 3
+    for k in range(ribs):
+        za = o0 + (o1 - o0) * (k + 0.15) / ribs
+        zb = o0 + (o1 - o0) * (k + 0.85) / ribs
+        rr = ro + (cable_radius + 0.0004 - ro) * (k + 0.5) / ribs
+        prof += [[za, rr], [za + 0.0004, rr + 0.0004], [zb - 0.0004, rr + 0.0004], [zb, rr]]
+    prof += [[o1, cable_radius + 0.0003], [o1, 0.0]]
+    boot = lathe(f"{identity}.boot", exit, turn, prof, "pvc-insulation")
+    parts = [body, sleeve, arm, boot]
+    if band is not None:
+        rb_ = ro + 0.0009
+        z0b, z1b = o0 + 0.0002, o0 + 0.0002 + min(BAND_LENGTH, 0.4 * ELBOW_BOOT)
+        parts.append(lathe(f"{identity}.band", exit, turn,
+                           [[z0b, ro - 0.0002], [z0b, rb_ - 0.0003], [z0b + 0.0003, rb_],
+                            [z1b - 0.0003, rb_], [z1b, rb_ - 0.0003], [z1b, ro - 0.0002]],
+                           f"cable-band-{band}", role="cable-band"))
+    return parts

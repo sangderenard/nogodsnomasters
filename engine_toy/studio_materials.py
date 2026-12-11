@@ -117,6 +117,19 @@ BRIDGE = {
     # an earth terminal's green screw (lab_instrument.ground_block)
     "green-earth-screw": {"studio": "reference_green_matte", "optical": None, "milspec": None,
                           "em": None},
+    # a patch cable's colour band on both its plugs (bench_cables.BAND_COLOURS)
+    "cable-band-black": {"studio": "cable_band_black", "optical": None, "milspec": None, "em": None},
+    "cable-band-brown": {"studio": "cable_band_brown", "optical": None, "milspec": None, "em": None},
+    "cable-band-red": {"studio": "cable_band_red", "optical": None, "milspec": None, "em": None},
+    "cable-band-orange": {"studio": "cable_band_orange", "optical": None, "milspec": None, "em": None},
+    "cable-band-yellow": {"studio": "cable_band_yellow", "optical": None, "milspec": None, "em": None},
+    "cable-band-green": {"studio": "cable_band_green", "optical": None, "milspec": None, "em": None},
+    "cable-band-blue": {"studio": "cable_band_blue", "optical": None, "milspec": None, "em": None},
+    "cable-band-violet": {"studio": "cable_band_violet", "optical": None, "milspec": None, "em": None},
+    "cable-band-grey": {"studio": "cable_band_grey", "optical": None, "milspec": None, "em": None},
+    "cable-band-white": {"studio": "cable_band_white", "optical": None, "milspec": None, "em": None},
+    # a patch cable's masking-tape cord label (bench_cables.cord_label)
+    "masking-tape": {"studio": "masking_tape", "optical": None, "milspec": None, "em": None},
     # signal_ports.build_signal_jack's body until a jack part is chosen
     "unresolved-polymer": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                            "em": None},

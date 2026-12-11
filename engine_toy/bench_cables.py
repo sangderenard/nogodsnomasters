@@ -27,6 +27,86 @@ PLUG_RADIUS, PLUG_LENGTH, RELIEF_LENGTH = 0.0065, 0.024, 0.018
 #: RG-58 coax
 COAX_RADIUS = 0.0025
 
+#: the colour bands cables are dealt from, in dealing order: the resistor
+#: colour code, black (unseen on a black jacket) and the dull ones last
+BAND_COLOURS = ("red", "orange", "yellow", "green", "blue", "violet", "white", "grey", "brown", "black")
+#: a band: a PVC sleeve on the boot's root, this long, this proud of the plug
+BAND_LENGTH, BAND_PROUD = 0.005, 0.0004
+#: a cord label: 3/4" masking tape wrapped round the jacket this far up the
+#: cable from the boot, folded on itself into a flag this long
+TAPE_WIDTH, TAPE_THICK, TAPE_FROM_BOOT, FLAG_LENGTH = 0.019, 0.00015, 0.05, 0.032
+
+
+#: patch cable stock lengths (feet, as sold), and the allowance a dressed
+#: cable is given over its route: the bends out of each plug and a service loop
+STOCK_LENGTHS_FT = (1, 2, 3, 4, 6, 10, 15, 25)
+SERVICE_M = 0.12
+
+
+def stock_length(route_m):
+    """The shortest stock cable that covers a route `route_m` long with its
+    service allowance (m)."""
+    need = route_m + SERVICE_M
+    for ft in STOCK_LENGTHS_FT:
+        if ft * 0.3048 >= need:
+            return ft * 0.3048
+    raise ValueError(f"no stock cable covers {need:.2f} m (longest {STOCK_LENGTHS_FT[-1]} ft)")
+
+
+def band_colour(index):
+    """The `index`th cable's band colour: dealt through BAND_COLOURS."""
+    return BAND_COLOURS[index % len(BAND_COLOURS)]
+
+
+def jack_name(port_identity):
+    """A jack's name for a cord label: its machine's placement and the jack,
+    e.g. "SCOPE CH1" for scope/drive/scope_amplifier.ch1_jack.centre."""
+    placement = port_identity.split("/")[0]
+    jack = port_identity.rsplit(".", 2)[-2] if port_identity.count(".") >= 2 else port_identity
+    jack = jack.replace("_jack", "").replace("_", " ")
+    return f"{placement.replace('_', ' ')} {jack}".upper()
+
+
+def _along(points, s):
+    """The point `s` along a polyline from its first point, and the tangent."""
+    p = np.asarray(points, np.float64)
+    seg = np.diff(p, axis=0)
+    ln = np.linalg.norm(seg, axis=1)
+    acc = np.concatenate([[0.0], np.cumsum(ln)])
+    i = int(np.clip(np.searchsorted(acc, s) - 1, 0, len(seg) - 1))
+    t = (s - acc[i]) / max(ln[i], 1e-12)
+    return p[i] + seg[i] * np.clip(t, 0.0, 1.0), seg[i] / max(ln[i], 1e-12)
+
+
+def cord_label(identity, line, label_of, *, toward=(0.0, 0.0, 1.0)):
+    """A masking-tape flag on the cable whose centreline `line` starts at a
+    plug's boot: tape wrapped round the jacket TAPE_FROM_BOOT up it and
+    folded on itself into a flag standing off it (as near `toward`, the
+    side it is read from, as the cable allows): [wrap, flag] MachineParts.
+    The text is the cable's own, held once on its run (`label_of`, the
+    run's cord_label): both ends' flags name it and the face it is written
+    on (label_face_m), never a copy of it."""
+    at, t = _along(line, TAPE_FROM_BOOT)
+    side = np.asarray(toward, np.float64) - t * float(np.dot(toward, t))
+    if np.linalg.norm(side) < 1e-6:
+        side = np.cross(t, (0.0, 1.0, 0.0))
+    side = side / np.linalg.norm(side)
+    r = COAX_RADIUS + TAPE_THICK
+    wrap = MachinePart(
+        f"{identity}.wrap", "structural-member", tuple(at.tolist()), (r, r, 0.5 * TAPE_WIDTH), mass_kg=0.0003,
+        material="masking-tape", part_role="cord-label-wrap",
+        attributes={"shape": "drum", "drum_axis": t.tolist(), "drum_radius_m": r, "drum_length_m": TAPE_WIDTH})
+    centre = at + side * (r + 0.5 * FLAG_LENGTH)
+    normal = np.cross(t, side)
+    flag = MachinePart(
+        f"{identity}", "structural-member", tuple(centre.tolist()),
+        (0.5 * FLAG_LENGTH, 0.5 * TAPE_WIDTH, TAPE_THICK), mass_kg=0.0002, material="masking-tape",
+        part_role="cord-label",
+        attributes={"box_axes": [side.tolist(), t.tolist(), normal.tolist()], "label_of": label_of,
+                    "label_face_m": {"centre": (centre + normal * TAPE_THICK).tolist(), "normal": normal.tolist(),
+                                     "up": t.tolist(), "half_m": [0.5 * FLAG_LENGTH, 0.5 * TAPE_WIDTH]}})
+    return [wrap, flag]
+
 
 def plug_box(port):
     """The axis-aligned box a plug in socket `port` occupies: an obstacle for
@@ -53,11 +133,16 @@ def machine_box(doc, placement=None):
 
 
 def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, boxes=(), baked=False,
-              tolerance_m=0.0002):
+              tolerance_m=0.0002, band=None, label=None, length=None):
     """A BNC patch cable from socket port `a` to socket port `b` (each a port
     record: identity, position, direction out of its panel, role
     "bnc-centre"), routed when made, draped over any of `boxes` (machine
-    and other plugs' boxes, plug_box / machine_box) its hanging route meets."""
+    and other plugs' boxes, plug_box / machine_box) its hanging route meets.
+    `band`: a BAND_COLOURS colour for the band on both plugs (None, none);
+    `label`: the cable's cord label, written once on its run and flagged in
+    masking tape near both plugs (None, no tape). `length`: None, the route
+    with `slack_fraction`; "stock", the shortest stock length covering the
+    route (stock_length; a baked cable's default); or metres."""
     ends = []
     for name, port in (("a", a), ("b", b)):
         if port.get("port_role", port.get("role")) != "bnc-centre":
@@ -70,9 +155,17 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
     tails = [e[4] for e in ends]
     route = relaxed_cable_route(tails[0], tails[1], slack_fraction=slack_fraction,
                                 samples=samples, floor_y=floor_y, boxes=boxes)
+    if band is not None and band not in BAND_COLOURS:
+        raise ValueError(f"{identity}: band {band!r}: one of {BAND_COLOURS}")
     if baked:
-        return _baked_bnc_cable(identity, a, b, ends, route_length_m(route), slack_fraction=slack_fraction,
-                                floor_y=floor_y, boxes=boxes, tolerance_m=tolerance_m)
+        if length is None or length == "stock":
+            run_m = stock_length(route_length_m(relaxed_cable_route(tails[0], tails[1], slack_fraction=0.0,
+                                                                    samples=samples, floor_y=floor_y,
+                                                                    boxes=boxes)))
+        else:
+            run_m = float(length)
+        return _baked_bnc_cable(identity, a, b, ends, run_m, slack_fraction=slack_fraction,
+                                floor_y=floor_y, boxes=boxes, tolerance_m=tolerance_m, band=band, label=label)
     parts = []
     for name, port, at, out, tail in ends:
         centre = at + out * 0.5 * (PLUG_LENGTH + RELIEF_LENGTH)
@@ -83,11 +176,23 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
             attributes={"shape": "drum", "drum_axis": out.tolist(), "drum_radius_m": PLUG_RADIUS,
                         "drum_length_m": PLUG_LENGTH + RELIEF_LENGTH, "connector": "BNC",
                         "connector_gender": "male", "connected_to": port["identity"]}))
+        if band is not None:
+            parts.append(MachinePart(
+                f"{identity}.plug_{name}.band", "structural-member",
+                tuple((at + out * (PLUG_LENGTH + 0.5 * BAND_LENGTH)).tolist()),
+                (PLUG_RADIUS + BAND_PROUD,) * 2 + (0.5 * BAND_LENGTH,), mass_kg=0.0005,
+                material=f"cable-band-{band}", part_role="cable-band",
+                attributes={"shape": "drum", "drum_axis": out.tolist(),
+                            "drum_radius_m": PLUG_RADIUS + BAND_PROUD, "drum_length_m": BAND_LENGTH}))
     length = route_length_m(route)
-    run = MachineLine(f"{identity}.run", parts[0].identity, parts[1].identity,
+    if label is not None:
+        for name, line in (("a", route), ("b", route[::-1])):
+            parts += cord_label(f"{identity}.label_{name}", line, f"{identity}.run")
+    run = MachineLine(f"{identity}.run", f"{identity}.plug_a", f"{identity}.plug_b",
                       constraint="flexible-cable", radius=COAX_RADIUS, circuit_identity=identity,
                       material="pvc-insulation",
                       attributes={"waypoints": [list(p) for p in route], "cable_length_m": length,
+                                  "band": band, "cord_label": label,
                                   "slack_fraction": slack_fraction, "cable": "RG-58 coax",
                                   "transport_domain": "signal-electrical", "routed": True,
                                   "connects": [a["identity"], b["identity"]]})
@@ -95,22 +200,48 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
                    lines=[run], note="RG-58 coax between two BNC plugs, hung as a catenary.")
 
 
-def _baked_bnc_cable(identity, a, b, ends, length, *, slack_fraction, floor_y, boxes, tolerance_m):
+def _baked_bnc_cable(identity, a, b, ends, length, *, slack_fraction, floor_y, boxes, tolerance_m, band, label):
     """The same cable at its rest (cable_bake): turned plugs with their
     knurled sleeves and ribbed boots, the jacket swept along the rested
     centreline, cut to `tolerance_m` (the reference is kept beside it, for a
     live cable to settle towards). The run between the plugs is the same
     circuit; the jacket draws it."""
     import cable_bake as cb
+    # straight plugs first; an end whose rest bends tighter than the cable's
+    # minimum radius near its plug takes a right-angle plug instead, its arm
+    # leaving the way the cable was going, and the cable is relaxed again
+    elbows = {}
+    for _ in range(3):
+        tails = []
+        for name, port, at, out, _ in ends:
+            if name in elbows:
+                tails.append((cb.elbow_tail(at, out, elbows[name]), elbows[name]))
+            else:
+                tails.append((at + out * cb.BOOT[1], out))
+        (ta, oa), (tb, ob) = tails
+        rested, report = cb.baked(ta, oa, tb, ob, length, cable="RG-58", floor_y=floor_y, boxes=boxes)
+        tight = [name for name, r in zip(("a", "b"), cb.end_bend_radii(rested))
+                 if r < cb.min_bend_radius("RG-58") and name not in elbows]
+        if not tight:
+            break
+        for name in tight:
+            i = 0 if name == "a" else -1
+            j = min(int(cb.END_CHECK_M / max(report["link_m"], 1e-9)), len(rested) - 1)
+            far = rested[j] if name == "a" else rested[-1 - j]
+            _n, _p, at, out, _t = next(e for e in ends if e[0] == name)
+            # dressed down, as a rack's right-angle plugs are; toward the far
+            # end where the socket itself faces up or down
+            toward = (0.0, -1.0, 0.0) if abs(out[1]) < 0.7 else np.asarray(far) - np.asarray(rested[i])
+            elbows[name] = cb.elbow_exit(out, toward)
     parts = []
-    tails = []
     for name, port, at, out, _ in ends:
-        plug = cb.bnc_plug_parts(f"{identity}.plug_{name}", at, out, COAX_RADIUS,
-                                 connected_to=port["identity"])
-        parts += plug
-        tails.append((at + out * cb.BOOT[1], out))
-    (ta, oa), (tb, ob) = tails
-    rested, report = cb.baked(ta, oa, tb, ob, length, cable="RG-58", floor_y=floor_y, boxes=boxes)
+        if name in elbows:
+            parts += cb.bnc_elbow_parts(f"{identity}.plug_{name}", at, out, elbows[name], COAX_RADIUS,
+                                        connected_to=port["identity"], band=band)
+        else:
+            parts += cb.bnc_plug_parts(f"{identity}.plug_{name}", at, out, COAX_RADIUS,
+                                       connected_to=port["identity"], band=band)
+    report["elbows"] = sorted(elbows)
     line, sides, err = cb.reduce(rested, COAX_RADIUS, tolerance_m)
     centre = line.mean(axis=0)
     half = np.maximum(0.5 * (line.max(axis=0) - line.min(axis=0)), COAX_RADIUS)
@@ -121,12 +252,17 @@ def _baked_bnc_cable(identity, a, b, ends, length, *, slack_fraction, floor_y, b
                     "sweep_radius_m": COAX_RADIUS, "sweep_sides": sides, "sweep_error_m": err,
                     "rested_points_m": rested.tolist(), "rest": report, "in_view": True})
     parts.append(jacket)
-    run = MachineLine(f"{identity}.run", parts[0].identity, parts[3].identity,
+    if label is not None:
+        for name, pts in (("a", rested), ("b", rested[::-1])):
+            parts += cord_label(f"{identity}.label_{name}", pts, f"{identity}.run")
+    run = MachineLine(f"{identity}.run", f"{identity}.plug_a", f"{identity}.plug_b",
                       constraint="flexible-cable", radius=COAX_RADIUS, circuit_identity=identity,
                       material="pvc-insulation",
                       attributes={"waypoints": rested.tolist(), "cable_length_m": length,
                                   "slack_fraction": slack_fraction, "cable": "RG-58 coax",
+                                  "stock_length_ft": round(length / 0.3048, 2),
                                   "transport_domain": "signal-electrical", "routed": True, "baked": True,
+                                  "band": band, "cord_label": label,
                                   "drawn_by": jacket.identity,
                                   "connects": [a["identity"], b["identity"]]})
     return Machine(identity, "BNC patch cable", power="passive", medium="electrical", parts=parts,

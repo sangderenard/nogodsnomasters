@@ -156,7 +156,8 @@ def _rack_support(name, machine, at, u, rack_meta, rack_units):
     at the back: chassis slides when its sides are tapped for them, else a
     pair of support angles under its case, front rails to rear (rack_parts).
     An assembly of inserts rests on its host's pan, the widest one; a
-    machine with no pan at all is held by its ears alone."""
+    machine with no pan at all, or whose case leaves no room under it for a
+    ledge, is held by its ears alone."""
     graph = machine.build_graph()
     pans = [n for n in graph["nodes"] if n.get("hull") == "bottom-pan"]
     pan = max(pans, key=lambda n: n["body_half_extent_m"][0], default=None)
@@ -175,13 +176,18 @@ def _rack_support(name, machine, at, u, rack_meta, rack_units):
         ledge_top = pan["reference_position"][1] - pan["body_half_extent_m"][1] + at[1]
         # a half-rack unit has a rail on its outer side only
         sides = ("left", "right") if rack_meta.get("width", 1.0) == 1.0 else (rack_meta.get("side"),)
-        parts, lines = rack.support_angles(name, u, units_tall, ledge_top, rack_units=rack_units, sides=sides)
+        try:
+            parts, lines = rack.support_angles(name, u, units_tall, ledge_top, rack_units=rack_units, sides=sides)
+        except ValueError:
+            # its case sits on its lowest unit's edge: no ledge fits under
+            # it, and it is held by its ears (and the unit below) alone
+            return None
     m.parts, m.lines = parts, lines
     return m
 
 
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
-                 cabinet=None):
+                 cabinet=None, dressed=False):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -198,7 +204,13 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
 
     `cabinet`: None for an open rack, or the door's opening in degrees for a
     rack closed in a cabinet (rack_cabinet). In a cabinet the instruments
-    hang at the top of the rack and steel blanks fill the units under them."""
+    hang at the top of the rack and steel blanks fill the units under them.
+
+    `dressed`: the patch cables as built and hung: stock lengths, each
+    relaxed to rest and baked (cable_bake), turned plugs (a right-angle one
+    where a straight plug would bend the cable too tight), a colour band
+    dealt from the palette on both plugs and a masking-tape label at each
+    end naming the cable once."""
     def depth(row):
         return max(float(np.subtract(*machine_box(machine.build_graph())[::-1])[2]) for _name, machine in row)
 
@@ -249,9 +261,14 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     machines = [machine_box(doc, pl.name) for pl in placements if pl.name not in ("rack", "cabinet")]
     plugs = {(name, end): plug_box(ports[socket]) for name, a, b, _s in patches
              for end, socket in (("a", a), ("b", b))}
+    dress = {}
+    if dressed:
+        from bench_cables import band_colour, jack_name
+        dress = {name: {"baked": True, "band": band_colour(i), "label": f"{jack_name(a)} > {jack_name(b)}"}
+                 for i, (name, a, b, _s) in enumerate(patches)}
     cables = [Placement(name, bnc_cable(name, ports[a], ports[b], slack_fraction=slack,
                                         boxes=machines + [box for (other, _e), box in plugs.items()
-                                                          if other != name]),
+                                                          if other != name], **dress.get(name, {})),
                         (0.0, 0.0, 0.0))
               for name, a, b, slack in patches]
     # a cord from the strip to every instrument's inlet (rack_power), routed
@@ -386,7 +403,7 @@ def _rack_rows(needle_left=0.0, needle_right=0.0, lcd_glyphs=None, lcd_k=None):
 
 
 def whole_bench(*, cabled=True, needle_left=0.0, needle_right=0.0,
-                lcd_glyphs=None, lcd_k=None, control_angles=None):
+                lcd_glyphs=None, lcd_k=None, control_angles=None, dressed=False):
     """Every instrument in its rack form in a 16U rack, a bookshelf speaker
     each side."""
     machine = racked_bench(
@@ -400,7 +417,7 @@ def whole_bench(*, cabled=True, needle_left=0.0, needle_right=0.0,
         16, _rack_rows(needle_left, needle_right, lcd_glyphs, lcd_k), WHOLE_PATCHES,
         beside=(("speaker_left", lambda _height: speaker.speaker_cabinet("left"), -1),
                 ("speaker_right", lambda _height: speaker.speaker_cabinet("right"), 1)),
-        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP})
+        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP}, dressed=dressed)
     if control_angles:
         from rack_control_pose import pose_knob
         for identity, angle in control_angles.items():
