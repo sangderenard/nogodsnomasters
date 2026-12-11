@@ -23,6 +23,7 @@ photographed ahead of them.
 """
 from __future__ import annotations
 
+import connector_grid
 import lab_instrument as lab
 import modular_assembly as modular
 import tone_generator_parts as tone
@@ -70,9 +71,23 @@ def rack_chassis(identity, label, note, *, units, depth, law=None, rated_w=15.0)
     return m, (0.0, lab.front_y(front_half)), depth
 
 
-def rear_row(identity, sockets, y, depth, *, left=-0.17, right=0.12):
+#: what the mains end of a back holds (lab_instrument.mounted, fit_ground_block):
+#: a BNC row stops this far short of the nearest of them
+POWER_END_ROLES = ("power-inlet", "ground-terminal-block")
+POWER_END_CLEAR = 0.014
+
+
+def rear_row(identity, sockets, y, depth, *, left=-0.17, right=0.12, host=None):
     """BNCs on the back, left to right from `left` to `right` at height `y`:
-    each (name, label, column, flow)."""
+    each (name, label, column, flow). Given the `host` machine, the row ends
+    short of its mains end (its inlet, rocker and ground terminal block,
+    fitted with the chassis), however far `right` asks."""
+    if host is not None:
+        ends = [p.position[0] - p.half_extent_m[0] for p in host.parts if p.part_role in POWER_END_ROLES]
+        if ends:
+            right = min(right, min(ends) - POWER_END_CLEAR)
+    if len(sockets) > 1 and right <= left:
+        raise ValueError(f"{identity}: no room on its back for {len(sockets)} BNCs left of its mains end")
     pitch = (right - left) / max(len(sockets) - 1, 1)
     return [lab.bnc_jack(identity, name, left + k * pitch, y, -depth, BACK, label=text,
                          carries=column, flow=flow)
@@ -262,9 +277,8 @@ def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0)):
     mx = left + 2 * tone.FASCIA_HALF[0] + gap + 0.5 * MATRIX_PITCH
     _port(front, "matrix_seat", "structural-mount", (mx, centres[0], face), AXIS, 0.004,
           role="seat:matrix")
-    host.parts += rear_row(identity, [
-        ("ref_input", "REF IN 10 MHz", "ref", "in"), ("ref_output", "REF OUT 10 MHz", "ref", "out")],
-        cy, 0.14, left=-0.05, right=-0.02)
+    host.parts += connector_grid.rear_grid(host, identity, [
+        ("ref_input", "REF IN 10 MHz", "ref", "in"), ("ref_output", "REF OUT 10 MHz", "ref", "out")])
     fits = []
     for (name, labels), f in zip(rows, frequencies):
         glyphs, kilo = lcd_digits.frequency_state(f)
@@ -333,7 +347,7 @@ def fader_unit(identity, label, note, law, *, knobs, bands=BANDS, rear, units=2,
         host.lines += [*lines, _contact(f"{identity}.fascia_holds_band_{k + 1}", fascia.identity,
                                         parts[0].identity)]
         x += FADER_PITCH
-    host.parts += rear_row(identity, rear, cy, depth, left=-0.19, right=0.10)
+    host.parts += connector_grid.rear_grid(host, identity, rear)
     return host
 
 

@@ -6,7 +6,7 @@ runs; the machine page's photographs are Studio Phong's (build_bench_page).
 
     npm install                       # once, here: three and playwright
     python snap.py <catalogue key> <out.png> [yaw=-15 pitch=10 fov=20 fit=1.12 w=1600 h=1000]
-                   [tx= ty= tz=: aim that far (m) from the machine's centre] [detail=full | bnc=detailed] [strip=wrapper,back_panel]
+                   [tx= ty= tz=: aim that far (m) from the machine's centre] [detail=full | bnc=detailed] [case=off] [strip=back_panel]
 
 The key is one of studio_parts.instrument_builders(). Needs turing beside the
 workspace (MARBLE_TURING_ROOT, default ../../turing) for material_catalog.
@@ -63,6 +63,18 @@ if __name__ == "__main__":
     elif view.pop("bnc", "simple") == "detailed":
         import lab_instrument
         machine = lab_instrument.with_detailed_bnc(machine)
+    levels = view.pop("levels", "")
+    if levels:
+        # levels=meter_left_db:-12,route:2 -- each lit part lit or dark as its
+        # column reads (led_parts.lit_state); a column not named is dark
+        import led_parts
+        from modular_assembly import AssembledMachine
+        values = {k: float(v) for k, v in (kv.rsplit(":", 1) for kv in levels.split(","))}
+        machine = AssembledMachine(machine.identity, machine.label, machine.note,
+                                   led_parts.lit_state(machine.build_graph(), values))
+    if view.pop("case", "on") == "off":
+        import lab_instrument
+        machine = lab_instrument.with_case_open(machine)
     strip = [w for w in view.pop("strip", "").split(",") if w]
     if strip:
         # a reference view with the named parts lifted off (strip=wrapper,back_panel:

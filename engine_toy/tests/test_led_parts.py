@@ -95,3 +95,55 @@ def test_light_detail_is_idempotent_and_keeps_every_indicator():
     assert len(once["nodes"]) == len(twice["nodes"]) > len(doc["nodes"])
     ids = lambda d: {n["identity"] for n in d["nodes"] if n.get("part_role") == "indicator"}
     assert ids(doc) == ids(once)
+
+
+def test_light_groups_reach_the_obj_under_each_placement():
+    import machine_obj
+    import studio_parts
+    entry = studio_parts.studio_part("led-meter", led_parts.led_meter())
+    obj, _ = machine_obj.part_obj(entry)
+    groups = {line[len("g light:"):] for line in obj.splitlines() if line.startswith("g light:")}
+    assert groups == {f"led-meter.ladder_{c}:{z}" for c in ("left", "right") for z in ("green", "amber", "red")}
+
+
+def test_a_button_is_one_light_group_cap_crown_and_window():
+    doc = fasteners.detailed(led_parts.signal_router().build_graph())
+    members = [n for n in doc["nodes"] if n.get("light_group") == "signal-router.button_select_0"]
+    assert {n["identity"].rsplit(".", 1)[1] for n in members} == {"button_select_0", "lamp_select_0", "crown"}
+    assert len({n["material"] for n in members}) == 1
+
+
+def test_case_off_lifts_the_covers_and_shares_the_air():
+    import lab_instrument
+    doc = fasteners.detailed(led_parts.signal_router().build_graph())
+    assert lab_instrument.case_state(doc) == {"": "closed"}
+    opened = lab_instrument.case_open(doc)
+    assert lab_instrument.case_state(opened) == {"": "open"}
+    left = {n["identity"] for n in opened["nodes"]}
+    assert not any(n.get("hull") in lab_instrument.COVER_HULLS for n in opened["nodes"])
+    assert not any(".back_screw_" in i for i in left)
+    assert {"signal-router.front_panel", "signal-router.back_panel", "signal-router.case"} <= left
+    assert next(n for n in opened["nodes"] if n.get("hull") == "bottom-pan")["air_volume"] == "shared"
+    for e in opened["edges"]:
+        assert e["a"] in left and e["b"] in left
+    assert lab_instrument.case_open(opened)["nodes"] == opened["nodes"]
+
+
+def test_no_rear_bnc_lands_in_the_mains_end():
+    import synth_rack_parts as srp
+    builders = {**srp.SYNTH_RACK_PARTS, **led_parts.LED_PARTS}
+    checked = 0
+    for key, build in builders.items():
+        nodes = build().build_graph()["nodes"]
+        unit = lambda n: n["identity"].rsplit("/", 1)[0] if "/" in n["identity"] else ""
+        ends = [n for n in nodes if n.get("part_role") in srp.POWER_END_ROLES]
+        jacks = [n for n in nodes if n.get("part_role") == "bnc-jack"]
+        for j in jacks:
+            for e in ends:
+                if unit(j) != unit(e) or abs(j["reference_position"][2] - e["reference_position"][2]) > 0.02:
+                    continue   # another unit's, or not on the same back
+                checked += 1
+                gap = (abs(j["reference_position"][0] - e["reference_position"][0])
+                       - j["body_half_extent_m"][0] - e["body_half_extent_m"][0])
+                assert gap > 0.003, (key, j["identity"], e["identity"], gap)
+    assert checked

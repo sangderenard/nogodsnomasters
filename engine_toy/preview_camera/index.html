@@ -43,14 +43,20 @@ const fill=new THREE.DirectionalLight(0xe6eeff,0.7); fill.position.set(c.x+3,c.y
 // lights=emit: Studio's way. The room and the lamps dim to `ambient` (a
 // trace), and every emissive body is a point light at its emitting area's
 // area-weighted centroid, its power its area (studio_phong_lights.js), softened
-// by the area as Studio's shader does; group=material merges a material's
-// bodies into one light at their joint centroid. window.LIGHTS = the count.
+// by the area as Studio's shader does. As Studio: every body is its own light,
+// unless there are more than `maxlights` (100; reference=1 takes the ceiling
+// out), when a declared group's bodies of one material (OBJ `g light:<name>`)
+// join into one light at their joint centroid. group=material merges by
+// material alone. window.LIGHTS = the count.
 if(q.get('lights')==='emit'){
   const amb=+(q.get('ambient')||0.03), gain=+(q.get('gain')||1);
   scene.background=new THREE.Color(0x0b0b0c); scene.environmentIntensity*=amb;
   scene.traverse(o=>{ if(o.isLight) o.intensity*=amb; }); floor.material.color.set(0x2a2824);
   obj.updateMatrixWorld(true);
   const groups=new Map(), byMat=q.get('group')==='material';
+  const budget=q.get('reference')?Infinity:+(q.get('maxlights')||100);
+  let pieces=0; obj.traverse(o=>{ if(o.isMesh&&(Array.isArray(o.material)?o.material[0]:o.material).emissiveIntensity) pieces++; });
+  const joinDeclared=pieces>budget;
   obj.traverse(o=>{ if(!o.isMesh) return;
     const m=Array.isArray(o.material)?o.material[0]:o.material;
     if(!m.emissiveIntensity) return;
@@ -62,7 +68,7 @@ if(q.get('lights')==='emit'){
       const t=new THREE.Triangle(a,b,d), ar=t.getArea(); if(!(ar>0)) continue;
       area+=ar; w.addScaledVector(t.getMidpoint(new THREE.Vector3()),ar); }
     if(!(area>0)) return;
-    const k=byMat?m.name:o.uuid, g=groups.get(k)||{area:0,w:new THREE.Vector3(),color:m.emissive.clone()};
+    const k=byMat?m.name:(joinDeclared&&o.name.startsWith('light:')?o.name+'|'+m.name:o.uuid), g=groups.get(k)||{area:0,w:new THREE.Vector3(),color:m.emissive.clone()};
     g.area+=area; g.w.add(w); groups.set(k,g); });
   for(const g of groups.values()){
     const L=new THREE.PointLight(g.color, gain*g.area, 0, 2);   // candela per m^2 of emitter: about 1 at 1 cm from a 1 cm^2 lamp

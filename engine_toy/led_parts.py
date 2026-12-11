@@ -20,12 +20,15 @@ from __future__ import annotations
 import copy
 
 import lab_instrument as lab
+import connector_grid
 import synth_rack_parts as srp
 from light_table_parts import AXIS, _contact
 from machines import Machine, MachinePart
 
 LENS = {"green": "led-lens-green", "amber": "led-lens-amber", "red": "led-lens-red",
         "white": "lamp-lens-white"}
+#: each lens dark: tinted glass with no emission (lit_state)
+DARK = {lit: lit + "-off" for lit in LENS.values()}
 #: a 3 mm round LED: its lens's radius and how far it stands proud; its holder
 LED_R, LED_PROUD, HOLDER_R = 0.0015, 0.0027, 0.0026
 #: a bar meter's segment (half along the bar, half across, proud) and pitch
@@ -72,7 +75,8 @@ def led_ladder(identity, name, x0, y, face_z, column, *, scale=METER_SCALE, labe
                           (x0 + k * SEGMENT_PITCH, y, face_z + 2 * hz + SEGMENT_HALF[2]), SEGMENT_HALF,
                           mass_kg=0.00005, material=LENS[c], part_role="indicator",
                           attributes={"indicator": {"column": column, "threshold": float(db)},
-                                      "led": {"form": "segment", "colour": c}})
+                                      "led": {"form": "segment", "colour": c},
+                                      "light_group": f"{identity}.ladder_{name}:{c}"})
         parts.append(seg)
         lines.append(_contact(f"{identity}.ladder_{name}_holds_{k}", housing.identity, seg.identity))
     return parts, lines
@@ -88,11 +92,13 @@ def lit_button(identity, name, x, y, face_z, colour, attributes, indicator):
                         material="black_matte_paint", part_role="button-bezel")
     cap = MachinePart(f"{identity}.button_{name}", "structural-member", (x, y, face_z + 0.0016 + cz),
                       (cx, cy, cz), mass_kg=0.001, material=LENS[colour], part_role="control-button",
-                      attributes={**attributes, "led": {"form": "button", "colour": colour}})
+                      attributes={**attributes, "led": {"form": "button", "colour": colour},
+                                  "light_group": f"{identity}.button_{name}"})
     lamp = MachinePart(f"{identity}.lamp_{name}", "structural-member",
                        (x, y, face_z + 0.0016 + 2 * cz + 0.00005), (cx - 0.0008, cy - 0.0008, 0.00005),
                        mass_kg=0.00001, material=LENS[colour], part_role="indicator",
-                       attributes={"indicator": dict(indicator), "led": {"form": "window", "colour": colour}})
+                       attributes={"indicator": dict(indicator), "led": {"form": "window", "colour": colour},
+                                   "light_group": f"{identity}.button_{name}"})
     return [bezel, cap, lamp], [_contact(f"{identity}.bezel_holds_{name}", bezel.identity, cap.identity),
                                 _contact(f"{identity}.cap_lamp_{name}", cap.identity, lamp.identity)]
 
@@ -116,9 +122,8 @@ def led_meter():
         parts, lines = led_ladder(identity, c, x0, cy + dy, fz, f"meter_{c}_db", label=c[0].upper())
         m.parts += parts
         m.lines += lines
-    m.parts += srp.rear_row(identity, [("in_left", "IN L", "in_left", "in"),
-                                       ("in_right", "IN R", "in_right", "in")],
-                            cy, face)
+    m.parts += connector_grid.rear_grid(m, identity, [("in_left", "IN L", "in_left", "in"),
+                                       ("in_right", "IN R", "in_right", "in")])
     return m
 
 
@@ -153,8 +158,8 @@ def signal_router(inputs=8):
     xo = x_first + inputs * pitch
     m.parts.append(led(identity, "sig_out", xo, cy, fz, "green",
                        {"column": "out_db", "threshold": law.SIG_THRESHOLD_DB}, label="OUT"))
-    m.parts += srp.rear_row(identity, [(f"in_{k}", f"IN {k + 1}", f"in_{k}", "in") for k in range(inputs)]
-                            + [("out", "OUT", "out", "out")], cy, face)
+    m.parts += connector_grid.rear_grid(m, identity, [(f"in_{k}", f"IN {k + 1}", f"in_{k}", "in")
+                                                     for k in range(inputs)] + [("out", "OUT", "out", "out")])
     return m
 
 
@@ -273,7 +278,8 @@ def _button_dress(doc, cap):
                         (hx + 0.0004, hy + 0.0004, 0.0001), mass_kg=1e-6, material="black_matte_paint",
                         part_role="led-dress"),
             MachinePart(f"{cap['identity']}.crown", "structural-member", (c[0], c[1], c[2] + hz - 0.0004),
-                        (hx, hy, 0.0004), mass_kg=1e-6, material=cap["material"], part_role="led-dress")]
+                        (hx, hy, 0.0004), mass_kg=1e-6, material=cap["material"], part_role="led-dress",
+                        attributes={k: cap[k] for k in ("light_group",) if cap.get(k)})]
 
 
 def detailed_lights(doc):
@@ -307,4 +313,50 @@ def detailed_lights(doc):
         added_edges += graph["edges"]
     doc["nodes"] = list(doc["nodes"]) + added_nodes
     doc["edges"] = list(doc.get("edges", [])) + added_edges
+    return doc
+
+
+# ---------------------------------------------------------------------
+#  LIT OR DARK, FROM THE LAW'S COLUMNS
+# ---------------------------------------------------------------------
+def is_lit(indicator, values):
+    """Whether an indicator declaration ({column, threshold[, below]}, or
+    above False: lit under the threshold) is lit with its column at
+    `values[column]`. A column `values` does not name is dark."""
+    v = values.get(indicator["column"])
+    if v is None:
+        return False
+    if indicator.get("above") is False:
+        return v < indicator["threshold"]
+    return v >= indicator["threshold"] and ("below" not in indicator or v < indicator["below"])
+
+
+def lit_state(doc, values):
+    """`doc` (a machine's graph, simple or detailed) with each lit part lit or
+    dark as its indicator reads `values` (column -> value): a dark one's lens
+    swapped for its dark glass (DARK). A lamp button's cap and crown follow
+    their window (one light group). Columns are named as the machine's own
+    (a placed machine's under its placement: "unit/meter_left_db" also
+    matches)."""
+    import copy
+    doc = copy.deepcopy(doc)
+
+    def value_for(node):
+        ind = node["indicator"]
+        unit = node["identity"].rsplit("/", 1)[0] + "/" if "/" in node["identity"] else ""
+        return {ind["column"]: values[unit + ind["column"]]} if unit + ind["column"] in values else values
+
+    lit_groups, dark_groups = set(), set()
+    for n in doc["nodes"]:
+        if n.get("indicator") and (n.get("material") in DARK or n.get("material") in DARK.values()):
+            lit = is_lit(n["indicator"], value_for(n))
+            base = n["material"][:-4] if n["material"].endswith("-off") else n["material"]
+            n["material"] = base if lit else DARK[base]
+            if n.get("light_group"):
+                (lit_groups if lit else dark_groups).add(n["light_group"])
+    for n in doc["nodes"]:
+        g = n.get("light_group")
+        if g and not n.get("indicator") and (g in lit_groups or g in dark_groups):
+            base = n["material"][:-4] if n["material"].endswith("-off") else n["material"]
+            n["material"] = base if g in lit_groups else DARK[base]
     return doc

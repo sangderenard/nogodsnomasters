@@ -76,7 +76,13 @@ def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
         rows = [t for t in range(len(owner)) if owner[t] == index]
         if not rows:
             continue
-        out.append(f"o {body['identity']}\nusemtl {body['studio_material']}\n")
+        out.append(f"o {body['identity']}\n")
+        if body.get("light_group"):
+            # Studio's light group (obj_assets): placed copies of a machine keep
+            # their own, so the group is named under the body's placement
+            where = body["identity"].rsplit("/", 1)[0] + "/" if "/" in body["identity"] else ""
+            out.append(f"g light:{where}{body['light_group']}\n")
+        out.append(f"usemtl {body['studio_material']}\n")
         for t in rows:
             for corner in range(3):
                 i = 9 * t + 3 * corner

@@ -100,6 +100,9 @@ DECLARATIONS = ("door_closed_m", "emitter", "optic", "apertures", "context_spher
                 # lit parts (led_parts): an LED's form and colour, a bar meter's scale, the
                 # value a radio button sets on its column
                 "led", "led_ladder", "control_value",
+                # the light a lit part joins when a photograph's lights run short
+                # (Studio: one light per group and material, else one per piece)
+                "light_group",
                 # panel connectors: what a socket is and carries
                 "connector", "connector_gender", "connector_flow", "carries",
                 # a switched input's normal: the column it reads with nothing plugged in

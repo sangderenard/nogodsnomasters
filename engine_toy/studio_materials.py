@@ -92,6 +92,11 @@ BRIDGE = {
     "led-lens-amber": {"studio": "rack_led_amber", "optical": None, "milspec": None, "em": None},
     "led-lens-red": {"studio": "rack_led_red", "optical": None, "milspec": None, "em": None},
     "lamp-lens-white": {"studio": "rack_lamp_white", "optical": None, "milspec": None, "em": None},
+    # the same lenses dark (led_parts.lit_state): tinted glass, no emission
+    "led-lens-green-off": {"studio": "rack_led_green_off", "optical": None, "milspec": None, "em": None},
+    "led-lens-amber-off": {"studio": "rack_led_amber_off", "optical": None, "milspec": None, "em": None},
+    "led-lens-red-off": {"studio": "rack_led_red_off", "optical": None, "milspec": None, "em": None},
+    "lamp-lens-white-off": {"studio": "rack_lamp_white_off", "optical": None, "milspec": None, "em": None},
     "white-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None,
                      "em": None},
     "vu-dial-card": {"studio": "vu_dial_gloss_white", "optical": None, "milspec": None,

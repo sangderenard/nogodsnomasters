@@ -188,7 +188,7 @@ def hull(identity, front_half, depth, *, opening=None):
     import fasteners
     screws = [fasteners.fastener(f"{identity}.back_screw_{k}", (x, base + y, head_z + 0.001),
                                  (0.0, 0.0, -1.0), thread=CASE_SCREW_THREAD, head="pan",
-                                 material="steel-plate", mass_kg=0.002)
+                                 material="steel-plate", mass_kg=0.002, attributes={"hull": "wrapper-screw"})
               for k, (x, y) in enumerate(spots)]
     feet = []
     for k, (sx, sz) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
@@ -886,3 +886,62 @@ def mains_contacts(part, x, y, face_z, facing, side):
                      np.asarray((0.0, 0.0, facing)), 0.002, False, fluid="electricity",
                      role=f"mains-{side}-{core}")
             for core in MAINS_CORES]
+
+
+# ---------------------------------------------------------------------
+#  THE CASE ON OR OFF
+# ---------------------------------------------------------------------
+#: what comes off with the cover: the folded wrapper (sides and top), its
+#: rear flanges and the screws through them into the back panel
+COVER_HULLS = ("wrapper", "wrapper-flange", "wrapper-screw")
+
+
+def _unit_of(identity):
+    """A part's unit: its placement in a composed bench or rack (the identity
+    before its last '/'), or "" in a machine on its own."""
+    return identity.rsplit("/", 1)[0] if "/" in identity else ""
+
+
+def case_open(doc, units=None):
+    """`doc` (a machine's graph) with the covers off: every unit's (or only
+    `units`', placements as compose names them, "" for a machine on its own)
+    wrapper, flanges and their screws lifted away, the panel, chassis and
+    everything inside left standing. Nothing stops a unit running open: it
+    costs the triangles of everything now in sight, and its air is no longer
+    its own. Each opened unit's bottom pan says so (`air_volume` "shared": its
+    interior is one volume with what it stands in, the rack or the room), and
+    `doc["case_open"]` lists the opened units. Idempotent."""
+    import copy
+    doc = copy.deepcopy(doc)
+    wanted = None if units is None else {str(u) for u in units}
+    gone, opened = set(), set(doc.get("case_open", ()))
+    for n in doc["nodes"]:
+        unit = _unit_of(n["identity"])
+        if wanted is not None and unit not in wanted:
+            continue
+        if n.get("hull") in COVER_HULLS:
+            gone.add(n["identity"])
+            opened.add(unit)
+    # and what a detail pass hung on them (a screw's washer: identity under its own)
+    gone |= {n["identity"] for n in doc["nodes"] if any(n["identity"].startswith(g + ".") for g in gone)}
+    doc["nodes"] = [n for n in doc["nodes"] if n["identity"] not in gone]
+    doc["edges"] = [e for e in doc.get("edges", []) if e.get("a") not in gone and e.get("b") not in gone]
+    for n in doc["nodes"]:
+        if n.get("hull") == "bottom-pan" and _unit_of(n["identity"]) in opened:
+            n["air_volume"] = "shared"
+    doc["case_open"] = sorted(opened)
+    return doc
+
+
+def case_state(doc):
+    """Each unit with a case in `doc` -> "open" or "closed"."""
+    units = {_unit_of(n["identity"]) for n in doc["nodes"] if n.get("hull") == "bottom-pan"}
+    opened = set(doc.get("case_open", ()))
+    return {u: "open" if u in opened else "closed" for u in sorted(units)}
+
+
+def with_case_open(machine, units=None):
+    """`machine` with its covers off (`case_open`)."""
+    from modular_assembly import AssembledMachine
+    return AssembledMachine(machine.identity, machine.label, machine.note,
+                            case_open(machine.build_graph(), units))
