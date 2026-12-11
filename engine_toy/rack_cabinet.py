@@ -26,6 +26,9 @@ import rack_parts as rack
 from light_table_parts import _box_mass, _contact, _machine
 from machines import MachinePart
 
+#: the cabinet's operating point as a machine of the bench: its door, closed (1) or open (0)
+PARAMS = {"door_closed": 1.0}
+
 #: how far in front of the front rails the door's glass stands: past the
 #: deepest knob and BNC plug on a panel
 DOOR_SETBACK = 0.10
@@ -103,7 +106,9 @@ def rack_cabinet(units, depth=rack.REAR_RAILS, *, door_open_deg=0.0):
     glass = _turned(f"{identity}.door_glass", at(0.5 * width, bottom + 0.5 * height),
                     glass_half, (u, y, n),
                     mass_kg=_box_mass((width, height, GLASS), 2500.0), material="smoked-glass",
-                    part_role="door-glass", attributes={"door_closed_m": closed})
+                    part_role="door-glass",
+                    # the cabinet is a machine of the bench, as an instrument is: its door is its control
+                    attributes={"door_closed_m": closed, "instrument": True})
     pull = _turned(f"{identity}.door_pull", at(width - 0.5 * STILE, bottom + 0.5 * height) + n * 0.022,
                    (0.006, 0.12, 0.006), (u, y, n), mass_kg=0.15, material="aluminium",
                    part_role="door-pull")

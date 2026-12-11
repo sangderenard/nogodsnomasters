@@ -61,6 +61,7 @@ KIND_PARAMETERS = {
     "av-receiver": lambda: dict(importlib.import_module("crt_amplifier").PARAMS),
     "vu-meter": lambda: dict(importlib.import_module("vu_meter_law").PARAMS),
     "power-strip": lambda: dict(importlib.import_module("power_strip_law").PARAMS),
+    "rack-cabinet": lambda: dict(importlib.import_module("rack_cabinet").PARAMS),
 }
 
 

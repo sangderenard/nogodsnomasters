@@ -16,7 +16,12 @@ Its law rows are one plugin Tool row per stage (`turing.law.<stage key>`),
 in the stage order inside the machine, which is how the machine computes a
 sample; what connects machines is the edges, not the rows.
 
-`bench_canvas(package, cables)` returns (canvas text, contacts, modules):
+The rack's power is a canvas of its own (bench_package's `canvases`): its
+laws (a module's CANVAS) and the sockets their columns use are on it and on
+no other, and it runs at its own speed. `canvas` picks which one to write;
+a placement is a module of every canvas it has stages or sockets on.
+
+`bench_canvas(package, cables, canvas)` returns (canvas text, contacts, modules):
 contacts maps each socket to [module, contact], so a host joins a cable it
 is given at run time (a page's re-patching) to the same ports; modules
 names each module's placement, by module index.
@@ -35,32 +40,36 @@ LAW_ROW = "turing.law."
 GRID = (480, 360)
 
 
-def law_sockets(package):
-    """{placement: (inputs, outputs)}: each instrument's ports, in identity
-    order: every socket a cable can join, whether or not a law reads it (a
-    reference socket is a port with an untyped contract)."""
+def law_sockets(package, canvas="bench"):
+    """{placement: (inputs, outputs)}: each instrument's ports on `canvas`,
+    in identity order: every socket a cable can join, whether or not a law
+    reads it (a reference socket is a port with an untyped contract)."""
     out = {p: ([], []) for p in package["instances"]}
     for ident in sorted(package["sockets"]):
         s = package["sockets"][ident]
-        if s["flow"] in ("in", "out"):
+        if s["flow"] in ("in", "out") and s.get("canvas", "bench") == canvas:
             out[s["placement"]][0 if s["flow"] == "in" else 1].append(ident)
     return out
 
 
-def bench_canvas(package, cables):
-    """The bench's KPN as CANVAS V4 text, and each law socket's [module, contact].
-    `cables` [{from, to}] are socket identities, either way round."""
+def bench_canvas(package, cables, canvas="bench"):
+    """`canvas`'s KPN as CANVAS V4 text, and each of its law sockets' [module,
+    contact]. `cables` [{from, to}] are socket identities, either way round;
+    those of other canvases are left out."""
     wire = dtype_to_wire(PACKET)
-    sockets = law_sockets(package)
+    sockets = law_sockets(package, canvas)
+    steps = [s for s in package["steps"] if s.get("canvas", "bench") == canvas]
+    placed = [(p, kind) for p, kind in package["instances"].items()
+              if any(s["placement"] == p for s in steps) or any(sockets[p])]
     doc = CanvasDocument()
     contacts = {}
-    for k, (placement, kind) in enumerate(package["instances"].items()):
+    for k, (placement, kind) in enumerate(placed):
         ins, outs = sockets[placement]
         x, y = 40 + (k % 4) * GRID[0], 80 + (k // 4) * GRID[1]
         rows = ([CanvasRow(kind=ROW_INPUT, tool=0) for _ in ins]
                 + [CanvasRow(kind=ROW_TOOL, tool=0, tool_origin=ORIGIN_PLUGIN,
                              plugin_id=f"{LAW_ROW}{s['key']}")
-                   for s in package["steps"] if s["placement"] == placement]
+                   for s in steps if s["placement"] == placement]
                 + [CanvasRow(kind=ROW_OUTPUT, tool=0) for _ in outs])
         doc.modules.append(CanvasModule(x=x, y=y, in_count=len(ins), out_count=len(outs),
                                         label=f"{placement} ({kind})", rows=rows))
@@ -72,7 +81,7 @@ def bench_canvas(package, cables):
     for cable in cables:
         a, b = cable["from"], cable["to"]
         if a not in contacts or b not in contacts:
-            continue                                  # a ground post: no port
+            continue                                  # a ground post, or another canvas's
         if package["sockets"][a]["flow"] == "in":
             a, b = b, a
         if package["sockets"][a]["flow"] != "out" or package["sockets"][b]["flow"] != "in":
@@ -81,4 +90,4 @@ def bench_canvas(package, cables):
         doc.edges.append(CanvasEdge(a_module=contacts[a][0], a_contact=contacts[a][1],
                                     b_module=contacts[b][0], b_contact=contacts[b][1],
                                     type_id=wire if law else UNTYPED))
-    return serialize_canvas(doc), contacts, list(package["instances"])
+    return serialize_canvas(doc), contacts, [p for p, _kind in placed]

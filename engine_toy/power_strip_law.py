@@ -21,6 +21,10 @@ import sympy as sp
 from circuit_law import nodal_law, phi
 from crt_law_kit import s
 
+#: the canvas these laws run on: the rack's power, its own canvas at its own
+#: speed, apart from the signal bench (bench_canvas)
+CANVAS = "power"
+
 #: outlets on the strip
 OUTLETS = 10
 

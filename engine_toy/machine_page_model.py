@@ -44,7 +44,7 @@ def bench_page_model(machine) -> dict:
     lports = bench_laws.law_ports(graph)
     for name, out, into in bench_laws.law_port_cables(graph):
         cables.append({"identity": f"{name}#{lports[out]['name']}", "from": out, "to": into,
-                       "carries": lports[out]["carries"]})
+                       "carries": lports[out]["carries"], "rides": name})
     return {"identity": graph["identity"], "label": graph.get("label", graph["identity"]),
             "instances": {p: {"kind": k} for p, k in composed["instances"].items()},
             "settings": settings, "cables": cables,

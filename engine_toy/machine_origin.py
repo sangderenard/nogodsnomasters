@@ -43,7 +43,8 @@ def kind_contracts(machine, package=None):
             eqs = module.stage_laws()[s["stage"]]
             laws[(kind, s["key"])] = eqs
             batch = getattr(module, "BATCH_ROWS", {}).get(s["stage"])
-            stages.append({"stage": s["key"], "run": s["run"], **({"batch": batch} if batch else {})})
+            stages.append({"stage": s["key"], "run": s["run"], "canvas": s["canvas"],
+                           **({"batch": batch} if batch else {})})
             for eq in eqs:
                 lhs = str(eq.lhs)
                 if lhs.endswith("_next"):
@@ -99,11 +100,17 @@ def write_origin(machine, root, views):
     if unknown:
         raise ValueError(f"{model['identity']}: its setup names settings it does not have: {unknown}")
     model["settings"].update(setup)
-    canvas, contacts, modules = bench_canvas.bench_canvas(package, model["cables"])
+    canvas, contacts, modules = bench_canvas.bench_canvas(package, model["cables"], "bench")
+    # every other canvas (the rack's power) is a network of its own, run on its own at its own speed
+    networks = {}
+    for name in package["canvases"][1:]:
+        text, where, placed = bench_canvas.bench_canvas(package, model["cables"], name)
+        networks[name] = {"canvas": text, "contacts": where, "modules": placed}
     kinds, laws, starts = kind_contracts(machine, package)
     return write_machine_origin(
         root, identity=model["identity"], label=model["label"], frame=package["frame"],
-        canvas=canvas, contacts=contacts, modules=modules, kinds=kinds, laws=laws, instances=package["instances"],
+        canvas=canvas, contacts=contacts, modules=modules, networks=networks, crossings=package["crossings"],
+        kinds=kinds, laws=laws, instances=package["instances"],
         settings={k: v for k, v in model["settings"].items() if v is not None},
         model=model, views=views, media_start=starts,
         audio=[{"placement": a["column"].split("__", 1)[0], "column": a["column"].split("__", 1)[1],

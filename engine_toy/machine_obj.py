@@ -185,7 +185,7 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
             # the cables and photographs behind it and takes no control input
             # through it while the door is closed.
             lo, hi = body["door_closed_m"]
-            regions.append({"id": ident, "role": "door",
+            regions.append({"id": ident, "role": "door", "setting": "door_closed",
                             "points_m": [list(turn(x, y, z)) for x in (lo[0], hi[0]) for y in (lo[1], hi[1])
                                          for z in (lo[2], hi[2])]})
             continue
@@ -195,7 +195,8 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
             doors = [b["identity"] for b in entry["bodies"] if b["role"] == "door-glass"]
             if len(doors) != 1:
                 raise ValueError(f"{entry['key']}: a door pull needs exactly one door glass, found {doors}")
-            regions.append({"id": ident, "role": "door-handle", "of": doors[0], "points_m": box(index)})
+            regions.append({"id": ident, "role": "door-handle", "of": doors[0], "setting": "door_closed",
+                            "points_m": box(index)})
             continue
         elif body["role"] == "media-drive":
             # a slot the page loads a file through: the medium and what it holds
@@ -232,6 +233,8 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
     nodes = {n["identity"]: n for n in entry["graph"]["nodes"]}
     faces = {p["part"]: p["direction"] for p in entry["ports"] if p["port_role"] == "screen-face"}
     for r in regions:
+        if r["role"] == "view":     # a frame the machine is shown in, from either side: it faces no way
+            continue
         body = nodes.get(r.get("of") if r["role"] in ("label", "pointer", "screen") else r["id"], {})
         if r["role"] == "label":
             normal = body["label_region"].get("normal", (0.0, 0.0, 1.0))

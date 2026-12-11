@@ -34,6 +34,7 @@ def photograph(turing_root, key, yaw, out_stem):
     turing_root = Path(turing_root)
     sys.path[:0] = [str(turing_root / "examples"), str(turing_root / "examples" / "meowdoku")]
     from meowdoku import obj_assets
+    from meowdoku import studio_phong
     from meowdoku.studio_phong import StudioPhongSettingsHost
     shot = json.loads((HERE / "bench_web" / "bench_shot.json").read_text())
     sys.path.insert(0, str(HERE))
@@ -68,9 +69,17 @@ def photograph(turing_root, key, yaw, out_stem):
         assets=str(turing_root / "build" / "meowdoku" / "web" / "assets.json"),
         defaults=str(turing_root / "examples" / "meowdoku" / "deploy" / "studio_defaults.json"),
         timeout=240, modules=str(turing_root / "examples" / "meowdoku" / "web"))
-    product = host.render(request)
-    Path(f"{out_stem}.png").write_bytes(base64.b64decode(product["blob"]))
-    Path(f"{out_stem}.json").write_text(json.dumps(product["machine_page"], indent=1))
+    if max(request["phong"]["width"], request["phong"]["height"]) <= studio_phong.MAX_RASTER:
+        product = host.render(request)
+        Path(f"{out_stem}.png").write_bytes(base64.b64decode(product["blob"]))
+        Path(f"{out_stem}.json").write_text(json.dumps(product["machine_page"], indent=1))
+        return
+    # a sensor past one raster: drawn in tiles, joined, then cropped to the
+    # machine page (its crop and regions are in the whole sensor's pixels)
+    image, machine_page = studio_phong.render_tiled(host, request)
+    crop = machine_page["crop"]
+    image.crop((crop["x"], crop["y"], crop["x"] + crop["width"], crop["y"] + crop["height"])).save(f"{out_stem}.png")
+    Path(f"{out_stem}.json").write_text(json.dumps(machine_page, indent=1))
 
 
 #: the widest a view's picture is kept (the wide view is scaled down to it; a
