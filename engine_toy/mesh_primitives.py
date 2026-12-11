@@ -516,3 +516,53 @@ def folded_sheet_mesh(path_uv, thickness: float, center, axis, half_length: floa
         t = tangents[i] * sign
         quad(to3(path[i], -1), to3(inner[i], -1), to3(inner[i], 1), to3(path[i], 1), u * t[0] + v * t[1])
     return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)
+
+
+def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
+               phase_deg: float = 0.0, smooth: bool = True) -> tuple[np.ndarray, np.ndarray]:
+    """A body turned on a lathe: the profile [(z, r), ...] (z along `axis`
+    from `centre`, r from it) revolved through a full turn in `segments`
+    steps. Trace the profile the way a turned part's section reads with its
+    material on the right: from the axis at the back, out, forward, and in
+    (a bore traced back toward the back); each step's outward normal is
+    (-dr, dz) in (z, r). `segments` 6 with `smooth` False is a hex (a nut),
+    `phase_deg` turning its flats; `u_dir` the direction angle 0 points
+    (perpendicular to the axis; any when None)."""
+    import math
+    centre = np.asarray(centre, dtype=np.float64)
+    axis = _normalized3(np.asarray(axis, dtype=np.float64))
+    if u_dir is None:
+        u, v = _perpendicular_basis(axis)
+    else:
+        u = np.asarray(u_dir, dtype=np.float64)
+        u = _normalized3(u - axis * float(u @ axis))
+        v = np.cross(axis, u)
+    phase = math.radians(phase_deg)
+    radial = [math.cos(phase + 2 * math.pi * k / segments) * u +
+              math.sin(phase + 2 * math.pi * k / segments) * v for k in range(segments + 1)]
+    verts, norms = [], []
+    for (z0, r0), (z1, r1) in zip(profile, profile[1:]):
+        dz, dr = z1 - z0, r1 - r0
+        length = math.hypot(dz, dr)
+        if length < 1e-12:
+            continue
+        nz, nr = -dr / length, dz / length
+        for k in range(segments):
+            ra, rb = radial[k], radial[k + 1]
+            p00, p01 = centre + axis * z0 + ra * r0, centre + axis * z0 + rb * r0
+            p10, p11 = centre + axis * z1 + ra * r1, centre + axis * z1 + rb * r1
+            if smooth:
+                na, nb = axis * nz + ra * nr, axis * nz + rb * nr
+            else:
+                mid = _normalized3(ra + rb)
+                na = nb = _normalized3(axis * nz + mid * nr * math.cos(math.pi / segments))
+            for tri, tn in (((p00, p10, p11), (na, na, nb)), ((p00, p11, p01), (na, nb, nb))):
+                a, b, c = tri
+                cross = np.cross(b - a, c - a)
+                if float(np.linalg.norm(cross)) < 1e-18:
+                    continue                      # a step on the axis: its sliver has no area
+                if float(cross @ (tn[0] + tn[2])) < 0.0:
+                    tri, tn = (a, c, b), (tn[0], tn[2], tn[1])
+                verts.extend(tri)
+                norms.extend(tn)
+    return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)

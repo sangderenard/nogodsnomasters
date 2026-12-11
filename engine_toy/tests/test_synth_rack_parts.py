@@ -133,3 +133,35 @@ def test_triple_oscillator_fits_a_real_2u():
     assert np.abs(ahead[:, 0]).max() < 0.5 * lab.RACK_HOLE_SPAN - 0.0045 - 0.002
     assert np.abs(behind[:, 0]).max() < 0.5 * lab.RACK_OPENING
     assert y0 <= behind[:, 1].min() and behind[:, 1].max() <= y1
+
+
+def test_lathe_normals_point_out_of_the_turned_body():
+    from mesh_primitives import lathe_mesh
+    profile = [[0.0, 0.0], [0.0, 1.0], [2.0, 1.0], [2.0, 0.5], [1.0, 0.5], [1.0, 0.0]]
+    verts, norms = lathe_mesh((0, 0, 0), (0, 0, 1), profile, 32)
+    tris, tnorm = verts.reshape(-1, 3, 3), norms.reshape(-1, 3, 3)
+    face = np.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    assert (np.einsum("ij,ij->i", face, tnorm.sum(1)) > 0).all()
+    hexagon, _ = lathe_mesh((0, 0, 0), (0, 0, 1), [[0, 0], [0, 1], [1, 1], [1, 0]], 6,
+                            smooth=False)
+    assert len(np.unique(np.round(hexagon[:, :2], 9), axis=0)) == 7   # six corners and the axis
+
+
+def test_detailed_bnc_keeps_every_jack_and_adds_its_parts():
+    machine = synth.triple_oscillator()
+    plain = machine.build_graph()
+    dressed = lab.detailed_bnc(plain)
+    jacks = [n for n in plain["nodes"] if n.get("part_role") == "bnc-jack"]
+    assert jacks
+    by_id = {n["identity"]: n for n in dressed["nodes"]}
+    for jack in jacks:
+        shell = by_id[jack["identity"]]
+        assert shell["shape"] == "lathe" and shell["ports"] == jack["ports"]
+        assert shell["carries"] == jack["carries"]
+        for dress in ("nut", "dielectric", "socket", "lug_0", "lug_1"):
+            assert f"{jack['identity']}.{dress}" in by_id
+    assert len(dressed["nodes"]) == len(plain["nodes"]) + 5 * len(jacks)
+    import studio_parts
+    entry = studio_parts.studio_part("t", lab.with_detailed_bnc(synth.matrix_cell(3, 3)))
+    assert {"metal_chrome", "metal_gold", "white_plaster"} <= {b["studio_material"]
+                                                               for b in entry["bodies"]}

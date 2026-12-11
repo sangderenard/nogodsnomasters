@@ -693,6 +693,19 @@ def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float =
             parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
                                    name=f"node_{name}", declared_material=node.get("material")))
             continue
+        if shape == "lathe":
+            # a turned part: its section revolved about its axis (mesh_primitives.lathe_mesh)
+            from mesh_primitives import lathe_mesh
+            vertices, normals = lathe_mesh(
+                center, node["lathe_axis"], node["lathe_profile_m"],
+                int(node.get("lathe_segments", 48)), u_dir=node.get("lathe_u"),
+                phase_deg=float(node.get("lathe_phase_deg", 0.0)),
+                smooth=bool(node.get("lathe_smooth", True)))
+            group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
+            name = node["identity"].replace("/", "_").replace(".", "_")
+            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
+                                   name=f"node_{name}", declared_material=node.get("material")))
+            continue
         if shape == "drum" and drum_axis is not None:
             from mesh_primitives import capped_tube_mesh
             ax = np.array(drum_axis, dtype=np.float64)

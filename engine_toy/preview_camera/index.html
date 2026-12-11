@@ -31,6 +31,7 @@ obj.traverse(o=>{ if(o.isMesh){ const n=Array.isArray(o.material)?o.material.map
   o.material=n; o.castShadow=true; o.receiveShadow=true; }});
 scene.add(obj);
 const box=new THREE.Box3().setFromObject(obj), c=box.getCenter(new THREE.Vector3()), s=box.getSize(new THREE.Vector3());
+const aim=c.clone().add(new THREE.Vector3(+(q.get('tx')||0),+(q.get('ty')||0),+(q.get('tz')||0)));
 const floor=new THREE.Mesh(new THREE.PlaneGeometry(40,40),new THREE.MeshStandardMaterial({color:0xd8d4cc,roughness:0.9}));
 floor.rotation.x=-Math.PI/2; floor.position.y=box.min.y; floor.receiveShadow=true; scene.add(floor);
 const key=new THREE.DirectionalLight(0xfff4e6,2.2); key.position.set(c.x-2,c.y+3,c.z+4); key.target.position.copy(c);
@@ -41,9 +42,9 @@ const fill=new THREE.DirectionalLight(0xe6eeff,0.7); fill.position.set(c.x+3,c.y
 const cam=new THREE.PerspectiveCamera(fov,W/H,0.01,100);
 const fit=+(q.get('fit')||1.12);
 const aspect=W/H, vf=THREE.MathUtils.degToRad(fov);
-const dist=fit*Math.max(s.y/2/Math.tan(vf/2), s.x/2/(Math.tan(vf/2)*aspect))+s.z/2;
+const dist=fit*Math.max(s.y/2/Math.tan(vf/2), s.x/2/(Math.tan(vf/2)*aspect))+(q.get('tx')||q.get('ty')?0.02:s.z/2);
 const yr=THREE.MathUtils.degToRad(yaw), pr=THREE.MathUtils.degToRad(pitch);
-cam.position.set(c.x+dist*Math.sin(yr)*Math.cos(pr), c.y+dist*Math.sin(pr), c.z+dist*Math.cos(yr)*Math.cos(pr));
-cam.lookAt(c);
+cam.position.set(aim.x+dist*Math.sin(yr)*Math.cos(pr), aim.y+dist*Math.sin(pr), aim.z+dist*Math.cos(yr)*Math.cos(pr));
+cam.lookAt(aim);
 r.render(scene,cam); window.DONE=true;
 </script></body></html>

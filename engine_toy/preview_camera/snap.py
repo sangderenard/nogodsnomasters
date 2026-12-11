@@ -6,6 +6,7 @@ runs; the machine page's photographs are Studio Phong's (build_bench_page).
 
     npm install                       # once, here: three and playwright
     python snap.py <catalogue key> <out.png> [yaw=-15 pitch=10 fov=20 fit=1.12 w=1600 h=1000]
+                   [tx= ty= tz=: aim that far (m) from the machine's centre] [bnc=detailed]
 
 The key is one of studio_parts.instrument_builders(). Needs turing beside the
 workspace (MARBLE_TURING_ROOT, default ../../turing) for material_catalog.
@@ -54,5 +55,9 @@ def snap(key, machine, out, **view):
 if __name__ == "__main__":
     import studio_parts
     key, out, *rest = sys.argv[1:]
-    snap(key, studio_parts.instrument_builders()[key](), out,
-         **dict(arg.split("=", 1) for arg in rest))
+    view = dict(arg.split("=", 1) for arg in rest)
+    machine = studio_parts.instrument_builders()[key]()
+    if view.pop("bnc", "simple") == "detailed":
+        import lab_instrument
+        machine = lab_instrument.with_detailed_bnc(machine)
+    snap(key, machine, out, **view)

@@ -386,6 +386,111 @@ def bnc_jack(identity, name, x, y, z, normal, *, label, carries, flow, label_reg
     return part
 
 
+#: the detailed BNC (`detailed_bnc`), its dimensions from a panel jack of the
+#: 31-10 family, z out from the panel face, r from the axis: the hex nut
+#: (7/16" across flats, 2.4 thick, its outer edge chamfered); the shell
+#: (3/8" thread under the nut, the 9.5 mm bayonet sleeve, its mouth
+#: chamfered, its bore down to the dielectric); the PTFE dielectric standing
+#: in the bore, recessed from the mouth; the gold socket contact in it; the
+#: two bayonet lugs on the sleeve
+BNC_NUT_ACROSS_FLATS, BNC_NUT_THICK = 0.0111, 0.0024
+BNC_SLEEVE_R, BNC_BORE_R, BNC_BORE_FLOOR = 0.00475, 0.0041, 0.0060
+BNC_DIELECTRIC = (0.0033, 0.0060, 0.0090)          # radius, from z, to z
+BNC_SOCKET = (0.00075, 0.00045, 0.0075, 0.0088)    # outer r, bore r, from z, to z
+BNC_LUG = (0.0006, 0.0012, 0.0090)                  # radius, length, at z
+
+
+def _bnc_frame(axis):
+    import numpy as np
+    n = np.asarray(axis, np.float64)
+    n = n / np.linalg.norm(n)
+    across = np.array((1.0, 0.0, 0.0)) if abs(n[0]) < 0.9 else np.array((0.0, 1.0, 0.0))
+    u = across - n * float(across @ n)
+    return n, u / np.linalg.norm(u)
+
+
+def detailed_bnc(doc):
+    """`doc` (a machine's graph) with every BNC jack drawn as the turned
+    connector it is: its own node becomes the nickel shell (a lathe; its
+    identity, ports and declarations unchanged, so cables and pages find it
+    as before), and the hex nut, the PTFE dielectric, the gold socket
+    contact and the two bayonet lugs are added beside it as nodes of their
+    own (`<jack>.nut`, `.dielectric`, `.socket`, `.lug_<k>`). The simple
+    drum `bnc_jack` builds stays the default; this is the photograph's."""
+    import copy
+
+    import numpy as np
+    from machines import Machine
+    doc = copy.deepcopy(doc)
+    extra = []
+    for node in doc["nodes"]:
+        if node.get("part_role") != "bnc-jack" or node.get("shape") == "lathe":
+            continue
+        n, u = _bnc_frame(node["drum_axis"])
+        length = float(node["drum_length_m"])
+        centre = np.asarray(node["reference_position"], np.float64)
+        face = centre - n * 0.5 * length                # the panel's face on the axis
+        b = BNC_BORE_R
+        node.update(shape="lathe", lathe_axis=n.tolist(), lathe_u=u.tolist(),
+                    lathe_segments=40, material="nickel-plate", lathe_profile_m=[
+                        [z - 0.5 * length, r] for z, r in (
+                            (0.0, 0.0), (0.0, 0.00476), (BNC_NUT_THICK, 0.00476),
+                            (BNC_NUT_THICK, BNC_SLEEVE_R), (length - 0.0004, BNC_SLEEVE_R),
+                            (length, BNC_SLEEVE_R - 0.0003), (length, b + 0.0001),
+                            (length - 0.0003, b), (BNC_BORE_FLOOR, b), (BNC_BORE_FLOOR, 0.0))])
+        ident = node["identity"]
+        corner = BNC_NUT_ACROSS_FLATS / math.sqrt(3.0)
+        lathe = lambda name, profile, material, segments=40, **kw: MachinePart(  # noqa: E731
+            f"{ident}.{name}", "structural-member", tuple(face.tolist()),
+            (corner, corner, 0.5 * BNC_NUT_THICK), mass_kg=0.001, material=material,
+            part_role="bnc-dress", attributes={"shape": "lathe", "lathe_axis": n.tolist(),
+                                               "lathe_u": u.tolist(), "lathe_segments": segments,
+                                               "lathe_profile_m": profile, **kw})
+        t, c = BNC_NUT_THICK, 0.0006
+        dr, d0, d1 = BNC_DIELECTRIC
+        so, si, s0, s1 = BNC_SOCKET
+        parts = [
+            lathe("nut", [[0.0, 0.00476], [0.0, corner - c], [c, corner], [t - c, corner],
+                          [t, corner - c], [t, 0.00476], [0.0, 0.00476]], "nickel-plate",
+                  segments=6, lathe_smooth=False, lathe_phase_deg=30.0),
+            lathe("dielectric", [[d0, 0.0], [d0, dr], [d1 - 0.0002, dr], [d1, dr - 0.0002],
+                                 [d1, so + 0.0001], [s0, so + 0.0001], [s0, 0.0]], "ptfe"),
+            lathe("socket", [[s0, 0.0], [s0, so], [s1 - 0.0002, so], [s1, so - 0.00015],
+                             [s1, si], [s0 + 0.0003, si], [s0 + 0.0003, 0.0]], "gold-plate",
+                  segments=24)]
+        lug_r, lug_len, lug_z = BNC_LUG
+        for k, side in enumerate((-1.0, 1.0)):
+            out = u * side
+            at = face + n * lug_z + out * (BNC_SLEEVE_R + 0.5 * lug_len - 0.0002)
+            parts.append(MachinePart(
+                f"{ident}.lug_{k}", "structural-member", tuple(at.tolist()),
+                (lug_r, lug_r, 0.5 * lug_len), mass_kg=0.0001, material="nickel-plate",
+                part_role="bnc-dress",
+                attributes={"shape": "drum", "drum_axis": out.tolist(), "drum_radius_m": lug_r,
+                            "drum_length_m": lug_len}))
+        host = Machine(identity=ident, label="BNC dress", power="self-contained",
+                       medium="mechanical", note="")
+        host.parts = parts
+        host.lines = [_contact(f"{ident}.nut_on_{p.identity.rsplit('.', 1)[1]}",
+                               parts[0].identity, p.identity) for p in parts[1:]]
+        graph = host.build_graph()
+        placement = node.get("placement")
+        for added in graph["nodes"]:
+            if placement is not None:
+                added["placement"] = placement
+            extra.append(added)
+        doc["edges"] = list(doc.get("edges", [])) + list(graph["edges"])
+    doc["nodes"] = list(doc["nodes"]) + extra
+    return doc
+
+
+def with_detailed_bnc(machine):
+    """`machine` with its BNC jacks detailed (`detailed_bnc`)."""
+    from modular_assembly import AssembledMachine
+    return AssembledMachine(machine.identity, machine.label, machine.note,
+                            detailed_bnc(machine.build_graph()))
+
+
 def binding_post(identity, name, x, y, z, *, label, label_region=None):
     """A ground binding post on the front face (+Z): a banana plug or a bare
     wire lands on it."""

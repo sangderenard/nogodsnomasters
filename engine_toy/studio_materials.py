@@ -99,6 +99,11 @@ BRIDGE = {
                         "milspec": None, "em": None},
     "orange-dyed-glass": {"studio": "vu_pointer_orange_glass", "optical": None,
                             "milspec": None, "em": "glass"},
+    # a connector's bright nickel plating, its gold-flashed contacts and its
+    # PTFE dielectric (lab_instrument.detailed_bnc)
+    "nickel-plate": {"studio": "metal_chrome", "optical": None, "milspec": None, "em": None},
+    "gold-plate": {"studio": "metal_gold", "optical": None, "milspec": None, "em": None},
+    "ptfe": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
     # signal_ports.build_signal_jack's body until a jack part is chosen
     "unresolved-polymer": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                            "em": None},

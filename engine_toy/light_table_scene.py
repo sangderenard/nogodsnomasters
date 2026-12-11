@@ -35,7 +35,7 @@ _POINT_KEYS = ("fixture_centre_m", "face_center_m", "vertex_m", "flat_m", "image
 _POINTS_KEYS = ("vertices_m",)
 #: attribute keys holding a direction in the part frame
 _VECTOR_KEYS = ("direction", "axis", "annulus_axis", "drum_axis", "optical_axis", "face_normal",
-                "tangent", "joint_axis")
+                "tangent", "joint_axis", "lathe_axis", "lathe_u")
 
 
 @dataclass(frozen=True)
