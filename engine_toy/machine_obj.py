@@ -173,6 +173,20 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
             regions.append({"id": ident, "role": "driver", **body["driver"],
                             "points_m": box(index)})
             continue
+        elif body["role"] == "door-glass":
+            # a cabinet door's glass: what the closed door covers. A page dims
+            # the cables and photographs behind it and takes no control input
+            # through it while the door is closed.
+            regions.append({"id": ident, "role": "door", "points_m": box(index)})
+            continue
+        elif body["role"] == "door-pull":
+            # the open door's pull, which closes it: it names its door, the one
+            # door glass of the cabinet it belongs to
+            doors = [b["identity"] for b in entry["bodies"] if b["role"] == "door-glass"]
+            if len(doors) != 1:
+                raise ValueError(f"{entry['key']}: a door pull needs exactly one door glass, found {doors}")
+            regions.append({"id": ident, "role": "door-handle", "of": doors[0], "points_m": box(index)})
+            continue
         elif body["role"] == "media-drive":
             # a slot the page loads a file through: the medium and what it holds
             regions.append({"id": ident, "role": "media", **body["media"],
