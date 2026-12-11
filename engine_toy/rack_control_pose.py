@@ -91,10 +91,18 @@ def pose_fader(machine, control_id: str, position: float):
     if not math.isfinite(position) or not 0.0 <= position <= 1.0:
         raise ValueError(f"{control_id}: position outside its travel")
     step = (position - fader["position"]) * fader["travel_m"]
-    nodes = {n["identity"]: n for n in machine.document["nodes"]}
-    for ident in (control_id, *fader["riders"]):
-        node = nodes[ident]
-        node["reference_position"] = [p + step * a for p, a in
-                                      zip(node["reference_position"], fader["axis"])]
-        node["control_position"] = position
+    moving = (control_id, *fader["riders"])
+    if hasattr(machine, "document"):           # an assembled machine: its composed document
+        nodes = {n["identity"]: n for n in machine.document["nodes"]}
+        for ident in moving:
+            node = nodes[ident]
+            node["reference_position"] = [p + step * a for p, a in
+                                          zip(node["reference_position"], fader["axis"])]
+            node["control_position"] = position
+        return machine
+    parts = {p.identity: p for p in machine.parts}  # a machine: its parts
+    for ident in moving:
+        part = parts[ident]
+        part.position = tuple(p + step * a for p, a in zip(part.position, fader["axis"]))
+        part.attributes["control_position"] = position
     return machine

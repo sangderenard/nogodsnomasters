@@ -50,7 +50,7 @@ def test_triple_oscillator_is_three_cells_and_a_matrix_in_2u():
     assert sorted(n["identity"].split("/")[0] for n in plates) == ["matrix", "osc_1", "osc_2",
                                                                  "osc_3"]
     for n in plates:
-        y, h = n["reference_position"][1], n["half_extent_m"][1]
+        y, h = n["reference_position"][1], n["body_half_extent_m"][1]
         assert bottom + synth.RIM < y - h and y + h < top - synth.RIM
     rows = sorted(n["reference_position"][1] for n in doc["nodes"]
                   if n["identity"].endswith("tone-cell.readout"))
