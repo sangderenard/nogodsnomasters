@@ -1,89 +1,113 @@
-"""The studio flash set as boards: camera X-sync -> flash pack -> head, and the head's light into one Studio light.
+"""The studio flash set as boards, read off the machines' meshes: camera -> sync distributor -> monolights.
 
-This replaces Studio's flash window (a 10 ms on/off gain, `flash_duration_s` for photos) with the circuit that
-makes one: the camera's shutter closes its X-sync contact when the shutter is fully open; the pack fires its bank
-through the head cable on that edge; the head's tube power, through the head's reflector, is the light Studio
-integrates. Each Studio control is ported onto a part of this set one at a time (PORTS below); until a control is
-ported, Studio keeps its own.
+Each board is built from the machine it belongs to (flash_parts): a distributor output's channel, delay and
+pre-flash count, a monolight's channel and power, are read from the law parameters the mesh carries, the same
+values its DIP rockers and knob pointers are drawn from, so the photo, the radio link and the schedule agree.
 
-Managed dt: the pack's table runs at the exposure's substep. Studio's photo program cuts the exposure on a 0.1 ms
-grid; the pack steps at 50 us (two steps a grid cell), which its law holds to within 2% of a 2 us step. While the
-tube is dark nothing changes, so the exposure program's interval splitting (it cuts only where a light's level
-changes) costs nothing between flashes.
+  camera            its shutter's X contact closes when the shutter is fully open: a contact (bool) on PC sync
+  sync distributor  one sync in (PC or 3.5 mm), per output: ON, DELAY, PRE (pre-flashes) and a radio relay on its
+                    channel; the outputs' 3.5 mm jacks cabled, their radio relays matched by channel
+  monolight         its pack and tube in one body (no head cable: the circuit never leaves the machine), fired by
+                    its 3.5 mm sync, its radio channel or its slave cell; its light into one Studio light
+
+Sync is a contact: `bool`, one byte a step. Most flashes draw next to nothing on the sync line, so the sync
+cord is a signal (a FIFO edge), never a circuit; a distributor's rear ANALYSIS BNC, when fitted, carries the line's
+waveform (c128) for studying the trigger circuit itself.
+
+Managed dt: every table here steps at 50 us (two steps to Studio's 0.1 ms exposure grid).
 """
 from __future__ import annotations
 
+import flash_parts
 import pcb
 from pcb import Board, Bench, Cable, Chip, Connector, Machine, Pin, Signal, Trace
 
-#: the pack's substep: 50 us, two to Studio's 0.1 ms exposure grid
 STEP_HZ = 20000.0
+CONTACT = Signal("bool", 1, 1, STEP_HZ, "contact")
+LIGHT = Signal("f64", 1, 1, STEP_HZ, "radiant-power")
+PACK_STATE = Signal("f64", 5, 1, STEP_HZ, "pack-state")         # v, i, firing, trigger_last, energy
+OUTPUT_STATE = Signal("f64", 3, 1, STEP_HZ, "output-state")     # time since sync, flashes left, last level
+WAVEFORM = Signal("c128", 1, 1, STEP_HZ, "sync-waveform")
 
-SYNC = Signal("f64", 1, 1, STEP_HZ, "contact")             # 1 closed, 0 open (the X-sync contact)
-HEAD = Signal("f64", 1, 1, STEP_HZ, "tube-power")          # watts into the head's tube, down the head cable
-LIGHT = Signal("f64", 1, 1, STEP_HZ, "radiant-power")      # watts out of the head's reflector
-STATE = Signal("f64", 6, 1, STEP_HZ, "pack-state")         # v, i, firing, trigger_last, energy, (spare)
-PANEL = Signal("f64", 3, 1, STEP_HZ, "panel")              # ready, v_set, capacitance: the READY lamp and meter
+
+def _law(mesh):
+    for p in mesh.parts:
+        law = (p.attributes or {}).get("law")
+        if law:
+            return law
+    raise ValueError(f"{mesh.identity} carries no law")
 
 
-def camera(name="camera"):
-    shutter = Chip("shutter", "sympy", (
-        Pin("x_sync", "out", SYNC),
-    ), source="camera_shutter", settings={"exposure_s": 1 / 125, "sync": "X"})
+def camera_board(name="camera"):
+    shutter = Chip("shutter", "sympy", (Pin("x_sync", "out", CONTACT),), source="camera_shutter",
+                   settings={"exposure_s": 1 / 125, "sync": "X"})
     return Machine(name, [Board("main", [shutter])], [Connector("x_sync", "shutter.x_sync", kind="pc-sync")],
                    klass="realtime")
 
 
-def flash_pack(name="pack"):
-    pack = Chip("bank", "sympy", (
-        Pin("sync", "in", SYNC),
-        Pin("state", "state", STATE),
-        Pin("head", "out", HEAD),
-        Pin("panel", "out", PANEL),
-    ), source="flash_pack_law", settings={"power_stops": 0.0, "test": 0.0})
-    board = Board("main", [pack], [Trace("bank.state", ("bank.state",))])
-    return Machine(name, [board], [
-        Connector("sync", "bank.sync", kind="pc-sync"),
-        Connector("head_a", "bank.head", kind="flash-head"),
+def distributor_board(mesh, name="dist"):
+    prm = _law(mesh)["parameters"]
+    outputs = sorted(int(k.split("_")[1]) for k in prm if k.endswith("_enabled"))
+    pins = [Pin("sync_in", "in", CONTACT)]
+    chips, connectors = [], [Connector("in_pc", "sync.sync_in", kind="pc-sync")]
+    for n in outputs:
+        pins += [Pin(f"out_{n}", "out", CONTACT), Pin(f"state_{n}", "state", OUTPUT_STATE)]
+        connectors.append(Connector(f"out_{n}", f"sync.out_{n}", kind="phone-3.5"))
+        connectors.append(Connector(f"radio_{n}", f"sync.out_{n}", kind="radio",
+                                    channel=int(prm[f"out_{n}_channel"])))
+    if any(p.attributes.get("carries") == "sync_waveform" for p in mesh.parts):
+        pins.append(Pin("waveform", "out", WAVEFORM))
+        connectors.append(Connector("analysis", "sync.waveform", kind="bnc"))
+    settings = {k: prm[k] for k in prm}
+    chips.append(Chip("sync", "sympy", tuple(pins), source="sync_distributor_law", settings=settings))
+    traces = [Trace(f"sync.state_{n}", (f"sync.state_{n}",)) for n in outputs]
+    return Machine(name, [Board("main", chips, traces)], connectors, klass="realtime")
+
+
+def monolight_board(mesh, name=None):
+    prm = _law(mesh)["parameters"]
+    name = name or f"light{int(prm['studio_light'])}"
+    pack = Chip("pack", "sympy", (
+        Pin("sync", "in", CONTACT), Pin("radio", "in", CONTACT),
+        Pin("state", "state", PACK_STATE), Pin("light", "out", LIGHT),
+    ), source="flash_pack_law", settings=dict(prm))
+    return Machine(name, [Board("main", [pack], [Trace("pack.state", ("pack.state",))])], [
+        Connector("sync", "pack.sync", kind="phone-3.5"),
+        Connector("radio", "pack.radio", kind="radio", channel=int(prm["channel"])),
+        Connector("light", "pack.light", kind="studio-light"),
     ], klass="realtime")
 
 
-def flash_head(name="head", studio_light=0):
-    tube = Chip("reflector", "sympy", (
-        Pin("tube", "in", HEAD),
-        Pin("light", "out", LIGHT),
-    ), source="flash_head_law", settings={"efficiency": 0.5, "reflector": "standard 7 in", "studio_light": studio_light})
-    return Machine(name, [Board("main", [tube])], [
-        Connector("cable", "reflector.tube", kind="flash-head"),
-        Connector("light", "reflector.light", kind="studio-light"),
-    ], klass="realtime")
+def bench():
+    """Camera into the distributor; output 1 cabled to the key light, the rest of the lights on radio."""
+    dist = flash_parts.sync_distributor(outputs=4, channels=[1, 2, 3, 4], delays_ms=[0, 0, 0, 0],
+                                        flashes=[1, 1, 2, 1])
+    lights = [flash_parts.monolight(studio_light=0, channel=1, power_stops=0.0),
+              flash_parts.monolight(studio_light=1, channel=2, power_stops=-1.0),
+              flash_parts.monolight(studio_light=2, channel=3, power_stops=-2.5)]
+    machines = [camera_board(), distributor_board(dist), *[monolight_board(m) for m in lights]]
+    return Bench(machines, [Cable("camera.x_sync", "dist.in_pc"), Cable("dist.out_1", "light0.sync")]), \
+        (dist, lights)
 
 
-def bench() -> Bench:
-    return Bench([camera(), flash_pack(), flash_head()], [
-        Cable("camera.x_sync", "pack.sync"),
-        Cable("pack.head_a", "head.cable", circuit=True),   # the head cable is the tube's circuit, not a queue
-    ])
-
-
-#: Studio's controls, ported onto the set one at a time: (control, where it is today, the part that takes it over,
-#: done). Order: the flash itself first (its timing and its energy), then what shapes the light, then the exposure.
+#: Studio's controls, ported onto the set one at a time: (control, where it is today, the part that takes it).
 PORTS = (
     ("Fire flash in Phong / stage programmer FLASH key", "trigger_grid_bridge.pulse (a 10 ms window)",
-     "pack TEST button and the camera's X-sync into the pack's SYNC", False),
+     "the distributor's TEST button and the camera's X contact into its sync in"),
     ("camera_trigger_timing.flash_duration_s", "marble_photo.py, agent API only",
-     "the discharge itself: t.5 from POWER, the tube and the bank", False),
-    ("camera_trigger_timing.shop_cutoff_lead_s", "marble_photo.py",
-     "the camera's shutter: X-sync closes when the shutter is fully open", False),
+     "each monolight's discharge: t.5 from its POWER, its tube and its bank"),
     ("Key/fill/... strength sliders (flash share)", "studio_scene_builder roleStrength",
-     "pack POWER (stops, 0 .. -6) per head outlet", False),
-    ("Per-light filter", "roleColor", "a gel in the head's filter holder", False),
-    ("Trigger grid Mix / Delay", "RoutingGraph edges", "sync cables and a delayed slave cell", False),
-    ("Modulators mod:1..3", "trigger_generators", "a sequencer driving the pack's SYNC", False),
+     "each monolight's POWER knob (stops, 0 .. -6), dialled at the light"),
+    ("Trigger grid Mix / Delay", "RoutingGraph edges",
+     "the distributor's outputs: ON toggles, DELAY knobs, radio channels and sync cords"),
+    ("Modulators mod:1..3", "trigger_generators", "the distributor's PRE knobs (pre-flashes for metering, red-eye)"),
+    ("camera_trigger_timing.shop_cutoff_lead_s", "marble_photo.py", "the camera's shutter (X contact at full open)"),
+    ("Per-light filter", "roleColor", "a gel in a monolight's filter holder"),
     ("Exposure seconds / substeps / ISO", "photo-seconds / photo-substeps / photo-iso",
-     "the camera's shutter speed and ISO dial; substeps from the pack's step", False),
+     "the camera's shutter speed and ISO dial; substeps from the 50 us step"),
 )
 
 
 if __name__ == "__main__":
-    print(pcb.plan(bench()).describe())
+    b, _ = bench()
+    print(pcb.plan(b).describe())

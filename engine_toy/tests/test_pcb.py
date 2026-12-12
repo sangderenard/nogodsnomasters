@@ -65,11 +65,25 @@ def test_a_reader_frame_must_be_whole_packets():
 
 
 def test_a_circuit_cable_joins_its_machines_into_one_table():
+    tone = Chip("src", "sympy", (Pin("o", "out", A),))
+    load = Chip("load", "sympy", (Pin("i", "in", A),))
+    src = _one([tone], [], [Connector("out", "src.o")], "realtime", "amp")
+    spk = _one([load], [], [Connector("in", "load.i")], "realtime", "speaker")
+    p = pcb.plan(Bench([src, spk], [Cable("amp.out", "speaker.in", circuit=True)]))
+    assert [s.machine for s in p.schedules] == ["amp+speaker"] and p.fifos == ()
+    assert p.schedules[0].rows == ("amp/src", "speaker/load")
+
+
+def test_the_studio_set_reads_its_boards_off_its_meshes():
     import pcb_studio
-    p = pcb.plan(pcb_studio.bench())
-    names = [s.machine for s in p.schedules]
-    assert "pack+head" in names and "camera" in names
-    joined = next(s for s in p.schedules if s.machine == "pack+head")
-    assert joined.rows == ("pack/bank", "head/reflector")
-    assert any(f[0] == "pack/bank.head" for f in joined.fields)
-    assert [(f.writer, f.reader) for f in p.fifos] == [("camera.x_sync", "pack.sync")]
+    bench, (dist, lights) = pcb_studio.bench()
+    p = pcb.plan(bench)
+    radio = [f for f in p.fifos if f.radio_channel]
+    assert sorted((f.writer, f.reader, f.radio_channel) for f in radio) == [
+        ("dist.radio_1", "light0.radio", 1), ("dist.radio_2", "light1.radio", 2), ("dist.radio_3", "light2.radio", 3)]
+    assert all(f.keep == 1 and f.signal.element == "bool" for f in radio)
+    # the DIP rockers drawn on each light are its board's channel
+    for mesh, machine in zip(lights, bench.machines[2:]):
+        dip = next(q for q in mesh.parts if q.attributes.get("control_role") == "channel")
+        chan = next(c.channel for c in machine.connectors if c.kind == "radio")
+        assert dip.attributes["control_value"] + 1 == chan

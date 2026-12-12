@@ -28,7 +28,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from math import ceil
 
-ELEMENTS = {"f64": 1, "c128": 2}            # f64 elements a sample-lane carries
+#: storage elements a sample-lane takes, and their storage type: a contact is a byte, c128 is paired f64
+ELEMENTS = {"bool": 1, "i32": 1, "f64": 1, "c128": 2}
+STORAGE = {"bool": "u8", "i32": "i32", "f64": "f64", "c128": "f64"}
+#: a radio trigger's air latency (the receiver's decode), added to its edge
+RADIO_LATENCY_S = 0.0003
 CHIP_KINDS = ("sympy", "linear", "nodus")
 CLASSES = ("realtime", "normal", "background")
 DIRECTIONS = ("in", "out", "state")
@@ -50,7 +54,7 @@ class Signal:
 
     @property
     def stride(self) -> int:
-        """f64 elements in one packet: the FIFO's stride."""
+        """storage elements (STORAGE[element]) in one packet: the FIFO's stride."""
         return ELEMENTS[self.element] * self.lanes * self.frame
 
     @property
@@ -106,7 +110,8 @@ class Connector:
     name: str                   # the panel jack's name
     pin: str                    # "chip.pin" it brings out
     part: str = ""              # the panel part's identity (the jack in the mesh)
-    kind: str = "bnc"           # bnc, rca, de9, ...
+    kind: str = "bnc"           # bnc, rca, de9, phone-3.5, pc-sync, radio, ...
+    channel: int = 0            # a radio connector's channel (its DIP switch); 0 for a wired one
 
 
 @dataclass
@@ -161,10 +166,13 @@ class Fifo:
     packets_per_read: int        # reader frame / writer frame: packets the reader takes a tick
     latency_s: float
 
+    radio_channel: int = 0
+
     def legend(self) -> str:
-        """What the cable's jacket says: its queue and what it carries."""
+        """What the cable's jacket says (or, for a radio link, the channel's label): its queue and its load."""
         queue = "KPN LOSSLESS" if self.keep == 0 else f"NEWEST {self.keep}"
-        return f"{queue} | {self.signal.legend()} | {self.slots} slots"
+        air = f"RADIO CH {self.radio_channel} | " if self.radio_channel else ""
+        return f"{air}{queue} | {self.signal.legend()} | {self.slots} slots"
 
 
 @dataclass(frozen=True)
@@ -350,5 +358,30 @@ def plan(bench: Bench) -> Plan:
     if len(names) != len(set(names)):
         raise ValueError("two machines share a name")
     schedules = tuple(schedule(m) for m in _joined(bench))
-    fifos = tuple(fifo(bench, c) for c in bench.cables if not c.circuit)
+    fifos = tuple(fifo(bench, c) for c in bench.cables if not c.circuit) + radio_links(bench)
     return Plan(schedules, fifos)
+
+
+def radio_links(bench: Bench) -> tuple:
+    """Every radio transmitter reaches every receiver on another machine set to its channel: an edge that keeps
+    only the newest packet (a trigger the receiver missed is gone, as on air), its latency the air's."""
+    tx, rx = [], []
+    for m in bench.machines:
+        chips = m.chips()
+        for c in m.connectors:
+            if c.kind != "radio":
+                continue
+            if not c.channel:
+                raise ValueError(f"{m.name}.{c.name}: a radio connector needs its channel")
+            chip, pin = _split(c.pin)
+            p = chips[chip].pin(pin)
+            (tx if p.direction == "out" else rx).append((m, c, p))
+    links = []
+    for wm, wc, wp in tx:
+        for rm, rc, rp in rx:
+            if rc.channel != wc.channel or rm.name == wm.name:
+                continue
+            _same(wp.signal, rp.signal, f"radio ch {wc.channel} {wm.name}.{wc.name} -> {rm.name}.{rc.name}")
+            links.append(Fifo(f"{wm.name}.{wc.name}", f"{rm.name}.{rc.name}", wp.signal, wp.signal.stride, 1, 1,
+                              1, wp.signal.period_s + RADIO_LATENCY_S, radio_channel=wc.channel))
+    return tuple(links)

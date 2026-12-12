@@ -143,6 +143,10 @@ BRIDGE = {
     "brass": {"studio": "metal_brass", "optical": None, "milspec": None, "em": "copper"},
     "tinned-copper": {"studio": "metal_chrome", "optical": None, "milspec": None, "em": "copper"},
     "clear-polycarbonate": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": None},
+    # a monolight (flash_parts): its quartz flash tube and clear dome, its frosted modelling lamp
+    "clear-quartz": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
+    "clear-glass": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
+    "frosted-glass": {"studio": "marble_milk_glass", "optical": None, "milspec": None, "em": "glass"},
     "natural-nylon": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
     "black-nylon": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},
     # signal_ports.build_signal_jack's body until a jack part is chosen
