@@ -50,6 +50,7 @@ BRIDGE = {
     # structural metals the machines already use
     "steel-plate": {"studio": "metal_steel", "optical": None, "milspec": "a36",
                     "em": "steel-plate"},
+    "galvanized-steel": {"studio": "metal_galvanized", "optical": None, "milspec": None, "em": "steel-plate"},
     "aluminium": {"studio": "metal_aluminum", "optical": None, "milspec": "6061t6",
                   "em": "aluminium"},
     "copper": {"studio": "metal_copper", "optical": None, "milspec": None, "em": "copper"},
@@ -57,6 +58,7 @@ BRIDGE = {
     # the table top (the Studio table's own felt)
     "black_felt": {"studio": "black_felt", "optical": None, "milspec": None, "em": None},
     # a white card: the sensor card's face
+    "painted-drywall": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
     "card-stock": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
     # a softbox's white diffusion fabric (its exit close to Lambertian): matte white
     "diffusion-fabric": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
