@@ -157,6 +157,7 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
                              for y in (v["box_m"][0][1], v["box_m"][1][1])
                              for z in (v["box_m"][0][2], v["box_m"][1][2])]}
                for v in entry["graph"].get("views", ())]
+    digits = {n["identity"]: n["seven_segment"] for n in entry["graph"]["nodes"] if "seven_segment" in n}
     for index, body in enumerate(entry["bodies"]):
         ident = body["identity"]
         if body["role"] in ("control-knob", "control-button"):
@@ -208,6 +209,19 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
                             "of": ident, "symbol": "k",
                             "points_m": rectangle((x + lcd_digits.K_X_M, y - 0.0015,
                                                    z + 0.0009), (0.0025, 0.0034))})
+            continue
+        elif body["role"] == "indicator" and "segment" in body:
+            # a seven-segment readout's segment: lit by the column its digit's field shows
+            # (segment_display.field: the digit carrier `<field>_digit_<i>` holds the field)
+            carrier = digits.get(ident.rsplit("_", 1)[0])
+            if carrier is None:
+                raise ValueError(f"{entry['key']}: segment {ident} has no digit")
+            regions.append({"id": ident, "role": "segment", "segment": body["segment"],
+                            **{k: carrier[k] for k in ("field", "column", "format", "index", "digits")},
+                            "points_m": box(index)})
+            continue
+        elif body["role"] == "indicator" and "bar" in body:
+            regions.append({"id": ident, "role": "bar-cell", **body["bar"], "points_m": box(index)})
             continue
         elif body["role"] == "indicator":
             regions.append({"id": ident, "role": "indicator", **body["indicator"],

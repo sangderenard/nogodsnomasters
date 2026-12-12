@@ -66,11 +66,12 @@ def test_regions_name_every_control_jack_label_and_raster(scope):
     assert sorted(r["control"] for r in roles["control"]) == sorted([b["control_role"] for b in knobs] + ["power"])
     assert sorted(r["input"] for r in roles["jack"]) == ["ext_trigger", "signal", "x_signal"]
     assert {(r["connector"], r["carries"], r["flow"]) for r in roles["connector"]} == {
-        ("binding-post", "ground", None), ("BNC", "z_axis", "in"),
+        ("BNC", "z_axis", "in"),
         ("BNC", "x_preamp_out", "out"), ("BNC", "y_preamp_out", "out"),
         ("IEC-60320-C14", None, None)}
     assert sorted(r["of"] for r in roles["pointer"]) == sorted(r["id"] for r in roles["control"] if r["control"] != "power")
-    assert len(roles["label"]) == len(knobs) + len(roles["jack"]) + 1   # and the ground post
+    # (no front ground post: the ground terminal block on the back took its place)
+    assert len(roles["label"]) == len(knobs) + len(roles["jack"])
     (raster,) = roles["screen"]
     xs = [p[0] for p in raster["points_m"]]
     # the screen spans the whole phosphor coat

@@ -101,6 +101,9 @@ DECLARATIONS = ("door_closed_m", "emitter", "optic", "apertures", "context_spher
                 # lit parts (led_parts): an LED's form and colour, a bar meter's scale, the
                 # value a radio button sets on its column
                 "led", "led_ladder", "control_value",
+                # seven-segment readouts (segment_display): a digit's field and the column it shows, a
+                # segment's letter, a bar's cell
+                "seven_segment", "segment", "bar",
                 # the light a lit part joins when a photograph's lights run short
                 # (Studio: one light per group and material, else one per piece)
                 "light_group",
@@ -216,6 +219,7 @@ def instrument_builders() -> dict:
     import connectors
     import automation
     import automator_parts
+    import dc_supply_parts
     import flash_parts
     import hot_light_parts
     import light_modifiers
@@ -224,7 +228,7 @@ def instrument_builders() -> dict:
     import battery_pack
     import car_battery
     import synth_bench
-    found = {**flash_parts.FLASH_PARTS, **hot_light_parts.HOT_LIGHT_PARTS, **light_modifiers.MODIFIER_PARTS, **photo_cabinet.PHOTO_CABINET_PARTS, **ups_parts.UPS_PARTS, **battery_pack.BATTERY_PACK_PARTS, **car_battery.CAR_BATTERY_PARTS, **automator_parts.AUTOMATOR_PARTS, **synth_bench.SYNTH_BENCH_PARTS, **connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
+    found = {**dc_supply_parts.DC_SUPPLY_PARTS, **flash_parts.FLASH_PARTS, **hot_light_parts.HOT_LIGHT_PARTS, **light_modifiers.MODIFIER_PARTS, **photo_cabinet.PHOTO_CABINET_PARTS, **ups_parts.UPS_PARTS, **battery_pack.BATTERY_PACK_PARTS, **car_battery.CAR_BATTERY_PARTS, **automator_parts.AUTOMATOR_PARTS, **synth_bench.SYNTH_BENCH_PARTS, **connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
             **amplifier_parts.AMPLIFIER_PARTS, **lcd_display.LCD_PARTS, **vu_meter_parts.VU_METER_PARTS,
             **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}

@@ -22,6 +22,7 @@ import json
 import numpy as np
 
 import amplifier_parts as amp
+import dc_supply_parts as dc
 import half_width_parts as half
 import oscilloscope_parts as scope
 import raster_source_parts as raster
@@ -38,6 +39,7 @@ RACK_MACHINES = {
     "ab-switch": (lambda: half.ab_switch({"width": 0.5, "side": "left"}), ("switching", "half-rack")),
     "av-sampler": (lambda: half.stereo_sampler({"width": 0.5, "side": "right"}),
                    ("audio", "video", "media", "floppy", "half-rack")),
+    "dc-supply": (lambda: dc.dc_supply(channels=2), ("power", "dc", "supply", "bench", "laser", "lv")),
 }
 
 
