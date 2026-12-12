@@ -1,7 +1,6 @@
 """The hot lights' laws as boards for Turing's law-to-Nodus-row compiler.
 
-    python Turing/tools/build_law_nodus_row.py --board hot_light_boards.py:DIMMER --batch 4 --output <dir>
-    python Turing/tools/build_law_nodus_row.py --board hot_light_boards.py:TUNGSTEN_HEAD --output <dir>
+    python hot_light_boards.py <out dir>      (both rows, through build_law_nodus_row.build)
 
 The SymPy here is source: what runs is the compiled Nodus CPU law row
 (nodus.cpu-law-row.v1), a dimmer pack's four channels one batch of four,
@@ -37,3 +36,24 @@ TUNGSTEN_HEAD = _Board("tungsten_head",
                        signal_input=["lamp_voltage_v"],
                        parameters={k: v for k, v in tungsten_head_law.PARAMS.items()
                                    if k != "lamp_voltage_v"})
+
+
+def build_rows(out_dir):
+    """Compile both boards to Nodus CPU law rows in `out_dir`/<key>."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "Turing" / "tools"))
+    from build_law_nodus_row import build
+    receipts = {}
+    for board, batch in ((TUNGSTEN_HEAD, 1), (DIMMER, CHANNELS)):
+        receipts[board.key] = build(board.key, board.law(), dict(board.state), tuple(board.signal_input),
+                                    dict(board.parameters), Path(out_dir) / board.key, batch)
+    return receipts
+
+
+CHANNELS = dimmer_law.CHANNELS
+
+if __name__ == "__main__":
+    import json
+    import sys
+    print(json.dumps(build_rows(sys.argv[1]), indent=1, default=str))

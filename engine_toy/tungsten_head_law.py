@@ -43,7 +43,9 @@ PARAMS = params()
 def stage_laws():
     rated_power = s("lamp_rated_power_w")
     t, rated = s("filament_temperature_k"), s("lamp_rated_temperature_k")
+    # the filament's power from its inputs (a row's outputs cannot feed another output in the same step)
+    power = s("lamp_voltage_v")**2 / incandescent_law._resistance()
     beam = [sp.Eq(s("light_relative"),
-                  sp.Max(0, s("lamp_power_w")) / rated_power * (t / rated)**EFFICACY_EXPONENT, evaluate=False),
+                  sp.Max(0, power) / rated_power * (t / rated)**EFFICACY_EXPONENT, evaluate=False),
             sp.Eq(s("colour_k"), t, evaluate=False)]
     return {**incandescent_law.stage_laws(), "beam": beam}
