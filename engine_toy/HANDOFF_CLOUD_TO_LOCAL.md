@@ -73,6 +73,29 @@ fault).
 - **Strip-chart recorder (3U):** `plotter_parts`, `plotter_law` (arc compensation, voice coil with slew limit,
   each pen's delay to the common time line) and `plotter_rows.pen_delay_row` (a Nodus row, not compiled here).
 - **Plan:** `PLAN_VST_HOST.md`, a generic VST3 host row and the plugin-host machine around it. Not started.
+- **Modular synth:** `modular_parts`, four Eurorack-format modules (3U, 5.08 mm HP, 10-pin power header) whose
+  boards carry `voice_law`, `lfo_law`, `quantizer_law` (its scales from the scale ROM) and `panner_law`
+  (`modular_laws` holds the three new laws); a 19-inch 3U case (rails, cheeks, a 16-pin bus board) as a
+  configuration, and 3.5 mm patch cables (`modular_parts.patch_cable`) whose runs bind through `bench_laws` like
+  BNC cables. The default row comes patched: 7 cables, nothing unmodelled.
+- **Envelope unit (2U):** the first colour touch-screen machine. `envelope_law` (ADSR with CURVE, END, stage lamps,
+  and the touch stage: a press grabs the nearest handle, the drag drives the knobs' servos through TARGET_k and
+  DRIVE_k, the automation port's SET/RELEASE frames), `envelope_rows.envelope_screen_row` (a Nodus row drawing
+  the 480 x 272 RGB frame from the knobs, 30 a second; not compiled here), and `lcd_display.lcd_module`'s new
+  rectangular screens, `frame` declaration and touch layer.
+- **UPS harnesses:** `ups_harness.fit`, Molex Mini-Fit Jr pairs on the boards and the mains and DC wiring between
+  cord, breaker, boards and outlets, in all three UPS models.
+- **Battery cells as a row:** `battery_cells.CELL_ROW_SOURCE` / `row_request` (matches `cell_step` exactly on the
+  numpy backend; not compiled here).
+
+### Row requests waiting for a compile (none compiled here)
+
+| Row | Request | Batch |
+|---|---|---|
+| `plotter_rows.pen_delay_row` | `plotter_rows.row_request(dir)` | 4 pens |
+| `envelope_rows.envelope_screen_row` | `envelope_rows.row_request(dir)` | one frame, [272, 480] per colour |
+| `battery_cells.cell_row` | `battery_cells.row_request(dir, batch=n)` | every cell on a canvas |
+| `hot_light_rows` dimmer, tungsten | `hot_light_rows.row_request(...)` | 4, 1 |
 
 ### For you (found here)
 
