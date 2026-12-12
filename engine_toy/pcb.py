@@ -161,8 +161,12 @@ class Ribbon:
     ground: tuple = ()          # conductors tied to ground at both headers
     fixed: dict = field(default_factory=dict)      # conductor -> what else it carries (SCK, LATCH, +5V, +12V)
     part: str = ""              # the ribbon's identity in the mesh (connector_bin.ribbon_cable)
-    kind: str = "idc"           # idc (a ribbon between box headers) or harness (power wires on Molex housings)
+    kind: str = "idc"           # idc (a ribbon between box headers), harness (power wires on Molex housings), or a
+                                # board-to-board link with no cable: card-edge (b's gold fingers in a's edge socket,
+                                # b standing off a at right angles) or mezzanine (b stacked over a on a stacking
+                                # socket and header, parallel)
     buses: tuple = ()           # memory chips whose bus (address, data, select) the ribbon carries to the other board
+    pitch: float = 2.54         # a board-to-board link's contact pitch (mm): 2.54, 2.0, or 1.27 for density
 
 
 @dataclass

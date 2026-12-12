@@ -47,6 +47,9 @@ class Pad:
     size: float = 1.6
     drill: float = 0.8
     square: bool = False
+    face: str = ""                          # "" through-hole, both faces; "top"/"bottom": a surface pad, no hole
+    h: float = 0.0                          # a rectangular pad's length along y (0: as wide as it is long)
+    gold: bool = False                      # hard gold plating (a card edge's fingers)
 
 
 @dataclass
@@ -149,8 +152,61 @@ def rj45():
     return Footprint("RJ45_MagJack_HR911105A", pads, (8.0, 10.6), 13.5)
 
 
+# ----------------------------------------------------------- board-to-board: card edges and mezzanines
+#: what a board-to-board link stands on: (pad, drill) by pitch, and its heights (mm)
+B2B_PADS = {2.54: (1.6, 1.0), 2.0: (1.4, 0.8), 1.27: (1.0, 0.6)}
+SLOT_HEIGHT, SLOT_SEAT = 10.0, 2.0          # a card-edge socket's height; the card's edge stops this far above the board
+FINGER_LENGTH = 7.0                         # gold fingers from the card's edge
+SOCKET_HEIGHT, HEADER_PLASTIC = 8.5, 2.5    # a mezzanine's female socket on the mother; the male header's spacer
+
+
+def edge_fingers(n, pitch=2.54):
+    """A card's edge connector: gold fingers along its bottom edge (y = 0 at the edge once placed), odd
+    conductors on the top face, even on the bottom face opposite, as an ISA or PCI card's A and B sides."""
+    k = n // 2
+    w = 0.6 * pitch
+    pads = []
+    for i in range(k):
+        x = -0.5 * (k - 1) * pitch + i * pitch
+        pads.append(Pad(str(2 * i + 1), x, 0.0, size=w, drill=0.0, square=True, face="top", h=FINGER_LENGTH,
+                        gold=True))
+        pads.append(Pad(str(2 * i + 2), x, 0.0, size=w, drill=0.0, square=True, face="bottom", h=FINGER_LENGTH,
+                        gold=True))
+    return Footprint(f"CardEdge_Fingers_2x{k:02d}_P{pitch:.2f}mm", pads, (0.5 * k * pitch + 1.0, 0.5 * FINGER_LENGTH),
+                     0.0)
+
+
+def edge_slot(n, pitch=2.54):
+    """The socket a card's fingers go into: two rows of through-hole contacts 5.08 mm apart, odd conductors on
+    the row that meets the card's top face (-y), even opposite."""
+    k = n // 2
+    size, drill = B2B_PADS.get(pitch, (1.4, 0.8))
+    pads = []
+    for i in range(k):
+        x = -0.5 * (k - 1) * pitch + i * pitch
+        pads.append(Pad(str(2 * i + 1), x, -2.54, size=size, drill=drill, square=(i == 0)))
+        pads.append(Pad(str(2 * i + 2), x, 2.54, size=size, drill=drill))
+    return Footprint(f"CardEdge_Socket_2x{k:02d}_P{pitch:.2f}mm", pads, (0.5 * k * pitch + 4.0, 4.0), SLOT_HEIGHT)
+
+
+def mezzanine(n, pitch=2.54, female=True):
+    """A stacking board-to-board pair: the female socket strip on the mother board, the male pin header on the
+    daughter's underside over it, both 2 x n/2 at `pitch` (2.54 mm, or 1.27 mm for density), odd row at -y."""
+    k = n // 2
+    size, drill = B2B_PADS.get(pitch, (1.4, 0.8))
+    pads = []
+    for i in range(k):
+        x = -0.5 * (k - 1) * pitch + i * pitch
+        pads.append(Pad(str(2 * i + 1), x, -0.5 * pitch, size=size, drill=drill, square=(i == 0)))
+        pads.append(Pad(str(2 * i + 2), x, 0.5 * pitch, size=size, drill=drill))
+    kind = "Socket" if female else "Header"
+    return Footprint(f"Mezz_{kind}_2x{k:02d}_P{pitch:.2f}mm", pads, (0.5 * k * pitch + 0.5, pitch),
+                     SOCKET_HEIGHT if female else HEADER_PLASTIC)
+
+
 FOOTPRINTS = {"dip": dip, "hc49": hc49, "rj45": rj45, "7seg": seven_segment, "led": led_3mm, "axial": axial, "disc": disc,
-              "radial": radial, "idc": idc, "tact": tact}
+              "radial": radial, "idc": idc, "tact": tact,
+              "edge_fingers": edge_fingers, "edge_slot": edge_slot, "mezzanine": mezzanine}
 
 
 # --------------------------------------------------------------------------------- design
@@ -164,6 +220,8 @@ class Component:
     kind: str = ""                          # what the assembler takes from its stock: "dip", "led", ...
     marking: str = ""                       # a chip's top marking
     side: str = "top"                       # "top" or "bottom": which face it stands on (through-hole either way)
+    edge: str = ""                          # "bottom": held to the board's bottom edge (a card's fingers)
+    fixed: tuple | None = None              # (x, y) mm it must stand at, whatever packing does (a stack's holes)
 
 
 @dataclass
@@ -187,7 +245,7 @@ def _pad_xy(c: Component, pad: Pad):
 def _extent(c: Component):
     hw, hh = c.footprint.body
     xs = [abs(p.x) + 0.5 * p.size for p in c.footprint.pads] + [hw]
-    ys = [abs(p.y) + 0.5 * p.size for p in c.footprint.pads] + [hh]
+    ys = [abs(p.y) + 0.5 * (p.h or p.size) for p in c.footprint.pads] + [hh]
     w, h = max(xs), max(ys)
     return (h, w) if int(round(c.rot / 90.0)) % 2 else (w, h)
 
@@ -230,6 +288,60 @@ class Job:
     traces: list                            # [(layer 0 top | 1 bottom, (x0, y0), (x1, y1), net)]
     vias: list                              # [(x, y, net)]
     unrouted: list                          # [(net, ref.pad)]
+    smd: dict = field(default_factory=dict)  # (ref, number) -> (layer, w, h, gold): surface pads, one face, no hole
+
+
+def surface(job: Job, ref, number):
+    """A pad's surface-pad record (layer, w, h, gold), or None for a through-hole pad."""
+    return getattr(job, "smd", {}).get((ref, str(number)))
+
+
+def place_edges(design: Design):
+    """Hold each edge-bound component (a card's fingers) to its board edge, centred along it, and each fixed
+    one (mounting holes, a stack's connector) where it must stand."""
+    for c in design.components:
+        if c.edge == "bottom":
+            c.rot = 0.0
+            c.at = (round(0.5 * design.width / 1.27) * 1.27, _extent(c)[1])
+        elif c.fixed is not None:
+            c.at = tuple(c.fixed)
+
+
+# ------------------------------------------------------------------------- mounting holes
+HOLE_INSET = 4.0                            # a hole's centre in from the board's edges (mm)
+HOLE_SPAN = 100.0                           # no edge runs further than this between holes
+
+
+def mount_hole():
+    """An M3 mounting hole, plated through with a 6 mm land: tied to ground, so a metal standoff or screw
+    grounds the board to the chassis, or to the board stacked on it."""
+    return Footprint("MountingHole_3.2mm_M3_Pad", [Pad("1", 0.0, 0.0, size=6.0, drill=3.2)], (3.0, 3.0), 0.0)
+
+
+def hole_points(width, height, inset=HOLE_INSET, span=HOLE_SPAN):
+    """Where a board's holes go: each corner, and along any edge longer than `span` evenly between."""
+    xs = np.linspace(inset, width - inset, int(np.ceil((width - 2 * inset) / span)) + 1)
+    ys = np.linspace(inset, height - inset, int(np.ceil((height - 2 * inset) / span)) + 1)
+    pts = [(x, y) for x in xs for y in (ys[0], ys[-1])] + [(x, y) for x in (xs[0], xs[-1]) for y in ys[1:-1]]
+    return sorted({(round(float(x), 2), round(float(y), 2)) for x, y in pts})
+
+
+def fit_holes(design: Design, extra=(), net="GND"):
+    """(Re)place the board's grounded mounting holes for its present size, plus any `extra` points (a board
+    stacked on it: its holes, so one standoff runs through both). Holes too close to another merge."""
+    design.components = [c for c in design.components if c.kind != "mount-hole"]
+    design.nets[net] = [pin for pin in design.nets.get(net, []) if not str(pin[0]).startswith("MH")]
+    pts = []
+    for p in list(hole_points(design.width, design.height)) + [tuple(e) for e in extra]:
+        if HOLE_INSET - 0.01 <= p[0] <= design.width - HOLE_INSET + 0.01 and \
+                HOLE_INSET - 0.01 <= p[1] <= design.height - HOLE_INSET + 0.01 and \
+                all(np.hypot(p[0] - q[0], p[1] - q[1]) > 7.0 for q in pts):
+            pts.append(p)
+    for k, p in enumerate(pts):
+        design.components.append(Component(f"MH{k + 1}", mount_hole(), "M3 GND", None, kind="mount-hole",
+                                           fixed=p))
+        design.nets.setdefault(net, []).append((f"MH{k + 1}", "1"))
+    return pts
 
 
 def route(design: Design, passes: int = 5) -> Job:
@@ -259,22 +371,43 @@ def _route_once(design: Design, first=()) -> Job:
     comps = {c.ref: c for c in design.components}
     pads = []
     pad_cells = {}
+    pad_layers = {}
+    smd = {}
     for c in design.components:
+        quarter = int(round(c.rot / 90.0)) % 2
         for pad in c.footprint.pads:
             x, y = _pad_xy(c, pad)
             net = net_of.get((c.ref, pad.number), -3)
             pads.append((c.ref, pad.number, x, y, pad.size, pad.drill, pad.square,
                          names[net] if net >= 0 else ""))
-            r = 0.5 * pad.size + CLEAR
+            layers = (0, 1)
+            if pad.face:                                 # a surface pad: its own face only (a bottom part's swap)
+                top = (pad.face == "top") != (c.side == "bottom")
+                layers = (0,) if top else (1,)
+                w, h = (pad.h or pad.size, pad.size) if quarter else (pad.size, pad.h or pad.size)
+                smd[(c.ref, pad.number)] = (layers[0], w, h, pad.gold)
             cx, cy = int(round(x / GRID)), int(round(y / GRID))
-            k = int(np.ceil(r / GRID))
-            cells = []
-            for j in range(max(cy - k, 0), min(cy + k + 1, ny)):
-                for i in range(max(cx - k, 0), min(cx + k + 1, nx)):
-                    if (i * GRID - x) ** 2 + (j * GRID - y) ** 2 <= r * r:
-                        owner[:, j, i] = net if net >= 0 else -2
-                        cells.append((i, j))
+            if pad.h:                                    # a rectangle, its clearance all round
+                hx = 0.5 * (pad.h if quarter else pad.size) + CLEAR
+                hy = 0.5 * (pad.size if quarter else pad.h) + CLEAR
+                for j in range(max(int(np.floor((y - hy) / GRID)), 0), min(int(np.ceil((y + hy) / GRID)) + 1, ny)):
+                    for i in range(max(int(np.floor((x - hx) / GRID)), 0),
+                                   min(int(np.ceil((x + hx) / GRID)) + 1, nx)):
+                        if abs(i * GRID - x) <= hx and abs(j * GRID - y) <= hy:
+                            for l in layers:
+                                owner[l, j, i] = net if net >= 0 else -2
+            else:
+                r = 0.5 * pad.size + CLEAR
+                k = int(np.ceil(r / GRID))
+                for j in range(max(cy - k, 0), min(cy + k + 1, ny)):
+                    for i in range(max(cx - k, 0), min(cx + k + 1, nx)):
+                        if (i * GRID - x) ** 2 + (j * GRID - y) ** 2 <= r * r:
+                            for l in layers:
+                                owner[l, j, i] = net if net >= 0 else -2
+            if pad.h:                                    # a long pad's trace leaves from its inboard end
+                cy = int(round((y + (0.5 * pad.h - 0.5 * pad.size if not quarter else 0.0)) / GRID))
             pad_cells[(c.ref, pad.number)] = (cx, cy)
+            pad_layers[(c.ref, pad.number)] = layers
 
     def ok(l, i, j, net):
         if not (0 <= i < nx and 0 <= j < ny):
@@ -294,13 +427,14 @@ def _route_once(design: Design, first=()) -> Job:
         pins = [p for p in design.nets[n] if (p[0], str(p[1])) in pad_cells]
         if len(pins) < 2:
             continue
-        tree = {(l, *pad_cells[(pins[0][0], str(pins[0][1]))]) for l in (0, 1)}
-        rest = [pad_cells[(r, str(p))] for r, p in pins[1:]]
+        p0 = (pins[0][0], str(pins[0][1]))
+        tree = {(l, *pad_cells[p0]) for l in pad_layers[p0]}
+        rest = [(pad_cells[(r, str(p))], pad_layers[(r, str(p))]) for r, p in pins[1:]]
         while rest:
             # the pin nearest the tree next
-            rest.sort(key=lambda c: min(abs(c[0] - t[1]) + abs(c[1] - t[2]) for t in tree))
-            sx, sy = rest.pop(0)
-            path = _astar(ok, net, (sx, sy), tree, nx, ny)
+            rest.sort(key=lambda c: min(abs(c[0][0] - t[1]) + abs(c[0][1] - t[2]) for t in tree))
+            (sx, sy), layers = rest.pop(0)
+            path = _astar(ok, net, (sx, sy), tree, nx, ny, layers)
             if path is None:
                 unrouted.append((n, f"{sx},{sy}"))
                 continue
@@ -308,12 +442,12 @@ def _route_once(design: Design, first=()) -> Job:
                 owner[l, j, i] = net
                 copper[l, j, i] = net
             tree.update(path)
-            tree.update({(l, sx, sy) for l in (0, 1)})
+            tree.update({(l, sx, sy) for l in layers})
             _segments(path, n, traces, vias)
-    return Job(design, pads, traces, vias, unrouted)
+    return Job(design, pads, traces, vias, unrouted, smd)
 
 
-def _astar(ok, net, start, targets, nx, ny):
+def _astar(ok, net, start, targets, nx, ny, layers=(0, 1)):
     tl = list(targets)
     tx = np.array([t[1] for t in tl])
     ty = np.array([t[2] for t in tl])
@@ -323,7 +457,7 @@ def _astar(ok, net, start, targets, nx, ny):
 
     best = {}
     heap = []
-    for l in (0, 1):
+    for l in layers:
         s = (l, start[0], start[1])
         best[s] = 0
         heapq.heappush(heap, (h(start[0], start[1]), 0, s, None))
@@ -409,7 +543,9 @@ def _gerber_head(design, function, polarity="Positive"):
 def gerber_copper(job: Job, layer: int):
     d = job.design
     out = _gerber_head(d, "Copper,L1,Top" if layer == 0 else "Copper,L2,Bot")
-    sizes = sorted({(p[4], p[6]) for p in job.pads})
+    sizes = sorted({(p[4], p[6]) for p in job.pads if surface(job, p[0], p[1]) is None})
+    rects = sorted({tuple(surface(job, p[0], p[1])[1:3]) for p in job.pads
+                    if surface(job, p[0], p[1]) is not None and surface(job, p[0], p[1])[0] == layer})
     ap = {}
     code = 10
     out.append(f"%ADD{code}C,{TRACE:.3f}*%")
@@ -418,6 +554,11 @@ def gerber_copper(job: Job, layer: int):
         code += 1
         ap[(size, square)] = code
         out.append(f"%ADD{code}{'R' if square else 'C'},{size:.3f}{'X%.3f' % size if square else ''}*%")
+    rect_ap = {}
+    for w, h in rects:
+        code += 1
+        rect_ap[(w, h)] = code
+        out.append(f"%ADD{code}R,{w:.3f}X{h:.3f}*%")
     code += 1
     via_ap = code
     out.append(f"%ADD{code}C,{VIA_PAD:.3f}*%")
@@ -429,7 +570,15 @@ def gerber_copper(job: Job, layer: int):
     for (size, square), c in ap.items():
         out.append(f"D{c}*")
         for p in job.pads:
-            if (p[4], p[6]) == (size, square):       # Gerber X2: each pad flash names its part's pin
+            if (p[4], p[6]) == (size, square) and surface(job, p[0], p[1]) is None:
+                out.append(f"%TO.P,{p[0]},{p[1]}*%")  # Gerber X2: each pad flash names its part's pin
+                out.append(f"X{_xy(p[2])}Y{_xy(p[3])}D03*")
+                out.append("%TD*%")
+    for (w, h), c in rect_ap.items():                # surface pads, this face's only
+        out.append(f"D{c}*")
+        for p in job.pads:
+            sp = surface(job, p[0], p[1])
+            if sp is not None and sp[0] == layer and tuple(sp[1:3]) == (w, h):
                 out.append(f"%TO.P,{p[0]},{p[1]}*%")
                 out.append(f"X{_xy(p[2])}Y{_xy(p[3])}D03*")
                 out.append("%TD*%")
@@ -496,7 +645,8 @@ def gerber_edge(job: Job):
 def excellon(job: Job):
     holes = {}
     for p in job.pads:
-        holes.setdefault(round(p[5], 2), []).append((p[2], p[3]))
+        if p[5] > 0.0:                               # surface pads have no hole
+            holes.setdefault(round(p[5], 2), []).append((p[2], p[3]))
     for x, y, _n in job.vias:
         holes.setdefault(VIA_DRILL, []).append((x, y))
     out = ["M48", "; DRILL file engine_toy board_layout", "FMAT,2", "METRIC,TZ"]
@@ -632,6 +782,18 @@ def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.
 
     for k, (ref, num, x, y, size, drill, square, net) in enumerate(job.pads):
         material = RESIST if on_resist else ("tinned-copper" if ref in soldered else "copper")
+        sp = surface(job, ref, num)
+        if sp is not None:                           # a surface pad on its one face (gold fingers stay gold)
+            layer, w, h, gold = sp
+            if gold and not on_resist and k_stage >= STAGES.index("finished"):
+                material = "gold-plate"
+            elif gold and not on_resist:
+                material = "copper"
+            z = (0.00003 + lift) if layer == 0 else -t - 0.00003 - lift
+            parts.append(cbin._box(f"{identity}.pad_{ref}_{num}_{'f' if layer == 0 else 'b'}", at(x, y, z),
+                                   (0.5e-3 * w, 0.5e-3 * h, 0.00002), axes, material, role="pcb-pad",
+                                   **({"finger": True} if gold else {})))
+            continue
         hole = 0.5e-3 * drill if bored(x, y) else 0.0
         for side, z in (("f", 0.00003 + lift), ("b", -t - 0.00003 - lift)):
             if square:
@@ -725,6 +887,36 @@ def _part_mesh(c: Component, identity, at, u, v, n):
         k = len(c.footprint.pads) // 2
         return [cbin._box(name, at(x, y, 0.0045), (0.5e-3 * (k * P + 5.0), 0.0045, 0.0045), np.array([cu, cv, n]),
                           "black-nylon", role="ribbon-header")]
+    if fp.startswith("CardEdge_Socket"):
+        hw, hh = c.footprint.body
+        h = c.footprint.height * 1e-3
+        ax3 = np.array([cu, cv, n])
+        out = [cbin._box(f"{name}_wall_a", at(x, y - 0.5 * hh, 0.5 * h), (hw * 1e-3, 0.5e-3 * hh - 0.0002, 0.5 * h), ax3,
+                         "black-nylon", role="edge-socket", component=c.value),
+               cbin._box(f"{name}_wall_b", at(x, y + 0.5 * hh, 0.5 * h), (hw * 1e-3, 0.5e-3 * hh - 0.0002, 0.5 * h), ax3,
+                         "black-nylon", role="edge-socket"),
+               cbin._box(f"{name}_floor", at(x, y, 0.0015), (hw * 1e-3, 0.0011, 0.0015), ax3, "black-nylon",
+                         role="edge-socket")]
+        for p in c.footprint.pads[::2]:                      # the contact springs' tops along the slot
+            out.append(cbin._box(f"{name}_spring_{p.number}", at(x + p.x, y, h - 0.0012), (0.0004, 0.0009, 0.0011),
+                                 ax3, "gold-plate", role="edge-socket"))
+        return out
+    if fp.startswith("MountingHole"):
+        return []                                            # a plated hole: the board's own copper
+    if fp.startswith("CardEdge_Fingers"):
+        return []                                            # the fingers are copper on the card, no part
+    if fp.startswith("Mezz_"):
+        hw, hh = c.footprint.body
+        h = c.footprint.height * 1e-3
+        ax3 = np.array([cu, cv, n])
+        female = "Socket" in fp
+        out = [cbin._box(name, at(x, y, 0.5 * h), (hw * 1e-3, hh * 1e-3, 0.5 * h), ax3, "black-nylon",
+                         role="mezz-socket" if female else "mezz-header", component=c.value)]
+        if not female:                                       # the male pins, through the spacer, past its face
+            for p in c.footprint.pads:
+                out.append(cbin._box(f"{name}_pin_{p.number}", at(x + p.x, y + p.y, h + 0.003), (0.00032, 0.00032, 0.003),
+                                     ax3, "gold-plate", role="mezz-header"))
+        return out
     if fp.startswith("Crystal"):
         return [cbin._box(name, at(x, y, 0.00175), (0.0055, 0.0023, 0.00175), np.array([cu, cv, n]),
                           "nickel-plate", role="pcb-component", component=c.value)]

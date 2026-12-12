@@ -598,3 +598,86 @@ def own_boards(m, kind):
                                              (0.0, 0.0, 1.0)), ribbon={"ways": 10, "from": "network.J1",
                                                                        "to": "controller.J1"}))
     return m
+
+
+# ------------------------------------------------------------------------- boards on boards
+def standoff(identity, at, axis, length, *, thread="M3"):
+    """A brass hex standoff (female both ends) from `at` along `axis`: plated, so it carries the boards' ground
+    through their mounting holes."""
+    return cbin._lathe(identity, tuple(at), tuple(axis), [(0.0, 0.0), (0.0, 0.00275), (length, 0.00275),
+                                                          (length, 0.0)], "brass", role="standoff", segments=6,
+                       standoff={"thread": thread, "length_m": round(length, 4), "grounds": True})
+
+
+def pan_screw(identity, at, axis):
+    """An M3 pan-head screw's head seated at `at`, its shank going along -`axis` into the hole."""
+    return cbin._lathe(identity, tuple(at), tuple(axis), [(0.0, 0.0), (0.0, 0.0028), (0.0012, 0.0027),
+                                                          (0.0021, 0.0018), (0.0021, 0.0)], "nickel-plate",
+                       role="fastener", fastener={"thread": "M3", "head": "pan"})
+
+
+def board_stack(machine, mother, daughter, *, origin=(0.0, 0.0, 0.0), u=(1.0, 0.0, 0.0), v=(0.0, 0.0, -1.0),
+                feet=0.006, identity=None):
+    """`daughter` joined to `mother` by their board-to-board link (pcb.Ribbon kind card-edge or mezzanine) with
+    no cable: both laid out (board_from_pcb.lay_out), the mother at `origin` (lower left, x along u, y along v),
+    on `feet` standoffs at its holes. A mezzanine daughter stacks over it on brass standoffs through both boards'
+    aligned grounded holes, its header in the mother's socket; a card stands in the mother's edge socket at
+    right angles, its gold fingers in the slot. Returns (parts, mother_job, daughter_job)."""
+    import board_from_pcb as bp
+    import board_layout as bl
+    rb = next(r for r in machine.ribbons if {r.a, r.b} == {mother, daughter} and r.kind in ("card-edge", "mezzanine"))
+    ident = identity or machine.name
+    dj = bp.lay_out(machine, daughter)
+    mj = bp.lay_out(machine, mother, stacked=dj if rb.kind == "mezzanine" else None)
+    u, v = np.asarray(u, float), np.asarray(v, float)
+    n = np.cross(u, v)
+    o = np.asarray(origin, float)
+    t = 0.0016
+
+    def on(job, org, uu, vv, x, y, z=0.0):
+        nn = np.cross(uu, vv)
+        return org + uu * 1e-3 * x + vv * 1e-3 * y + nn * z
+
+    parts = bl.board_mesh(mj, f"{ident}.{mother}_board", tuple(o), tuple(u), tuple(v))
+    mholes = [c.at for c in mj.design.components if c.kind == "mount-hole"]
+    for k, (x, y) in enumerate(mholes):                    # the mother on its feet to the chassis
+        parts.append(standoff(f"{ident}.{mother}_foot_{k}", on(mj, o, u, v, x, y, -t - feet), n, feet))
+    if rb.kind == "mezzanine":
+        gap = 1e-3 * (bl.SOCKET_HEIGHT + bl.HEADER_PLASTIC)
+        do = o + n * (gap + t)                             # the daughter's top face over the mother's lower left
+        parts += bl.board_mesh(dj, f"{ident}.{daughter}_board", tuple(do), tuple(u), tuple(v))
+        for k, c in enumerate(c for c in dj.design.components if c.kind == "mount-hole"):
+            x, y = c.at
+            parts.append(standoff(f"{ident}.{daughter}_standoff_{k}", on(mj, o, u, v, x, y), n, gap))
+            parts.append(pan_screw(f"{ident}.{daughter}_screw_{k}", on(dj, do, u, v, x, y), n))
+        for k, (x, y) in enumerate(mholes):
+            if not any(np.hypot(x - c.at[0], y - c.at[1]) < 0.5 for c in dj.design.components
+                       if c.kind == "mount-hole"):
+                parts.append(pan_screw(f"{ident}.{mother}_screw_{k}", on(mj, o, u, v, x, y), n))
+    else:                                                  # the card upright in its slot
+        skt = next(c for c in mj.design.components if c.footprint.name.startswith("CardEdge_Socket"))
+        fng = next(c for c in dj.design.components if c.footprint.name.startswith("CardEdge_Fingers"))
+        ud, vd = u, n
+        nd = np.cross(ud, vd)
+        slot = on(mj, o, u, v, skt.at[0], skt.at[1], 1e-3 * bl.SLOT_SEAT)
+        do = slot - ud * 1e-3 * fng.at[0] + nd * 0.5 * t
+        parts += bl.board_mesh(dj, f"{ident}.{daughter}_board", tuple(do), tuple(ud), tuple(vd))
+        for k, (x, y) in enumerate(mholes):
+            parts.append(pan_screw(f"{ident}.{mother}_screw_{k}", on(mj, o, u, v, x, y), n))
+    return parts, mj, dj
+
+
+def board_stack_demo(kind="assembler", link="mezzanine", pitch=1.27):
+    """The machine's network board joined to its controller by `link` instead of the ribbon: a sample to look
+    at and the layouts to fabricate."""
+    import dataclasses
+    import fab_chips as fc
+    mach = {"etcher": fc.etcher_machine, "assembler": fc.assembler_machine}[kind]()
+    mach.ribbons = [dataclasses.replace(r, a=r.b, b=r.a, kind=link, pitch=pitch) if {r.a, r.b} ==
+                    {"network", "controller"} else r for r in mach.ribbons]
+    parts, mj, dj = board_stack(mach, "controller", "network", identity=f"{kind}_{link}")
+    from light_table_parts import _machine
+    m = _machine(f"{kind}_{link}", f"{kind} boards on a {link} link",
+                 "the network board joined to the controller with no ribbon")
+    m.parts = parts
+    return m, mj, dj

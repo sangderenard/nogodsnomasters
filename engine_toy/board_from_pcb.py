@@ -198,7 +198,21 @@ def design(machine: pcb.Machine, board_name: str, *, title=""):
     # ---- the ribbons touching this board
     for i, rb in enumerate(r for r in machine.ribbons if board_name in (r.a, r.b)):
         ref = f"J{i + 1}"
-        comps.append(bl.Component(ref, bl.idc(rb.pins), f"IDC {rb.pins} {rb.name.upper()}", None, kind="header"))
+        mother = board_name == rb.a
+        if rb.kind == "card-edge":
+            if mother:
+                comps.append(bl.Component(ref, bl.edge_slot(rb.pins, rb.pitch), f"EDGE SKT {rb.pins} {rb.name.upper()}",
+                                          None, kind="edge-socket"))
+            else:                               # the card's own edge: no part to place, its fingers in the copper
+                comps.append(bl.Component(ref, bl.edge_fingers(rb.pins, rb.pitch), f"EDGE {rb.pins} {rb.name.upper()}",
+                                          None, kind="", edge="bottom"))
+        elif rb.kind == "mezzanine":
+            comps.append(bl.Component(ref, bl.mezzanine(rb.pins, rb.pitch, female=mother),
+                                      f"{'MEZZ SKT' if mother else 'MEZZ HDR'} {rb.pins} {rb.name.upper()}", None,
+                                      kind="mezz-socket" if mother else "mezz-header",
+                                      side="top" if mother else "bottom"))
+        else:
+            comps.append(bl.Component(ref, bl.idc(rb.pins), f"IDC {rb.pins} {rb.name.upper()}", None, kind="header"))
         for g in rb.ground:
             net("GND", ref, g)
         for k, what in rb.fixed.items():
@@ -291,17 +305,39 @@ def _size(d, margin):
     return 5.0 * math.ceil(1.5 * h / 5.0), h
 
 
-def lay_out(machine: pcb.Machine, board_name: str, *, margins=(2.5, 4.0, 5.5, 7.0, 9.0)):
+def lay_out(machine: pcb.Machine, board_name: str, *, margins=(2.5, 4.0, 5.5, 7.0, 9.0), stacked=None):
     """The board packed and routed. Parts are packed with a routing channel `margin` wide all round them; a
     board whose nets do not all route is packed again with wider channels (the board sized to suit), and one
-    too small to pack is grown a step."""
+    too small to pack is grown a step. Every board gets grounded M3 mounting holes at its corners and along long
+    edges (bl.fit_holes).
+
+    `stacked`: the laid-out Job of a board stacked on this one over a mezzanine link. It sits over this board's
+    lower left corner: this board is grown to hold it, its socket is fixed under the daughter's header, and the
+    daughter's holes are added to this board's so one standoff runs through both."""
     d = design(machine, board_name)
+    extra, under = [], {}
+    if stacked is not None:
+        for rb in machine.ribbons:
+            if rb.kind == "mezzanine" and rb.a == board_name:
+                hdr = next(c for c in stacked.design.components if c.footprint.name.startswith("Mezz_Header")
+                           and c.value.endswith(rb.name.upper()))
+                skt = next(c for c in d.components if c.footprint.name.startswith("Mezz_Socket")
+                           and c.value.endswith(rb.name.upper()))
+                under[skt.ref] = hdr.at
+        extra = [c.at for c in stacked.design.components if c.kind == "mount-hole"]
+        for ref, at in under.items():
+            next(c for c in d.components if c.ref == ref).fixed = at
     best = None
     for margin in margins:
         d.width, d.height = _size(d, margin)
+        if stacked is not None:
+            d.width = max(d.width, stacked.design.width)
+            d.height = max(d.height, stacked.design.height)
         for _grow in range(4):
             for c in d.components:
                 c.at = None
+            bl.fit_holes(d, extra)
+            bl.place_edges(d)
             try:
                 bl.pack(d, margin=margin)
                 break
