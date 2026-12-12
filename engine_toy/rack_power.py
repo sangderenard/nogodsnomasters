@@ -91,7 +91,7 @@ def power_strip(height, *, x, z, bottom):
                       part_role="circuit-board",
                       attributes={"in_view": False,
                                   "law": {"module": "ground_law", "stages": ["earth"],
-                                          "rows": "ground", "parameters": {}}})
+                                          "rows": "frame", "parameters": {}}})
     m.parts += [screw, bus]
     m.lines += [_contact(f"{identity}.body_holds_earth_screw", body.identity, screw.identity),
                 _contact(f"{identity}.earth_bus_to_screw", bus.identity, screw.identity)]
