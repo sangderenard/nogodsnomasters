@@ -219,21 +219,22 @@ def power_room(batteries=4):
     off = 0.5 * emt.BOX_DEPTH
     ts_bottom = ts_at[1] - 0.20
     ts_top = ts_at[1] + 0.20
-    def run(name, pts, trade, ends):
+    def run(name, pts, trade, ends, conductors):
         runs.parts.extend(emt.conduit_run(f"power-room-conduit.{name}", [np.array((p[0], p[1], off)) for p in pts],
-                                          trade=trade, ends=ends))
+                                          trade=trade, ends=ends, conductors=conductors))
     a, into, _t = in_holes["top"]
     run("generator", [a - into * 0.024, (a[0], ts_bottom - 0.25, 0), (ts_at[0] - 0.09, ts_bottom - 0.25, 0),
                       (ts_at[0] - 0.09, ts_bottom - 0.024, 0)], "3/4",
-        [(a, into), (np.array((ts_at[0] - 0.09, ts_bottom, off)), np.array((0.0, 1.0, 0.0)))])
+        [(a, into), (np.array((ts_at[0] - 0.09, ts_bottom, off)), np.array((0.0, 1.0, 0.0)))], [10, 10, 10, 10])
     inv_ko = inv_at + np.array(inv.document["knockout"]) - np.array((0.0, 0.0, 0.08 - off))
     run("inverter", [inv_ko - np.array((0.0, 0.024, 0.0)), (inv_ko[0], ts_bottom - 0.12, 0),
                      (ts_at[0] + 0.09, ts_bottom - 0.12, 0), (ts_at[0] + 0.09, ts_bottom - 0.024, 0)], "1/2",
-        [(inv_ko, np.array((0.0, 1.0, 0.0))), (np.array((ts_at[0] + 0.09, ts_bottom, off)), np.array((0.0, 1.0, 0.0)))])
+        [(inv_ko, np.array((0.0, 1.0, 0.0))), (np.array((ts_at[0] + 0.09, ts_bottom, off)), np.array((0.0, 1.0, 0.0)))],
+        [10, 10, 10])
     b, binto, _t = out_holes["top"]
     run("load", [(ts_at[0], ts_top + 0.024, 0), (ts_at[0], ts_top + 0.30, 0), (b[0], ts_top + 0.30, 0),
                  b - binto * 0.024], "1/2",
-        [(np.array((ts_at[0], ts_top, off)), np.array((0.0, -1.0, 0.0))), (b, binto)])
+        [(np.array((ts_at[0], ts_top, off)), np.array((0.0, -1.0, 0.0))), (b, binto)], [12, 12, 12])
     # the bank's cables up to the inverter's lugs, and the generator's cord to the inlet
     first = bank_at + bats[0][2]
     last = bank_at + bats[-1][2]

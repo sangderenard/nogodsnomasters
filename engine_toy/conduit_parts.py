@@ -39,6 +39,21 @@ DIECAST = "aluminium"
 BOX = 4.0 * INCH
 BOX_DEPTH = 1.5 * INCH
 
+#: NEC Chapter 9: EMT's inside area (Table 4, in^2) and THHN/THWN-2 conductors' area by AWG (Table 5, in^2);
+#: the fill allowed: one conductor 53 %, two 31 %, three or more 40 % (Table 1)
+EMT_AREA_IN2 = {"1/2": 0.304, "3/4": 0.533, "1": 0.864}
+THHN_AREA_IN2 = {14: 0.0097, 12: 0.0133, 10: 0.0211, 8: 0.0366, 6: 0.0507, 4: 0.0824, 3: 0.0973, 2: 0.1158}
+
+
+def fill(trade, conductors):
+    """The fill of a run of `trade` EMT pulled with `conductors` [AWG, ...] of THHN -> {"area_in2", "allowed_in2",
+    "fraction", "ok"}; smallest trade that would take them under "fits"."""
+    area = sum(THHN_AREA_IN2[g] for g in conductors)
+    rule = 0.53 if len(conductors) == 1 else 0.31 if len(conductors) == 2 else 0.40
+    fits = next((t for t in EMT_AREA_IN2 if area <= rule * EMT_AREA_IN2[t]), None)
+    return {"area_in2": area, "allowed_in2": rule * EMT_AREA_IN2[trade], "fraction": area / EMT_AREA_IN2[trade],
+            "ok": area <= rule * EMT_AREA_IN2[trade], "fits": fits}
+
 
 def _unit(v):
     v = np.asarray(v, np.float64)
@@ -184,7 +199,7 @@ def square_box(identity, at, normal, up=(0.0, 1.0, 0.0), *, cover="blank", knock
     return parts, holes
 
 
-def conduit_run(identity, points, *, trade="1/2", wall_normal=(0.0, 0.0, 1.0), ends=()):
+def conduit_run(identity, points, *, trade="1/2", wall_normal=(0.0, 0.0, 1.0), ends=(), conductors=None):
     """EMT laid along the orthogonal path `points` (each corner bent at the bender's radius): sticks of at most
     10 ft joined by couplings, straps within 3 ft of each end and every 10 ft between, a set-screw connector at
     each end in `ends` ((at, into the box) for the first and last point, or None). -> parts."""
@@ -230,6 +245,12 @@ def conduit_run(identity, points, *, trade="1/2", wall_normal=(0.0, 0.0, 1.0), e
             parts += connector(f"{identity}.connector_{k}", at, into, trade)
     parts[0].attributes["conduit_run"] = {"trade": trade, "length_m": round(total, 3), "straps": len(straps),
                                           "bends": len(pts) - 2}
+    if conductors:
+        f = fill(trade, conductors)
+        if not f["ok"]:
+            raise ValueError(f"{identity}: {len(conductors)} conductors fill {f['fraction']:.0%} of {trade} EMT, "
+                             f"over the code's limit; {f['fits'] or 'no listed trade'} would take them")
+        parts[0].attributes["conduit_run"].update(conductors=list(conductors), fill=round(f["fraction"], 3))
     return parts
 
 
