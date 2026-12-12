@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 import yaml
 
 import network
+import pcb
 import rest_chip
 
 HOSTNAME = "fabsrv"
@@ -67,28 +68,22 @@ class Backend:
 
 
 # ------------------------------------------------------------------------------------------ the disk image
-class Store:
+class Store(pcb.Memory):
+    """The server's disk: a disk memory chip (pcb.memory_chip, medium disk) holding its image's files by path."""
+
     def __init__(self, image: network.DiskImage):
+        super().__init__(pcb.memory_chip("disk", "disk", image.size_bytes, image=image.name))
         self.image = image
-        self.files: dict[str, str] = {}
+
+    @property
+    def files(self):
+        return self.cells
 
     def put(self, path, text):
-        self.files[path] = text
+        self.write(path, text)
 
     def get(self, path):
-        return self.files[path]
-
-    def ls(self, path="/"):
-        path = path.rstrip("/") + "/"
-        names = set()
-        for f in self.files:
-            if f.startswith(path):
-                rest = f[len(path):]
-                names.add(rest.split("/", 1)[0] + ("/" if "/" in rest else ""))
-        return sorted(names)
-
-    def used(self):
-        return sum(len(t) for t in self.files.values())
+        return self.cells[path]
 
 
 # ------------------------------------------------------------------------------------------ jobs

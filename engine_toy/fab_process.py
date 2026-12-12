@@ -76,8 +76,10 @@ class Machine:
         self.bus, self.name = bus, name
         self.controller = controller
         pcb.check_python_chips(controller)
-        self.store = fc.JobStore()                          # the controller's job store
-        self.runners = fc.runners(self.store, setup)
+        pcb.check_ribbons(controller)
+        pcb.check_memory(controller)
+        self.memory = pcb.memories(controller)              # this unit's memory chips' contents
+        self.runners = fc.runners(self.memory["jobmem"], setup)
         self.fields = {}
         self.inputs = {}
         self.controls = {}
@@ -195,11 +197,15 @@ class Machine:
         pass
 
     def _take_job(self, path, files):
-        """The network board's PUT /job: the job's files from the server's disk into the controller's job store,
-        the planner handed the job's number."""
+        """The network board's PUT /job: the REST chip writes the job's files, fetched from the server's disk,
+        into the job memory; the memory's handle rides the ribbon to the planner's job pin."""
         name = path.rstrip("/").rsplit("/", 1)[-1]
         got = {k: self.bus.store.get(f"{path}/{name}{suffix}") for k, suffix in files.items()}
-        self.inputs["cam.job"] = self.store.put(got)
+        mem = self.memory["jobmem"]
+        for h in list(mem.cells):                           # the previous job is freed first
+            mem.free(h)
+        mem.store(self.fields, got)
+        self.fields["rest.job"] = path
         return got
 
 

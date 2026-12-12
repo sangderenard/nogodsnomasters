@@ -327,25 +327,10 @@ def run_tape(tape, ack, hold, cursor, t_in, base, serial, period_s):
 NO_TAPE = kp.np.zeros(0)
 
 
-class JobStore:
-    """The controller's job store: the network board writes a job's files here on PUT /job and hands the planner
-    the job's number."""
-
-    def __init__(self):
-        self.jobs = {}
-
-    def put(self, files: dict) -> int:
-        n = len(self.jobs) + 1
-        self.jobs[n] = dict(files)
-        return n
-
-    def get(self, n):
-        return self.jobs.get(int(n), {})
-
-
-def runners(store: JobStore, setup=""):
+def runners(jobmem: pcb.Memory, setup=""):
     """The table's runners for the controller's nodus chips (pcb.tick's direct hook): the planner, which fires
-    only when its request changes, and the tape runner."""
+    only when its request changes and reads the job's files from the job memory by the handle on its job pin,
+    and the tape runner."""
     planned = {}
 
     def cam(chip, read, inputs):
@@ -355,7 +340,7 @@ def runners(store: JobStore, setup=""):
             key += (int(read("item")),)
         if key in planned:
             return planned[key]
-        files = store.get(key[0])
+        files = jobmem.read(key[0], {}) if key[0] else {}
         op, request = key[1], key[2]
         origin = tuple(read("origin"))
         lim = tuple(chip.settings.values())
@@ -383,7 +368,10 @@ def runners(store: JobStore, setup=""):
                        read("base"), int(read("serial")), chip.settings["period_s"])
         return dict(zip(names, got))
 
-    return {"cam": cam, "motion": motion}
+    def phy(chip, read, inputs):                           # the link rows: frames arrive as REST deliveries
+        return {}
+
+    return {"cam": cam, "motion": motion, "phy": phy}
 
 
 # --------------------------------------------------------------------------------------------- the firmware
@@ -454,6 +442,32 @@ def _pins(spec):
     return tuple(pcb.Pin(n, d, s) for n, d, s in spec)
 
 
+#: the job memory: a 128 KB SPI SRAM (the board's files are ~30 KB; two jobs fit)
+JOBMEM = dict(medium="sram", capacity_bytes=128 * 1024, part="23LC1024")
+
+
+def network_board(endpoints=("job",)):
+    """The board behind the machine's RJ45: the PHY, the REST chip (its PUT /job delivery writes the job's files
+    into the job memory and raises the memory's handle) and the job memory. Its `endpoints` are the REST chip's
+    out pins here; the full manifest's chip (rest_chip.rest_chip) replaces it once a mesh gives one."""
+    frames = pcb.Signal("i32", 1536 // 4, 1, 1000.0, "frame")
+    phy = pcb.Chip("phy", "nodus", (pcb.Pin("line", "in", frames), pcb.Pin("rx", "out", frames)),
+                   source="nodus link rows (<id>.bulk.receive / .send)")
+    path = pcb.Signal("i32", 1, 1, 1.0, "path")
+    rest = pcb.Chip("rest", "rest", tuple(pcb.Pin(e, "out", path) for e in endpoints) + (pcb.Pin("rx", "in", frames),),
+                    source="the machine's rest: 1 manifest", bus=("jobmem",))
+    mem = pcb.memory_chip("jobmem", **JOBMEM)
+    return pcb.Board("network", [phy, rest, mem], [pcb.Trace("phy.rx", ("rest.rx",))])
+
+
+def network_ribbon():
+    """The 10-way ribbon from the network board to the controller: the job memory's handle (its ready line) and
+    its SPI bus, so the planner reads the files where the REST chip put them."""
+    return pcb.Ribbon("net", "network", "controller", 10, carries={"jobmem.handle": 1},
+                      ground=(2, 8, 10), fixed={3: "SCK", 4: "MOSI", 5: "MISO", 6: "/CS", 7: "+5V", 9: "/RESET"},
+                      buses=("jobmem",))
+
+
 def assembler_machine() -> pcb.Machine:
     A = LANES(3)
     cam = pcb.Chip("cam", "nodus", _pins([
@@ -461,7 +475,7 @@ def assembler_machine() -> pcb.Machine:
         ("origin", "in", A), ("speed", "in", CTRL),
         ("tape", "out", TAPE), ("steps", "out", INT), ("parts", "out", INT)]),
         source="kpath.toolpath_planner (kpath_toolpath_solver): drill, rivet, pick-place, solder plans",
-        settings={"v_xy": 0.20, "a_xy": 2.0, "v_down": 2.0, "a_down": 30.0, "feed": 0.20})
+        settings={"v_xy": 0.20, "a_xy": 2.0, "v_down": 2.0, "a_down": 30.0, "feed": 0.20}, bus=("jobmem",))
     mot = pcb.Chip("motion", "nodus", _pins([
         ("tape", "in", TAPE), ("ack", "in", INT), ("hold", "in", BIT),
         ("pos", "out", A), ("event", "out", INT), ("token", "out", INT), ("tool_mode", "out", INT),
@@ -487,7 +501,9 @@ def assembler_machine() -> pcb.Machine:
               pcb.Trace("firmware.op", ("cam.op",)), pcb.Trace("firmware.request", ("cam.request",)),
               pcb.Trace("firmware.item", ("cam.item",)), pcb.Trace("firmware.origin", ("cam.origin",)),
               pcb.Trace("firmware.speed_run", ("cam.speed",)), pcb.Trace("firmware.ack", ("motion.ack",))]
-    return pcb.Machine("assembler", [pcb.Board("controller", [cam, mot, fw], traces)], klass="normal")
+    traces.append(pcb.Trace("jobmem.handle", ("cam.job",)))
+    return pcb.Machine("assembler", [pcb.Board("controller", [cam, mot, fw], traces), network_board()],
+                       klass="normal", ribbons=[network_ribbon()])
 
 
 def etcher_machine() -> pcb.Machine:
@@ -495,7 +511,8 @@ def etcher_machine() -> pcb.Machine:
     cam = pcb.Chip("cam", "nodus", _pins([
         ("job", "in", INT), ("op", "in", INT), ("request", "in", INT), ("origin", "in", A), ("temp", "in", CTRL),
         ("tape", "out", TAPE), ("steps", "out", INT)]),
-        source="kpath.toolpath_planner (kpath_toolpath_solver): UV raster, pump and soak plans", settings={"v_door": 40.0, "v_pump": 0.0175, "v_head": 0.10, "a_head": 1.0})
+        source="kpath.toolpath_planner (kpath_toolpath_solver): UV raster, pump and soak plans",
+        settings={"v_door": 40.0, "v_pump": 0.0175, "v_head": 0.10, "a_head": 1.0}, bus=("jobmem",))
     mot = pcb.Chip("motion", "nodus", _pins([
         ("tape", "in", TAPE), ("ack", "in", INT), ("hold", "in", BIT),
         ("pos", "out", A), ("event", "out", INT), ("token", "out", INT), ("tool_mode", "out", INT),
@@ -516,4 +533,6 @@ def etcher_machine() -> pcb.Machine:
               pcb.Trace("motion.serial", ("firmware.loaded",)),
               pcb.Trace("firmware.op", ("cam.op",)), pcb.Trace("firmware.request", ("cam.request",)),
               pcb.Trace("firmware.origin", ("cam.origin",)), pcb.Trace("firmware.temp_run", ("cam.temp",))]
-    return pcb.Machine("etcher", [pcb.Board("controller", [cam, mot, fw], traces)], klass="normal")
+    traces.append(pcb.Trace("jobmem.handle", ("cam.job",)))
+    return pcb.Machine("etcher", [pcb.Board("controller", [cam, mot, fw], traces), network_board()],
+                       klass="normal", ribbons=[network_ribbon()])
