@@ -81,7 +81,7 @@ def _top(doc, port):
     return port["position"][1] >= max(p["position"][1] for p in seats) - 1e-12
 
 
-def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=True, setup=None):
+def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=True, setup=None, extras=None):
     """A bench: `stack` bottom up, each entry (placement name, machine)
     standing on the one below, or (name, machine, on, dx) standing on the
     instrument placed as `on`, slid `dx` across (a row of narrower ones);
@@ -90,7 +90,9 @@ def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=Tr
     right (+1), their fronts flush with the
     bottom one's; and `patches` (name, from socket, to socket, slack), each
     a BNC cable routed round the instruments and the other plugs. Uncabled,
-    the stack alone: the photograph a machine page draws its cables over."""
+    the stack alone: the photograph a machine page draws its cables over.
+    `extras`: a function of the cabled bench (its document) returning more
+    placements (other cables), as racked_bench's."""
     (bottom, machine), *upper = stack
     placements = [Placement(bottom, machine, (0.0, 0.0, 0.0))]
     for entry in upper:
@@ -125,6 +127,8 @@ def stacked_bench(identity, label, note, stack, patches, *, beside=(), cabled=Tr
                         (0.0, 0.0, 0.0))
               for name, a, b, slack in patches]
     doc = compose([*placements, *cables])
+    if extras is not None:
+        doc = compose([*placements, *cables, *extras(doc)])
     doc.update(identity=identity, label=label, setup=dict(setup or {}))
     return AssembledMachine(identity, label, note, doc)
 

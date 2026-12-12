@@ -552,6 +552,9 @@ def detailed_bnc(doc):
         if node.get("part_role") == "rca-jack" and node.get("shape") != "lathe":
             extra += _detailed_rca(node)
             continue
+        if node.get("part_role") == "spring-terminal" and not node.get("spring_detailed"):
+            extra += _detailed_spring(node)
+            continue
         if node.get("part_role") != "bnc-jack" or node.get("shape") == "lathe":
             continue
         n, u = _bnc_frame(node["drum_axis"])
@@ -628,6 +631,37 @@ def _detailed_rca(node):
                 lathe_segments=barrel.attributes["lathe_segments"], material=barrel.material,
                 lathe_profile_m=[[z - 0.5 * length, r] for z, r in barrel.attributes["lathe_profile_m"]])
     host = Machine(identity=ident, label="RCA dress", power="self-contained", medium="mechanical", note="")
+    host.parts = dress
+    host.lines = [_contact(f"{ident}.dress_{k}", dress[0].identity, p.identity) for k, p in enumerate(dress[1:])]
+    out = host.build_graph()["nodes"]
+    for added in out:
+        if node.get("placement") is not None:
+            added["placement"] = node["placement"]
+    return out
+
+
+def _detailed_spring(node):
+    """A loudspeaker spring clip's block (connector_bin.spring_terminal) and
+    the nodes of what a close look shows: the push lever's finger ridges and
+    its pivot pin, the spring-steel strip behind the lever that clamps the
+    wire, and the brass clamp plate at the back of the wire hole."""
+    import numpy as np
+    import connector_bin as cbin
+    from machines import Machine
+    v, u, a = (np.asarray(x, np.float64) for x in node["box_axes"])
+    block = np.asarray(node["reference_position"], np.float64)
+    front = block + a * 0.006                       # the clip's front face (spring_terminal's `at`)
+    ident = node["identity"]
+    node["spring_detailed"] = True
+    dress = [cbin._box(f"{ident}.ridge_{k}", front + a * 0.0062 + u * (0.0030 + 0.0016 * k),
+                       (0.0040, 0.00035, 0.00035), [v, u, a], "black-nylon") for k in range(3)]
+    dress.append(cbin._lathe(f"{ident}.pivot", front + u * 0.0072 - v * 0.0050, v,
+                             [[0.0, 0.0], [0.0, 0.0006], [0.0100, 0.0006], [0.0100, 0.0]], "nickel-plate"))
+    dress.append(cbin._box(f"{ident}.spring", front + a * 0.0030 + u * 0.0005 + v * 0.0049,
+                           (0.00025, 0.0035, 0.0025), [v, u, a], "nickel-plate"))
+    dress.append(cbin._box(f"{ident}.clamp", front + a * 0.0002 - u * 0.0045, (0.0010, 0.0006, 0.0001),
+                           [v, u, a], "brass"))
+    host = Machine(identity=ident, label="spring clip dress", power="self-contained", medium="mechanical", note="")
     host.parts = dress
     host.lines = [_contact(f"{ident}.dress_{k}", dress[0].identity, p.identity) for k, p in enumerate(dress[1:])]
     out = host.build_graph()["nodes"]

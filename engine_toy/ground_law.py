@@ -33,9 +33,10 @@ stays well conditioned. (The 1 Gohm "insulation" on every node this
 replaces bought no realism: beside a 2 mohm link it changes nothing, beside
 a floating unit's 10 Mohm about 1 %, and its 1 nS beside 500 S links drove
 the condition number to about 1e12.) What drives it is current into each chassis:
-its line filter's Y-capacitance leaking the outlet's volts in, j w C V
-(chassis_<k>_leak_s = w C, outlet_<k>_v the strip's live outlet volts, the
-same placement's column, the phase reference), and any live-to-chassis
+its line filter's Y-capacitance from live, a source behind a capacitor in
+Norton form: j w C V in, and j w C to earth beside it (chassis_<k>_leak_s =
+w C, outlet_<k>_v the strip's live outlet volts, the same placement's
+column, the phase reference), and any live-to-chassis
 fault (chassis_<k>_fault_a, in phase with the line).
 
 A mode flipped, a strap taken off or a cable patched is a new value in a
@@ -108,7 +109,11 @@ def circuit():
         chassis, common = f"chassis_{k}", f"common_{k}"
         g, b = mode_admittance(s(f"chassis_{k}_mode"))
         fitted = s(f"chassis_{k}_fitted")
-        branches += [(f"chassis_{k}_room", chassis, "wall_earth", HOLD_S * (1 - fitted), OMEGA * STRAY_F * fitted),
+        # the room: the chassis's stray capacitance, and its line filter's Y-capacitor seen from the chassis (the
+        # capacitor from live, in Norton form: its current j w C V injected below, its admittance j w C to the
+        # line's reference, earth): so a chassis that has lost its earth sits on the divider, under line volts
+        branches += [(f"chassis_{k}_room", chassis, "wall_earth", HOLD_S * (1 - fitted),
+                      OMEGA * STRAY_F * fitted + s(f"chassis_{k}_leak_s")),
                      (f"common_{k}_hold", common, "wall_earth", HOLD_S * (1 - fitted), 0),
                      (f"outlet_{k}_earth", chassis, "strip_earth", s(f"outlet_{k}_earth_s"), 0),
                      (f"strap_{k}", chassis, "rack_bar", s(f"strap_{k}_s") * s(f"strap_{k}_fitted"), 0),

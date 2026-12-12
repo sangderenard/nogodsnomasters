@@ -220,3 +220,23 @@ def test_a_fault_lifts_the_chassis_and_the_earth_carries_it(rack):
     k = next(k for k, p in meta["slots"].items() if p == pl)
     # 10 A through milliohms of earth: tens of millivolts, not mains
     assert 0.001 < law[f"chassis_{k}_v"] < 1.0
+
+
+def test_a_chassis_that_has_lost_its_earth_sits_under_line_volts(rack):
+    """Its cord's earth broken, its strap off and no cable patched to it: the chassis floats on its Y-capacitor against its strays, a
+    capacitive divider: a real, dangerous fraction of line volts, never more than the line itself."""
+    import power_strip_law
+    doc = copy.deepcopy(rack)
+    pl = next(iter(rack_ground.ground_blocks(doc)))
+    rack_ground.unstrap(doc, pl)
+    _law, meta = _earth_law(doc)
+    k = next(k for k, p in meta["slots"].items() if p == pl)
+    node = rack_ground.ground_law_node(doc)
+    params = node["law"]["parameters"]
+    params[f"outlet_{k}_earth_s"] = 0.0
+    for name in params:                            # and nothing patched to it (its shields would earth it)
+        if name.startswith("shield_") and f"common_{k}__" in name or name.endswith(f"__common_{k}_s"):
+            params[name] = 0.0
+    lost, _ = _earth_law(doc)
+    line = power_strip_law.PARAMS["wall_v"]
+    assert 1.0 < lost[f"chassis_{k}_v"] < line
