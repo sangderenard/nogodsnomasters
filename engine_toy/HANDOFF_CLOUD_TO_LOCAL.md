@@ -52,6 +52,17 @@ fault).
    rack form, the dimmer pack, a radio transmitter) in place of the stage
    programmer; monolights and fresnels as Studio's lights.
 
+**Unfinished in the cloud container (2026-12-12, end of session):**
+- Song lowering and recording (above).
+- Board bake of the whole catalogue (`front_panel.fit` + `back_panel.fit` on every machine): the first run hit its
+  time limit with its output buffered; a rerun writing one line per machine was started but won't finish here.
+  Not checked: which machines fail to fit or leave nets unrouted.
+- Power room renders with the start wiring: started, not seen.
+- Power room: engine-sim crank ↔ `gen_rpm` / `gen_shaft_nm` binding, and the room's `load_w` from the racks'
+  budgets.
+- Older: max-quality re-renders of every configuration; monolight and hot-light meshes as Studio's lights; the
+  photo set's machines as Nodus tables in Studio.
+
 ## New since the last handoff (cloud, landed on the branch)
 
 - **Synth rack machines:** master clock, step sequencer, beat machine, arpeggiator (scale ROM chip), MIDI DIN set
@@ -172,14 +183,18 @@ matrix gains, all through the CV OVERRIDE breakouts; matrix outputs 1 / 2 into t
 take is the sampler drive's TAKE L / R written out by the host.
 
 **Song status:** never yet recorded.
-- The origin is written; the lowering (`tools/build_machine_bench.py`, Turing main merged) has made the triple
-  oscillator's and the step sequencer's tables and is compiling the sequencer's voice table.
-- Earlier failure, fixed: the edge laws copied their input forward and the row builder dropped those columns; they
-  now hold an edge state (`PREVIOUS`). Upstream may already handle pass-through columns; check before relying on
-  either.
-- Left: when the lowering finishes, rebuild `record_bench` against the nodus libraries, run 30 s with
-  `--sampler`, check the take is not silent, and listen.
-- The sampler's composite video input arrived after this lowering started; this run records on the earlier sampler.
+- First lowering failed after 34 min: `step-sequencer: no stage reads input lane_1_channel`. Each automation
+  sender (sequencer, arpeggiator, beat machine, MIDI interface, automator) had its outgoing lanes and its own
+  servo IN lanes on the same `lane_k_*` columns. Fixed in 4e3238d: senders write `send_k_value` /
+  `send_k_channel`; the OUT port's law ports keep the names `lane_k_*` (cables pair ports by name) and carry
+  `send_k_*`.
+- A second lowering was started in the cloud container and will not finish before this handoff. To redo it:
+  `machine_origin.write_origin(song_bench.bench(), <origin>, [])`, then Turing's
+  `tools/build_machine_bench.py <origin> <out> --rate 48000 --nodus <nodus tree>`; then build `hosts/record_bench`
+  against the nodus libraries, run 30 s with `--sampler`, and check TAKE L / R is not silent.
+- Edge laws hold their input's last state (`PREVIOUS`); upstream may already handle pass-through columns, so check
+  which the built tables use.
+- This bench now includes the sampler's composite video REC IN.
 
 ## Between us: what `pcb.plan` hands you
 
