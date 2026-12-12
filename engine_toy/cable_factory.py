@@ -32,11 +32,12 @@ AWG = {0: (0.008252, 0.0003224, 0.0068), 2: (0.006544, 0.0005127, 0.0058), 4: (0
        6: (0.004115, 0.001296, 0.0045), 8: (0.003264, 0.002061, 0.0036), 10: (0.002588, 0.003277, 0.0029),
        12: (0.002053, 0.005211, 0.0024), 14: (0.001628, 0.008286, 0.0020), 16: (0.001291, 0.01317, 0.0017),
        18: (0.001024, 0.02095, 0.0014), 22: (0.000644, 0.05296, 0.0009),
-       24: (0.000511, 0.08420, 0.0030)}      # 24: a data cable's four pairs, its outer radius the jacket's (Cat 6)
+       24: (0.000511, 0.08420, 0.0030),      # 24: a data cable's four pairs, its outer radius the jacket's (Cat 6)
+       26: (0.000405, 0.1339, 0.00065)}      # 26: a jumper's stranded hookup wire in its PVC jacket
 #: a bolted or crimped joint's contact resistance (ohm): a post clamp on a
 #: clean post, a crimp, an Anderson contact's spring face
 CONTACT_OHM = {"post-clamp": 0.00020, "ring-lug": 0.00010, "sb50-contact": 0.00030, "crimp": 0.00005,
-               "rj45-plug": 0.020}
+               "rj45-plug": 0.020, "dupont-female": 0.010, "dupont-male": 0.010, "ferrule": 0.0005}
 #: an inline part's resistance (ohm): a MIDI fuse by rating (its strip)
 MIDI_FUSE_OHM = {30: 0.0024, 40: 0.0017, 60: 0.0011, 80: 0.0008, 100: 0.0006, 125: 0.0005}
 #: insulation colours as catalogue materials
@@ -138,10 +139,92 @@ def _end(identity, end: End, gauge):
         nose = np.asarray(end.at, float) - a * 0.015       # most of the plug inside the jack
         parts = cbin.modular_plug(identity, nose, a, up, positions=8, boot="grey")
         return parts, nose + a * (cbin.MODULAR_LENGTH + 0.016), a
+    if end.kind in ("dupont-female", "dupont-male"):     # a 0.1" crimp housing, its mouth at `at` along -toward
+        a = np.asarray(end.toward, float)
+        a /= np.linalg.norm(a)
+        parts = dupont(identity, end.at, a, male=end.kind == "dupont-male")
+        return parts, np.asarray(end.at, float) + a * DUPONT_LENGTH, a
+    if end.kind == "ferrule":                           # a bootlace ferrule, its tip at `at`
+        a = np.asarray(end.toward, float)
+        a /= np.linalg.norm(a)
+        parts = ferrule(identity, end.at, a)
+        return parts, np.asarray(end.at, float) + a * FERRULE_LENGTH, a
     if end.kind == "sb50-contact":
         a = np.asarray(end.toward, float)
         return [], np.asarray(end.at, float), a / np.linalg.norm(a)
     raise ValueError(f"no end kind {end.kind!r}")
+
+
+# ------------------------------------------------------------------------- jumpers
+DUPONT_LENGTH = 0.014                                   # a 1-way 0.1" crimp housing
+FERRULE_LENGTH = 0.012                                  # an insulated bootlace ferrule (8 mm pin, 4 mm collar)
+
+
+def dupont(identity, at, toward, *, male=False):
+    """A 1-way 0.1" (2.54 mm) crimp housing on a jumper's end: a square black shell, its mouth at `at` and the
+    wire leaving along `toward`; a male end's gold pin standing 6 mm out of the mouth, a female end's socket
+    open in it. Its contact crimped on the wire inside."""
+    a = np.asarray(toward, float)
+    u = np.cross(a, (0.0, 1.0, 0.0) if abs(a[1]) < 0.9 else (1.0, 0.0, 0.0))
+    u /= np.linalg.norm(u)
+    v = np.cross(a, u)
+    axes = np.array([u, v, a])
+    at = np.asarray(at, float)
+    parts = [cbin._box(identity, tuple(at + a * 0.5 * DUPONT_LENGTH), (0.00127, 0.00127, 0.5 * DUPONT_LENGTH), axes,
+                       "black-nylon", role="jumper-housing", jumper_end={"kind": "male" if male else "female",
+                                                                         "pitch_mm": 2.54})]
+    if male:
+        parts.append(cbin._box(f"{identity}_pin", tuple(at - a * 0.003), (0.00032, 0.00032, 0.003), axes,
+                               "gold-plate", role="jumper-pin"))
+    else:
+        parts.append(cbin._box(f"{identity}_mouth", tuple(at + a * 0.0002), (0.0005, 0.0005, 0.0003), axes,
+                               "black_matte_paint", role="jumper-socket"))
+    return parts
+
+
+def ferrule(identity, at, toward, colour="red"):
+    """An insulated bootlace ferrule: its tinned tube (what a screw terminal clamps), its coloured collar."""
+    a = np.asarray(toward, float)
+    return [cbin._lathe(identity, tuple(at), tuple(a), [(0.0, 0.0), (0.0, 0.0006), (0.008, 0.0006), (0.008, 0.0)],
+                        "tinned-copper", role="ferrule", segments=12),
+            cbin._lathe(f"{identity}_collar", tuple(np.asarray(at, float) + a * 0.008), tuple(a),
+                        [(0.0, 0.0), (0.0, 0.0012), (0.004, 0.0010), (0.004, 0.0)], COLOURS.get(colour, "cable-band-red"),
+                        role="ferrule", segments=12)]
+
+
+def jumper(name, a_at, a_toward, b_at, b_toward, *, ends=("dupont-female", "dupont-female"), colour="red",
+           gauge=26, route=(), a_port="", b_port=""):
+    """A little jacketed jumper made to length: a short run of hookup wire with a 0.1" crimp housing (female or
+    male) or a ferrule on each end. `a_toward`/`b_toward`: the way the wire leaves each end."""
+    spec = CableSpec(name, Conductor("signal", gauge, colour),
+                     (End(ends[0], tuple(a_at), tuple(a_toward), a_port or f"{name}:a"),
+                      End(ends[1], tuple(b_at), tuple(b_toward), b_port or f"{name}:b")), list(route))
+    return build(spec)
+
+
+#: the jumper kit the factory preps for a bin: lengths (m), end pairs, colours in the rainbow order
+JUMPER_KIT = {"lengths": (0.05, 0.10, 0.15, 0.20, 0.30),
+              "ends": (("dupont-female", "dupont-female"), ("dupont-male", "dupont-female"),
+                       ("dupont-male", "dupont-male"), ("ferrule", "dupont-female")),
+              "colours": ("red", "orange", "yellow", "green", "blue", "white", "grey", "black")}
+
+
+def jumper_kit(name="jumpers", *, per=2, origin=(0.0, 0.0, 0.0)):
+    """A tray of loose jumpers the factory has prepped: `per` of each length, end pair and colour laid straight
+    side by side (a bin's stock, or a bench's). A Harness (each jumper its own cable, none joined)."""
+    o = np.asarray(origin, float)
+    cables, k = [], 0
+    for ends in JUMPER_KIT["ends"]:
+        for length in JUMPER_KIT["lengths"]:
+            for c in range(per):
+                colour = JUMPER_KIT["colours"][k % len(JUMPER_KIT["colours"])]
+                y = 0.0035 * k
+                a = o + np.array([0.0, 0.0, y])
+                b = a + np.array([length, 0.0, 0.0])
+                cables.append(jumper(f"{name}.j{k}", tuple(a), (1.0, 0.0, 0.0), tuple(b), (-1.0, 0.0, 0.0),
+                                     ends=ends, colour=colour))
+                k += 1
+    return Harness(name, cables)
 
 
 def build(spec: CableSpec) -> Cable:

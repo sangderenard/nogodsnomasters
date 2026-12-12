@@ -35,6 +35,15 @@ import print_labels
 P = 2.54                                    # 0.1 inch
 GRID = 0.635                                # the router's grid (1/40 inch)
 TRACE, CLEAR = 0.40, 0.25                   # trace width, clearance (mm)
+#: a board's design rules: router grid, trace width, clearance (mm). "standard" suits any home etch; "fine" halves
+#: the grid for 6/6 mil copper, which the etcher can hold only with its tighter exposure and motion tolerance
+#: (the plotter's step and the UV dose set the narrowest line it can keep): neighbouring cells 0.3175 mm apart
+#: leave 0.1675 mm between 0.15 mm traces.
+RULES = {"standard": (GRID, TRACE, CLEAR), "fine": (0.3175, 0.15, 0.15)}
+
+
+def rules(design):
+    return RULES[getattr(design, "rules", "standard") or "standard"]
 VIA_PAD, VIA_DRILL = 1.0, 0.5
 
 
@@ -233,6 +242,13 @@ class Design:
     nets: dict                              # net name -> [(ref, pad number)]
     title: str = ""
     keepout: list = field(default_factory=list)   # [(x0, y0, x1, y1)] mm where packing must not go
+    rules: str = "standard"                       # RULES key: the grid, trace and clearance the board is drawn to
+    planes: dict = field(default_factory=dict)    # a multilayer board's inner planes: net -> inner layer (1, 2..)
+                                                  # (e.g. {"GND": 1, "VCC": 2}: a 4-layer board); empty: 2 layers
+
+    @property
+    def layers(self):
+        return 2 + len(self.planes)
 
 
 def _pad_xy(c: Component, pad: Pad):
@@ -359,6 +375,7 @@ def route(design: Design, passes: int = 5) -> Job:
 
 
 def _route_once(design: Design, first=()) -> Job:
+    GRID, _, CLEAR = rules(design)
     nx, ny = int(design.width / GRID) + 1, int(design.height / GRID) + 1
     owner = np.full((2, ny, nx), -1, np.int32)
     owner[:, :2, :] = owner[:, -2:, :] = owner[:, :, :2] = owner[:, :, -2:] = -2       # the edge
@@ -421,7 +438,16 @@ def _route_once(design: Design, first=()) -> Job:
         return True
 
     traces, vias, unrouted = [], [], []
-    order = list(first) + sorted((n for n in names if n not in first), key=lambda n: len(design.nets[n]))
+    planes = getattr(design, "planes", {}) or {}
+    for n in planes:                                     # a plane net: every through-hole pin is in its plane
+        for ref, num in design.nets.get(n, []):         # already; a surface pad reaches it by a via in the pad
+            sp = smd.get((ref, str(num)))
+            if sp is not None:
+                c = comps[ref]
+                pad = next(p for p in c.footprint.pads if p.number == str(num))
+                vias.append((*_pad_xy(c, pad), n))
+    order = list(first) + sorted((n for n in names if n not in first and n not in planes),
+                                 key=lambda n: len(design.nets[n]))
     for n in order:
         net = names.index(n)
         pins = [p for p in design.nets[n] if (p[0], str(p[1])) in pad_cells]
@@ -443,7 +469,7 @@ def _route_once(design: Design, first=()) -> Job:
                 copper[l, j, i] = net
             tree.update(path)
             tree.update({(l, sx, sy) for l in layers})
-            _segments(path, n, traces, vias)
+            _segments(path, n, traces, vias, GRID)
     return Job(design, pads, traces, vias, unrouted, smd)
 
 
@@ -498,19 +524,19 @@ def _astar(ok, net, start, targets, nx, ny, layers=(0, 1)):
     return None
 
 
-def _segments(path, net, traces, vias):
+def _segments(path, net, traces, vias, GRID=GRID):
     run = [path[0]]
     for s in path[1:]:
         if s[0] != run[-1][0]:                                  # a via
             vias.append((s[1] * GRID, s[2] * GRID, net))
-            _flush(run, net, traces)
+            _flush(run, net, traces, GRID)
             run = [s]
         else:
             run.append(s)
-    _flush(run, net, traces)
+    _flush(run, net, traces, GRID)
 
 
-def _flush(run, net, traces):
+def _flush(run, net, traces, GRID=GRID):
     if len(run) < 2:
         return
     a = run[0]
@@ -548,7 +574,7 @@ def gerber_copper(job: Job, layer: int):
                     if surface(job, p[0], p[1]) is not None and surface(job, p[0], p[1])[0] == layer})
     ap = {}
     code = 10
-    out.append(f"%ADD{code}C,{TRACE:.3f}*%")
+    out.append(f"%ADD{code}C,{rules(d)[1]:.3f}*%")
     trace_ap = code
     for size, square in sizes:
         code += 1
@@ -609,6 +635,39 @@ def silk(job: Job):
     if d.title:
         out.append((d.title, 0.5 * d.width, d.height - 2.2, 1.4))
     return out
+
+
+def gerber_plane(job: Job, net: str):
+    """An inner plane layer for `net`: copper over the whole board inside a 0.5 mm edge pullback, cleared
+    (antipads) round every hole and via of another net; this net's pins join it through their plated holes."""
+    d = job.design
+    k = d.planes[net]
+    out = _gerber_head(d, f"Copper,L{k + 1},Inr", polarity="Positive")
+    out.append("%LPD*%")
+    out.append("G36*")
+    for x, y in ((0.5, 0.5), (d.width - 0.5, 0.5), (d.width - 0.5, d.height - 0.5), (0.5, d.height - 0.5),
+                 (0.5, 0.5)):
+        out.append(f"X{_xy(x)}Y{_xy(y)}D0{'2' if (x, y) == (0.5, 0.5) and len(out) and out[-1] == 'G36*' else '1'}*")
+    out.append("G37*")
+    out.append("%LPC*%")
+    clears = sorted({round(p[5] + 0.8, 2) for p in job.pads if p[5] > 0 and p[7] != net} | {round(VIA_DRILL + 0.8, 2)})
+    code = 10
+    ap = {}
+    for dia in clears:
+        ap[dia] = code
+        out.append(f"%ADD{code}C,{dia:.3f}*%")
+        code += 1
+    for dia, c in ap.items():
+        out.append(f"D{c}*")
+        for p in job.pads:
+            if p[5] > 0 and p[7] != net and round(p[5] + 0.8, 2) == dia:
+                out.append(f"X{_xy(p[2])}Y{_xy(p[3])}D03*")
+        if dia == round(VIA_DRILL + 0.8, 2):
+            for x, y, n in job.vias:
+                if n != net:
+                    out.append(f"X{_xy(x)}Y{_xy(y)}D03*")
+    out.append("M02*")
+    return "\n".join(out) + "\n"
 
 
 def gerber_silk(job: Job):
@@ -690,6 +749,8 @@ def write(job: Job, directory):
     files = {f"{n}-F_Cu.gbr": gerber_copper(job, 0), f"{n}-B_Cu.gbr": gerber_copper(job, 1),
              f"{n}-F_SilkS.gbr": gerber_silk(job), f"{n}-Edge_Cuts.gbr": gerber_edge(job),
              f"{n}.drl": excellon(job), f"{n}-pos.csv": centroid(job), f"{n}-bom.csv": bom(job)}
+    for net, k in sorted(getattr(job.design, "planes", {}).items(), key=lambda kv: kv[1]):
+        files[f"{n}-In{k}_Cu.gbr"] = gerber_plane(job, net)
     for name, text in files.items():
         with open(os.path.join(directory, name), "w") as fh:
             fh.write(text)
@@ -756,6 +817,7 @@ def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.
                                    "copper", role="pcb-copper"))
     on_resist = stage in ("developed", "unstripped")       # the pattern still under its resist
     lift = 0.00004 if on_resist else 0.0
+    TRACE = rules(d)[1]
 
     for k, (l, a, b, net) in enumerate(job.traces):
         z = (0.00002 + lift) if l == 0 else -t - 0.00002 - lift
@@ -884,9 +946,16 @@ def _part_mesh(c: Component, identity, at, u, v, n):
         return [cbin._lathe(name, at(x, y, 0.0), tuple(n), [(0.0, r), (h - 0.0004, r), (h, r - 0.0004), (h, 0.0)],
                             "black_matte_paint", role="pcb-component")]
     if fp.startswith("IDC"):
-        k = len(c.footprint.pads) // 2
-        return [cbin._box(name, at(x, y, 0.0045), (0.5e-3 * (k * P + 5.0), 0.0045, 0.0045), np.array([cu, cv, n]),
+        hw, hh = c.footprint.body
+        h = 1e-3 * c.footprint.height
+        return [cbin._box(name, at(x, y, 0.5 * h), (1e-3 * hw, 1e-3 * hh, 0.5 * h), np.array([cu, cv, n]),
                           "black-nylon", role="ribbon-header")]
+    if fp.startswith("Potentiometer_Motor"):          # the pot's can between board and panel, its bracket
+        h = 1e-3 * c.footprint.height
+        return [cbin._box(name, at(x, y, 0.5 * h), (0.0062, 0.0062, 0.5 * h), np.array([cu, cv, n]), "steel-plate",
+                          role="pcb-component", component=c.value),
+                cbin._box(f"{name}_bracket", at(x, y, 0.0004), (0.0085, 0.0020, 0.0004), np.array([cu, cv, n]),
+                          "steel-plate", role="pcb-component")]
     if fp.startswith("CardEdge_Socket"):
         hw, hh = c.footprint.body
         h = c.footprint.height * 1e-3
