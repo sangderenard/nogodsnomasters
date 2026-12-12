@@ -81,8 +81,10 @@ class Conductor:
 
 @dataclass
 class Inline:
-    """A part on the run, `along` the fraction of the route's waypoints it sits at (it replaces that stretch).
-    kind: "midi-fuse" (rating amps)."""
+    """A part on the run, `along` the fraction of the run's length it sits at (it replaces that stretch).
+    kind: "midi-fuse" (rating: amps), "bnc-barrel" (a union: two BNC males joined by a female-female barrel),
+    "bnc-pad" (an inline 50-ohm T attenuator; rating: its dB), "ferrite" (a clamp-on choke round the jacket; it
+    does not cut the run, but its node marks where the common-mode impedance sits). Every inline adds a node."""
     kind: str
     along: float
     rating: float = 60
@@ -129,6 +131,24 @@ def _fillet(points, radius, steps=5):
     return out
 
 
+def _point_at(path, fraction):
+    """`path` with a point inserted at `fraction` of its length (or the inner point already there) -> (path,
+    the point's index); kept off the two end points."""
+    pts = [np.asarray(p, float) for p in path]
+    seg = [float(np.linalg.norm(b - a)) for a, b in zip(pts, pts[1:])]
+    goal, run = min(max(fraction, 0.02), 0.98) * sum(seg), 0.0
+    for k, L in enumerate(seg):
+        if run + L >= goal and L > 0:
+            t = (goal - run) / L
+            if t < 1e-3 and k > 0:
+                return pts, k
+            if t > 1 - 1e-3 and k + 1 < len(pts) - 1:
+                return pts, k + 1
+            return pts[:k + 1] + [pts[k] + (pts[k + 1] - pts[k]) * t] + pts[k + 1:], k + 1
+        run += L
+    return pts, len(pts) - 2
+
+
 def _length(points):
     return float(sum(np.linalg.norm(np.asarray(b) - np.asarray(a)) for a, b in zip(points, points[1:])))
 
@@ -141,7 +161,7 @@ def _end(identity, end: End, gauge):
     if end.kind == "ring-lug":
         a = np.asarray(end.toward, float) - np.asarray(end.at, float)
         a /= np.linalg.norm(a)
-        parts = cbin.ring_terminal(identity, end.at, a, (0.0, 1.0, 0.0), gauge="10-12", stud="1/4")
+        parts = cbin.ring_terminal(identity, end.at, a, (0.0, 1.0, 0.0), gauge="12-10", stud="1/4")
         return parts, np.asarray(end.at, float) + a * 0.030, a
     if end.kind == "rj45-plug":                         # a plug in a modular jack whose mouth is at `at`
         a = np.asarray(end.toward, float)
@@ -330,6 +350,46 @@ def jumper_kit(name="jumpers", *, per=2, origin=(0.0, 0.0, 0.0)):
     return Harness(name, cables)
 
 
+#: a 50-ohm T pad's arms for its loss (dB -> series, shunt ohms): R1 = Z (k - 1) / (k + 1), R2 = 2 Z k / (k^2 - 1)
+def pad_t(db, z=50.0):
+    k = 10.0 ** (db / 20.0)
+    return z * (k - 1.0) / (k + 1.0), 2.0 * z * k / (k * k - 1.0)
+
+
+#: an inline body's length along the run (m)
+INLINE_LENGTH = {"bnc-barrel": 0.050, "bnc-pad": 0.058, "ferrite": cbin.FERRITE_LENGTH}
+
+
+def _inline_body(identity, inline, centre, along, cable_radius):
+    """The drawing of a barrel, pad or ferrite on the run at `centre`, along `along` -> (parts, (where the run
+    meets it on each side), the joint's contact ohms, its element without name and nodes)."""
+    t = np.asarray(along, float) / float(np.linalg.norm(along))
+    half = 0.5 * INLINE_LENGTH[inline.kind]
+    a, b = centre - t * half, centre + t * half
+    if inline.kind == "ferrite":
+        # round the jacket: the run passes straight through, the clamp sits on it
+        return (cbin.ferrite_clamp(identity, centre, t, cable_radius), (centre, centre), 0.0,
+                {"kind": "FERRITE", "ohm": 0.0, "common_mode_ohm_100mhz": 150.0})
+    # a barrel or a pad: two BNC plug bodies on the cable ends, the female-female body between them
+    r = 0.0072
+    body = [[0.0, 0.0], [0.0, 0.0065], [0.006, 0.0065], [0.006, r], [2 * half - 0.006, r], [2 * half - 0.006, 0.0065],
+            [2 * half, 0.0065], [2 * half, 0.0]]
+    parts = [cbin._lathe(identity, a, t, body, "nickel-plate", role="cable-inline", segments=28,
+                         inline={"kind": inline.kind, "rating": inline.rating})]
+    for k, (at, d) in enumerate(((a, -t), (b, t))):
+        parts.append(cbin._lathe(f"{identity}.boot_{'a' if k == 0 else 'b'}", at, d,
+                                 [[0.0, 0.0], [0.0, 0.0055], [0.012, 0.0045], [0.022, cable_radius + 0.0006],
+                                  [0.022, 0.0]], "black_matte_paint", segments=20))
+    if inline.kind == "bnc-pad":
+        parts.append(cbin._lathe(f"{identity}.band", centre - t * 0.004, t,
+                                 [[0.0, 0.0], [0.0, r + 0.0004], [0.008, r + 0.0004], [0.008, 0.0]],
+                                 "cable-band-blue", segments=28))
+        series, shunt = pad_t(inline.rating)
+        return parts, (a - t * 0.022, b + t * 0.022), 2 * CONTACT_OHM["bnc-plug"], \
+            {"kind": "PAD", "db": inline.rating, "z_ohm": 50.0, "series_ohm": series, "shunt_ohm": shunt}
+    return parts, (a - t * 0.022, b + t * 0.022), 2 * CONTACT_OHM["bnc-plug"], {"kind": "R", "ohm": 0.003}
+
+
 def build(spec: CableSpec) -> Cable:
     """The cable as made: its ends, the run between them filleted at its bend radius, its inline parts."""
     gauge = spec.conductor.gauge
@@ -346,18 +406,25 @@ def build(spec: CableSpec) -> Cable:
                  "nodes": [spec.ends[0].port, f"{spec.name}:a"], "ohm": CONTACT_OHM[spec.ends[0].kind]}]
     runs, node, cut = [], f"{spec.name}:a", 0
     for k, inline in enumerate(sorted(spec.inlines, key=lambda i: i.along)):
-        at = min(max(int(round(inline.along * (len(path) - 1))), 1), len(path) - 2)
+        path, at = _point_at(path, inline.along)
         centre, along = path[at], path[at + 1] - path[at - 1]
-        if inline.kind != "midi-fuse":
+        tag = {"midi-fuse": "fuse", "bnc-barrel": "barrel", "bnc-pad": "pad", "ferrite": "ferrite"}.get(inline.kind)
+        if tag is None:
             raise ValueError(f"no inline kind {inline.kind!r}")
-        fparts, (stud_a, stud_b) = cbin.midi_fuse_holder(f"{spec.name}.fuse_{k}", centre, along, amps=int(inline.rating))
+        out = f"{spec.name}:{tag}_{k}"
+        if inline.kind == "midi-fuse":
+            fparts, (stud_a, stud_b) = cbin.midi_fuse_holder(f"{spec.name}.fuse_{k}", centre, along,
+                                                             amps=int(inline.rating))
+            joint = 2 * CONTACT_OHM["ring-lug"]
+            element = {"kind": "FUSE", "ohm": MIDI_FUSE_OHM[int(inline.rating)], "rating_a": inline.rating}
+        else:
+            fparts, (stud_a, stud_b), joint, element = _inline_body(f"{spec.name}.{tag}_{k}", inline, centre, along,
+                                                                    radius)
         parts += fparts
         runs.append(path[cut:at] + [stud_a])
-        out = f"{spec.name}:fuse_{k}"
         elements.append({"name": f"{spec.name}.run_{len(runs) - 1}", "kind": "R", "nodes": [node, f"{out}.in"],
-                         "ohm": AWG[gauge][1] * _length(runs[-1]) + 2 * CONTACT_OHM["ring-lug"]})
-        elements.append({"name": f"{spec.name}.fuse_{k}", "kind": "FUSE", "nodes": [f"{out}.in", f"{out}.out"],
-                         "ohm": MIDI_FUSE_OHM[int(inline.rating)], "rating_a": inline.rating})
+                         "ohm": AWG[gauge][1] * _length(runs[-1]) + joint})
+        elements.append({"name": f"{spec.name}.{tag}_{k}", "nodes": [f"{out}.in", f"{out}.out"], **element})
         node = f"{out}.out"
         path, cut = [stud_b] + path[at + 1:], 0           # the rest of the run leaves the fuse's other stud
     runs.append(path[cut:])
@@ -373,7 +440,7 @@ def build(spec: CableSpec) -> Cable:
                                                "colour": spec.conductor.colour},
               "length_m": length, "copper_ohm": AWG[gauge][1] * length,
               "ends": [{"kind": e.kind, "port": e.port, "polarity": e.polarity} for e in spec.ends],
-              "inlines": [{"kind": i.kind, "rating_a": i.rating} for i in spec.inlines],
+              "inlines": [{"kind": i.kind, "rating": i.rating} for i in spec.inlines],
               "elements": elements}
     return Cable(spec, parts, schema)
 
@@ -429,3 +496,36 @@ def nets(elements):
         for n in e["nodes"]:
             out.setdefault(n, []).append(e["name"])
     return out
+
+
+def demo_tray(name="cable-tray"):
+    """A tray of manufactured cables, each with its node graph in its schema: a padded BNC lead with a ferrite,
+    a BNC extension joined by a barrel, a fused 4 AWG battery lead."""
+    from light_table_parts import _machine
+    m = _machine(name, "Cable tray", "Cables as the factory makes them, laid out with their inline parts.")
+    m.parts.append(cbin._box(f"{name}.tray", (0.0, -0.002, 0.0), (0.36, 0.002, 0.22),
+                             ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)), "aluminium", role="structure"))
+    y = 0.008
+    coax = Conductor("RG-58", 22, "black")
+    specs = [
+        CableSpec(f"{name}.padded", coax,
+                  (End("bnc-plug", (-0.30, y, -0.15), (-1.0, 0.0, 0.0), "a"),
+                   End("bnc-plug", (0.30, y, -0.15), (1.0, 0.0, 0.0), "b")),
+                  inlines=[Inline("bnc-pad", 0.3, 20.0), Inline("ferrite", 0.75)], jacket_m=0.0025),
+        CableSpec(f"{name}.extension", coax,
+                  (End("bnc-plug", (-0.30, y, -0.02), (-1.0, 0.0, 0.0), "a"),
+                   End("bnc-plug", (0.30, y, -0.02), (1.0, 0.0, 0.0), "b")),
+                  inlines=[Inline("bnc-barrel", 0.5)], jacket_m=0.0025),
+        CableSpec(f"{name}.battery_lead", Conductor("10 AWG", 10, "red"),
+                  (End("ring-lug", (-0.30, y, 0.13), (1.0, 0.0, 0.0), "a"),
+                   End("ring-lug", (0.30, y, 0.13), (-1.0, 0.0, 0.0), "b")),
+                  inlines=[Inline("midi-fuse", 0.5, 30)]),
+    ]
+    cables = [build(s) for s in specs]
+    for c in cables:
+        m.parts += c.parts
+    m.document = {"cables": [c.schema for c in cables]}
+    return m
+
+
+CABLE_FACTORY_PARTS = {"cable-tray": demo_tray}
