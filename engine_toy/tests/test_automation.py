@@ -78,3 +78,13 @@ def test_the_bench_run_sweeps_osc3_through_its_span():
     # the sweep's peak moves: early and middle frames peak in different bins
     early, mid = np.argmax(spectra[2][20:]), np.argmax(spectra[len(spectra) // 2][20:])
     assert early != mid
+
+
+def test_a_bench_of_servod_machines_still_writes_its_origin(tmp_path):
+    """The automation port is a socket with a flow: the origin writer accepts it."""
+    import pytest
+    pytest.importorskip("src.compiler.machine_product")
+    import machine_origin
+    import studio_parts
+    machine_origin.write_origin(studio_parts.instrument_builders()["crt-bench"](), tmp_path / "origin", [])
+    assert (tmp_path / "origin" / "machine-product.json").exists()
