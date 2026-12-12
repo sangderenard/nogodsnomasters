@@ -189,3 +189,55 @@ class CellBank:
 def string_open_circuit(batteries, socs) -> float:
     """batteries in series (a string of them, as four car batteries make 48 V): their open-circuit volts summed."""
     return sum(float(np.interp(s, *_knots(b.spec))) * b.series for b, s in zip(batteries, socs))
+
+
+# ---------------------------------------------------------------------
+#  THE ROW: cell_step as a Nodus row (nodus/tools/turing_row_tool_compiler.py)
+# ---------------------------------------------------------------------
+#: the row's form of cell_step: plain tensor arithmetic (no where, no slicing), the curve's segments handed in as
+#: constant columns (each cell's knots' start, span, slope and first volts: `row_constants`), so the compiled row
+#: is the batch's step and nothing else. Discharging and charging are blended by a step on the current's sign.
+CELL_ROW_SOURCE = '''
+def cell_row(soc, current, dt, capacity_ah, r_ohm, peukert, charge_eff, knot_lo, span, slope, v0):
+    i20 = capacity_ah / 20.0
+    ratio = (current / i20).clamp(min=1.0)
+    out = (current * 1000000.0).clamp(min=0.0, max=1.0)
+    drawn = out * current * ((peukert - 1.0) * ratio.log()).exp() + (1.0 - out) * charge_eff * current
+    soc_next = (soc - drawn * dt / (3600.0 * capacity_ah)).clamp(min=0.0, max=1.0)
+    passed = (soc_next - knot_lo).clamp(min=0.0)
+    passed = passed - (passed - span).clamp(min=0.0)
+    ocv = v0 + (slope * passed).sum(dim=1, keepdim=True)
+    volts = ocv - current * r_ohm
+    return soc_next, ocv, volts
+'''
+CELL_ROW_INPUTS = ("soc", "current", "dt", "capacity_ah", "r_ohm", "peukert", "charge_eff", "knot_lo", "span",
+                   "slope", "v0")
+CELL_ROW_OUTPUTS = ("soc_next", "ocv", "volts")
+
+
+def row_shapes(batch):
+    seg = KNOTS - 1
+    return {**{n: [batch, 1] for n in ("soc", "current", "dt", "capacity_ah", "r_ohm", "peukert", "charge_eff",
+                                      "v0", "soc_next", "ocv", "volts")},
+            **{n: [batch, seg] for n in ("knot_lo", "span", "slope")}}
+
+
+def row_constants(cell: Cell) -> dict:
+    """A cell's constant columns for the row: its curve's segments and its constants."""
+    xs, ys = _knots(cell)
+    lo, span, slope = [], [], []
+    for (x0, y0), (x1, y1) in zip(zip(xs, ys), zip(xs[1:], ys[1:])):
+        lo.append(x0)
+        span.append(x1 - x0)
+        slope.append((y1 - y0) / (x1 - x0) if x1 - x0 > 1e-12 else 0.0)
+    return {"capacity_ah": cell.capacity_ah, "r_ohm": cell.r_ohm, "peukert": cell.peukert,
+            "charge_eff": cell.charge_eff, "knot_lo": lo, "span": span, "slope": slope, "v0": ys[0]}
+
+
+def row_request(output_dir, *, batch=64, turing_root=None, backend="llvm"):
+    """Write the cell row's request (a batch of `batch` cells: every cell of every battery on a canvas, mixed
+    chemistries side by side) -> its path."""
+    import hot_light_rows
+    return hot_light_rows.write_row_request("cell_row", CELL_ROW_SOURCE, CELL_ROW_INPUTS, CELL_ROW_OUTPUTS, batch,
+                                            output_dir, turing_root=turing_root, backend=backend,
+                                            shapes=row_shapes(batch))
