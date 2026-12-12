@@ -334,6 +334,11 @@ def ups(model="ups-1500-vrla", *, mode="ONLINE", avr=True, colour="blue", load=0
         m.parts += _cap(ident, f"charger_cap_{k}", x0 + 0.012 + 0.018 * k, top, z0 + 0.075, 0.006,
                         min(0.020, hcomp))
     m.parts.append(_relay(ident, "charger_relay", x1 - 0.015, top, z0 + 0.075))
+    # its bridge rectifier (a GBU, standing) and its switch (a TO-220 on the little heatsink)
+    m.parts.append(cool._box(f"{ident}.charger_bridge", (x0 + 0.050, top + 0.009, z0 + 0.012), (0.011, 0.009, 0.0018),
+                             "black_matte_paint", "component", component="bridge-rectifier-gbu"))
+    m.parts.append(cool._box(f"{ident}.charger_switch", (x0 + 0.018, top + 0.008, z1 - 0.044), (0.005, 0.0075, 0.0022),
+                             "black_matte_paint", "component", component="mosfet-to220"))
     hp, mouth = _header(ident, "charger_header", 0.5 * (x0 + x1), top, z1 - 0.012, 10)
     m.parts += hp
     headers["charger"] = mouth
@@ -354,6 +359,7 @@ def ups(model="ups-1500-vrla", *, mode="ONLINE", avr=True, colour="blue", load=0
         m.parts.append(cool._drum(f"{ident}.mov_{k}", (x0 + 0.090 + 0.012 * k, top + 0.010, z0 + 0.016),
                                   (0.0, 0.0, 1.0), 0.0065, 0.004, "cable-band-blue", "component", component="mov"))
     m.parts.append(_relay(ident, "input_relay", x1 - 0.020, top, z0 + 0.022, 0.012, "black_matte_paint"))
+    m.parts.append(_relay(ident, "transfer_relay", x1 - 0.020, top, z0 + 0.052, 0.012, "black_matte_paint"))
     hp, mouth = _header(ident, "conditioner_header", 0.5 * (x0 + x1), top, z0 + 0.045, 10)
     m.parts += hp
     headers["conditioner"] = mouth
@@ -416,6 +422,9 @@ def ups(model="ups-1500-vrla", *, mode="ONLINE", avr=True, colour="blue", load=0
            battery=battery, line_v=line_v)
     # ---- the back
     _back(m, ident, spec, room, inlet_at, 0.5 * depth)
+    # ---- the schematic: every component on the boards a part of this mesh
+    import ups_schematic
+    ups_schematic.annotate(m, model, spec)
     m.attributes = dict(getattr(m, "attributes", None) or {})
     m.attributes["ups"] = {"model": model, **{k: v for k, v in spec.items() if k != "pack"}, "pack": dict(spec["pack"]),
                            "ratings": rate, "mode": mode, "avr": bool(avr), "display_colour": colour}

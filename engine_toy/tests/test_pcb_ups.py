@@ -23,6 +23,20 @@ def test_the_idc_ribbons_are_the_meshes(machine):
     assert all(drawn.values()) and len(drawn) == 4
 
 
+def test_the_boards_agree_with_the_mesh(machine):
+    mesh = ups_parts.ups("ups-1500-vrla")
+    pcb_ups.check(mesh, machine)
+    assert {c.name for c in machine.connectors} >= {"mains_in", "backed_0", "pass_through_0", "display", "serial"}
+
+
+def test_every_part_on_the_cards_is_a_component():
+    import ups_schematic
+    for model in ups_parts.MODELS:
+        mesh = ups_parts.ups(model)
+        refs = {c.ref for c in ups_schematic.components_of(mesh)}
+        assert {"K1", "K4", "T1", "L1", "BT1", "U1", "U2", "U3"} <= refs
+
+
 def test_a_crossing_trace_on_no_ribbon_is_refused(machine):
     ribbon = next(r for r in machine.ribbons if r.name == "ribbon_display")
     ribbon.carries.pop("display_adapter.spi")

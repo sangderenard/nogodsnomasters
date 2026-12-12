@@ -47,11 +47,6 @@ SOC = Signal("f64", 1, 1, STEP_HZ, "charge")
 FLAG = Signal("bool", 1, 1, STEP_HZ, "enable")
 RELAYS = Signal("i32", 4, 1, STEP_HZ, "relays")         # input, line side, inverter side, AVR tap (-1, 0, +1)
 BUTTONS = Signal("i32", 4, 1, STEP_HZ, "buttons")       # POWER, MODE, AVR, DISPLAY/TEST
-STATS = Signal("f64", len(ups_circuit.READOUTS), 1, STEP_HZ, "stats")
-#: the readouts' digits, one mask each, and the same masks as an SPI frame on one lane
-DIGITS = sum(len(fmt.format(0.0)) for _, fmt in ups_circuit.READOUTS)
-SEGMENTS = Signal("i32", DIGITS, 1, STEP_HZ, "segments")
-SPI = Signal("i32", 1, DIGITS, STEP_HZ * DIGITS, "spi-words")
 SERIAL = Signal("i32", 1, 1, STEP_HZ, "serial-bytes")
 #: a mains circuit at an outlet or the cord: its RMS volts (the circuit cable joins the strip into this table)
 MAINS = Signal("f64", 1, 1, STEP_HZ, "mains")
@@ -62,6 +57,31 @@ def _ups_attrs(mesh):
     if not a:
         raise ValueError(f"{mesh.identity} is not a UPS")
     return a
+
+
+def _panel(mesh):
+    """the mesh's panel parts by what they are: {kind: [identity]}, read off their attributes, never guessed."""
+    out = {}
+    for p in mesh.parts:
+        a = p.attributes or {}
+        kind = None
+        if "mains_input" in a:
+            kind = "mains_in"
+        elif "ups_outlet" in a:
+            kind = "backed" if a["ups_outlet"]["backed"] else "pass_through"
+        elif p.part_role == "control-button":
+            kind = "buttons"
+        elif "seven_segment" in a:
+            kind = "display"
+        elif a.get("connector") == "8P":
+            kind = "network"
+        elif a.get("connector") == "DE-9":
+            kind = "serial"
+        elif a.get("connector") == "Anderson-SB50":
+            kind = "external_battery"
+        if kind:
+            out.setdefault(kind, []).append(p.identity)
+    return out
 
 
 def _ribbon_parts(mesh):
@@ -81,14 +101,26 @@ def ups_machine(mesh) -> Machine:
     spec = ups_parts.MODELS[model]
     units = spec["units"]
     ribbons_in_mesh = _ribbon_parts(mesh)
+    import ups_schematic
+    comps = ups_schematic.components_of(mesh)
+    readouts = ups_circuit.readouts_of(mesh)
+    columns = [c for c, _, _ in readouts]
+    digits = sum(d for _, d, _ in readouts)
+    STATS = Signal("f64", len(columns), 1, STEP_HZ, "stats")
+    SEGMENTS = Signal("i32", digits, 1, STEP_HZ, "segments")
+    SPI = Signal("i32", 1, digits, STEP_HZ * digits, "spi-words")
+
+    def refs(*kinds, side=None):
+        return [c.ref for c in comps if c.kind in kinds and (side is None or c.side == side)]
 
     conditioner = Board("conditioner", [
         Chip("ac_path", "linear", (
             Pin("line", "in", MAINS), Pin("relays", "in", RELAYS), Pin("inverter_v", "in", VRMS),
             Pin("out", "out", MAINS), Pin("pass_through", "out", MAINS), Pin("filtered_v", "out", VRMS),
             Pin("out_v", "out", VRMS), Pin("load_w", "state", WATTS), Pin("line_draw_w", "out", WATTS)),
-            source="ups_circuit.ac_network", settings={"line_hz": ups_circuit.LINE_HZ,
-                                                       "taps": dict(ups_circuit.TAP)}),
+            source="ups_circuit.networks (the AC network, read off the mesh's components)",
+            settings={"line_hz": ups_circuit.LINE_HZ,
+                      "components": refs("F", "K", "L", "C", "MOV", "T", "BRIDGE", "CHARGER", side="ac")}),
         Chip("line_sense", "sympy", (
             Pin("filtered_v", "in", VRMS), Pin("out_v", "in", VRMS),
             Pin("line_sense", "out", VRMS), Pin("out_sense", "out", VRMS)),
@@ -106,10 +138,11 @@ def ups_machine(mesh) -> Machine:
         Chip("dc_path", "linear", (
             Pin("ocv", "in", VOLTS), Pin("dc_draw_a", "in", AMPS), Pin("charge_a", "in", AMPS),
             Pin("external", "in", VOLTS), Pin("bus_v", "state", VOLTS), Pin("battery_a", "out", AMPS)),
-            source="ups_circuit.dc_network"),
+            source="ups_circuit.networks (the DC network, read off the mesh's components)",
+            settings={"components": refs("R", "C", "BATTERY", side="dc") + refs("BRIDGE", "CHARGER")}),
         Chip("battery", "sympy", (
             Pin("battery_a", "in", AMPS), Pin("ocv", "state", VOLTS), Pin("soc", "state", SOC)),
-            source="charge and open-circuit volts (prototype: ups_circuit.Batch.ocv, PEUKERT)",
+            source="charge and open-circuit volts (prototype: ups_circuit.Bank.ocv, PEUKERT)",
             settings={"chemistry": spec["chemistry"], "pack": dict(spec["pack"]), "bus_v": spec["bus_v"]}),
     ], [
         Trace("bridge.dc_draw_a", ("dc_path.dc_draw_a",)),
@@ -134,7 +167,7 @@ def ups_machine(mesh) -> Machine:
         Chip("display_adapter", "nodus", (
             Pin("stats", "in", STATS), Pin("spi", "out", SPI)),
             source="row tool: the readouts' format and glyph lookup (prototype: ups_circuit.display_adapter)",
-            settings={"readouts": [n for n, _ in ups_circuit.READOUTS], "colour": a["display_colour"]}),
+            settings={"readouts": readouts, "colour": a["display_colour"]}),
     ], [
         Trace("mcu.stats", ("display_adapter.stats",)),
         # crossing to other boards
@@ -194,24 +227,51 @@ def ups_machine(mesh) -> Machine:
                ("charger.charge_a", "dc_path.bus_v"), {3: "BAT+", 4: "BAT-"}, kind="harness"),
     ]
 
-    connectors = [
-        Connector("mains_in", "ac_path.line", f"{model}.input_cord", "mains-cord"),
-        Connector("backed", "ac_path.out", f"{model}.outlet_backed", "iec-c13"),
-        Connector("pass_through", "ac_path.pass_through", f"{model}.outlet_bypass", "iec-c13"),
-        Connector("display", "led_driver.segments", f"{model}.readouts", "segment-display"),
-        Connector("buttons", "mcu.buttons", f"{model}.front_buttons", "panel-buttons"),
-        Connector("network", "mcu.serial", f"{model}.rj45", "rj45"),
-    ]
-    if units > 1:
-        connectors.append(Connector("serial", "mcu.serial", f"{model}.serial", "de9"))
-    if spec["external_battery"]:
-        connectors.append(Connector("external_battery", "dc_path.external", f"{model}.sb50", "anderson-sb50"))
+    # the panel's connectors, from the mesh's own parts: a kind the mesh lacks is no connector
+    pins = {"mains_in": ("ac_path.line", "mains-cord"), "backed": ("ac_path.out", "iec-c13"),
+            "pass_through": ("ac_path.pass_through", "iec-c13"), "display": ("led_driver.segments", "segment-display"),
+            "buttons": ("mcu.buttons", "panel-buttons"), "network": ("mcu.serial", "rj45"),
+            "serial": ("mcu.serial", "de9"), "external_battery": ("dc_path.external", "anderson-sb50")}
+    connectors = []
+    for kind, idents in _panel(mesh).items():
+        pin, ckind = pins[kind]
+        for k, ident in enumerate(idents):
+            if kind in ("display", "buttons") and k:
+                continue                     # one connector for the whole readout window, the button row
+            name = kind if kind in ("mains_in", "display", "buttons", "network", "serial", "external_battery") \
+                else f"{kind}_{k}"
+            connectors.append(Connector(name, pin, ident, ckind))
     return Machine(model, boards, connectors, "realtime", ribbons)
+
+
+def check(mesh, machine: Machine):
+    """the invariants between the UPS's mesh and its boards: every connector is a part of the mesh; every readout
+    the panel shows is a column the MCU reports; every IDC ribbon is the mesh's own; every component the linear
+    chips name is a component of the mesh's schematic."""
+    import ups_schematic
+    ids = {p.identity for p in mesh.parts}
+    bad = [c.name for c in machine.connectors if c.part not in ids]
+    if bad:
+        raise ValueError(f"{machine.name}: connectors with no part: {bad}")
+    shown = [c for c, _, _ in ups_circuit.readouts_of(mesh)]
+    unreported = [c for c in shown if c not in ups_circuit.REPORTED]
+    if unreported:
+        raise ValueError(f"{machine.name}: readouts no chip writes: {unreported}")
+    undrawn = [r.name for r in machine.ribbons if r.kind == "idc" and r.part not in {i.rsplit(".", 1)[0] for i in ids}]
+    if undrawn:
+        raise ValueError(f"{machine.name}: IDC ribbons not in the mesh: {undrawn}")
+    refs = {c.ref for c in ups_schematic.components_of(mesh)}
+    for chip in machine.chips().values():
+        stray = [r for r in chip.settings.get("components", ()) if r not in refs]
+        if stray:
+            raise ValueError(f"{machine.name}: {chip.name} names components not on the boards: {stray}")
 
 
 def plan(model="ups-1500-vrla"):
     mesh = ups_parts.ups(model)
-    return pcb.plan(pcb.Bench([ups_machine(mesh)]))
+    machine = ups_machine(mesh)
+    check(mesh, machine)
+    return pcb.plan(pcb.Bench([machine]))
 
 
 if __name__ == "__main__":
