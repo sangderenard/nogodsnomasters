@@ -436,19 +436,27 @@ def winder(*, spools=SPOOLS, feeding=2, length_mm=150, tray_out=0.10):
 #  THE RACK
 # ---------------------------------------------------------------------
 def fabricator_rack(*, cabled=True):
-    """The fabricator rack, top down: the console shelf (a terminal standing on it, its keyboard drawer), the
-    RJ45 patch panel, the switch, the chip programmer, the winder, the server, the assembler, the etcher; every machine on the switch
-    (network.fabricator_network)."""
+    """The fabricator rack, bottom up: the lithium UPS on the floor (the rack's strip on its battery-backed
+    outlets), the etcher, a vented blank over it, the assembler, the fume extractor over it, the hopper bins,
+    the server, the switched PDU, the winder, the chip programmer, the switch, the RJ45 patch panel, the console
+    shelf; every networked machine on the switch (network.fabricator_network)."""
     import chip_programmer
-    rows = [[("etcher", etcher())], [("assembler", assembler())], [("server", server_parts.server())],
+    import fab_support
+    import ups_parts
+    rows = [[("etcher", etcher())], [("vent_blank", fab_support.blank(1, vented=True))],
+            [("assembler", assembler())], [("fume", fab_support.fume_extractor(duct_m=1.0, clear_m=0.17))],
+            [("hoppers", fab_support.hopper_bins())], [("server", server_parts.server())],
+            [("pdu", fab_support.switched_pdu())],
             [("winder", winder())], [("programmer", chip_programmer.chip_programmer())],
             [("switch", server_parts.switch())],
             [("patch", rack_network.patch_panel(labels=rack_network.labels()))],
             [("console", server_parts.console())]]
     return crt_bench.racked_bench("fabricator-rack", "Fabricator rack",
                                   "the machines that make parts: program chips, etch boards, assemble and "
-                                  "solder them, cut and strip wire; a server, a switch and a console serve them",
-                                  27, rows, [], cabled=cabled, rack_style="open", keep_order=True,
+                                  "solder them, cut and strip wire; their stock in hoppers, their fumes drawn "
+                                  "off; a server, a switch, a switched PDU and a console serve them, a lithium "
+                                  "UPS under it all", 32, rows, [], cabled=cabled, rack_style="open",
+                                  keep_order=True, floor_rows=[[("ups", ups_parts.ups("ups-1000-lfp"))]],
                                   extras=rack_network.cabling)
 
 

@@ -55,7 +55,7 @@ def fit_rj45(m, name="net", label="NET", serves=None):
 
 def address_of(machine):
     for mach, _port, host in network.FABRICATOR:
-        if mach == machine or machine.endswith("-" + mach):
+        if mach == machine or machine.endswith("-" + mach) or machine.startswith(mach + "-"):
             return f"{network.SUBNET.rsplit('.', 1)[0]}.{host}"
     return None
 
