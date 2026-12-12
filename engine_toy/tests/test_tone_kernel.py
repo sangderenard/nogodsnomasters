@@ -75,3 +75,31 @@ def test_its_shapes_match_the_page_waveforms_at_low_frequency():
     keep &= np.minimum(phase, 1 - phase) > 0.02   # and the edge at the cycle's turn
     assert np.abs(out[keep, 0] - square[keep]).max() < 0.06
     assert np.abs(out[:, 1] - tri).max() < 0.01
+
+
+NODUS_COMPILER = os.path.join(os.environ.get("NODUS_ROOT", "/home/user/nodus"), "tools", "turing_row_tool_compiler.py")
+
+
+@pytest.mark.skipif(not os.path.exists(NODUS_COMPILER), reason="needs nodus's row-tool compiler")
+def test_the_compiled_3x_row_matches_the_kernel(tmp_path):
+    import ctypes
+    import json
+    import subprocess
+    request = tk.row_request(3, tmp_path)
+    subprocess.run([sys.executable, NODUS_COMPILER, "--request", str(request)], check=True, capture_output=True)
+    product = json.loads((tmp_path / "product" / "nodus-row-tool-product.json").read_text())
+    assert product["loadable"]
+    lib = ctypes.CDLL(str(tmp_path / "product" / "backend" / "tone_row.dll"))
+    rng = np.random.default_rng(2)
+    cols = {"phase": rng.random((3, 1)), "frequency": np.array([[110.0], [3100.0], [55.0]]),
+            "waveform": np.array([[1.0], [3.0], [4.0]]), "amplitude": np.full((3, 1), 0.5),
+            "am_depth": np.array([[0.0], [0.3], [0.0]]), "am_input": np.array([[0.0], [0.5], [0.0]]),
+            "fm_deviation": np.full((3, 1), 20.0), "fm_input": np.array([[0.1], [0.0], [-0.2]]),
+            "dt": np.full((3, 1), 1 / 48000.0), "k": np.arange(1, tk.HARMONICS + 1, dtype=float).reshape(1, -1)}
+    abi = product["buffer_abi"]["buffers"]
+    bufs = [np.ascontiguousarray(cols[b["column"]]) if b["role"] == "input" else np.zeros(b["shape"]) for b in abi]
+    lib.tone_row((ctypes.c_void_p * len(bufs))(*[b.ctypes.data for b in bufs]), (ctypes.c_int32 * 1)(0))
+    ref, _s, _p = tk.tone_step(AT, *[T(cols[n]) for n in ("phase", "frequency", "waveform", "amplitude", "am_depth",
+                                                           "am_input", "fm_deviation", "fm_input")],
+                               T(np.ones((3, 1))), 1 / 48000.0, T(cols["k"]))
+    assert np.abs(bufs[-1] - _np(ref)[:, 0]).max() < 1e-12
