@@ -123,15 +123,19 @@ def floppy_drive(identity, x, y, face_z, media):
 BUTTON_HALF = (0.0075, 0.0075, 0.003)
 
 
-def push_button(identity, name, x, y, face_z, attributes, *, latched=False):
+#: a small push button's cap, for a narrow column (two stacked where one would stand)
+SMALL_BUTTON_HALF = (0.0055, 0.0045, 0.0025)
+
+
+def push_button(identity, name, x, y, face_z, attributes, *, latched=False, half=BUTTON_HALF):
     """A latching push button on a panel whose face is at `face_z`: a white
     square cap that stands proud when out and sits in when latched; its
     `attributes` declare what it controls (control_role, law_column or
     setting, control_positions (out, in), label_region)."""
     travel = 0.0 if latched else 0.0015
     return MachinePart(f"{identity}.button_{name}", "structural-member",
-                       (x, y, face_z + BUTTON_HALF[2] + travel), BUTTON_HALF,
-                       mass_kg=_box_mass(BUTTON_HALF, 1200.0), material="white-enamel",
+                       (x, y, face_z + half[2] + travel), half,
+                       mass_kg=_box_mass(half, 1200.0), material="white-enamel",
                        part_role="control-button", attributes=dict(attributes))
 
 

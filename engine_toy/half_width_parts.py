@@ -121,6 +121,7 @@ def stereo_sampler(mount=None, *, recording=False):
     """The A/V sampler: a floppy drive, PLAY and REC; in its rack form with
     `mount`. REC IN L and R (RCA) on the back record to the disk while REC
     is latched (`recording`)."""
+    import connector_grid
     identity = "stereo-sampler"
     m, case, hull, fascia, bevel = _case(
         identity, "A/V sampler",
@@ -129,48 +130,65 @@ def stereo_sampler(mount=None, *, recording=False):
         "REC IN L and R record to the disk.",
         {"module": "crt_sampler", "stages": ["sampler", "led"], "rows": "sample",
          "parameters": {"rec": 1.0 if recording else 0.0}})
-    xs = spread([lab.DRIVE_HALF[0], max(lab.BUTTON_HALF[0], tone.LABEL_HALF[0])])
-    # PLAY and REC share the column right of the drive, REC above
-    play_y, rec_y = ROW_Y - 0.011, ROW_Y + 0.012
+    xs = spread([lab.DRIVE_HALF[0], max(lab.SMALL_BUTTON_HALF[0], tone.LABEL_HALF[0])])
     drive, drive_lines = lab.floppy_drive(identity, xs[0], ROW_Y, FACE_Z, {
         "kind": "floppy-3.5", "accepts": ["audio", "image", "video"], "setting": "sample",
         "picture": "frame_store", "label": "DISK"})
-    play = lab.push_button(identity, "play", xs[1], play_y, FACE_Z, {
-        "control_role": "play", "control_label": "PLAY", "law_column": "play",
-        "control_step": 1.0, "control_multiplicative": False,
-        "control_positions": ["stop", "play"],
-        "label_region": _at(label_region(xs[1], radius=lab.BUTTON_HALF[1]), play_y - ROW_Y)})
-    rec = lab.push_button(identity, "rec", xs[1], rec_y, FACE_Z, {
-        "control_role": "rec", "control_label": "REC", "law_column": "rec",
-        "control_step": 1.0, "control_multiplicative": False,
-        "control_positions": ["standby", "record"],
-        "label_region": _at(label_region(xs[1], radius=lab.BUTTON_HALF[1]), rec_y - ROW_Y)})
+    # REC over PLAY in the column right of the drive: small caps, each with its label under it
+    front = [drive[0]]
+    for name, label, y, positions in (("rec", "REC", ROW_Y + 0.0105, ["standby", "record"]),
+                                      ("play", "PLAY", ROW_Y - 0.0095, ["stop", "play"])):
+        front.append(lab.push_button(identity, name, xs[1], y, FACE_Z, {
+            "control_role": name, "control_label": label, "law_column": name,
+            "control_step": 1.0, "control_multiplicative": False, "control_positions": positions,
+            "label_region": _at(label_region(xs[1], radius=lab.SMALL_BUTTON_HALF[1]), y - ROW_Y)},
+            half=lab.SMALL_BUTTON_HALF))
     # the drive's write head: the take, the columns a host writes to the disk's file
     drive[0].attributes["law_ports"] = [{"name": f"take_{c}", "carries": f"take_{c}", "flow": "out"}
                                         for c in ("left", "right")]
     m.parts += drive[1:]
     m.lines += drive_lines
-    # the back: the sound out and the mains inlet; above them the video out
-    # (R, G, B with sync on G, and KEY, the picture's alpha: crt_video); at
-    # the top the AM and FM inputs, each R normalled to its L (nothing in R:
-    # R reads L)
-    back = [*_rear(identity, [("left_output", "L OUT", "left", "out"),
-                              ("right_output", "R OUT", "right", "out")], mains=20.0,  # provisional nameplate
-                   y=FRONT_Y - 0.025),
-            *_rear(identity, [(f"video_{w}_output", f"VIDEO {label} OUT", f"video_{w}", "out")
-                              for w, label in (("r", "R"), ("g", "G"), ("b", "B"), ("key", "KEY"))],
-                   mains=None, y=FRONT_Y),
-            *_rear(identity, [("am_left_input", "AM IN L", "am_left", "in"),
-                              ("am_right_input", "AM IN R", "am_right", "in", "am_left"),
-                              ("fm_left_input", "FM IN L", "fm_left", "in"),
-                              ("fm_right_input", "FM IN R", "fm_right", "in", "fm_left")],
-                   mains=None, y=FRONT_Y + 0.025)]
-    # REC IN, line level on RCA (white L, red R), between the sound and video rows
-    for k, (c, colour, label) in enumerate((("left", "white", "REC IN L"), ("right", "red", "REC IN R"))):
-        back.append(lab.rca_jack(identity, f"rec_{c}_input", k * 0.0145, FRONT_Y - 0.0125, -DEPTH,
-                                 BACK, label=label, carries=f"rec_{c}", flow="in", colour=colour,
-                                 closure="rec_left" if c == "right" else ""))
-    return lab.mounted(_finish(m, identity, case, hull, fascia, bevel, [drive[0], play, rec], back), mount)
+    # the back: the mains end at the right (inlet, rocker, ground terminals), then the connector grid in
+    # groups: the sound out, REC IN (line level on RCA, white L, red R), the video out (R, G, B with sync
+    # on G, and KEY, the picture's alpha: crt_video), and the AM and FM inputs; each R input normalled to
+    # its L (nothing in R: R reads L)
+    hx, _hy, _hz = lab.case_half(FRONT_HALF, DEPTH)
+    # the mains end as one column at the right, bottom up: the inlet, its rocker over it, the ground
+    # terminals over that, so the grid keeps the back's width
+    ix, iy = hx - 0.025, FRONT_Y - 0.025
+    inlet = [lab._iec_inlet(identity, ix, iy, DEPTH, 20.0, None),                       # provisional nameplate
+             *lab.power_switch(identity, ix, iy + 0.0210, DEPTH)]
+    m.parts += inlet
+    back_z = inlet[0].position[2] + inlet[0].half_extent_m[2]
+    gparts, glines = lab.ground_block(identity, ix, iy + 0.0385, back_z)
+    m.parts += gparts
+    m.lines += [*glines, _contact(f"{identity}.case_to_ground_block", case.identity, gparts[0].identity)]
+    # two titled bands of the free region: one row of groups is too wide for a half-width back
+    (x0, x1, y0, y1), _face = connector_grid.back_region(m)
+    low = 2 * connector_grid.FRAME_PAD + connector_grid.TITLE_H + connector_grid.KIND_PITCH["bnc"][1] + 0.0003
+    bands = [[("am_left_input", "AM L", "am_left", "in", "MODULATION"),
+              ("am_right_input", "AM R", "am_right", "in", "MODULATION"),
+              ("fm_left_input", "FM L", "fm_left", "in", "MODULATION"),
+              ("fm_right_input", "FM R", "fm_right", "in", "MODULATION"),
+              *((f"video_{w}_output", label, f"video_{w}", "out", "VIDEO OUT")
+                for w, label in (("r", "R"), ("g", "G"), ("b", "B"), ("key", "KEY")))],
+             [("left_output", "L", "left", "out", "SOUND OUT"),
+              ("right_output", "R", "right", "out", "SOUND OUT"),
+              ("rec_left_input", "L", "rec_left", "in", "REC IN", "rca:white"),
+              ("rec_right_input", "R", "rec_right", "in", "REC IN", "rca:red")]]
+    back = []
+    # the upper band two rows high, the lower one row
+    for sockets, (lo, hi) in zip(bands, ((y0 + low, y1), (y0, y0 + low))):
+        back += connector_grid.rear_grid(m, identity, sockets, region=(x0, x1, lo, hi), titled=True, dense=True)
+    for p in back:
+        normal = {"rec_right_input": "rec_left", "am_right_input": "am_left", "fm_right_input": "fm_left"}
+        own = p.identity.rsplit(".", 1)[1]
+        if own in normal:
+            p.attributes["closure"] = normal[own]
+    for p in inlet:                                     # the inlet joins the back's parts (held by the case)
+        m.parts.remove(p)
+    back = [*inlet, *back]
+    return lab.mounted(_finish(m, identity, case, hull, fascia, bevel, front, back), mount)
 
 
 HALF_WIDTH_PARTS = {"ab-switch": ab_switch, "stereo-sampler": stereo_sampler}

@@ -33,6 +33,8 @@ PITCH_X, PITCH_Y = 0.022, 0.0175
 #: 10 mm nut packs tighter; a speaker terminal is a red and black clip pair
 #: side by side (lab_instrument.speaker_terminal)
 KIND_PITCH = {"bnc": (PITCH_X, PITCH_Y), "rca": (0.0175, 0.0160), "speaker": (0.034, 0.0255)}
+#: a crowded back's BNC cell across: the nut's 12.8 mm with 6 mm between nuts, a narrower label over it
+DENSE_PITCH_X = 0.019
 
 
 def socket_kind(socket):
@@ -225,7 +227,19 @@ def _rule(identity, name, centre, half, face_z, label=None, region=None):
                        part_role="panel-screen", attributes=attrs)
 
 
-def rear_grid(host, identity, sockets, *, region=None, titled=None):
+def rear_grid(host, identity, sockets, *, region=None, titled=None, dense=False):
+    """As _rear_grid; `dense` packs BNCs DENSE_PITCH_X across (a crowded back)."""
+    if not dense:
+        return _rear_grid(host, identity, sockets, region=region, titled=titled)
+    wide = KIND_PITCH["bnc"]
+    KIND_PITCH["bnc"] = (DENSE_PITCH_X, wide[1])
+    try:
+        return _rear_grid(host, identity, sockets, region=region, titled=titled)
+    finally:
+        KIND_PITCH["bnc"] = wide
+
+
+def _rear_grid(host, identity, sockets, *, region=None, titled=None):
     """`sockets` (name, label, column, flow[, group[, kind]]) on `host`'s back
     (BNCs, or as each socket's kind says: "rca:<colour>", "speaker")
     in labelled groups (see the module's note); `region` overrides the free
