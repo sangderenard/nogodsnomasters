@@ -131,6 +131,56 @@ fault).
   `unsigned long long` overload on Linux). Here it was compiled with `-fpermissive -w` to get a build; it wants a
   real fix in Nodus.
 
+
+## Audio rack: every machine, in detail (cloud, 2026-12-12)
+
+All are in the `studio_parts` catalogue and the synth rack (`synth_rack_parts.synth_rack()`). Every law is SymPy
+source for the compiler; none is stepped in Python. Panels are on `front_panel.fit` boards and backs on
+`back_panel.fit` boards unless said otherwise.
+
+| Key | Size | Law (stages) | What it is |
+|---|---|---|---|
+| `master-clock` | 1U | `clock_law` | BPM, swing, meter; spectral-analyzer's `WarpCurve` as a piecewise-linear map; CLOCK OUT plus CLOCK 1/2, RESET, RUN; 24 PPQN to MIDI |
+| `step-sequencer` | 2U | `sequencer_law` | 16 steps (pitch knob, gate switch, LED), LENGTH, DIRECTION, SCALE (scale ROM), the four probabilities; PITCH (1 V/oct), GATE, DE-9 automation out (SET frames) |
+| `beat-pattern` | 3U | `beat_law` | 8 tracks x 16 lit step buttons (kick, snare red), LEVEL and probability per track, IMPROV; 8 TRIG outs |
+| `arpeggiator` | 1U | `arp_law` | `ArpeggioRule` on the panel: ROOT, SCALE, PATTERN, OCTAVES, ACCENT, DIV, LEGATO, 8 step lamps; ROOT IN (1 V/oct); PITCH, GATE, VELOCITY |
+| `midi-interface` | 1U | `midi_law` | DIN IN / OUT / THRU (6N138 opto, 5 mA loop, `midi_card`), CHANNEL (OMNI, 1-16), CC, BEND, GLIDE; running status, clock bytes inside messages, sysex skipped; note-on vel 0 = off, last-note priority; pitch, gate, velocity, CC and clock outs, CV on DB-25s |
+| `cassette-fourtrack` | 2U | `fourtrack_law` (tracks, mix) | four tracks, per-track and ALL REC / PLAY, cassette in a proud well; RCA and BNC in parallel for TRACK IN, TRACK OUT, MIX OUT; DA-15 LINK |
+| `tape-mixer` | - | `tape_mixer_law` (transport, mix) | one DA-15 LINK socket per deck (RS-422 each way: transport commands in, position/running/armed out, clock pair, presence line); `tape_mixer_parts.link_cable` |
+| `stereo-sampler` | half width | `crt_sampler` (sampler, led) | the A/V sampler: REC IN L / R and composite video (yellow) with a sync detector marking frames; small stacked buttons; back on the connector grid with an RJ45 |
+| `strip-chart` | 3U | `plotter_law` (pens) | four voice-coil pens behind glass, tube-fed ink, supply and take-up spools, incandescent lamps; arc compensation, slew limit, per-pen delay; `plotter_rows.pen_delay_row` |
+| `envelope-unit` | 2U | `envelope_law` (envelope, touch) | ADSR with CURVE and END, 480x272 colour TFT touch editor whose drags drive the servos (`envelope_rows.envelope_screen_row`) |
+| `cv-patch-plate` | 1U | - | the front patch plate for the CV OVERRIDE DB-25s |
+| modular voices | - | `voice_law` (note, oscillator, envelope, voice), `lfo_law`, `quantizer_law`, `panner_law` | groundwork for the spectral-analyzer modular parts; not yet on a machine |
+
+**Shared pieces:**
+- **Scale ROM** (`scale_rom.py`): a `rom` memory medium in `pcb.py` (keeps its image unpowered, refuses writes
+  once loaded); one 177-byte image on a 2 KiB chip holds the scales, arpeggio patterns and accent curves. The
+  sequencer, arpeggiator and quantizer read their tables from it.
+- **Servo card** (`servo_card.py`, `servo_chip.py`): RS-422 at 38,400 8-O-1; SET (12-bit targets, HOLD flag),
+  RELEASE; AM26LS31/32, ATmega328P frame decoder (a Python chip in a socket), MCP4922 DACs, MCP3208 ADCs, L272
+  servo amps, LM4040 4.096 V reference; the loop's dead zone, clutch slip and release come from the parts. A
+  plugged CV OVERRIDE line sets its control directly and the knob turns to follow.
+- **CV override** (`cv_override.py`): two DB-25s on the triple oscillator's back (24 front BNCs packed across the
+  front as well), `cable_factory.db25_breakout` snake with BNC tails, and the patch plate.
+- **Automation test:** clock -> sequencer / arpeggiator lanes -> SET frames on the RS-422 line, 24 frames each,
+  none dropped; at 1/16 notes the knobs can't keep up (0.67 s full travel), so fast changes belong on CV.
+
+**The song** (`song_bench.py`, host `hosts/record_bench.cpp`): master clock at 112 BPM into the sequencer,
+arpeggiator and beat machine; sequencer bass to oscillator 1, arpeggio to oscillator 2, kick and backbeat to the
+matrix gains, all through the CV OVERRIDE breakouts; matrix outputs 1 / 2 into the sampler's REC IN L / R; the
+take is the sampler drive's TAKE L / R written out by the host.
+
+**Song status:** never yet recorded.
+- The origin is written; the lowering (`tools/build_machine_bench.py`, Turing main merged) has made the triple
+  oscillator's and the step sequencer's tables and is compiling the sequencer's voice table.
+- Earlier failure, fixed: the edge laws copied their input forward and the row builder dropped those columns; they
+  now hold an edge state (`PREVIOUS`). Upstream may already handle pass-through columns; check before relying on
+  either.
+- Left: when the lowering finishes, rebuild `record_bench` against the nodus libraries, run 30 s with
+  `--sampler`, check the take is not silent, and listen.
+- The sampler's composite video input arrived after this lowering started; this run records on the earlier sampler.
+
 ## Between us: what `pcb.plan` hands you
 
 Per table: `klass` (realtime, normal, background), `period_s`,
