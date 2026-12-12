@@ -70,6 +70,7 @@ KIND_PARAMETERS = {
     "arpeggiator": lambda: dict(importlib.import_module("arp_law").PARAMS),
     "cassette-fourtrack": lambda: dict(importlib.import_module("fourtrack_law").PARAMS),
     "tape-mixer": lambda: dict(importlib.import_module("tape_mixer_law").PARAMS),
+    "strip-chart": lambda: dict(importlib.import_module("plotter_law").PARAMS),
     "beat-pattern": lambda: dict(importlib.import_module("beat_law").PARAMS),
     # assembled machines: their chips' own PARAMS (each law node's module) are their operating point
     "triple-oscillator": dict,
