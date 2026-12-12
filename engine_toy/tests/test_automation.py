@@ -70,16 +70,6 @@ def test_the_automator_back_carries_a_recessed_slew_trimmer_a_lane_and_an_id_dip
     assert not any(p.attributes.get("servo") for p in m.parts)
 
 
-def test_the_bench_run_sweeps_osc3_through_its_span():
-    import synth_bench
-    mix, spectra, travel, coarse, screen = synth_bench.run(seconds=2.0, rate=8000.0, size=256)
-    assert coarse.min() < 60 and coarse.max() > 3000
-    assert np.abs(mix).max() <= 0.5 + 1e-9
-    # the sweep's peak moves: early and middle frames peak in different bins
-    early, mid = np.argmax(spectra[2][20:]), np.argmax(spectra[len(spectra) // 2][20:])
-    assert early != mid
-
-
 def test_a_bench_of_servod_machines_still_writes_its_origin(tmp_path):
     """The automation port is a socket with a flow: the origin writer accepts it."""
     import pytest

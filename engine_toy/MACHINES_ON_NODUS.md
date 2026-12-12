@@ -1,9 +1,8 @@
 # Machines run on Nodus
 
-Everything a machine does at run time is Nodus. The mesh is the mesh; any
-Python that steps a machine (`synth_bench.run`, the numpy FFT in
-`fft_spectrogram`) is a prototype and a reference to check Nodus against,
-never the product.
+Everything a machine does at run time is Nodus. The mesh is the mesh;
+nothing steps a machine in Python (the numpy FFT in `fft_spectrogram` is
+only a reference for what the `fftfree` row outputs).
 
 ## The path (exists, and runs in this container up to the host)
 
