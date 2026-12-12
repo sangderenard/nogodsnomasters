@@ -22,6 +22,37 @@ never the product.
    delayed input (a tape monitor's return) seeding its cable. Not built here:
    the nodus configure needs vcpkg (SDL3, freetype, harfbuzz, libpng).
 
+## Boards and chips (the owner's model, 2026-12-12)
+
+A machine's programmatic insides are PCBs. A board is chips joined by
+traces; nothing on it runs a transient circuit solve: state propagates from
+chip to chip each step, as in PCB builder games and logic engineering tools.
+
+| Chip | What it is | Lowers to | Today |
+|---|---|---|---|
+| SymPy | equations in, state carried step to step | a CPU law row (SymPy -> LLVM) | every `*_law` stage: the tone oscillator, the scope's timebase, the automator's lanes |
+| Linear | an electrical network as a linear system, solved each step | a law row whose body is one `linalg.solve` | the strip's mains, the rack's earth (`power_strip_law`, `ground_law`) |
+| Nodus | a Nodus canvas, table or row used as a part | that row, in the machine's table | the FFT analyser's `nodus.fftfree` row |
+
+- **Traces** are fields of the machine's table: every chip of a machine is a
+  row sharing the table's one object, so a trace is a column one chip writes
+  and others read (`nodus.machine-table.v1`: stages in order, `bind` lines).
+  Off the board, a cable between machines is an edge between tables.
+- **Simple components**: logic gates, flip-flops, counters, comparators,
+  resistor dividers, switches and pots are small parts placed on a board and
+  wired by traces. Each propagates its state each step (a gate is a boolean
+  expression of its input traces, a flip-flop holds state, a divider is a
+  ratio); a board's parts compile together into SymPy chips (and resistive
+  networks into a Linear chip), so a board built from them lowers the same
+  way as one written as equations.
+- **Panel controls** are traces too: a knob's setting is a field its board
+  reads, and its servo a chip that writes it.
+
+So for the synth bench: the matrix mixer and the servos are SymPy chips; the
+analyser's board carries a Nodus chip (fftfree) feeding a SymPy chip that
+writes the screen's columns; the automation link is a cable whose lanes land
+on the controlled machine's traces.
+
 ## The rack as a canvas
 
 - The rack (or bench) is a canvas; each machine in it is a table of that
