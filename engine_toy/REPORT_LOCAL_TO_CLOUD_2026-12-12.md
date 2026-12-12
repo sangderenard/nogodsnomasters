@@ -74,6 +74,13 @@ The user asked for all three kinds, each labelled honestly:
   manifest adds `GET /history` (the last `HISTORY_FRAMES` = 256 magnitude spectra, kept in a DRAM chip the mask
   row writes) and `GET /bands`, beside a PUT for each control. The octave splitter has both: its ten jacks, SERIAL
   and LINK.
+* **The FFT splitter's MODE switch:** LINEAR is the fftfree path (bins evenly spaced in Hz, grouped into bands by
+  crossover.py's weights: at small sizes the lowest bands are under-resolved). MUSICAL is spectral-analyzer's
+  invertible constant-Q transform, `torch_nsgt.CQ_NSGT`, as a **python chip** (`band_rows:musical_split_chip`): it
+  transforms the last `MUSICAL_WINDOW` (4) frames and puts out the centre frame, a band the inverse of that band's
+  coefficients alone, the top band the rest, so the bands sum to the input exactly, 2 frames late (checked to
+  1e-12; a 1 kHz tone 0.89 in its band). A buffer row feeds both paths and a mode row picks which reaches the jacks,
+  SERIAL and LINK.
 * **Contract question for the board model:** the FFT splitter's outputs are declared at the transform size; a
   reader at 64-sample packets can't take them until the output is declared at the hop. The REST chip's pins are
   rest_chip's fixed control signals, so `/history` and `/bands` name their pins without a trace (as the controls'

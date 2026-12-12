@@ -475,6 +475,10 @@ def band_combine(*, positions=None):
                       rear=_band_rear("in"), positions=positions)
 
 
+#: the FFT splitter's MODE switch: LINEAR, Nodus's fftfree (bins evenly spaced in Hz, grouped into the bands by
+#: crossover.py's weights, a frame late); MUSICAL, spectral-analyzer's invertible constant-Q transform
+#: (torch_nsgt.CQ_NSGT, bins spaced by the octave, a python chip, band_rows.MUSICAL_WINDOW / 2 frames late)
+FFT_MODES = ("LINEAR", "MUSICAL")
 #: the FFT splitter's spectrum history served on its network port: frames kept (newest last)
 HISTORY_FRAMES = 256
 
@@ -533,7 +537,9 @@ def fft_split(*, positions=None, bands_per_octave=1, history_frames=HISTORY_FRAM
                    "reconstructing crossover at their level, resynthesised: the bands sum back to the input. "
                    + ("Each band has a fader and its own output; " if jacked else
                       "Too many bands for jacks: they leave by SERIAL and LINK, their levels set over LINK; ")
-                   + f"LINK serves the last {history_frames} spectra.",
+                   + f"LINK serves the last {history_frames} spectra. MODE: LINEAR (an FFT, bins evenly "
+                   "spaced in Hz) or MUSICAL (a constant-Q transform, bins spaced by the octave); both "
+                   "reconstruct exactly.",
                    {"module": "band_rows", "stages": ["analyse", "mask", "resynthesise"], "rows": "frame",
                     "nodus_row": {"row": "band_rows.fft_split_row",
                                   "around": ["nodus.fftfree forward",
@@ -541,10 +547,13 @@ def fft_split(*, positions=None, bands_per_octave=1, history_frames=HISTORY_FRAM
                                   "request": f"band_rows.row_request('fft_split_row', "
                                              f"bands_per_octave={bands_per_octave})",
                                   "python_chip": "band_rows:crossover_weights_chip",
-                                  "work": f"each band's bins at its level, {n} spectra a frame"},
+                                  "musical_chip": "band_rows:musical_split_chip",
+                                  "work": f"each band's bins at its level, {n} spectra a frame; MODE picks "
+                                          "the FFT's bands or the constant-Q chip's"},
                     "parameters": {"bands_per_octave": bands_per_octave, "bands": n,
                                    "history_frames": history_frames}},
-                   knobs=[_switch("fft_size", "SIZE", FFT_SIZES, 150.0),
+                   knobs=[_switch("mode", "MODE", FFT_MODES, 60.0),
+                          _switch("fft_size", "SIZE", FFT_SIZES, 150.0),
                           _switch("window", "WINDOW", WINDOWS, 90.0),
                           _switch("overlap", "OVERLAP %", OVERLAPS, 60.0)],
                    bands=labels if jacked else (),

@@ -110,7 +110,8 @@ def band_split(name="bands"):
 
 def fft_split(name="fft_bands", size=1024, bands_per_octave=1, history_frames=None):
     """The FFT splitter (reconstructing, a frame late): fftfree forward, crossover.py's bin weights from a python
-    chip, the mask row, fftfree inverse by overlap-add, a lane a band. Its history of spectra is kept in a DRAM
+    chip, the mask row, fftfree inverse by overlap-add, a lane a band (MODE LINEAR); or spectral-analyzer's
+    constant-Q transform as a python chip (MODE MUSICAL); a mode row picks which reaches the jacks. Its history of spectra is kept in a DRAM
     chip the mask row writes, served by the network board's REST chip (its manifest the mesh's: GET /history,
     GET /bands, a PUT for each control). Every band leaves by the SERIAL port (one DE-9, all lanes); up to
     band_rows.MAX_JACKED_BANDS bands each also has its own jack."""
@@ -127,25 +128,43 @@ def fft_split(name="fft_bands", size=1024, bands_per_octave=1, history_frames=No
     weights = Chip("weights", "python", (Pin("weight", "out", Signal("f64", n * bins, 1, frame_rate, "coefficient")),),
                    source="band_rows:crossover_weights_chip",
                    settings={"size": float(size), "rate_hz": RATE, "bands_per_octave": float(bands_per_octave)})
-    fwd = Chip("analyse", "nodus", (Pin("input", "in", Signal("f64", 1, size, RATE, "voltage")),
-                                    Pin("spectrum", "out", spectrum)),
+    frame = Signal("f64", 1, size, RATE, "voltage")
+    band_frames = Signal("f64", n, size, RATE, "voltage")
+    buffer = Chip("buffer", "nodus", (Pin("input", "in", frame), Pin("output", "out", frame)),
+                  source="band_rows.row_request('buffer_row')", batch=size)
+    fwd = Chip("analyse", "nodus", (Pin("input", "in", frame), Pin("spectrum", "out", spectrum)),
                source="nodus.fftfree", settings={"size": size, "window": "hann", "overlap": 0.5})
+    musical = Chip("musical", "python", (
+        Pin("input", "in", frame),
+        Pin("history", "state", Signal("f64", band_rows.MUSICAL_WINDOW * size, 1, frame_rate, "history")),
+        Pin("bands", "out", band_frames),
+    ), source="band_rows:musical_split_chip",
+        settings={"size": float(size), "rate_hz": RATE, "bands_per_octave": float(bands_per_octave)},
+        bus=("history",))
+    select = Chip("mode", "nodus", (Pin("linear", "in", band_frames), Pin("musical", "in", band_frames),
+                                    Pin("bands", "out", band_frames)),
+                  source="band_rows.row_request('mode_select_row')", batch=n * size, settings={"mode": 0})
     history = pcb.memory_chip("history", "dram", frames * n * bins * 8)
     mask = Chip("mask", "nodus", (Pin("spectrum", "in", spectrum),
                                   Pin("weight", "in", Signal("f64", n * bins, 1, frame_rate, "coefficient")),
                                   Pin("bands", "out", bands_spectra)),
                 source=f"band_rows.row_request('fft_split_row', bands_per_octave={bands_per_octave})", batch=bins,
                 settings={"levels": (1.0,) * n, "history_frames": frames}, bus=("history",))
-    inv = Chip("resynthesise", "nodus", (Pin("bands", "in", bands_spectra),
-                                         Pin("output", "out", Signal("f64", n, size, RATE, "voltage"))),
+    inv = Chip("resynthesise", "nodus", (Pin("bands", "in", bands_spectra), Pin("output", "out", band_frames)),
                source="nodus.fftfree", settings={"size": size, "inverse": 1, "lanes": n, "overlap_add": 1})
-    board = Board("main", [weights, fwd, history, mask, inv], [Trace("weights.weight", ("mask.weight",)),
-                                                               Trace("analyse.spectrum", ("mask.spectrum",)),
-                                                               Trace("mask.bands", ("resynthesise.bands",))])
+    board = Board("main", [buffer, weights, fwd, musical, history, mask, inv, select], [
+        Trace("buffer.output", ("analyse.input", "musical.input")),
+        Trace("weights.weight", ("mask.weight",)),
+        Trace("analyse.spectrum", ("mask.spectrum",)),
+        Trace("mask.bands", ("resynthesise.bands",)),
+        Trace("musical.history", ("musical.history",)),
+        Trace("resynthesise.output", ("mode.linear",)),
+        Trace("musical.bands", ("mode.musical",)),
+    ])
     network = rest_chip.network_board(mesh.attributes["rest_manifest"])
-    jacks = [Connector("input", "analyse.input"), Connector("serial", "resynthesise.output", kind="de9")]
+    jacks = [Connector("input", "buffer.input"), Connector("serial", "mode.bands", kind="de9")]
     if n <= band_rows.MAX_JACKED_BANDS:
-        jacks += [Connector(f"band_{k + 1}", "resynthesise.output", lane=k) for k in range(n)]
+        jacks += [Connector(f"band_{k + 1}", "mode.bands", lane=k) for k in range(n)]
     return Machine(name, [board, network], jacks, klass="realtime")
 
 

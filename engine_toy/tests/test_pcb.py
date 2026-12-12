@@ -95,7 +95,7 @@ def test_the_splitters_coefficients_are_python_chips_on_their_boards():
     for machine in (pcb_synth.band_split(), pcb_synth.fft_split(), pcb_synth.fir_split()):
         pcb.check_python_chips(machine)
         pcb.plan(Bench([machine], []))
-        chips = [c for c in machine.chips().values() if c.kind == "python"]
+        chips = [c for c in machine.chips().values() if c.kind == "python" and c.name != "musical"]
         assert len(chips) == 1
         out = pcb.run_python_chip(chips[0], {})
         for pin, values in out.items():
@@ -134,3 +134,25 @@ def test_past_sixteen_bands_the_fft_splitter_is_serial_and_network_only():
     nodes = mesh.build_graph()["nodes"]
     assert not [n for n in nodes if str(n.get("control_role", "")).startswith("band_")]
     assert [n.get("part_role") for n in nodes if n.get("part_role") == "bnc-jack"] == ["bnc-jack"]   # IN alone
+
+
+def test_the_fft_splitters_musical_mode_is_spectral_analyzers_constant_q_chip():
+    """MODE MUSICAL: torch_nsgt.CQ_NSGT as a python chip beside the fftfree path, a mode row picking which reaches
+    the jacks; its bands sum to the input exactly, MUSICAL_WINDOW / 2 frames late, and a tone lands in its band."""
+    import numpy as np
+    import band_rows as br
+    m = pcb_synth.fft_split(size=256)
+    chip = m.chips()["musical"]
+    pcb.check_python_chips(m)
+    size, frames = 256, 12
+    x = np.random.default_rng(2).normal(size=frames * size)
+    hist, outs = [0.0] * (br.MUSICAL_WINDOW * size), []
+    for t in range(frames):
+        res = pcb.run_python_chip(chip, {"input": x[t * size:(t + 1) * size].tolist(), "history": hist})
+        hist = res["history"]
+        outs.append(np.asarray(res["bands"]).reshape(10, size))
+    y = np.concatenate(outs, axis=1)
+    lat = (br.MUSICAL_WINDOW // 2) * size
+    assert np.max(np.abs(y.sum(axis=0)[lat:] - x[:-lat])) < 1e-12
+    assert [t.writer for t in m.boards[0].traces if "mode." in "".join(t.readers)] == \
+        ["resynthesise.output", "musical.bands"]

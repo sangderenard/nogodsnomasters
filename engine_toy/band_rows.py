@@ -260,6 +260,85 @@ def crossover_weights_chip(size, rate_hz, bands_per_octave):
     return (pcb.pack(w.ravel().tolist(), "f64"),)
 
 
+#: the musical mode's analysis window, in FFT frames: the python chip transforms the last MUSICAL_WINDOW frames
+#: and puts out the frame at the window's centre, so its bands are MUSICAL_WINDOW / 2 frames late
+MUSICAL_WINDOW = 4
+
+
+def _spectral_analyzer():
+    import os
+    import sys
+    from pathlib import Path
+    root = os.environ.get("SPECTRAL_ANALYZER_ROOT", str(Path(__file__).resolve().parents[3] / "spectral-analyzer"))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+
+
+_NSGT = {}
+
+
+def _nsgt(length, rate_hz, bands_per_octave):
+    """spectral-analyzer's invertible constant-Q transform (torch_nsgt.CQ_NSGT) over `length` samples, its bands
+    centres(bands_per_octave), built once per configuration."""
+    key = (length, rate_hz, bands_per_octave)
+    if key not in _NSGT:
+        _spectral_analyzer()
+        import torch
+        import torch_nsgt
+        c = centres(bands_per_octave)
+        _NSGT[key] = torch_nsgt.CQ_NSGT(fmin=c[0], fmax=c[-1], bpo=int(bands_per_octave), sr=int(rate_hz),
+                                        Ls=int(length), device=torch.device("cpu"), dtype=torch.float64)
+    return _NSGT[key]
+
+
+def musical_split(window, rate_hz, bands_per_octave):
+    """[bands, len(window)]: `window` split into its musical bands by the CQ-NSGT: each band is the inverse of
+    that band's coefficients alone (the DC band's added to the lowest, the band above the top centre's to the
+    highest), the last band the window less the others (crossover.py's discipline), so the bands sum to the window
+    exactly."""
+    import numpy as np
+    import torch
+    x = np.asarray(window, np.float64)
+    ns = _nsgt(len(x), rate_hz, bands_per_octave)
+    c = ns.forward(torch.from_numpy(x))
+    n = 10 * int(bands_per_octave)
+    groups = [[0, 1]] + [[k + 1] for k in range(1, n - 1)]                # DC with the lowest band
+    out = []
+    for g in groups:
+        out.append(ns.backward([b if j in g else torch.zeros_like(b) for j, b in enumerate(c)]).numpy())
+    out.append(x - np.sum(out, axis=0))                                  # the top band and above: the rest
+    return np.array(out)
+
+
+def musical_split_chip(input, history, size, rate_hz, bands_per_octave):
+    """The FFT splitter's MUSICAL mode as a python chip: `input` the newest frame of `size` samples, `history`
+    the last MUSICAL_WINDOW frames (its state); the window is split by musical_split and the frame at its centre
+    put out, a band a lane ([bands x size], band-major). Its bands are MUSICAL_WINDOW / 2 frames late and sum to
+    the input of that frame exactly."""
+    import numpy as np
+    import pcb
+    size = int(size)
+    h = np.concatenate([np.asarray(pcb.unpack(history, "f64"))[size:], np.asarray(pcb.unpack(input, "f64"))])
+    bands = musical_split(h, rate_hz, int(bands_per_octave))
+    mid = (MUSICAL_WINDOW // 2) * size
+    return pcb.pack(bands[:, mid - size:mid].ravel().tolist(), "f64"), pcb.pack(h.tolist(), "f64")
+
+
+BUFFER_SOURCE = '''
+def buffer_row(input):
+    return input * 1.0
+'''
+BUFFER_INPUTS, BUFFER_OUTPUTS = ("input",), ("output",)
+
+MODE_SELECT_SOURCE = '''
+def mode_select_row(linear, musical, mode):
+    m = ((mode - 0.5) * 1000000.0).clamp(min=0.0, max=1.0)
+    return linear * (1.0 - m) + musical * m
+'''
+MODE_SELECT_INPUTS = ("linear", "musical", "mode")
+MODE_SELECT_OUTPUTS = ("bands",)
+
+
 def fir_taps_chip(rate_hz):
     """The linear-phase splitter's nine low passes' taps, h_0 ... h_8 (fir_taps)."""
     import pcb
@@ -284,6 +363,11 @@ def row_request(entry, output_dir, *, size=1024, rate_hz=48000.0, bands_per_octa
                             {"re": [bands, bins], "im": [bands, bins], "weight": [bands, bins],
                              "level": [bands, 1], "master": [1]}),
     }
+    if entry == "buffer_row":
+        table[entry] = (BUFFER_SOURCE, BUFFER_INPUTS, BUFFER_OUTPUTS, size, {})
+    if entry == "mode_select_row":
+        table[entry] = (MODE_SELECT_SOURCE, MODE_SELECT_INPUTS, MODE_SELECT_OUTPUTS, bands * size,
+                        {"mode": [1]})
     if entry == "fir_split_row":
         source, inputs, outputs, shapes = _fir_split_source(rate_hz)
         table[entry] = (source, inputs, outputs, 1, shapes)
