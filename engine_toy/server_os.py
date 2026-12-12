@@ -23,6 +23,7 @@ The command line is built here; it runs only when the server is told it may (liv
 """
 from __future__ import annotations
 
+import json
 import shlex
 import shutil
 import subprocess
@@ -289,6 +290,71 @@ class Watchdog:
         return rows + self.log[-4:]
 
 
+# ------------------------------------------------------------------------------------------ chips to the programmer
+class ChipDeploy:
+    """At boot, every python chip on the machines' boards goes to the chip programmer: its contract and its
+    source written to /chips/<machine>/<chip>/ on the disk, the programmer sent there (PUT /job) one chip at a
+    time, its trial read back (GET /state) and kept as trial.yaml. `chips` at the console lists them: which can
+    be compiled now and which stay python (and why)."""
+
+    def __init__(self, server):
+        import chip_programmer as cp
+        self.server = server
+        self.queue, self.results, self.waiting = [], {}, None
+        procs = server.bus.procs() if hasattr(server.bus, "procs") else {}
+        for machine, proc in procs.items():
+            controller = getattr(proc, "controller", None)
+            if controller is None:
+                continue
+            for chip in controller.chips().values():
+                if chip.kind != "python":
+                    continue
+                d = f"/chips/{machine}/{chip.name}"
+                rec = json.loads(json.dumps(cp.from_chip(chip, origin=chip.source).record(), default=str))
+                rec["source"] = chip.source
+                server.store.put(f"{d}/contract.yaml", yaml.safe_dump(rec, sort_keys=False))
+                mod = chip.source.partition(":")[0]
+                try:
+                    import importlib
+                    server.store.put(f"{d}/{mod}.py", open(importlib.import_module(mod).__file__).read())
+                except (ImportError, OSError):
+                    pass
+                self.queue.append(d)
+
+    def tick(self):
+        if "programmer" not in {m for m in self.server.router.machines.values()}:
+            return
+        address = self.server.address("programmer")
+        if self.waiting is not None:
+            st = self.server.request(address, "GET", "/state")
+            if not isinstance(st, dict):
+                return                                     # no answer (its power is off): ask again later
+            self.results[self.waiting] = st
+            self.server.store.put(f"{self.waiting}/trial.yaml", yaml.safe_dump(
+                {k: st[k] for k in ("chip", "source", "trial", "decisions")}, sort_keys=False))
+            self.waiting = None
+            return
+        if self.queue:
+            d = self.queue.pop(0)
+            if self.server.request(address, "PUT", "/job", d) is not None:
+                self.waiting = d
+            else:
+                self.queue.insert(0, d)
+
+    def table(self):
+        rows = []
+        for d, st in self.results.items():
+            refused = [x["call"] for x in st.get("decisions", []) if x["action"] == "reject"]
+            hosts = [x["call"] for x in st.get("decisions", []) if x["action"] == "python_host_call"]
+            why = f"  refused: {', '.join(refused)}" if refused else (f"  host calls: {', '.join(hosts)}" if hosts else "")
+            rows.append(f"{d.removeprefix('/chips/'):<24} {st.get('trial', ''):<10} "
+                        f"{len(st.get('decisions', []))} calls{why}")
+        rows += [f"{d.removeprefix('/chips/'):<24} queued" for d in self.queue]
+        if self.waiting:
+            rows.append(f"{self.waiting.removeprefix('/chips/'):<24} in the programmer")
+        return rows or ["no python chips"]
+
+
 class Server:
     def __init__(self, manifests, bus, *, backend=None, image=None):
         self.router = rest_chip.Router(manifests)
@@ -305,6 +371,7 @@ class Server:
             self.store.put(f"/etc/rest/{m['machine']}.yaml", yaml.safe_dump(m, sort_keys=False))
         if hasattr(bus, "attach"):
             bus.attach(self)
+        self.deploy = ChipDeploy(self)                    # every python chip to the programmer, from boot
 
     def address(self, who):
         if who in self.router.machines:
@@ -321,6 +388,7 @@ class Server:
     def tick(self, dt=1.0):
         """One turn: the spooler's requests, the watchdog's rounds, then the machines' `dt` seconds of work."""
         spent = self.spooler.tick()
+        self.deploy.tick()
         self.watchdog.tick(dt)
         if hasattr(self.bus, "step"):
             self.bus.step(dt)
@@ -344,6 +412,7 @@ HELP = [
     "wait [turns]             run until the jobs finish",
     "jobs  submit <job>  cancel <id>",
     "watch                    the watchdog: heartbeats, resets",
+    "chips                    python chips tried in the programmer",
     "tick [n]                 run the spooler",
     "backend [sim|wsl D|docker C]",
     "sh <cmd>                 on the backend",
@@ -448,6 +517,8 @@ class Shell:
             return [f"job {job.id} {name}: {len(job.steps)} steps queued"]
         if cmd == "watch":
             return s.watchdog.table()
+        if cmd == "chips":
+            return s.deploy.table()
         if cmd == "jobs":
             return [f"{j.id:3d}  {j.name:<16} {j.state:<9} {j.at}/{len(j.steps)}" for j in s.spooler.jobs] or ["no jobs"]
         if cmd == "cancel":

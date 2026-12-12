@@ -508,6 +508,58 @@ def feeder_setup(stock) -> str:
     return "\n".join(rows) + "\n"
 
 
+class Programmer:
+    """The chip programmer on the network: PUT /job names a chip's directory on the server's disk (its contract
+    and its source); it reads the chip into its source bed and runs the first stage, the compiler's extraction
+    trial (chip_programmer.trial): site 1's PASS lamp lights for a chip that can be compiled now, FAIL for one
+    refused, and GET /state carries the trial. It keeps a heartbeat like any controller, for the watchdog."""
+
+    def __init__(self, bus):
+        self.bus = bus
+        self.powered, self.beat, self.result, self.path, self._clock = True, 0, None, None, 0.0
+
+    def power(self, on):
+        if not on:
+            self.result = None
+        self.powered = bool(on)
+
+    def put(self, pin, value):
+        if not self.powered:
+            return None
+        if pin == "job":
+            import chip_programmer as cp
+            import yaml
+            self.path = value
+            contract = yaml.safe_load(self.bus.store.get(f"{value}/contract.yaml"))
+            self.result = cp.trial(contract["source"])
+            self.result["chip"] = contract["name"]
+            return value
+        return value
+
+    def get(self, pin):
+        if not self.powered:
+            return None
+        if pin == "state":
+            r = self.result or {}
+            return {"machine": "programmer", "beat": self.beat, "running": "", "fault": "", "holding": "",
+                    "chip": r.get("chip", ""), "trial": r.get("verdict", ""), "source": r.get("source", ""),
+                    "decisions": r.get("decisions", [])}
+        col = pin.split(".", 1)[1]
+        verdict = (self.result or {}).get("verdict")
+        if col == "site_1_pass":
+            return int(verdict in ("compiles", "host-calls"))
+        if col == "site_1_fail":
+            return int(verdict in ("refused", "no-compiler"))
+        return 0
+
+    def step(self, dt):
+        if self.powered:
+            self._clock += dt
+            n = int(self._clock / fc.PERIOD_S)
+            self.beat += n
+            self._clock -= n * fc.PERIOD_S
+
+
 class FabBus:
     """The server's NIC to the machines: the etcher's and the assembler's controllers, and for every other machine
     its controls held as set (a lamp shows its switch)."""
@@ -515,6 +567,7 @@ class FabBus:
     def __init__(self, stock=None):
         self.stock = stock or stock_mod.fabricator_stock()
         self.etcher, self.assembler = Etcher(self), Assembler(self)
+        self.programmer = Programmer(self)
         self.values = {f"pdu.controls.outlet_{k}": 1 for k in fab_support.PDU_FEEDS}   # the outlets as built
         self.layouts = {}               # board name -> board_layout.Job (the files' source, for the board's mesh)
         self.boards_in_work = {}
@@ -525,8 +578,11 @@ class FabBus:
     def attach(self, server):
         self.store = server.store
 
+    def procs(self):
+        return {"etcher": self.etcher, "assembler": self.assembler, "programmer": self.programmer}
+
     def __call__(self, machine, pin, value):
-        proc = {"etcher": self.etcher, "assembler": self.assembler}.get(machine)
+        proc = self.procs().get(machine)
         if proc is not None:
             return proc.put(pin, value) if value is not None else proc.get(pin)
         key = f"{machine}.{pin}"
@@ -534,7 +590,7 @@ class FabBus:
             self.values[key] = value
             if machine == "pdu" and pin.startswith("controls.outlet_"):
                 fed = fab_support.PDU_FEEDS.get(int(pin.rsplit("_", 1)[1]))
-                proc = {"etcher": self.etcher, "assembler": self.assembler}.get(fed)
+                proc = self.procs().get(fed)
                 if proc is not None:
                     proc.power(bool(int(value)))
                     self.log.append(f"{fed}: power {'on' if int(value) else 'off'} (pdu outlet {pin.rsplit('_', 1)[1]})")
@@ -550,6 +606,7 @@ class FabBus:
         self.clock += dt
         self.etcher.step(dt)
         self.assembler.step(dt)
+        self.programmer.step(dt)
 
 
 def publish(server, job, files_dir):

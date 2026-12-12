@@ -187,6 +187,95 @@ class Programmer:
 
 
 # ---------------------------------------------------------------------
+#  THE TRIAL: can a python chip be compiled now?
+# ---------------------------------------------------------------------
+def _reached(fn):
+    """Every callable `fn`'s source calls, resolved where it is defined (its module's globals; attribute
+    chains on modules and classes), and everything those reach in turn while they are Python defined beside
+    it. (qualified name, callable) in the order met."""
+    import ast
+    import inspect
+    import textwrap
+    out, seen, todo = [], set(), [fn]
+    home = inspect.getsourcefile(fn)
+    home_dir = home.rsplit("/", 1)[0] if home else ""
+    while todo:
+        f = todo.pop(0)
+        if id(f) in seen:
+            continue
+        seen.add(id(f))
+        out.append((f"{getattr(f, '__module__', '?')}.{getattr(f, '__qualname__', repr(f))}", f))
+        if not inspect.isfunction(f):
+            continue
+        src = inspect.getsourcefile(f) or ""
+        if not src.startswith(home_dir):
+            continue                                       # pursued only through the chip's own source tree
+        try:
+            tree = ast.parse(textwrap.dedent(inspect.getsource(f)))
+        except (OSError, TypeError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            chain, cur = [], node.func
+            while isinstance(cur, ast.Attribute):
+                chain.insert(0, cur.attr)
+                cur = cur.value
+            if not isinstance(cur, ast.Name):
+                continue
+            obj = f.__globals__.get(cur.id, __builtins__.get(cur.id) if isinstance(__builtins__, dict)
+                                    else getattr(__builtins__, cur.id, None))
+            for a in chain:
+                obj = getattr(obj, a, None)
+            if obj is not None and callable(obj):
+                todo.append(obj)
+    return out
+
+
+def trial(source: str, turing_root=None) -> dict:
+    """The programmer's first stage for a python chip ("module:function"): the Turing compiler's extraction
+    contract asked about the chip's function and every call it reaches. Its source tree (the chip's module and
+    the modules beside it that it reaches) is declared, as the programmer's source bed declares the chip.
+
+    verdict  compiles   every reached call is ingested from source or is native: the compile can run now
+             host-calls  nothing refused, but some calls stay Python host calls (the output ports, the shell)
+             refused     something reached is refused: the decisions say what and why
+    Nothing is built here: the compile itself is the next stage (route(), the compile side)."""
+    import importlib
+    import inspect
+    from pathlib import Path
+    mod_name, _, fn_name = source.partition(":")
+    mod = importlib.import_module(mod_name)
+    fn = getattr(mod, fn_name)
+    try:
+        from src.compiler.extraction_contract import ExtractionAction, ExtractionContract
+    except ImportError as e:
+        return {"source": source, "verdict": "no-compiler", "why": str(e), "decisions": []}
+    if turing_root is None:
+        import src
+        turing_root = Path(src.__file__).resolve().parents[1]
+    reached = _reached(fn)
+    home = Path(inspect.getsourcefile(fn)).parent
+    declared = {}
+    for _q, f in reached:
+        m = inspect.getmodule(f)
+        path = getattr(m, "__file__", "") or ""
+        if path and Path(path).resolve().parent == home.resolve():
+            declared[m.__name__] = path
+    contract = ExtractionContract(Path(turing_root) / "extraction_contracts" / "program_extraction.yaml")
+    contract = contract.with_sources(sorted(declared.items()))
+    decisions = []
+    for q, f in reached:
+        d = contract.decide(f)
+        decisions.append({"call": q, "action": d.action.value, "rule": d.rule_id,
+                          **({"reason": d.parameters["reason"]} if "reason" in d.parameters else {})})
+    acts = {d["action"] for d in decisions}
+    verdict = ("refused" if ExtractionAction.REJECT.value in acts else
+               "host-calls" if ExtractionAction.PYTHON_HOST_CALL.value in acts else "compiles")
+    return {"source": source, "verdict": verdict, "declared": sorted(declared), "decisions": decisions}
+
+
+# ---------------------------------------------------------------------
 #  THE MACHINE
 # ---------------------------------------------------------------------
 _SIG = pcb.Signal
@@ -316,7 +405,8 @@ def chip_programmer(*, rack=True, target="canvas", sites=4):
     m.parts += cbin.modular_jack(f"{ident}.link", (x1 - 0.012, yb, back), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0),
                                  positions=8)
     m.parts[-1].attributes.update({"control_label": "LINK",
-                                   "link": {"carries": "nodus contract socket / nodus link", "jobs": True}})
+                                   "link": {"carries": "nodus contract socket / nodus link", "jobs": True},
+                                   "job_files": ["contract", "source"]})
     import server_parts
     server_parts.fit_network_board(m, "link", (x1 - 0.012, yb, back))
     m.parts += cbin.dsub(f"{ident}.serial", (x1 - 0.050, yb, back), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="E",
