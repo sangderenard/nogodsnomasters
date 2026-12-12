@@ -434,6 +434,7 @@ def band_split(*, positions=None):
                    {"module": "band_rows", "stages": ["crossover"], "rows": "sample",
                     "nodus_row": {"row": "band_rows.band_split_row", "batch": len(BANDS),
                                   "request": "band_rows.row_request('band_split_row')",
+                                  "python_chip": "band_rows:iir_coefficients_chip",
                                   "work": "a lane a band: its band pass, order from SLOPE"}},
                    knobs=[_level("input_level", "INPUT"), _switch("slope", "SLOPE dB", SLOPES)],
                    rear=_band_rear("out"), positions=positions)
@@ -453,7 +454,7 @@ def fir_split(*, positions=None):
                    {"module": "band_rows", "stages": ["crossover"], "rows": "sample",
                     "nodus_row": {"row": "band_rows.fir_split_row", "batch": 1,
                                   "request": "band_rows.row_request('fir_split_row')",
-                                  "constants": "band_rows.fir_constants()",
+                                  "python_chip": "band_rows:fir_taps_chip",
                                   "work": "crossover.py's tree: a linear-phase FIR low pass a crossover, "
                                           "the high side the delayed input less it"}},
                    knobs=[_level("input_level", "INPUT")],
@@ -489,6 +490,7 @@ def fft_split(*, positions=None):
                        "nodus_row": {"row": "band_rows.fft_split_row",
                                      "around": ["nodus.fftfree forward", "nodus.fftfree inverse, ten lanes, overlap-add"],
                                      "request": "band_rows.row_request('fft_split_row')",
+                                     "python_chip": "band_rows:crossover_weights_chip",
                                      "work": "each octave's bins at its fader, ten spectra a frame"}},
                       knobs=[_switch("fft_size", "SIZE", FFT_SIZES, 150.0),
                              _switch("window", "WINDOW", WINDOWS, 90.0),

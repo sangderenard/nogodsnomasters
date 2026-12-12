@@ -76,6 +76,87 @@ def fft_analyser(name="fft", size=1024):
     return Machine(name, [board], [Connector("input", "fft.input")], klass="normal")
 
 
+def _coefficients(lanes):
+    """A coefficient set a python chip computes and a row reads: `lanes` values, one set a tick."""
+    return Signal("f64", lanes, 1, TICK_HZ, "coefficient")
+
+
+def _band_jacks(chip, pins):
+    return [Connector("input", f"{chip}.input")] + [Connector(f"band_{k + 1}", f"{chip}.{pin}")
+                                                     for k, pin in enumerate(pins)]
+
+
+def band_split(name="bands"):
+    """The band splitter (clean separation, not reconstructing): its band passes' edges from a python chip, the
+    ten band passes one batched Nodus row, a lane a band."""
+    import band_rows
+    n = len(band_rows.CENTRES)
+    coef = Chip("coefficients", "python", (
+        Pin("k_lo", "out", _coefficients(n)), Pin("k_hi", "out", _coefficients(n)),
+    ), source="band_rows:iir_coefficients_chip", settings={"rate_hz": RATE})
+    split = Chip("split", "nodus", (
+        Pin("input", "in", AUDIO),
+        Pin("k_lo", "in", _coefficients(n)), Pin("k_hi", "in", _coefficients(n)),
+        Pin("sections", "state", Signal("f64", n * 4 * band_rows.SECTIONS, 1, TICK_HZ, "filter-state")),
+        Pin("bands", "out", Signal("f64", n, FRAME, RATE, "voltage")),
+    ), source="band_rows.row_request('band_split_row')", batch=n,
+        settings={"input_level": 1.0, "slope": 1, "levels": (1.0,) * n})
+    board = Board("main", [coef, split], [Trace("coefficients.k_lo", ("split.k_lo",)),
+                                          Trace("coefficients.k_hi", ("split.k_hi",)),
+                                          Trace("split.sections", ("split.sections",))])
+    return Machine(name, [board], [Connector("input", "split.input"), Connector("bands", "split.bands")],
+                   klass="realtime")
+
+
+def fft_split(name="fft_bands", size=1024):
+    """The FFT splitter (reconstructing, a frame late): fftfree forward, crossover.py's bin weights from a python
+    chip, the mask row, fftfree inverse by overlap-add over ten lanes."""
+    import band_rows
+    n, bins = len(band_rows.CENTRES), size // 2 + 1
+    frame_rate = RATE / size
+    spectrum = Signal("c128", bins, 1, frame_rate, "spectrum")
+    bands_spectra = Signal("c128", n * bins, 1, frame_rate, "spectrum")
+    weights = Chip("weights", "python", (Pin("weight", "out", Signal("f64", n * bins, 1, frame_rate, "coefficient")),),
+                   source="band_rows:crossover_weights_chip", settings={"size": float(size), "rate_hz": RATE})
+    fwd = Chip("analyse", "nodus", (Pin("input", "in", Signal("f64", 1, size, RATE, "voltage")),
+                                    Pin("spectrum", "out", spectrum)),
+               source="nodus.fftfree", settings={"size": size, "window": "hann", "overlap": 0.5})
+    mask = Chip("mask", "nodus", (Pin("spectrum", "in", spectrum),
+                                  Pin("weight", "in", Signal("f64", n * bins, 1, frame_rate, "coefficient")),
+                                  Pin("bands", "out", bands_spectra)),
+                source="band_rows.row_request('fft_split_row')", batch=bins, settings={"levels": (1.0,) * n})
+    inv = Chip("resynthesise", "nodus", (Pin("bands", "in", bands_spectra),
+                                         Pin("output", "out", Signal("f64", n, size, RATE, "voltage"))),
+               source="nodus.fftfree", settings={"size": size, "inverse": 1, "lanes": n, "overlap_add": 1})
+    board = Board("main", [weights, fwd, mask, inv], [Trace("weights.weight", ("mask.weight",)),
+                                                      Trace("analyse.spectrum", ("mask.spectrum",)),
+                                                      Trace("mask.bands", ("resynthesise.bands",))])
+    return Machine(name, [board], [Connector("input", "analyse.input"), Connector("bands", "resynthesise.output")],
+                   klass="realtime")
+
+
+def fir_split(name="fir_bands"):
+    """The linear-phase splitter (reconstructing and separating, band_rows.fir_latency() samples late): its nine
+    low passes' taps from a python chip, the crossover tree one Nodus row, each band its own output."""
+    import band_rows
+    src, inputs, outputs, shapes = band_rows._fir_split_source(RATE)
+    taps = sorted((a for a in inputs if a.startswith("h_")), key=lambda a: int(a[2:]))   # h_0 ... h_8, as the chip returns them
+    states = [a for a in inputs if a.startswith(("d_", "e_"))]
+    n = len(band_rows.CENTRES)
+    coef = Chip("taps", "python", tuple(Pin(h, "out", _coefficients(shapes[h][0])) for h in taps),
+                source="band_rows:fir_taps_chip", settings={"rate_hz": RATE})
+    split = Chip("split", "nodus", (
+        Pin("input", "in", AUDIO),
+        *(Pin(h, "in", _coefficients(shapes[h][0])) for h in taps),
+        *(Pin(z, "state", Signal("f64", shapes[z][0], 1, TICK_HZ, "delay-line")) for z in states),
+        *(Pin(f"band_{k + 1}", "out", AUDIO) for k in range(n)),
+    ), source="band_rows.row_request('fir_split_row')",
+        settings={"input_level": 1.0, "levels": (1.0,) * n, "latency_samples": band_rows.fir_latency(RATE)})
+    board = Board("main", [coef, split], [Trace(f"taps.{h}", (f"split.{h}",)) for h in taps]
+                  + [Trace(f"split.{z}", (f"split.{z}",)) for z in states])
+    return Machine(name, [board], _band_jacks("split", [f"band_{k + 1}" for k in range(n)]), klass="realtime")
+
+
 def bench(size=1024) -> Bench:
     return Bench([automator(), triple_oscillator(), fft_analyser(size=size)], [
         Cable("auto.automation", "osc.automation"),

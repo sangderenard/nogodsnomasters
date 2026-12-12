@@ -226,6 +226,31 @@ def fir_constants(rate_hz=48000.0):
     return {f"h_{j}": taps[j] for j, _s in nodes}
 
 
+# ---------------------------------------------------------------------------------------------------------------
+#  PYTHON CHIPS: the coefficients these rows read, computed in Python, so each sits on its machine's board as a
+#  python chip (pcb "python": nodus's Python row, its arguments its pins) and can be replaced by a compiled chip
+#  without touching the board. Each takes its settings (scalar ports) and returns its coefficient pins packed
+#  (pcb.pack), as a Python row's Bytes ports carry them.
+# ---------------------------------------------------------------------------------------------------------------
+def iir_coefficients_chip(rate_hz):
+    """The band splitter's band passes' edges at `rate_hz`: k_lo, k_hi (prewarp)."""
+    import pcb
+    k = prewarp(rate_hz)
+    return pcb.pack(k["k_lo"], "f64"), pcb.pack(k["k_hi"], "f64")
+
+
+def crossover_weights_chip(size, rate_hz):
+    """The FFT splitter's bin weights (crossover.py's tree at each bin), [10 x (size/2 + 1)] row-major."""
+    import pcb
+    return (pcb.pack(bin_weights(int(size), rate_hz).ravel().tolist(), "f64"),)
+
+
+def fir_taps_chip(rate_hz):
+    """The linear-phase splitter's nine low passes' taps, h_0 ... h_8 (fir_taps)."""
+    import pcb
+    return tuple(pcb.pack(h.tolist(), "f64") for h in fir_taps(rate_hz))
+
+
 def row_request(entry, output_dir, *, size=1024, rate_hz=48000.0, turing_root=None, backend="llvm"):
     """Write the Nodus row-tool request for one of this module's rows -> its path."""
     import hot_light_rows

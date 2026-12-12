@@ -87,3 +87,16 @@ def test_the_studio_set_reads_its_boards_off_its_meshes():
         dip = next(q for q in mesh.parts if q.attributes.get("control_role") == "channel")
         chan = next(c.channel for c in machine.connectors if c.kind == "radio")
         assert dip.attributes["control_value"] + 1 == chan
+
+
+def test_the_splitters_coefficients_are_python_chips_on_their_boards():
+    """Every coefficient the band rows read is computed by a python chip on the machine's board (nodus's Python
+    row), so a compiled chip can replace it later; each takes its pinout and fills its pins."""
+    for machine in (pcb_synth.band_split(), pcb_synth.fft_split(), pcb_synth.fir_split()):
+        pcb.check_python_chips(machine)
+        pcb.plan(Bench([machine], []))
+        chips = [c for c in machine.chips().values() if c.kind == "python"]
+        assert len(chips) == 1
+        out = pcb.run_python_chip(chips[0], {})
+        for pin, values in out.items():
+            assert len(values) == chips[0].pin(pin).signal.lanes
