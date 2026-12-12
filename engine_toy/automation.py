@@ -191,7 +191,8 @@ def _port_attributes(channels, flow):
     import servo_chip
     return {"protocol": "Sony 9-pin RS-422", "channels": channels, "control_label": "AUTOMATION",
             "carries": "automation", "flow": flow, "connector_flow": flow,
-            "law_ports": [{"name": n, "carries": n, "flow": flow} for n, _f in servo_chip.lane_ports()]}
+            "law_ports": [{"name": n, "carries": n if flow == "in" else "send_" + n[len("lane_"):], "flow": flow}
+                          for n, _f in servo_chip.lane_ports()]}
 
 
 def fit(machine):

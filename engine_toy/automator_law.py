@@ -42,15 +42,15 @@ def stage_laws():
         step = slew * s("dt")
         law.let(f"lane_{k}_target", target)
         law.let(f"lane_{k}_slew", slew)
-        law.let(f"lane_{k}_value_next", c("value") + sp.Min(sp.Max(target - c("value"), -step), step))
-        law.let(f"lane_{k}_channel", c("channel_setting"))
-        outs += [f"lane_{k}_target", f"lane_{k}_slew", f"lane_{k}_value_next", f"lane_{k}_channel"]
+        law.let(f"send_{k}_value_next", s(f"send_{k}_value") + sp.Min(sp.Max(target - s(f"send_{k}_value"), -step), step))
+        law.let(f"send_{k}_channel", c("channel_setting"))
+        outs += [f"lane_{k}_target", f"lane_{k}_slew", f"send_{k}_value_next", f"send_{k}_channel"]
     return law.stage_laws((("lanes", outs),))
 
 
 PARAMS = {**{f"lane_{k}_offset": 0.5 for k in range(1, LANES + 1)},
           **{f"lane_{k}_depth": 1.0 for k in range(1, LANES + 1)},
           **{f"lane_{k}_cv": 0.0 for k in range(1, LANES + 1)},
-          **{f"lane_{k}_value": 0.5 for k in range(1, LANES + 1)},
+          **{f"send_{k}_value": 0.5 for k in range(1, LANES + 1)},
           **{f"lane_{k}_slew_setting": 0.5 for k in range(1, LANES + 1)},
           **{f"lane_{k}_channel_setting": 0.0 for k in range(1, LANES + 1)}}

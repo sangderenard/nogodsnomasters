@@ -42,7 +42,7 @@ def drive(rows, seconds):
         while k < len(rows) and k * DT_LAW <= t:
             targets = {}
             for lane in (1, 2):
-                ch, val = int(rows[k][f"lane_{lane}_channel"]), rows[k][f"lane_{lane}_value"]
+                ch, val = int(rows[k][f"send_{lane}_channel"]), rows[k][f"send_{lane}_value"]
                 if ch and last.get(lane) != (ch, round(val, 4)):
                     targets[ch] = val
                     last[lane] = (ch, round(val, 4))

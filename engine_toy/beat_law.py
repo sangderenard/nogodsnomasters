@@ -72,11 +72,11 @@ def stage_laws():
                                                       + s(f"echo_{t}") * s("echo_decay") * w_echo
                                                       + s(f"grace_{t}") * GRACE_LEVEL * w_grace))
     for k in range(1, LANES + 1):
-        law.let(f"lane_{k}_value", _pick(s(f"lane_{k}_track_setting"), heights))
-        law.let(f"lane_{k}_channel", s(f"lane_{k}_channel_setting"))
+        law.let(f"send_{k}_value", _pick(s(f"lane_{k}_track_setting"), heights))
+        law.let(f"send_{k}_channel", s(f"lane_{k}_channel_setting"))
     state = [*nexts, "step_next", "pos_next", "rng_next", "pulse_count_next"]
     outs = [*(f"trig_{t}_out" for t in range(1, TRACKS + 1)),
-            *(f"lane_{k}_{w}" for k in range(1, LANES + 1) for w in ("value", "channel"))]
+            *(f"send_{k}_{w}" for k in range(1, LANES + 1) for w in ("value", "channel"))]
     return law.stage_laws((("pattern", state), ("triggers", outs)))
 
 

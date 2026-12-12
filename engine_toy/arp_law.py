@@ -63,14 +63,14 @@ def stage_laws():
     law.let("velocity_out", HIGH * s("velocity"))
     length_pulses = div * sp.Min(sp.Max(s("legato"), sp.Float(0.05)), 1)
     law.let("gate_out", HIGH * sp.Piecewise((1, s("pulse_count") < length_pulses), (0, True)))
-    law.let("lane_1_value", _pick(s("scale"), travels))
-    law.let("lane_1_channel", s("lane_1_channel_setting"))
-    law.let("lane_2_value", s("velocity"))
-    law.let("lane_2_channel", s("lane_2_channel_setting"))
+    law.let("send_1_value", _pick(s("scale"), travels))
+    law.let("send_1_channel", s("lane_1_channel_setting"))
+    law.let("send_2_value", s("velocity"))
+    law.let("send_2_channel", s("lane_2_channel_setting"))
     return law.stage_laws((("arpeggio", ["played_next", "index_next", "velocity_next", "pos_next",
                                          "pulse_count_next"]),
-                           ("voice", ["semitones", "pitch_out", "velocity_out", "gate_out", "lane_1_value",
-                                      "lane_1_channel", "lane_2_value", "lane_2_channel"])))
+                           ("voice", ["semitones", "pitch_out", "velocity_out", "gate_out", "send_1_value",
+                                      "send_1_channel", "send_2_value", "send_2_channel"])))
 
 
 PARAMS = {"base_octave": 3.0, "clock_in": 0.0, "reset_in": 0.0, "root_in": 0.0, "clock_prev": 0.0, "reset_prev": 0.0,
