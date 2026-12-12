@@ -34,6 +34,7 @@ import tone_generator_parts
 import crt_bench
 import half_width_parts
 import amplifier_parts
+import lcd_display
 import rack_parts
 import raster_source_parts
 import studio_materials
@@ -213,5 +214,5 @@ def instrument_builders() -> dict:
     import connectors
     return {**connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
-            **amplifier_parts.AMPLIFIER_PARTS, **vu_meter_parts.VU_METER_PARTS,
+            **amplifier_parts.AMPLIFIER_PARTS, **lcd_display.LCD_PARTS, **vu_meter_parts.VU_METER_PARTS,
             **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}

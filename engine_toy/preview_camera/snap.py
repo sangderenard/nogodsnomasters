@@ -26,6 +26,15 @@ sys.path[:0] = [str(ENGINE_TOY), str(TURING), str(TURING / "examples"),
                 str(TURING / "examples" / "meowdoku")]
 
 
+def machine_parts(machine):
+    """A machine's parts, an assembly's included."""
+    if hasattr(machine, "parts"):
+        return list(machine.parts)
+    from machines import MachinePart
+    return [MachinePart(n["identity"], "structural-member", (0, 0, 0), (0, 0, 0), attributes=n)
+            for n in machine.build_graph()["nodes"]]
+
+
 def snap(key, machine, out, **view):
     """Photograph `machine` (catalogued as `key`) into `out`."""
     import machine_obj
@@ -36,6 +45,18 @@ def snap(key, machine, out, **view):
     work.mkdir(exist_ok=True)
     (work / f"{stem}.obj").write_text(obj.replace(obj.split("\n", 1)[0], f"mtllib {stem}.mtl", 1))
     (work / f"{stem}.mtl").write_text(mtl)
+    # a pixel display's picture (lcd_display, fft_spectrogram): the demo
+    # signal's spectrogram at the machine's own FFT settings, as a texture
+    screens = [p for p in machine_parts(machine) if p.attributes.get("display")]
+    if screens and "screen" not in view:
+        import fft_spectrogram
+        cols, rows = screens[0].attributes["display"]["pixels"]
+        demo = (getattr(machine, "attributes", None) or {}).get("display_demo", {})
+        screen = fft_spectrogram.demo_screen(cols, rows, size=demo.get("size", 1024),
+                                             window=demo.get("window", "hann"))
+        screen.png(work / f"{stem}_screen.png")
+        view["screen"] = f"work/{stem}_screen.png"
+        view["screen_avg"] = ",".join(f"{c:.4f}" for c in screen.average())
     class Quiet(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *_args):
             pass

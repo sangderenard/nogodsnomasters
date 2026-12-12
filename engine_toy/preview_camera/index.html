@@ -30,6 +30,37 @@ for(const [k,info] of Object.entries(mtl.materialsInfo)){
 const obj=await new OBJLoader().loadAsync(name+'.obj');
 obj.traverse(o=>{ if(o.isMesh){ const n=Array.isArray(o.material)?o.material.map(m=>mats[m.name]||m):(mats[o.material.name]||o.material);
   o.material=n; o.castShadow=true; o.receiveShadow=true; }});
+// a pixel display (engine_toy lcd_display): its screen's material,
+// display_screen, takes the screen's picture (screen=<png>) enlarged
+// nearest-neighbour, so its RGB stripes and pixel gaps keep their pitch, as
+// colour and as light; screen_mode=mono instead lights it one colour, the
+// picture's average (screen_avg=r,g,b), the cheap fallback
+if(mats.display_screen&&(q.get('screen')||q.get('screen_avg'))){
+  const m=mats.display_screen, avg=(q.get('screen_avg')||'0,0,0').split(',').map(Number);
+  if(q.get('screen_mode')==='mono'||!q.get('screen')){
+    m.color.setRGB(0.02,0.02,0.02); m.emissive.setRGB(...avg); m.emissiveIntensity=1.4;
+  } else {
+    const t=await new THREE.TextureLoader().loadAsync(q.get('screen'));
+    t.magFilter=THREE.NearestFilter; t.minFilter=THREE.NearestFilter; t.generateMipmaps=false;
+    t.colorSpace=THREE.SRGBColorSpace;
+    m.color.setRGB(0.02,0.02,0.02); m.map=null; m.emissiveMap=t; m.emissive.setRGB(1,1,1);
+    m.emissiveIntensity=1.25; m.roughness=0.12; m.needsUpdate=true;
+  }
+  obj.traverse(o=>{
+    if(!o.isMesh) return;
+    const list=Array.isArray(o.material)?o.material:[o.material], g=o.geometry, pos=g.attributes.position;
+    const groups=g.groups.length?g.groups:[{start:0,count:pos.count,materialIndex:0}];
+    const lo=new THREE.Vector3(1e9,1e9,1e9), hi=new THREE.Vector3(-1e9,-1e9,-1e9), v=new THREE.Vector3();
+    let found=false;
+    for(const gr of groups){ if(list[gr.materialIndex||0]!==m) continue; found=true;
+      for(let i=gr.start;i<gr.start+gr.count;i++){ v.fromBufferAttribute(pos,i); lo.min(v); hi.max(v); } }
+    if(!found) return;
+    const uv=new Float32Array(pos.count*2), d=hi.clone().sub(lo);
+    for(let i=0;i<pos.count;i++){ v.fromBufferAttribute(pos,i);
+      uv[2*i]=(v.x-lo.x)/Math.max(d.x,1e-9); uv[2*i+1]=(v.y-lo.y)/Math.max(d.y,1e-9); }
+    g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+  });
+}
 scene.add(obj);
 const box=new THREE.Box3().setFromObject(obj), c=box.getCenter(new THREE.Vector3()), s=box.getSize(new THREE.Vector3());
 const aim=c.clone().add(new THREE.Vector3(+(q.get('tx')||0),+(q.get('ty')||0),+(q.get('tz')||0)));

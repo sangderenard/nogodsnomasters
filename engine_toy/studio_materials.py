@@ -120,6 +120,8 @@ BRIDGE = {
     # a patch cable's colour band on both its plugs (bench_cables.BAND_COLOURS)
     "pvc-grey-light": {"studio": "mains_cord_grey", "optical": None, "milspec": None, "em": None},
     "ivory-nylon": {"studio": "ivory_nylon", "optical": None, "milspec": None, "em": None},
+    "display-screen": {"studio": "display_screen", "optical": None, "milspec": None, "em": "glass"},
+    "kapton": {"studio": "kapton_flex", "optical": None, "milspec": None, "em": None},
     "olive-drab-anodise": {"studio": "olive_drab_anodise", "optical": None, "milspec": None, "em": "aluminium"},
     "pvc-green": {"studio": "earth_wire_green", "optical": None, "milspec": None, "em": None},
     "fibre-beige": {"studio": "fibre_beige", "optical": None, "milspec": None, "em": None},
