@@ -48,6 +48,13 @@ def label_region(x, half=tone.LABEL_HALF, radius=lab.SCALE_RING[1]):
             "half_extent_m": list(half), "normal": list(AXIS)}
 
 
+def _at(region, dy):
+    """A label region moved `dy` up."""
+    c = list(region["center_m"])
+    c[1] += dy
+    return {**region, "center_m": c}
+
+
 def _case(identity, label, note, law):
     m = _machine(identity, label, note)
     case, *hull = lab.hull(identity, FRONT_HALF, DEPTH)
@@ -110,24 +117,37 @@ def ab_switch(mount=None):
     return lab.mounted(_finish(m, identity, case, hull, fascia, bevel, front, back), mount)
 
 
-def stereo_sampler(mount=None):
-    """The A/V sampler: a floppy drive and PLAY; in its rack form with
-    `mount`."""
+def stereo_sampler(mount=None, *, recording=False):
+    """The A/V sampler: a floppy drive, PLAY and REC; in its rack form with
+    `mount`. REC IN L and R (RCA) on the back record to the disk while REC
+    is latched (`recording`)."""
     identity = "stereo-sampler"
     m, case, hull, fascia, bevel = _case(
         identity, "A/V sampler",
         "A sound, a picture or a video loaded from a floppy disk: the sound played out of "
-        "L OUT and R OUT while PLAY is latched, looping; the picture out of VIDEO OUT.",
-        {"module": "crt_sampler", "stages": ["sampler", "led"], "rows": "sample"})
+        "L OUT and R OUT while PLAY is latched, looping; the picture out of VIDEO OUT. With REC latched, "
+        "REC IN L and R record to the disk.",
+        {"module": "crt_sampler", "stages": ["sampler", "led"], "rows": "sample",
+         "parameters": {"rec": 1.0 if recording else 0.0}})
     xs = spread([lab.DRIVE_HALF[0], max(lab.BUTTON_HALF[0], tone.LABEL_HALF[0])])
+    # PLAY and REC share the column right of the drive, REC above
+    play_y, rec_y = ROW_Y - 0.011, ROW_Y + 0.012
     drive, drive_lines = lab.floppy_drive(identity, xs[0], ROW_Y, FACE_Z, {
         "kind": "floppy-3.5", "accepts": ["audio", "image", "video"], "setting": "sample",
         "picture": "frame_store", "label": "DISK"})
-    play = lab.push_button(identity, "play", xs[1], ROW_Y, FACE_Z, {
+    play = lab.push_button(identity, "play", xs[1], play_y, FACE_Z, {
         "control_role": "play", "control_label": "PLAY", "law_column": "play",
         "control_step": 1.0, "control_multiplicative": False,
         "control_positions": ["stop", "play"],
-        "label_region": label_region(xs[1], radius=lab.BUTTON_HALF[1])})
+        "label_region": _at(label_region(xs[1], radius=lab.BUTTON_HALF[1]), play_y - ROW_Y)})
+    rec = lab.push_button(identity, "rec", xs[1], rec_y, FACE_Z, {
+        "control_role": "rec", "control_label": "REC", "law_column": "rec",
+        "control_step": 1.0, "control_multiplicative": False,
+        "control_positions": ["standby", "record"],
+        "label_region": _at(label_region(xs[1], radius=lab.BUTTON_HALF[1]), rec_y - ROW_Y)})
+    # the drive's write head: the take, the columns a host writes to the disk's file
+    drive[0].attributes["law_ports"] = [{"name": f"take_{c}", "carries": f"take_{c}", "flow": "out"}
+                                        for c in ("left", "right")]
     m.parts += drive[1:]
     m.lines += drive_lines
     # the back: the sound out and the mains inlet; above them the video out
@@ -145,7 +165,12 @@ def stereo_sampler(mount=None):
                               ("fm_left_input", "FM IN L", "fm_left", "in"),
                               ("fm_right_input", "FM IN R", "fm_right", "in", "fm_left")],
                    mains=None, y=FRONT_Y + 0.025)]
-    return lab.mounted(_finish(m, identity, case, hull, fascia, bevel, [drive[0], play], back), mount)
+    # REC IN, line level on RCA (white L, red R), between the sound and video rows
+    for k, (c, colour, label) in enumerate((("left", "white", "REC IN L"), ("right", "red", "REC IN R"))):
+        back.append(lab.rca_jack(identity, f"rec_{c}_input", k * 0.0145, FRONT_Y - 0.0125, -DEPTH,
+                                 BACK, label=label, carries=f"rec_{c}", flow="in", colour=colour,
+                                 closure="rec_left" if c == "right" else ""))
+    return lab.mounted(_finish(m, identity, case, hull, fascia, bevel, [drive[0], play, rec], back), mount)
 
 
 HALF_WIDTH_PARTS = {"ab-switch": ab_switch, "stereo-sampler": stereo_sampler}

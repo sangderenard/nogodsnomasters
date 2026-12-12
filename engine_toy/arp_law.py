@@ -61,7 +61,7 @@ def stage_laws():
         travels.append(_pick(s("octaves"), [_pick(s("index"), [sp.Float(w) for _, w in t]) for t in by_oct]))
     root = s("root") + sp.floor(12 * s("root_in") + sp.Rational(1, 2))
     law.let("semitones", root + _pick(s("scale"), semis))
-    law.let("pitch_out", s("semitones") / 12)
+    law.let("pitch_out", s("semitones") / 12 + s("base_octave"))   # 1 V an octave from C0: OCTAVE's C
     law.let("velocity_out", HIGH * s("velocity"))
     length_pulses = div * sp.Min(sp.Max(s("legato"), sp.Float(0.05)), 1)
     law.let("gate_out", HIGH * sp.Piecewise((1, s("pulse_count") < length_pulses), (0, True)))
@@ -75,7 +75,7 @@ def stage_laws():
                                       "lane_1_channel", "lane_2_value", "lane_2_channel"])))
 
 
-PARAMS = {"clock_in": 0.0, "reset_in": 0.0, "root_in": 0.0, "clock_prev": 0.0, "reset_prev": 0.0,
+PARAMS = {"base_octave": 3.0, "clock_in": 0.0, "reset_in": 0.0, "root_in": 0.0, "clock_prev": 0.0, "reset_prev": 0.0,
           "pulse_count": 0.0, "pos": 0.0, "played": 0.0, "index": 0.0, "velocity": 1.0, "div": 1.0, "root": 9.0,
           "scale": float(SCALES.index("pentatonic_minor")), "pattern": float(list(PATTERNS).index("UP-DOWN")),
           "octaves": 1.0, "accent": 0.0, "legato": 0.85,

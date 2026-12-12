@@ -101,7 +101,7 @@ def stage_laws():
         per_scale.append(_pick(within, [sp.Integer(v) for v in iv]) + 12 * sp.floor(deg / len(iv)))
     semis = _pick(s("scale"), per_scale)
     law.let("semitones", s("root") + semis + s("accidental"))
-    law.let("pitch_out", s("semitones") / 12)
+    law.let("pitch_out", s("semitones") / 12 + s("base_octave"))   # 1 V an octave from C0: OCTAVE's C
     length_pulses = div * sp.Min(sp.Max(s("gate_length"), sp.Float(0.05)), 1)
     law.let("gate_out", HIGH * sp.Piecewise((1, sp.And(gate_in >= sp.Rational(1, 2),
                                                         s("pulse_count") < length_pulses)), (0, True)))
@@ -115,7 +115,7 @@ def stage_laws():
                                       "lane_2_value", "lane_2_channel"])))
 
 
-PARAMS = {"clock_in": 0.0, "reset_in": 0.0, "clock_prev": 0.0, "reset_prev": 0.0, "pulse_count": 0.0,
+PARAMS = {"base_octave": 3.0, "clock_in": 0.0, "reset_in": 0.0, "clock_prev": 0.0, "reset_prev": 0.0, "pulse_count": 0.0,
           "div": 2.0, "length": 15.0, "pos": 0.0, "direction": 1.0, "played": 0.0, "accidental": 0.0,
           "rng": 20250101.0, "p_double_back": 0.0, "p_subversion": 0.0, "p_chromatic": 0.0, "p_modal": 0.0,
           "root": 0.0, "scale": 0.0, "octaves": 1.0, "gate_length": 0.5,

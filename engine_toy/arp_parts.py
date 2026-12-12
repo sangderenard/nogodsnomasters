@@ -28,12 +28,12 @@ DIVS = {4: 0, 8: 1, 16: 2, 32: 3}
 
 
 def arpeggiator(*, root=9, scale="pentatonic_minor", pattern="UP-DOWN", octaves=2, accent="FLAT", div=8,
-                legato=0.85, lane_channels=(0, 0), rack=True):
+                legato=0.85, lane_channels=(0, 0), base_octave=4, rack=True):
     """`root` 0..11 (A = 9); `scale` from sequencer_law.SCALES; `pattern` from arp_law.PATTERNS; `accent` from
     arp_law.ACCENTS; `div` 4, 8, 16 or 32; `legato` 0.05..1; `lane_channels` each lane's CH (0 off)."""
     identity = "arpeggiator"
     patterns, accents = list(al.PATTERNS), list(al.ACCENTS)
-    params = {"root": float(root), "scale": float(sl.SCALES.index(scale)), "pattern": float(patterns.index(pattern)),
+    params = {"base_octave": float(base_octave), "root": float(root), "scale": float(sl.SCALES.index(scale)), "pattern": float(patterns.index(pattern)),
               "octaves": float(octaves - 1), "accent": float(accents.index(accent)), "div": float(DIVS[div]),
               "legato": float(legato),
               **{f"lane_{k + 1}_channel_setting": float(lane_channels[k]) for k in range(2)}}
@@ -49,7 +49,8 @@ def arpeggiator(*, root=9, scale="pentatonic_minor", pattern="UP-DOWN", octaves=
     knob_y = cy + 0.0045
     label_y = knob_y - lab.SCALE_RING[1] - tone.LABEL_GAP - tone.LABEL_HALF[1]
 
-    knobs = [_sw("root", "ROOT", list(sl.NOTES), root, 330.0),
+    knobs = [_sw("base_octave", "OCTAVE", [f"C{k}" for k in range(8)], base_octave, 210.0),
+             _sw("root", "ROOT", list(sl.NOTES), root, 330.0),
              _sw("scale", "SCALE", [x.replace("_", " ").upper() for x in sl.SCALES], sl.SCALES.index(scale), 300.0),
              _sw("pattern", "PATTERN", patterns, patterns.index(pattern), 150.0),
              _sw("octaves", "OCTAVES", ["1", "2", "3"], octaves - 1, 90.0),

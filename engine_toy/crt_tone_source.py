@@ -9,7 +9,11 @@ gives each placement its own (crt_bench_laws). `tone_law(prefix)` names them
               frequency times dt and wraps once (the frequency stays below
               the sample rate: one wrap a step at most);
   frequency   the panel's setting plus `fm_deviation` hertz per volt at
-              FM IN, never below 0 Hz;
+              FM IN, never below 0 Hz. With a CV on COARSE's override line
+              (`cv_frequency`, the CV OVERRIDE port's pin: 0 .. 10 V over
+              COARSE's logarithmic travel, C0 to C10) the setting is
+              C0 x 2^volts, one volt an octave; an unplugged line reads
+              -12 V (cv_override's pull) and leaves the panel's setting;
   output      `amplitude` volts peak times (1 + `am_depth` per volt at
               AM IN), times the waveform at this step's phase;
   sync        +`sync_level` through the cycle's first half, 0 through its
@@ -24,6 +28,11 @@ order: 0 sine, 1 square, 2 triangle, 3 sawtooth, 4 harmonic. Each starts at
 import sympy as sp
 
 from crt_law_kit import LawSystem, s
+
+#: COARSE's travel, logarithmic: C0 at its start, ten octaves over 0 .. 10 V of override CV
+C0_HZ = 16.351597831287414
+#: an override line below this reads as nothing plugged (cv_override.SENSE_BELOW)
+CV_SENSE_V = -1.0
 
 #: the peak of 0.7 sin x + 0.3 sin 3x (Web Audio normalises a periodic wave to 1)
 HARMONIC_PEAK = sp.Rational(32, 45)
@@ -53,7 +62,9 @@ def tone_law(prefix=None):
     pre = f"{prefix}_" if prefix else ""
     c = lambda name: s(f"{pre}{name}")  # noqa: E731
     phase = c("phase")
-    f = sp.Max(c("frequency") + c("fm_deviation")*c("fm_input"), 0)
+    cv = c("cv_frequency")
+    setting = sp.Piecewise((C0_HZ*2**sp.Min(sp.Max(cv, 0), 10), cv >= CV_SENSE_V), (c("frequency"), True))
+    f = sp.Max(setting + c("fm_deviation")*c("fm_input"), 0)
     law.let(f"{pre}output_next",
             c("amplitude")*(1 + c("am_depth")*c("am_input"))*waveform(c("waveform"), phase))
     law.let(f"{pre}sync_next", sp.Piecewise((c("sync_level"), phase < sp.Rational(1, 2)), (0, True)))
@@ -68,7 +79,7 @@ def params(prefix=None):
     pre = f"{prefix}_" if prefix else ""
     return {f"{pre}{k}": v for k, v in dict(
         phase=0.0, frequency=440.0, waveform=0.0, amplitude=0.5, sync_level=1.0,
-        am_input=0.0, am_depth=1.0, fm_input=0.0, fm_deviation=100.0).items()}
+        am_input=0.0, am_depth=1.0, fm_input=0.0, fm_deviation=100.0, cv_frequency=-12.0).items()}
 
 
 def stage_laws(prefix=None):

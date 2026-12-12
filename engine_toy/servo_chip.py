@@ -20,6 +20,8 @@ from crt_law_kit import s
 LANES = 8
 #: a motorised control's speed: travels a second
 SERVO_RATE = 1.5
+#: a control's override line (cv_override): 0 .. CV_SPAN volts over its travel, below CV_SENSE_V unplugged
+CV_SPAN, CV_SENSE_V, CV_UNPLUGGED = 10.0, -1.0, -12.0
 
 
 def lane_ports():
@@ -41,8 +43,14 @@ def servo(law, setting, lo, hi):
     step = (hi - lo) * s("servo_rate") * s("dt")
     here = s(setting)
     driven = sp.Min(count, 1) * sp.Min(chan, 1)       # 1 when a lane addresses an assigned channel
+    followed = here + driven * sp.Min(sp.Max(target - here, -step), step)
+    # a CV on the control's override line (cv_override: 0 .. 10 V over the travel, below -1 V nothing
+    # plugged) is the setting at once: the card switches the chip to the line, and the knob's servo
+    # turns it to follow, where automation only ever moves it at the servo's rate
+    cv = s(f"cv_{setting}")
+    by_cv = lo + (hi - lo) * sp.Min(sp.Max(cv / CV_SPAN, 0), 1)
     name = f"{setting}_next"
-    law.let(name, here + driven * sp.Min(sp.Max(target - here, -step), step))
+    law.let(name, sp.Piecewise((by_cv, cv >= CV_SENSE_V), (followed, True)))
     return name
 
 
@@ -50,4 +58,5 @@ def params(settings):
     """The chip's own defaults: no channel assigned (0), lanes idle."""
     return {"servo_rate": SERVO_RATE,
             **{f"chan_{x}": 0.0 for x in settings},
+            **{f"cv_{x}": CV_UNPLUGGED for x in settings},
             **{f"lane_{l}_{x}": 0.0 for l in range(1, LANES + 1) for x in ("value", "channel")}}

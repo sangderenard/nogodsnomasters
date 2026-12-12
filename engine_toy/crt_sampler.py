@@ -43,12 +43,18 @@ for c in ("left", "right"):
         (s(f"position_{c}"), True)))
     LAW.let(f"{c}_next", sp.Piecewise(
         (s("level")*(1 + s("am_depth")*s(f"am_{c}"))*s(f"{c}_sample"), playing), (0, True)))
+# Recording: with REC latched, REC IN L and R (RCA, line level) go to the disk as they arrive, the take a
+# host writes out (the drive's write head: its `take_left`, `take_right` law ports). REC IN R is normalled
+# to REC IN L (nothing in R: a mono take on both channels).
+recording = s("rec") > sp.Rational(1, 2)
+for c in ("left", "right"):
+    LAW.let(f"take_{c}", sp.Piecewise((s(f"rec_{c}"), recording), (0, True)))
 VIDEO = crt_video.scan_laws(LAW, "video", {w: s(f"video_picture_{w}") for w in crt_video.WIRES}, "video")
 
 # Playback reads the loaded audio sample at each step. The indicator follows
 # that read with asymmetric LED rise/fall; led_supply is the caller's measured
 # supply fraction, allowing a brownout or contact flicker in the same dt path.
-LAW.let("disk_read", sp.Piecewise((1, playing & (s("length") > 0)), (0, True)))
+LAW.let("disk_read", sp.Piecewise((1, (playing & (s("length") > 0)) | recording), (0, True)))
 _target = s("disk_read") * sp.Min(1, sp.Max(0, s("power"))) * sp.Min(1, sp.Max(0, s("led_supply")))
 _tau = sp.Piecewise((sp.Rational(25, 1000), _target > s("disk_led_level")),
                     (sp.Rational(80, 1000), True))
@@ -56,10 +62,11 @@ LAW.let("disk_led_level_next", sp.Min(1, sp.Max(0,
     s("disk_led_level") + s("dt") * (_target - s("disk_led_level")) / _tau)))
 
 STAGES = (("sampler", ["left_next", "right_next", "position_left_next", "position_right_next",
-                       *VIDEO, "disk_read"]),
+                       *VIDEO, "disk_read", "take_left", "take_right"]),
           ("led", ["disk_led_level_next"]))
 
 PARAMS = dict(position_left=0.0, position_right=0.0, length=0.0, play=0.0, level=0.5,
+              rec=0.0, rec_left=0.0, rec_right=0.0,
               power=1.0, led_supply=1.0, disk_read=0.0, disk_led_level=0.0,
               left_sample=0.0, right_sample=0.0, left=0.0, right=0.0,
               am_left=0.0, am_right=0.0, am_depth=1.0, fm_left=0.0, fm_right=0.0, fm_depth=0.5,

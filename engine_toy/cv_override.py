@@ -37,15 +37,30 @@ def pinout(controls):
     return {**{PINS[k]: c for k, c in enumerate(controls)}, GROUND_PIN: "ground"}
 
 
+def override_column(control):
+    """The law column a control's override line drives ("matrix/knob_gain_1_1" -> cv_gain_1_1, an
+    oscillator's COARSE -> <osc>_cv_frequency), or None where its chip reads no line yet."""
+    insert, _, knob = control.rpartition("/")
+    name = knob.removeprefix("knob_")
+    if insert == "matrix" and name.startswith(("gain_", "level_")):
+        return f"cv_{name}"
+    if insert.startswith("osc_") and name == "coarse":
+        return f"{insert}_cv_frequency"
+    return None
+
+
 def port(identity, at, *, controls, label):
     """A female panel DB-25 on a back at `at` (its face, the panel's outward normal -z): its parts, the first
-    naming the port and carrying its pinout."""
+    naming the port and carrying its pinout and, for each pin whose control's chip reads a line, the column
+    it drives (`pin_columns`: the bench joins a breakout's tail on that pin to it)."""
     parts = cbin.dsub(identity, at, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="B", gender="female",
                       mount="panel")
     head = parts[0]
     head.part_role = "cv-override-port"
     head.attributes.update({"control_label": label, "connector": "DB-25", "flow": "in", "protocol": PROTOCOL,
                             "pinout": pinout(controls), "cv_range_v": list(CV_RANGE),
+                            "pin_columns": {str(PINS[k]): col for k, c in enumerate(controls)
+                                            if (col := override_column(c))},
                             "unplugged_v": UNPLUGGED_V, "pull_ohm": PULL_OHM, "sense_below_v": SENSE_BELOW})
     return parts
 

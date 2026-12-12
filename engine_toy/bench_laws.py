@@ -65,6 +65,10 @@ KIND_PARAMETERS = {
                             **importlib.import_module("ground_law").PARAMS},
     "rack-cabinet": lambda: dict(importlib.import_module("rack_cabinet").PARAMS),
     "automator": lambda: dict(importlib.import_module("automator_law").PARAMS),
+    "master-clock": lambda: dict(importlib.import_module("clock_law").PARAMS),
+    "step-sequencer": lambda: dict(importlib.import_module("sequencer_law").PARAMS),
+    "arpeggiator": lambda: dict(importlib.import_module("arp_law").PARAMS),
+    "beat-pattern": lambda: dict(importlib.import_module("beat_law").PARAMS),
     # assembled machines: their chips' own PARAMS (each law node's module) are their operating point
     "triple-oscillator": dict,
     "matrix-mixer": dict,
@@ -237,6 +241,22 @@ def bench_laws(machine) -> dict:
         joins.append((name, a["part"], {"identity": a["part"], "connector_flow": "out", "carries": a["carries"]},
                       b["part"], {"identity": b["part"], "connector_flow": "in", "carries": b["carries"],
                                   **({"delay_frames": b["delay_frames"]} if b.get("delay_frames") else {})}))
+    # a DB-25 breakout (cable_factory.db25_breakout): each tail joins the jack its BNC plug is in to the
+    # override port's pin it is wired to, the column that pin drives (cv_override `pin_columns`)
+    for n in graph["nodes"]:
+        sch = n.get("harness_schema")
+        if not sch:
+            continue
+        trunk = next((c for c in sch["cables"] if c["ends"][0]["kind"] == "db25-plug"), None)
+        port = parts.get(trunk["ends"][0]["port"]) if trunk else None
+        if not port or not port.get("pin_columns"):
+            continue
+        for c in sch["cables"]:
+            col = port["pin_columns"].get(str(c.get("pin")))
+            jack = parts.get(c["ends"][1]["port"]) if col else None
+            if jack is not None:
+                joins.append((c["name"], jack["identity"], jack, port["identity"],
+                              {"identity": port["identity"], "connector_flow": "in", "carries": col}))
     for name, _o, out, _i, into in joins:
         po, pi = _placement(out["identity"], placed), _placement(into["identity"], placed)
         co, ci = out.get("carries"), into.get("carries")

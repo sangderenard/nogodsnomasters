@@ -38,14 +38,14 @@ def _sw(name, text, positions, value, sweep=270.0):
 
 
 def step_sequencer(*, pitches=None, gates=None, root=0, scale="aeolian", octaves=2, length=16, div=16,
-                   gate_length=0.5, probabilities=(0.0, 0.0, 0.0, 0.0), lane_channels=(0, 0), rack=True):
+                   gate_length=0.5, probabilities=(0.0, 0.0, 0.0, 0.0), lane_channels=(0, 0), base_octave=2, rack=True):
     """`pitches` sixteen knob travels 0..1; `gates` sixteen booleans; `div` 4, 8, 16 or 32 (the step's note);
     `probabilities` (double-back, subversion, chromatic, modal); `lane_channels` each lane's CH (0 off)."""
     identity = "step-sequencer"
     pitches = list(pitches or [0.5] * sl.STEPS)
     gates = list(gates or [True] * sl.STEPS)
     div_index = {4: 0, 8: 1, 16: 2, 32: 3}[div]
-    params = {"root": float(root), "scale": float(sl.SCALES.index(scale)), "octaves": float(octaves - 1),
+    params = {"base_octave": float(base_octave), "root": float(root), "scale": float(sl.SCALES.index(scale)), "octaves": float(octaves - 1),
               "length": float(length - 1), "div": float(div_index), "gate_length": float(gate_length),
               "p_double_back": probabilities[0], "p_subversion": probabilities[1],
               "p_chromatic": probabilities[2], "p_modal": probabilities[3],
@@ -76,7 +76,8 @@ def step_sequencer(*, pitches=None, gates=None, root=0, scale="aeolian", octaves
              _sw("scale", "SCALE", [x.replace("_", " ").upper() for x in sl.SCALES], sl.SCALES.index(scale), 300.0),
              _sw("octaves", "OCTAVES", ["1", "2", "3"], octaves - 1, 90.0),
              _sw("length", "LENGTH", [str(k) for k in range(1, sl.STEPS + 1)], length - 1, 300.0),
-             _sw("div", "DIV", ["1/4", "1/8", "1/16", "1/32"], div_index, 120.0)],
+             _sw("div", "DIV", ["1/4", "1/8", "1/16", "1/32"], div_index, 120.0),
+             _sw("base_octave", "OCTAVE", [f"C{k}" for k in range(8)], base_octave, 210.0)],
             [_cont("gate_length", "GATE", 0.05, 1.0, gate_length),
              _cont("p_double_back", "DOUBLE-BACK", 0.0, 1.0, probabilities[0]),
              _cont("p_subversion", "SUBVERT", 0.0, 1.0, probabilities[1]),
