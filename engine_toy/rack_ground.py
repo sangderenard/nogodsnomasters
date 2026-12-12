@@ -50,8 +50,8 @@ STRAP_AWG = 12
 #: a patch cable's shield: RG-58/U braid, about 16 mohm a metre, and the
 #: two mated BNC shells
 COAX_SHIELD_OHM_PER_M, BNC_SHELL_OHM = 0.0161, 0.002
-#: what keeps an isolated node defined: its insulation to the room (the law's)
-INSULATION_OHM = 1.0 / ground_law.INSULATION_S
+#: two chassis closer than this (their extents' gap) sit touching: their stray capacitance couples them
+TOUCHING_M = 0.006
 #: a screw terminal's contact
 TERMINAL_OHM = 0.0005
 REFERENCE = "wall_earth"
@@ -207,6 +207,31 @@ def _shield_runs(doc):
     return out
 
 
+def _extent(doc, placement):
+    """a placement's chassis extent (lo, hi) from its parts."""
+    lo, hi = np.full(3, np.inf), np.full(3, -np.inf)
+    for n in doc["nodes"]:
+        if n.get("placement") == placement and "body_half_extent_m" in n:
+            p, h = np.asarray(n["reference_position"], float), np.asarray(n["body_half_extent_m"], float)
+            lo, hi = np.minimum(lo, p - h), np.maximum(hi, p + h)
+    return lo, hi
+
+
+def neighbours(doc, placements):
+    """the pairs of `placements` whose chassis sit touching (a unit above another in the rack): their gap in y
+    under TOUCHING_M and their footprints overlapping in x and z."""
+    ext = {pl: _extent(doc, pl) for pl in placements}
+    out = set()
+    pls = sorted(placements)
+    for i, a in enumerate(pls):
+        for b in pls[i + 1:]:
+            (la, ha), (lb, hb) = ext[a], ext[b]
+            gap = max(lb[1] - ha[1], la[1] - hb[1])
+            if gap < TOUCHING_M and min(ha[0], hb[0]) > max(la[0], lb[0]) and min(ha[2], hb[2]) > max(la[2], lb[2]):
+                out.add((a, b))
+    return out
+
+
 def earth_circuit(doc, faults=None, outlet_v=None):
     """(circuit, injections, slots): the rack's earth network from the
     placed conductors (see the module's note). `slots` {outlet k:
@@ -246,8 +271,18 @@ def earth_circuit(doc, faults=None, outlet_v=None):
         ends = [common(p) if p in blocks else f"shells@{p}" for p in (a, b)]
         if ends[0] != ends[1]:
             elements.append(Branch(f"{name}.shield", ends[0], ends[1], "resistor", ohm))
+    # what couples them to the room: each chassis's and passive box's stray capacitance to earth, the frame's
+    # to the floor, and two touching chassis's to each other (ground_law's STRAY_F, JUNCTION_F, RACK_F, NEIGHBOUR_F)
     nodes = {n for e in elements for n in (e.tail, e.head)} - {REFERENCE}
-    elements += [Branch(f"{n}.insulation", n, REFERENCE, "resistor", INSULATION_OHM) for n in sorted(nodes)]
+    for n in sorted(nodes):
+        if n.startswith("chassis@"):
+            elements.append(Branch(f"{n}.stray", n, REFERENCE, "capacitor", ground_law.STRAY_F))
+        elif n.startswith("shells@"):
+            elements.append(Branch(f"{n}.stray", n, REFERENCE, "capacitor", ground_law.JUNCTION_F))
+        elif n == "rack_bar":
+            elements.append(Branch("rack_frame.stray", n, REFERENCE, "capacitor", ground_law.RACK_F))
+    for a, b in sorted(neighbours(doc, [pl for pl in blocks if chassis(pl) in nodes])):
+        elements.append(Branch(f"{a}__{b}.stray", chassis(a), chassis(b), "capacitor", ground_law.NEIGHBOUR_F))
     circuit, _ = assemble("rack-earth", elements)
     return circuit, injections, slots
 
@@ -306,6 +341,13 @@ def wire_ground(doc):
         params[f"strap_{k}_fitted"] = 0.0 if strap is None else 1.0
         params[f"chassis_{k}_mode"] = float(lab.GROUND_MODES.index(terms["mode"])) if pl else 0.0
         params[f"chassis_{k}_leak_s"] = w * terms["leakage_f"] if pl else 0.0
+        params[f"chassis_{k}_fitted"] = 1.0 if pl else 0.0
+    for j in range(ground_law.JUNCTIONS):
+        params[f"junction_{j}_fitted"] = 1.0 if j in junctions else 0.0
+    touching = neighbours(doc, list(slots.values()))
+    for a, b in ground_law.NEIGHBOURS:
+        pa, pb = slots.get(a), slots.get(b)
+        params[f"chassis_{a}__chassis_{b}_fitted"] = 1.0 if pa and pb and tuple(sorted((pa, pb))) in touching else 0.0
     for a, b in ground_law.PAIRS:
         params[f"shield_{a}__{b}_s"] = 0.0
     for _name, a, b, ohm in _shield_runs(doc):

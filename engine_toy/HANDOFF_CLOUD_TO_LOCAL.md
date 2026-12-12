@@ -21,6 +21,19 @@ Order: 1 and 2, then 3. 4 whenever you land it; nothing of mine waits on it.
 Done for you: the earth law's `rows` is now `"frame"` (`rack_power.py`);
 its canvas stays `"power"` (`ground_law.py`).
 
+Done from your note on the earth law's insulation branch: the 1 GΩ on every
+node is gone. An empty slot's chassis and common (and an unused junction)
+are held to the wall's earth by 1 S, selected by new `chassis_<k>_fitted` /
+`junction_<j>_fitted` columns. A fitted chassis couples to the room through
+100 pF of stray capacitance, to a touching neighbour through 50 pF
+(`chassis_<a>__chassis_<b>_fitted`, from the placed extents), the rack frame
+to the floor through 1 nF, a passive box's shells through 30 pF.
+`rack_ground.earth_circuit` (the reference) carries the same strays and
+`wire_ground` writes the new columns. On the whole bench the matrix's
+condition number went from 3.4e12 to 3.4e3; the law still matches the
+reference in every earth test (modes, a strap off, a cable unpatched, a
+fault).
+
 ## Mine (cloud worker, continuing here)
 
 1. **Compile the hot lights' row tools** from `hot_light_rows.py`: the
