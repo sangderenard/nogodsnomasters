@@ -51,6 +51,11 @@ def etch_s(temp_c):
     return 0.9 * fc.ETCH_S_AT_45C * 2.0 ** ((45.0 - temp_c) / 10.0)
 
 
+#: a reel feeder: the time to index its tape one pocket, the pocket pitch, and the reel's hub radius (the turn
+#: per pocket fed is pitch / radius, a little more than it really is once tape is wound on, which reads fine)
+FEEDER_INDEX_S, REEL_PITCH_M, REEL_HUB_M = 0.3, 0.004, 0.010
+
+
 @dataclass
 class Workpiece:
     name: str                   # the board's name
@@ -381,6 +386,30 @@ class Assembler(Machine):
         self.size_mm = (100.0, 100.0)
         self.controls.update(speed=0.5, iron=0.7)
         self.hits, self.parts, self.pads_of = [], [], {}
+        # each reel feeder: whether a part sits in its pickup pocket, how long it has been indexing, how many
+        # pockets it has fed. A take empties the pocket; the feeder indexes the tape one pitch once the nozzle
+        # has lifted clear, which takes FEEDER_INDEX_S: a nozzle back sooner finds the pocket empty and waits.
+        self.feeders = {it.key: {"slot": int(it.held.split(":")[1]), "ready": it.count > 0, "t": 0.0, "fed": 0,
+                                 "full": it.count}
+                        for it in bus.stock.items.values() if it.held.startswith("reel:")}
+
+    def _index_feeders(self, dt):
+        lifted = self.axes["down"] < 0.5
+        for key, f in self.feeders.items():
+            if f["ready"] or not lifted:
+                continue
+            f["t"] += dt
+            if f["t"] >= FEEDER_INDEX_S and self.bus.stock.items[key].count > 0:
+                f["ready"], f["t"], f["fed"] = True, 0.0, f["fed"] + 1
+
+    def reel_state(self):
+        """Each reel slot's tape left (a fraction of a full reel), its turn (rad) and whether its pocket holds a
+        part: for drawing."""
+        out = {}
+        for key, f in self.feeders.items():
+            left = self.bus.stock.items[key].count / max(f["full"], 1)
+            out[f["slot"]] = {"left": left, "turn": f["fed"] * REEL_PITCH_M / REEL_HUB_M, "ready": f["ready"]}
+        return out
 
     def on_power_loss(self):
         if self.carrying:
@@ -444,6 +473,7 @@ class Assembler(Machine):
 
     def physics(self, dt):
         b = self.board
+        self._index_feeders(dt)
         ev = self.event()
         if ev is None:
             if self.carrying is None and self.fields.get("firmware.hold_lamp"):
@@ -465,8 +495,13 @@ class Assembler(Machine):
             _xy, (x, z) = self.tip("pick")
             spot = self._near([(fx, fz, key) for key, fx, fz in fc.feeder_setup(self.setup)],
                               (x, z), 0.003)
+            feeder = self.feeders.get(spot[2]) if spot is not None else None
+            if feeder is not None and not feeder["ready"]:
+                return                                       # the pocket is empty till the tape indexes
             if spot is not None and self.bus.stock.take(spot[2]):
                 self.carrying = spot[2]
+                if feeder is not None:
+                    feeder["ready"], feeder["t"] = False, 0.0
             return
         if b is None or b.where != "assembler" or not down:
             return
@@ -718,7 +753,8 @@ def kit_pockets(stock):
 def assembler_pose(asm):
     """fabricator.assembler's keyword arguments read off the motion chip's axes."""
     ax = asm.axes
-    return {"tool": asm.tool, "head": (ax["hx"], ax["hz"]), "down": ax["down"], "spindle": asm.spindle}
+    return {"tool": asm.tool, "head": (ax["hx"], ax["hz"]), "down": ax["down"], "spindle": asm.spindle,
+            "reels": asm.reel_state()}
 
 
 def etcher_pose(et):

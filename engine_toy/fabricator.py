@@ -18,6 +18,7 @@ moving thing names its axis so a nodus row can drive it later; nothing here runs
 """
 from __future__ import annotations
 
+import math
 import numpy as np
 
 import connector_bin as cbin
@@ -270,7 +271,7 @@ def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0), liquid="e
 # ---------------------------------------------------------------------
 #  ASSEMBLER
 # ---------------------------------------------------------------------
-def assembler(*, head=(0.02, 0.0), tool="pick", down=1.0, spindle=False):
+def assembler(*, head=(0.02, 0.0), tool="pick", down=1.0, spindle=False, reels=None):
     """The open-bay gantry: tape-reel feeders at its left, the board clamped on its tooling plate, the head
     at `head` (x, z over the plate) with `tool` lowered (pick, solder or print)."""
     ident = "assembler"
@@ -311,8 +312,20 @@ def assembler(*, head=(0.02, 0.0), tool="pick", down=1.0, spindle=False):
         m.parts.append(cbin._lathe(f"{ident}.reel_{k}", (rx - 0.004, y0 + 0.060, fz), X,
                                    [(0.0, 0.0), (0.0, 0.045), (0.008, 0.045), (0.008, 0.0)], "clear-polycarbonate",
                                    role="feeder-reel", feeder={"slot": k + 1, "pitch_mm": 4}))
+        r = {"left": 1.0, "turn": 0.0, "ready": True} if reels is None else \
+            reels.get(k + 1, {"left": 0.0, "turn": 0.0, "ready": False})     # an empty slot: a bare reel
+        coil = math.sqrt(0.010 ** 2 + r["left"] * (0.040 ** 2 - 0.010 ** 2))    # the tape wound on: area by count
         m.parts.append(cbin._lathe(f"{ident}.reel_{k}_tape", (rx - 0.0035, y0 + 0.060, fz), X,
-                                   [(0.0, 0.0), (0.0, 0.032), (0.007, 0.032), (0.007, 0.0)], "black_matte_paint"))
+                                   [(0.0, 0.0), (0.0, coil), (0.007, coil), (0.007, 0.0)], "black_matte_paint"))
+        a = r["turn"]                                      # the hub's spoke turns with the tape fed off it
+        m.parts.append(_box(f"{ident}.reel_{k}_spoke", (rx + 0.0045, y0 + 0.060 + 0.024 * math.cos(a),
+                                                         fz + 0.024 * math.sin(a)),
+                            (0.0006, 0.024, 0.002), "white-enamel", role="reel-spoke",
+                            axes=((1.0, 0.0, 0.0), (0.0, math.cos(a), math.sin(a)),
+                                  (0.0, -math.sin(a), math.cos(a)))))
+        if r["ready"]:                                     # a part sitting in the pickup pocket
+            m.parts.append(_box(f"{ident}.pocket_{k}", (rx + 0.078, y0 + 0.0298, fz), (0.0015, 0.0008, 0.0012),
+                                "black_matte_paint", role="pocket-part"))
         m.parts.append(_box(f"{ident}.feeder_{k}", (rx + 0.040, y0 + 0.018, fz), (0.042, 0.010, 0.005), "aluminium",
                             role="feeder"))
         m.parts.append(_box(f"{ident}.tape_{k}", (rx + 0.040, y0 + 0.0285, fz), (0.042, 0.0005, 0.004),
