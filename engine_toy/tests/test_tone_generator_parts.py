@@ -31,15 +31,15 @@ def test_one_row_readout_wave_coarse_fine_output():
     assert {k: (v["connector"], v.get("carries"), v.get("connector_flow")) for k, v in sockets.items()} == {
         "OUTPUT": ("BNC", "output", "out"), "SYNC": ("BNC", "sync", "out"),
         "AM IN": ("BNC", "am_input", "in"), "FM IN": ("BNC", "fm_input", "in"),
-        "GND": ("binding-post", "ground", None), "REF IN 10 MHz": ("BNC", "ref", "in"),
+        "REF IN 10 MHz": ("BNC", "ref", "in"),
         "REF OUT 10 MHz": ("BNC", "ref", "out"), "MAINS": ("IEC-60320-C14", None, None)}
     for back in ("REF IN 10 MHz", "REF OUT 10 MHz", "MAINS"):
         assert sockets[back]["reference_position"][2] < -tone.DEPTH
     # one row, left to right: readout, wave, coarse, fine, AM, FM, AM IN, FM IN,
-    # output, sync, ground; one centre line
+    # output, sync (the ground post is on the back now, rack_ground); one centre line
     row = [readout, knobs["wave"], knobs["coarse"], knobs["fine"], knobs["am_depth"],
            knobs["fm_deviation"], sockets["AM IN"], sockets["FM IN"], sockets["OUTPUT"],
-           sockets["SYNC"], sockets["GND"]]
+           sockets["SYNC"]]
     xs = [n["reference_position"][0] for n in row]
     assert xs == sorted(xs)
     assert {round(n["reference_position"][1], 9) for n in row} == {round(tone.ROW_Y, 9)}
@@ -69,7 +69,7 @@ def test_it_is_a_lab_instrument_hull_with_one_margin_round_its_row():
 def test_every_control_and_output_keeps_its_label_region_clear():
     nodes = _doc()["nodes"]
     labelled = [n for n in nodes if n.get("label_region")]
-    assert len(labelled) == 10
+    assert len(labelled) == 9
     solid = [n for n in nodes if n.get("part_role") in ("control-knob", "bnc-jack", "ground-post",
                                                          "readout")]
 

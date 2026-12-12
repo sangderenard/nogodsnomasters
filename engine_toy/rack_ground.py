@@ -259,6 +259,8 @@ def earth_circuit(doc, faults=None, outlet_v=None):
                                    _copper(run, "protective-earth") + terms["bond_ohm"]))
             v = (outlet_v or {}).get(k, v_default)
             injections[chassis(pl)] = injections.get(chassis(pl), 0j) + 1j * w * terms["leakage_f"] * v
+            # the Y-capacitor's own admittance to the line's reference (earth): its Norton form
+            elements.append(Branch(f"{pl}.y_capacitor", chassis(pl), REFERENCE, "capacitor", terms["leakage_f"]))
         strap = _lead_ohm(doc, f"earth_strap_{pl}")
         if strap is not None:
             elements.append(Branch(f"{pl}.strap", chassis(pl), "rack_bar", "resistor",
@@ -358,6 +360,9 @@ def wire_ground(doc):
         params[f"shield_{pair[0]}__{pair[1]}_s"] += 1.0 / ohm
     node["law"]["slots"] = {str(k): pl for k, pl in slots.items()}
     node["law"]["junctions"] = {str(j): pl for j, pl in junctions.items()}
+    # units with ground terminals not plugged into the strip's outlets (fed from an auxiliary strip or the UPS):
+    # their earth runs through that feed's own cord, which this network does not yet hold; named, not dropped
+    node["law"]["unmodelled"] = sorted(pl for pl in blocks if pl not in slots.values())
     return node
 
 

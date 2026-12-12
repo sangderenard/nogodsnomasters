@@ -204,8 +204,10 @@ def fit(machine):
     if parts is None or (getattr(machine, "attributes", None) or {}).get("automation") is False:
         return machine
     ctrls = controls(machine)
-    # done already: a receiving port on its back (a controller's own OUT port, as a sequencer's, is not one)
-    if not ctrls or any(p.part_role == "automation-port" and p.attributes.get("flow") != "out" for p in parts):
+    # fitted once: a machine that was fitted carries its channels (compose may see it again), or has a
+    # receiving port on its back (a controller's own OUT port, as a sequencer's, is not one)
+    if not ctrls or "automation_channels" in (getattr(machine, "attributes", None) or {}) or \
+            any(p.part_role == "automation-port" and p.attributes.get("flow") != "out" for p in parts):
         return machine
     channels = []
     from light_table_parts import _contact

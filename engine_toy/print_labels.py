@@ -23,7 +23,7 @@ import numpy as np
 from machines import MachinePart
 
 FONT_W, FONT_H = 5, 7
-#: a 5x7 font: each glyph seven rows of five, '#' inked
+#: a 5x7 font: each glyph seven rows of five, '#' inked; text prints as written ("10 MHz")
 _GLYPHS = {
     "A": (" ### ", "#   #", "#   #", "#####", "#   #", "#   #", "#   #"),
     "B": ("#### ", "#   #", "#   #", "#### ", "#   #", "#   #", "#### "),
@@ -87,6 +87,33 @@ _GLYPHS = {
     "µ": ("     ", "     ", "#  # ", "#  # ", "#  # ", "#### ", "#    "),
     "→": ("     ", "  #  ", "   # ", "#####", "   # ", "  #  ", "     "),
     "▲": ("     ", "  #  ", "  #  ", " ### ", " ### ", "#####", "     "),
+    # lowercase, x-height four rows, descenders folded into the cell (the HD44780's 5x7 forms)
+    "a": ("     ", "     ", " ### ", "    #", " ####", "#   #", " ####"),
+    "b": ("#    ", "#    ", "# ## ", "##  #", "#   #", "#   #", "#### "),
+    "c": ("     ", "     ", " ### ", "#    ", "#    ", "#   #", " ### "),
+    "d": ("    #", "    #", " ## #", "#  ##", "#   #", "#   #", " ####"),
+    "e": ("     ", "     ", " ### ", "#   #", "#####", "#    ", " ### "),
+    "f": ("  ## ", " #  #", " #   ", "###  ", " #   ", " #   ", " #   "),
+    "g": ("     ", " ####", "#   #", "#   #", " ####", "    #", " ### "),
+    "h": ("#    ", "#    ", "# ## ", "##  #", "#   #", "#   #", "#   #"),
+    "i": ("  #  ", "     ", " ##  ", "  #  ", "  #  ", "  #  ", " ### "),
+    "j": ("   # ", "     ", "  ## ", "   # ", "   # ", "#  # ", " ##  "),
+    "k": ("#    ", "#    ", "#  # ", "# #  ", "##   ", "# #  ", "#  # "),
+    "l": (" ##  ", "  #  ", "  #  ", "  #  ", "  #  ", "  #  ", " ### "),
+    "m": ("     ", "     ", "## # ", "# # #", "# # #", "#   #", "#   #"),
+    "n": ("     ", "     ", "# ## ", "##  #", "#   #", "#   #", "#   #"),
+    "o": ("     ", "     ", " ### ", "#   #", "#   #", "#   #", " ### "),
+    "p": ("     ", "     ", "#### ", "#   #", "#### ", "#    ", "#    "),
+    "q": ("     ", "     ", " ## #", "#  ##", " ####", "    #", "    #"),
+    "r": ("     ", "     ", "# ## ", "##  #", "#    ", "#    ", "#    "),
+    "s": ("     ", "     ", " ### ", "#    ", " ### ", "    #", "#### "),
+    "t": (" #   ", " #   ", "###  ", " #   ", " #   ", " #  #", "  ## "),
+    "u": ("     ", "     ", "#   #", "#   #", "#   #", "#  ##", " ## #"),
+    "v": ("     ", "     ", "#   #", "#   #", "#   #", " # # ", "  #  "),
+    "w": ("     ", "     ", "#   #", "#   #", "# # #", "# # #", " # # "),
+    "x": ("     ", "     ", "#   #", " # # ", "  #  ", " # # ", "#   #"),
+    "y": ("     ", "     ", "#   #", "#   #", " ####", "    #", " ### "),
+    "z": ("     ", "     ", "#####", "   # ", "  #  ", " #   ", "#####"),
     "@": (" ### ", "#   #", "# ###", "# # #", "# ###", "#    ", " ### "),
     "$": ("  #  ", " ####", "# #  ", " ### ", "  # #", "#### ", "  #  "),
     "|": ("  #  ", "  #  ", "  #  ", "  #  ", "  #  ", "  #  ", "  #  "),
@@ -101,12 +128,12 @@ INKS = {"silkscreen": (0.93, 0.93, 0.90), "pad-white": (0.95, 0.95, 0.95), "pad-
 
 
 def bitmap(text: str) -> np.ndarray:
-    """the text in the 5x7 font, one blank column between glyphs and a one-texel border: bool [rows, cols]."""
-    text = text.upper()
+    """the text in the 5x7 font, as written, one blank column between glyphs and a one-texel border: bool
+    [rows, cols]. A character the font lacks prints as its capital, else as '?'."""
     cols = max(1, len(text)) * (FONT_W + 1) + 1
     out = np.zeros((FONT_H + 2, cols), bool)
     for k, ch in enumerate(text):
-        g = FONT.get(ch, FONT["?"])
+        g = FONT.get(ch, FONT.get(ch.upper(), FONT["?"]))
         out[1:1 + FONT_H, 1 + k * (FONT_W + 1):1 + k * (FONT_W + 1) + FONT_W] = g
     return out
 
@@ -274,6 +301,8 @@ def _decals(doc):
             face = np.array((0, 0, 1.0)) if n.get("panel_face", "front") == "front" and cm[2] > 0 else \
                 np.array((0, 0, -1.0))
             u = np.array((1.0, 0, 0)) if face[2] > 0 else np.array((-1.0, 0, 0))
+            if "tangent" in region:      # a region on another face (a top face) declares its own
+                face, u = np.asarray(region["normal"], float), np.asarray(region["tangent"], float)
             out.append((ident, decal(f"{ident}.legend", label, cm, u, face, LEGEND_H, "pad-white", lift=0.0003)))
         elif label and n.get("part_role") in PANEL_ROLES and not n.get("label_printed"):
             front = pos[2] > 0

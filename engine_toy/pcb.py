@@ -149,6 +149,8 @@ class Connector:
     part: str = ""              # the panel part's identity (the jack in the mesh)
     kind: str = "bnc"           # bnc, rca, de9, phone-3.5, pc-sync, radio, ...
     channel: int = 0            # a radio connector's channel (its DIP switch); 0 for a wired one
+    lane: int | None = None     # one lane of a several-lane pin brought out alone (a band of a batched row: its
+                                # own jack); the jack's Signal is that lane's (lanes = 1). None: the whole pin
 
 
 @dataclass
@@ -629,7 +631,13 @@ def _connector(bench: Bench, ref: str):
             for c in m.connectors:
                 if c.name == cname:
                     chip, pin = _split(c.pin)
-                    return m, c, m.chips()[chip].pin(pin)
+                    p = m.chips()[chip].pin(pin)
+                    if c.lane is not None:
+                        if not 0 <= c.lane < p.signal.lanes:
+                            raise ValueError(f"{mname}.{cname}: lane {c.lane} of {c.pin}'s {p.signal.lanes}")
+                        from dataclasses import replace
+                        p = replace(p, signal=replace(p.signal, lanes=1))
+                    return m, c, p
             raise KeyError(f"{mname} has no connector {cname!r}")
     raise KeyError(f"no machine {mname!r}")
 
@@ -716,7 +724,8 @@ def _joined(bench: Bench) -> list:
                                {f"{n}/{w}": k for w, k in r.carries.items()}, r.ground, dict(r.fixed), r.part,
                                r.kind)
                         for r in m.ribbons]
-            connectors += [Connector(f"{n}/{c.name}", f"{n}/{c.pin}", c.part, c.kind) for c in m.connectors]
+            connectors += [Connector(f"{n}/{c.name}", f"{n}/{c.pin}", c.part, c.kind, c.channel, c.lane)
+                           for c in m.connectors]
         wires = []
         for c in bench.cables:
             if c.circuit and root(_split(c.writer)[0]) == head:

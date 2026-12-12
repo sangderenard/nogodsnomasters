@@ -26,7 +26,7 @@ STEP_HZ = 20000.0
 CONTACT = Signal("bool", 1, 1, STEP_HZ, "contact")
 LIGHT = Signal("f64", 1, 1, STEP_HZ, "radiant-power")
 PACK_STATE = Signal("f64", 5, 1, STEP_HZ, "pack-state")         # v, i, firing, trigger_last, energy
-OUTPUT_STATE = Signal("f64", 3, 1, STEP_HZ, "output-state")     # time since sync, flashes left, last level
+OUTPUT_STATE = Signal("f64", 2, 1, STEP_HZ, "output-state")     # seconds since the edge, the trigger's last level
 WAVEFORM = Signal("c128", 1, 1, STEP_HZ, "sync-waveform")
 
 
@@ -48,8 +48,11 @@ def camera_board(name="camera"):
 def distributor_board(mesh, name="dist"):
     prm = _law(mesh)["parameters"]
     outputs = sorted(int(k.split("_")[1]) for k in prm if k.endswith("_enabled"))
-    pins = [Pin("sync_in", "in", CONTACT)]
-    chips, connectors = [], [Connector("in_pc", "sync.sync_in", kind="pc-sync")]
+    # one row lane an output (sync_rows.sync_row, batch = the outputs): out_n and state_n are lane n of the
+    # row's out and (since, last) columns; the built-in receiver hears the camera on its RX CH
+    pins = [Pin("sync_in", "in", CONTACT), Pin("radio", "in", CONTACT)]
+    chips, connectors = [], [Connector("in_pc", "sync.sync_in", kind="pc-sync"),
+                             Connector("rx", "sync.radio", kind="radio", channel=int(prm["in_channel"]))]
     for n in outputs:
         pins += [Pin(f"out_{n}", "out", CONTACT), Pin(f"state_{n}", "state", OUTPUT_STATE)]
         connectors.append(Connector(f"out_{n}", f"sync.out_{n}", kind="phone-3.5"))
@@ -59,7 +62,8 @@ def distributor_board(mesh, name="dist"):
         pins.append(Pin("waveform", "out", WAVEFORM))
         connectors.append(Connector("analysis", "sync.waveform", kind="bnc"))
     settings = {k: prm[k] for k in prm}
-    chips.append(Chip("sync", "sympy", tuple(pins), source="sync_distributor_law", settings=settings))
+    chips.append(Chip("sync", "nodus", tuple(pins), source=f"sync_rows.row_request(batch={len(outputs)})",
+                      batch=len(outputs), settings=settings))
     traces = [Trace(f"sync.state_{n}", (f"sync.state_{n}",)) for n in outputs]
     return Machine(name, [Board("main", chips, traces)], connectors, klass="realtime")
 

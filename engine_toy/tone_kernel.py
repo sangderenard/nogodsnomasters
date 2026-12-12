@@ -95,7 +95,7 @@ ROW_OUTPUTS = ("output", "sync", "phase_next")
 TENSOR_TYPE = "src.common.tensors.abstraction.AbstractTensor"
 
 
-def row_request(batch, output_dir, *, harmonics=HARMONICS, turing_root="/home/user/Turing", backend="llvm"):
+def row_request(batch, output_dir, *, harmonics=HARMONICS, turing_root=None, backend="llvm"):
     """Write the Nodus row-tool request for a `batch`-wide tone row -> the request's path.
 
     Shapes are fixed in the per-request contract (`program_abi` values), as the compiled nodal solver declares
@@ -104,7 +104,10 @@ def row_request(batch, output_dir, *, harmonics=HARMONICS, turing_root="/home/us
     import json
     from pathlib import Path
 
+    import os
+
     import yaml
+    turing_root = turing_root or os.environ.get("TURING_ROOT") or Path(__file__).resolve().parents[1] / "turing"
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     shapes = {name: ([1, harmonics] if name == "k" else [batch, 1]) for name in ROW_INPUTS}

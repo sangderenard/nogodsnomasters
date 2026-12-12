@@ -87,3 +87,72 @@ def test_the_studio_set_reads_its_boards_off_its_meshes():
         dip = next(q for q in mesh.parts if q.attributes.get("control_role") == "channel")
         chan = next(c.channel for c in machine.connectors if c.kind == "radio")
         assert dip.attributes["control_value"] + 1 == chan
+
+
+def test_the_splitters_coefficients_are_python_chips_on_their_boards():
+    """Every coefficient the band rows read is computed by a python chip on the machine's board (nodus's Python
+    row), so a compiled chip can replace it later; each takes its pinout and fills its pins."""
+    for machine in (pcb_synth.band_split(), pcb_synth.fft_split(), pcb_synth.fir_split()):
+        pcb.check_python_chips(machine)
+        pcb.plan(Bench([machine], []))
+        chips = [c for c in machine.chips().values() if c.kind == "python" and c.name != "musical"]
+        assert len(chips) == 1
+        out = pcb.run_python_chip(chips[0], {})
+        for pin, values in out.items():
+            assert len(values) == chips[0].pin(pin).signal.lanes
+
+
+def test_every_band_has_its_own_jack_carrying_one_band():
+    """A band of a batched row comes out on its own jack (Connector.lane): a cable from it carries one lane."""
+    from pcb import Connector, Machine, Board, Chip, Pin, Signal
+    audio = Signal("f64", 1, 64, 48000.0, "voltage")
+    for machine in (pcb_synth.band_split(), pcb_synth.fft_split(), pcb_synth.fir_split()):
+        jacks = [c.name for c in machine.connectors if c.name.startswith("band_")]
+        assert jacks == [f"band_{k + 1}" for k in range(10)]
+    amp = Machine("amp", [Board("main", [Chip("gain", "nodus", (Pin("input", "in", audio),), source="x")])],
+                  [Connector("input", "gain.input")])
+    for split, frame in ((pcb_synth.band_split(), 64), (pcb_synth.fir_split(), 64)):
+        f = pcb.plan(Bench([split, amp], [Cable(f"{split.name}.band_3", "amp.input")])).fifos[0]
+        assert f.signal.lanes == 1 and f.stride == frame
+
+
+def test_past_sixteen_bands_the_fft_splitter_is_serial_and_network_only():
+    """A third-octave FFT splitter (30 bands) has no band jacks or faders: its bands leave by SERIAL (one DE-9,
+    every lane) and LINK, whose REST chip serves the history window kept in its DRAM."""
+    import synth_rack_parts
+    octave, third = pcb_synth.fft_split(), pcb_synth.fft_split(bands_per_octave=3)
+    assert len([c for c in octave.connectors if c.name.startswith("band_")]) == 10
+    assert [c.name for c in third.connectors] == ["input", "serial"]
+    assert next(c for c in third.connectors if c.name == "serial").kind == "de9"
+    for m in (octave, third):
+        pcb.check_memory(m)
+        pcb.plan(Bench([m], []))
+        assert "network" in [b.name for b in m.boards] and m.chips()["history"].kind == "memory"
+    mesh = synth_rack_parts.fft_split(bands_per_octave=3)
+    eps = {e["path"]: e for e in mesh.attributes["rest_manifest"]["endpoints"]}
+    assert eps["/history"]["bands"] == 30 and eps["/history"]["frames"] == synth_rack_parts.HISTORY_FRAMES
+    nodes = mesh.build_graph()["nodes"]
+    assert not [n for n in nodes if str(n.get("control_role", "")).startswith("band_")]
+    assert [n.get("part_role") for n in nodes if n.get("part_role") == "bnc-jack"] == ["bnc-jack"]   # IN alone
+
+
+def test_the_fft_splitters_musical_mode_is_spectral_analyzers_constant_q_chip():
+    """MODE MUSICAL: torch_nsgt.CQ_NSGT as a python chip beside the fftfree path, a mode row picking which reaches
+    the jacks; its bands sum to the input exactly, MUSICAL_WINDOW / 2 frames late, and a tone lands in its band."""
+    import numpy as np
+    import band_rows as br
+    m = pcb_synth.fft_split(size=256)
+    chip = m.chips()["musical"]
+    pcb.check_python_chips(m)
+    size, frames = 256, 12
+    x = np.random.default_rng(2).normal(size=frames * size)
+    hist, outs = [0.0] * (br.MUSICAL_WINDOW * size), []
+    for t in range(frames):
+        res = pcb.run_python_chip(chip, {"input": x[t * size:(t + 1) * size].tolist(), "history": hist})
+        hist = res["history"]
+        outs.append(np.asarray(res["bands"]).reshape(10, size))
+    y = np.concatenate(outs, axis=1)
+    lat = (br.MUSICAL_WINDOW // 2) * size
+    assert np.max(np.abs(y.sum(axis=0)[lat:] - x[:-lat])) < 1e-12
+    assert [t.writer for t in m.boards[0].traces if "mode." in "".join(t.readers)] == \
+        ["resynthesise.output", "musical.bands"]

@@ -423,13 +423,42 @@ def _level(name="level", text="LEVEL"):
 
 
 def band_split(*, positions=None):
-    """The band splitter: IN on the back divided by a crossover into ten
-    octave bands, each to its own BAND OUT, each band's level on a fader."""
+    """The band splitter: IN on the back divided by ten band passes into
+    ten octave bands, each to its own BAND OUT, each band's level on a
+    fader. It separates cleanly but does not reconstruct (band passes do
+    not sum back to their input): fft_split is the perfectly
+    reconstructing splitter."""
     m = fader_unit("band-split", "Band splitter",
-                   "One input divided into ten octave bands by a crossover of a chosen slope, "
-                   "each band to its own output at its fader's level.",
-                   {"module": "band_split", "stages": ["crossover"], "rows": "sample"},
+                   "One input divided into ten octave bands by band passes of a chosen slope, "
+                   "each band to its own output at its fader's level: clean separation, the bands "
+                   "do not sum back to the input.",
+                   {"module": "band_rows", "stages": ["crossover"], "rows": "sample",
+                    "nodus_row": {"row": "band_rows.band_split_row", "batch": len(BANDS),
+                                  "request": "band_rows.row_request('band_split_row')",
+                                  "python_chip": "band_rows:iir_coefficients_chip",
+                                  "work": "a lane a band: its band pass, order from SLOPE"}},
                    knobs=[_level("input_level", "INPUT"), _switch("slope", "SLOPE dB", SLOPES)],
+                   rear=_band_rear("out"), positions=positions)
+    return m
+
+
+def fir_split(*, positions=None):
+    """The linear-phase band splitter: IN on the back divided into ten
+    octave bands by spectral-analyzer's perfectly reconstructing crossover
+    tree (crossover.py) run sample by sample with linear-phase FIR low
+    passes, each band to its own BAND OUT at its fader's level. It both
+    separates cleanly and reconstructs: at unity faders the bands sum to
+    the input exactly, band_rows.fir_latency() samples late."""
+    m = fader_unit("fir-split", "Linear-phase band splitter",
+                   "One input divided into ten octave bands by a linear-phase crossover tree: the "
+                   "bands separate cleanly and sum back to the input exactly, a fixed delay late.",
+                   {"module": "band_rows", "stages": ["crossover"], "rows": "sample",
+                    "nodus_row": {"row": "band_rows.fir_split_row", "batch": 1,
+                                  "request": "band_rows.row_request('fir_split_row')",
+                                  "python_chip": "band_rows:fir_taps_chip",
+                                  "work": "crossover.py's tree: a linear-phase FIR low pass a crossover, "
+                                          "the high side the delayed input less it"}},
+                   knobs=[_level("input_level", "INPUT")],
                    rear=_band_rear("out"), positions=positions)
     return m
 
@@ -439,24 +468,100 @@ def band_combine(*, positions=None):
     level, and a master LEVEL."""
     return fader_unit("band-combine", "Band combiner",
                       "Ten band inputs summed to one output, each at its fader's level.",
-                      {"module": "band_combine", "stages": ["sum"], "rows": "sample"},
+                      {"module": "band_rows", "stages": ["sum"], "rows": "sample",
+                       "nodus_row": {"row": "band_rows.band_combine_row", "batch": len(BANDS),
+                                     "request": "band_rows.row_request('band_combine_row')",
+                                     "work": "the band inputs at their faders, summed"}},
                       knobs=[_level(), _switch("phase", "PHASE", ("0", "180"), 60.0)],
                       rear=_band_rear("in"), positions=positions)
 
 
-def fft_split(*, positions=None):
+#: the FFT splitter's MODE switch: LINEAR, Nodus's fftfree (bins evenly spaced in Hz, grouped into the bands by
+#: crossover.py's weights, a frame late); MUSICAL, spectral-analyzer's invertible constant-Q transform
+#: (torch_nsgt.CQ_NSGT, bins spaced by the octave, a python chip, band_rows.MUSICAL_WINDOW / 2 frames late)
+FFT_MODES = ("LINEAR", "MUSICAL")
+#: the FFT splitter's spectrum history served on its network port: frames kept (newest last)
+HISTORY_FRAMES = 256
+
+
+def _network_and_serial(m, identity, *, history):
+    """The back's LINK (an RJ45 and the network board behind it: PHY and REST chip, server_parts) and SERIAL (a
+    DE-9, every band's frames), each at a free spot on the back as automation's port is placed. The REST
+    manifest gains GET /history (`history`: what it serves) and GET /bands (the newest frame of every band)."""
+    import automation
+    import connector_bin as cbin
+    import print_labels
+    import server_parts
+    back = automation._back(m)
+    for name, label in (("link", "LINK"), ("serial", "SERIAL")):
+        spot = automation._free_spot(m, back)
+        if spot is None:
+            raise ValueError(f"{identity}: no room on the back for {label}")
+        x, y, face = spot
+        if name == "link":
+            m.parts += cbin.modular_jack(f"{identity}.link", (x, y, face), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0),
+                                         positions=8)
+            m.parts[-1].attributes.update({"control_label": "LINK", "link": {"carries": "spectrum history (REST)"}})
+            server_parts.fit_network_board(m, "link", (x, y, face))
+            man = m.attributes["rest_manifest"]
+            man["endpoints"] += [
+                {"method": "GET", "path": "/history", "type": "record", "from": "history.handle", **history},
+                {"method": "GET", "path": "/bands", "type": "record", "from": "resynthesise.output"}]
+        else:
+            parts = cbin.dsub(f"{identity}.serial", (x, y, face), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="E",
+                              gender="female", mount="panel")
+            parts[0].attributes.update({"control_label": "SERIAL", "carries": "bands", "connector_flow": "out"})
+            m.parts += parts
+        m.parts.append(print_labels.decal(f"{identity}.{name}_label", label, (x, y - 0.014, face - 0.0001),
+                                          (-1.0, 0.0, 0.0), (0.0, 0.0, -1.0), 0.0026, ink="pad-white"))
+    return m
+
+
+def fft_split(*, positions=None, bands_per_octave=1, history_frames=HISTORY_FRAMES):
     """The FFT splitter: IN transformed in frames of a chosen size, window
-    and overlap; each octave's bins, at its fader's level, resynthesised to
-    its own BAND OUT. Black caps: the digital pair."""
-    return fader_unit("fft-split", "FFT band splitter",
-                      "One input transformed frame by frame; the bins of each of ten octaves, "
-                      "at their fader's level, resynthesised to their own output.",
-                      {"module": "fft_split", "stages": ["analyse", "mask", "resynthesise"],
-                       "rows": "frame"},
-                      knobs=[_switch("fft_size", "SIZE", FFT_SIZES, 150.0),
-                             _switch("window", "WINDOW", WINDOWS, 90.0),
-                             _switch("overlap", "OVERLAP %", OVERLAPS, 60.0)],
-                      rear=_band_rear("out"), cap="black_anodize", positions=positions)
+    and overlap; each band's bins, weighted by spectral-analyzer's
+    perfectly reconstructing Linkwitz-Riley crossover (crossover.py) and at
+    its level, resynthesised. At unity levels the bands sum to the input
+    exactly, a frame late. `bands_per_octave` over ten octaves: up to
+    band_rows.MAX_JACKED_BANDS bands each has a fader and a BAND OUT; past
+    that the bands leave only by the SERIAL port and the LINK (network)
+    port, their levels set over the network. LINK also serves a history
+    window of the last `history_frames` spectra. Black caps: the digital
+    pair."""
+    import band_rows
+    centres = band_rows.centres(bands_per_octave)
+    n = len(centres)
+    jacked = n <= band_rows.MAX_JACKED_BANDS
+    labels = BANDS if bands_per_octave == 1 else tuple(band_rows.band_label(c) for c in centres)
+    m = fader_unit("fft-split", "FFT band splitter",
+                   f"One input transformed frame by frame; the bins of each of {n} bands, through a perfectly "
+                   "reconstructing crossover at their level, resynthesised: the bands sum back to the input. "
+                   + ("Each band has a fader and its own output; " if jacked else
+                      "Too many bands for jacks: they leave by SERIAL and LINK, their levels set over LINK; ")
+                   + f"LINK serves the last {history_frames} spectra. MODE: LINEAR (an FFT, bins evenly "
+                   "spaced in Hz) or MUSICAL (a constant-Q transform, bins spaced by the octave); both "
+                   "reconstruct exactly.",
+                   {"module": "band_rows", "stages": ["analyse", "mask", "resynthesise"], "rows": "frame",
+                    "nodus_row": {"row": "band_rows.fft_split_row",
+                                  "around": ["nodus.fftfree forward",
+                                             f"nodus.fftfree inverse, {n} lanes, overlap-add"],
+                                  "request": f"band_rows.row_request('fft_split_row', "
+                                             f"bands_per_octave={bands_per_octave})",
+                                  "python_chip": "band_rows:crossover_weights_chip",
+                                  "musical_chip": "band_rows:musical_split_chip",
+                                  "work": f"each band's bins at its level, {n} spectra a frame; MODE picks "
+                                          "the FFT's bands or the constant-Q chip's"},
+                    "parameters": {"bands_per_octave": bands_per_octave, "bands": n,
+                                   "history_frames": history_frames}},
+                   knobs=[_switch("mode", "MODE", FFT_MODES, 60.0),
+                          _switch("fft_size", "SIZE", FFT_SIZES, 150.0),
+                          _switch("window", "WINDOW", WINDOWS, 90.0),
+                          _switch("overlap", "OVERLAP %", OVERLAPS, 60.0)],
+                   bands=labels if jacked else (),
+                   rear=_band_rear("out", labels) if jacked else [("input", "IN", "input", "in")],
+                   cap="black_anodize", positions=positions)
+    return _network_and_serial(m, "fft-split", history={"frames": history_frames, "bands": n,
+                                                        "of": "each band's magnitude spectrum, a frame a hop"})
 
 
 def fft_combine(*, positions=None):
@@ -465,8 +570,11 @@ def fft_combine(*, positions=None):
     return fader_unit("fft-combine", "FFT band combiner",
                       "Ten band inputs transformed, summed in the spectrum at their faders' "
                       "levels and resynthesised by overlap-add to one output.",
-                      {"module": "fft_combine", "stages": ["analyse", "sum", "resynthesise"],
-                       "rows": "frame"},
+                      {"module": "band_rows", "stages": ["analyse", "sum", "resynthesise"], "rows": "frame",
+                       "nodus_row": {"row": "band_rows.fft_combine_row",
+                                     "around": ["nodus.fftfree forward, ten lanes", "nodus.fftfree inverse, overlap-add"],
+                                     "request": "band_rows.row_request('fft_combine_row')",
+                                     "work": "the ten spectra at their faders, summed"}},
                       knobs=[_switch("fft_size", "SIZE", FFT_SIZES, 150.0),
                              _switch("window", "WINDOW", WINDOWS, 90.0), _level()],
                       rear=_band_rear("in"), cap="black_anodize", positions=positions)
@@ -478,6 +586,8 @@ SYNTH_RACK_PARTS = {
     "matrix-mixer": matrix_mixer,
     "triple-oscillator": triple_oscillator,
     "band-split": band_split,
+    "fft-split/third-octave": lambda: fft_split(bands_per_octave=3),
+    "fir-split": fir_split,
     "band-combine": band_combine,
     "fft-split": fft_split,
     "fft-combine": fft_combine,

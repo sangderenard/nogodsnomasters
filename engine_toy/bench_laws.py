@@ -69,6 +69,14 @@ KIND_PARAMETERS = {
     "triple-oscillator": dict,
     "matrix-mixer": dict,
     "fft-analyser": dict,
+    # machines whose work is a Nodus row: their parameters travel with the row (bench_laws' nodus_rows)
+    "sync-distributor": dict,
+    "sync-distributor-rack": dict,
+    "band-split": dict,
+    "fir-split": dict,
+    "band-combine": dict,
+    "fft-split": dict,
+    "fft-combine": dict,
 }
 
 
@@ -166,12 +174,18 @@ def bench_laws(machine) -> dict:
     graph = machine.build_graph()
     placed = instances(graph)
     laws_by_module = {}
-    placed_stages, rows = [], {}
+    placed_stages, rows, nodus_rows = [], {}, []
     for n in graph["nodes"]:
         law = n.get("law")
         if not law:
             continue
         placement = _placement(n["identity"], placed)
+        if law.get("nodus_row"):
+            # a board whose work is a Nodus row (the FFT analyser's nodus.fftfree), not a SymPy law: it
+            # is placed as that row, with its configuration, and contributes no equations
+            nodus_rows.append({"placement": placement, "part": n["identity"], **law["nodus_row"],
+                               "parameters": dict(law.get("parameters") or {})})
+            continue
         module = law["module"]
         if module not in laws_by_module:
             laws_by_module[module] = importlib.import_module(module).stage_laws()
@@ -280,6 +294,8 @@ def bench_laws(machine) -> dict:
         if not law:
             continue
         placement = _placement(n["identity"], placed)
+        if law.get("nodus_row"):
+            continue                       # its parameters travel with its row (nodus_rows)
         for name, value in getattr(importlib.import_module(law["module"]), "PARAMS", {}).items():
             parameters.setdefault(column(placement, name), value)
         for name, value in law.get("parameters", {}).items():
@@ -289,4 +305,4 @@ def bench_laws(machine) -> dict:
     return {"identity": graph["identity"], "instances": placed, "stages": list(order),
             "laws": {key: laws[key] for key in order}, "rows": {key: rows[key] for key in order},
             "parameters": parameters,
-            "cables": cables, "unmodelled": unmodelled, "missing": missing}
+            "cables": cables, "unmodelled": unmodelled, "missing": missing, "nodus_rows": nodus_rows}

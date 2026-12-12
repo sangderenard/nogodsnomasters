@@ -37,7 +37,9 @@ _POINTS_KEYS = ("vertices_m",)
 _OFFSETS_KEYS = ("panel_corners_m", "sweep_points_m")
 #: attribute keys holding a direction in the part frame
 _VECTOR_KEYS = ("direction", "axis", "annulus_axis", "drum_axis", "optical_axis", "face_normal",
-                "tangent", "joint_axis", "lathe_axis", "lathe_u", "keyed_axis", "keyed_u")
+                "tangent", "joint_axis", "lathe_axis", "lathe_u", "keyed_axis", "keyed_u",
+                "loft_normal", "loft_u", "sheet_axis", "sheet_u", "sheet_v", "ring_axis", "flow_axis",
+                "port_direction")
 
 
 @dataclass(frozen=True)
@@ -506,6 +508,58 @@ def programmed_drive_circuit(doc, pot_fractions, remote_pot_fractions=None):
         ))
     return CircuitGraph("programmed_lasers", tuple(branches), ports=("supply", "gnd"),
                         label="bench-supplied stage programmer and laser outputs")
+
+
+def wire_drive(doc, pot_fractions=None, remote_pot_fractions=None):
+    """Write the composed programmed table into the programmer's drive law
+    (light_table_drive_law) in place, as rack_power.wire_strip writes the
+    strip's: the placed supply's volts and output switch, each routed cable's
+    copper, which channels have a laser lead and a remote pot, each pot's
+    track and setting, and the programmer's pot-sense input. `pot_fractions`
+    (channel -> 0..1, the programmer's settings) and `remote_pot_fractions`
+    (channel -> the remote pot's wiper) override the placed values. Returns
+    the programmer's console node, its law's parameters filled."""
+    channels = doc.get("programmed_lasers")
+    if not isinstance(channels, dict) or not channels:
+        raise ValueError("wire_drive needs a composed programmed table")
+    console = next(n for n in doc["nodes"] if n.get("placement") == "programmer"
+                   and (n.get("law") or {}).get("module") == "light_table_drive_law")
+    supply = next(n for n in doc["nodes"] if n.get("placement") == "supply" and "supply_volts" in n)
+    runs = {e["identity"]: e for e in doc["edges"] if e.get("constraint") == "insulated-copper-wire"}
+
+    def copper(name, role):
+        run = runs.get(f"{name}/{name}.run")
+        if run is None or run.get("transport_domain") != "electrical":
+            raise ValueError(f"{name}: missing Machine electrical cable")
+        core = next((c for c in run.get("conductors", ()) if c.get("role") == role), None)
+        if core is None or not math.isfinite(core["resistance_ohm"]) or core["resistance_ohm"] <= 0:
+            raise ValueError(f"{name}: missing {role} copper resistance")
+        return float(core["resistance_ohm"])
+
+    params = console["law"].setdefault("parameters", {})
+    params.update(supply_v=float(supply["supply_volts"]),
+                  output_enabled=1.0 if supply.get("output_enabled", True) else 0.0,
+                  current_limit=float(supply.get("current_limit", 1e6)),
+                  feed_positive_ohm=copper("bench-feed", "positive"),
+                  feed_return_ohm=copper("bench-feed", "return"),
+                  pot_sense_ohm=float(console["pot_sense_input_ohm"]))
+    for channel in channels:
+        name = f"laser-{channel}-lead"
+        params.update({f"laser_{channel}_fitted": 1.0,
+                       f"laser_{channel}_positive_ohm": copper(name, "positive"),
+                       f"laser_{channel}_return_ohm": copper(name, "return")})
+        if pot_fractions is not None:
+            params[f"laser_{channel}_fraction"] = float(pot_fractions[channel])
+    for channel, placement in doc.get("programmed_pots", {}).items():
+        pot = next(n for n in doc["nodes"] if n.get("placement") == placement and "pot_resistance_ohm" in n)
+        name = f"pot-{channel}-lead"
+        setting = pot["pot_fraction"] if remote_pot_fractions is None else remote_pot_fractions[channel]
+        params.update({f"pot_{channel}_fitted": 1.0, f"pot_{channel}_setting": float(setting),
+                       f"pot_{channel}_total_ohm": float(pot["pot_resistance_ohm"]),
+                       f"pot_{channel}_reference_ohm": copper(name, "reference"),
+                       f"pot_{channel}_wiper_ohm": copper(name, "wiper"),
+                       f"pot_{channel}_return_ohm": copper(name, "return")})
+    return console
 
 
 def laser_gain(current_a: float) -> float:

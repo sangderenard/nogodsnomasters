@@ -54,15 +54,17 @@ def test_rack_rails_have_a_mount_per_unit_and_slots_climb_by_units():
 
 def test_every_powered_unit_has_a_rear_rocker_on_power():
     for m in (tone.tone_generator(), half.stereo_sampler(), amplifier_parts.amplifier()):
-        rocker = [p for p in m.parts if p.attributes.get("power_switch")]
+        # read from its graph: a machine assembled of others (the amplifier and its meters) has no part list
+        rocker = [n for n in m.build_graph()["nodes"] if n.get("power_switch")]
         assert len(rocker) == 1
-        a = rocker[0].attributes
+        a = rocker[0]
         assert a["setting"] == "power" and a["control_positions"] == ["OFF", "ON"]
         assert a["face_normal"] == [0.0, 0.0, -1.0]
 
 
 def test_amplifier_is_two_units_and_its_meter_reads_zero_vu_at_its_mark():
-    assert _front(amplifier_parts.amplifier({})).attributes["rack"]["units"] == 2
+    front = [n for n in amplifier_parts.amplifier({}).build_graph()["nodes"] if n.get("hull") == "front-panel"]
+    assert len(front) == 1 and front[0]["rack"]["units"] == 2
     # the law's needle, stepped by hand with a 0 VU sine: it settles on 0 VU
     p = crt_amplifier.PARAMS
     zero = float(crt_amplifier.VU_ZERO)

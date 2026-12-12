@@ -134,7 +134,7 @@ def _tensors():
     operations only (slices, concatenation, elementwise arithmetic, masks
     and reductions), so it compiles with the rest of the engine."""
     import sys
-    turing = os.environ.get("TURING_ROOT", "/home/user/Turing")
+    turing = os.environ.get("TURING_ROOT") or str(Path(__file__).resolve().parents[1] / "turing")
     if turing not in sys.path:
         sys.path.insert(0, turing)
     from src.common.tensors.abstraction import AbstractTensor

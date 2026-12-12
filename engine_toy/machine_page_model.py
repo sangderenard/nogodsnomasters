@@ -20,7 +20,8 @@ def bench_page_model(machine) -> dict:
     graph = machine.build_graph()
     settings = {}
     for name, value in composed["parameters"].items():
-        placement, _, col = name.rpartition("__")
+        # "<placement>__<column>", split at the first "__" as bench_package does (a column may hold "__")
+        placement, col = name.split("__", 1) if "__" in name else ("", name)
         settings[f"{placement}/{col}" if placement else col] = value
     for n in graph["nodes"]:
         media = n.get("media")

@@ -147,25 +147,51 @@ def _batteries(ident, spec, room, x0, z_front):
         z1 = z_front - pack["rows"] * pitch_z
         top = y + sy
     else:
+        # the cells in parallel groups of `parallel`, side by side in a row, every group facing the other way
+        # from the last (its + end where the last had its -), so one nickel strip at a time joins a group's +
+        # to the next's - in series: a row's groups zigzag end to end, and the last group of a row joins the
+        # first of the next by a link down the row's end. A row holds whole groups.
         d, length = CELL_32700["d"], CELL_32700["l"]
+        P, S = pack["parallel"], pack["series"]
+        if pack["across"] % P or pack["across"] * pack["rows"] != P * S:
+            raise ValueError(f"{ident}: {pack['rows']} rows of {pack['across']} cells is not {S}S{P}P in whole groups")
+        per_row = pack["across"] // P
         pitch_x, pitch_z = d + 0.0010, length + 0.004
+        cell_x = lambda c: x0 + 0.004 + (c + 0.5) * pitch_x                 # noqa: E731
+        row_z = lambda r: z_front - 0.004 - (r + 0.5) * pitch_z            # noqa: E731
         k = 0
         for r in range(pack["rows"]):
             for c in range(pack["across"]):
-                cx = x0 + 0.004 + (c + 0.5) * pitch_x
-                cz = z_front - 0.004 - (r + 0.5) * pitch_z
-                parts.append(cool._drum(f"{ident}.cell_{k}", (cx, y + 0.5 * d, cz), (0.0, 0.0, 1.0), 0.5 * d,
-                                        length - 0.002, "lfp-sleeve", "battery",
+                g = r * per_row + c // P
+                parts.append(cool._drum(f"{ident}.cell_{k}", (cell_x(c), y + 0.5 * d, row_z(r)), (0.0, 0.0, 1.0),
+                                        0.5 * d, length - 0.002, "lfp-sleeve", "battery",
                                         battery={"chemistry": "lifepo4", "volts": CELL_32700["volts"],
-                                                 "ah": CELL_32700["ah"], "cell_index": k}))
+                                                 "ah": CELL_32700["ah"], "cell_index": k, "group": g,
+                                                 "positive_end": 1.0 if g % 2 == 0 else -1.0}))
                 k += 1
-            # the nickel strips joining each row's cell ends
-            for end in (-1.0, 1.0):
-                parts.append(cool._box(f"{ident}.strip_{r}_{'a' if end < 0 else 'b'}",
-                                       (x0 + 0.004 + 0.5 * pack["across"] * pitch_x, y + 0.5 * d,
-                                        z_front - 0.004 - (r + 0.5) * pitch_z + end * 0.5 * length),
-                                       (0.5 * pack["across"] * pitch_x - 0.002, 0.35 * d, 0.0002), "nickel-plate",
-                                       "battery-terminal"))
+
+        def strip(name, r, c0, c1, end):
+            """a nickel strip across cells c0..c1 of row r at its `end` (+1 the +z ends)."""
+            xa, xb = cell_x(c0) - 0.5 * d, cell_x(c1) + 0.5 * d
+            parts.append(cool._box(f"{ident}.strip_{name}", (0.5 * (xa + xb), y + 0.5 * d,
+                                                              row_z(r) + end * (0.5 * length + 0.0002)),
+                                   (0.5 * (xb - xa), 0.35 * d, 0.0002), "nickel-plate", "battery-terminal"))
+        group_end = lambda g: 1.0 if g % 2 == 0 else -1.0                   # noqa: E731  (its + end)
+        cells = lambda g: (g % per_row * P, g % per_row * P + P - 1)        # noqa: E731
+        strip("negative_terminal", 0, *cells(0), -group_end(0))
+        for g in range(S - 1):
+            r, r2 = g // per_row, (g + 1) // per_row
+            if r == r2:                     # the next group beside it: one strip over both, at g's + end
+                strip(f"{g}_{g + 1}", r, cells(g)[0], cells(g + 1)[1], group_end(g))
+            else:                           # down the row's end to the next row: a strip on each, and a link
+                strip(f"{g}_out", r, *cells(g), group_end(g))
+                strip(f"{g + 1}_in", r2, *cells(g + 1), group_end(g))
+                lx = cell_x(pack["across"] - 1) + 0.5 * d + 0.0012
+                za, zb = row_z(r) + group_end(g) * 0.5 * length, row_z(r2) + group_end(g) * 0.5 * length
+                parts.append(cool._box(f"{ident}.link_{g}_{g + 1}", (lx, y + 0.5 * d, 0.5 * (za + zb)),
+                                       (0.0008, 0.35 * d, 0.5 * abs(za - zb)), "nickel-plate", "battery-terminal"))
+        last = S - 1
+        strip("positive_terminal", last // per_row, *cells(last), group_end(last))
         # the pack's BMS board along its back
         parts.append(cool._box(f"{ident}.bms_board",
                                (x0 + 0.004 + 0.5 * pack["across"] * pitch_x, y + 0.5 * d,

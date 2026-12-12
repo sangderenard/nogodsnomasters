@@ -34,29 +34,35 @@ SUBPIXEL = 4
 FLOOR_DB, CEIL_DB = -72.0, -6.0
 
 
-def fftfree_config(size, *, window="hann", overlap=0.75, threads=1):
-    """The nodus.fftfree row's U64[40] configuration for an analyser frame
-    of `size` samples (a power of two), its `window`, hopping by
-    size * (1 - overlap): real forward transform, magnitudes reduced, half
-    spectrum, windows applied, no overlap-add (an analyser does not
-    resynthesise)."""
+def fftfree_config(size, *, window="hann", overlap=0.75, threads=1, lanes=1, inverse=False, magnitudes=True,
+                   overlap_add=False):
+    """The nodus.fftfree row's U64[40] configuration for frames of `size` samples (a power of two), its
+    `window`, hopping by size * (1 - overlap), over `lanes` signals at once. The analyser's (the defaults): a
+    real forward transform, magnitudes reduced, half spectrum, windows applied, no overlap-add (an analyser does
+    not resynthesise). A band splitter's forward keeps the complex half spectrum (magnitudes=False); its inverse
+    (inverse=True, overlap_add=True) resynthesises each lane by overlap-add, the synthesis window the analysis
+    window, normalised for constant overlap-add."""
     if size not in FFT_SIZES:
         raise ValueError(f"the SIZE dial turns to powers of two {FFT_SIZES}, not {size}")
     hop = max(1, int(round(size * (1.0 - overlap))))
     words = [0] * 40
     words[0] = 1                                   # schema version
-    words[1:8] = [size, threads, 1, 0, 0, 2, 0]    # size, threads, lanes, inverse, kernel, radix, pattern length
+    words[1:8] = [size, threads, lanes, int(inverse), 0, 2, 0]  # size, threads, lanes, inverse, kernel, radix, pattern
     words[16] = 0                                  # padding
     words[17] = size                               # window size
     words[18] = hop                                # hop
     words[19] = 0                                  # reserved (was stft_mode)
     words[20] = 1                                  # transform
-    words[21] = 1                                  # reduce magnitude
+    words[21] = int(magnitudes)                    # reduce magnitude
     words[22] = 0                                  # store polar
     words[23] = 1                                  # half spectrum
     words[29] = 1                                  # apply windows
-    words[30] = 0                                  # overlap-add
+    words[30] = int(overlap_add)                   # overlap-add
     words[31] = WINDOW_KIND[window]                # analysis-window kind
+    if overlap_add:
+        words[34] = WINDOW_KIND[window]            # synthesis-window kind
+        words[37] = 0                              # window normalisation: raw (FFT_WINDOW_NORM_NONE)
+        words[38] = 1                              # FFT_COLA_NORMALIZE
     return words
 
 
