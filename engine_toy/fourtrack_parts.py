@@ -8,6 +8,7 @@ ALL PLAY, MASTER and the RUN lamp. Its back, packed on the connector grid: IN 1-
 
 Its law is fourtrack_law: the cassette is its medium ("tape": four channels, one per track).
 """
+import connector_bin as cbin
 import connector_grid
 import lab_instrument as lab
 import led_parts
@@ -27,6 +28,13 @@ WELL_PROUD = 0.0080
 HUB_PITCH = 0.0420                     # the two hubs' centres apart
 HUB_R, HUB_HOLE_R = 0.0068, 0.0040
 STRIP_PITCH = 0.056
+#: the deck's LINK port (DA-15, the deck's own protocol, as decks' sync ports were): a mixer or another deck on
+#: the far end. Two RS-422 pairs, one each way (the mixer's commands in: transport, locate, arm; the deck's status
+#: out: tape position, run state, armed tracks), a clock pair (the sample clock, whichever end masters), and an
+#: ID line the far end pulls low to say it is there.
+LINK_PINOUT = {1: "frame ground", 2: "status out +", 3: "status out -", 4: "command in +", 5: "command in -",
+               6: "clock +", 7: "clock -", 8: "signal ground", 9: "link present", 10: "signal ground",
+               11: "spare", 12: "spare", 13: "spare", 14: "spare", 15: "frame ground"}
 
 
 def _box(identity, at, half, material, role="structure", **attrs):
@@ -143,14 +151,33 @@ def fourtrack(*, levels=(0.8,) * TRACKS, pans=(-0.6, 0.6, -0.2, 0.2), master=0.8
     if b + lab.BUTTON_HALF[0] > cx + synth.PANEL_ROOM_HALF_WIDTH - 0.004:
         raise ValueError(f"{identity}: its front runs past the panel's edge")
 
-    # the back, packed: each track's IN and OUT, and the stereo mix
-    sockets = [*((f"in_{k}_input", f"IN {k}", f"in_{k}", "in", "TRACK IN", "rca:black")
-                 for k in range(1, TRACKS + 1)),
-               *((f"out_{k}_output", f"OUT {k}", f"out_{k}", "out", "TRACK OUT", "rca:black")
-                 for k in range(1, TRACKS + 1)),
-               ("mix_left_output", "L", "mix_left", "out", "MIX OUT", "rca:white"),
-               ("mix_right_output", "R", "mix_right", "out", "MIX OUT", "rca:red")]
+    # the back, packed: each track's IN and OUT and the stereo mix on RCA, and the same connections again on BNC
+    # (wired in parallel: either jack of a pair is the same input or output), then the LINK port
+    sockets = []
+    for kind, tag, title in (("rca", "", ""), ("bnc", "_bnc", " BNC")):
+        colour = (lambda c: f"rca:{c}") if kind == "rca" else (lambda c: "bnc")
+        sockets += [*((f"in_{k}_input{tag}", f"IN {k}", f"in_{k}", "in", f"TRACK IN{title}", colour("black"))
+                      for k in range(1, TRACKS + 1)),
+                    *((f"out_{k}_output{tag}", f"OUT {k}", f"out_{k}", "out", f"TRACK OUT{title}", colour("black"))
+                      for k in range(1, TRACKS + 1)),
+                    (f"mix_left_output{tag}", "L", "mix_left", "out", f"MIX OUT{title}", colour("white")),
+                    (f"mix_right_output{tag}", "R", "mix_right", "out", f"MIX OUT{title}", colour("red"))]
     host.parts += connector_grid.rear_grid(host, identity, sockets, titled=True, dense=True)
+    import automation
+    back = automation._back(host)
+    spot = automation._free_spot(host, back, half=(0.0196, 0.0064))
+    if spot is None:
+        raise ValueError(f"{identity}: no room on the back for its LINK port")
+    lx, ly, lz = spot
+    link = cbin.dsub(f"{identity}.link", (lx, ly, lz), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="A",
+                     gender="female", mount="panel", pinout=LINK_PINOUT)
+    link[0].part_role = "link-port"
+    link[0].attributes.update({"control_label": "LINK", "protocol": "four-track link (proprietary, RS-422)",
+                               "link": {"to": "mixer", "commands": ["play", "stop", "locate", "arm"],
+                                        "status": ["position", "run_lamp", *(f"take_{k}_armed"
+                                                                            for k in range(1, TRACKS + 1))]}})
+    host.parts += link
+    host.lines.append(_contact(f"{identity}.back_holds_link", back.identity, link[0].identity))
     # the tape's record head: the take, the columns a host writes to the cassette's four channels
     well[0].attributes["law_ports"] = [{"name": f"take_{k}", "carries": f"take_{k}", "flow": "out"}
                                        for k in range(1, TRACKS + 1)]

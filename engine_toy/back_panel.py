@@ -61,7 +61,7 @@ def back_jacks(machine):
     for p in machine.parts:
         a = p.attributes or {}
         kind = JACK_ROLES.get(p.part_role)
-        if kind is None and p.part_role == "automation-port":
+        if kind is None and p.part_role in ("automation-port", "link-port"):
             kind = "dsub"
         if kind is None or p.position[2] > z + 0.002:
             continue
