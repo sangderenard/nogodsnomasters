@@ -52,6 +52,34 @@ fault).
    rack form, the dimmer pack, a radio transmitter) in place of the stage
    programmer; monolights and fresnels as Studio's lights.
 
+## New since the last handoff (cloud, landed on the branch)
+
+- **Synth rack machines:** master clock, step sequencer, beat machine, arpeggiator (scale ROM chip), MIDI DIN set
+  and MIDI interface, CV override DB-25s with snake, breakout and front patch plate.
+- **Recording:** the A/V sampler takes composite video on REC IN (a sync detector marks video frames) and has an
+  RJ45; the cassette four-track (2U: four tracks, per-track and ALL REC/PLAY, RCA and BNC in parallel on the
+  back, a LINK DA-15); the tape-sync mixer (2U: four LINK sockets, COUNTER, deck strips, ALL PLAY/STOP, LOCATE)
+  and its LINK cable (`cable_factory` "da15-plug"); a tape bench (mixer + two decks).
+- **`bench_laws`:** a cable whose two ends are multi-way connectors (both parts carrying `law_ports`) joins every
+  wire both name; an in end's `delay_frames` carries over. The LINK's status wires are a frame late.
+- **Edge laws on `PREVIOUS`:** sequencer, arpeggiator, beat machine and flash pack read their inputs' previous
+  sample through the module's `PREVIOUS` (the table's own longer field) instead of a copied state column, which
+  the row builder refused ("columns [...] are not in the law's ABI").
+- **Boards for every machine:** `back_panel.fit` (every back jack on one board inside the back, a ribbon to the
+  main board; a D-sub's grounds shared, spares unconnected; a board with a jack or two runs on until its header
+  fits) and `front_panel.fit` (every knob, fader, button and LED on boards behind the panel, split round displays
+  and media holes). The catalogue fits both on every machine. `board_layout.route` keeps routed boards in
+  `baked_boards/` by their design.
+- **Strip-chart recorder (3U):** `plotter_parts`, `plotter_law` (arc compensation, voice coil with slew limit,
+  each pen's delay to the common time line) and `plotter_rows.pen_delay_row` (a Nodus row, not compiled here).
+- **Plan:** `PLAN_VST_HOST.md`, a generic VST3 host row and the plugin-host machine around it. Not started.
+
+### For you (found here)
+
+- **Nodus on Linux:** `machine_table.cpp` fails to compile with a `uint64` type mismatch (an `unsigned long` vs
+  `unsigned long long` overload on Linux). Here it was compiled with `-fpermissive -w` to get a build; it wants a
+  real fix in Nodus.
+
 ## Between us: what `pcb.plan` hands you
 
 Per table: `klass` (realtime, normal, background), `period_s`,
@@ -65,9 +93,9 @@ derived by matching channel, `keep 1`, 0.3 ms.
 
 ## Needs a machine where Nodus builds (not this container)
 
-Nodus doesn't configure here (no vcpkg: SDL3, Eigen3, harfbuzz; no OpenGL
-development package; no emscripten), so nothing here has run a Nodus
-table.
+Nodus now builds here for headless use (SDL3 from source, shims for the rest, Ninja; the targets
+`nodus_headless`, `canvas_tables_static`, `nodus_runtime`, `nodus_python_row`, `nodus_tensor_core`), enough
+for the recording host `hosts/record_bench.cpp`. The GPU, web and emscripten builds still don't.
 
 - **Running my row tools in tables** and checking them against their
   references: whoever has a Nodus build, once your item 1 lands.
