@@ -35,6 +35,9 @@ PITCH_X, PITCH_Y = 0.022, 0.0175
 KIND_PITCH = {"bnc": (PITCH_X, PITCH_Y), "rca": (0.0175, 0.0160), "speaker": (0.034, 0.0255)}
 #: a crowded back's BNC cell across: the nut's 12.8 mm with 6 mm between nuts, a narrower label over it
 DENSE_PITCH_X = 0.019
+#: an RCA's pitch across a crowded back: 14 mm, as packed consumer backs (receivers, decks) space them
+#: (a plug's barrel is under 10 mm across), and the gap between a crowded back's groups
+DENSE_RCA_PITCH_X, DENSE_GROUP_GAP = 0.014, 0.005
 
 
 def socket_kind(socket):
@@ -228,15 +231,19 @@ def _rule(identity, name, centre, half, face_z, label=None, region=None):
 
 
 def rear_grid(host, identity, sockets, *, region=None, titled=None, dense=False):
-    """As _rear_grid; `dense` packs BNCs DENSE_PITCH_X across (a crowded back)."""
+    """As _rear_grid; `dense` packs BNCs DENSE_PITCH_X and RCAs DENSE_RCA_PITCH_X across (a crowded back)."""
     if not dense:
         return _rear_grid(host, identity, sockets, region=region, titled=titled)
-    wide = KIND_PITCH["bnc"]
-    KIND_PITCH["bnc"] = (DENSE_PITCH_X, wide[1])
+    wide = dict(KIND_PITCH)
+    KIND_PITCH["bnc"] = (DENSE_PITCH_X, wide["bnc"][1])
+    KIND_PITCH["rca"] = (DENSE_RCA_PITCH_X, wide["rca"][1])
+    global GROUP_GAP
+    gap, GROUP_GAP = GROUP_GAP, DENSE_GROUP_GAP
     try:
         return _rear_grid(host, identity, sockets, region=region, titled=titled)
     finally:
-        KIND_PITCH["bnc"] = wide
+        KIND_PITCH.update(wide)
+        GROUP_GAP = gap
 
 
 def _rear_grid(host, identity, sockets, *, region=None, titled=None):

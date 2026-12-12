@@ -120,7 +120,8 @@ def ab_switch(mount=None):
 def stereo_sampler(mount=None, *, recording=False):
     """The A/V sampler: a floppy drive, PLAY and REC; in its rack form with
     `mount`. REC IN L and R (RCA) on the back record to the disk while REC
-    is latched (`recording`)."""
+    is latched (`recording`); REC IN VIDEO (yellow RCA, composite) records
+    frames too, whenever its sync detector sees video."""
     import connector_grid
     identity = "stereo-sampler"
     m, case, hull, fascia, bevel = _case(
@@ -145,7 +146,7 @@ def stereo_sampler(mount=None, *, recording=False):
             half=lab.SMALL_BUTTON_HALF))
     # the drive's write head: the take, the columns a host writes to the disk's file
     drive[0].attributes["law_ports"] = [{"name": f"take_{c}", "carries": f"take_{c}", "flow": "out"}
-                                        for c in ("left", "right")]
+                                        for c in ("left", "right", "video", "video_present")]
     m.parts += drive[1:]
     m.lines += drive_lines
     # the back: the mains end at the right (inlet, rocker, ground terminals), then the connector grid in
@@ -175,7 +176,8 @@ def stereo_sampler(mount=None, *, recording=False):
              [("left_output", "L", "left", "out", "SOUND OUT"),
               ("right_output", "R", "right", "out", "SOUND OUT"),
               ("rec_left_input", "L", "rec_left", "in", "REC IN", "rca:white"),
-              ("rec_right_input", "R", "rec_right", "in", "REC IN", "rca:red")]]
+              ("rec_right_input", "R", "rec_right", "in", "REC IN", "rca:red"),
+              ("rec_video_input", "VIDEO", "rec_video", "in", "REC IN", "rca:yellow")]]
     back = []
     # the upper band two rows high, the lower one row
     for sockets, (lo, hi) in zip(bands, ((y0 + low, y1), (y0, y0 + low))):

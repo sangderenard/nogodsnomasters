@@ -49,6 +49,15 @@ for c in ("left", "right"):
 recording = s("rec") > sp.Rational(1, 2)
 for c in ("left", "right"):
     LAW.let(f"take_{c}", sp.Piecewise((s(f"rec_{c}"), recording), (0, True)))
+# REC IN VIDEO (yellow RCA, composite): the take records frames only when the input carries video. Its sync
+# detector holds `rec_video_sync` at 1 on each sync tip (below crt_video.SYNC_SLICE) and lets it fall over
+# `rec_sync_hold` seconds (a few lines); above half, video is present and `take_video` records the input.
+_tip = s("rec_video") < crt_video.SYNC_SLICE
+LAW.let("rec_video_sync_next", sp.Piecewise(
+    (1, _tip), (sp.Max(0, s("rec_video_sync") - s("dt")/s("rec_sync_hold")), True)))
+video_seen = s("rec_video_sync") > sp.Rational(1, 2)
+LAW.let("take_video", sp.Piecewise((s("rec_video"), recording & video_seen), (0, True)))
+LAW.let("take_video_present", sp.Piecewise((1, recording & video_seen), (0, True)))
 VIDEO = crt_video.scan_laws(LAW, "video", {w: s(f"video_picture_{w}") for w in crt_video.WIRES}, "video")
 
 # Playback reads the loaded audio sample at each step. The indicator follows
@@ -62,11 +71,13 @@ LAW.let("disk_led_level_next", sp.Min(1, sp.Max(0,
     s("disk_led_level") + s("dt") * (_target - s("disk_led_level")) / _tau)))
 
 STAGES = (("sampler", ["left_next", "right_next", "position_left_next", "position_right_next",
-                       *VIDEO, "disk_read", "take_left", "take_right"]),
+                       *VIDEO, "disk_read", "take_left", "take_right",
+                       "take_video", "take_video_present", "rec_video_sync_next"]),
           ("led", ["disk_led_level_next"]))
 
 PARAMS = dict(position_left=0.0, position_right=0.0, length=0.0, play=0.0, level=0.5,
-              rec=0.0, rec_left=0.0, rec_right=0.0,
+              rec=0.0, rec_left=0.0, rec_right=0.0, rec_video=0.0, rec_video_sync=0.0,
+              rec_sync_hold=0.0005,
               power=1.0, led_supply=1.0, disk_read=0.0, disk_led_level=0.0,
               left_sample=0.0, right_sample=0.0, left=0.0, right=0.0,
               am_left=0.0, am_right=0.0, am_depth=1.0, fm_left=0.0, fm_right=0.0, fm_depth=0.5,
