@@ -25,7 +25,7 @@ import synth_rack_parts as srp
 from light_table_parts import AXIS, _contact
 from machines import Machine, MachinePart
 
-LENS = {"green": "led-lens-green", "amber": "led-lens-amber", "red": "led-lens-red",
+LENS = {"green": "led-lens-green", "amber": "led-lens-amber", "red": "led-lens-red", "blue": "led-lens-blue",
         "white": "lamp-lens-white"}
 #: each lens dark: tinted glass with no emission (lit_state)
 DARK = {lit: lit + "-off" for lit in LENS.values()}

@@ -1703,3 +1703,231 @@ def xlr_jack(identity, at, axis, up=(0.0, 1.0, 0.0), *, pins=5, gender="female",
         parts.append(_box(f"{identity}.latch", at + v * (R + 0.0012) + a * 0.0026, (0.0030, 0.0010, 0.0012),
                           [u, v, a], "black-nylon"))
     return parts
+
+
+# ---------------------------------------------------------------------
+#  PANEL MAINS OUTLETS, PROTECTION, BATTERY AND RIBBON CONNECTORS
+# ---------------------------------------------------------------------
+#: an IEC 60320 C19 nose (the 16 A coupler): half width, half height; its
+#: corners square, its three contacts flat blades lying across
+C19_NOSE = (0.0122, 0.0088, 0.0012, 0.0012)
+C19_CONTACT_AT = {"line": (0.0060, -0.0030), "neutral": (-0.0060, -0.0030), "protective-earth": (0.0, 0.0040)}
+
+
+def _iec_outlet(identity, at, axis, up, nose, contacts, connector, slot_half, *, side, label=None):
+    """A snap-in IEC panel outlet: the flange round its well, the dark well
+    the plug's shroud slides into, the female insert standing in the well,
+    its slots; ports: the mains contacts on its face, role mains-<side>-<core>."""
+    from assembly_ports import PartPort
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    hw, hh, ct, cb = nose
+    rim = 0.0018                                         # a snap-in outlet's well wall
+    attrs = {"connector": connector, "connector_gender": "female", "face_normal": a.tolist()}
+    if label:
+        attrs["control_label"] = label
+    flange = _keyed(identity, at, a, u, [(0.0, hw + rim + 0.0012, hh + rim + 0.0012, ct + 0.002, cb + 0.002),
+                                         (0.0018, hw + rim + 0.0012, hh + rim + 0.0012, ct + 0.002, cb + 0.002)],
+                    "black-nylon", role="mains-receptacle", **attrs)
+    parts = [flange,
+             _keyed(f"{identity}.well", at, a, u, [(0.0018, hw + rim, hh + rim, ct + 0.0015, cb + 0.0015),
+                                                   (0.0019, hw + rim, hh + rim, ct + 0.0015, cb + 0.0015)],
+                    "black_matte_paint"),
+             _keyed(f"{identity}.insert", at, a, u, [(0.0010, hw, hh, ct, cb), (0.0021, hw, hh, ct, cb)],
+                    "black-nylon")]
+    face = at + a * 0.0021
+    for core, (cu, cv) in contacts.items():
+        parts.append(_box(f"{identity}.slot_{core}", face + u * cu + v * cv + a * 0.00006, slot_half(core),
+                          [u, v, a], "black_matte_paint"))
+        flange.ports.append(PartPort(f"{identity}.{core}", identity, "electrical-contact", face + u * cu + v * cv,
+                                     a.copy(), 0.002, False, fluid="electricity", role=f"mains-{side}-{core}"))
+    return parts
+
+
+def iec_c13_outlet(identity, at, axis, up=(0.0, 1.0, 0.0), *, side="output", label=None):
+    """A C13 outlet on a panel (a UPS's or a PDU's): takes a C14 plug."""
+    return _iec_outlet(identity, at, axis, up, C13_NOSE, MAINS_CONTACT_AT, "IEC-60320-C13",
+                       lambda core: (0.0011, 0.0024, 0.0001) if core != "protective-earth" else (0.0011, 0.0024, 0.0001),
+                       side=side, label=label)
+
+
+def iec_c19_outlet(identity, at, axis, up=(0.0, 1.0, 0.0), *, side="output", label=None):
+    """A C19 outlet on a panel (16 A: a big UPS's high-current socket): takes a C20 plug."""
+    return _iec_outlet(identity, at, axis, up, C19_NOSE, C19_CONTACT_AT, "IEC-60320-C19",
+                       lambda core: (0.0030, 0.0010, 0.0001), side=side, label=label)
+
+
+def panel_fuse_holder(identity, at, axis, *, rating_a=10, size="5x20"):
+    """A panel-mount fuse holder (5 x 20 mm cartridge): its threaded body
+    and hex nut on the panel, the knurled bayonet cap with its screwdriver
+    slot."""
+    a = _unit(axis)
+    at = np.asarray(at, np.float64)
+    parts = [_lathe(identity, at, a, [[0.0, 0.0], [0.0, 0.0072], [0.0016, 0.0072], [0.0016, 0.0058],
+                                      [0.0040, 0.0058], [0.0040, 0.0]], "black-nylon", role="fuse-holder",
+                    segments=28, fuse={"rating_a": float(rating_a), "size": size}, connector=None),
+             _lathe(f"{identity}.nut", at - a * 0.0004, a, [[0.0, 0.0], [0.0, 0.0085], [0.0004, 0.0085],
+                                                            [0.0004, 0.0]], "nickel-plate", segments=6)]
+    cap = [[0.0, 0.0], [0.0, 0.0055]]
+    for k in range(10):                                   # the cap's knurl
+        z = 0.0042 + 0.0110 * (k + 0.5) / 10
+        cap += [[z - 0.0004, 0.0055], [z, 0.0058], [z + 0.0004, 0.0055]]
+    cap += [[0.0160, 0.0052], [0.0165, 0.0045], [0.0165, 0.0]]
+    parts.append(_lathe(f"{identity}.cap", at, a, cap, "black-nylon", segments=40))
+    t = _across(a)
+    parts.append(_box(f"{identity}.cap_slot", at + a * 0.01655, (0.0035, 0.0005, 0.0001),
+                      [t, np.cross(a, t), a], "black_matte_paint"))
+    return parts
+
+
+def magnetic_breaker(identity, at, axis, up=(0.0, 1.0, 0.0), *, rating_a=30, poles=1):
+    """A hydraulic-magnetic rocker-handle circuit breaker on a panel (a big
+    UPS's input protection): its moulded bezel, the handle standing in it
+    (ON up), its white rating."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    w = 0.0095 * poles
+    parts = [_keyed(identity, at, a, u, [(0.0, w + 0.003, 0.0215, 0.001, 0.001),
+                                         (0.0030, w + 0.003, 0.0215, 0.001, 0.001)], "black-nylon",
+                    role="circuit-breaker", breaker_rating_a=float(rating_a), breaker_poles=poles,
+                    breaker_kind="hydraulic-magnetic", connector=None),
+             _keyed(f"{identity}.well", at, a, u, [(0.0030, w, 0.0180, 0.0005, 0.0005),
+                                                   (0.0031, w, 0.0180, 0.0005, 0.0005)], "black_matte_paint")]
+    tilt = math.radians(14.0)
+    hv = v * math.cos(tilt) + a * math.sin(tilt)
+    ha = np.cross(u, hv)
+    parts.append(_box(f"{identity}.handle", at + a * 0.0052 + v * 0.0035, (w - 0.0015, 0.0120, 0.0024),
+                      [u, hv, ha], "black-nylon", role="control-dress"))
+    parts.append(_box(f"{identity}.rating", at + a * 0.0031 + v * -0.0155, (0.0040, 0.0016, 0.00005),
+                      [u, v, a], "white-enamel"))
+    return parts
+
+
+#: Anderson SB50: the housing (half width, half height, length), its two
+#: flat contacts' pitch; grey is the 36 V colour, red 24 V
+SB50 = dict(half=(0.0115, 0.0100), length=0.046, pitch=0.0100)
+
+
+def anderson_sb50(identity, at, axis, up=(0.0, 1.0, 0.0), *, colour="grey", gauge_awg=6, cable=True):
+    """An Anderson SB50 genderless battery connector: its moulded housing
+    (the mating face at `at`, the cable entry along `axis`), the two flat
+    silver contacts in the face's windows, the cable pair leaving the back."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    hw, hh = SB50["half"]
+    mat = {"grey": "pvc-grey-light", "red": "cable-band-red", "blue": "cable-band-blue"}[colour]
+    parts = [_keyed(identity, at, a, u, [(0.0, hw, hh, 0.002, 0.002), (0.004, hw + 0.0006, hh + 0.0006, 0.002, 0.002),
+                                         (SB50["length"] - 0.006, hw + 0.0006, hh + 0.0006, 0.002, 0.002),
+                                         (SB50["length"], hw - 0.002, hh - 0.003, 0.002, 0.002)], mat,
+                    role="dc-connector", connector="Anderson-SB50", connector_gender="hermaphroditic")]
+    for k, side in enumerate((-1.0, 1.0)):
+        c = at + u * side * 0.5 * SB50["pitch"]
+        parts.append(_box(f"{identity}.window_{k}", c + a * 0.00006, (0.0035, 0.0062, 0.0001), [u, v, a],
+                          "black_matte_paint"))
+        parts.append(_box(f"{identity}.contact_{k}", c + v * 0.0020 + a * 0.0030, (0.0028, 0.0006, 0.0030),
+                          [u, v, a], "nickel-plate"))
+        if cable:
+            r = 0.0045 if gauge_awg <= 6 else 0.0032
+            tail = at + a * SB50["length"]
+            parts.append(_tube(f"{identity}.lead_{k}", [c + a * SB50["length"] - a * 0.002,
+                                                        c + a * (SB50["length"] + 0.030)],
+                               r, "cable-band-red" if side > 0 else "black_matte_paint", sides=12))
+    return parts
+
+
+#: a 0.1 in (2.54 mm) IDC box header and its ribbon: pitch, the shroud's
+#: reach past the pin field (lengthwise, across), its height
+IDC_PITCH, IDC_SHROUD_END, IDC_SHROUD_SIDE, IDC_HEIGHT = 0.00254, 0.0038, 0.0024, 0.0090
+
+
+def idc_header(identity, at, along, up=(0.0, 1.0, 0.0), *, pins=10):
+    """A shrouded 2-row box header standing on a board at `at`, its rows
+    along `along`, the mouth facing `up`: the black shroud with its keying
+    notch, the gold square posts inside."""
+    n = _unit(up)
+    t = _unit(np.asarray(along, float) - n * float(np.dot(along, n)))
+    w = np.cross(n, t)
+    at = np.asarray(at, np.float64)
+    cols = pins // 2
+    half_l = 0.5 * (cols - 1) * IDC_PITCH + IDC_SHROUD_END
+    half_w = 0.5 * IDC_PITCH + IDC_SHROUD_SIDE
+    parts = [_box(identity, at + n * 0.5 * IDC_HEIGHT, (half_l, half_w, 0.5 * IDC_HEIGHT), [t, w, n], "black-nylon",
+                  role="ribbon-header", connector=f"IDC-{pins}", connector_gender="male", pins=pins),
+             _box(f"{identity}.mouth", at + n * (IDC_HEIGHT + 0.00005), (half_l - 0.0010, half_w - 0.0010, 0.00005),
+                  [t, w, n], "black_matte_paint"),
+             _box(f"{identity}.key", at + n * (IDC_HEIGHT - 0.0030) + w * (half_w - 0.0004),
+                  (0.0022, 0.0005, 0.0030), [t, w, n], "black_matte_paint")]
+    for k in range(cols):
+        for r in (-0.5, 0.5):
+            p = at + t * (-0.5 * (cols - 1) + k) * IDC_PITCH + w * r * IDC_PITCH
+            parts.append(_box(f"{identity}.pin_{k}_{'a' if r < 0 else 'b'}", p + n * (IDC_HEIGHT - 0.0028),
+                              (0.00032, 0.00032, 0.0026), [t, w, n], "gold-plate"))
+    return parts
+
+
+def ribbon_cable(identity, a_at, b_at, along, *, pins=10, lift=0.012, via=()):
+    """A flat ribbon between two box headers (their mouths at `a_at`,
+    `b_at`, both facing up, rows `along`): an IDC socket pressed onto each,
+    the grey ribbon rising out of the first, running at `lift` over the
+    boards (through `via` points) and down into the second, its pin-1 edge
+    striped red. Returns its parts; the first carries `ribbon` = {pins,
+    ends}."""
+    t = _unit(along)
+    n = np.array((0.0, 1.0, 0.0))
+    w = np.cross(n, t)
+    cols = pins // 2
+    width = pins * 0.00127
+    a_at, b_at = np.asarray(a_at, float), np.asarray(b_at, float)
+    sock_h = 0.0060
+    half_l = 0.5 * (cols - 1) * IDC_PITCH + 0.0030
+    parts = []
+    for name, at in (("a", a_at), ("b", b_at)):
+        parts.append(_box(f"{identity}.socket_{name}", at + n * (0.5 * sock_h - 0.0040),
+                          (half_l, 0.5 * IDC_PITCH + 0.0016, 0.5 * sock_h), [t, w, n], "pvc-insulation",
+                          role="ribbon-socket", connector=f"IDC-{pins}", connector_gender="female"))
+    top = max(a_at[1], b_at[1]) + lift
+    path = [a_at + n * (sock_h - 0.004), np.array((a_at[0], top, a_at[2])),
+            *[np.asarray(q, float) for q in via],
+            np.array((b_at[0], top, b_at[2])), b_at + n * (sock_h - 0.004)]
+    for k, (p, q) in enumerate(zip(path[:-1], path[1:])):
+        d = q - p
+        length = float(np.linalg.norm(d))
+        if length < 1e-6:
+            continue
+        e = d / length
+        across = t if abs(float(np.dot(e, t))) < 0.9 else w
+        thick = np.cross(e, across)
+        mid = 0.5 * (p + q)
+        attrs = {"ribbon": {"pins": pins, "ends": ["a", "b"]}} if not parts[2:] else {}
+        parts.append(_box(f"{identity}.run_{k}", mid, (0.5 * length, 0.5 * width, 0.00045),
+                          [e, across, thick], "ribbon-grey", role="ribbon-cable", **attrs))
+        parts.append(_box(f"{identity}.stripe_{k}", mid + across * (0.5 * width - 0.0004) + thick * 0.00002,
+                          (0.5 * length, 0.0004, 0.00046), [e, across, thick], "cable-band-red", role="ribbon-cable"))
+    return parts
+
+
+def nema_locking_plug(identity, at, axis, up=(0.0, 1.0, 0.0), *, amps=30):
+    """A NEMA L5-30P twist-lock plug (a 3 kVA UPS's cord): `at` its face,
+    `axis` back into its cord. The round moulded body, its three curved
+    blades on a circle (the earth blade's foot turned out), a ribbed grip
+    and the relief."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    parts = [_lathe(identity, at, a, [[0.0, 0.0], [0.0, 0.0225], [0.0040, 0.0235], [0.0300, 0.0235],
+                                      [0.0420, 0.0150], [0.0420, 0.0]], "pvc-grey-light", role="mains-plug",
+                    segments=40, connector=f"NEMA-L5-{amps}P", connector_gender="male")]
+    for k, (ang, earth) in enumerate(((90.0, True), (210.0, False), (330.0, False))):
+        th = math.radians(ang)
+        r = 0.0110
+        for j, d in enumerate((-12.0, 0.0, 12.0)):          # each blade a curved strip of three facets
+            t = th + math.radians(d)
+            c = at + u * r * math.cos(t) + v * r * math.sin(t) - a * 0.0085
+            tang = -u * math.sin(t) + v * math.cos(t)
+            rad = np.cross(a, tang)
+            parts.append(_box(f"{identity}.blade_{k}_{j}", c, (0.0012, 0.0008, 0.0085), [tang, rad, a],
+                              "brass" if not earth else "nickel-plate"))
+        if earth:
+            c = at + v * (r - 0.0018) - a * 0.0150
+            parts.append(_box(f"{identity}.blade_{k}_foot", c, (0.0012, 0.0018, 0.0010), [u, v, a], "nickel-plate"))
+    parts.append(_mains_relief(identity, at, a, 0.0420, r0=0.0130, r1=0.0068, length=0.040))
+    return parts

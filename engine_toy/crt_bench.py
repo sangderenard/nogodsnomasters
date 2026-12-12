@@ -252,7 +252,8 @@ def _through_patch_panel(patches, ports, back, couplers):
 
 
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
-                 cabinet=None, dressed=False, rack_style="enclosed", passage="patch-panel"):
+                 cabinet=None, dressed=False, rack_style="enclosed", passage="patch-panel", floor_rows=(),
+                 aux_strips=()):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -287,12 +288,25 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         passing signal and shield through (bench_laws, rack_ground);
       * "brush": a 1U brush panel instead, each such cable through its slot
         (in an open frame, round the frame's side).
-    A cable to a machine beside the rack goes round its corner."""
+    A cable to a machine beside the rack goes round its corner.
+
+    `floor_rows`: rows hung from the rack's bottom unit up, under everything
+    else (heavy gear: a UPS), blanks between them and the rest in a cabinet.
+
+    POWER: the rack's strip on the rear right rail feeds every instrument's
+    inlet. With a UPS racked (ups_parts), the strip's cord goes into the
+    UPS's first battery-backed outlet and the UPS's own cord to the wall:
+    the UPS takes over the rack's supply. `aux_strips` adds strips on the
+    rear left rail, each fed as named: "ups-backed" (the UPS's next backed
+    outlet), "ups-bypass" (its pass-through, surge-only outlet: loads that
+    need no battery) or "wall" (its own cord to the wall)."""
     def depth(row):
         return max(float(np.subtract(*machine_box(machine.build_graph())[::-1])[2]) for _name, machine in row)
 
     rows = sorted(rows, key=depth, reverse=True)
-    used = sum(max(machine_front_units(machine) for _name, machine in row) for row in rows)
+    floor_rows = list(floor_rows)
+    floor_used = sum(max(machine_front_units(machine) for _name, machine in row) for row in floor_rows)
+    used = sum(max(machine_front_units(machine) for _name, machine in row) for row in rows) + floor_used
     if used > units:
         raise ValueError(f"{identity}: its rows take {used}U of a {units}U rack")
     walled = rack_style == "enclosed" or cabinet is not None
@@ -300,16 +314,24 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     if (walled or passage == "patch-panel") and cabled and patches:
         if used == units:                                  # no free unit: the rack grows one for the brush
             units += 1
-        brush_u = (units - used - 1) if cabinet is not None else used
+        brush_u = (units - (used - floor_used) - 1) if cabinet is not None else used
     frame = rack.equipment_rack(units, style=rack_style)
     placements = [Placement("rack", frame, (0.0, 0.0, 0.0))]
     u = 0
     if cabinet is not None:
         u = units - used
         enclosure = rack_cabinet.rack_cabinet(units, door_open_deg=float(cabinet))
-        enclosure.parts += rack_cabinet.blank_panels("rack-cabinet", 0, u if brush_u is None else brush_u)
+        u = units - (used - floor_used)
+        enclosure.parts += rack_cabinet.blank_panels("rack-cabinet", floor_used, u if brush_u is None else brush_u)
         placements.append(Placement("cabinet", enclosure, (0.0, 0.0, 0.0)))
-    for row in rows:
+    order = [(row, None) for row in rows]
+    if floor_rows:
+        order = [(row, k) for k, row in enumerate(floor_rows)] + order
+        top_u = u if cabinet is not None else floor_used
+        u = 0
+    for row, floor_k in order:
+        if floor_rows and floor_k is None and u < top_u:
+            u = top_u                          # the floor rows done: on to the rest
         tallest = 0
         for name, machine in row:
             front = next(n for n in machine.build_graph()["nodes"]
@@ -340,11 +362,15 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         placements.append(Placement(name, m, (x, 0.0, 0.01 - m_front)))
     # the mains: a zero-U strip on the rear right rail, its circuit the law
     # every instrument's inlet meets on its cord (rack_power)
-    strip = rack_power.power_strip(units * lab.RACK_U,
-                                   x=0.5 * lab.RACK_OPENING + 0.5 * rack.RAIL_FACE,
-                                   z=-rack.REAR_RAILS - rack.RAIL_SHEET - rack_power.STRIP_HALF[2],
+    strip_z = -rack.REAR_RAILS - rack.RAIL_SHEET - rack_power.STRIP_HALF[2]
+    strip = rack_power.power_strip(units * lab.RACK_U, x=0.5 * lab.RACK_OPENING + 0.5 * rack.RAIL_FACE, z=strip_z,
                                    bottom=rack.bottom_of_units())
     placements.append(Placement("power_strip", strip, (0.0, 0.0, 0.0)))
+    for k, _feed in enumerate(aux_strips):            # added strips down the rear left rail
+        extra = rack_power.power_strip(units * lab.RACK_U, x=-(0.5 * lab.RACK_OPENING + 0.5 * rack.RAIL_FACE) + 0.05 * k,
+                                       z=strip_z - 0.05 * k, bottom=rack.bottom_of_units(),
+                                       identity=f"aux-strip-{k}", law=False, side="aux-output")
+        placements.append(Placement(f"aux_strip_{k}", extra, (0.0, 0.0, 0.0)))
     doc = compose(placements)
     doc.update(identity=identity, label=label, setup=dict(setup or {}), views=rack_views(doc, units, cabinet))
     if not cabled:
@@ -408,11 +434,36 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     doc = compose([*placements, *cables, *power, *earth])
     strip_nodes = [n for n in doc["nodes"] if n["identity"].startswith("power_strip/") or
                    n["identity"].endswith("power-strip.body")]
-    if strip_nodes:                       # the strip's breaker and its cord to the wall
+    if strip_nodes:                       # the strip's breaker and its cord: into the UPS if there is one, else the wall
         from light_table_parts import _machine
-        supply = _machine("strip_supply", "Strip supply", "The strip's breaker and its cord to the wall.")
-        supply.parts = rack_power.strip_supply(strip_nodes)
-        doc = compose([*placements, *cables, *power, *earth, Placement("strip_supply", supply, (0.0, 0.0, 0.0))])
+        feeds = []
+        ups_out = rack_power.ups_outlets(doc)
+        backed = [o for o in ups_out if o[2]]
+        bypass = [o for o in ups_out if not o[2]]
+        supply = _machine("strip_supply", "Strip supply", "The strip's breaker and its cord.")
+        if backed:
+            supply.parts = rack_power.strip_feed(strip_nodes, backed.pop(0))
+            ups_nodes = [n for n in doc["nodes"] if n.get("mains_input")]
+            wall = _machine("ups_supply", "UPS supply", "The UPS's own cord to the wall.")
+            wall.parts = rack_power.ups_wall_cord(ups_nodes)
+            feeds.append(Placement("ups_supply", wall, (0.0, 0.0, 0.0)))
+        else:
+            supply.parts = rack_power.strip_supply(strip_nodes)
+        feeds.append(Placement("strip_supply", supply, (0.0, 0.0, 0.0)))
+        for k, feed in enumerate(aux_strips):
+            nodes_k = [n for n in doc["nodes"] if n["identity"].startswith(f"aux_strip_{k}/")]
+            m_k = _machine(f"aux_strip_{k}_supply", f"Added strip {k + 1} supply", f"Its cord: {feed}.")
+            pool = backed if feed == "ups-backed" else bypass if feed == "ups-bypass" else []
+            if pool:
+                m_k.parts = rack_power.strip_feed(nodes_k, pool.pop(0), prefix=f"aux-strip-{k}")
+            else:
+                if feed != "wall":
+                    raise ValueError(f"{identity}: no free {feed} outlet for added strip {k + 1}")
+                m_k.parts = [p for p in rack_power.strip_supply(nodes_k, run_m=0.7 + 0.1 * k)]
+                for p in m_k.parts:
+                    p.identity = p.identity.replace("power-strip.", f"aux-strip-{k}.")
+            feeds.append(Placement(f"aux_strip_{k}_supply", m_k, (0.0, 0.0, 0.0)))
+        doc = compose([*placements, *cables, *power, *earth, *feeds])
     rack_power.wire_strip(doc)
     rack_ground.wire_ground(doc)
     doc.update(identity=identity, label=label, setup=dict(setup or {}), views=rack_views(doc, units, cabinet))
