@@ -11,7 +11,7 @@ What it declares, per channel k (1-based):
   settings (the page and the circuit read them)  ch{k}_volts, ch{k}_current_limit, ch{k}_output
   readouts (what the powered circuit's law reports back)  ch{k}_volts_out, ch{k}_amps_out, ch{k}_cv, ch{k}_cc
   posts: ports "dc-{k}-positive" / "dc-{k}-negative", the + post carrying `supply_volts` and
-  `output_enabled` (the circuit it feeds reads its source from there)
+  `output_enabled` and `current_limit` (the circuit it feeds reads its source from there)
 
 The supply has no law of its own: a channel is the source node of whatever
 circuit its posts are wired into (the light table's drive law takes its volts
@@ -136,7 +136,7 @@ def dc_supply(*, channels=2, model="30V-3A", volts=(5.0, 12.0, 5.0), current_lim
             parts[2].material = led_parts.DARK.get(parts[2].material, parts[2].material)
         m.parts += parts
         m.lines += lines
-        source = {"supply_volts": v, "output_enabled": on, "supply_channel": k}
+        source = {"supply_volts": v, "output_enabled": on, "supply_channel": k, "current_limit": a}
         for name, px, polarity, label in (("pos", x + 0.034, "positive", "+"), ("neg", x + 0.052, "negative", "-")):
             role = (f"supply-{polarity}" if feed == k else f"dc-{k}-{polarity}")
             m.parts.append(_post(identity, f"ch{k}_{name}", px, ky + 0.004, face, polarity=polarity,

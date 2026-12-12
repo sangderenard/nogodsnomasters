@@ -91,3 +91,23 @@ def test_the_table_controls_are_on_the_knob_contract():
     pot = next(r for r in machine_obj.part_regions(studio_parts.studio_part("convenience-pot", ltp.convenience_pot(.35)))
                if r["role"] == "control")
     assert pot["setting"] == "pot_fraction" and abs(pot["pointer_angle_deg"] + 45.0) < 1e-9
+
+
+def test_the_supply_holds_its_current_limit():
+    """Below the draw, the supply is constant voltage; set under it, the whole network scales to the limit."""
+    p = dict(drive.PARAMS, laser_0_fitted=1.0, laser_1_fitted=1.0)
+
+    def solve(**kw):
+        sub = {sp.Symbol(k, real=True): v for k, v in dict(p, **kw).items()}
+        ls = next(iter(EQUATIONS[0].rhs.atoms(LinearSolve)))
+        x = np.linalg.solve(np.array(ls.matrix.subs(sub).tolist(), dtype=float),
+                            np.array(ls.rhs.subs(sub).tolist(), dtype=float).ravel())
+        component = {c: x[c.index] for e in EQUATIONS for c in e.rhs.atoms(LinearSolveComponent)}
+        return {str(e.lhs): float(e.rhs.xreplace(component).subs(sub)) for e in EQUATIONS}
+    free = solve()
+    assert free["supply_cv"] == 1.0 and free["supply_cc"] == 0.0
+    limit = 0.5 * free["supply_amps_out"]
+    held = solve(current_limit=limit)
+    assert abs(held["supply_amps_out"] - limit) < 1e-9 and held["supply_cc"] == 1.0 and held["supply_cv"] == 0.0
+    assert abs(held["laser_0_current_a"] - 0.5 * free["laser_0_current_a"]) < 1e-9
+    assert abs(held["supply_volts_out"] - 0.5 * free["supply_volts_out"]) < 1e-9

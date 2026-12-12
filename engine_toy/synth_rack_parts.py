@@ -427,7 +427,10 @@ def band_split(*, positions=None):
     m = fader_unit("band-split", "Band splitter",
                    "One input divided into ten octave bands by a crossover of a chosen slope, "
                    "each band to its own output at its fader's level.",
-                   {"module": "band_split", "stages": ["crossover"], "rows": "sample"},
+                   {"module": "band_rows", "stages": ["crossover"], "rows": "sample",
+                    "nodus_row": {"row": "band_rows.band_split_row", "batch": len(BANDS),
+                                  "request": "band_rows.row_request('band_split_row')",
+                                  "work": "a lane a band: its band pass, order from SLOPE"}},
                    knobs=[_level("input_level", "INPUT"), _switch("slope", "SLOPE dB", SLOPES)],
                    rear=_band_rear("out"), positions=positions)
     return m
@@ -438,7 +441,10 @@ def band_combine(*, positions=None):
     level, and a master LEVEL."""
     return fader_unit("band-combine", "Band combiner",
                       "Ten band inputs summed to one output, each at its fader's level.",
-                      {"module": "band_combine", "stages": ["sum"], "rows": "sample"},
+                      {"module": "band_rows", "stages": ["sum"], "rows": "sample",
+                       "nodus_row": {"row": "band_rows.band_combine_row", "batch": len(BANDS),
+                                     "request": "band_rows.row_request('band_combine_row')",
+                                     "work": "the band inputs at their faders, summed"}},
                       knobs=[_level(), _switch("phase", "PHASE", ("0", "180"), 60.0)],
                       rear=_band_rear("in"), positions=positions)
 
@@ -450,8 +456,11 @@ def fft_split(*, positions=None):
     return fader_unit("fft-split", "FFT band splitter",
                       "One input transformed frame by frame; the bins of each of ten octaves, "
                       "at their fader's level, resynthesised to their own output.",
-                      {"module": "fft_split", "stages": ["analyse", "mask", "resynthesise"],
-                       "rows": "frame"},
+                      {"module": "band_rows", "stages": ["analyse", "mask", "resynthesise"], "rows": "frame",
+                       "nodus_row": {"row": "band_rows.fft_split_row",
+                                     "around": ["nodus.fftfree forward", "nodus.fftfree inverse, ten lanes, overlap-add"],
+                                     "request": "band_rows.row_request('fft_split_row')",
+                                     "work": "each octave's bins at its fader, ten spectra a frame"}},
                       knobs=[_switch("fft_size", "SIZE", FFT_SIZES, 150.0),
                              _switch("window", "WINDOW", WINDOWS, 90.0),
                              _switch("overlap", "OVERLAP %", OVERLAPS, 60.0)],
@@ -464,8 +473,11 @@ def fft_combine(*, positions=None):
     return fader_unit("fft-combine", "FFT band combiner",
                       "Ten band inputs transformed, summed in the spectrum at their faders' "
                       "levels and resynthesised by overlap-add to one output.",
-                      {"module": "fft_combine", "stages": ["analyse", "sum", "resynthesise"],
-                       "rows": "frame"},
+                      {"module": "band_rows", "stages": ["analyse", "sum", "resynthesise"], "rows": "frame",
+                       "nodus_row": {"row": "band_rows.fft_combine_row",
+                                     "around": ["nodus.fftfree forward, ten lanes", "nodus.fftfree inverse, overlap-add"],
+                                     "request": "band_rows.row_request('fft_combine_row')",
+                                     "work": "the ten spectra at their faders, summed"}},
                       knobs=[_switch("fft_size", "SIZE", FFT_SIZES, 150.0),
                              _switch("window", "WINDOW", WINDOWS, 90.0), _level()],
                       rear=_band_rear("in"), cap="black_anodize", positions=positions)

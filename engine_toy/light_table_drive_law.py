@@ -16,6 +16,14 @@ the programmer's sense input) is a series-parallel ladder; its sense
 voltage is written here in its exact closed form, the same network
 `programmed_drive_circuit` solves for it.
 
+The supply holds its current limit (`current_limit`, the channel's CURRENT
+knob): the network is linear and resistive, so when the constant-voltage
+solve would draw more, the supply's regulator lowers its EMF until it
+draws the limit, and every node voltage and branch current scales by the
+same factor (limit / constant-voltage current). The supply's readouts are
+reported as `supply_volts_out` (at its posts), `supply_amps_out`, and its
+CV and CC lamps `supply_cv`, `supply_cc`.
+
 A channel with no lead plugged in (`laser_<k>_fitted` = 0) has its regulator
 open: its module nodes stay defined through the lead's copper and carry no
 current. The decoupling capacitors carry nothing at DC and are left out, as
@@ -34,7 +42,7 @@ from light_table_parts import kit
 #: the programmer's laser channels
 CHANNELS = 4
 
-PARAMS = dict(supply_v=kit("cps_supply_v"), output_enabled=1.0, source_ohm=0.01,
+PARAMS = dict(supply_v=kit("cps_supply_v"), output_enabled=1.0, source_ohm=0.01, current_limit=1e6,
               feed_positive_ohm=0.01, feed_return_ohm=0.01,
               module_ohm=kit("cps_supply_v") / kit("cps_supply_current_a"),
               operating_a=kit("cps_supply_current_a"), threshold_fraction=kit("cps_threshold_fraction"),
@@ -65,7 +73,13 @@ def circuit():
     branches = [("supply_source", "jack_pos", "gnd", 1 / source),
                 ("bench_positive", "jack_pos", "bus_pos", 1 / s("feed_positive_ohm")),
                 ("bench_return", "bus_neg", "gnd", 1 / s("feed_return_ohm"))]
-    outputs = {"supply_a": (supply * s("output_enabled") - phi("jack_pos")) / source}
+    drawn = (supply * s("output_enabled") - phi("jack_pos")) / source
+    # constant current: the whole linear network scaled by the factor that holds the limit
+    scale = sp.Min(1, s("current_limit") / sp.Max(drawn, 1e-12))
+    outputs = {"supply_a": scale * drawn, "supply_amps_out": scale * drawn,
+               "supply_volts_out": scale * phi("jack_pos"),
+               "supply_cc": sp.Piecewise((1, scale < 1), (0, True)),
+               "supply_cv": s("output_enabled") * sp.Piecewise((0, scale < 1), (1, True))}
     for k in range(CHANNELS):
         fitted = s(f"pot_{k}_fitted")
         fraction = sp.Min(1, sp.Max(0, s(f"laser_{k}_fraction") * (fitted * pot_sense(k) + 1 - fitted)))
@@ -80,7 +94,7 @@ def circuit():
                      (f"laser_positive_{k}", output, pos, 1 / s(f"laser_{k}_positive_ohm")),
                      (f"module_load_{k}", neg, pos, 1 / s("module_ohm")),
                      (f"laser_return_{k}", neg, "bus_neg", 1 / s(f"laser_{k}_return_ohm"))]
-        current = (phi(pos) - phi(neg)) / s("module_ohm")
+        current = scale * (phi(pos) - phi(neg)) / s("module_ohm")
         outputs[f"laser_{k}_current_a"] = current
         # optical power over nominal: zero below the lasing threshold, linear to the operating current
         outputs[f"laser_{k}_gain"] = sp.Max(0, (current - s("threshold_fraction") * s("operating_a"))

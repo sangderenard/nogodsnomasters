@@ -23,7 +23,7 @@ def test_the_distributor_listens_on_its_input_channel():
     for rack in (False, True):
         m = fp.sync_distributor(outputs=8, rack=rack, in_channel=11, analysis_tap=not rack)
         nodes = _nodes(m)
-        law = next(n for n in nodes if (n.get("law") or {}).get("module") == "sync_distributor_law")["law"]
+        law = next(n for n in nodes if (n.get("law") or {}).get("module") == "sync_rows")["law"]
         assert law["parameters"]["in_channel"] == 11.0
         dip = next(n for n in nodes if n.get("law_column") == "in_channel" and "control_value" in n)
         assert dip["control_value"] == 10 and dip["control_label"] == "RX CH 11"

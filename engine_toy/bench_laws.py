@@ -69,6 +69,13 @@ KIND_PARAMETERS = {
     "triple-oscillator": dict,
     "matrix-mixer": dict,
     "fft-analyser": dict,
+    # machines whose work is a Nodus row: their parameters travel with the row (bench_laws' nodus_rows)
+    "sync-distributor": dict,
+    "sync-distributor-rack": dict,
+    "band-split": dict,
+    "band-combine": dict,
+    "fft-split": dict,
+    "fft-combine": dict,
 }
 
 

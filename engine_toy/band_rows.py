@@ -1,0 +1,137 @@
+"""The synth rack's band and FFT units as Nodus rows (synth_rack_parts: band_split, band_combine, fft_split,
+fft_combine): AbstractTensor row functions compiled to Nodus row tools, as the tone and hot-light rows are
+(hot_light_rows.write_row_request).
+
+  band splitter   band_split_row, a lane a band (BANDS, ten octaves): the input through a Butterworth band pass
+                  between the band's edges, its order from the SLOPE switch (12, 24, 48 dB/oct: one, two or four
+                  second-order sections a side, the rest passed through), at INPUT and the band's fader. One sample
+                  a tick; each section's two transposed direct-form states are columns carried tick to tick.
+  band combiner   band_combine_row: the ten band inputs at their faders' levels, summed, at LEVEL, inverted by
+                  PHASE 180.
+  FFT splitter    nodus.fftfree forward (fft_spectrogram.fftfree_config, complex half spectrum), then
+                  fft_split_row: the spectrum through each octave's bin weights at its fader's level, ten spectra
+                  a frame, then nodus.fftfree inverse over ten lanes, resynthesised by overlap-add.
+  FFT combiner    nodus.fftfree forward over the ten band inputs as lanes, fft_combine_row summing their spectra
+                  at the faders' levels and LEVEL, nodus.fftfree inverse by overlap-add.
+
+An octave band's bin weight is a raised-cosine crossover in log frequency, so adjacent bands' weights sum to one
+and the ten bands put back together are the input.
+"""
+import math
+
+import numpy as np
+
+#: the bands' centres (Hz): octaves from 31.25 Hz, as the faders are marked (synth_rack_parts.BANDS)
+CENTRES = tuple(31.25 * 2 ** k for k in range(10))
+SECTIONS = 4                                     # the most second-order sections a side (48 dB/oct)
+SLOPE_DB = (12, 24, 48)                          # the SLOPE switch's positions
+
+
+def _band_split_source():
+    args = ["x", "input_level", "level", "slope", "k_lo", "k_hi"]
+    args += [f"{side}{k}_{z}" for side in ("hp", "lp") for k in range(SECTIONS) for z in ("z1", "z2")]
+    lines = [f"def band_split_row({', '.join(args)}):",
+             "    pi = 3.141592653589793",
+             "    sections = ((slope - 0.5) * 1000000.0).clamp(min=0.0, max=1.0) + ((slope - 1.5) * 1000000.0).clamp(min=0.0, max=1.0) * 2.0 + 1.0",
+             "    order = 2.0 * sections",
+             "    y = x * input_level"]
+    outs = []
+    for side, kc in (("hp", "k_lo"), ("lp", "k_hi")):
+        for k in range(SECTIONS):
+            p = f"{side}{k}"
+            lines += [
+                f"    on_{p} = ((sections - {k + 0.5}) * 1000000.0).clamp(min=0.0, max=1.0)",
+                f"    q_{p} = 0.5 / ({(2 * k + 1) * 0.5} * pi / order).sin().clamp(min=0.000001)",
+                f"    n_{p} = 1.0 / (1.0 + {kc} / q_{p} + {kc} * {kc})",
+                f"    a1_{p} = 2.0 * ({kc} * {kc} - 1.0) * n_{p}",
+                f"    a2_{p} = (1.0 - {kc} / q_{p} + {kc} * {kc}) * n_{p}",
+            ]
+            if side == "hp":
+                lines += [f"    b0_{p} = n_{p}", f"    b1_{p} = -2.0 * n_{p}"]
+            else:
+                lines += [f"    b0_{p} = {kc} * {kc} * n_{p}", f"    b1_{p} = 2.0 * b0_{p}"]
+            lines += [
+                f"    f_{p} = b0_{p} * y + {p}_z1",
+                f"    {p}_z1n = (b1_{p} * y - a1_{p} * f_{p} + {p}_z2) * on_{p}",
+                f"    {p}_z2n = (b0_{p} * y - a2_{p} * f_{p}) * on_{p}",
+                f"    y = on_{p} * f_{p} + (1.0 - on_{p}) * y",
+            ]
+            outs += [f"{p}_z1n", f"{p}_z2n"]
+    lines.append(f"    return y * level, {', '.join(outs)}")
+    return "\n".join(lines) + "\n", tuple(args), ("out",) + tuple(o.replace("_z1n", "_z1_next").replace("_z2n", "_z2_next")
+                                                          for o in outs)
+
+
+BAND_SPLIT_SOURCE, BAND_SPLIT_INPUTS, BAND_SPLIT_OUTPUTS = _band_split_source()
+
+BAND_COMBINE_SOURCE = '''
+def band_combine_row(x, level, master, phase):
+    sign = 1.0 - 2.0 * ((phase - 0.5) * 1000000.0).clamp(min=0.0, max=1.0)
+    return (x * level).sum(dim=0, keepdim=True) * master * sign
+'''
+BAND_COMBINE_INPUTS = ("x", "level", "master", "phase")
+BAND_COMBINE_OUTPUTS = ("out",)
+
+FFT_SPLIT_SOURCE = '''
+def fft_split_row(re, im, weight, level):
+    g = weight * level
+    return g * re, g * im
+'''
+FFT_SPLIT_INPUTS = ("re", "im", "weight", "level")
+FFT_SPLIT_OUTPUTS = ("band_re", "band_im")
+
+FFT_COMBINE_SOURCE = '''
+def fft_combine_row(re, im, weight, level, master):
+    g = weight * level
+    return (g * re).sum(dim=0) * master, (g * im).sum(dim=0) * master
+'''
+FFT_COMBINE_INPUTS = ("re", "im", "weight", "level", "master")
+FFT_COMBINE_OUTPUTS = ("out_re", "out_im")
+
+
+def edges(centre):
+    """A band's lower and upper edge (Hz): half an octave either side of its centre."""
+    return centre / math.sqrt(2.0), centre * math.sqrt(2.0)
+
+
+def prewarp(rate_hz):
+    """The band splitter's per-lane constants at `rate_hz`: each band's edges as bilinear tan(pi f / rate),
+    the upper edge held under Nyquist."""
+    lo = [math.tan(math.pi * edges(c)[0] / rate_hz) for c in CENTRES]
+    hi = [math.tan(math.pi * min(edges(c)[1], 0.45 * rate_hz) / rate_hz) for c in CENTRES]
+    return {"k_lo": lo, "k_hi": hi}
+
+
+def bin_weights(size, rate_hz):
+    """[10, size/2 + 1]: each octave band's weight on each bin of a `size`-point half spectrum. A raised-cosine
+    crossover over an octave in log frequency between neighbouring centres; below the first centre the first
+    band takes everything, above the last the last does, so every bin's weights sum to one."""
+    f = np.arange(size // 2 + 1) * rate_hz / size
+    octave = np.log2(np.maximum(f, 1e-9) / CENTRES[0])          # 0 at the first centre, 1 an octave up ...
+    w = np.zeros((len(CENTRES), len(f)))
+    for k in range(len(CENTRES)):
+        d = octave - k
+        w[k] = np.where(np.abs(d) < 1.0, 0.5 + 0.5 * np.cos(np.pi * d), 0.0)
+    w[0][octave <= 0] = 1.0
+    w[-1][octave >= len(CENTRES) - 1] = 1.0
+    return w
+
+
+def row_request(entry, output_dir, *, size=1024, turing_root=None, backend="llvm"):
+    """Write the Nodus row-tool request for one of this module's rows -> its path."""
+    import hot_light_rows
+    bands, bins = len(CENTRES), size // 2 + 1
+    table = {
+        "band_split_row": (BAND_SPLIT_SOURCE, BAND_SPLIT_INPUTS, BAND_SPLIT_OUTPUTS, bands, {}),
+        "band_combine_row": (BAND_COMBINE_SOURCE, BAND_COMBINE_INPUTS, BAND_COMBINE_OUTPUTS, bands,
+                             {"master": [1], "phase": [1], "out": [1]}),
+        "fft_split_row": (FFT_SPLIT_SOURCE, FFT_SPLIT_INPUTS, FFT_SPLIT_OUTPUTS, bins,
+                          {"weight": [bands, bins], "level": [bands, 1], "band_re": [bands, bins],
+                           "band_im": [bands, bins]}),
+        "fft_combine_row": (FFT_COMBINE_SOURCE, FFT_COMBINE_INPUTS, FFT_COMBINE_OUTPUTS, bins,
+                            {"re": [bands, bins], "im": [bands, bins], "weight": [bands, bins],
+                             "level": [bands, 1], "master": [1]}),
+    }
+    source, inputs, outputs, batch, shapes = table[entry]
+    return hot_light_rows.write_row_request(entry, source, inputs, outputs, batch, output_dir,
+                                            turing_root=turing_root, backend=backend, shapes=shapes)

@@ -158,7 +158,10 @@ def sync_distributor(*, outputs=4, channels=None, enabled=None, delays_ms=None, 
     width = 0.5 * (outputs + 2) * COLUMN_PITCH + 0.012          # an input column, a test column, the outputs
     front_half = (width, 0.046)
     depth = 0.075
-    law = {"module": "sync_distributor_law", "stages": ["sync"],
+    law = {"module": "sync_rows", "stages": ["sync"],
+           "nodus_row": {"row": "sync_rows.sync_row", "batch": outputs,
+                         "request": f"sync_rows.row_request(batch={outputs})",
+                         "work": "a lane an output: its contact, pre-flash, FIRED and ARMED"},
            "parameters": {**{f"out_{k + 1}_enabled": float(enabled[k]) for k in range(outputs)},
                           **{f"out_{k + 1}_channel": float(channels[k]) for k in range(outputs)},
                           **{f"out_{k + 1}_delay_ms": float(delays_ms[k]) for k in range(outputs)},

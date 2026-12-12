@@ -539,6 +539,7 @@ def wire_drive(doc, pot_fractions=None, remote_pot_fractions=None):
     params = console["law"].setdefault("parameters", {})
     params.update(supply_v=float(supply["supply_volts"]),
                   output_enabled=1.0 if supply.get("output_enabled", True) else 0.0,
+                  current_limit=float(supply.get("current_limit", 1e6)),
                   feed_positive_ohm=copper("bench-feed", "positive"),
                   feed_return_ohm=copper("bench-feed", "return"),
                   pot_sense_ohm=float(console["pot_sense_input_ohm"]))

@@ -78,20 +78,32 @@ ROWS = {"dimmer_row": (DIMMER_SOURCE, DIMMER_INPUTS, DIMMER_OUTPUTS, dimmer_law.
         "tungsten_row": (TUNGSTEN_SOURCE, TUNGSTEN_INPUTS, TUNGSTEN_OUTPUTS, 1)}
 
 
-def row_request(entry, output_dir, *, batch=None, turing_root="/home/user/Turing", backend="llvm"):
+def row_request(entry, output_dir, *, batch=None, turing_root=None, backend="llvm"):
     """Write the Nodus row-tool request for row `entry` -> its path. Compile it
     with nodus/tools/turing_row_tool_compiler.py --request <path>."""
     source, inputs, outputs, lanes = ROWS[entry]
-    batch = batch or lanes
+    return write_row_request(entry, source, inputs, outputs, batch or lanes, output_dir,
+                             turing_root=turing_root, backend=backend)
+
+
+def write_row_request(entry, source, inputs, outputs, batch, output_dir, *, turing_root=None, backend="llvm",
+                      shapes=None):
+    """Write the Nodus row-tool request for the AbstractTensor row function `entry` in `source`, every column
+    float64 of shape [batch] unless `shapes` names another for it -> its path. turing_root defaults to
+    TURING_ROOT, else the turing beside the workspace."""
+    shapes = shapes or {}
+    shape = lambda n: list(shapes.get(n, [batch]))  # noqa: E731
+    import os
+    turing_root = Path(turing_root or os.environ.get("TURING_ROOT") or Path(__file__).resolve().parents[1] / "turing")
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
-    contract = yaml.safe_load((Path(turing_root) / "extraction_contracts" / "program_extraction.yaml").read_text())
+    contract = yaml.safe_load((turing_root / "extraction_contracts" / "program_extraction.yaml").read_text())
     contract["program_abi"] = {"records": {}, "bindings": [], "values": [
-        {"function": entry, "parameter": n, "storage": "span", "dtype": "float64", "rank": 1,
-         "shape": [batch], "python_type": TENSOR_TYPE} for n in inputs]}
+        {"function": entry, "parameter": n, "storage": "span", "dtype": "float64", "rank": len(shape(n)),
+         "shape": shape(n), "python_type": TENSOR_TYPE} for n in inputs]}
     (out / f"{entry}.contract.yaml").write_text(yaml.safe_dump(contract))
-    columns = [{"name": n, "role": "input", "dtype": "f64", "shape": [batch]} for n in inputs]
-    columns += [{"name": n, "role": "output", "dtype": "f64", "shape": [batch]} for n in outputs]
+    columns = [{"name": n, "role": "input", "dtype": "f64", "shape": shape(n)} for n in inputs]
+    columns += [{"name": n, "role": "output", "dtype": "f64", "shape": shape(n)} for n in outputs]
     request = {"source_text": source, "row_entry": entry, "columns": columns, "backend": backend,
                "output_dir": str(out / "product"), "turing_root": str(turing_root),
                "extraction_contract": str(out / f"{entry}.contract.yaml"), "allow_uncompiled": False}
