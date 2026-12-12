@@ -97,10 +97,10 @@ def switch(*, name="switch", ports=8, lit=(1, 2, 3, 4, 5, 6)):
                                          units=1, depth=0.12, rated_w=15.0)
     m.attributes = dict(getattr(m, "attributes", {}) or {})
     m.attributes["switch"] = sw.record()
-    x0 = cx - 0.040
+    import rack_network                                   # its ports under a patch panel's, cord for cord
     for k in range(ports + 1):
         uplink = k == ports
-        x = x0 + k * 0.017 + (0.012 if uplink else 0.0)
+        x = cx + rack_network._port_x(k if not uplink else rack_network.PORTS - 1)
         jack = cbin.modular_jack(f"{name}.port_{k + 1}", (x, cy - 0.001, face), Z, Y, positions=8)
         jack[0].attributes.update({"control_label": "UPLINK" if uplink else str(k + 1),
                                    "switch_port": {"number": k + 1, "uplink": uplink,
@@ -197,7 +197,7 @@ def console(*, name="console", drawer_out=0.16, lines=None):
                                                      (px + 0.08, sy + 0.01, pz - depth + 0.02)], 0.002,
                               "pvc-grey-light", role="cable"))
     m.attributes = dict(getattr(m, "attributes", {}) or {})
-    m.attributes["console"] = {"terminal": "10.40.0.11", "keyboard": "us-104", "drawer_out_m": drawer_out}
+    m.attributes["console"] = {"terminal": "the server's console (video, keyboard)", "keyboard": "us-104", "drawer_out_m": drawer_out}
     return m
 
 

@@ -25,6 +25,7 @@ import crt_bench
 import lab_instrument as lab
 import led_parts
 import print_labels
+import rack_network
 import server_parts
 import synth_rack_parts as srp
 
@@ -436,16 +437,19 @@ def winder(*, spools=SPOOLS, feeding=2, length_mm=150, tray_out=0.10):
 # ---------------------------------------------------------------------
 def fabricator_rack(*, cabled=True):
     """The fabricator rack, top down: the console shelf (a terminal standing on it, its keyboard drawer), the
-    switch, the chip programmer, the winder, the server, the assembler, the etcher; every machine on the switch
+    RJ45 patch panel, the switch, the chip programmer, the winder, the server, the assembler, the etcher; every machine on the switch
     (network.fabricator_network)."""
     import chip_programmer
     rows = [[("etcher", etcher())], [("assembler", assembler())], [("server", server_parts.server())],
             [("winder", winder())], [("programmer", chip_programmer.chip_programmer())],
-            [("switch", server_parts.switch())], [("console", server_parts.console())]]
+            [("switch", server_parts.switch())],
+            [("patch", rack_network.patch_panel(labels=rack_network.labels()))],
+            [("console", server_parts.console())]]
     return crt_bench.racked_bench("fabricator-rack", "Fabricator rack",
                                   "the machines that make parts: program chips, etch boards, assemble and "
                                   "solder them, cut and strip wire; a server, a switch and a console serve them",
-                                  27, rows, [], cabled=cabled, rack_style="open", keep_order=True)
+                                  27, rows, [], cabled=cabled, rack_style="open", keep_order=True,
+                                  extras=rack_network.cabling)
 
 
 FABRICATOR_PARTS = {

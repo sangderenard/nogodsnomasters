@@ -135,8 +135,9 @@ def forward(switch_table: dict, in_port: int, data: bytes, ports: int):
 
 
 #: the fabricator rack's plan: who has which address, which switch port, what answers it
-FABRICATOR = (("server", "eth0", 10), ("console", "terminal", 11), ("programmer", "link", 20),
-              ("etcher", "net", 21), ("assembler", "net", 22), ("winder", "net", 23))
+#: (the console's terminal is the server's own: its video and keyboard, not a network port)
+FABRICATOR = (("server", "eth0", 10), ("programmer", "link", 20), ("etcher", "net", 21), ("assembler", "net", 22),
+              ("winder", "net", 23))
 
 
 def fabricator_network():
