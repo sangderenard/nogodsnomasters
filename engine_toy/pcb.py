@@ -1,0 +1,311 @@
+"""A machine's electronics as boards of chips joined by traces: the representation every lowering reads.
+
+A machine is one Nodus table. Its boards carry chips; every chip is a row of that table and every trace a field the
+rows share. Its connectors are where cables attach, and a cable is an edge between two tables: an EdgeTensorFifo
+whose contract is spelled here in the FIFO's own terms.
+
+  Signal   what a trace or cable carries, per frame packet: element type, lanes, frame (samples a packet), rate.
+           A complex element (c128) is carried as paired f64 lanes (re, im), as Turing's compiled nodal solver
+           carries phasors, so a c128 signal of L lanes is 2L f64 elements a sample.
+  Chip     one of three kinds, each lowering one way:
+             sympy   a compiled law row (SymPy -> LLVM), stepped once a sample over the frame
+             linear  a law row whose body is one linear solve (Turing's nodal solver for complex networks)
+             nodus   an existing or compiled Nodus row (a row tool such as the batched tone row, nodus.fftfree, ...)
+           A chip names its pins and each pin's Signal; `state` pins are carried from tick to tick by the table.
+  Trace    one writer pin to one or more reader pins on the same machine, all of one Signal. A field of the table.
+  Connector  a board pin brought out to a panel jack: the place a cable attaches. Its Signal is the cable's.
+  Fifo     a cable's edge contract: stride (f64 elements a packet), slots, keep (0: a full ring refuses the write,
+           lossless KPN backpressure; k > 0: keep the newest k, the oldest dropped), readers, and the latency it costs.
+  Schedule a table's contract: its period (frame / rate), its class (realtime, normal, background), its deadline,
+           and the order its rows run in (traces sorted writer before reader; a loop must pass through a state pin).
+
+`plan(bench)` checks every trace and cable (types, lanes, frames, rates must agree), orders each table's rows and
+derives every table's schedule and every cable's FIFO. Nothing here runs a signal: it is the schematic the Nodus
+lowering is built from, so a photo, a cable's jacket and the scheduler all read the same contract.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from math import ceil
+
+ELEMENTS = {"f64": 1, "c128": 2}            # f64 elements a sample-lane carries
+CHIP_KINDS = ("sympy", "linear", "nodus")
+CLASSES = ("realtime", "normal", "background")
+DIRECTIONS = ("in", "out", "state")
+
+
+@dataclass(frozen=True)
+class Signal:
+    element: str = "f64"
+    lanes: int = 1
+    frame: int = 1             # samples in one packet
+    rate_hz: float = 48000.0   # samples a second
+    meaning: str = "voltage"   # voltage, control, spectrum, lane, ... (what a reader may assume)
+
+    def __post_init__(self):
+        if self.element not in ELEMENTS:
+            raise ValueError(f"unknown element {self.element!r}: one of {sorted(ELEMENTS)}")
+        if self.lanes < 1 or self.frame < 1 or self.rate_hz <= 0:
+            raise ValueError(f"a signal needs lanes, frame >= 1 and a positive rate: {self}")
+
+    @property
+    def stride(self) -> int:
+        """f64 elements in one packet: the FIFO's stride."""
+        return ELEMENTS[self.element] * self.lanes * self.frame
+
+    @property
+    def period_s(self) -> float:
+        return self.frame / self.rate_hz
+
+    def legend(self) -> str:
+        return f"{self.meaning} {self.element}x{self.lanes} /{self.frame} @{self.rate_hz:g}"
+
+
+@dataclass(frozen=True)
+class Pin:
+    name: str
+    direction: str
+    signal: Signal
+
+    def __post_init__(self):
+        if self.direction not in DIRECTIONS:
+            raise ValueError(f"pin {self.name!r}: direction {self.direction!r} not in {DIRECTIONS}")
+
+
+@dataclass
+class Chip:
+    name: str
+    kind: str
+    pins: tuple
+    source: str = ""            # the law module, row tool id or row request that builds it
+    batch: int = 1              # instances in one row (the triple oscillator's tone row: 3)
+    settings: dict = field(default_factory=dict)   # stateful parameters (pots, switches) held by the row
+
+    def __post_init__(self):
+        if self.kind not in CHIP_KINDS:
+            raise ValueError(f"chip {self.name!r}: kind {self.kind!r} not in {CHIP_KINDS}")
+        names = [p.name for p in self.pins]
+        if len(names) != len(set(names)):
+            raise ValueError(f"chip {self.name!r} names a pin twice")
+
+    def pin(self, name) -> Pin:
+        for p in self.pins:
+            if p.name == name:
+                return p
+        raise KeyError(f"chip {self.name!r} has no pin {name!r}")
+
+
+@dataclass
+class Trace:
+    writer: str                 # "chip.pin"
+    readers: tuple              # ("chip.pin", ...)
+
+
+@dataclass
+class Connector:
+    name: str                   # the panel jack's name
+    pin: str                    # "chip.pin" it brings out
+    part: str = ""              # the panel part's identity (the jack in the mesh)
+    kind: str = "bnc"           # bnc, rca, de9, ...
+
+
+@dataclass
+class Board:
+    name: str
+    chips: list
+    traces: list = field(default_factory=list)
+
+
+@dataclass
+class Machine:
+    name: str
+    boards: list
+    connectors: list = field(default_factory=list)
+    klass: str = "normal"       # realtime, normal, background
+
+    def chips(self) -> dict:
+        out = {}
+        for b in self.boards:
+            for c in b.chips:
+                if c.name in out:
+                    raise ValueError(f"{self.name}: chip {c.name!r} on two boards")
+                out[c.name] = c
+        return out
+
+
+@dataclass
+class Cable:
+    writer: str                 # "machine.connector"
+    reader: str
+    slots: int = 0              # 0: derive (enough for the reader's frame plus one packet in flight)
+    keep: int = 0               # 0 lossless; k > 0 keep the newest k
+
+
+@dataclass
+class Bench:
+    machines: list
+    cables: list = field(default_factory=list)
+
+
+# --------------------------------------------------------------------------------------------- the derived contracts
+@dataclass(frozen=True)
+class Fifo:
+    writer: str
+    reader: str
+    signal: Signal
+    stride: int
+    slots: int
+    keep: int
+    packets_per_read: int        # reader frame / writer frame: packets the reader takes a tick
+    latency_s: float
+
+    def legend(self) -> str:
+        """What the cable's jacket says: its queue and what it carries."""
+        queue = "KPN LOSSLESS" if self.keep == 0 else f"NEWEST {self.keep}"
+        return f"{queue} | {self.signal.legend()} | {self.slots} slots"
+
+
+@dataclass(frozen=True)
+class Schedule:
+    machine: str
+    klass: str
+    period_s: float
+    deadline_s: float
+    rows: tuple                  # chip names in run order
+    fields: tuple                # trace fields of the table: (name, Signal)
+    state: tuple                 # fields the table carries tick to tick
+
+
+def _split(ref):
+    head, _, tail = ref.partition(".")
+    if not tail:
+        raise ValueError(f"{ref!r} is not 'name.pin'")
+    return head, tail
+
+
+def _same(a: Signal, b: Signal, where: str):
+    if (a.element, a.lanes, a.rate_hz, a.meaning) != (b.element, b.lanes, b.rate_hz, b.meaning):
+        raise ValueError(f"{where}: {a.legend()} meets {b.legend()}")
+
+
+def _order(machine: Machine) -> tuple:
+    """Rows in run order: every writer before its readers; a loop must pass through a state pin."""
+    chips = machine.chips()
+    after = {n: set() for n in chips}           # chip -> chips that must run before it
+    for b in machine.boards:
+        for t in b.traces:
+            wc, wp = _split(t.writer)
+            if chips[wc].pin(wp).direction == "state":
+                continue                         # a state pin is last tick's value: no ordering
+            for r in t.readers:
+                rc, _ = _split(r)
+                if rc != wc:
+                    after[rc].add(wc)
+    order, done = [], set()
+    while len(order) < len(chips):
+        ready = sorted(n for n in chips if n not in done and after[n] <= done)
+        if not ready:
+            loop = sorted(n for n in chips if n not in done)
+            raise ValueError(f"{machine.name}: a loop through {loop} has no state pin: carry one value a tick, "
+                             "or solve the loop inside one linear chip")
+        for n in ready:
+            order.append(n)
+            done.add(n)
+    return tuple(order)
+
+
+def schedule(machine: Machine) -> Schedule:
+    chips = machine.chips()
+    fields, state = [], []
+    for b in machine.boards:
+        for t in b.traces:
+            wc, wp = _split(t.writer)
+            w = chips[wc].pin(wp)
+            if w.direction == "in":
+                raise ValueError(f"{machine.name}: trace from input pin {t.writer}")
+            for r in t.readers:
+                rc, rp = _split(r)
+                p = chips[rc].pin(rp)
+                if p.direction == "out":
+                    raise ValueError(f"{machine.name}: trace into output pin {r}")
+                _same(w.signal, p.signal, f"{machine.name} trace {t.writer} -> {r}")
+                if w.signal.frame != p.signal.frame:
+                    raise ValueError(f"{machine.name} trace {t.writer} -> {r}: frame {w.signal.frame} meets "
+                                     f"{p.signal.frame} on one board; reframe it with a chip")
+            fields.append((t.writer, w.signal))
+            if w.direction == "state":
+                state.append(t.writer)
+    ticks = [p.signal.period_s for c in chips.values() for p in c.pins]
+    period = min(ticks) if ticks else 0.0
+    deadline = {"realtime": period, "normal": 4 * period, "background": float("inf")}[machine.klass]
+    return Schedule(machine.name, machine.klass, period, deadline, _order(machine), tuple(fields), tuple(state))
+
+
+def _connector(bench: Bench, ref: str):
+    mname, cname = _split(ref)
+    for m in bench.machines:
+        if m.name == mname:
+            for c in m.connectors:
+                if c.name == cname:
+                    chip, pin = _split(c.pin)
+                    return m, c, m.chips()[chip].pin(pin)
+            raise KeyError(f"{mname} has no connector {cname!r}")
+    raise KeyError(f"no machine {mname!r}")
+
+
+def fifo(bench: Bench, cable: Cable) -> Fifo:
+    wm, wc, wp = _connector(bench, cable.writer)
+    rm, rc, rp = _connector(bench, cable.reader)
+    if wp.direction == "in" or rp.direction == "out":
+        raise ValueError(f"cable {cable.writer} -> {cable.reader} runs against its pins")
+    _same(wp.signal, rp.signal, f"cable {cable.writer} -> {cable.reader}")
+    if rp.signal.frame % wp.signal.frame:
+        raise ValueError(f"cable {cable.writer} -> {cable.reader}: the reader's frame {rp.signal.frame} is not a "
+                         f"whole number of the writer's {wp.signal.frame}")
+    per_read = rp.signal.frame // wp.signal.frame
+    # A realtime writer never waits on a slower reader: a lossless edge holds the reader's whole deadline of
+    # packets beyond one read, and a reader with no deadline (background) must keep only the newest.
+    need = per_read + 1
+    if wm.klass == "realtime" and rm.klass != "realtime":
+        if cable.keep == 0:
+            reader = schedule(rm)
+            if reader.deadline_s == float("inf"):
+                raise ValueError(f"cable {cable.writer} -> {cable.reader}: a realtime writer cannot wait on a "
+                                 "background reader; keep the newest packets (keep > 0)")
+            need = per_read + ceil(reader.deadline_s / wp.signal.period_s)
+    slots = cable.slots or need
+    if cable.slots and cable.slots < need:
+        raise ValueError(f"cable {cable.writer} -> {cable.reader}: {cable.slots} slots, but {need} are needed "
+                         "so the writer never waits")
+    latency = (slots * wp.signal.frame) / wp.signal.rate_hz
+    return Fifo(cable.writer, cable.reader, wp.signal, wp.signal.stride, slots, cable.keep, per_read, latency)
+
+
+@dataclass(frozen=True)
+class Plan:
+    schedules: tuple
+    fifos: tuple
+
+    def describe(self) -> str:
+        lines = []
+        for s in self.schedules:
+            lines.append(f"table {s.machine}: {s.klass}, every {s.period_s * 1e3:.3f} ms, deadline "
+                         f"{s.deadline_s * 1e3:.3f} ms")
+            lines.append(f"  rows   {' -> '.join(s.rows)}")
+            for name, sig in s.fields:
+                tag = " (state)" if name in s.state else ""
+                lines.append(f"  field  {name}: {sig.legend()}{tag}")
+        for f in self.fifos:
+            lines.append(f"edge {f.writer} -> {f.reader}: stride {f.stride}, slots {f.slots}, keep {f.keep}, "
+                         f"{f.packets_per_read} packet(s) a read, latency {f.latency_s * 1e3:.2f} ms")
+            lines.append(f"  jacket  {f.legend()}")
+        return "\n".join(lines)
+
+
+def plan(bench: Bench) -> Plan:
+    names = [m.name for m in bench.machines]
+    if len(names) != len(set(names)):
+        raise ValueError("two machines share a name")
+    schedules = tuple(schedule(m) for m in bench.machines)
+    fifos = tuple(fifo(bench, c) for c in bench.cables)
+    return Plan(schedules, fifos)

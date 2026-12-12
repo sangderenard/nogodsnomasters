@@ -84,3 +84,15 @@ Found by writing its origin (2026-12-12): it stops at the first missing law.
 | FFT analyser | names the `nodus.fftfree` row and writes its config; numpy is the reference | the row in its table, its config, work words and tensors as fields. The table takes it as is; what to extend is the machine path's own reading of stages: `machine-table.v1`'s `stage` line names a CPU law manifest (`read_machine_table`), and `machine_product.canvas_processes` refuses a tool row that is not `turing.law.*` |
 | Display | screen texture written by the Python reference | the analyser's spectrum column landing on the screen (as the scope's landings do) |
 | Scheduling | none declared | the analyser and display low or framed; oscillators and automator realtime |
+
+## The board representation (pcb.py)
+
+Every lowering reads `pcb.py`'s boards, not machine-specific code. A machine is one table; its boards'
+chips (sympy, linear, nodus) are its rows; its traces are the table's fields, each a `Signal` (element,
+lanes, frame, rate, meaning; c128 as paired f64 lanes). A cable is an `EdgeTensorFifo` whose contract
+comes from the two connectors' signals: stride (f64 elements a packet), slots, keep (0 lossless KPN
+backpressure, k > 0 newest k) and packets a read. `pcb.plan(bench)` checks every trace and cable, orders
+each table's rows (writer before reader; a loop must pass through a state pin or be solved inside one
+linear chip), and derives each table's period, class and deadline. A realtime writer never waits: its
+edge into a slower table holds that table's whole deadline, and a background reader must keep the newest.
+`pcb_synth.py` is the synth bench in this form.
