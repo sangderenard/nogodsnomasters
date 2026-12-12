@@ -62,3 +62,14 @@ def test_a_reader_frame_must_be_whole_packets():
              name="r")
     with pytest.raises(ValueError, match="whole number"):
         pcb.plan(Bench([w, r], [Cable("w.out", "r.in")]))
+
+
+def test_a_circuit_cable_joins_its_machines_into_one_table():
+    import pcb_studio
+    p = pcb.plan(pcb_studio.bench())
+    names = [s.machine for s in p.schedules]
+    assert "pack+head" in names and "camera" in names
+    joined = next(s for s in p.schedules if s.machine == "pack+head")
+    assert joined.rows == ("pack/bank", "head/reflector")
+    assert any(f[0] == "pack/bank.head" for f in joined.fields)
+    assert [(f.writer, f.reader) for f in p.fifos] == [("camera.x_sync", "pack.sync")]

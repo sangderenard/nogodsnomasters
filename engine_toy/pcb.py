@@ -139,6 +139,8 @@ class Cable:
     reader: str
     slots: int = 0              # 0: derive (enough for the reader's frame plus one packet in flight)
     keep: int = 0               # 0 lossless; k > 0 keep the newest k
+    circuit: bool = False       # True: a conductor of one circuit (a flash head's cable, a speaker lead): the two
+                                # machines' chips are solved in one table, the cable a trace, never a FIFO
 
 
 @dataclass
@@ -302,10 +304,51 @@ class Plan:
         return "\n".join(lines)
 
 
+def _joined(bench: Bench) -> list:
+    """Machines joined by circuit cables, merged: each group one Machine (one table), the cables its traces."""
+    by = {m.name: m for m in bench.machines}
+    group = {n: n for n in by}
+
+    def root(n):
+        while group[n] != n:
+            n = group[n]
+        return n
+    for c in bench.cables:
+        if c.circuit:
+            a, b = root(_split(c.writer)[0]), root(_split(c.reader)[0])
+            group[b] = a
+    members = {}
+    for n in by:
+        members.setdefault(root(n), []).append(n)
+    out = []
+    for head, names in members.items():
+        if len(names) == 1:
+            out.append(by[names[0]])
+            continue
+        klass = min((by[n].klass for n in names), key=CLASSES.index)
+        boards, connectors = [], []
+        for n in names:
+            m = by[n]
+            for b in m.boards:
+                chips = [Chip(f"{n}/{c.name}", c.kind, c.pins, c.source, c.batch, c.settings) for c in b.chips]
+                traces = [Trace(f"{n}/{t.writer}", tuple(f"{n}/{r}" for r in t.readers)) for t in b.traces]
+                boards.append(Board(f"{n}/{b.name}", chips, traces))
+            connectors += [Connector(f"{n}/{c.name}", f"{n}/{c.pin}", c.part, c.kind) for c in m.connectors]
+        wires = []
+        for c in bench.cables:
+            if c.circuit and root(_split(c.writer)[0]) == head:
+                _wm, wc, _ = _connector(bench, c.writer)
+                _rm, rc, _ = _connector(bench, c.reader)
+                wires.append(Trace(f"{_wm.name}/{wc.pin}", (f"{_rm.name}/{rc.pin}",)))
+        boards.append(Board("cables", [], wires))
+        out.append(Machine("+".join(names), boards, connectors, klass))
+    return out
+
+
 def plan(bench: Bench) -> Plan:
     names = [m.name for m in bench.machines]
     if len(names) != len(set(names)):
         raise ValueError("two machines share a name")
-    schedules = tuple(schedule(m) for m in bench.machines)
-    fifos = tuple(fifo(bench, c) for c in bench.cables)
+    schedules = tuple(schedule(m) for m in _joined(bench))
+    fifos = tuple(fifo(bench, c) for c in bench.cables if not c.circuit)
     return Plan(schedules, fifos)
