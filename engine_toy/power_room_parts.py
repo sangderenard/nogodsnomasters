@@ -40,6 +40,31 @@ def _drum(identity, at, axis, r, length, material, **attrs):
                        role=attrs.pop("role", "structure"), segments=32, **attrs)
 
 
+def start_terminals(identity, at, normal, up=(0.0, 1.0, 0.0), *, label, carries, flow):
+    """A two-position barrier strip for a generator's two-wire start pair: a black nylon base, its divider and two
+    nickel screw clamps (contacts "a" and "b"); dry contact, polarity free. -> its parts, the strip first."""
+    from assembly_ports import PartPort
+    n = np.asarray(normal, float) / np.linalg.norm(normal)
+    u = np.asarray(up, float)
+    v = np.cross(u, n)
+    at = np.asarray(at, float)
+    strip = cbin._box(identity, at + n * 0.005, (0.016, 0.009, 0.005), [v, u, n], "black-nylon",
+                      role="terminal-strip", connector="2-pos barrier strip", connector_gender="female",
+                      carries=carries, connector_flow=flow, control_label=label,
+                      label_region={"center_m": (at + u * 0.014 + n * 0.0003).tolist(), "half_extent_m": [0.016, 0.004],
+                                    "normal": n.tolist()})
+    parts = [strip, cbin._box(f"{identity}.divider", at + n * 0.012, (0.0008, 0.009, 0.002), [v, u, n],
+                              "black-nylon")]
+    for k, side in enumerate(("a", "b")):
+        c = at + v * (-0.008 + 0.016 * k) + n * 0.010
+        parts.append(cbin._lathe(f"{identity}.screw_{side}", c, n,
+                                 [[0.0, 0.0], [0.0, 0.0035], [0.0012, 0.0035], [0.0018, 0.0028], [0.0018, 0.0]],
+                                 "nickel-plate", segments=16))
+        strip.ports.append(PartPort(f"{identity}.{side}", identity, "signal-contact", c, n, 0.001, False,
+                                    fluid="signal", role="dry-contact"))
+    return parts
+
+
 def _enclosure(m, ident, w, h, d, *, material=GREY, hull="front-panel"):
     """A wall enclosure from the wall (z = 0) out: back, sides, top and bottom, and its door -> the door's face z."""
     hw, hh = 0.5 * w, 0.5 * h
@@ -68,7 +93,7 @@ def transfer_switch():
     w, h, d = 0.30, 0.40, 0.12
     door, face = _enclosure(m, ident, w, h, d)
     m.parts.append(_box(f"{ident}.board", (0.0, -0.02, 0.03), (0.11, 0.14, 0.0008), "fr4-laminate", "circuit-board",
-                        law={"module": "power_chain_law", "stages": ["transfer", "supply"], "rows": "frame"}))
+                        law={"module": "power_chain_law", "stages": ["start", "transfer", "supply", "meter"], "rows": "frame"}))
     for k, (name, colour, text) in enumerate((("utility", "green", "UTILITY"), ("generator", "amber", "GENERATOR"),
                                               ("inverter", "blue", "INVERTER"))):
         led = led_parts.led(ident, f"{name}_lamp", -0.08 + 0.08 * k, 0.12, face, colour,
@@ -86,7 +111,11 @@ def transfer_switch():
     m.parts.append(_box(f"{ident}.nameplate", (0.0, -0.11, face + 0.0003), (0.09, 0.03, 0.0003), "aluminium",
                         label_region={"center_m": [0.0, -0.11, face + 0.0006], "half_extent_m": [0.085, 0.025],
                                       "normal": [0.0, 0.0, 1.0]}, control_label="TRANSFER SWITCH 30A 120/240V"))
-    m.document = {"knockouts": {"bottom": [-0.09, 0.09], "top": [0.0], "left": [0.0]}, "size": [w, h, d]}
+    # the generator-start dry contact: a strip inside on the right wall, its pair leaving by its own knockout
+    m.parts += start_terminals(f"{ident}.gen_start", (0.5 * w - 0.002, -0.12, 0.5 * d), (-1.0, 0.0, 0.0),
+                               label="GEN START", carries="ats_start", flow="out")
+    m.document = {"knockouts": {"bottom": [-0.09, 0.09], "top": [0.0], "left": [0.0], "right_low": [0.5 * w, -0.12]},
+                  "size": [w, h, d]}
     return m
 
 
@@ -112,7 +141,16 @@ def inverter_charger():
                              0.009, 0.022, mat, role="dc-terminal", polarity=pol))
         m.parts.append(_drum(f"{ident}.stud_{'pos' if pol == '+' else 'neg'}", (x, -0.5 * h - 0.022, 0.08),
                              (0.0, -1.0, 0.0), 0.004, 0.012, "tinned-copper"))
-    m.document = {"lugs": {"+": [-0.06, -0.5 * h - 0.034, 0.08], "-": [0.0, -0.5 * h - 0.034, 0.08]},
+    # its auto-generator-start: the transfer switch's contact lands on AGS IN, paralleled with its own relay; START
+    # OUT is the pair on to the generator. Both strips on the underside beside the DC lugs (its sides are heatsink).
+    for k, (name, label, col, flow) in enumerate((("ags_in", "AGS IN", "ats_start", "in"),
+                                                  ("start_out", "GEN START", "gen_start", "out"))):
+        m.parts += start_terminals(f"{ident}.{name}", (0.09 + 0.05 * k, -0.5 * h - 0.001, 0.05),
+                                   (0.0, -1.0, 0.0), (0.0, 0.0, 1.0), label=label, carries=col, flow=flow)
+    m.parts.append(cbin._box(f"{ident}.ags_relay", (-0.12, -0.08, 0.05), (0.012, 0.008, 0.010), AX, "black-nylon",
+                             role="relay", relay={"coil_v": 12, "contact": "SPST-NO", "drives": "gen_start"}))
+    m.document = {"start_out": [0.14, -0.5 * h - 0.012, 0.05], "ags_in": [0.09, -0.5 * h - 0.012, 0.05],
+                  "lugs": {"+": [-0.06, -0.5 * h - 0.034, 0.08], "-": [0.0, -0.5 * h - 0.034, 0.08]},
                   "knockout": [0.12, -0.5 * h, 0.08], "size": [w, h, d]}
     return m
 
@@ -186,15 +224,18 @@ def generator():
                                         (0.0, 0.0, 1.0), amps=20)
     m.parts += cbin.push_breaker(f"{ident}.breaker", (px + 0.07, py + 0.06, face), (0.0, 0.0, 1.0), rating_a=30)
     sw = cbin._box(f"{ident}.switch", (px - 0.07, py + 0.06, face + 0.006), (0.010, 0.016, 0.006), AX,
-                   "cable-band-red", role="control-switch", control_role="gen_run", control_label="ON / OFF",
-                   control_positions=["OFF", "ON"], law_column="gen_run")
+                   "cable-band-red", role="control-switch", control_role="gen_mode", control_label="OFF  RUN  AUTO",
+                   control_positions=["OFF", "RUN", "AUTO"], law_column="gen_mode")
     m.parts.append(sw)
     m.parts.append(_box(f"{ident}.hour_meter", (px, py + 0.06, face + 0.004), (0.02, 0.012, 0.004),
                         "black_matte_paint", role="readout", readout={"column": "gen_hours", "format": "{:05.1f}"}))
+    m.parts += start_terminals(f"{ident}.start_in", (px - 0.09, py + 0.0, face), (0.0, 0.0, 1.0),
+                               label="2-WIRE START", carries="gen_start", flow="in")
     tl = (px + 0.06, py - 0.05, face)
     m.parts.append(_drum(f"{ident}.twist_lock", tl, (0.0, 0.0, 1.0), 0.022, 0.012, "ivory-nylon",
                          role="power-outlet", connector="NEMA L14-30R"))
-    m.document = {"cord_outlet": list(tl), "engine": GENERATOR_ENGINE}
+    m.document = {"cord_outlet": list(tl), "engine": GENERATOR_ENGINE,
+                  "start_in": [px - 0.09, py, face + 0.012]}
     return m
 
 
@@ -314,6 +355,24 @@ def power_room(batteries=4):
     run("inverter", [inv_ko - np.array((0.0, 0.024, 0.0)), (inv_ko[0], ts_bottom - 0.12, 0),
                      (ts_at[0] + 0.09, ts_bottom - 0.12, 0), (ts_at[0] + 0.09, ts_bottom - 0.024, 0)], "1/2",
         [(inv_ko, up), (np.array((ts_at[0] + 0.09, ts_bottom, off)), up)], [10, 10, 10])
+    # the start pair: the switch's contact to the inverter's AGS IN in its own 1/2" EMT (Class 2 wiring kept apart
+    # from the power conductors), then a two-wire start cable from the inverter's START OUT down the wall and
+    # across the floor to the generator's start terminals
+    sw_side = ts_at + np.array((0.15, -0.12, off - ts_at[2]))
+    ags_in = inv_at + np.array(inv.document["ags_in"]) * np.array((1, 1, 0)) + np.array((0.0, 0.0, off))
+    run("start_pair", [sw_side + np.array((0.024, 0.0, 0.0)), (sw_side[0] + 0.10, sw_side[1], 0),
+                       (sw_side[0] + 0.10, ags_in[1] - 0.22, 0), (ags_in[0], ags_in[1] - 0.22, 0),
+                       ags_in - np.array((0.0, 0.024, 0.0))], "1/2",
+        [(sw_side, np.array((-1.0, 0.0, 0.0))), (ags_in, np.array((0.0, 1.0, 0.0)))], [18, 18])
+    s_out = inv_at + np.array(inv.document["start_out"])
+    g_in = gen_at + np.array(gen.document["start_in"])
+    runs.parts.append(cbin._tube("power-room-conduit.start_cable",
+                                 [s_out, s_out + np.array((0.0, -0.05, 0.0)), (s_out[0], 0.012, s_out[2] + 0.03),
+                                  (s_out[0], 0.012, g_in[2] + 0.25), (g_in[0], 0.012, g_in[2] + 0.25),
+                                  g_in + np.array((0.0, -0.05, 0.08)), g_in],
+                                 0.0028, "cable-band-orange", sides=10,
+                                 cable={"kind": "18/2 two-wire start", "carries": "gen_start",
+                                        "connects": [f"{inv.identity}.start_out", f"{gen.identity}.start_in"]}))
     # a duplex box behind each rack at outlet height, chained along the wall from the switch's top
     boxes = []
     for k, (name, at, lo, hi) in enumerate(racks):

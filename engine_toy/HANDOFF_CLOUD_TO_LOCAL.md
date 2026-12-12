@@ -97,6 +97,19 @@ fault).
   generator, and `power-room`, which composes them on a wall with EMT, the 48 V car-battery bank and the outlet
   the rack's strip plugs into. The generator's ON/OFF (`gen_run`) is on the generator but read by the switch's
   law: it needs a control cable or a cross-machine binding, which the bench does not have yet.
+- **Power room** (`power_room_parts.py`, catalogue `power-room`): utility meter (`utility_kwh` from the law's
+  `meter` stage), transfer switch, inverter/charger, battery bank, a generator whose engine is the engine-sim
+  catalogue's `genset-420cc-ohv-single` (flyweight governor with droop, added to `engines.py` and
+  `engine_cycle_sim.py`; drawn from engine sim via `engine_bay.py`), and the synth, scope, fabricator and photo
+  racks on duplex boxes. EMT runs are fill-checked (`conduit_parts.fill`, 53/31/40 %).
+- **Generator two-wire start:** the transfer switch's dry contact (`ats_start`, closes `ats_start_delay_s` after
+  the utility drops) runs in its own 1/2" EMT (18 AWG, Class 2 apart from power) to the inverter/charger's
+  AGS IN, paralleled there with its own AGS relay (latches at `ags_start_v` 48 V, releases at `ags_stop_v` 54.4 V);
+  its START OUT (`gen_start`) goes by an 18/2 cable to the generator's 2-WIRE START strip. The generator switch is
+  OFF / RUN / AUTO (`gen_mode`). Law stage `start`. Rack UPSes are not linked: they have no generator-start relay.
+- **Open binding for whoever runs the power canvas:** the engine-sim crank and the law's `gen_rpm` /
+  `gen_shaft_nm` (engine rpm into the law, shaft torque back as crank load) are not wired between the two yet;
+  the room's `load_w` is still a flat 300 W rather than the racks' budgets.
 - **Cable factory inlines:** `cable_factory` now makes a BNC barrel, an inline 20 dB pad (its element carries the
   50-ohm T arms) and a ferrite (common-mode impedance, does not cut the run) besides the fuse; each adds a node.
   Inlines sit by length along the run. `cable-tray` shows them. Status of the whole plan:

@@ -42,7 +42,7 @@ BOX_DEPTH = 1.5 * INCH
 #: NEC Chapter 9: EMT's inside area (Table 4, in^2) and THHN/THWN-2 conductors' area by AWG (Table 5, in^2);
 #: the fill allowed: one conductor 53 %, two 31 %, three or more 40 % (Table 1)
 EMT_AREA_IN2 = {"1/2": 0.304, "3/4": 0.533, "1": 0.864}
-THHN_AREA_IN2 = {14: 0.0097, 12: 0.0133, 10: 0.0211, 8: 0.0366, 6: 0.0507, 4: 0.0824, 3: 0.0973, 2: 0.1158}
+THHN_AREA_IN2 = {18: 0.0055, 16: 0.0072, 14: 0.0097, 12: 0.0133, 10: 0.0211, 8: 0.0366, 6: 0.0507, 4: 0.0824, 3: 0.0973, 2: 0.1158}
 
 
 def fill(trade, conductors):

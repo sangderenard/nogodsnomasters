@@ -31,7 +31,22 @@ NOMINAL_V = 120.0
 LAW = LawSystem()
 dt = s("dt")
 utility_ok = s("utility_v") > 105
-gen_emf = s("gen_ke") * s("gen_rpm") * s("gen_run")
+# Generator start, as a real install wires it. The transfer switch's start contact closes while the utility is
+# out (after its start delay); the inverter/charger's auto-generator-start (AGS) relay latches closed when the bank
+# falls to ags_start_v and opens again once charging brings it up to ags_stop_v. The switch's pair lands on the
+# inverter's AGS input, paralleled with its own relay there, and one two-wire start cable runs on to the
+# generator: gen_start is the OR of the two. The generator's switch: 0 OFF, 1 RUN, 2 AUTO (runs while
+# gen_start is closed).
+LAW.let("utility_out_t_next", sp.Piecewise((0, utility_ok), (s("utility_out_t") + dt, True)))
+ats_start = s("utility_out_t") >= s("ats_start_delay_s")
+LAW.let("ags_latch_next", sp.Piecewise((1, s("bank_ocv") <= s("ags_start_v")), (0, s("bank_ocv") >= s("ags_stop_v")),
+                                       (s("ags_latch"), True)))
+LAW.let("ats_start", sp.Piecewise((1, ats_start), (0, True)))
+LAW.let("gen_start", sp.Piecewise((1, ats_start | (s("ags_latch") > 0.5)), (0, True)))
+gen_running = sp.Piecewise((1, sp.Eq(s("gen_mode"), 1)),
+                           (1, sp.Eq(s("gen_mode"), 2) & (ats_start | (s("ags_latch") > 0.5))), (0, True))
+LAW.let("gen_run", gen_running)
+gen_emf = s("gen_ke") * s("gen_rpm") * gen_running
 gen_ok = gen_emf > 108
 LAW.let("gen_ok_t_next", sp.Piecewise((s("gen_ok_t") + dt, gen_ok), (0, True)))
 bank_ok = s("bank_ocv") > s("bank_cutoff_v")
@@ -66,12 +81,14 @@ LAW.let("utility_kwh_next", s("utility_kwh") + sp.Piecewise((s("source_w") * dt 
 LAW.let("gen_shaft_nm", sp.Piecewise((p_out / (s("gen_eff") * sp.Max(s("gen_rpm") * 2 * sp.pi / 60, 1)),
                                       sp.Eq(src, 1)), (0, True)))
 
-STAGES = (("transfer", ["gen_ok_t_next", "source_next"]),
+STAGES = (("start", ["utility_out_t_next", "ags_latch_next", "ats_start", "gen_start", "gen_run"]),
+          ("transfer", ["gen_ok_t_next", "source_next"]),
           ("supply", ["panel_v", "load_a", "bank_a", "bank_v", "source_w", "gen_load", "gen_shaft_nm",
                       "utility_lamp", "generator_lamp", "inverter_lamp"]),
           ("meter", ["utility_kwh_next"]))
 
-PARAMS = dict(utility_v=120.0, utility_ohm=0.25, gen_run=0.0, gen_rpm=3600.0, gen_ke=0.0347, gen_ohm=0.35,
+PARAMS = dict(utility_v=120.0, utility_ohm=0.25, gen_mode=2.0, utility_out_t=0.0, ats_start_delay_s=3.0,
+              ags_latch=0.0, ags_start_v=48.0, ags_stop_v=54.4, ats_start=0.0, gen_start=0.0, gen_run=0.0, gen_rpm=3600.0, gen_ke=0.0347, gen_ohm=0.35,
               gen_rated_w=5500.0, gen_eff=0.88, gen_dwell_s=10.0, gen_ok_t=0.0, inverter_on=1.0, inverter_v=120.0,
               inverter_ohm=0.05, inverter_eff=0.92, bank_ocv=51.2, bank_r=0.02, bank_cutoff_v=42.0,
               charge_a=20.0, cv_v=56.4, charge_eff=0.90, load_w=300.0, source=0.0,
