@@ -12,6 +12,11 @@ For each track k (1 .. 4):
 and the stereo mix: MIX L and R sum each out_k panned by PAN k (-1 left .. 1 right, linear) times MASTER.
 
 The lamps: `rec_lamp_k` lit while armed, `play_lamp_k` while playing, `run_lamp` while the transport runs.
+
+The LINK port (a tape mixer's commands in, the deck's status out): `link_play` plays every track as ALL PLAY does,
+`link_arm` arms every track as ALL REC does, `link_stop` stops the transport whatever is latched, and
+`link_locate` sends the tape to `link_locate_to` seconds. The status back is `position`, `run_lamp` and
+`link_armed` (any track armed).
 """
 import sympy as sp
 
@@ -20,11 +25,15 @@ from crt_law_kit import LawSystem, s
 TRACKS = 4
 LAW = LawSystem()
 half = sp.Rational(1, 2)
-armed = [(s(f"rec_{k}") > half) | (s("rec_all") > half) for k in range(1, TRACKS + 1)]
-playing = [((s(f"play_{k}") > half) | (s("play_all") > half)) & ~armed[k - 1] for k in range(1, TRACKS + 1)]
+stopped = s("link_stop") > half
+armed = [((s(f"rec_{k}") > half) | (s("rec_all") > half) | (s("link_arm") > half)) & ~stopped
+         for k in range(1, TRACKS + 1)]
+playing = [((s(f"play_{k}") > half) | (s("play_all") > half) | (s("link_play") > half)) & ~armed[k - 1] & ~stopped
+           for k in range(1, TRACKS + 1)]
 running = sp.Or(*armed, *playing)
 advanced = s("position") + s("dt")
 LAW.let("position_next", sp.Piecewise(
+    (s("link_locate_to"), s("link_locate") > half),
     (sp.Piecewise((advanced - s("length"), (s("length") > 0) & (advanced >= s("length"))), (advanced, True)),
      running),
     (s("position"), True)))
@@ -41,14 +50,16 @@ for k in range(1, TRACKS + 1):
 LAW.let("mix_left", s("master")*mix_l)
 LAW.let("mix_right", s("master")*mix_r)
 LAW.let("run_lamp", sp.Piecewise((1, running), (0, True)))
+LAW.let("link_armed", sp.Piecewise((1, sp.Or(*armed)), (0, True)))
 
 TRACK_COLUMNS = [c for k in range(1, TRACKS + 1)
                  for c in (f"out_{k}", f"take_{k}", f"take_{k}_armed", f"rec_lamp_{k}", f"play_lamp_{k}")]
 STAGES = (("tracks", ["position_next", *TRACK_COLUMNS]),
-          ("mix", ["mix_left", "mix_right", "run_lamp"]))
+          ("mix", ["mix_left", "mix_right", "run_lamp", "link_armed"]))
 
 PARAMS = dict(position=0.0, length=0.0, play_all=0.0, rec_all=0.0, master=0.8, mix_left=0.0, mix_right=0.0,
-              run_lamp=0.0,
+              run_lamp=0.0, link_play=0.0, link_stop=0.0, link_arm=0.0, link_locate=0.0, link_locate_to=0.0,
+              link_armed=0.0,
               **{f"{c}_{k}": v for k in range(1, TRACKS + 1)
                  for c, v in (("play", 0.0), ("rec", 0.0), ("level", 0.8), ("pan", 0.0), ("in", 0.0),
                               ("out", 0.0), ("take", 0.0), ("rec_lamp", 0.0), ("play_lamp", 0.0))},

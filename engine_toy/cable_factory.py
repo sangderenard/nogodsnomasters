@@ -37,7 +37,7 @@ AWG = {0: (0.008252, 0.0003224, 0.0068), 2: (0.006544, 0.0005127, 0.0058), 4: (0
 #: a bolted or crimped joint's contact resistance (ohm): a post clamp on a
 #: clean post, a crimp, an Anderson contact's spring face
 CONTACT_OHM = {"post-clamp": 0.00020, "ring-lug": 0.00010, "sb50-contact": 0.00030, "crimp": 0.00005,
-               "rj45-plug": 0.020, "dupont-female": 0.010, "dupont-male": 0.010, "ferrule": 0.0005, "de9-plug": 0.010,
+               "rj45-plug": 0.020, "dupont-female": 0.010, "dupont-male": 0.010, "ferrule": 0.0005, "de9-plug": 0.010, "da15-plug": 0.010,
                "din5-plug": 0.010, "db25-plug": 0.010, "bnc-plug": 0.005, "breakout-boot": 0.0}
 #: a multicore's jacket (m, outer radius): a DB-25 snake's 25 x 26 AWG under foil; a breakout tail's RG-174
 JACKET_M = {"db25-snake": 0.0045, "rg174": 0.00140}
@@ -165,6 +165,13 @@ def _end(identity, end: End, gauge):
         a /= np.linalg.norm(a)
         up = (0.0, 1.0, 0.0) if abs(a[1]) < 0.9 else (0.0, 0.0, 1.0)
         parts = cbin.dsub(identity, end.at, a, up, shell="E", gender=end.gender, mount="cable")
+        relief = next(p for p in parts if p.identity.endswith(".strain_relief"))
+        return parts, np.asarray(relief.position, float) + a * 0.015, a
+    if end.kind == "da15-plug":                         # a DA-15 (the four-track LINK) mated with a panel DA-15
+        a = np.asarray(end.toward, float)
+        a /= np.linalg.norm(a)
+        up = (0.0, 1.0, 0.0) if abs(a[1]) < 0.9 else (0.0, 0.0, 1.0)
+        parts = cbin.dsub(identity, end.at, a, up, shell="A", gender=end.gender, mount="cable")
         relief = next(p for p in parts if p.identity.endswith(".strain_relief"))
         return parts, np.asarray(relief.position, float) + a * 0.015, a
     if end.kind == "din5-plug":                         # a MIDI plug seated in a DIN socket's mouth

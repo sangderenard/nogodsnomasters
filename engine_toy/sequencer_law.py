@@ -84,8 +84,6 @@ def stage_laws():
                                             (s("accidental"), True)))
     law.let("rng_next", sp.Piecewise((draws[-1], sp.Eq(stepping, 1)), (s("rng"), True)))
     law.let("pulse_count_next", (1 - reset) * _mod(s("pulse_count") + rising, div))
-    law.let("clock_prev_next", s("clock_in"))
-    law.let("reset_prev_next", s("reset_in"))
 
     # the played step's degree, pitch and gate (from this step's state: the step chosen at the last clock)
     played = s("played")
@@ -110,7 +108,7 @@ def stage_laws():
     law.let("lane_2_value", sp.Piecewise((1, gate_in >= sp.Rational(1, 2)), (0, True)))
     law.let("lane_2_channel", s("lane_2_channel_setting"))
     return law.stage_laws((("sequence", ["pos_next", "direction_next", "played_next", "accidental_next", "rng_next",
-                                         "pulse_count_next", "clock_prev_next", "reset_prev_next"]),
+                                         "pulse_count_next"]),
                            ("voice", ["semitones", "pitch_out", "gate_out", "lane_1_value", "lane_1_channel",
                                       "lane_2_value", "lane_2_channel"])))
 
@@ -121,3 +119,8 @@ PARAMS = {"base_octave": 3.0, "clock_in": 0.0, "reset_in": 0.0, "clock_prev": 0.
           "root": 0.0, "scale": 0.0, "octaves": 1.0, "gate_length": 0.5,
           "lane_1_channel_setting": 0.0, "lane_2_channel_setting": 0.0,
           **{f"step_{k + 1}_pitch": 0.0 for k in range(STEPS)}, **{f"step_{k + 1}_gate": 1.0 for k in range(STEPS)}}
+
+
+#: the input's sample before this one, kept by the table (a field one sample longer), so an edge is seen as the
+#: input crossing the threshold between the two
+PREVIOUS = {'clock_prev': 'clock_in', 'reset_prev': 'reset_in'}

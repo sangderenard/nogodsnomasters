@@ -36,6 +36,10 @@ LINK_PINOUT = {1: "frame ground", 2: "status out +", 3: "status out -", 4: "comm
                6: "clock +", 7: "clock -", 8: "signal ground", 9: "link present", 10: "signal ground",
                11: "spare", 12: "spare", 13: "spare", 14: "spare", 15: "frame ground"}
 
+#: the link's wires, by name (the RS-422 frames' fields): the mixer's commands in, the deck's status out
+LINK_COMMANDS = ("play", "stop", "arm", "locate", "locate_to")
+LINK_STATUS = {"position": "position", "running": "run_lamp", "armed": "link_armed"}
+
 
 def _box(identity, at, half, material, role="structure", **attrs):
     return MachinePart(identity, "structural-member", tuple(at), tuple(half), mass_kg=0.002,
@@ -176,6 +180,10 @@ def fourtrack(*, levels=(0.8,) * TRACKS, pans=(-0.6, 0.6, -0.2, 0.2), master=0.8
                                "link": {"to": "mixer", "commands": ["play", "stop", "locate", "arm"],
                                         "status": ["position", "run_lamp", *(f"take_{k}_armed"
                                                                             for k in range(1, TRACKS + 1))]}})
+    # the wires the link carries, by name: a mixer's deck port names the same wires
+    link[0].attributes["law_ports"] = [
+        *({"name": w, "carries": f"link_{w}", "flow": "in"} for w in LINK_COMMANDS),
+        *({"name": w, "carries": c, "flow": "out"} for w, c in LINK_STATUS.items())]
     host.parts += link
     host.lines.append(_contact(f"{identity}.back_holds_link", back.identity, link[0].identity))
     # the tape's record head: the take, the columns a host writes to the cassette's four channels

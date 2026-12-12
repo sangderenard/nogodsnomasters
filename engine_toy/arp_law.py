@@ -50,8 +50,6 @@ def stage_laws():
     law.let("pos_next", sp.Piecewise((_mod(pos + 1, STEPS), sp.Eq(stepping, 1)), (0, sp.Eq(reset, 1)),
                                      (s("pos"), True)))
     law.let("pulse_count_next", (1 - reset) * _mod(s("pulse_count") + rising, div))
-    law.let("clock_prev_next", s("clock_in"))
-    law.let("reset_prev_next", s("reset_in"))
 
     # the degree's semitones and travel: a table a scale and an octave span, picked by the latched index
     semis, travels = [], []
@@ -70,7 +68,7 @@ def stage_laws():
     law.let("lane_2_value", s("velocity"))
     law.let("lane_2_channel", s("lane_2_channel_setting"))
     return law.stage_laws((("arpeggio", ["played_next", "index_next", "velocity_next", "pos_next",
-                                         "pulse_count_next", "clock_prev_next", "reset_prev_next"]),
+                                         "pulse_count_next"]),
                            ("voice", ["semitones", "pitch_out", "velocity_out", "gate_out", "lane_1_value",
                                       "lane_1_channel", "lane_2_value", "lane_2_channel"])))
 
@@ -80,3 +78,8 @@ PARAMS = {"base_octave": 3.0, "clock_in": 0.0, "reset_in": 0.0, "root_in": 0.0, 
           "scale": float(SCALES.index("pentatonic_minor")), "pattern": float(list(PATTERNS).index("UP-DOWN")),
           "octaves": 1.0, "accent": 0.0, "legato": 0.85,
           "lane_1_channel_setting": 0.0, "lane_2_channel_setting": 0.0}
+
+
+#: the input's sample before this one, kept by the table (a field one sample longer), so an edge is seen as the
+#: input crossing the threshold between the two
+PREVIOUS = {'clock_prev': 'clock_in', 'reset_prev': 'reset_in'}

@@ -69,6 +69,7 @@ KIND_PARAMETERS = {
     "step-sequencer": lambda: dict(importlib.import_module("sequencer_law").PARAMS),
     "arpeggiator": lambda: dict(importlib.import_module("arp_law").PARAMS),
     "cassette-fourtrack": lambda: dict(importlib.import_module("fourtrack_law").PARAMS),
+    "tape-mixer": lambda: dict(importlib.import_module("tape_mixer_law").PARAMS),
     "beat-pattern": lambda: dict(importlib.import_module("beat_law").PARAMS),
     # assembled machines: their chips' own PARAMS (each law node's module) are their operating point
     "triple-oscillator": dict,
@@ -211,16 +212,34 @@ def bench_laws(machine) -> dict:
     # twin: the two make one run from jack to jack
     linked = [e for e in graph["edges"] if e.get("connects")]
     at_coupler = {}
+    def end_part(p):
+        """A cable end: a port's part, or a part named directly (a multi-way connector, its wires its law ports)."""
+        return ports[p]["part"] if p in ports else p
+
     for e in linked:
         for p in e["connects"]:
-            if parts[ports[p]["part"]].get("feeds_through"):
+            if p in ports and parts[ports[p]["part"]].get("feeds_through"):
                 at_coupler[ports[p]["part"]] = e
     done = set()
     for e in linked:
         if id(e) in done:
             continue
         done.add(id(e))
-        ends = [ports[p]["part"] for p in e["connects"]]
+        ends = [end_part(p) for p in e["connects"]]
+        if all(parts.get(c, {}).get("law_ports") for c in ends):
+            # a multi-way cable (a LINK, say): each wire both ends name joins the out end to the in end
+            (ca, cb) = ends
+            wa = {w["name"]: w for w in parts[ca]["law_ports"]}
+            wb = {w["name"]: w for w in parts[cb]["law_ports"]}
+            for w in sorted(set(wa) & set(wb)):
+                if {wa[w]["flow"], wb[w]["flow"]} != {"in", "out"}:
+                    raise ValueError(f"{e['identity']}: wire {w} joins two {wa[w]['flow']} ends")
+                (oc, ow), (ic, iw) = sorted(((ca, wa[w]), (cb, wb[w])), key=lambda t: t[1]["flow"] != "out")
+                joins.append((f"{e['identity'].split('/')[0]}.{w}", f"{oc}#{w}",
+                              {"identity": f"{oc}#{w}", "connector_flow": "out", "carries": ow["carries"]},
+                              f"{ic}#{w}", {"identity": f"{ic}#{w}", "connector_flow": "in", "carries": iw["carries"],
+                                            **({"delay_frames": iw["delay_frames"]} if iw.get("delay_frames") else {})}))
+            continue
         for k, c in enumerate(ends):
             for _ in range(8):
                 twin = parts[c].get("feeds_through")

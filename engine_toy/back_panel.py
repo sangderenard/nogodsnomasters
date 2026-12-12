@@ -66,7 +66,14 @@ def back_jacks(machine):
         if kind is None or p.position[2] > z + 0.002:
             continue
         name = p.identity.rsplit(".", 1)[1]
-        contacts = len(a.get("pinout") or {}) or 9
+        pinout = {int(k): str(v) for k, v in (a.get("pinout") or {}).items()}
+        contacts = len(pinout) or 9
+        if kind == "dsub":
+            # the pins the ribbon carries: grounds share the board's GND, spares are left unconnected
+            used = {c: ("GND" if "ground" in pinout.get(c, "").lower() else
+                        None if pinout.get(c, "").lower() in ("spare", "nc", "") and pinout else f"{name}_{c}")
+                    for c in range(1, contacts + 1)}
+            contacts = (contacts, used)
         out.append((name, kind, p.position[0], p.position[1], a.get("carries") or name, contacts))
     return back, out
 
@@ -99,10 +106,15 @@ def design(identity, jacks, floor=None, extend=0.0):
     for k, (name, kind, x, y, column, contacts) in enumerate(sorted(jacks, key=lambda j: (-round(j[3], 3), -j[2]))):
         ref = f"J{k + 1}"
         if kind == "dsub":
-            fp, value = dsub_pcb(contacts), f"DSUB-{contacts} {name.upper()}"
-            for c in range(1, contacts + 1):
-                net(f"{name}_{c}", ref, c)
-                lines.append(f"{name}_{c}")
+            n, used = contacts if isinstance(contacts, tuple) else (contacts, {})
+            fp, value = dsub_pcb(n), f"DSUB-{n} {name.upper()}"
+            for c in range(1, n + 1):
+                wire = used.get(c, f"{name}_{c}")
+                if wire is None:
+                    continue
+                net(wire, ref, c)
+                if wire != "GND":
+                    lines.append(wire)
             shells = ("S1", "S2")
         else:
             fp = synth_panel.bnc_pcb() if kind == "bnc" else rca_pcb()

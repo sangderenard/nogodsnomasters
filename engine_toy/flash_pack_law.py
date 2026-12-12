@@ -55,7 +55,6 @@ def stage_laws():
     # fire on the sync line's rising edge while ready; burn until extinction
     rising = sp.Max(0, s("trigger") - s("trigger_last"))
     lit = sp.Min(1, s("firing") + rising * ready)
-    law.let("trigger_last_next", s("trigger"))
     a = WIRING_H / dt + WIRING_OHM
     b = WIRING_H * i / dt + v
     x = (-K0 + sp.sqrt(K0 ** 2 + 4 * a * b)) / (2 * a)
@@ -72,9 +71,14 @@ def stage_laws():
     charge = sp.Min(CHARGE_A * dt / c, sp.Max(v_set - v_after, 0))
     dump = sp.Min((v_after - v_set) * dt / (DUMP_OHM * c), sp.Max(v_after - v_set, 0))
     law.let("v_next", v_after + (1 - burning) * (charge - dump))
-    return law.stage_laws((("pack", ["capacitance", "v_set", "ready", "trigger_last_next", "i_next", "tube_power",
+    return law.stage_laws((("pack", ["capacitance", "v_set", "ready", "i_next", "tube_power",
                                      "light", "firing_next", "energy_next", "v_next"]),))
 
 
 PARAMS = {"power_stops": 0.0, "trigger": 0.0, "trigger_last": 0.0, "v": 0.0, "i": 0.0, "firing": 0.0,
           "energy": 0.0, "dt": 5e-6}
+
+
+#: the input's sample before this one, kept by the table (a field one sample longer), so an edge is seen as the
+#: input crossing the threshold between the two
+PREVIOUS = {'trigger_last': 'trigger'}

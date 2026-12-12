@@ -57,8 +57,6 @@ def stage_laws():
     law.let("pos_next", sp.Piecewise((after, sp.Eq(stepping, 1)), (0, sp.Eq(reset, 1)), (s("pos"), True)))
     law.let("rng_next", sp.Piecewise((x, sp.Eq(stepping, 1)), (s("rng"), True)))
     law.let("pulse_count_next", (1 - reset) * _mod(s("pulse_count") + rising, div))
-    law.let("clock_prev_next", s("clock_in"))
-    law.let("reset_prev_next", s("reset_in"))
 
     # the triggers, from this sample's state: the hit on the step's first pulse, its echo past half the step,
     # the grace on the last pulse before the next step
@@ -76,7 +74,7 @@ def stage_laws():
     for k in range(1, LANES + 1):
         law.let(f"lane_{k}_value", _pick(s(f"lane_{k}_track_setting"), heights))
         law.let(f"lane_{k}_channel", s(f"lane_{k}_channel_setting"))
-    state = [*nexts, "step_next", "pos_next", "rng_next", "pulse_count_next", "clock_prev_next", "reset_prev_next"]
+    state = [*nexts, "step_next", "pos_next", "rng_next", "pulse_count_next"]
     outs = [*(f"trig_{t}_out" for t in range(1, TRACKS + 1)),
             *(f"lane_{k}_{w}" for k in range(1, LANES + 1) for w in ("value", "channel"))]
     return law.stage_laws((("pattern", state), ("triggers", outs)))
@@ -96,3 +94,8 @@ PARAMS = {"clock_in": 0.0, "reset_in": 0.0, "clock_prev": 0.0, "reset_prev": 0.0
              for t in range(1, TRACKS + 1) for k in range(STEPS)},
           **{f"lane_{k}_track_setting": float(k - 1) for k in range(1, LANES + 1)},
           **{f"lane_{k}_channel_setting": 0.0 for k in range(1, LANES + 1)}}
+
+
+#: the input's sample before this one, kept by the table (a field one sample longer), so an edge is seen as the
+#: input crossing the threshold between the two
+PREVIOUS = {'clock_prev': 'clock_in', 'reset_prev': 'reset_in'}
