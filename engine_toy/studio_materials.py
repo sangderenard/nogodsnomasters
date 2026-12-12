@@ -58,6 +58,8 @@ BRIDGE = {
     "black_felt": {"studio": "black_felt", "optical": None, "milspec": None, "em": None},
     # a white card: the sensor card's face
     "card-stock": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
+    # a softbox's white diffusion fabric (its exit close to Lambertian): matte white
+    "diffusion-fabric": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
     # wire insulation
     "pvc-insulation": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                        "em": None},

@@ -666,3 +666,32 @@ def keyed_loft_mesh(center, axis, u_dir, stations, cap_start: bool = True, cap_e
         for j in range(len(ring)):
             emit(c, ring[j], ring[(j + 1) % len(ring)], a * sign)
     return np.asarray(verts, dtype=np.float32), np.asarray(norms, dtype=np.float32)
+
+
+def panel_mesh(center, corners, thickness: float) -> tuple[np.ndarray, np.ndarray]:
+    """A thin panel through a planar polygon: `corners` (k x 3, about
+    `center`, counter-clockwise seen from the face the normal leaves) given
+    `thickness`. Both faces fanned from the corners' mean, the rim's quads
+    closing it: the shape a softbox's fabric side or diffuser is."""
+    c = np.asarray(center, dtype=np.float64)
+    p = np.asarray(corners, dtype=np.float64) + c
+    m = p.mean(axis=0)
+    n = np.zeros(3)
+    for i in range(len(p)):                       # Newell's normal: any planar polygon
+        a, b = p[i], p[(i + 1) % len(p)]
+        n += np.array([(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])])
+    n = _normalized3(n)
+    top, bot = p + 0.5 * thickness * n, p - 0.5 * thickness * n
+    mt, mb = m + 0.5 * thickness * n, m - 0.5 * thickness * n
+    verts, norms = [], []
+    k = len(p)
+    for i in range(k):
+        j = (i + 1) % k
+        for q in (mt, top[i], top[j]):
+            verts.append(q); norms.append(n)
+        for q in (mb, bot[j], bot[i]):
+            verts.append(q); norms.append(-n)
+        side = _normalized3(np.cross(top[j] - top[i], n))
+        for q in (bot[i], bot[j], top[j], bot[i], top[j], top[i]):
+            verts.append(q); norms.append(side)
+    return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)

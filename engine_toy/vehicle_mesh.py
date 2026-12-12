@@ -679,6 +679,16 @@ def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float =
                                    thermal_group=group, name=f"node_{name}",
                                    declared_material=node.get("material")))
             continue
+        if shape == "panel":
+            # a thin planar polygon (a softbox's side, a diffuser): declared corners
+            from mesh_primitives import panel_mesh
+            vertices, normals = panel_mesh(center, node["panel_corners_m"],
+                                           float(node.get("panel_thickness_m", 0.0008)))
+            group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
+            name = node["identity"].replace("/", "_").replace(".", "_")
+            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
+                                   name=f"node_{name}", declared_material=node.get("material")))
+            continue
         if shape in ("rounded-loft", "folded-sheet"):
             # a panel's rounded rim swept along its section, or a sheet folded
             # along a path (mesh_primitives): declared, never inferred

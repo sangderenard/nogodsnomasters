@@ -1649,3 +1649,57 @@ def push_breaker(identity, at, axis, up=(0.0, 1.0, 0.0), *, rating_a=15):
                         [[0.0, 0.0], [0.0, 0.0038], [0.0060, 0.0038], [0.0072, 0.0030], [0.0075, 0.0]],
                         "black-nylon", segments=24))
     return parts
+
+
+# ---------------------------------------------------------------------
+#  XLR (IEC 61076-2-103): DMX512 rides the five-pin, audio the three
+# ---------------------------------------------------------------------
+#: the D-size panel connector: flange square, its two screw holes on the
+#: diagonal's pitch, the barrel's radius, the insert's pin circle
+XLR = dict(flange=0.026, holes=0.024, barrel_r=0.0120, pin_circle_r=0.0049)
+
+
+def xlr_jack(identity, at, axis, up=(0.0, 1.0, 0.0), *, pins=5, gender="female", label=None):
+    """A D-size XLR panel connector: `at` on the panel, `axis` out. The
+    square nickel flange with its two diagonal screws, the barrel, the
+    black insert with `pins` contacts on their circle (a female's sockets,
+    a male's pins inside a shroud), the latch (a female's push tab, a
+    male's slot in its shroud) at the top."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    c = XLR
+    s = 0.5 * c["flange"]
+    parts = [_keyed(identity, at, a, u, [(0.0, s, s, 0.003, 0.003), (0.0016, s, s, 0.003, 0.003)],
+                    "nickel-plate", role="xlr-jack", connector=f"XLR-{pins}", connector_gender=gender,
+                    **({"control_label": label} if label else {}))]
+    h = 0.5 * c["holes"] / math.sqrt(2.0)
+    for k, (sx, sy) in enumerate(((-1, 1), (1, -1))):
+        parts.append(_lathe(f"{identity}.screw_{k}", at + u * sx * h + v * sy * h + a * 0.0016, a,
+                            [[0.0, 0.0], [0.0, 0.0016], [0.0010, 0.0014], [0.0012, 0.0]], "nickel-plate",
+                            segments=12))
+    R = c["barrel_r"]
+    parts.append(_lathe(f"{identity}.barrel", at + a * 0.0016, a,
+                        [[0.0, 0.0], [0.0, R], [0.0040, R], [0.0046, R - 0.0006], [0.0046, R - 0.0010],
+                         [0.0010, R - 0.0010], [0.0010, 0.0]], "nickel-plate", segments=40))
+    insert = at + a * 0.0026
+    deep = 0.0 if gender == "female" else -0.0006
+    parts.append(_lathe(f"{identity}.insert", insert, a, [[0.0, 0.0], [0.0, R - 0.0011], [0.0016 + deep, R - 0.0011],
+                                                         [0.0016 + deep, 0.0]], "black-nylon", segments=40))
+    angles = {3: (90 + 120, 90 - 120, 270), 4: (45, 135, 225, 315),
+              5: (90 + 55, 90 - 55, 270 + 70, 270 - 70, 270)}.get(pins) or \
+        tuple(90 + 360.0 * k / pins for k in range(pins))
+    for k, deg in enumerate(angles[:pins]):
+        q = insert + a * (0.0016 + deep) + u * c["pin_circle_r"] * math.cos(math.radians(deg)) \
+            + v * c["pin_circle_r"] * math.sin(math.radians(deg))
+        if gender == "female":
+            parts.append(_lathe(f"{identity}.socket_{k + 1}", q, a, [[-0.0002, 0.0], [-0.0002, 0.0009],
+                                                                   [0.0001, 0.0009], [0.0001, 0.0]],
+                                "black_matte_paint", segments=10))
+        else:
+            parts.append(_lathe(f"{identity}.pin_{k + 1}", q, a, [[0.0, 0.0], [0.0, 0.0008], [0.0024, 0.0008],
+                                                                [0.0030, 0.0004], [0.0030, 0.0]], "gold-plate",
+                                segments=10))
+    if gender == "female":
+        parts.append(_box(f"{identity}.latch", at + v * (R + 0.0012) + a * 0.0026, (0.0030, 0.0010, 0.0012),
+                          [u, v, a], "black-nylon"))
+    return parts
