@@ -40,7 +40,9 @@ STORAGE = {"bool": "u8", "i32": "i32", "f64": "f64", "c128": "f64"}
 RADIO_LATENCY_S = 0.0003
 #: sympy: a compiled law; linear: one linear solve; nodus: a nodus row tool, table or canvas; python: a prototype
 #: in a socket, run by nodus's interpreted Python row (python_row_tool.h): its function's arguments are its pins
-CHIP_KINDS = ("sympy", "linear", "nodus", "python")
+#: rest: a network board's REST chip: it holds only its contract YAML (rest_chip: each endpoint and the board pin it
+#: drives or reads), served by nodus's REST server row among every other machine's manifests
+CHIP_KINDS = ("sympy", "linear", "nodus", "python", "rest")
 #: a pin's element as a nodus Python row port type; a pin of more than one element is one Bytes port
 PYTHON_PORT = {"f64": "Float64", "i32": "Int32", "bool": "UInt8"}
 #: how a pin's elements pack into a Bytes port (little-endian, STORAGE's widths)

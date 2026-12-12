@@ -317,6 +317,8 @@ def chip_programmer(*, rack=True, target="canvas", sites=4):
                                  positions=8)
     m.parts[-1].attributes.update({"control_label": "LINK",
                                    "link": {"carries": "nodus contract socket / nodus link", "jobs": True}})
+    import server_parts
+    server_parts.fit_network_board(m, "link", (x1 - 0.012, yb, back))
     m.parts += cbin.dsub(f"{ident}.serial", (x1 - 0.050, yb, back), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="E",
                          gender="female", mount="panel")
     for name, x in (("LINK", x1 - 0.012), ("SERIAL", x1 - 0.050)):

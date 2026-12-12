@@ -48,7 +48,48 @@ def fit_rj45(m, name="net", label="NET", serves=None):
     m.parts += jack
     m.parts.append(_label(f"{m.identity}.{name}_label", label, x1 - 0.012, y - 0.014, back - 0.0001, 0.0024,
                           u=-X, n=-Z))
+    if serves is not False and name != "eth1":
+        fit_network_board(m, name, (x1 - 0.012, y, back))
     return jack[0]
+
+
+def address_of(machine):
+    for mach, _port, host in network.FABRICATOR:
+        if mach == machine or machine.endswith("-" + mach):
+            return f"{network.SUBNET.rsplit('.', 1)[0]}.{host}"
+    return None
+
+
+def fit_network_board(m, port, jack_at):
+    """The network board behind an RJ45: a small FR4 card standing just inside the back, the jack's pins
+    through it, carrying the magnetics, the PHY and the REST chip. The REST chip holds only its contract
+    (rest_chip.manifest, read from this machine's controls and indicators as built so far), on its body; the
+    card's record names the board rest_chip.network_board makes of it."""
+    import ic_parts
+    import rest_chip
+    man = rest_chip.manifest(m, m.identity, address_of(m.identity), port)
+    x, y, back = jack_at
+    zc = back + 0.0240                                    # the card stands in front of the jack's housing
+    cx = x - 0.016
+    card = _box(f"{m.identity}.{port}_board", (cx, y, zc), (0.026, 0.0115, 0.0008), "fr4-laminate",
+                role="pcb", pcb={"board": "network", "chips": ["phy", "rest"], "port": port})
+    m.parts.append(card)
+    m.attributes = dict(getattr(m, "attributes", {}) or {})
+    m.attributes["rest_manifest"] = man
+    zt = zc + 0.0008                                      # the card's component side faces the interior
+    m.parts.append(_box(f"{m.identity}.{port}_magnetics", (x, y, zt + 0.0035), (0.0065, 0.0055, 0.0035),
+                        "black-nylon", role="magnetics"))
+    m.parts += ic_parts.dip(f"{m.identity}.{port}_phy", (cx - 0.004, y + 0.0045, zt), X, Z, pins=16,
+                            marking="PHY\n10/100")
+    rest = ic_parts.dip(f"{m.identity}.{port}_rest", (cx - 0.004, y - 0.0050, zt), X, Z, pins=14,
+                        marking=f"REST\n{len(man['endpoints'])} EP",
+                        contract={"kind": "rest", "manifest": man})
+    m.parts += rest
+    m.parts.append(_box(f"{m.identity}.{port}_crystal", (cx - 0.020, y + 0.0045, zt + 0.0018),
+                        (0.0025, 0.0010, 0.0018), "nickel-plate", role="crystal"))
+    for k in range(3):
+        m.parts.append(_box(f"{m.identity}.{port}_cap_{k}", (cx - 0.020, y - 0.002 - k * 0.003, zt + 0.0004),
+                            (0.0008, 0.0005, 0.0004), "fibre-beige", role="capacitor"))
 
 
 def server(*, name="server"):
