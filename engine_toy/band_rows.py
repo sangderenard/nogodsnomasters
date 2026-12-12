@@ -2,20 +2,28 @@
 fft_combine): AbstractTensor row functions compiled to Nodus row tools, as the tone and hot-light rows are
 (hot_light_rows.write_row_request).
 
-  band splitter   band_split_row, a lane a band (BANDS, ten octaves): the input through a Butterworth band pass
+Two kinds of split, two machines:
+
+  band splitter   CLEAN SEPARATION, NOT PERFECT RECONSTRUCTION. band_split_row, a lane a band (BANDS, ten octaves):
+                  the input through a Butterworth band pass
                   between the band's edges, its order from the SLOPE switch (12, 24, 48 dB/oct: one, two or four
                   second-order sections a side, the rest passed through), at INPUT and the band's fader. One sample
                   a tick; each section's two transposed direct-form states are columns carried tick to tick.
   band combiner   band_combine_row: the ten band inputs at their faders' levels, summed, at LEVEL, inverted by
                   PHASE 180.
-  FFT splitter    nodus.fftfree forward (fft_spectrogram.fftfree_config, complex half spectrum), then
+  FFT splitter    PERFECT RECONSTRUCTION. nodus.fftfree forward (fft_spectrogram.fftfree_config, complex half
+                  spectrum), then
                   fft_split_row: the spectrum through each octave's bin weights at its fader's level, ten spectra
                   a frame, then nodus.fftfree inverse over ten lanes, resynthesised by overlap-add.
   FFT combiner    nodus.fftfree forward over the ten band inputs as lanes, fft_combine_row summing their spectra
                   at the faders' levels and LEVEL, nodus.fftfree inverse by overlap-add.
 
-An octave band's bin weight is a raised-cosine crossover in log frequency, so adjacent bands' weights sum to one
-and the ten bands put back together are the input.
+The band splitter's band passes separate cleanly (each band's skirts fall at the SLOPE switch's rate), but band
+passes do not sum back to their input: their skirts overlap and their phases differ. The FFT splitter is
+spectral-analyzer's perfectly reconstructing Linkwitz-Riley crossover (crossover.py) applied in the spectrum: an
+octave band's bin weight is crossover.py's own zero-phase tree response at that bin, every bin's ten weights sum
+to one by construction (each node's high side is its input less its low pass), and fftfree's overlap-add with its
+window normalised to constant overlap-add puts the input back exactly, a frame late.
 """
 import math
 
@@ -102,19 +110,33 @@ def prewarp(rate_hz):
     return {"k_lo": lo, "k_hi": hi}
 
 
-def bin_weights(size, rate_hz):
-    """[10, size/2 + 1]: each octave band's weight on each bin of a `size`-point half spectrum. A raised-cosine
-    crossover over an octave in log frequency between neighbouring centres; below the first centre the first
-    band takes everything, above the last the last does, so every bin's weights sum to one."""
-    f = np.arange(size // 2 + 1) * rate_hz / size
-    octave = np.log2(np.maximum(f, 1e-9) / CENTRES[0])          # 0 at the first centre, 1 an octave up ...
-    w = np.zeros((len(CENTRES), len(f)))
-    for k in range(len(CENTRES)):
-        d = octave - k
-        w[k] = np.where(np.abs(d) < 1.0, 0.5 + 0.5 * np.cos(np.pi * d), 0.0)
-    w[0][octave <= 0] = 1.0
-    w[-1][octave >= len(CENTRES) - 1] = 1.0
-    return w
+#: the FFT splitter's Linkwitz-Riley order (crossover.py's `order`: 8, 48 dB/oct)
+FFT_ORDER = 8
+
+
+def crossovers():
+    """The nine crossover frequencies (Hz): between neighbouring centres, an octave band's upper edge."""
+    return [edges(c)[1] for c in CENTRES[:-1]]
+
+
+def bin_weights(size, rate_hz, order=FFT_ORDER):
+    """[10, size/2 + 1]: each octave band's weight on each bin of a `size`-point half spectrum, from
+    spectral-analyzer's crossover.py (its balanced tree of zero-phase Linkwitz-Riley splits, `_tree_response`)
+    at the bins' frequencies; every bin's weights sum to one."""
+    import os
+    import sys
+    from pathlib import Path
+    import torch
+    root = os.environ.get("SPECTRAL_ANALYZER_ROOT", str(Path(__file__).resolve().parents[3] / "spectral-analyzer"))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    import crossover
+    freqs = torch.arange(size // 2 + 1, dtype=torch.float64) * rate_hz / size
+    nyquist = 0.5 * rate_hz
+    xo = [f for f in crossovers() if 0.0 < f < nyquist]
+    w = crossover._tree_response(torch.ones_like(freqs), freqs, xo, order)
+    w += [torch.zeros_like(freqs)] * (len(CENTRES) - len(w))       # bands above Nyquist at a low rate: silent
+    return torch.stack(w).numpy()
 
 
 def row_request(entry, output_dir, *, size=1024, turing_root=None, backend="llvm"):

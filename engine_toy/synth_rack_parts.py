@@ -422,11 +422,15 @@ def _level(name="level", text="LEVEL"):
 
 
 def band_split(*, positions=None):
-    """The band splitter: IN on the back divided by a crossover into ten
-    octave bands, each to its own BAND OUT, each band's level on a fader."""
+    """The band splitter: IN on the back divided by ten band passes into
+    ten octave bands, each to its own BAND OUT, each band's level on a
+    fader. It separates cleanly but does not reconstruct (band passes do
+    not sum back to their input): fft_split is the perfectly
+    reconstructing splitter."""
     m = fader_unit("band-split", "Band splitter",
-                   "One input divided into ten octave bands by a crossover of a chosen slope, "
-                   "each band to its own output at its fader's level.",
+                   "One input divided into ten octave bands by band passes of a chosen slope, "
+                   "each band to its own output at its fader's level: clean separation, the bands "
+                   "do not sum back to the input.",
                    {"module": "band_rows", "stages": ["crossover"], "rows": "sample",
                     "nodus_row": {"row": "band_rows.band_split_row", "batch": len(BANDS),
                                   "request": "band_rows.row_request('band_split_row')",
@@ -451,11 +455,15 @@ def band_combine(*, positions=None):
 
 def fft_split(*, positions=None):
     """The FFT splitter: IN transformed in frames of a chosen size, window
-    and overlap; each octave's bins, at its fader's level, resynthesised to
-    its own BAND OUT. Black caps: the digital pair."""
+    and overlap; each octave's bins, weighted by spectral-analyzer's
+    perfectly reconstructing Linkwitz-Riley crossover (crossover.py) and at
+    its fader's level, resynthesised to its own BAND OUT. At unity faders
+    the bands sum to the input exactly, a frame late. Black caps: the
+    digital pair."""
     return fader_unit("fft-split", "FFT band splitter",
-                      "One input transformed frame by frame; the bins of each of ten octaves, "
-                      "at their fader's level, resynthesised to their own output.",
+                      "One input transformed frame by frame; the bins of each of ten octaves, through a "
+                      "perfectly reconstructing crossover at their fader's level, resynthesised to their "
+                      "own output: the bands sum back to the input.",
                       {"module": "band_rows", "stages": ["analyse", "mask", "resynthesise"], "rows": "frame",
                        "nodus_row": {"row": "band_rows.fft_split_row",
                                      "around": ["nodus.fftfree forward", "nodus.fftfree inverse, ten lanes, overlap-add"],

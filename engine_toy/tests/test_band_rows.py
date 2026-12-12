@@ -1,4 +1,5 @@
-"""The synth rack's band and FFT rows: a band pass a band, the bands summed back, the spectra masked and summed."""
+"""The synth rack's band and FFT rows: the band splitter's band passes separate; the FFT pair, crossover.py's
+perfectly reconstructing weights, puts its input back."""
 import os
 import sys
 from pathlib import Path
@@ -7,7 +8,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-sys.path.insert(0, os.environ.get("TURING_ROOT", "/home/user/Turing"))
+sys.path.insert(0, os.environ.get("TURING_ROOT", str(Path(__file__).resolve().parents[3] / "turing")))
 abstraction = pytest.importorskip("src.common.tensors.abstraction")
 from src.common.tensors.numpy_backend import NumPyTensorOperations  # noqa: E402
 
@@ -79,7 +80,9 @@ def test_the_combiner_sums_at_the_faders_and_inverts():
 
 def test_bin_weights_sum_to_one_and_the_fft_pair_puts_a_spectrum_back():
     w = br.bin_weights(1024, RATE)
-    assert w.shape == (10, 513) and np.allclose(w.sum(axis=0), 1.0)
+    assert w.shape == (10, 513) and np.max(np.abs(w.sum(axis=0) - 1.0)) < 1e-12
+    assert np.argmax(w[:, round(1000.0 * 1024 / RATE)]) == 5          # 1 kHz is the 1k band's
+    assert (w >= 0.0).all() and (w <= 1.0).all()                       # zero-phase: no band louder than the input
     rng = np.random.default_rng(1)
     re, im = rng.normal(size=513), rng.normal(size=513)
     level = np.ones((10, 1))
