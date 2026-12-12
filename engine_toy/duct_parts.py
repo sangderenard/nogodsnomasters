@@ -57,6 +57,25 @@ def fit_vent(m, *, name="vent", size='2"', at=None, label="VENT", from_right=0.0
     m.parts[-1].attributes["duct_collar"] = {"size": size, "vent": name, "flow": "out"}
     m.parts.append(print_labels.decal(f"{m.identity}.{name}_label", label, (x, y - radius(size) - 0.007, back - 0.0001),
                                       (-1.0, 0.0, 0.0), (0.0, 0.0, -1.0), 0.0024, ink="pad-white"))
+    # the vent draws from the work bed, not the electronics bay it sits in: a sealed duct from the fan's inner
+    # face forward through the bay's bulkhead, flanged where it opens onto the work area. The bay keeps its own
+    # big fan, which cools the boards and the supply in clean air.
+    bulk = next((p for p in m.parts if p.identity == f"{m.identity}.bulkhead"), None)
+    if bulk is not None:
+        z0 = fan[0].position[2] + fan[0].half_extent_m[2]
+        z1 = bulk.position[2] + bulk.half_extent_m[2]
+        r = 0.5 * fan_size - 0.002
+        m.parts.append(cbin._lathe(f"{m.identity}.{name}_duct", (x, y, z0), (0.0, 0.0, 1.0),
+                                   [(0.0, r - 0.0006), (0.0, r), (z1 - z0, r), (z1 - z0, r - 0.0006)], "aluminium",
+                                   role="vent-duct", vent_duct={"from": "work bed", "to": name, "sealed": True}))
+        m.parts.append(cbin._lathe(f"{m.identity}.{name}_bulkhead_flange", (x, y, z1), (0.0, 0.0, 1.0),
+                                   [(0.0, r - 0.0006), (0.0, r + 0.006), (0.0012, r + 0.006), (0.0012, r - 0.0006)],
+                                   "aluminium", role="vent-duct"))
+        fan[0].attributes["vent"]["draws"] = "work bed (ducted through the bulkhead)"
+        cooler = next((p for p in m.parts if p.identity == f"{m.identity}.fan"), None)
+        if cooler is not None:
+            cooler.attributes = dict(cooler.attributes or {})
+            cooler.attributes["cools"] = "electronics bay: boards and supply, sealed from the work bed's fumes"
     return fan[0]
 
 

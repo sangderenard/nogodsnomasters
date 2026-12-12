@@ -563,9 +563,19 @@ def own_boards(m, kind):
     left = n_origin[0] - 1e-3 * net.design.width - 0.012
     cx0, cy0 = left - 1e-3 * ctl.design.width, jy - 0.5e-3 * ctl.design.height
     cx1, cy1 = left, cy0 + 1e-3 * ctl.design.height
+    # keep clear of the vent's duct to the work bed: drop the board under it if the bay is tall enough
+    floor = min((p.position[1] - p.half_extent_m[1] for p in m.parts if p.identity == f"{m.identity}.bulkhead"),
+                default=None)
+    for d in (p for p in m.parts if p.part_role == "vent-duct"):
+        dx, dy = d.position[0], d.position[1]
+        hx, hy = d.half_extent_m[0], d.half_extent_m[1]
+        if dx + hx > cx0 and dx - hx < cx1 and dy + hy > cy0 and dy - hy < cy1:
+            top = dy - hy - 0.004
+            if floor is not None and top - 1e-3 * ctl.design.height >= floor + 0.008:
+                cy0, cy1 = top - 1e-3 * ctl.design.height, top
     clear = gap + 0.004
     for p in m.parts:
-        if (p.attributes or {}).get("hull") or ".network_board" in p.identity:
+        if (p.attributes or {}).get("hull") or ".network_board" in p.identity or p.part_role == "vent-duct":
             continue
         x, y, z = p.position
         ex, ey, ez = p.half_extent_m
