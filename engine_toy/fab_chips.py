@@ -68,6 +68,7 @@ SOLDER_S_PAD, PRESS_S, DRY_S = 1.2, 0.6, 20.0
 ASM_HOMING = {"home": (PARK[0], PARK[1], 0.0), "seek_dir": (-1, 1, -1), "v_seek": (0.01, 0.01, 0.5)}
 ETCH_HOMING = {"home": (DOOR_OPEN, 0.0, ETCHER_PARK[0], ETCHER_PARK[1]), "seek_dir": (1, 0, 1, -1),
                "v_seek": (10.0, 0.0, 0.01, 0.01)}
+INK_SWEEP_M_S = 0.03                                 # the print head's speed while its jets fire
 HOMING_BUMP = 50.0                                   # the second touch's creep is this much slower
 VACUUM_SETTLE_S = 0.5                                # no part on the nozzle after this long down: a missing part
 SOAK_S = {"develop": 60.0, "rinse": 60.0}
@@ -129,6 +130,30 @@ def pad_flashes(copper):
     return out
 
 
+def silk_image(silk):
+    """The legend layer: (dots [(x, y, size mm)] from its flashes, strokes [((x0, y0), (x1, y1), width)] from its
+    draws), apertures read from its %ADD lines."""
+    sizes, size, dots, strokes, at = {}, 0.0, [], [], None
+    for ln in _text(silk).splitlines():
+        if ln.startswith("%ADD"):
+            m = re.match(r"%ADD(\d+)([CR]),([\d.]+)", ln)
+            if m:
+                sizes[m.group(1)] = float(m.group(3))
+        elif re.fullmatch(r"D(\d+)\*", ln) and int(ln[1:-1]) >= 10:
+            size = sizes.get(ln[1:-1], 0.0)
+        else:
+            m = _XY.match(ln)
+            if not m:
+                continue
+            xy = (int(m.group(1)) * 1e-6, int(m.group(2)) * 1e-6)
+            if m.group(3) == "3":
+                dots.append((xy[0], xy[1], size))
+            elif m.group(3) == "1" and at is not None:
+                strokes.append((at, xy, size))
+            at = xy
+    return dots, strokes
+
+
 def feeder_setup(setup):
     """[(stock key, x, z)]: the feeder setup file, each place a part is taken from, in head frame (m from the
     plate's centre, the nozzle's tip)."""
@@ -162,7 +187,7 @@ def _at_source(tool, x, z):
     return {"hx": x - TOOL_DX[tool], "hz": z - HEAD_DZ}
 
 
-def _plan_assembler(drill, centroid, edge, copper, setup, op, request, item, origin, speed, lim):
+def _plan_assembler(drill, centroid, edge, copper, setup, op, request, item, origin, speed, lim, silk=""):
     v_xy, a_xy, v_down, a_down, feed = lim
     scale = 0.25 + 1.5 * speed
     t = kp.Tape(("hx", "hz", "down"), origin, serial=request)
@@ -226,6 +251,39 @@ def _plan_assembler(drill, centroid, edge, copper, setup, op, request, item, ori
             t.set_tool(mode=kp.TOOL_OFF)                    # vacuum off: the part let go
             t.event(E_PLACE, item)
             down(0.0)
+    elif name == "print" and size[0] > 0:
+        # the legend: the print head sweeps each row of the image's dots with its jets firing, then draws the
+        # outlines, as an inkjet legend printer does; rows nearest first, alternate rows the other way
+        dots, strokes = silk_image(silk)
+        rows = {}
+        for x, y, s in dots:
+            rows.setdefault(round(y, 3), []).append((x, s))
+        select("print")
+        flip = False
+        for y in sorted(rows, reverse=True):
+            xs = sorted(rows[y])
+            a, b = xs[0][0] - 0.5 * xs[0][1], xs[-1][0] + 0.5 * xs[-1][1]
+            if flip:
+                a, b = b, a
+            flip = not flip
+            go(_on_board(size, "print", (a, y)))
+            down(1.0)
+            t.set_tool(mode=kp.TOOL_INK, power=1.0)
+            t.move(_on_board(size, "print", (b, y)), INK_SWEEP_M_S, a_xy)
+            t.set_tool(mode=kp.TOOL_OFF, power=0.0)
+            down(0.0)
+        at = None
+        for p0, p1, _w in strokes:
+            if at != p0:
+                t.set_tool(mode=kp.TOOL_OFF, power=0.0)
+                down(0.0)
+                go(_on_board(size, "print", p0))
+                down(1.0)
+                t.set_tool(mode=kp.TOOL_INK, power=1.0)
+            t.move(_on_board(size, "print", p1), INK_SWEEP_M_S, a_xy)
+            at = p1
+        t.set_tool(mode=kp.TOOL_OFF, power=0.0)
+        down(0.0)
     elif name == "solder" and 0 <= item < len(parts):
         ref = parts[item][0]
         pads = pad_flashes(copper).get(ref, [])
@@ -239,7 +297,8 @@ def _plan_assembler(drill, centroid, edge, copper, setup, op, request, item, ori
     return t.pack(), len(t.steps)
 
 
-ASM_FILES = {"drill": ".drl", "centroid": "-pos.csv", "edge": "-Edge_Cuts.gbr", "copper": "-F_Cu.gbr"}
+ASM_FILES = {"drill": ".drl", "centroid": "-pos.csv", "edge": "-Edge_Cuts.gbr", "copper": "-F_Cu.gbr",
+             "silk": "-F_SilkS.gbr"}
 
 
 def _plan_etcher(edge, op, request, origin, temp, lim):
@@ -390,7 +449,8 @@ def runners(jobmem: pcb.Memory, setup=""):
                 out = {"tape": NO_TAPE, "steps": 0, "parts": parts}
             else:
                 tape, steps = _plan_assembler(files["drill"], files["centroid"], files["edge"], files["copper"],
-                                              setup, op, request, key[3], origin, float(read("speed")), lim)
+                                              setup, op, request, key[3], origin, float(read("speed")), lim,
+                                              files.get("silk", ""))
                 out = {"tape": tape, "steps": steps, "parts": parts}
         elif op == 0 or request == 0 or not files:
             out = {"tape": NO_TAPE, "steps": 0}

@@ -654,6 +654,8 @@ def fab_job(store: Store, board: str):
             "# assembler: take the board, drill it, rivet its vias",
             "PUT assembler /controls/home 1", "WAIT assembler /indicators/home_lamp 0",
             "PUT assembler /controls/drill 1", "WAIT assembler /indicators/drill_lamp 0",
+            "# assembler: print the legend before any part stands in its way",
+            "PUT assembler /controls/print 1", "WAIT assembler /indicators/print_lamp 0",
             "PUT assembler /controls/vent 1"]
     for row in pos:
         ref, value = row.split(",")[:2]

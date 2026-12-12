@@ -33,7 +33,7 @@ import numpy as np
 MAGIC, VERSION = float(0x4B505450), 1.0
 CHANNELS = ("dt", "feed_rate", "interp_mode", "tool_mode", "tool_id", "tool_power", "sync_id", "token_id")
 LINEAR, EASE_IN, EASE_OUT = 0, 1, 2
-TOOL_OFF, TOOL_SPINDLE, TOOL_VACUUM, TOOL_IRON, TOOL_UV, TOOL_PUMP = 0, 1, 2, 3, 4, 5
+TOOL_OFF, TOOL_SPINDLE, TOOL_VACUUM, TOOL_IRON, TOOL_UV, TOOL_PUMP, TOOL_INK = 0, 1, 2, 3, 4, 5, 6
 HEADER = 5
 
 

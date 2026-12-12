@@ -663,6 +663,8 @@ def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.
                                          role="pcb-via", segments=10))
     if silkscreen:
         for k, (text, x, y, hgt) in enumerate(silk(job)):
+            if isinstance(silkscreen, (set, frozenset)) and k not in silkscreen:
+                continue                         # that text not printed yet
             parts.append(print_labels.decal(f"{identity}.silk_{k}", text, at(x, y, 0.00005), u, n, hgt * 1e-3,
                                             ink="silkscreen"))
     if placed:

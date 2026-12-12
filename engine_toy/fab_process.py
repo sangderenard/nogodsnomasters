@@ -54,6 +54,7 @@ def etch_s(temp_c):
 #: a reel feeder: the time to index its tape one pocket, the pocket pitch, and the reel's hub radius (the turn
 #: per pocket fed is pitch / radius, a little more than it really is once tape is wound on, which reads fine)
 FEEDER_INDEX_S, REEL_PITCH_M, REEL_HUB_M = 0.3, 0.004, 0.010
+INK_SLOP_MM = 0.05            # how far off its dot a jet's drop may land and still make it
 
 
 @dataclass
@@ -71,6 +72,8 @@ class Workpiece:
     soak: dict = field(default_factory=dict)        # liquid -> seconds under it this stage
     dose: object = None                             # UV seconds a cell of a 2 mm grid over the board
     dry: float = 0.0
+    inked: set = field(default_factory=set)         # legend dots printed: (x, y) mm, rounded to 1 um
+    stroked: set = field(default_factory=set)       # legend outline strokes printed: their index
 
 
 class Machine:
@@ -446,6 +449,8 @@ class Assembler(Machine):
         # what the machine's physics needs to know of the board: where its holes, parts and pads are
         self.size_mm = fc.edge_size(files["edge"])
         self.hits = fc.drill_hits(files["drill"])
+        self.dots, self.strokes = fc.silk_image(files.get("silk", ""))
+        self._stroke_hit = {}
         self.parts = fc.placements(files["centroid"])
         self.pads_of = fc.pad_flashes(files["copper"])
 
@@ -471,9 +476,71 @@ class Assembler(Machine):
             return None
         return best
 
+    def swept(self):
+        """The path the head ran this tick, replayed off the tape it ran: [(axes at start, axes at end, tool mode,
+        tool)] a tape step at a time, so a move that starts and ends within one tick is still seen."""
+        prev, self._tape_at = getattr(self, "_tape_at", None), (
+            int(self.fields.get("motion.cursor", 0) or 0), float(self.fields.get("motion.t_in", 0.0) or 0.0),
+            int(self.fields.get("motion.serial", 0) or 0), list(self.fields.get("motion.base") or []))
+        got = kp.unpack(self.fields.get("cam.tape"))
+        if prev is None or got is None or got[0] != prev[2] or prev[2] != self._tape_at[2] or not prev[3]:
+            return []
+        _ser, na, ns, deltas, ch = got
+        (c0, t0, _s0, base), (c1, t1) = prev, self._tape_at[:2]
+        base, out = list(base), []
+        for k in range(c0, min(c1 + 1, ns)):
+            dt, interp = float(ch["dt"][k]), int(ch["interp_mode"][k])
+            d = [float(deltas[a][k]) for a in range(na)]
+            f0 = kp.fraction(interp, t0 / dt) if k == c0 and dt > 0 else 0.0
+            f1 = kp.fraction(interp, t1 / dt) if k == c1 and dt > 0 else 1.0
+            p0 = [b + x * f0 + o for b, x, o in zip(base, d, self.offset)]
+            p1 = [b + x * f1 + o for b, x, o in zip(base, d, self.offset)]
+            out.append((p0, p1, int(ch["tool_mode"][k]), fc.TOOLS[int(ch["tool_id"][k])]))
+            if k < c1:
+                base = [b + x for b, x in zip(base, d)]
+        return out
+
+    def _ink(self, b):
+        """While the print head fires, low over the board, its jets mark the image's dots it passes over and the
+        outline strokes whose ends it passes: along each tape step the head ran this tick."""
+        if b is None or b.where != "assembler" or not self.dots and not self.strokes:
+            return
+        w, h = self.size_mm
+
+        def board(p):
+            x, z = p[0] + fc.TOOL_DX["print"], p[1] + fc.HEAD_DZ
+            return 1e3 * x + 0.5 * w, 0.5 * h - 1e3 * z
+
+        for p0, p1, mode, tool in self.swept():
+            if mode != kp.TOOL_INK or tool != "print" or min(p0[2], p1[2]) < 0.98:
+                continue
+            (x0, y0), (x1, y1) = board(p0), board(p1)
+            dx, dy = x1 - x0, y1 - y0
+            L2 = dx * dx + dy * dy
+
+            def off(px, py):
+                u = 0.0 if L2 < 1e-12 else min(max(((px - x0) * dx + (py - y0) * dy) / L2, 0.0), 1.0)
+                return math.hypot(px - (x0 + u * dx), py - (y0 + u * dy))
+
+            for x, y, s_ in self.dots:
+                if off(x, y) <= 0.5 * s_ + INK_SLOP_MM:
+                    b.inked.add((round(x, 3), round(y, 3)))
+            for k, ((ax_, ay), (bx, by), wd) in enumerate(self.strokes):
+                got = self._stroke_hit.get(k, 0)
+                got |= (1 if off(ax_, ay) <= 0.5 * wd + INK_SLOP_MM else 0) | \
+                       (2 if off(bx, by) <= 0.5 * wd + INK_SLOP_MM else 0)
+                self._stroke_hit[k] = got
+                if got == 3:
+                    b.stroked.add(k)
+
+    @property
+    def tool_mode(self):
+        return int(self.fields.get("motion.tool_mode", 0) or 0)
+
     def physics(self, dt):
         b = self.board
         self._index_feeders(dt)
+        self._ink(b)
         ev = self.event()
         if ev is None:
             if self.carrying is None and self.fields.get("firmware.hold_lamp"):
@@ -685,8 +752,13 @@ def workpiece_mesh(job, board: Workpiece, identity, origin, u, v):
     extra = {}
     if board.stage == "etched" and (board.holes or board.riveted):      # being drilled: the holes so far
         extra = {"holes": list(board.holes), "riveted": list(board.riveted)}
+    printed = set()                                        # a legend text shows once its dots are all inked
+    for k, (text, x, y, hgt) in enumerate(bl.silk(job)):
+        need = {(round(px, 3), round(py, 3)) for px, py, _s in bl.silk_text(text, x, y, hgt)}
+        if need and need <= board.inked:
+            printed.add(k)
     return bl.board_mesh(job, identity, origin, u, v, stage=board.stage, placed=set(board.placed),
-                         soldered=set(board.soldered), silkscreen=False, **extra)
+                         soldered=set(board.soldered), silkscreen=printed, **extra)
 
 
 def place_on(machine_mesh, job, board: Workpiece):
