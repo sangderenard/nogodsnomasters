@@ -92,7 +92,7 @@ def _stock(kind, identity, at, rng):
 HOPPERS = (("KNOBS", "knob", 240, ("assembler",)), ("DIP", "dip", 120, ("assembler", "programmer")),
            ("LEDS", "led", 500, ("assembler",)), ("SCREWS", "screw", 800, ("assembler", "winder")))
 #: the drawers' labels (what each holds)
-DRAWERS = ("FUSES", "XTALS", "CAPS", "FEET", "LUGS", "SPARES")
+DRAWERS = ("DISPLAY", "SWITCH", "HEADER", "RIVETS", "XTALS", "FUSES")
 
 
 def hopper_bins(*, name="hopper-bins", tilted=(1,), drawer_out=(2,)):

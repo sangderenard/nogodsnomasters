@@ -36,9 +36,10 @@ import pcb
 #: a control's value type by its role
 CONTROL_TYPES = {"knob": "f64", "fader": "f64", "slider": "f64", "button": "bool", "control-button": "bool",
                  "switch": "bool", "toggle": "bool"}
-TYPES = ("f64", "i32", "bool", "record")
+TYPES = ("f64", "i32", "bool", "record", "path")
 SIGNALS = {"f64": pcb.Signal("f64", 1, 1, 50.0, "control"), "i32": pcb.Signal("i32", 1, 1, 50.0, "control"),
-           "bool": pcb.Signal("bool", 1, 1, 50.0, "control"), "record": pcb.Signal("f64", 1, 1, 50.0, "state")}
+           "bool": pcb.Signal("bool", 1, 1, 50.0, "control"), "record": pcb.Signal("f64", 1, 1, 50.0, "state"),
+           "path": pcb.Signal("i32", 64, 1, 1.0, "path")}
 
 
 def _nodes(mesh):
@@ -65,6 +66,11 @@ def endpoints(mesh):
             seen.add(ind["column"])
             eps.append({"method": "GET", "path": f"/indicators/{ind['column']}", "type": "bool",
                         "from": f"indicators.{ind['column']}"})
+    # a machine that works from files (a board's Gerbers, its drill and placement files) is told where they are:
+    # a path on the server's disk, which it fetches
+    files = sorted({f for n in _nodes(mesh) for f in (n.get("job_files") or ())})
+    if files:
+        eps.append({"method": "PUT", "path": "/job", "type": "path", "to": "job", "files": files})
     eps.append({"method": "GET", "path": "/state", "type": "record", "from": "state"})
     return eps
 
@@ -132,10 +138,14 @@ class Router:
             if str(value) not in ep["values"]:
                 raise ValueError(f"{machine} {path}: {value!r} not one of {ep['values']}")
             value = ep["values"].index(str(value))
-        elif kind == "bool":
-            value = bool(value)
+        elif kind == "bool":                 # "0", "off", "false" are off: a string is not truthy here
+            value = str(value).strip().lower() in ("1", "true", "on", "yes")
         elif kind == "f64":
             value = float(value)
+        elif kind == "path":
+            value = str(value)
+            if not value.startswith("/"):
+                raise ValueError(f"{machine} {path}: {value!r} is not a path on the server's disk")
         return machine, ep["to"], value
 
 

@@ -528,10 +528,23 @@ def write(job: Job, directory):
 
 
 # --------------------------------------------------------------------------------- the mesh
-def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.6, solder_mask=None):
-    """The board as made: its lower left corner at `origin` (m), x along `u`, y along `v` (its top face's normal
-    u x v). Copper traces as thin strips on each face, pads and vias as tinned rings, silkscreen as print decals;
-    `populated`: the parts standing in their footprints."""
+#: what a board looks like as it goes through the fabricator, in order
+STAGES = ("clad", "coated", "exposed", "developed", "unstripped", "etched", "drilled", "finished")
+RESIST = "cable-band-blue"                  # dry-film photoresist: a blue film over the copper
+
+
+def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.6, solder_mask=None,
+               stage="finished", placed=None, soldered=None, silkscreen=None):
+    """The board: its lower left corner at `origin` (m), x along `u`, y along `v` (its top face's normal u x v).
+
+    `stage` is how far it has come (STAGES): a copper-clad blank, coated with photoresist, exposed, developed
+    (the resist left as the copper pattern), unstripped (etched, the resist still on the pattern), etched (bare
+    copper traces and pads, no holes), drilled (holes, the
+    vias riveted), finished. `placed`: the refs standing in their footprints (default: all when `populated`, none
+    before finished); `soldered`: the refs whose pads are tinned with solder (default: the placed ones when
+    finished). `silkscreen`: the legend printed (default: when finished)."""
+    if stage not in STAGES:
+        raise ValueError(f"stage {stage!r} not in {STAGES}")
     u = np.asarray(u, float) / np.linalg.norm(u)
     v = np.asarray(v, float) / np.linalg.norm(v)
     n = np.cross(u, v)
@@ -539,6 +552,13 @@ def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.
     t = thickness * 1e-3
     d = job.design
     axes = np.array([u, v, n])
+    k_stage = STAGES.index(stage)
+    if placed is None:
+        placed = {c.ref for c in d.components} if (populated and stage == "finished") else set()
+    if soldered is None:
+        soldered = set(placed) if stage == "finished" else set()
+    if silkscreen is None:
+        silkscreen = stage == "finished"
 
     def at(x, y, z=0.0):
         return tuple((o + u * x * 1e-3 + v * y * 1e-3 + n * z).tolist())
@@ -546,9 +566,28 @@ def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.
     parts = [cbin._box(identity, at(0.5 * d.width, 0.5 * d.height, -0.5 * t), (0.5e-3 * d.width, 0.5e-3 * d.height,
                                                                                 0.5 * t),
                        axes, "fr4-laminate", role="pcb", pcb={"board": d.name, "files": f"{d.name}-*.gbr",
-                                                             "populated": populated})]
+                                                             "stage": stage, "placed": sorted(placed),
+                                                             "soldered": sorted(soldered)})]
+    half_sheet = (0.5e-3 * d.width - 0.0002, 0.5e-3 * d.height - 0.0002, 0.000018)
+    if k_stage < STAGES.index("developed"):
+        # the copper still whole on both faces; from coated on, the resist film over it
+        for side, z in (("f", 0.00002), ("b", -t - 0.00002)):
+            parts.append(cbin._box(f"{identity}.copper_{side}", at(0.5 * d.width, 0.5 * d.height, z), half_sheet, axes,
+                                   "copper", role="pcb-copper"))
+            if stage != "clad":
+                zf = z + (0.00004 if side == "f" else -0.00004)
+                parts.append(cbin._box(f"{identity}.resist_{side}", at(0.5 * d.width, 0.5 * d.height, zf), half_sheet,
+                                       axes, RESIST, role="pcb-resist"))
+        return parts
+    if stage == "developed":                    # copper whole, the resist left only where copper is to stay
+        for side, z in (("f", 0.00002), ("b", -t - 0.00002)):
+            parts.append(cbin._box(f"{identity}.copper_{side}", at(0.5 * d.width, 0.5 * d.height, z), half_sheet, axes,
+                                   "copper", role="pcb-copper"))
+    on_resist = stage in ("developed", "unstripped")       # the pattern still under its resist
+    lift = 0.00004 if on_resist else 0.0
+
     for k, (l, a, b, net) in enumerate(job.traces):
-        z = 0.00002 if l == 0 else -t - 0.00002
+        z = (0.00002 + lift) if l == 0 else -t - 0.00002 - lift
         ax = np.array(b) - np.array(a)
         length = float(np.hypot(*ax)) + TRACE
         c = 0.5 * (np.array(a) + np.array(b))
@@ -556,30 +595,45 @@ def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.
             half = (0.5e-3 * length, 0.5e-3 * TRACE, 0.000018)
         else:
             half = (0.5e-3 * TRACE, 0.5e-3 * length, 0.000018)
-        parts.append(cbin._box(f"{identity}.trace_{k}", at(c[0], c[1], z), half, axes, "copper", role="pcb-trace",
+        parts.append(cbin._box(f"{identity}.trace_{k}", at(c[0], c[1], z), half, axes,
+                               RESIST if on_resist else "copper", role="pcb-trace",
                                net=net, layer="F.Cu" if l == 0 else "B.Cu"))
+    drilled = k_stage >= STAGES.index("drilled")
     for k, (ref, num, x, y, size, drill, square, net) in enumerate(job.pads):
-        for side, z in (("f", 0.00003), ("b", -t - 0.00003)):
+        material = RESIST if on_resist else ("tinned-copper" if ref in soldered else "copper")
+        hole = 0.5e-3 * drill if drilled else 0.0
+        for side, z in (("f", 0.00003 + lift), ("b", -t - 0.00003 - lift)):
             if square:
                 parts.append(cbin._box(f"{identity}.pad_{ref}_{num}_{side}", at(x, y, z),
-                                       (0.5e-3 * size, 0.5e-3 * size, 0.00002), axes, "tinned-copper", role="pcb-pad"))
+                                       (0.5e-3 * size, 0.5e-3 * size, 0.00002), axes, material, role="pcb-pad"))
             else:
                 parts.append(cbin._lathe(f"{identity}.pad_{ref}_{num}_{side}", at(x, y, z), tuple(n),
-                                         [(-0.00002, 0.5e-3 * drill), (-0.00002, 0.5e-3 * size), (0.00002, 0.5e-3 * size),
-                                          (0.00002, 0.5e-3 * drill)], "tinned-copper", role="pcb-pad", segments=12))
+                                         [(-0.00002, hole), (-0.00002, 0.5e-3 * size), (0.00002, 0.5e-3 * size),
+                                          (0.00002, hole)], material, role="pcb-pad", segments=12))
     for k, (x, y, net) in enumerate(job.vias):
-        parts.append(cbin._lathe(f"{identity}.via_{k}", at(x, y, -0.5 * t), tuple(n),
-                                 [(-0.5 * t - 0.00003, 0.5e-3 * VIA_DRILL), (-0.5 * t - 0.00003, 0.5e-3 * VIA_PAD),
-                                  (0.5 * t + 0.00003, 0.5e-3 * VIA_PAD), (0.5 * t + 0.00003, 0.5e-3 * VIA_DRILL)],
-                                 "tinned-copper", role="pcb-via", segments=10))
-    for k, (text, x, y, hgt) in enumerate(silk(job)):
-        parts.append(print_labels.decal(f"{identity}.silk_{k}", text, at(x, y, 0.00005), u, n, hgt * 1e-3,
-                                        ink="silkscreen"))
-    if populated:
+        if drilled:                              # a tinned rivet through the hole, its heads on both faces
+            parts.append(cbin._lathe(f"{identity}.via_{k}", at(x, y, -0.5 * t), tuple(n),
+                                     [(-0.5 * t - 0.00006, 0.5e-3 * VIA_DRILL - 0.0001),
+                                      (-0.5 * t - 0.00006, 0.5e-3 * VIA_PAD), (0.5 * t + 0.00006, 0.5e-3 * VIA_PAD),
+                                      (0.5 * t + 0.00006, 0.5e-3 * VIA_DRILL - 0.0001)],
+                                     "tinned-copper", role="pcb-via", segments=10))
+        else:                                    # the via's land on each face, not yet drilled
+            for side, z in (("f", 0.00003 + lift), ("b", -t - 0.00003 - lift)):
+                parts.append(cbin._lathe(f"{identity}.via_{k}_{side}", at(x, y, z), tuple(n),
+                                         [(-0.00002, 0.0), (-0.00002, 0.5e-3 * VIA_PAD), (0.00002, 0.5e-3 * VIA_PAD),
+                                          (0.00002, 0.0)], RESIST if on_resist else "copper",
+                                         role="pcb-via", segments=10))
+    if silkscreen:
+        for k, (text, x, y, hgt) in enumerate(silk(job)):
+            parts.append(print_labels.decal(f"{identity}.silk_{k}", text, at(x, y, 0.00005), u, n, hgt * 1e-3,
+                                            ink="silkscreen"))
+    if placed:
         def under(x, y, z=0.0):                  # the bottom face, measured away from it
             return at(x, y, -t - z)
 
         for c in d.components:
+            if c.ref not in placed:
+                continue
             if c.side == "bottom":
                 parts += _part_mesh(c, identity, under, u, -v, -n)
             else:

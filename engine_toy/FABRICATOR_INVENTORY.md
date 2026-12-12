@@ -102,3 +102,12 @@ worth watching, and nothing stops a later server from taking more on.
   is built; it runs on the host only when told live and the tool is there).
 - **Stand-in:** `server_os.SimBus` answers for the machines (a pressed button's lamp goes out after a few reads)
   until the etcher's and assembler's steps run (steps 2 and 3).
+- **Steps 2-4 done (prototype chips):** `fab_process.py`. The etcher takes a presensitised blank and runs
+  expose, develop, etch (time from TEMP), rinse (strips the resist) and drain; the assembler takes the finished
+  board, drills the holes in the drill file and rivets the vias, then picks each part in the placement file from
+  `stock.py`'s bins and solders it. Stages out of order are faults the spooler sees in /state and fails the job on;
+  an empty bin holds the job until `refill`. `FabBus` replaces SimBus; `place_on` puts the board, at its stage,
+  into a machine's mesh. The UPS display board's job: 131 steps, about 87 simulated minutes.
+- **Not yet:** the legend (silkscreen) is not printed by any machine, so fabricated boards have none; the server's
+  files are read for the placement order and hole counts, but the board's mesh still comes from the layout it
+  was written from (the bus's `layouts`); no machine meshes move with the process (playback, step 6).

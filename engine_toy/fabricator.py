@@ -225,7 +225,7 @@ def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0)):
     gx, gy, gz = _gantry(m, ident, tx0 - 0.010, tx1 + 0.010, tz0, tz1, ty1 + 0.030,
                          (tc[0] + head[0], tc[2] + head[1]))
     m.parts.append(_box(f"{ident}.head", (gx, gy - 0.004, gz), (0.018, 0.008, 0.014), "black_anodize",
-                        role="tool-head", tools=["uv-exposure", "spray-bar"]))
+                        role="tool-head", tools=["uv-exposure", "spray-bar"], job_files=["gerber"]))
     m.parts.append(_box(f"{ident}.uv_window", (gx - 0.006, gy - 0.0125, gz), (0.008, 0.0005, 0.010), "led-lens-blue",
                         role="tool", tool={"kind": "uv-exposure", "nm": 405}))
     for k in range(3):
@@ -280,7 +280,7 @@ def assembler(*, head=(0.02, 0.0), tool="pick"):
     wy0, wy1 = cy - half_h + strip + 0.004, cy + half_h - 0.008
     _window(m, cx, 0.5 * (wy0 + wy1), 0.205, 0.5 * (wy1 - wy0), 0.004)
     m.attributes = dict(getattr(m, "attributes", {}) or {})
-    m.attributes["assembler"] = {"tools": ["pick", "solder", "print"], "tool": tool, "head": list(head)}
+    m.attributes["assembler"] = {"tools": ["pick", "solder", "print", "drill"], "tool": tool, "head": list(head)}
 
     # the tooling plate and the board clamped on it
     px0, px1 = x0 + 0.110, x1 - 0.020
@@ -316,10 +316,19 @@ def assembler(*, head=(0.02, 0.0), tool="pick"):
     # the gantry and the head with its three tools
     gx, gy, gz = _gantry(m, ident, x0 + 0.004, x1 - 0.004, z0 + 0.01, z1 - 0.01, y1 - 0.075,
                          (pc[0] + head[0], pc[2] + head[1]), carriage_drop=0.0)
-    drop = {"pick": (0.030, 0.012, 0.012), "solder": (0.012, 0.030, 0.012), "print": (0.012, 0.012, 0.030)}[tool]
-    m.parts.append(_box(f"{ident}.head", (gx, gy - 0.010, gz), (0.024, 0.012, 0.014), "black_anodize",
-                        role="tool-head", tools=["pick", "solder", "print"]))
-    for k, (name, dx) in enumerate((("pick", -0.014), ("solder", 0.0), ("print", 0.014))):
+    drop = {"pick": (0.030, 0.012, 0.012, 0.012), "solder": (0.012, 0.030, 0.012, 0.012),
+            "print": (0.012, 0.012, 0.030, 0.012), "drill": (0.012, 0.012, 0.012, 0.030)}[tool]
+    m.parts.append(_box(f"{ident}.head", (gx, gy - 0.010, gz), (0.030, 0.012, 0.014), "black_anodize",
+                        role="tool-head", tools=["pick", "solder", "print", "drill"],
+                        job_files=["excellon", "centroid", "bom"]))
+    # the drill: a small spindle beside the three tools, a carbide bit in its collet
+    top = np.array([gx + 0.025, gy - 0.022, gz])
+    reach = drop[3]
+    m.parts.append(cbin._lathe(f"{ident}.tool_drill", top, -Y,
+                               [(0.0, 0.0), (0.0, 0.0050), (reach - 0.008, 0.0050), (reach - 0.008, 0.0016),
+                                (reach - 0.002, 0.0005), (reach, 0.0003), (reach, 0.0)], "steel-plate", role="tool",
+                               tool={"kind": "drill-spindle", "bit_mm": 0.8, "down": tool == "drill"}))
+    for k, (name, dx) in enumerate((("pick", -0.020), ("solder", -0.006), ("print", 0.008))):
         top = np.array([gx + dx, gy - 0.022, gz])
         reach = drop[k]
         if name == "pick":
@@ -346,8 +355,8 @@ def assembler(*, head=(0.02, 0.0), tool="pick"):
                               0.0005, "nickel-plate", role="consumable"))
     _controls(m, ident, cx, cy - half_h + 0.5 * strip + 0.001, face,
               knobs=[("SPEED", 0.5), ("IRON", 0.7)],
-              buttons=[("HOME", False), ("PICK", tool == "pick"), ("SOLDER", tool == "solder"),
-                       ("PRINT", tool == "print"), ("HOLD", False)],
+              buttons=[("HOME", False), ("DRILL", tool == "drill"), ("PICK", tool == "pick"),
+                       ("SOLDER", tool == "solder"), ("PRINT", tool == "print"), ("HOLD", False)],
               lcd=[f"{tool.upper():6s} X{head[0] * 1000:+.0f} Z{head[1] * 1000:+.0f}", "PART 23/61  U4"])
     duct_parts.fit_vent(m, from_right=0.122)   # its run beside the etcher's
     server_parts.fit_rj45(m)

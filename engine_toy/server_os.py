@@ -165,12 +165,19 @@ class Spooler:
                     got = self.server.request(address, "GET", s.path)
                     spent += 1
                     if _same(got, s.value):
+                        # the lamp says done: the machine's state says whether done well
+                        state = self.server.request(address, "GET", "/state")
+                        spent += 1
+                        if isinstance(state, dict) and state.get("fault"):
+                            job.state = "failed"
+                            job.log.append(f"{s.machine}: {state['fault']}")
+                            break
                         job.at += 1
                         job.state = "running"
                     else:
                         job.state = "waiting"
                         break
-            if job.at >= len(job.steps):
+            if job.at >= len(job.steps) and job.state != "failed":
                 job.state = "done"
             break                                         # one job at a time: the machines are shared
         return spent
@@ -197,6 +204,8 @@ class Server:
         self.shell = Shell(self)
         for m in manifests:
             self.store.put(f"/etc/rest/{m['machine']}.yaml", yaml.safe_dump(m, sort_keys=False))
+        if hasattr(bus, "attach"):
+            bus.attach(self)
 
     def address(self, who):
         if who in self.router.machines:
@@ -210,8 +219,12 @@ class Server:
         machine, pin, v = self.router.route(address, method, path, value)
         return self.bus(machine, pin, v if method == "PUT" else None)
 
-    def tick(self):
-        return self.spooler.tick()
+    def tick(self, dt=1.0):
+        """One turn: the spooler's requests, then the machines' `dt` seconds of work."""
+        spent = self.spooler.tick()
+        if hasattr(self.bus, "step"):
+            self.bus.step(dt)
+        return spent
 
 
 # ------------------------------------------------------------------------------------------ the shell
@@ -226,6 +239,9 @@ HELP = [
     "vent <m> on|off          a machine's hood fan",
     "fume on|off              the extractor",
     "fab <board>              spool a board's job",
+    "stock  refill <key> <n>  the parts on hand",
+    "board                    the board in work",
+    "wait [turns]             run until the jobs finish",
     "jobs  submit <job>  cancel <id>",
     "tick [n]                 run the spooler",
     "backend [sim|wsl D|docker C]",
@@ -311,10 +327,20 @@ class Shell:
             return [f"extractor {args[0]}"]
         if cmd == "fab":
             name = args[0]
+            warn = []
+            st, layouts = getattr(s.bus, "stock", None), getattr(s.bus, "layouts", {})
+            if st is not None and name in layouts:
+                design = layouts[name].design
+                design.vias = len(layouts[name].vias)
+                short = st.check(design)
+                missing = [k for k, v in short.items() if v is None]
+                if missing:
+                    return [f"fab: nothing in stock is a {k}" for k in missing]
+                warn = [f"short: {k} needs {n}, holds {h} (the job will hold there)" for k, (n, h) in short.items()]
             text = fab_job(s.store, name)
             s.store.put(f"/jobs/{name}.job", text)
             job = s.spooler.submit(name, text)
-            return [f"job {job.id} {name}: {len(job.steps)} steps queued"]
+            return warn + [f"job {job.id} {name}: {len(job.steps)} steps queued"]
         if cmd == "submit":
             name = args[0]
             job = s.spooler.submit(name, s.store.get(f"/jobs/{name}.job"))
@@ -327,6 +353,26 @@ class Shell:
                     j.state = "cancelled"
                     return [f"job {j.id} cancelled"]
             return [f"no job {args[0]}"]
+        if cmd == "stock":
+            st = getattr(s.bus, "stock", None)
+            return st.table() if st else ["no stock here (backend sim bus)"]
+        if cmd == "refill":
+            st = s.bus.stock
+            st.items[args[0]].count += int(args[1])
+            s.bus.assembler.refill()
+            return [f"{args[0]}: {st.items[args[0]].count}"]
+        if cmd == "board":
+            return [f"{m}: {s.request(s.address(m), 'GET', '/state')}" for m in ("etcher", "assembler")]
+        if cmd == "wait":
+            cap = int(args[0]) if args else 20000
+            n = 0
+            while n < cap and any(j.state not in ("done", "failed", "cancelled") for j in s.spooler.jobs):
+                s.tick()
+                n += 1
+            if any(j.state == "waiting" for j in s.spooler.jobs) and n >= cap:
+                return [f"{n} turns: still waiting"]
+            return [f"{n} turns ({n / 60:.1f} min)"] + [f"job {j.id} {j.state}  {' '.join(j.log)}"
+                                                       for j in s.spooler.jobs]
         if cmd == "tick":
             n = int(args[0]) if args else 1
             spent = sum(s.tick() for _ in range(n))
@@ -346,11 +392,15 @@ def fab_job(store: Store, board: str):
     board in the etcher, then place and solder each part in the pick-and-place file in the assembler."""
     base = f"/boards/{board}/"
     pos = store.get(f"{base}{board}-pos.csv").splitlines()[1:]
-    out = [f"# {board}: from {base}", "PUT fume /controls/on 1", "PUT etcher /controls/vent 1"]
+    out = [f"# {board}: from {base}", f"PUT etcher /job {base.rstrip('/')}", f"PUT assembler /job {base.rstrip('/')}",
+           "PUT fume /controls/on 1", "PUT etcher /controls/vent 1", "PUT etcher /controls/temp 0.625"]
     for stage in ("expose", "develop", "etch", "rinse", "drain"):
         out += [f"# etcher: {stage}", f"PUT etcher /controls/{stage} 1", f"WAIT etcher /indicators/{stage}_lamp 0"]
-    out += ["PUT etcher /controls/vent 0", "PUT assembler /controls/vent 1",
-            "PUT assembler /controls/home 1", "WAIT assembler /indicators/home_lamp 0"]
+    out += ["PUT etcher /controls/vent 0",
+            "# assembler: take the board, drill it, rivet its vias",
+            "PUT assembler /controls/home 1", "WAIT assembler /indicators/home_lamp 0",
+            "PUT assembler /controls/drill 1", "WAIT assembler /indicators/drill_lamp 0",
+            "PUT assembler /controls/vent 1"]
     for row in pos:
         ref, value = row.split(",")[:2]
         out += [f"# {ref} {value}", "PUT assembler /controls/pick 1", "WAIT assembler /indicators/pick_lamp 0",
