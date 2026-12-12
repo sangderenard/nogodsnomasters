@@ -217,6 +217,7 @@ def instrument_builders() -> dict:
     import automation
     import automator_parts
     import clock_parts
+    import sequencer_parts
     import flash_parts
     import hot_light_parts
     import light_modifiers
@@ -229,7 +230,7 @@ def instrument_builders() -> dict:
     import server_parts
     import fab_support
     import synth_bench
-    found = {**flash_parts.FLASH_PARTS, **hot_light_parts.HOT_LIGHT_PARTS, **light_modifiers.MODIFIER_PARTS, **photo_cabinet.PHOTO_CABINET_PARTS, **ups_parts.UPS_PARTS, **battery_pack.BATTERY_PACK_PARTS, **car_battery.CAR_BATTERY_PARTS, **chip_programmer.CHIP_PROGRAMMER_PARTS, **fabricator.FABRICATOR_PARTS, **server_parts.SERVER_PARTS, **fab_support.SUPPORT_PARTS, **automator_parts.AUTOMATOR_PARTS, **clock_parts.CLOCK_PARTS, **synth_bench.SYNTH_BENCH_PARTS, **connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
+    found = {**flash_parts.FLASH_PARTS, **hot_light_parts.HOT_LIGHT_PARTS, **light_modifiers.MODIFIER_PARTS, **photo_cabinet.PHOTO_CABINET_PARTS, **ups_parts.UPS_PARTS, **battery_pack.BATTERY_PACK_PARTS, **car_battery.CAR_BATTERY_PARTS, **chip_programmer.CHIP_PROGRAMMER_PARTS, **fabricator.FABRICATOR_PARTS, **server_parts.SERVER_PARTS, **fab_support.SUPPORT_PARTS, **automator_parts.AUTOMATOR_PARTS, **clock_parts.CLOCK_PARTS, **sequencer_parts.SEQUENCER_PARTS, **synth_bench.SYNTH_BENCH_PARTS, **connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
             **amplifier_parts.AMPLIFIER_PARTS, **lcd_display.LCD_PARTS, **vu_meter_parts.VU_METER_PARTS,
             **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}

@@ -204,7 +204,8 @@ def fit(machine):
     if parts is None or (getattr(machine, "attributes", None) or {}).get("automation") is False:
         return machine
     ctrls = controls(machine)
-    if not ctrls or any(p.part_role == "automation-port" for p in parts):
+    # done already: a receiving port on its back (a controller's own OUT port, as a sequencer's, is not one)
+    if not ctrls or any(p.part_role == "automation-port" and p.attributes.get("flow") != "out" for p in parts):
         return machine
     channels = []
     from light_table_parts import _contact
@@ -259,7 +260,7 @@ def _fit_assembly(machine):
     its inserts' and its host's, its back is its host's; the servos and the
     port are built as parts and composed into its graph."""
     doc = machine.document
-    if doc.get("automation") is False or any(n.get("part_role") == "automation-port" for n in doc["nodes"]):
+    if doc.get("automation") is False or any(n.get("part_role") == "automation-port" and n.get("flow") != "out" for n in doc["nodes"]):
         return machine
     ctrls = sorted((_NodePart(n) for n in doc["nodes"] if automated(n.get("part_role"), n)),
                    key=lambda p: p.identity)
