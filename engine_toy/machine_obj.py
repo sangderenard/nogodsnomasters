@@ -271,8 +271,11 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
             continue
         if body.get("label_region"):
             region = body["label_region"]
+            # a label on a face other than a front panel declares that face's tangent and up
             regions.append({"id": ident + ".label", "role": "label", "of": ident,
-                            "points_m": rectangle(region["center_m"], region["half_extent_m"])})
+                            "points_m": rectangle(region["center_m"], region["half_extent_m"],
+                                                  region.get("tangent", (1.0, 0.0, 0.0)),
+                                                  region.get("up", (0.0, 1.0, 0.0)))})
     # which way each region faces (turned with the machine): a page photographed
     # from one side keeps only the regions facing its camera
     nodes = {n["identity"]: n for n in entry["graph"]["nodes"]}

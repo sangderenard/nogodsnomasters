@@ -200,6 +200,19 @@ def _contact(identity, a, b):
                        attributes={"in_view": False})
 
 
+#: a label region's half extent on a top-mounted control's face
+TOP_LABEL_HALF = (0.010, 0.003)
+
+
+def top_label_region(x, z, top_y, reach):
+    """The region kept for a top-mounted control's label: on the upward face
+    at height `top_y`, `reach` in front of the control at (x, z), toward the
+    operator (+Z), read with its top away from them."""
+    return {"center_m": [x, top_y + 0.0002, z + reach + TOP_LABEL_HALF[1]],
+            "half_extent_m": list(TOP_LABEL_HALF), "normal": list(UP),
+            "tangent": [1.0, 0.0, 0.0], "up": [0.0, 0.0, -1.0]}
+
+
 def _machine(identity, label, note):
     return Machine(identity=identity, label=label, power="self-contained",
                    medium="mechanical", note=note)
@@ -909,9 +922,12 @@ def bench_supply(volts: float = KIT["cps_supply_v"][0], output_enabled: bool = T
     switch = MachinePart("light_table.supply.output_switch", "structural-member",
                          (0.0, 1.3 * half[1], half[2] + .002),
                          (.004, .003, .002), mass_kg=.005, material="aluminium",
-                         part_role="control-knob",
+                         part_role="control-button",
                          attributes={"control_role": "output-enable",
-                                     "control_label": "Bench output on/off"})
+                                     "control_label": "Bench output on/off",
+                                     # the drive law's output_enabled: off (0) or on (1)
+                                     "setting": "output_enabled", "control_positions": [0.0, 1.0],
+                                     "face_normal": list(AXIS)})
     m.parts = [case, switch]
     m.lines = [_contact("light_table.supply.case_to_output_switch", case.identity,
                         switch.identity)]
@@ -938,7 +954,12 @@ def stage_programmer(laser_channels: int = 3) -> Machine:
                        mass_kg=_box_mass(half, 780.0), material="black_matte_paint",
                        part_role="controller", attributes={"laser_channels": laser_channels,
                                                             "supply_nominal_v": kit("cps_supply_v"),
-                                                            "pot_sense_input_ohm": 1e6})
+                                                            "pot_sense_input_ohm": 1e6,
+                                                            # its drive circuit: light_table_drive_law,
+                                                            # its copper written by light_table_scene.wire_drive
+                                                            "law": {"module": "light_table_drive_law",
+                                                                    "stages": ["drive"], "rows": "frame",
+                                                                    "parameters": {}}})
     _port(case, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, half[2],
           role="ground-anchor")
     rear = -half[2]
@@ -977,7 +998,12 @@ def stage_programmer(laser_channels: int = 3) -> Machine:
                            material="aluminium", part_role="control-knob",
                            attributes={"shape": "drum", "drum_axis": list(UP),
                                        "drum_radius_m": radius, "drum_length_m": height,
-                                       "control_role": role, "control_label": label})
+                                       "control_role": role, "control_label": label,
+                                       # Studio's pose mixer setting, 0..1 over the knob's sweep
+                                       "setting": role, "control_sweep_deg": 270.0,
+                                       "pointer_angle_deg": 0.0,
+                                       "label_region": top_label_region((index - 1) * 0.18 * u, 0.07 * u,
+                                                                        2 * half[1], radius + 0.004)})
         m.parts.append(knob)
         m.lines.append(_contact(f"light_table.programmer.case_to_{role}",
                                 case.identity, knob.identity))
@@ -1041,12 +1067,19 @@ def convenience_pot(fraction: float = 1.0, resistance_ohm: float = 10_000.0) -> 
               ((index - 1) * 0.007, half[1], -half[2]), (0.0, 0.0, -1.0),
               0.7e-3, mating=False, role=f"pot-{pole}")
     knob_r, knob_h = 0.005, 0.004
+    sweep = 300.0
     knob = MachinePart("light_table.pot.knob", "structural-member",
-                       (0.0, 2*half[1]+knob_h/2, 0.0), (knob_r, knob_h/2, knob_r),
+                       (0.0, 2*half[1]+knob_h/2, -0.004), (knob_r, knob_h/2, knob_r),
                        mass_kg=_drum_mass(knob_r, knob_h, ALUMINIUM_KG_M3),
                        material="aluminium", part_role="control-knob",
                        attributes={"shape": "drum", "drum_axis": list(UP),
-                                   "drum_radius_m": knob_r, "drum_length_m": knob_h})
+                                   "drum_radius_m": knob_r, "drum_length_m": knob_h,
+                                   # the wiper: the drive law's pot setting, 0..1 over the sweep
+                                   "control_role": "laser-trim", "control_label": "Laser trim",
+                                   "setting": "pot_fraction", "control_sweep_deg": sweep,
+                                   "pointer_angle_deg": sweep * (float(fraction) - 0.5),
+                                   "label_region": top_label_region(0.0, -0.004, 2 * half[1],
+                                                                    knob_r + 0.001)})
     m.parts = [case, knob]
     m.lines = [_contact("light_table.pot.case_to_knob", case.identity, knob.identity)]
     return m
