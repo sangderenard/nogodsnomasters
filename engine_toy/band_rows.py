@@ -121,13 +121,27 @@ def prewarp(rate_hz):
 FFT_ORDER = 8
 
 
-def crossovers():
-    """The nine crossover frequencies (Hz): between neighbouring centres, an octave band's upper edge."""
-    return [edges(c)[1] for c in CENTRES[:-1]]
+#: past this many bands a splitter has no jack a band: its bands leave by its serial port and its network port
+MAX_JACKED_BANDS = 16
 
 
-def bin_weights(size, rate_hz, order=FFT_ORDER):
-    """[10, size/2 + 1]: each octave band's weight on each bin of a `size`-point half spectrum, from
+def centres(bands_per_octave=1):
+    """The FFT splitter's band centres (Hz): `bands_per_octave` to the octave over the ten octaves from 31.25 Hz."""
+    return tuple(31.25 * 2 ** (k / bands_per_octave) for k in range(10 * bands_per_octave))
+
+
+def crossovers(bands_per_octave=1):
+    """The crossover frequencies (Hz) between neighbouring centres: each band's upper edge, half a band up."""
+    return [c * 2 ** (0.5 / bands_per_octave) for c in centres(bands_per_octave)[:-1]]
+
+
+def band_label(centre):
+    """A band's legend: its centre in Hz, or in kHz from 1 kHz."""
+    return f"{centre / 1000:.3g}k" if centre >= 1000 else f"{centre:.3g}"
+
+
+def bin_weights(size, rate_hz, order=FFT_ORDER, bands_per_octave=1):
+    """[bands, size/2 + 1]: each band's weight on each bin of a `size`-point half spectrum, from
     spectral-analyzer's crossover.py (its balanced tree of zero-phase Linkwitz-Riley splits, `_tree_response`)
     at the bins' frequencies; every bin's weights sum to one."""
     import os
@@ -140,9 +154,9 @@ def bin_weights(size, rate_hz, order=FFT_ORDER):
     import crossover
     freqs = torch.arange(size // 2 + 1, dtype=torch.float64) * rate_hz / size
     nyquist = 0.5 * rate_hz
-    xo = [f for f in crossovers() if 0.0 < f < nyquist]
+    xo = [f for f in crossovers(bands_per_octave) if 0.0 < f < nyquist]
     w = crossover._tree_response(torch.ones_like(freqs), freqs, xo, order)
-    w += [torch.zeros_like(freqs)] * (len(CENTRES) - len(w))       # bands above Nyquist at a low rate: silent
+    w += [torch.zeros_like(freqs)] * (10 * bands_per_octave - len(w))   # bands above Nyquist at a low rate: silent
     return torch.stack(w).numpy()
 
 
@@ -239,10 +253,11 @@ def iir_coefficients_chip(rate_hz):
     return pcb.pack(k["k_lo"], "f64"), pcb.pack(k["k_hi"], "f64")
 
 
-def crossover_weights_chip(size, rate_hz):
-    """The FFT splitter's bin weights (crossover.py's tree at each bin), [10 x (size/2 + 1)] row-major."""
+def crossover_weights_chip(size, rate_hz, bands_per_octave):
+    """The FFT splitter's bin weights (crossover.py's tree at each bin), [bands x (size/2 + 1)] row-major."""
     import pcb
-    return (pcb.pack(bin_weights(int(size), rate_hz).ravel().tolist(), "f64"),)
+    w = bin_weights(int(size), rate_hz, bands_per_octave=int(bands_per_octave))
+    return (pcb.pack(w.ravel().tolist(), "f64"),)
 
 
 def fir_taps_chip(rate_hz):
@@ -251,10 +266,13 @@ def fir_taps_chip(rate_hz):
     return tuple(pcb.pack(h.tolist(), "f64") for h in fir_taps(rate_hz))
 
 
-def row_request(entry, output_dir, *, size=1024, rate_hz=48000.0, turing_root=None, backend="llvm"):
+def row_request(entry, output_dir, *, size=1024, rate_hz=48000.0, bands_per_octave=1, turing_root=None,
+                backend="llvm"):
     """Write the Nodus row-tool request for one of this module's rows -> its path."""
     import hot_light_rows
     bands, bins = len(CENTRES), size // 2 + 1
+    if entry in ("fft_split_row", "fft_combine_row"):
+        bands = 10 * bands_per_octave
     table = {
         "band_split_row": (BAND_SPLIT_SOURCE, BAND_SPLIT_INPUTS, BAND_SPLIT_OUTPUTS, bands, {}),
         "band_combine_row": (BAND_COMBINE_SOURCE, BAND_COMBINE_INPUTS, BAND_COMBINE_OUTPUTS, bands,

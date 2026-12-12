@@ -114,3 +114,23 @@ def test_every_band_has_its_own_jack_carrying_one_band():
     for split, frame in ((pcb_synth.band_split(), 64), (pcb_synth.fir_split(), 64)):
         f = pcb.plan(Bench([split, amp], [Cable(f"{split.name}.band_3", "amp.input")])).fifos[0]
         assert f.signal.lanes == 1 and f.stride == frame
+
+
+def test_past_sixteen_bands_the_fft_splitter_is_serial_and_network_only():
+    """A third-octave FFT splitter (30 bands) has no band jacks or faders: its bands leave by SERIAL (one DE-9,
+    every lane) and LINK, whose REST chip serves the history window kept in its DRAM."""
+    import synth_rack_parts
+    octave, third = pcb_synth.fft_split(), pcb_synth.fft_split(bands_per_octave=3)
+    assert len([c for c in octave.connectors if c.name.startswith("band_")]) == 10
+    assert [c.name for c in third.connectors] == ["input", "serial"]
+    assert next(c for c in third.connectors if c.name == "serial").kind == "de9"
+    for m in (octave, third):
+        pcb.check_memory(m)
+        pcb.plan(Bench([m], []))
+        assert "network" in [b.name for b in m.boards] and m.chips()["history"].kind == "memory"
+    mesh = synth_rack_parts.fft_split(bands_per_octave=3)
+    eps = {e["path"]: e for e in mesh.attributes["rest_manifest"]["endpoints"]}
+    assert eps["/history"]["bands"] == 30 and eps["/history"]["frames"] == synth_rack_parts.HISTORY_FRAMES
+    nodes = mesh.build_graph()["nodes"]
+    assert not [n for n in nodes if str(n.get("control_role", "")).startswith("band_")]
+    assert [n.get("part_role") for n in nodes if n.get("part_role") == "bnc-jack"] == ["bnc-jack"]   # IN alone

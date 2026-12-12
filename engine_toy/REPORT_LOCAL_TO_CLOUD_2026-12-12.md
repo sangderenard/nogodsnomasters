@@ -67,9 +67,17 @@ The user asked for all three kinds, each labelled honestly:
 * Checked through the AbstractTensor rows (not compiled): the linear-phase splitter reconstructs to 1e-9 a fixed
   delay late; the FFT weights sum to one to 1e-12 per bin; tones land in their bands.
 * **Not checked:** any of it on native Nodus, and the FFT splitter's resynthesis end to end through fftfree.
-* **Contract question for the board model:** the FFT splitter's jacks carry overlap-added frames declared at the
-  transform size; a reader at 64-sample packets can't take them until the output is declared at the hop. Whether a
-  splitter should also bring its windowed complex spectra out on jacks is yours to decide with the user.
+* **The FFT splitter's ports (the user's rule):** its band count is `bands_per_octave` over ten octaves
+  (catalogue: `fft-split`, and `fft-split/third-octave` with 30 bands). Up to `band_rows.MAX_JACKED_BANDS` (16)
+  bands each has a fader and a BAND OUT; past that there are no band jacks or faders, and the bands leave only by
+  **SERIAL** (a DE-9, every lane) and **LINK** (an RJ45 with the network board: PHY and REST chip). LINK's
+  manifest adds `GET /history` (the last `HISTORY_FRAMES` = 256 magnitude spectra, kept in a DRAM chip the mask
+  row writes) and `GET /bands`, beside a PUT for each control. The octave splitter has both: its ten jacks, SERIAL
+  and LINK.
+* **Contract question for the board model:** the FFT splitter's outputs are declared at the transform size; a
+  reader at 64-sample packets can't take them until the output is declared at the hop. The REST chip's pins are
+  rest_chip's fixed control signals, so `/history` and `/bands` name their pins without a trace (as the controls'
+  PUTs do until controls move onto boards).
 
 ## Other things the user is holding
 
