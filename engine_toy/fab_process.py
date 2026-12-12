@@ -1,0 +1,641 @@
+"""The etcher and the assembler as physical machines, each run by its controller board's chips (fab_chips).
+
+Every tick (fab_chips.PERIOD_S) a machine's controller table runs as nodus would run it (pcb.tick: its python chips
+in their sockets, in trace order): the planner turns the job's files into a kpath tape, the motion chip moves the
+axes along it, the firmware runs the panel. This module is only what the chips cannot be: the machine itself.
+The axes are where the motion chip puts them; what the tools do happens where the tools are:
+
+  etcher     a blank is taken from its stack when the network board hands it a job. Under the UV window (the UV on,
+             the door shut) each part of the board takes its dose: once all of it has had enough, it is exposed.
+             Under a liquid it soaks: developer develops an exposed board, etchant (its time set by the bath's
+             temperature) etches a developed one, the rinse strips and rinses an etched one; out of the rinse, with
+             the bubblers' air on, it dries.
+  assembler  HOME's end takes the etcher's finished board onto the plate (the operator carries it across). A plunge
+             bores a hole where the bit is; the nozzle down on a reel's tape or a kit pocket picks up a part if the
+             stock has one (the vacuum switch says so; till then the firmware holds); let go over the board, the
+             part lands where it is, and counts if that is its footprint; the iron dwelling on a pad tins it; a
+             rivet pressed at a via sets it.
+
+The network board's REST endpoints are the controller's pins: buttons and knobs in, lamps out, PUT /job hands the
+files over (the drill, placement, copper and edge files: what the planner reads), GET /state reads the firmware's
+state and the machine's.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import math
+from dataclasses import dataclass, field
+
+import re
+
+import numpy as np
+
+import fab_chips as fc
+import fab_kpath as kp
+import pcb
+import stock as stock_mod
+
+_GERBER_XY = re.compile(r"X(-?\d+)Y(-?\d+)D0[12]")
+
+#: what the etcher's chemistry needs (a little under what its planner gives each soak)
+DOSE_S = 3.0                 # UV seconds a point of the resist needs
+DEVELOP_S, RINSE_S = 50.0, 45.0
+DRY_S = 15.0
+SOLDER_MM_PAD = 6.0          # solder wire a joint takes
+BOARD_LEVEL = 0.30           # the board sits this far up the tank: a bath over it soaks it
+
+
+def etch_s(temp_c):
+    return 0.9 * fc.ETCH_S_AT_45C * 2.0 ** ((45.0 - temp_c) / 10.0)
+
+
+@dataclass
+class Workpiece:
+    name: str                   # the board's name
+    path: str                   # where its files are on the server's disk
+    stage: str = "coated"
+    wet: bool = False
+    placed: list = field(default_factory=list)
+    soldered: list = field(default_factory=list)
+    where: str = "etcher"
+    holes: list = field(default_factory=list)       # (x, y) mm bored so far
+    riveted: list = field(default_factory=list)     # (x, y) mm vias with their rivet set
+    tinned: dict = field(default_factory=dict)      # ref -> pads soldered so far
+    soak: dict = field(default_factory=dict)        # liquid -> seconds under it this stage
+    dose: object = None                             # UV seconds a cell of a 2 mm grid over the board
+    dry: float = 0.0
+
+
+class Machine:
+    """A machine: its controller's table (pcb.tick over its board), its panel's inputs, its sensors."""
+    ops = ()
+    buttons_pin = ()
+
+    def __init__(self, bus, name, controller: pcb.Machine, axes, setup=""):
+        self.bus, self.name = bus, name
+        self.controller = controller
+        pcb.check_python_chips(controller)
+        pcb.check_ribbons(controller)
+        pcb.check_memory(controller)
+        self.memory = pcb.memories(controller)              # this unit's memory chips' contents
+        self.runners = fc.runners(self.memory["jobmem"], setup)
+        self.fields = {}
+        self.inputs = {}
+        self.controls = {}
+        self.axis_names = axes
+        self.board: Workpiece | None = None
+        self.path = None
+        self.world_fault = ""
+        self._seen = None
+        self.fields["motion.base"] = list(self.home_axes())
+        self._clock = 0.0
+
+    def home_axes(self):
+        return [0.0] * len(self.axis_names)
+
+    # ---- the REST pins
+    def put(self, pin, value):
+        _kind, _, name = pin.partition(".")
+        if pin == "job":
+            self.path = value
+            self.world_fault = ""
+            self.load(value)
+            return value
+        self.controls[name] = value
+        return value
+
+    def get(self, pin):
+        if pin == "state":
+            return self.state()
+        if pin.startswith("indicators."):
+            col = pin.split(".", 1)[1]
+            if col == "hold_lamp":
+                return int(bool(self.fields.get("firmware.hold_lamp", 0)) or bool(self.controls.get("hold")))
+            # lit while it runs, or while its press waits on the button's input for the controller to take it
+            pressed = self.controls.get(col.removesuffix("_lamp").replace("print", "print"))
+            return int(bool(self.fields.get(f"firmware.{col}", 0)) or bool(pressed))
+        return self.controls.get(pin.split(".", 1)[1], 0)
+
+    def _panel(self):
+        for b in self.ops:
+            pin = "print_" if b == "print" else b
+            self.inputs[f"firmware.{pin}"] = 1 if self.controls.get(b) else 0
+        self.inputs["motion.hold"] = 1 if self.controls.get("hold") else 0
+
+    def step(self, dt):
+        """dt seconds of the machine: its controller's ticks, the physics after each."""
+        self._clock += dt
+        while self._clock >= fc.PERIOD_S - 1e-9:
+            self._clock -= fc.PERIOD_S
+            self._panel()
+            before = self.fields.get("firmware.request", 0)
+            pcb.tick(self.controller, self.fields, self.inputs, self.runners)
+            self.physics(fc.PERIOD_S)
+            if self.fields.get("firmware.request", 0) != before:    # the press was taken: the button lets go
+                for b in self.ops:
+                    self.controls[b] = 0
+
+    # ---- reading the chips
+    @property
+    def axes(self):
+        pos = self.fields.get("motion.pos") or self.fields.get("motion.base")
+        return dict(zip(self.axis_names, pos))
+
+    @property
+    def running(self):
+        op = int(self.fields.get("firmware.op", 0) or 0)
+        return self.ops[op - 1] if op else None
+
+    @property
+    def holding(self):
+        if self.fields.get("firmware.hold_lamp"):
+            return self.hold_reason()
+        return ""
+
+    def hold_reason(self):
+        return "waiting"
+
+    def progress(self):
+        t = kp.unpack(self.fields.get("cam.tape"))
+        if not self.running or t is None:
+            return 0.0
+        cur = int(self.fields.get("motion.cursor", 0))
+        done = sum(t[4]["dt"][:cur]) + float(self.fields.get("motion.t_in", 0.0))
+        return done / max(sum(t[4]["dt"]), 1e-9)
+
+    def state(self):
+        fault = {0: "", 1: "every part is done", 2: "nothing to do"}.get(int(self.fields.get("firmware.fault", 0)), "")
+        tape = self.fields.get("cam.tape")
+        left = 0.0
+        if self.running and tape is not None and len(tape):
+            left = kp.duration(tape) * (1.0 - self.progress())
+        return {"machine": self.name, "running": self.running or "", "left_s": round(left, 1),
+                "fault": self.world_fault or fault, "holding": self.holding,
+                "axes": {k: round(float(v), 4) for k, v in self.axes.items()}}
+
+    def tool(self):
+        return (int(self.fields.get("motion.tool_mode", 0) or 0), int(self.fields.get("motion.tool_id", 0) or 0),
+                float(self.fields.get("motion.tool_power", 0.0) or 0.0))
+
+    def event(self):
+        """The event the motion chip raises, once per raising: (sync, token) or None."""
+        ev = int(self.fields.get("motion.event", 0) or 0)
+        if not ev:
+            self._seen = None
+            return None
+        key = (self.fields.get("motion.serial"), self.fields.get("motion.cursor"))
+        if key == self._seen:
+            return None
+        self._seen = key
+        return ev, int(self.fields.get("motion.token", 0) or 0)
+
+    def load(self, path):
+        pass
+
+    def physics(self, dt):
+        pass
+
+    def _take_job(self, path, files):
+        """The network board's PUT /job: the REST chip writes the job's files, fetched from the server's disk,
+        into the job memory; the memory's handle rides the ribbon to the planner's job pin."""
+        name = path.rstrip("/").rsplit("/", 1)[-1]
+        got = {k: self.bus.store.get(f"{path}/{name}{suffix}") for k, suffix in files.items()}
+        mem = self.memory["jobmem"]
+        for h in list(mem.cells):                           # the previous job is freed first
+            mem.free(h)
+        mem.store(self.fields, got)
+        self.fields["rest.job"] = path
+        return got
+
+
+def _edge(disk, path, name):
+    return fc.edge_size(disk.get(f"{path}/{name}-Edge_Cuts.gbr").encode())
+
+
+class Etcher(Machine):
+    ops = fc.ETCH_OPS
+
+    def __init__(self, bus):
+        super().__init__(bus, "etcher", fc.etcher_machine(), ("door", "level", "hx", "hz"))
+        self.controls.update(temp=0.6, time=0.35, vent=False)
+        self.size_mm = (100.0, 100.0)
+
+    def home_axes(self):
+        return [fc.DOOR_OPEN, 0.0, fc.ETCHER_PARK[0], fc.ETCHER_PARK[1]]
+
+    @property
+    def liquid(self):
+        mode, tid, _p = self.tool()
+        return getattr(self, "_liquid", "etchant") if mode != kp.TOOL_PUMP else fc.RESERVOIRS[tid]
+
+    def temperature_c(self):
+        return 20.0 + 40.0 * float(self.controls.get("temp", 0.6))
+
+    def _panel(self):
+        super()._panel()
+        self.inputs["firmware.temp"] = float(self.controls.get("temp", 0.6))
+
+    def load(self, path):
+        if self.board is not None and self.board.where == "etcher":
+            self.world_fault = f"job: {self.board.name} is still in the tank"
+            return
+        if not self.bus.stock.take("blank"):
+            self.world_fault = "job: no blanks"
+            return
+        name = path.rstrip("/").rsplit("/", 1)[-1]
+        files = self._take_job(path, fc.ETCH_FILES)
+        self.size_mm = fc.edge_size(files["edge"])
+        self.board = Workpiece(name, path)
+        w, h = self.size_mm
+        self.board.dose = np.zeros((max(1, int(math.ceil(h / 2))), max(1, int(math.ceil(w / 2)))))
+        self._liquid = "etchant"
+        self.bus.boards_in_work[name] = self.board
+
+    def physics(self, dt):
+        b = self.board
+        ax = self.axes
+        mode, tid, power = self.tool()
+        if mode == kp.TOOL_PUMP:
+            self._liquid = fc.RESERVOIRS[tid]
+        if b is None or b.where != "etcher":
+            return
+        # UV: the window over the board, the door shut
+        if mode == kp.TOOL_UV and power > 0 and ax["door"] < 1.0 and b.stage == "coated":
+            w, h = self.size_mm
+            wx = 1e3 * (ax["hx"] + fc.UV_DX) + 0.5 * w        # the window's centre, board mm
+            wy = 0.5 * h - 1e3 * (ax["hz"] + fc.HEAD_DZ)
+            rows, cols = b.dose.shape
+            xs = (np.arange(cols) + 0.5) * w / cols
+            ys = (np.arange(rows) + 0.5) * h / rows
+            under = (np.abs(ys[:, None] - wy) <= 0.5e3 * fc.UV_SPAN_Z) & (np.abs(xs[None, :] - wx) <= 1e3 * fc.UV_HALF_X)
+            b.dose[under] += dt * power
+            if (b.dose >= DOSE_S).all():
+                b.stage = "exposed"
+        # the bath
+        submerged = ax["level"] >= BOARD_LEVEL
+        if submerged:
+            liquid = self._liquid
+            b.soak[liquid] = b.soak.get(liquid, 0.0) + dt
+            b.wet, b.dry = True, 0.0
+            if liquid == "developer" and b.stage == "exposed" and b.soak[liquid] >= DEVELOP_S:
+                b.stage, b.soak = "developed", {}
+            elif liquid == "etchant" and b.stage == "developed" and b.soak[liquid] >= etch_s(self.temperature_c()):
+                b.stage, b.soak = "unstripped", {}
+            elif liquid == "rinse" and b.stage == "unstripped" and b.soak[liquid] >= RINSE_S:
+                b.stage, b.soak = "etched", {}
+        elif b.wet and self._liquid == "rinse" and mode == kp.TOOL_OFF and power > 0:
+            b.dry += dt                                        # the bubblers' air over the drained board
+            if b.dry >= DRY_S:
+                b.wet = False
+        elif b.wet and self._liquid != "rinse":
+            b.wet = False                                      # a chemical drips off as it is pumped back
+
+    def state(self):
+        s = super().state()
+        s.update(liquid=self._liquid if hasattr(self, "_liquid") else "", level=round(self.axes["level"], 3))
+        if self.board:
+            s.update(board=self.board.name, stage=self.board.stage, wet=self.board.wet,
+                     temp_c=round(self.temperature_c(), 1))
+        return s
+
+
+class Assembler(Machine):
+    ops = fc.ASM_OPS
+
+    def __init__(self, bus):
+        self.setup = feeder_setup(bus.stock)                # the feeder setup file, as the operator kitted it
+        super().__init__(bus, "assembler", fc.assembler_machine(), ("hx", "hz", "down"), setup=self.setup)
+        self.carrying = None
+        self.solder_mm = 0.0
+        self.size_mm = (100.0, 100.0)
+        self.controls.update(speed=0.5, iron=0.7)
+        self.hits, self.parts, self.pads_of = [], [], {}
+
+    def home_axes(self):
+        return [fc.PARK[0], fc.PARK[1], 0.0]
+
+    @property
+    def tool(self):
+        return fc.TOOLS[int(self.fields.get("motion.tool_id", 0) or 0)]
+
+    @property
+    def spindle(self):
+        return int(self.fields.get("motion.tool_mode", 0) or 0) == kp.TOOL_SPINDLE
+
+    @property
+    def next_part(self):
+        k = int(self.fields.get("firmware.item", 0) or 0)
+        return self.parts[k][0] if self.running in ("pick", "solder") and k < len(self.parts) else None
+
+    def hold_reason(self):
+        return f"out of stock for {self.next_part or 'a rivet'}: the nozzle is down at an empty place"
+
+    def _panel(self):
+        super()._panel()
+        self.inputs["firmware.speed"] = float(self.controls.get("speed", 0.5))
+        self.inputs["firmware.vacuum"] = 1 if self.carrying else 0
+
+    def load(self, path):
+        files = self._take_job(path, fc.ASM_FILES)
+        # what the machine's physics needs to know of the board: where its holes, parts and pads are
+        self.size_mm = fc.edge_size(files["edge"])
+        self.hits = fc.drill_hits(files["drill"])
+        self.parts = fc.placements(files["centroid"])
+        self.pads_of = fc.pad_flashes(files["copper"])
+
+    @property
+    def order(self):
+        return [p[0] for p in self.parts]
+
+    @property
+    def footprints(self):
+        return {p[0]: p[1] for p in self.parts}
+
+    def tip(self, tool=None):
+        """Where a tool's tip is, in board mm (x, y) and in head frame (x, z)."""
+        tool = tool or self.tool
+        ax = self.axes
+        x, z = ax["hx"] + fc.TOOL_DX[tool], ax["hz"] + fc.HEAD_DZ
+        w, h = self.size_mm
+        return (1e3 * x + 0.5 * w, 0.5 * h - 1e3 * z), (x, z)
+
+    def _near(self, points, at, within):
+        best = min(points, key=lambda p: (p[0] - at[0]) ** 2 + (p[1] - at[1]) ** 2, default=None)
+        if best is None or math.hypot(best[0] - at[0], best[1] - at[1]) > within:
+            return None
+        return best
+
+    def physics(self, dt):
+        b = self.board
+        ev = self.event()
+        if ev is None:
+            if self.carrying is None and self.fields.get("firmware.hold_lamp"):
+                ev = (fc.E_TAKE, -1)                     # the nozzle still down at an empty place: try again
+            else:
+                return
+        sync, token = ev
+        down = self.axes["down"] >= 0.98
+        if sync == fc.E_HOME:
+            fin = next((w for w in self.bus.boards_in_work.values()
+                        if w.where == "etcher" and w.stage == "etched" and not w.wet), None)
+            if fin is not None and (b is None or b.where != "assembler"):
+                fin.where = "assembler"
+                self.board = fin
+                self.bus.etcher.board = None
+                self.bus.log.append(f"{fin.name}: carried from the etcher to the assembler's plate")
+            return
+        if sync == fc.E_TAKE and down and self.carrying is None:
+            _xy, (x, z) = self.tip("pick")
+            spot = self._near([(fx, fz, key) for key, fx, fz in fc.feeder_setup(self.setup)],
+                              (x, z), 0.003)
+            if spot is not None and self.bus.stock.take(spot[2]):
+                self.carrying = spot[2]
+            return
+        if b is None or b.where != "assembler" or not down:
+            return
+        at, _ = self.tip()
+        if sync == fc.E_BORE and self.tool == "drill" and self.spindle:
+            hit = self._near(self.hits, at, 0.05)
+            if hit is not None and (hit[0], hit[1]) not in b.holes:
+                b.holes.append((hit[0], hit[1]))
+        elif sync == fc.E_PRESS and self.carrying == "rivet":
+            hit = self._near([h for h in self.hits if (h[0], h[1]) in b.holes], at, 0.05)
+            if hit is not None:
+                b.riveted.append((hit[0], hit[1]))
+                self.carrying = None
+        elif sync == fc.E_PLACE and self.carrying:
+            spot = self._near([(p[2], p[3], p[0], p[1]) for p in self.parts], at, 0.1)
+            if spot is not None and stock_mod.key_of(spot[3]) == self.carrying and spot[2] not in b.placed:
+                b.placed.append(spot[2])
+            self.carrying = None
+        elif sync == fc.E_JOINT and self.tool == "solder":
+            for ref, pads in self.pads_of.items():
+                if ref in b.placed and self._near(pads, at, 0.05) is not None:
+                    b.tinned[ref] = b.tinned.get(ref, 0) + 1
+                    self.solder_mm += SOLDER_MM_PAD
+                    if b.tinned[ref] >= len(pads) and ref not in b.soldered:
+                        b.soldered.append(ref)
+                    break
+        if b.stage == "etched" and self.hits and len(b.holes) == len(self.hits) and \
+                len(b.riveted) == sum(1 for h in self.hits if abs(h[2] - 0.5) < 1e-6):
+            b.stage = "drilled"
+        if self.parts and len(b.soldered) == len(self.parts) and b.where == "assembler":
+            b.where = "done"
+            self.bus.log.append(f"{b.name}: every part placed and soldered")
+
+    def refill(self):
+        """A bin was filled: the nozzle, still down at the place, picks up on the next tick by itself."""
+        return self.holding
+
+    def state(self):
+        s = super().state()
+        s.update(tool=self.tool, spindle=self.spindle, carrying=self.carrying or "")
+        if self.board:
+            s.update(board=self.board.name, stage=self.board.stage, drilled=len(self.board.holes),
+                     of_holes=len(self.hits), placed=len(self.board.placed), soldered=len(self.board.soldered),
+                     of=len(self.parts), solder_mm=round(self.solder_mm))
+        return s
+
+
+def feeder_setup(stock) -> str:
+    """The assembler's feeder setup file: each stock key and where its parts are taken (the nozzle's tip, head
+    frame: m from the plate's centre): a reel's tape end, or a kitting tray pocket."""
+    g = assembler_geometry()
+    px, _, pz = g["plate"]
+    rows = ["key,x,z"]
+    for item in stock.items.values():
+        if item.held.startswith("reel:"):
+            fx, fz = g["feeders"][int(item.held.split(":")[1]) - 1]
+        else:
+            fx, fz = kit_pockets(stock).get(item.key, (None, None))
+            if fx is None:
+                continue
+        rows.append(f"{item.key},{fx - px:.6f},{fz - pz:.6f}")
+    return "\n".join(rows) + "\n"
+
+
+class FabBus:
+    """The server's NIC to the machines: the etcher's and the assembler's controllers, and for every other machine
+    its controls held as set (a lamp shows its switch)."""
+
+    def __init__(self, stock=None):
+        self.stock = stock or stock_mod.fabricator_stock()
+        self.etcher, self.assembler = Etcher(self), Assembler(self)
+        self.values = {}
+        self.layouts = {}               # board name -> board_layout.Job (the files' source, for the board's mesh)
+        self.boards_in_work = {}
+        self.log = []
+        self.clock = 0.0
+        self.store = None
+
+    def attach(self, server):
+        self.store = server.store
+
+    def __call__(self, machine, pin, value):
+        proc = {"etcher": self.etcher, "assembler": self.assembler}.get(machine)
+        if proc is not None:
+            return proc.put(pin, value) if value is not None else proc.get(pin)
+        key = f"{machine}.{pin}"
+        if value is not None:
+            self.values[key] = value
+            return value
+        if pin == "state":
+            return {"machine": machine, "running": "", "fault": "", "holding": ""}
+        if pin.startswith("indicators."):
+            col = pin.split(".", 1)[1]
+            return 1 if self.values.get(f"{machine}.controls.{col.removesuffix('_lamp')}") else 0
+        return self.values.get(key, 0)
+
+    def step(self, dt):
+        self.clock += dt
+        self.etcher.step(dt)
+        self.assembler.step(dt)
+
+
+def publish(server, job, files_dir):
+    """A routed board's files onto the server's disk at /boards/<name>/, its layout known to the bus."""
+    import pathlib
+    name = job.design.name
+    for f in pathlib.Path(files_dir).iterdir():
+        if f.name.startswith(name):
+            server.store.put(f"/boards/{name}/{f.name}", f.read_text())
+    if hasattr(server.bus, "layouts"):
+        server.bus.layouts[name] = job
+    return f"/boards/{name}"
+
+
+def workpiece_mesh(job, board: Workpiece, identity, origin, u, v):
+    """The board as it stands in the fabricator: its stage, the parts placed and soldered so far."""
+    import board_layout as bl
+    extra = {}
+    if board.stage == "etched" and (board.holes or board.riveted):      # being drilled: the holes so far
+        extra = {"holes": list(board.holes), "riveted": list(board.riveted)}
+    return bl.board_mesh(job, identity, origin, u, v, stage=board.stage, placed=set(board.placed),
+                         soldered=set(board.soldered), silkscreen=False, **extra)
+
+
+def place_on(machine_mesh, job, board: Workpiece):
+    """Replace the machine's stand-in workpiece (its board, its copper, its placed parts) with the real board, laid
+    flat where the stand-in lay, its long side across."""
+    import numpy as np
+    ident = machine_mesh.parts[0].identity.split(".")[0]
+    old = next(p for p in machine_mesh.parts if p.identity == f"{ident}.board")
+    cx, cy, cz = old.position
+    gone = {f"{ident}.board", f"{ident}.board_copper"}
+    machine_mesh.parts = [p for p in machine_mesh.parts
+                          if p.identity not in gone and not p.identity.startswith(f"{ident}.placed_")]
+    d = job.design
+    # x along the rack, y toward the back (-Z): the top face up
+    origin = (cx - 0.5e-3 * d.width, cy + 0.0008, cz + 0.5e-3 * d.height)
+    machine_mesh.parts += workpiece_mesh(job, board, f"{ident}.workpiece", origin, (1, 0, 0), (0, 0, -1))
+    for p in machine_mesh.parts:                          # the plate's clamps close on the board's ends
+        if p.identity in (f"{ident}.clamp_l", f"{ident}.clamp_r"):
+            side = -1.0 if p.identity.endswith("_l") else 1.0
+            p.position = (cx + side * (0.5e-3 * d.width + p.half_extent_m[0]), p.position[1], p.position[2])
+    return machine_mesh
+
+
+# ------------------------------------------------------------------------------------------ geometry
+# Where the machines' things are as built: the tools on the assembler's head, its plate, its feeders, the kitting
+# tray. The controllers move to these; nothing here is made for one board.
+
+TOOL_DX, HEAD_DZ = fc.TOOL_DX, fc.HEAD_DZ
+KIT_POCKET = 0.014                                # a kitting tray pocket's pitch
+
+
+_GEOMETRY = {}
+
+
+def assembler_geometry():
+    """The assembler as built: its plate's centre and extent, each feeder's pick point (its tape's front end),
+    the head's park (the pick nozzle over the feeders' ends)."""
+    if "assembler" not in _GEOMETRY:
+        import fabricator
+        m = fabricator.assembler()
+        parts = {p.identity: p for p in m.parts}
+        plate = parts["assembler.plate"]
+        feeders = []
+        for k in range(4):
+            f = parts[f"assembler.feeder_{k}"]
+            feeders.append((f.position[0] + f.half_extent_m[0] - 0.004, f.position[2]))
+        park = (-0.10 - TOOL_DX["pick"], 0.04 - HEAD_DZ)
+        _GEOMETRY["assembler"] = {"plate": plate.position, "plate_half": plate.half_extent_m, "feeders": feeders,
+                                  "park": park}
+    return _GEOMETRY["assembler"]
+
+
+def kit_pockets(stock):
+    """The kitting tray at the plate's right end: a pocket for every stock item not on a reel, in stock order,
+    its centre (x, z) in the rack's frame. What the operator kits from the hoppers and drawers for a job."""
+    g = assembler_geometry()
+    px, _, pz = g["plate"]
+    hx, _, hz = g["plate_half"]
+    keys = [i.key for i in stock.items.values() if not i.held.startswith("reel:")]
+    x = px + hx - 0.012
+    return {k: (x, pz + hz - 0.010 - j * KIT_POCKET) for j, k in enumerate(keys)}
+
+
+def assembler_pose(asm):
+    """fabricator.assembler's keyword arguments read off the motion chip's axes."""
+    ax = asm.axes
+    return {"tool": asm.tool, "head": (ax["hx"], ax["hz"]), "down": ax["down"], "spindle": asm.spindle}
+
+
+def etcher_pose(et):
+    """fabricator.etcher's keyword arguments read off its axes: door, bath level and liquid, head."""
+    ax = et.axes
+    return {"door_deg": ax["door"], "mode": "bath", "level": ax["level"], "head": (ax["hx"], ax["hz"]),
+            "liquid": getattr(et, "_liquid", "etchant")}
+
+
+def scene(bus):
+    """The etcher and the assembler as they stand now: each built at its pose, the board where it is, at its
+    stage, the kitting tray beside the assembler's board."""
+    import fabricator
+    import connector_bin as cbin
+    import print_labels
+    et, asm = bus.etcher, bus.assembler
+    e = fabricator.etcher(**etcher_pose(et))
+    if et.board is not None and et.board.where == "etcher" and et.board.name in bus.layouts:
+        place_on(e, bus.layouts[et.board.name], et.board)
+    a = fabricator.assembler(**assembler_pose(asm))
+    if asm.board is not None and asm.board.where in ("assembler", "done") and asm.board.name in bus.layouts:
+        place_on(a, bus.layouts[asm.board.name], asm.board)
+    if asm.carrying:                                      # what the nozzle holds, hanging under its tip
+        tip = next(p for p in a.parts if p.identity == "assembler.tool_pick")
+        reach = 0.012 + 0.018 * asm.axes["down"] if asm.tool == "pick" else 0.012
+        tx, ty, tz = tip.position[0], tip.position[1] - reach, tip.position[2]
+        job = bus.layouts.get(asm.board.name) if asm.board else None
+        ref = asm.next_part if asm.carrying != "rivet" else None
+        comp = next((c for c in job.design.components if c.ref == ref), None) if job else None
+        if comp is None:                                  # a rivet
+            a.parts.append(cbin._lathe("assembler.carried", (tx, ty - 0.0018, tz), (0.0, 1.0, 0.0),
+                                       [(0.0, 0.0), (0.0, 0.0003), (0.0016, 0.0003), (0.0016, 0.0006),
+                                        (0.0018, 0.0006), (0.0018, 0.0)], "tinned-copper", role="carried"))
+        else:
+            import board_layout as bl
+            h = 0.0081 if comp.footprint.name.startswith("7SEG") else 1e-3 * getattr(comp.footprint, "height", 3.5)
+            base = np.array([tx, ty - h, tz])
+            u, v, n = np.array([1.0, 0, 0]), np.array([0, 0, -1.0]), np.array([0, 1.0, 0])
+            cx, cy = comp.at
+
+            def at(x, y, z=0.0):
+                return tuple((base + u * (x - cx) * 1e-3 + v * (y - cy) * 1e-3 + n * z).tolist())
+            a.parts += bl._part_mesh(comp, "assembler.carried", at, u, v, n)
+    g = assembler_geometry()
+    y = g["plate"][1] + g["plate_half"][1]
+    pockets = kit_pockets(bus.stock)
+    zs = [z for _, z in pockets.values()]
+    x = next(iter(pockets.values()))[0]
+    a.parts.append(cbin._box("assembler.kit_tray", (x, y + 0.002, 0.5 * (max(zs) + min(zs))),
+                             (0.009, 0.002, 0.5 * (max(zs) - min(zs)) + 0.0075), np.eye(3), "polypropylene-black",
+                             role="kit-tray", kit={k: bus.stock.items[k].count for k in pockets}))
+    for k, (px, pz) in pockets.items():
+        a.parts.append(cbin._box(f"assembler.kit_{k}", (px, y + 0.0042, pz), (0.0075, 0.0002, 0.0055), np.eye(3),
+                                 "fr4-laminate" if bus.stock.items[k].count else "black_matte_paint",
+                                 role="kit-pocket", stock=k))
+        a.parts.append(print_labels.decal(f"assembler.kit_{k}_label", k.split("-")[0][:6].upper(),
+                                          (px, y + 0.0046, pz), np.array([1.0, 0, 0]), np.array([0, 1.0, 0]),
+                                          0.0016, ink="pad-white"))
+    return {"etcher": e, "assembler": a}

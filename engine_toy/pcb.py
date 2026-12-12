@@ -40,7 +40,15 @@ STORAGE = {"bool": "u8", "i32": "i32", "f64": "f64", "c128": "f64"}
 RADIO_LATENCY_S = 0.0003
 #: sympy: a compiled law; linear: one linear solve; nodus: a nodus row tool, table or canvas; python: a prototype
 #: in a socket, run by nodus's interpreted Python row (python_row_tool.h): its function's arguments are its pins
-CHIP_KINDS = ("sympy", "linear", "nodus", "python")
+#: rest: a network board's REST chip: it holds only its contract YAML (rest_chip: each endpoint and the board pin it
+#: drives or reads), served by nodus's REST server row among every other machine's manifests
+CHIP_KINDS = ("sympy", "linear", "nodus", "python", "rest", "memory")
+
+#: a memory chip's media: volatile (lost at power off), and how it is addressed: a heap of allocations by handle,
+#: or a file system by path (a disk holding an image, as the server's)
+MEDIA = {"sram": dict(volatile=True, by="handle"), "dram": dict(volatile=True, by="handle"),
+         "flash": dict(volatile=False, by="handle"), "eeprom": dict(volatile=False, by="handle"),
+         "disk": dict(volatile=False, by="path")}
 #: a pin's element as a nodus Python row port type; a pin of more than one element is one Bytes port
 PYTHON_PORT = {"f64": "Float64", "i32": "Int32", "bool": "UInt8"}
 #: how a pin's elements pack into a Bytes port (little-endian, STORAGE's widths)
@@ -107,10 +115,16 @@ class Chip:
     source: str = ""            # the law module, row tool id or row request that builds it
     batch: int = 1              # instances in one row (the triple oscillator's tone row: 3)
     settings: dict = field(default_factory=dict)   # stateful parameters (pots, switches) held by the row
+    bus: tuple = ()             # the memory chips it addresses (reads or writes): storage is reached, never wired
 
     def __post_init__(self):
         if self.kind not in CHIP_KINDS:
             raise ValueError(f"chip {self.name!r}: kind {self.kind!r} not in {CHIP_KINDS}")
+        if self.kind == "memory":
+            if self.settings.get("medium") not in MEDIA:
+                raise ValueError(f"memory chip {self.name!r}: medium {self.settings.get('medium')!r} not in {tuple(MEDIA)}")
+            if int(self.settings.get("capacity_bytes", 0)) <= 0:
+                raise ValueError(f"memory chip {self.name!r} declares no capacity_bytes")
         names = [p.name for p in self.pins]
         if len(names) != len(set(names)):
             raise ValueError(f"chip {self.name!r} names a pin twice")
@@ -148,6 +162,7 @@ class Ribbon:
     fixed: dict = field(default_factory=dict)      # conductor -> what else it carries (SCK, LATCH, +5V, +12V)
     part: str = ""              # the ribbon's identity in the mesh (connector_bin.ribbon_cable)
     kind: str = "idc"           # idc (a ribbon between box headers) or harness (power wires on Molex housings)
+    buses: tuple = ()           # memory chips whose bus (address, data, select) the ribbon carries to the other board
 
 
 @dataclass
@@ -300,6 +315,114 @@ def check_ribbons(machine: Machine):
                     raise ValueError(f"{machine.name}: trace {t.writer} -> {rd} crosses {sorted(ends)} on no ribbon")
 
 
+# --------------------------------------------------------------------------------------------- memory
+class Memory:
+    """One deployed unit's memory chip contents. A heap medium (SRAM, flash, EEPROM) holds allocations by
+    handle: a file set (name -> text) or a tensor. A disk holds files by path, loaded from its image. Capacity is
+    enforced; a volatile medium is emptied at power off. The chip's `handle` and `used` pins are written when
+    something stores into it (its writer: the network board's REST chip, a firmware), so a reader can be handed
+    a handle on a trace while the data itself stays in the chip."""
+
+    def __init__(self, chip: Chip, image: dict | None = None):
+        self.name, self.medium = chip.name, chip.settings["medium"]
+        self.capacity = int(chip.settings["capacity_bytes"])
+        self.volatile = MEDIA[self.medium]["volatile"]
+        self.by = MEDIA[self.medium]["by"]
+        self.cells: dict = {}
+        self.last = 0
+        for path, data in (image or {}).items():
+            self.write(path, data)
+
+    @staticmethod
+    def size(data) -> int:
+        if isinstance(data, dict):
+            return sum(Memory.size(v) for v in data.values())
+        if isinstance(data, str):
+            return len(data.encode())
+        return int(getattr(data, "nbytes", len(data)))
+
+    def used(self) -> int:
+        return sum(self.size(v) for v in self.cells.values())
+
+    def _room(self, data, replacing=None):
+        old = self.size(self.cells[replacing]) if replacing in self.cells else 0
+        if self.used() - old + self.size(data) > self.capacity:
+            raise MemoryError(f"{self.name}: {self.size(data)} bytes into {self.capacity - self.used() + old} free")
+
+    def alloc(self, data) -> int:
+        """A heap allocation: its handle (1, 2, ...)."""
+        if self.by != "handle":
+            raise TypeError(f"{self.name} is a {self.medium}: write(path, data)")
+        self._room(data)
+        self.last += 1
+        self.cells[self.last] = data
+        return self.last
+
+    def free(self, handle):
+        self.cells.pop(int(handle), None)
+
+    def write(self, path, data):
+        if self.by != "path":
+            raise TypeError(f"{self.name} is {self.medium}: alloc(data)")
+        self._room(data, replacing=path)
+        self.cells[path] = data
+
+    def read(self, key, default=None):
+        key = int(key) if self.by == "handle" else key
+        return self.cells.get(key, default)
+
+    def ls(self, path="/"):
+        path = path.rstrip("/") + "/"
+        return sorted({k[len(path):].split("/", 1)[0] + ("/" if "/" in k[len(path):] else "")
+                       for k in self.cells if isinstance(k, str) and k.startswith(path)})
+
+    def power_off(self):
+        if self.volatile:
+            self.cells.clear()
+
+    def store(self, fields: dict, data) -> int:
+        """Allocate `data` and write the chip's pins (handle, used) into the table's fields."""
+        h = self.alloc(data)
+        fields[f"{self.name}.handle"] = h
+        fields[f"{self.name}.used"] = self.used()
+        return h
+
+
+def memory_pins():
+    """A memory chip's pins: the handle of its newest allocation and the bytes used."""
+    i32 = Signal("i32", 1, 1, 1.0, "handle")
+    return (Pin("handle", "out", i32), Pin("used", "out", Signal("i32", 1, 1, 1.0, "bytes")))
+
+
+def memory_chip(name, medium, capacity_bytes, part="", image=""):
+    """A memory chip: its medium, capacity and, for a disk, the image it holds."""
+    settings = {"medium": medium, "capacity_bytes": int(capacity_bytes)}
+    if part:
+        settings["part"] = part
+    if image:
+        settings["image"] = image
+    return Chip(name, "memory", memory_pins(), source=f"{medium} {capacity_bytes} B", settings=settings)
+
+
+def check_memory(machine: Machine):
+    """Every chip's bus names a memory chip; one on another board is reached across a ribbon carrying its bus."""
+    chips = machine.chips()
+    board_of = {c.name: b.name for b in machine.boards for c in b.chips}
+    for c in chips.values():
+        for m in c.bus:
+            if m not in chips or chips[m].kind != "memory":
+                raise ValueError(f"{machine.name}: chip {c.name!r} addresses {m!r}, no memory chip")
+            ends = {board_of[c.name], board_of[m]}
+            if len(ends) > 1 and not any({r.a, r.b} == ends and m in r.buses for r in machine.ribbons):
+                raise ValueError(f"{machine.name}: {c.name} reaches {m} across {sorted(ends)} on no ribbon")
+
+
+def memories(machine: Machine, images: dict | None = None) -> dict:
+    """A deployed unit's memory: name -> Memory for every memory chip (a disk loaded from images[name])."""
+    images = images or {}
+    return {n: Memory(c, images.get(n)) for n, c in machine.chips().items() if c.kind == "memory"}
+
+
 def python_ports(chip: Chip):
     """a python chip's ports as nodus's Python row sees them: (inputs, outputs), each [(name, type)]. The inputs
     are its in and state pins, then its settings; the outputs its out and state pins. A pin of one element is a
@@ -401,6 +524,9 @@ def tick(machine: Machine, fields: dict, inputs: dict, linear: dict) -> dict:
 
     for name in _order(machine):
         chip = chips[name]
+        if chip.kind in ("memory", "rest"):
+            continue                             # storage, and the REST chip: their pins are written when something
+                                                 # stores into them or a request is delivered, not on a tick
         if chip.kind == "python":
             values = {p.name: read(name, p.name) for p in chip.pins if p.direction in ("in", "state")}
             for pin, value in run_python_chip(chip, values).items():

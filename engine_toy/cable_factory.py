@@ -31,14 +31,18 @@ from light_table_parts import _machine
 AWG = {0: (0.008252, 0.0003224, 0.0068), 2: (0.006544, 0.0005127, 0.0058), 4: (0.005189, 0.0008152, 0.0050),
        6: (0.004115, 0.001296, 0.0045), 8: (0.003264, 0.002061, 0.0036), 10: (0.002588, 0.003277, 0.0029),
        12: (0.002053, 0.005211, 0.0024), 14: (0.001628, 0.008286, 0.0020), 16: (0.001291, 0.01317, 0.0017),
-       18: (0.001024, 0.02095, 0.0014), 22: (0.000644, 0.05296, 0.0009)}
+       18: (0.001024, 0.02095, 0.0014), 22: (0.000644, 0.05296, 0.0009),
+       24: (0.000511, 0.08420, 0.0030)}      # 24: a data cable's four pairs, its outer radius the jacket's (Cat 6)
 #: a bolted or crimped joint's contact resistance (ohm): a post clamp on a
 #: clean post, a crimp, an Anderson contact's spring face
-CONTACT_OHM = {"post-clamp": 0.00020, "ring-lug": 0.00010, "sb50-contact": 0.00030, "crimp": 0.00005}
+CONTACT_OHM = {"post-clamp": 0.00020, "ring-lug": 0.00010, "sb50-contact": 0.00030, "crimp": 0.00005,
+               "rj45-plug": 0.020}
 #: an inline part's resistance (ohm): a MIDI fuse by rating (its strip)
 MIDI_FUSE_OHM = {30: 0.0024, 40: 0.0017, 60: 0.0011, 80: 0.0008, 100: 0.0006, 125: 0.0005}
 #: insulation colours as catalogue materials
-COLOURS = {"red": "cable-band-red", "black": "cable-band-black", "grey": "pvc-grey-light"}
+COLOURS = {"red": "cable-band-red", "black": "cable-band-black", "grey": "pvc-grey-light",
+           "blue": "cable-band-blue", "yellow": "cable-band-yellow", "green": "cable-band-green",
+           "white": "cable-band-white", "orange": "cable-band-orange"}
 #: a cable's minimum bend radius, in outer radii (a multi-strand battery cable)
 BEND_RADII = 5.0
 
@@ -54,6 +58,7 @@ class End:
     toward: tuple
     port: str
     polarity: str = "+"
+    # "rj45-plug": an 8P8C plug in the modular jack whose mouth is at `at`, `toward` out of the jack
 
 
 @dataclass
@@ -126,6 +131,13 @@ def _end(identity, end: End, gauge):
         a /= np.linalg.norm(a)
         parts = cbin.ring_terminal(identity, end.at, a, (0.0, 1.0, 0.0), gauge="10-12", stud="1/4")
         return parts, np.asarray(end.at, float) + a * 0.030, a
+    if end.kind == "rj45-plug":                         # a plug in a modular jack whose mouth is at `at`
+        a = np.asarray(end.toward, float)
+        a /= np.linalg.norm(a)
+        up = (0.0, 1.0, 0.0) if abs(a[1]) < 0.9 else (0.0, 0.0, 1.0)
+        nose = np.asarray(end.at, float) - a * 0.015       # most of the plug inside the jack
+        parts = cbin.modular_plug(identity, nose, a, up, positions=8, boot="grey")
+        return parts, nose + a * (cbin.MODULAR_LENGTH + 0.016), a
     if end.kind == "sb50-contact":
         a = np.asarray(end.toward, float)
         return [], np.asarray(end.at, float), a / np.linalg.norm(a)
