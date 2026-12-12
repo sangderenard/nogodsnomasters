@@ -29,9 +29,8 @@ THE CONTRACTS (this module's real content; the mesh carries them)
   Programmer.job()  a gang job: one source, N target sites, one contract each.
 
 Nothing here compiles: the programmer's jobs are the plan the compile side runs
-(the tools route() names). A python chip on a board runs as it stands, in a socket
-on nodus's interpreted Python row (pcb.python_row_descriptor); programmed, the
-compiler pulls its AST and compiles it like any other source.
+(the tools route() names). A python chip is compiled by the Turing compiler like
+any other source, through its extraction contract's ingest_python route.
 """
 from __future__ import annotations
 
@@ -53,11 +52,11 @@ import synth_rack_parts as srp
 # ---------------------------------------------------------------------
 #: each source kind: the front end that reads it, and the targets it can become
 SOURCES = {
-    "python": dict(reads="a Python function; its arguments are its pins",
-                   front_end="Turing ast_process_graph: the function's AST into ProcessGraph / SSA",
-                   becomes=("row",),
-                   note="in a socket on a board it runs as it stands (nodus's interpreted Python row, "
-                        "pcb.python_row_descriptor) until it is programmed; programming compiles its AST"),
+    "python": dict(reads="a Python function and what it reaches; its arguments are its pins",
+                   front_end="the Turing compiler, its extraction contract's ingest_python route (the authored "
+                             "Python and its reachable calls compiled; python_host_call only where the "
+                             "contract names a callback)",
+                   becomes=("row",)),
     "sympy": dict(reads="SymPy step equations (a law: its columns are its pins)",
                   front_end="Turing native_package (SymPy -> LLVM)",
                   becomes=("row",)),
