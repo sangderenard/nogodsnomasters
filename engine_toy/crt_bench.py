@@ -253,7 +253,7 @@ def _through_patch_panel(patches, ports, back, couplers):
 
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
                  cabinet=None, dressed=False, rack_style="enclosed", passage="patch-panel", floor_rows=(),
-                 aux_strips=()):
+                 aux_strips=(), extras=None):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -289,6 +289,11 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
       * "brush": a 1U brush panel instead, each such cable through its slot
         (in an open frame, round the frame's side).
     A cable to a machine beside the rack goes round its corner.
+
+    `extras`: a function of the composed rack (its document) returning more
+    placements to add to it: what stands beside the rack and is wired to
+    what is in it (a battery bank and its harness), placed from where the
+    rack's ports turned out to be.
 
     `floor_rows`: rows hung from the rack's bottom unit up, under everything
     else (heavy gear: a UPS), blanks between them and the rest in a cabinet.
@@ -431,7 +436,8 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     bond = rack_ground.earth_bond(doc)
     if bond is not None:
         earth.append(Placement(bond[0], bond[1], (0.0, 0.0, 0.0)))
-    doc = compose([*placements, *cables, *power, *earth])
+    final = [*placements, *cables, *power, *earth]
+    doc = compose(final)
     strip_nodes = [n for n in doc["nodes"] if n["identity"].startswith("power_strip/") or
                    n["identity"].endswith("power-strip.body")]
     if strip_nodes:                       # the strip's breaker and its cord: into the UPS if there is one, else the wall
@@ -463,7 +469,10 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
                 for p in m_k.parts:
                     p.identity = p.identity.replace("power-strip.", f"aux-strip-{k}.")
             feeds.append(Placement(f"aux_strip_{k}_supply", m_k, (0.0, 0.0, 0.0)))
-        doc = compose([*placements, *cables, *power, *earth, *feeds])
+        final += feeds
+        doc = compose(final)
+    if extras is not None:
+        doc = compose([*final, *extras(doc)])
     rack_power.wire_strip(doc)
     rack_ground.wire_ground(doc)
     doc.update(identity=identity, label=label, setup=dict(setup or {}), views=rack_views(doc, units, cabinet))

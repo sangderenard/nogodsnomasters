@@ -111,6 +111,10 @@ def schematic(model: str, spec: dict) -> list:
         spec["chemistry"], side="dc", board="battery", note="the battery string")
     add("W1", "R", "battery_lead_0", ("cells", "bus"), 0.004, side="dc", board="battery",
         note="battery leads, AWG 8, and the SB50 inside")
+    if spec.get("external_battery"):
+        add("BT2", "BATTERY", "external_battery", ("bus", "0"), "external", side="dc", board="battery",
+            note="the external string on the EXT BATTERY port, on the bus beside the internal one: its open "
+                 "circuit and its resistance (cells, harness) come in on the port; nothing plugged, it is open")
     # ---- control and display boards: chips and logic
     add("U2", "chip", "mcu", (), "MCU, 64-pin LQFP", board="control", note="the firmware")
     add("U3", "chip", "display_driver", (), "LED matrix driver", board="control", note="drives the readouts")

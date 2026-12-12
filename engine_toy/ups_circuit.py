@@ -343,12 +343,19 @@ def dc_path(bank: Bank):
         draw_a = 0.0 if line_ok else float(read("dc_draw_a"))
         values = {"BT1.ocv": np.array([float(read("ocv")) + 0j]), "BT1.r": np.array([bank.pack_r]),
                   f"{bridge.ref}.draw": np.array([draw_a + 0j]), "U1.out": np.array([float(read("charge_a")) + 0j])}
+        external = "BT2" in bank.ref
+        if external:                                   # the EXT BATTERY port: [open circuit, ohms]; 0 ohms: nothing on it
+            ext_v, ext_r = (float(x) for x in (inputs.get("dc_path.external") or (0.0, 0.0)))
+            ext_r = ext_r if ext_r > 0.0 else 1.0e9
+            values.update({"BT2.ocv": np.array([ext_v + 0j]), "BT2.r": np.array([ext_r])})
         for c in bank.components:
             if c.side == "dc" and c.kind in ("R", "C"):
                 values[c.ref] = np.array([c.value])
         volts, _ = bank.dc.solve(values, 0.0)
-        return {"bus_v": float(np.real(volts[bridge.nodes[0]][0])),
-                "battery_a": float(np.real((volts["cells_int"][0] - volts["cells"][0]) / bank.pack_r))}
+        bus = float(np.real(volts[bridge.nodes[0]][0]))
+        return {"bus_v": bus,
+                "battery_a": float(np.real((volts["cells_int"][0] - volts["cells"][0]) / bank.pack_r)),
+                "external_a": float(np.real(volts["bus_int"][0]) - bus) / ext_r if external else 0.0}
     return run
 
 
@@ -356,7 +363,7 @@ class UPS:
     """PROTOTYPE runner: one UPS's boards (pcb_ups) ticked as its table would be, at pcb_ups.STEP_HZ. The python
     chips run as nodus's Python row runs them; the two linear chips are the solver above."""
 
-    def __init__(self, mesh, soc=1.0):
+    def __init__(self, mesh, soc=1.0, external=None):
         import pcb_ups
         import ups_chips
         self.mesh = mesh
@@ -371,12 +378,18 @@ class UPS:
                        "ac_path.out_v": NOMINAL_V, "ac_path.filtered_v": NOMINAL_V,
                        "mcu.relays": [1, 1, 0, 0], "led_driver.segments": [0] * ups_chips.DIGITS}
         self.linear = {"ac_path": ac_path(b, self.fields), "dc_path": dc_path(b)}
+        # what's on the EXT BATTERY port: an object with source() -> (open circuit, ohms) and draw(amps, dt)
+        # (battery_harness.ExternalString), or None
+        self.external = external
 
     def tick(self, line_v, load_w, *, pass_w=0.0, standby=False, avr=True, test=False, power=True):
         import pcb
-        inputs = {"ac_path.line": line_v, "load_w": load_w, "pass_w": pass_w, "dc_path.external": 0.0,
+        ext = list(self.external.source()) if self.external is not None else [0.0, 0.0]
+        inputs = {"ac_path.line": line_v, "load_w": load_w, "pass_w": pass_w, "dc_path.external": ext,
                   "mcu.buttons": [float(power), float(standby), float(avr), float(test)]}
         pcb.tick(self.machine, self.fields, inputs, self.linear)
+        if self.external is not None:
+            self.external.draw(float(self.fields.get("dc_path.external_a", 0.0)), self.dt)
         return self.report()
 
     def report(self) -> dict:

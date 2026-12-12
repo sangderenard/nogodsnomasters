@@ -50,6 +50,7 @@ FLAG_F = Signal("f64", 1, 1, STEP_HZ, "fraction")        # a duty cycle, 0..1
 RELAYS = Signal("i32", 4, 1, STEP_HZ, "relays")         # input, line side, inverter side, AVR tap (-1, 0, +1)
 BUTTONS = Signal("i32", 4, 1, STEP_HZ, "buttons")       # POWER, MODE, AVR, DISPLAY/TEST
 SERIAL = Signal("i32", 1, 1, STEP_HZ, "serial-bytes")
+EXTERNAL = Signal("f64", 2, 1, STEP_HZ, "volts-ohms")   # what's on the EXT BATTERY port: open circuit, resistance
 #: a mains circuit at an outlet or the cord: its RMS volts (the circuit cable joins the strip into this table)
 MAINS = Signal("f64", 1, 1, STEP_HZ, "mains")
 
@@ -150,7 +151,8 @@ def ups_machine(mesh) -> Machine:
         Chip("dc_path", "linear", (
             Pin("ocv", "in", VOLTS), Pin("dc_draw_a", "in", AMPS), Pin("charge_a", "in", AMPS),
             Pin("relays", "in", RELAYS),
-            Pin("external", "in", VOLTS), Pin("bus_v", "state", VOLTS), Pin("battery_a", "out", AMPS)),
+            Pin("external", "in", EXTERNAL), Pin("bus_v", "state", VOLTS), Pin("battery_a", "out", AMPS),
+            Pin("external_a", "out", AMPS)),
             source="ups_circuit.dc_path (the DC network, read off the mesh's components)",
             settings={"components": refs("R", "C", "BATTERY", side="dc") + refs("BRIDGE", "CHARGER")}),
         py("battery", "battery", (
