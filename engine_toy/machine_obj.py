@@ -53,8 +53,20 @@ def _yaw(yaw_deg: float):
     return lambda x, y, z: (c * x + s * z, y, -s * x + c * z)
 
 
+def print_atlas(entry: dict):
+    """the entry's tiny print (print_labels decals) packed into one atlas: (png bytes, {identity: uv box}), or
+    (None, {}) for a part with no print. Written beside the OBJ as <key>_print.png."""
+    import print_labels
+    prints = {b["identity"]: b["print"] for b in entry["bodies"] if b.get("print")}
+    if not prints:
+        return None, {}
+    img, uv = print_labels.atlas(prints)
+    return print_labels.png(img), uv
+
+
 def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
-    """(obj text, mtl text) for one Studio part catalogue entry."""
+    """(obj text, mtl text) for one Studio part catalogue entry. A decal (tiny print) gets texture coordinates
+    into the entry's print atlas (print_atlas), its material's map that atlas."""
     turn = _yaw(yaw_deg)
     catalog = _catalog()
     key = entry["key"]
@@ -69,9 +81,15 @@ def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
             raise ValueError(f"{key}: {body['identity']} has no Studio catalogue material ({name!r})")
         if name not in used:
             used.append(name)
-    mtl = "".join(_mtl_block(name, catalog[name]) for name in used)
+    _png, print_uv = print_atlas(entry)
+    stem = key.replace("/", "_")
+    mtl = "".join(_mtl_block(name, catalog[name])
+                  + (f"map_Kd {stem}_print.png\nmap_d {stem}_print.png\n" if print_uv and name.startswith("print_")
+                     else "") for name in used)
+    import print_labels
     out = [f"mtllib {key}.mtl\n"]
     counter = 1
+    tcounter = 1
     for index, body in enumerate(bodies):
         rows = [t for t in range(len(owner)) if owner[t] == index]
         if not rows:
@@ -83,6 +101,7 @@ def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
             where = body["identity"].rsplit("/", 1)[0] + "/" if "/" in body["identity"] else ""
             out.append(f"g light:{where}{body['light_group']}\n")
         out.append(f"usemtl {body['studio_material']}\n")
+        box = print_uv.get(body["identity"])
         for t in rows:
             for corner in range(3):
                 i = 9 * t + 3 * corner
@@ -90,7 +109,15 @@ def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
             for corner in range(3):
                 i = 9 * t + 3 * corner
                 out.append("vn {:.7f} {:.7f} {:.7f}\n".format(*turn(*normals[i:i + 3])))
-            out.append(f"f {counter}//{counter} {counter + 1}//{counter + 1} {counter + 2}//{counter + 2}\n")
+            if box:
+                for corner in range(3):
+                    i = 9 * t + 3 * corner
+                    out.append("vt {:.6f} {:.6f}\n".format(*print_labels.uv_of(vertices[i:i + 3], body["print"], box)))
+                out.append(f"f {counter}/{tcounter}/{counter} {counter + 1}/{tcounter + 1}/{counter + 1} "
+                           f"{counter + 2}/{tcounter + 2}/{counter + 2}\n")
+                tcounter += 3
+            else:
+                out.append(f"f {counter}//{counter} {counter + 1}//{counter + 1} {counter + 2}//{counter + 2}\n")
             counter += 3
     return "".join(out), mtl
 

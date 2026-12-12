@@ -107,7 +107,9 @@ DECLARATIONS = ("door_closed_m", "emitter", "optic", "apertures", "context_spher
                 # panel connectors: what a socket is and carries
                 "connector", "connector_gender", "connector_flow", "carries",
                 # a switched input's normal: the column it reads with nothing plugged in
-                "closure")
+                "closure",
+                # tiny print (print_labels): a decal's text, ink and where its glyphs lie
+                "print")
 
 #: the parameter values the Studio chooses from: catalogue key -> builder
 # Each laser key is a physical fixed-line module identity, not a wavelength pot.

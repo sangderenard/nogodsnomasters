@@ -45,6 +45,11 @@ def snap(key, machine, out, **view):
     work.mkdir(exist_ok=True)
     (work / f"{stem}.obj").write_text(obj.replace(obj.split("\n", 1)[0], f"mtllib {stem}.mtl", 1))
     (work / f"{stem}.mtl").write_text(mtl)
+    png, _uv = machine_obj.print_atlas(studio_parts.studio_part(key, machine))
+    if png:
+        # tiny print: every decal's glyphs in one atlas, drawn nearest-neighbour
+        (work / f"{stem}_print.png").write_bytes(png)
+        view.setdefault("prints", f"work/{stem}_print.png")
     # a pixel display's picture (lcd_display, fft_spectrogram): the demo
     # signal's spectrogram at the machine's own FFT settings, as a texture
     screens = [p for p in machine_parts(machine) if p.attributes.get("display")]
@@ -87,7 +92,8 @@ if __name__ == "__main__":
         lab_instrument.set_back(machine, style, **({"fix": fix} if fix else {}))
     if view.pop("detail", "simple") == "full":
         import fasteners
-        machine = fasteners.with_detail(machine)
+        import print_labels
+        machine = print_labels.with_prints(fasteners.with_detail(machine))
     elif view.pop("bnc", "simple") == "detailed":
         import lab_instrument
         machine = lab_instrument.with_detailed_bnc(machine)

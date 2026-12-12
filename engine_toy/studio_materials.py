@@ -103,6 +103,8 @@ BRIDGE = {
     "vrla-case": {"studio": "vrla_case_abs", "optical": None, "milspec": None, "em": None},
     "lfp-sleeve": {"studio": "lfp_cell_sleeve", "optical": None, "milspec": None, "em": None},
     "ribbon-grey": {"studio": "ribbon_grey", "optical": None, "milspec": None, "em": None},
+    **{f"print-{ink}": {"studio": "print_" + ink.replace("-", "_"), "optical": None, "milspec": None, "em": None}
+       for ink in ("silkscreen", "pad-white", "pad-black", "laser", "pencil", "pad-yellow")},
     "lamp-lens-white-off": {"studio": "rack_lamp_white_off", "optical": None, "milspec": None, "em": None},
     "white-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None,
                      "em": None},

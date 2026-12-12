@@ -30,6 +30,20 @@ for(const [k,info] of Object.entries(mtl.materialsInfo)){
 const obj=await new OBJLoader().loadAsync(name+'.obj');
 obj.traverse(o=>{ if(o.isMesh){ const n=Array.isArray(o.material)?o.material.map(m=>mats[m.name]||m):(mats[o.material.name]||o.material);
   o.material=n; o.castShadow=true; o.receiveShadow=true; }});
+// tiny print (engine_toy print_labels): every print_* material takes the
+// print atlas, nearest-neighbour, its alpha the glyphs, so a 0.6 mm board
+// legend keeps its 5x7 glyphs up close
+if(q.get('prints')){
+  const t=await new THREE.TextureLoader().loadAsync(q.get('prints'));
+  t.magFilter=THREE.NearestFilter; t.minFilter=THREE.NearestFilter; t.generateMipmaps=false;
+  t.colorSpace=THREE.SRGBColorSpace;
+  obj.traverse(o=>{ if(!o.isMesh) return;
+    const list=Array.isArray(o.material)?o.material:[o.material];
+    const fixed=list.map(m=>{ if(!m||!m.name||!m.name.startsWith('print_')) return m;
+      const c=m.clone(); c.map=t; c.color.setRGB(1,1,1); c.transparent=false; c.alphaTest=0.5;
+      c.polygonOffset=true; c.polygonOffsetFactor=-2; c.polygonOffsetUnits=-2; c.needsUpdate=true; return c; });
+    o.material=Array.isArray(o.material)?fixed:fixed[0]; });
+}
 // a pixel display (engine_toy lcd_display): its screen's material,
 // display_screen, takes the screen's picture (screen=<png>) enlarged
 // nearest-neighbour, so its RGB stripes and pixel gaps keep their pitch, as
