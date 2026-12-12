@@ -1,0 +1,331 @@
+"""The chip programmer: a source chip in, nodus chips out.
+
+A machine on the bench (or in a rack) with an any-chip bed on its source side
+and a gang of target sockets. Whatever goes in the source bed is a valid input
+to the Turing compiler or already a nodus chip; what comes out in the target
+sockets is a nodus chip of the kind the TARGET knob selects:
+
+  row     a nodus row: small, its pinout is its API (its ports)
+  table   a nodus table: a larger chip, its pinout is the table's external edges
+  canvas  a nodus canvas: the big die, its pinout is its crossings
+
+Its back carries LINK (an RJ45: the nodus contract socket / link the machine is
+reached over, so a computer can hand it jobs and fetch what it bakes) and
+SERIAL (a DE-9 console).
+
+THE BED
+  a universal ZIF socket takes any DIP to 48 pins, 0.3 or 0.6 in; a solderless
+  breadboard takes any 0.3 in DIP with no matching socket at all. A board (a
+  pcb.Machine) goes in as a DIP module, a small card on DIP pins, so a nested
+  circuit is one insert, and the solver chip it compiles to is an insert again.
+
+THE CONTRACTS (this module's real content; the mesh carries them)
+  SOURCES   each source kind, the front end that reads it, and what it can become
+  TARGETS   each target kind and what its pinout means
+  route()   the stages (source kind, target kind) goes through, naming the tool for each
+  ChipContract  one chip: its name, kind, pins (each a pcb.Signal), batch, settings, where it came
+            from, its route, its status (blank, source, programmed, verified) and the artefact
+            that stands for it once built. Every chip in the mesh carries its contract's record.
+  Programmer.job()  a gang job: one source, N target sites, one contract each.
+
+Nothing here compiles: the programmer's jobs are the plan the compile side runs
+(the tools route() names). A python source runs as it stands, a chip in a socket
+on nodus's interpreted Python row (pcb.python_row_descriptor), until it is compiled.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+import connector_bin as cbin
+import connector_grid
+import ic_parts
+import lab_instrument as lab
+import led_parts
+import pcb
+import print_labels
+import synth_rack_parts as srp
+
+# ---------------------------------------------------------------------
+#  CONTRACTS
+# ---------------------------------------------------------------------
+#: each source kind: the front end that reads it, and the targets it can become
+SOURCES = {
+    "python": dict(reads="a Python function; its arguments are its pins",
+                   front_end="nodus interpreted Python row (pcb.python_row_descriptor: NODUSPYROW)",
+                   becomes=("row",), note="a prototype: runs as it stands, a chip in a socket"),
+    "sympy": dict(reads="SymPy step equations (a law: its columns are its pins)",
+                  front_end="Turing native_package (SymPy -> LLVM)",
+                  becomes=("row",)),
+    "abstract-tensor": dict(reads="an AbstractTensor function and its row request",
+                            front_end="nodus tools/turing_row_tool_compiler.py (AbstractTensor -> LLVM row tool)",
+                            becomes=("row",)),
+    "javascript": dict(reads="one JavaScript function, JSDoc-typed (float64)",
+                       front_end="Turing javascript_source_ingestion",
+                       becomes=("row",)),
+    "glsl": dict(reads="a GLSL shader stage", front_end="Turing glsl ingestion", becomes=("row",)),
+    "board": dict(reads="a pcb.Machine: boards of chips, traces, connectors",
+                  front_end="pcb.plan: each chip lowered by its kind, traces as the table's fields",
+                  becomes=("row", "table", "canvas"),
+                  note="nested: its chips are themselves sources; a board of one row is a row"),
+    "row": dict(reads="a programmed nodus row", front_end="copy", becomes=("row", "table", "canvas"),
+                note="an output is a valid insert: copied, or wrapped as a table or canvas"),
+    "table": dict(reads="a programmed nodus table", front_end="copy", becomes=("table", "canvas")),
+    "canvas": dict(reads="a programmed nodus canvas", front_end="copy", becomes=("canvas",)),
+}
+#: each target kind: what its pinout is
+TARGETS = {
+    "row": "its ports: a small chip, the pinout is its API",
+    "table": "the table's external edges: rows inside, traces as its fields",
+    "canvas": "its crossings: tables inside, cables as its edges, each table at its own speed",
+}
+#: the package each target is burned into (the blank that goes in a target site)
+PACKAGES = {"row": ("plastic", 16, 0.3), "table": ("plastic", 40, 0.6), "canvas": ("ceramic", 48, 0.6)}
+
+
+def route(source, target):
+    """The stages a (source kind, target kind) job goes through, each (stage, tool). Refused when the source
+    cannot become the target (a python prototype is a row only: it becomes more as part of a board)."""
+    if source not in SOURCES:
+        raise ValueError(f"unknown source kind {source!r}: one of {sorted(SOURCES)}")
+    if target not in TARGETS:
+        raise ValueError(f"unknown target kind {target!r}: one of {sorted(TARGETS)}")
+    if target not in SOURCES[source]["becomes"]:
+        raise ValueError(f"a {source} source becomes {SOURCES[source]['becomes']}, not a {target}"
+                         + (": put it on a board" if source in ("python", "sympy", "abstract-tensor",
+                                                                  "javascript", "glsl") else ""))
+    stages = [("read", SOURCES[source]["front_end"])]
+    if source in ("row", "table", "canvas"):
+        if source != target:
+            stages.append(("wrap", f"a {target} holding the {source} (its pinout carried out)"))
+    elif source == "board":
+        stages += [("plan", "pcb.plan: row order, each table's schedule, each cable's fifo"),
+                   ("lower", "each chip by its kind (sympy / linear / nodus / python)"),
+                   ("assemble", {"row": "--compile-table: the machine's rows compiled into one row",
+                                 "table": "one nodus table: chips as rows, traces as fields",
+                                 "canvas": "a nodus canvas: each machine a table, each cable an edge"}[target])]
+    elif source == "python":
+        stages.append(("socket", "a chip in a socket: interpreted until compiled"))
+    else:
+        stages.append(("compile", "LLVM, the library behind a nodus row"))
+    stages.append(("verify", "the built chip against its source on the same inputs"))
+    return tuple(stages)
+
+
+STATUSES = ("blank", "source", "programmed", "verified")
+
+
+@dataclass
+class ChipContract:
+    name: str
+    kind: str                     # a SOURCES key: what the chip is now
+    pins: tuple = ()              # pcb.Pin
+    batch: int = 1
+    settings: dict = field(default_factory=dict)
+    origin: str = ""              # its source file, function or board
+    status: str = "source"
+    stages: tuple = ()            # its route, once programmed
+    artefact: str = ""            # what stands for it once built (row tool id, table file, canvas file)
+
+    def __post_init__(self):
+        if self.status not in STATUSES:
+            raise ValueError(f"status {self.status!r} not in {STATUSES}")
+        if self.status != "blank" and self.kind not in SOURCES:
+            raise ValueError(f"unknown chip kind {self.kind!r}")
+
+    def pinout(self):
+        """its pins as the table a datasheet prints: (number, name, direction, signal)."""
+        return [(k + 1, p.name, p.direction,
+                 f"{p.signal.element}x{p.signal.lanes} /{p.signal.frame} @{p.signal.rate_hz:g} {p.signal.meaning}")
+                for k, p in enumerate(self.pins)]
+
+    def record(self):
+        return {"name": self.name, "kind": self.kind, "status": self.status, "batch": self.batch,
+                "origin": self.origin, "settings": dict(self.settings), "artefact": self.artefact,
+                "pinout": self.pinout(), "stages": [list(s) for s in self.stages]}
+
+
+def blank(target):
+    return ChipContract(f"blank-{target}", target, status="blank")
+
+
+def from_chip(chip: pcb.Chip, origin=""):
+    """A board chip as a source contract (its kind as SOURCES names it)."""
+    kind = {"sympy": "sympy", "linear": "sympy", "nodus": "row", "python": "python"}[chip.kind]
+    return ChipContract(chip.name, kind, tuple(chip.pins), chip.batch, dict(chip.settings), origin or chip.source)
+
+
+def from_board(machine: pcb.Machine, origin=""):
+    """A pcb.Machine as a source contract: its pins are the machine's connectors (what a cable reaches)."""
+    chips = {c.name: c for b in machine.boards for c in b.chips}
+    pins = []
+    for con in machine.connectors:
+        chip, _, pin = con.pin.partition(".")
+        p = chips[chip].pin(pin)
+        pins.append(pcb.Pin(con.name, p.direction, p.signal))
+    return ChipContract(machine.name, "board", tuple(pins), origin=origin or f"pcb.Machine {machine.name}")
+
+
+class Programmer:
+    """The job logic: a source contract into a gang of `sites` target sockets."""
+
+    def __init__(self, sites=4):
+        self.sites = sites
+
+    def job(self, source: ChipContract, target: str, sites=None):
+        """One contract per site, each the source programmed to `target` (status programmed; the compile side
+        makes the artefact and marks it verified)."""
+        n = self.sites if sites is None else sites
+        if not 1 <= n <= self.sites:
+            raise ValueError(f"a gang of 1..{self.sites}, not {n}")
+        stages = route(source.kind, target)
+        artefact = {"row": f"nodus row tool chip.{source.name}", "table": f"nodus table {source.name}.table",
+                    "canvas": f"nodus canvas {source.name}.canvas"}[target]
+        return [replace(source, kind=target, status="programmed", stages=stages, artefact=artefact,
+                        origin=source.origin or source.name) for _ in range(n)]
+
+
+# ---------------------------------------------------------------------
+#  THE MACHINE
+# ---------------------------------------------------------------------
+_SIG = pcb.Signal
+#: the demo chips in its sockets: what each is, as a contract
+DEMO_PYTHON = ChipContract("envelope", "python",
+                           (pcb.Pin("gate", "in", _SIG("f64", 1, 64, 48000.0, "control")),
+                            pcb.Pin("level", "out", _SIG("f64", 1, 64, 48000.0, "control")),
+                            pcb.Pin("phase", "state", _SIG("f64", 1, 64, 48000.0, "state"))),
+                           settings={"attack_s": 0.01, "release_s": 0.3}, origin="envelope.py:step")
+
+
+def _demo_board():
+    """A small two-chip board (an oscillator and its level) as the nested source."""
+    v = _SIG("f64", 1, 64, 48000.0, "voltage")
+    osc = pcb.Chip("osc", "nodus", (pcb.Pin("freq", "in", _SIG("f64", 1, 64, 48000.0, "control")),
+                                    pcb.Pin("out", "out", v)), source="tone_kernel.row_request")
+    vca = pcb.Chip("vca", "sympy", (pcb.Pin("in", "in", v), pcb.Pin("gain", "in", _SIG("f64", 1, 64, 48000.0,
+                                                                                         "control")),
+                                    pcb.Pin("out", "out", v)), source="vca_law")
+    board = pcb.Board("voice", [osc, vca], [pcb.Trace("osc.out", ("vca.in",))])
+    return pcb.Machine("voice", [board], [pcb.Connector("FREQ", "osc.freq"), pcb.Connector("GAIN", "vca.gain"),
+                                          pcb.Connector("OUT", "vca.out")])
+
+
+def _label(identity, text, x, y, face, h=0.0026, ink="pad-white"):
+    return print_labels.decal(identity, text, (x, y, face + 0.0001), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), h, ink=ink)
+
+
+def _character_lcd(identity, x, y, face, lines):
+    """A 20 x 4 character LCD module behind its window: the black bezel, the yellow-green glass, its text."""
+    parts = [cbin._box(f"{identity}.bezel", (x, y, face + 0.0012), (0.047, 0.017, 0.0012), np.eye(3),
+                       "black_matte_paint", role="panel-screen"),
+             cbin._box(f"{identity}.glass", (x, y, face + 0.0025), (0.0385, 0.0115, 0.0002), np.eye(3),
+                       "lcd-reflector", role="panel-screen", character_display={"columns": 20, "rows": 4})]
+    for j, text in enumerate(lines):
+        parts.append(print_labels.decal(f"{identity}.line_{j}", text.ljust(20)[:20],
+                                        (x - 0.0365, y + 0.0078 - j * 0.0052, face + 0.0028), (1.0, 0.0, 0.0),
+                                        (0.0, 0.0, 1.0), 0.0032, ink="pad-black", align="left"))
+    return parts
+
+
+def chip_programmer(*, rack=True, target="canvas", sites=4):
+    """The programmer as built: SOURCE bed (a ZIF holding the nested board's DIP module, a breadboard with the
+    python prototype chip), `sites` TARGET ZIFs (the gang job's results, the last site a blank waiting), the
+    LCD, PROGRAM / VERIFY / BLANK CHECK, the TARGET and GANG knobs; LINK and SERIAL on its back."""
+    ident = "chip-programmer"
+    m, (cx, cy), face = srp.rack_chassis(ident, "Chip programmer", "any source chip in, nodus rows, tables and "
+                                         "canvases out", units=3, depth=0.16, rated_w=40.0, rack=rack)
+    down, out = (0.0, -1.0, 0.0), (0.0, 0.0, 1.0)
+    prog = Programmer(sites)
+    board_src = from_board(_demo_board(), "a voice board (pcb.Machine)")
+    results = prog.job(board_src, target, sites - 1)
+    m.attributes = dict(getattr(m, "attributes", {}) or {})
+    m.attributes["chip_programmer"] = {"sources": sorted(SOURCES), "targets": dict(TARGETS), "sites": sites,
+                                       "target": target, "link": "nodus contract socket / nodus link over RJ45"}
+
+    # --- SOURCE ---------------------------------------------------------
+    sx = cx - 0.185
+    zp, seat = ic_parts.zif(f"{ident}.source_zif", (sx, cy - 0.006, face), down, out, pins=48)
+    m.parts += zp
+    m.parts += ic_parts.dip_module(f"{ident}.source_module", ic_parts.seat_at(seat, 24), down, out, pins=24,
+                                   marking="VOICE", contract=board_src.record())
+    m.parts.append(_label(f"{ident}.source_label", "SOURCE", cx - 0.155, cy + 0.052, face, 0.0034))
+    bp, straddle = ic_parts.breadboard(f"{ident}.breadboard", (cx - 0.130, cy - 0.006, face), down, out, columns=30)
+    m.parts += bp
+    m.parts += ic_parts.dip(f"{ident}.python_chip", straddle(6, 16), down, out, pins=16, marking="PY\nENV",
+                            contract=DEMO_PYTHON.record())
+    m.parts.append(_label(f"{ident}.bed_note", "ANY 0.3 DIP", cx - 0.130, cy - 0.054, face, 0.0022))
+    m.parts.append(cbin._box(f"{ident}.divider", (cx - 0.090, cy, face + 0.0001), (0.0006, 0.055, 0.0001),
+                             np.eye(3), "white-enamel", role="panel-screen"))
+
+    # --- TARGETS --------------------------------------------------------
+    m.parts.append(_label(f"{ident}.target_label", "TARGETS", cx - 0.005, cy + 0.052, face, 0.0034))
+    for k in range(sites):
+        tx = cx - 0.065 + k * 0.040
+        zp, seat = ic_parts.zif(f"{ident}.site_{k + 1}", (tx, cy - 0.012, face), down, out, pins=48)
+        zp[0].attributes["socket"]["site"] = k + 1
+        m.parts += zp
+        if k < len(results):
+            kind, pins, rows = PACKAGES[results[k].kind]
+            m.parts += ic_parts.dip(f"{ident}.site_{k + 1}.chip", ic_parts.seat_at(seat, pins), down, out,
+                                    pins=pins, rows=rows, kind=kind, marking=f"{results[k].kind.upper()}\nVOICE",
+                                    contract=results[k].record())
+            state = ("busy", "pass", "fail")[1]
+        else:
+            kind, pins, rows = PACKAGES[target]
+            m.parts += ic_parts.dip(f"{ident}.site_{k + 1}.chip", ic_parts.seat_at(seat, pins), down, out,
+                                    pins=pins, rows=rows, kind=kind, blank=True, contract=blank(target).record())
+            state = "busy"
+        for j, (name, colour) in enumerate((("busy", "amber"), ("pass", "green"), ("fail", "red"))):
+            led = led_parts.led(ident, f"site_{k + 1}_{name}", tx - 0.008 + j * 0.008, cy + 0.036, face, colour,
+                                {"column": f"site_{k + 1}_{name}", "threshold": 0.5})
+            if name != state:
+                led.material = led_parts.DARK[led.material]
+            m.parts.append(led)
+        m.parts.append(_label(f"{ident}.site_{k + 1}_label", str(k + 1), tx, cy + 0.044, face, 0.0028))
+
+    # --- CONTROL --------------------------------------------------------
+    lx = cx + 0.150
+    done = len(results)
+    m.parts += _character_lcd(f"{ident}.lcd", lx, cy + 0.030, face,
+                              ["SRC  BOARD  VOICE", f"TGT  {target.upper():6s} x{sites - 1}",
+                               f"PASS {done}/{sites - 1}  BLANK {sites - done}", "LINK UP  10.0.0.40"])
+    for k, name in enumerate(("program", "verify", "blank check")):
+        bx = lx - 0.032 + k * 0.032
+        m.parts.append(lab.push_button(ident, name.replace(" ", "_"), bx, cy - 0.006, face,
+                                       {"control_role": "button", "setting": name.replace(" ", "_"),
+                                        "control_label": name.upper()}))
+        m.parts.append(_label(f"{ident}.{name.replace(' ', '_')}_label", name.upper(), bx, cy - 0.019, face, 0.0022))
+    for k, (name, positions, at) in enumerate((("target", tuple(TARGETS), tuple(TARGETS).index(target)),
+                                               ("gang", (1, 2, 3, 4), sites - 2))):
+        kx = lx - 0.020 + k * 0.040
+        parts, lines = lab.knob(ident, name, kx, cy - 0.040, face,
+                                {"control_role": "knob", "setting": name, "control_positions": list(positions),
+                                 "control_label": name.upper()}, angle_deg=-60.0 + 120.0 * at / (len(positions) - 1))
+        m.parts += parts
+        m.lines += lines
+        m.parts.append(_label(f"{ident}.{name}_label", name.upper(), kx, cy - 0.057, face, 0.0022))
+        for j, p in enumerate(positions):          # the knob's position legends round its top
+            a = np.radians(90.0 + 60.0 - 120.0 * j / (len(positions) - 1))
+            m.parts.append(_label(f"{ident}.{name}_pos_{j}", str(p).upper()[:6], kx + 0.017 * np.cos(a),
+                                  cy - 0.040 + 0.014 * np.sin(a), face, 0.0016))
+
+    # --- BACK -----------------------------------------------------------
+    (x0, x1, y0, y1), back = connector_grid.back_region(m)
+    yb = 0.5 * (y0 + y1)
+    m.parts += cbin.modular_jack(f"{ident}.link", (x1 - 0.012, yb, back), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0),
+                                 positions=8)
+    m.parts[-1].attributes.update({"control_label": "LINK",
+                                   "link": {"carries": "nodus contract socket / nodus link", "jobs": True}})
+    m.parts += cbin.dsub(f"{ident}.serial", (x1 - 0.050, yb, back), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="E",
+                         gender="female", mount="panel")
+    for name, x in (("LINK", x1 - 0.012), ("SERIAL", x1 - 0.050)):
+        m.parts.append(print_labels.decal(f"{ident}.{name.lower()}_label", name, (x, yb - 0.014, back - 0.0001),
+                                          (-1.0, 0.0, 0.0), (0.0, 0.0, -1.0), 0.0026, ink="pad-white"))
+    return m
+
+
+CHIP_PROGRAMMER_PARTS = {
+    "chip-programmer": lambda: chip_programmer(),
+    "chip-programmer/bench": lambda: chip_programmer(rack=False),
+}
