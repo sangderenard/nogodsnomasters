@@ -104,8 +104,8 @@ def band_split(name="bands"):
     board = Board("main", [coef, split], [Trace("coefficients.k_lo", ("split.k_lo",)),
                                           Trace("coefficients.k_hi", ("split.k_hi",)),
                                           Trace("split.sections", ("split.sections",))])
-    return Machine(name, [board], [Connector("input", "split.input"), Connector("bands", "split.bands")],
-                   klass="realtime")
+    return Machine(name, [board], [Connector("input", "split.input")]
+                   + [Connector(f"band_{k + 1}", "split.bands", lane=k) for k in range(n)], klass="realtime")
 
 
 def fft_split(name="fft_bands", size=1024):
@@ -131,8 +131,8 @@ def fft_split(name="fft_bands", size=1024):
     board = Board("main", [weights, fwd, mask, inv], [Trace("weights.weight", ("mask.weight",)),
                                                       Trace("analyse.spectrum", ("mask.spectrum",)),
                                                       Trace("mask.bands", ("resynthesise.bands",))])
-    return Machine(name, [board], [Connector("input", "analyse.input"), Connector("bands", "resynthesise.output")],
-                   klass="realtime")
+    return Machine(name, [board], [Connector("input", "analyse.input")]
+                   + [Connector(f"band_{k + 1}", "resynthesise.output", lane=k) for k in range(n)], klass="realtime")
 
 
 def fir_split(name="fir_bands"):

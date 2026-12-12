@@ -100,3 +100,17 @@ def test_the_splitters_coefficients_are_python_chips_on_their_boards():
         out = pcb.run_python_chip(chips[0], {})
         for pin, values in out.items():
             assert len(values) == chips[0].pin(pin).signal.lanes
+
+
+def test_every_band_has_its_own_jack_carrying_one_band():
+    """A band of a batched row comes out on its own jack (Connector.lane): a cable from it carries one lane."""
+    from pcb import Connector, Machine, Board, Chip, Pin, Signal
+    audio = Signal("f64", 1, 64, 48000.0, "voltage")
+    for machine in (pcb_synth.band_split(), pcb_synth.fft_split(), pcb_synth.fir_split()):
+        jacks = [c.name for c in machine.connectors if c.name.startswith("band_")]
+        assert jacks == [f"band_{k + 1}" for k in range(10)]
+    amp = Machine("amp", [Board("main", [Chip("gain", "nodus", (Pin("input", "in", audio),), source="x")])],
+                  [Connector("input", "gain.input")])
+    for split, frame in ((pcb_synth.band_split(), 64), (pcb_synth.fir_split(), 64)):
+        f = pcb.plan(Bench([split, amp], [Cable(f"{split.name}.band_3", "amp.input")])).fifos[0]
+        assert f.signal.lanes == 1 and f.stride == frame
