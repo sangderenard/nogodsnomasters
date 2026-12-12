@@ -29,8 +29,9 @@ NAMES = ("KICK", "SNARE", "CL HAT", "OP HAT", "CLAP", "TOM LO", "TOM HI", "RIM")
 
 def stage_laws():
     law = LawSystem()
-    rising = sp.Piecewise((1, sp.And(s("clock_in") >= THRESHOLD, s("clock_prev") < THRESHOLD)), (0, True))
-    reset = sp.Piecewise((1, sp.And(s("reset_in") >= THRESHOLD, s("reset_prev") < THRESHOLD)), (0, True))
+    # the inputs' comparators, latched each step (1 above THRESHOLD): an edge is high now, low before
+    rising = sp.Piecewise((1, sp.And(s("clock_in") >= THRESHOLD, s("clock_prev") < sp.Rational(1, 2))), (0, True))
+    reset = sp.Piecewise((1, sp.And(s("reset_in") >= THRESHOLD, s("reset_prev") < sp.Rational(1, 2))), (0, True))
     div = _pick(s("div"), [sp.Integer(d) for d in DIVS])
     length = sp.Min(sp.Max(s("length"), 0), STEPS - 1) + 1
     stepping = rising * sp.Piecewise((1, sp.Eq(s("pulse_count"), 0)), (0, True)) * (1 - reset)
@@ -57,8 +58,8 @@ def stage_laws():
     law.let("pos_next", sp.Piecewise((after, sp.Eq(stepping, 1)), (0, sp.Eq(reset, 1)), (s("pos"), True)))
     law.let("rng_next", sp.Piecewise((x, sp.Eq(stepping, 1)), (s("rng"), True)))
     law.let("pulse_count_next", (1 - reset) * _mod(s("pulse_count") + rising, div))
-    law.let("clock_prev_next", s("clock_in"))
-    law.let("reset_prev_next", s("reset_in"))
+    law.let("clock_prev_next", sp.Piecewise((1, s("clock_in") >= THRESHOLD), (0, True)))
+    law.let("reset_prev_next", sp.Piecewise((1, s("reset_in") >= THRESHOLD), (0, True)))
 
     # the triggers, from this sample's state: the hit on the step's first pulse, its echo past half the step,
     # the grace on the last pulse before the next step

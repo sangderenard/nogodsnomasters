@@ -53,9 +53,10 @@ def stage_laws():
     ready = sp.Piecewise((1, v >= READY * v_set), (0, True))
     law.let("ready", ready)
     # fire on the sync line's rising edge while ready; burn until extinction
-    rising = sp.Max(0, s("trigger") - s("trigger_last"))
+    rising = sp.Piecewise((1, (s("trigger") > sp.Rational(1, 2)) & (s("trigger_last") < sp.Rational(1, 2))),
+                          (0, True))
     lit = sp.Min(1, s("firing") + rising * ready)
-    law.let("trigger_last_next", s("trigger"))
+    law.let("trigger_last_next", sp.Piecewise((1, s("trigger") > sp.Rational(1, 2)), (0, True)))  # latched
     a = WIRING_H / dt + WIRING_OHM
     b = WIRING_H * i / dt + v
     x = (-K0 + sp.sqrt(K0 ** 2 + 4 * a * b)) / (2 * a)
