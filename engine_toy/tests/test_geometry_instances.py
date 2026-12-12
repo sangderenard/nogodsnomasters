@@ -31,6 +31,9 @@ def test_shared_geometry_keeps_each_knobs_pose_and_finish():
     assert second.declared_material == "aluminium"
     assert second.thermal_group == "heatsink"
     assert tuple(second.translation) == (2, 3, 4)
+    assert not first.geometry[0].flags.writeable
+    assert not first.frame.flags.writeable
+    assert not second.translation.flags.writeable
     np.testing.assert_array_equal(second.normals, first.normals[:, [2, 0, 1]])
     flat, _ = build_engine_mesh(graph)
     for part, (a, b) in zip((first, second, third), flat.part_ranges, strict=True):

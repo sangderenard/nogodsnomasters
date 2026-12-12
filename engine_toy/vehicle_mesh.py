@@ -494,6 +494,12 @@ class SolidPartInstance:
     name: str
     declared_material: str | None
 
+    def __post_init__(self):
+        for name in ("frame", "translation"):
+            value = np.array(getattr(self, name), dtype=np.float64, copy=True)
+            value.setflags(write=False)
+            object.__setattr__(self, name, value)
+
     @property
     def vertices(self):
         return self.geometry[0] @ self.frame + self.translation
