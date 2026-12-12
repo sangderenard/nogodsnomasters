@@ -29,8 +29,9 @@ THE CONTRACTS (this module's real content; the mesh carries them)
   Programmer.job()  a gang job: one source, N target sites, one contract each.
 
 Nothing here compiles: the programmer's jobs are the plan the compile side runs
-(the tools route() names). A python source runs as it stands, a chip in a socket
-on nodus's interpreted Python row (pcb.python_row_descriptor), until it is compiled.
+(the tools route() names). A python chip on a board runs as it stands, in a socket
+on nodus's interpreted Python row (pcb.python_row_descriptor); programmed, the
+compiler pulls its AST and compiles it like any other source.
 """
 from __future__ import annotations
 
@@ -53,8 +54,10 @@ import synth_rack_parts as srp
 #: each source kind: the front end that reads it, and the targets it can become
 SOURCES = {
     "python": dict(reads="a Python function; its arguments are its pins",
-                   front_end="nodus interpreted Python row (pcb.python_row_descriptor: NODUSPYROW)",
-                   becomes=("row",), note="a prototype: runs as it stands, a chip in a socket"),
+                   front_end="Turing ast_process_graph: the function's AST into ProcessGraph / SSA",
+                   becomes=("row",),
+                   note="in a socket on a board it runs as it stands (nodus's interpreted Python row, "
+                        "pcb.python_row_descriptor) until it is programmed; programming compiles its AST"),
     "sympy": dict(reads="SymPy step equations (a law: its columns are its pins)",
                   front_end="Turing native_package (SymPy -> LLVM)",
                   becomes=("row",)),
@@ -105,8 +108,6 @@ def route(source, target):
                    ("assemble", {"row": "--compile-table: the machine's rows compiled into one row",
                                  "table": "one nodus table: chips as rows, traces as fields",
                                  "canvas": "a nodus canvas: each machine a table, each cable an edge"}[target])]
-    elif source == "python":
-        stages.append(("socket", "a chip in a socket: interpreted until compiled"))
     else:
         stages.append(("compile", "LLVM, the library behind a nodus row"))
     stages.append(("verify", "the built chip against its source on the same inputs"))

@@ -1,0 +1,450 @@
+"""The fabricator rack: the machines that make machine sim's durable parts.
+
+  etcher     a PCB etcher behind a lift-up smoked door: a gantry over a tank scans its head (a
+             UV exposure LED for photoresist, a spray bar for spray etching) across the board;
+             in bath mode the etchant pumps up from its reservoir and its surface rises over the
+             board, then drains. Three reservoirs (etchant, developer, rinse) feed it. Desktop
+             spray and bubble etch tanks and UV direct-imaging exposure units are its precedent.
+  assembler  an open-bay gantry: a vacuum pick nozzle off tape-reel feeders, a soldering iron,
+             and a hot end for printing, on one head over a tooling plate with the board
+             clamped on it. Desktop pick-and-place and the gantry printers are its precedent.
+  winder     a rack cable factory: a spool bar out front carrying reels of hook-up wire, a
+             straightener and a cut-and-strip head counting length on its display, a pull-out
+             tray catching cut wires. Wall spool racks and benchtop wire cut-strip machines.
+
+Each is a rack instrument (synth_rack_parts.rack_chassis) whose state is set as built: the
+etcher's door angle, bath level and mode; the gantries' positions; the winder's spools. Each
+moving thing names its axis so a nodus row can drive it later; nothing here runs.
+"""
+from __future__ import annotations
+
+import numpy as np
+
+import connector_bin as cbin
+import crt_bench
+import lab_instrument as lab
+import led_parts
+import print_labels
+import synth_rack_parts as srp
+
+X, Y, Z = np.eye(3)
+EYE = np.eye(3)
+
+
+def _box(identity, centre, half, material, role="structure", axes=EYE, **attrs):
+    return cbin._box(identity, centre, half, axes, material, role=role, **attrs)
+
+
+def _label(identity, text, x, y, face, h=0.0026, ink="pad-white"):
+    return print_labels.decal(identity, text, (x, y, face + 0.0001), X, Z, h, ink=ink)
+
+
+def _window(m, x, y, hw, hh, r=0.004):
+    """Cut a rounded window in the front panel, centred at (x, y)."""
+    front = next(p for p in m.parts if p.attributes.get("hull") == "front-panel")
+    px, py, _ = front.position
+    front.attributes["loft_hole_m"] = [x - px, y - py, hw, hh, r]
+    return front
+
+
+def _interior(m):
+    """(x0, x1, y0, y1, z0, z1) inside the case: its walls, pan and lid, its back and its panel."""
+    front = next(p for p in m.parts if p.attributes.get("hull") == "front-panel")
+    pan = next(p for p in m.parts if p.attributes.get("hull") == "bottom-pan")
+    walls = [p for p in m.parts if p.attributes.get("hull") == "wrapper"]
+    hx = max(abs(p.position[0]) + p.half_extent_m[0] for p in walls) - 0.004
+    top = max(p.position[1] + p.half_extent_m[1] for p in walls) - 0.004
+    bottom = pan.position[1] + pan.half_extent_m[1]
+    back = pan.position[2] - pan.half_extent_m[2] + 0.004
+    return -hx, hx, bottom, top, back, front.position[2] - 0.006
+
+
+def _bay_front(m):
+    """The z in front of the machine's power bay (cooling_parts.fit_power puts it at the back on the right):
+    the work area starts there."""
+    zs = [p.position[2] + p.half_extent_m[2] for p in m.parts
+          if p.part_role in ("power-supply", "transformer", "power-dress")]
+    return max(zs) + 0.012 if zs else None
+
+
+def _bulkhead(m, x0, x1, y0, y1, z0):
+    """A sheet-metal bulkhead closing off the power bay at the back from the work area; returns the work
+    area's back z."""
+    bay = _bay_front(m)
+    if bay is None:
+        return z0
+    m.parts.append(_box(f"{m.identity}.bulkhead", (0.5 * (x0 + x1), 0.5 * (y0 + y1), bay - 0.006),
+                        (0.5 * (x1 - x0), 0.5 * (y1 - y0), 0.0008), "steel-plate", role="structure"))
+    return bay
+
+
+def _controls(m, ident, cx, y, face, knobs, buttons, lcd=None):
+    """A control strip along the panel at height y: an LCD (its lines), knobs, buttons, from the right."""
+    x = cx + 0.200
+    if lcd:
+        m.parts.append(_box(f"{ident}.lcd_bezel", (x - 0.030, y, face + 0.0010), (0.030, 0.011, 0.0010),
+                            "black_matte_paint", role="panel-screen"))
+        m.parts.append(_box(f"{ident}.lcd_glass", (x - 0.030, y, face + 0.0021), (0.0255, 0.0075, 0.0002),
+                            "lcd-reflector", role="panel-screen", character_display={"columns": 16, "rows": 2}))
+        for j, text in enumerate(lcd):
+            m.parts.append(print_labels.decal(f"{ident}.lcd_line_{j}", text.ljust(16)[:16],
+                                              (x - 0.054, y + 0.0035 - j * 0.0058, face + 0.0024), X, Z, 0.0030,
+                                              ink="pad-black", align="left"))
+        x -= 0.075
+    for name, frac in knobs:
+        parts, lines = lab.knob(ident, name.lower(), x, y + 0.002, face,
+                                {"control_role": "knob", "setting": name.lower(), "control_label": name},
+                                angle_deg=-135.0 + 270.0 * frac)
+        m.parts += parts
+        m.lines += lines
+        m.parts.append(_label(f"{ident}.{name.lower()}_label", name, x, y - 0.013, face, 0.0020))
+        x -= 0.030
+    for name, lit in buttons:
+        parts, lines = led_parts.lit_button(ident, name.lower(), x, y + 0.002, face, "green",
+                                            {"control_role": "button", "setting": name.lower(),
+                                             "control_label": name},
+                                            {"column": f"{name.lower()}_lamp", "threshold": 0.5})
+        if not lit:                                       # its lamp dark
+            parts[1].material = parts[2].material = led_parts.DARK[parts[2].material]
+        m.parts += parts
+        m.lines += lines
+        m.parts.append(_label(f"{ident}.{name.lower()}_label", name, x, y - 0.013, face, 0.0020))
+        x -= 0.026
+    return x
+
+
+def _gantry(m, ident, x0, x1, z0, z1, y, at, *, carriage_drop=0.02):
+    """A two-rail gantry: rails front to back along each side at height y, a beam across them at z = at[1],
+    a carriage on the beam at x = at[0]. Returns the carriage's underside point (x, y, z)."""
+    gx, gz = at
+    for side, x in (("left", x0 + 0.008), ("right", x1 - 0.008)):
+        m.parts.append(_box(f"{ident}.rail_{side}", (x, y, 0.5 * (z0 + z1)), (0.006, 0.006, 0.5 * (z1 - z0)),
+                            "aluminium", role="gantry-rail", axis={"name": "y", "travel_m": [z0, z1]}))
+        m.parts.append(_box(f"{ident}.truck_{side}", (x, y + 0.009, gz), (0.010, 0.004, 0.016), "black_anodize",
+                            role="gantry-truck"))
+    m.parts.append(_box(f"{ident}.beam", (0.5 * (x0 + x1), y + 0.017, gz), (0.5 * (x1 - x0) - 0.004, 0.006, 0.010),
+                        "aluminium", role="gantry-beam", axis={"name": "y", "at_m": gz}))
+    m.parts.append(_box(f"{ident}.carriage", (gx, y + 0.012, gz + 0.016), (0.022, 0.016, 0.008), "black_anodize",
+                        role="gantry-carriage", axis={"name": "x", "at_m": gx, "travel_m": [x0 + 0.03, x1 - 0.03]}))
+    # the X belt along the beam's front
+    m.parts.append(_box(f"{ident}.belt", (0.5 * (x0 + x1), y + 0.017, gz + 0.0105),
+                        (0.5 * (x1 - x0) - 0.012, 0.003, 0.0005), "black-nylon"))
+    return gx, y + 0.012 - 0.016 - carriage_drop, gz + 0.016
+
+
+def _bottle(identity, at, height, radius, liquid_frac, liquid, cap):
+    """A reservoir: an HDPE bottle (translucent), its liquid inside to `liquid_frac`, its cap."""
+    x, y, z = at
+    shoulder = height - 0.2 * radius
+    parts = [cbin._lathe(identity, (x, y, z), Y, [(0.0, 0.0), (0.0, radius), (shoulder, radius),
+                                                   (height, 0.45 * radius), (height, 0.0)], "natural-nylon",
+                         role="reservoir")]
+    parts.append(cbin._lathe(f"{identity}.liquid", (x, y + 0.001, z), Y,
+                             [(0.0, 0.0), (0.0, radius - 0.0015), (liquid_frac * shoulder, radius - 0.0015),
+                              (liquid_frac * shoulder, 0.0)], liquid, role="liquid-surface",
+                             liquid={"level": liquid_frac}))
+    parts.append(cbin._lathe(f"{identity}.cap", (x, y + height, z), Y,
+                             [(0.0, 0.0), (0.0, 0.5 * radius), (0.012, 0.5 * radius), (0.012, 0.0)], cap))
+    return parts
+
+
+# ---------------------------------------------------------------------
+#  ETCHER
+# ---------------------------------------------------------------------
+def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0)):
+    """The etcher, its door open `door_deg`; `mode` bath (the tank filled to `level` of its depth over the
+    board) or spray (the tank drained, the spray bar on); the head at `head` (x, z offset across the board)."""
+    ident = "etcher"
+    units = 5
+    m, (cx, cy), face = srp.rack_chassis(ident, "PCB etcher", "expose, develop, etch and rinse a board: a "
+                                         "gantry head over a tank, bath or spray", units=units, depth=0.24,
+                                         rated_w=60.0, rack=True, full=True)
+    x0, x1, y0, y1, z0, z1 = _interior(m)
+    z0 = _bulkhead(m, x0, x1, y0, y1, z0)
+    half_h = 0.5 * units * lab.RACK_U
+    strip = 0.040                                         # the control strip along the bottom of the panel
+    wy0, wy1 = cy - half_h + strip + 0.006, cy + half_h - 0.012
+    wx0, wx1 = cx - 0.205, cx + 0.205
+    _window(m, 0.5 * (wx0 + wx1), 0.5 * (wy0 + wy1), 0.5 * (wx1 - wx0), 0.5 * (wy1 - wy0), 0.006)
+    m.attributes = dict(getattr(m, "attributes", {}) or {})
+    m.attributes["etcher"] = {"mode": mode, "level": level, "door_deg": door_deg, "head": list(head),
+                            "heater": {"w": 300.0, "fed": "mains, switched by its controller"}}
+
+    # the lift-up door: smoked acrylic hinged along the window's top
+    a = np.radians(door_deg)
+    down = np.array([0.0, -np.cos(a), np.sin(a)])
+    hinge = np.array([cx, wy1 + 0.004, face + 0.003])
+    h = (wy1 - wy0) + 0.012
+    nrm = np.cross(X, -down)
+    m.parts.append(_box(f"{ident}.door", hinge + down * 0.5 * h, (0.5 * (wx1 - wx0) + 0.006, 0.5 * h, 0.0025),
+                        "smoked-glass", role="door", axes=np.array([X, -down, nrm]),
+                        hinge={"axis": "x", "open_deg": door_deg, "range_deg": [0.0, 95.0]}))
+    m.parts.append(_box(f"{ident}.door_handle", hinge + down * (h - 0.004) + nrm * 0.008, (0.050, 0.004, 0.006),
+                        "aluminium", role="handle", axes=np.array([X, -down, nrm])))
+    for side in (-1.0, 1.0):                              # the gas struts holding it up
+        m.parts.append(cbin._tube(f"{ident}.strut_{'l' if side < 0 else 'r'}",
+                                  [(cx + side * 0.198, wy0 + 0.04, face + 0.004),
+                                   hinge + down * 0.55 * h + X * side * 0.198 + nrm * 0.004], 0.004,
+                                  "steel-plate", role="door-strut"))
+    m.parts.append(_box(f"{ident}.hinge", hinge, (0.5 * (wx1 - wx0), 0.003, 0.003), "aluminium", role="hinge"))
+
+    # the tank: clear walls, a board on its rack inside, the etchant at its level
+    tx0, tx1 = x0 + 0.090, x1 - 0.030
+    tz0, tz1 = z0 + 0.010, z1 - 0.030
+    ty0, ty1 = y0 + 0.012, y0 + 0.085
+    tc = (0.5 * (tx0 + tx1), 0.5 * (ty0 + ty1), 0.5 * (tz0 + tz1))
+    thw, thh, thd = 0.5 * (tx1 - tx0), 0.5 * (ty1 - ty0), 0.5 * (tz1 - tz0)
+    wall = 0.003
+    for name, c, hh in (("tank_floor", (tc[0], ty0 + 0.5 * wall, tc[2]), (thw, 0.5 * wall, thd)),
+                        ("tank_left", (tx0, tc[1], tc[2]), (0.5 * wall, thh, thd)),
+                        ("tank_right", (tx1, tc[1], tc[2]), (0.5 * wall, thh, thd)),
+                        ("tank_back", (tc[0], tc[1], tz0), (thw, thh, 0.5 * wall)),
+                        ("tank_front", (tc[0], tc[1], tz1), (thw, thh, 0.5 * wall))):
+        m.parts.append(_box(f"{ident}.{name}", c, hh, "clear-polycarbonate", role="tank"))
+    board_y = ty0 + 0.020
+    m.parts.append(_box(f"{ident}.board_rack", (tc[0], board_y - 0.004, tc[2]), (thw - 0.010, 0.002, thd - 0.010),
+                        "ptfe", role="board-holder"))
+    m.parts.append(_box(f"{ident}.board", (tc[0], board_y, tc[2]), (0.085, 0.0008, 0.060), "fr4-laminate",
+                        role="workpiece", workpiece={"kind": "pcb-blank", "layers": 2}))
+    m.parts.append(_box(f"{ident}.board_copper", (tc[0], board_y + 0.0009, tc[2]), (0.084, 0.0001, 0.059),
+                        "copper", role="workpiece"))
+    depth = (ty1 - ty0 - wall) * (level if mode == "bath" else 0.06)
+    m.parts.append(_box(f"{ident}.etchant", (tc[0], ty0 + wall + 0.5 * depth, tc[2]),
+                        (thw - wall, 0.5 * depth, thd - wall), "orange-dyed-glass", role="liquid-surface",
+                        liquid={"what": "ferric chloride", "level": level if mode == "bath" else 0.06,
+                                "rises": "pumped from its reservoir in bath mode, drained back in spray"}))
+    for k, name in enumerate(("heater", "air_0", "air_1")):   # a quartz heater and two bubbler bars on the floor
+        zk = tz0 + 0.012 + k * 0.4 * thd
+        m.parts.append(cbin._tube(f"{ident}.{name}", [(tx0 + 0.010, ty0 + 0.006, zk), (tx1 - 0.010, ty0 + 0.006, zk)],
+                                  0.002, "clear-quartz" if k == 0 else "pvc-grey-light", role="tank-fitting"))
+
+    # the gantry over the tank, its head: UV LED bar and spray nozzles
+    gx, gy, gz = _gantry(m, ident, tx0 - 0.010, tx1 + 0.010, tz0, tz1, ty1 + 0.030,
+                         (tc[0] + head[0], tc[2] + head[1]))
+    m.parts.append(_box(f"{ident}.head", (gx, gy - 0.004, gz), (0.018, 0.008, 0.014), "black_anodize",
+                        role="tool-head", tools=["uv-exposure", "spray-bar"]))
+    m.parts.append(_box(f"{ident}.uv_window", (gx - 0.006, gy - 0.0125, gz), (0.008, 0.0005, 0.010), "led-lens-blue",
+                        role="tool", tool={"kind": "uv-exposure", "nm": 405}))
+    for k in range(3):
+        m.parts.append(cbin._lathe(f"{ident}.nozzle_{k}", (gx + 0.010, gy - 0.012, gz - 0.008 + k * 0.008), -Y,
+                                   [(0.0, 0.0), (0.0, 0.0025), (0.005, 0.0015), (0.007, 0.0008), (0.007, 0.0)],
+                                   "brass", role="tool", tool={"kind": "spray-nozzle", "on": mode == "spray"}))
+    m.parts.append(cbin._tube(f"{ident}.drag_chain", [(x0 + 0.020, ty1 + 0.030, z0 + 0.02),
+                                                      (x0 + 0.030, ty1 + 0.060, z0 + 0.02),
+                                                      (gx - 0.020, gy + 0.040, gz - 0.010), (gx, gy + 0.010, gz)],
+                              0.005, "black-nylon", role="cable-carrier", sides=8))
+
+    # the reservoirs along the left, their lines into the tank
+    for k, (name, liquid, cap, frac) in enumerate((("etchant", "orange-dyed-glass", "cable-band-red", 0.55),
+                                                   ("developer", "fibre-aqua", "cable-band-blue", 0.70),
+                                                   ("rinse", "clear-glass", "cable-band-white", 0.85))):
+        bz = z1 - 0.030 - k * 0.055
+        bx = x0 + 0.040
+        m.parts += _bottle(f"{ident}.reservoir_{name}", (bx, y0 + 0.002, bz), 0.120, 0.022, frac, liquid, cap)
+        m.parts.append(cbin._tube(f"{ident}.line_{name}", [(bx, y0 + 0.134, bz), (bx, y0 + 0.150, bz),
+                                                           (tx0 + 0.010, ty1 + 0.012, bz - 0.01),
+                                                           (tx0 + 0.010, ty1 - 0.004, bz - 0.01)],
+                                  0.0025, "pvc-grey-light", role="fluid-line", fluid={"from": name, "to": "tank"}))
+    m.parts.append(_box(f"{ident}.pump", (x0 + 0.040, y0 + 0.020, z0 + 0.025), (0.022, 0.018, 0.030),
+                        "polypropylene-black", role="pump", pump={"lifts": "etchant", "mode": mode}))
+
+    # the control strip
+    _controls(m, ident, cx, cy - half_h + 0.5 * strip + 0.002, face,
+              knobs=[("TEMP", 0.6), ("TIME", 0.35)],
+              buttons=[("EXPOSE", False), ("DEVELOP", False), ("ETCH", True), ("RINSE", False), ("DRAIN", False)],
+              lcd=[f"{mode.upper()} 45C  LVL {int(level * 100)}%", "ETCH 06:40 /12:00"])
+    m.parts.append(_label(f"{ident}.name", "ETCHER", cx - 0.185, cy - half_h + 0.5 * strip, face, 0.0036))
+    return m
+
+
+# ---------------------------------------------------------------------
+#  ASSEMBLER
+# ---------------------------------------------------------------------
+def assembler(*, head=(0.02, 0.0), tool="pick"):
+    """The open-bay gantry: tape-reel feeders at its left, the board clamped on its tooling plate, the head
+    at `head` (x, z over the plate) with `tool` lowered (pick, solder or print)."""
+    ident = "assembler"
+    units = 4
+    m, (cx, cy), face = srp.rack_chassis(ident, "Assembly gantry", "pick and place, solder and print: one "
+                                         "head, three tools, over a tooling plate", units=units, depth=0.24,
+                                         rated_w=120.0, rack=True, full=True)
+    x0, x1, y0, y1, z0, z1 = _interior(m)
+    z0 = _bulkhead(m, x0, x1, y0, y1, z0)
+    half_h = 0.5 * units * lab.RACK_U
+    strip = 0.034
+    wy0, wy1 = cy - half_h + strip + 0.004, cy + half_h - 0.008
+    _window(m, cx, 0.5 * (wy0 + wy1), 0.205, 0.5 * (wy1 - wy0), 0.004)
+    m.attributes = dict(getattr(m, "attributes", {}) or {})
+    m.attributes["assembler"] = {"tools": ["pick", "solder", "print"], "tool": tool, "head": list(head)}
+
+    # the tooling plate and the board clamped on it
+    px0, px1 = x0 + 0.110, x1 - 0.020
+    pc = (0.5 * (px0 + px1), y0 + 0.010, 0.5 * (z0 + z1) + 0.02)
+    m.parts.append(_box(f"{ident}.plate", pc, (0.5 * (px1 - px0), 0.004, 0.5 * (z1 - z0) - 0.04), "aluminium",
+                        role="tooling-plate"))
+    by = pc[1] + 0.006
+    m.parts.append(_box(f"{ident}.board", (pc[0], by, pc[2]), (0.085, 0.0008, 0.060), "fr4-laminate",
+                        role="workpiece", workpiece={"kind": "pcb", "stage": "populating"}))
+    for k, (dx, dz, hx, hz) in enumerate(((-0.050, 0.020, 0.009, 0.004), (-0.010, 0.020, 0.012, 0.006),
+                                          (0.035, -0.015, 0.006, 0.006), (-0.040, -0.030, 0.004, 0.002),
+                                          (0.050, 0.030, 0.004, 0.002))):
+        m.parts.append(_box(f"{ident}.placed_{k}", (pc[0] + dx, by + 0.0018, pc[2] + dz), (hx, 0.001, hz),
+                            "black_matte_paint", role="component"))
+    for side in (-1.0, 1.0):                              # the board clamps
+        m.parts.append(_box(f"{ident}.clamp_{'l' if side < 0 else 'r'}", (pc[0] + side * 0.092, by + 0.003, pc[2]),
+                            (0.006, 0.004, 0.040), "black_anodize", role="clamp"))
+
+    # the feeders: tape reels standing in a row at the left, their tapes out to the plate
+    for k in range(4):
+        fz = z1 - 0.030 - k * 0.040
+        rx = x0 + 0.050
+        m.parts.append(cbin._lathe(f"{ident}.reel_{k}", (rx - 0.004, y0 + 0.060, fz), X,
+                                   [(0.0, 0.0), (0.0, 0.045), (0.008, 0.045), (0.008, 0.0)], "clear-polycarbonate",
+                                   role="feeder-reel", feeder={"slot": k + 1, "pitch_mm": 4}))
+        m.parts.append(cbin._lathe(f"{ident}.reel_{k}_tape", (rx - 0.0035, y0 + 0.060, fz), X,
+                                   [(0.0, 0.0), (0.0, 0.032), (0.007, 0.032), (0.007, 0.0)], "black_matte_paint"))
+        m.parts.append(_box(f"{ident}.feeder_{k}", (rx + 0.040, y0 + 0.018, fz), (0.042, 0.010, 0.005), "aluminium",
+                            role="feeder"))
+        m.parts.append(_box(f"{ident}.tape_{k}", (rx + 0.040, y0 + 0.0285, fz), (0.042, 0.0005, 0.004),
+                            "black_matte_paint"))
+
+    # the gantry and the head with its three tools
+    gx, gy, gz = _gantry(m, ident, x0 + 0.004, x1 - 0.004, z0 + 0.01, z1 - 0.01, y1 - 0.075,
+                         (pc[0] + head[0], pc[2] + head[1]), carriage_drop=0.0)
+    drop = {"pick": (0.030, 0.012, 0.012), "solder": (0.012, 0.030, 0.012), "print": (0.012, 0.012, 0.030)}[tool]
+    m.parts.append(_box(f"{ident}.head", (gx, gy - 0.010, gz), (0.024, 0.012, 0.014), "black_anodize",
+                        role="tool-head", tools=["pick", "solder", "print"]))
+    for k, (name, dx) in enumerate((("pick", -0.014), ("solder", 0.0), ("print", 0.014))):
+        top = np.array([gx + dx, gy - 0.022, gz])
+        reach = drop[k]
+        if name == "pick":
+            m.parts.append(cbin._lathe(f"{ident}.tool_pick", top, -Y,
+                                       [(0.0, 0.0), (0.0, 0.003), (reach - 0.004, 0.003), (reach - 0.004, 0.0012),
+                                        (reach, 0.0008), (reach, 0.0)], "steel-plate", role="tool",
+                                       tool={"kind": "vacuum-pick", "down": tool == name}))
+        elif name == "solder":
+            m.parts.append(cbin._lathe(f"{ident}.tool_solder", top, -Y,
+                                       [(0.0, 0.0), (0.0, 0.0045), (reach - 0.010, 0.0045), (reach - 0.010, 0.0020),
+                                        (reach - 0.002, 0.0012), (reach, 0.0003), (reach, 0.0)], "nickel-plate",
+                                       role="tool", tool={"kind": "soldering-iron", "down": tool == name}))
+        else:
+            m.parts.append(cbin._lathe(f"{ident}.tool_print", top, -Y,
+                                       [(0.0, 0.0), (0.0, 0.006), (reach - 0.008, 0.006), (reach - 0.008, 0.0035),
+                                        (reach - 0.002, 0.0025), (reach, 0.0004), (reach, 0.0)], "brass",
+                                       role="tool", tool={"kind": "hot-end", "down": tool == name}))
+    m.parts.append(cbin._lathe(f"{ident}.solder_spool", (x1 - 0.040, y1 - 0.020, z0 + 0.06), X,
+                               [(0.0, 0.0), (0.0, 0.022), (0.004, 0.022), (0.004, 0.012), (0.022, 0.012),
+                                (0.022, 0.022), (0.026, 0.022), (0.026, 0.0)], "nickel-plate", role="consumable",
+                               consumable="solder wire"))
+    m.parts.append(cbin._tube(f"{ident}.solder_feed", [(x1 - 0.030, y1 - 0.008, z0 + 0.06),
+                                                       (gx + 0.010, gy + 0.020, gz - 0.02), (gx + 0.003, gy - 0.030, gz)],
+                              0.0005, "nickel-plate", role="consumable"))
+    _controls(m, ident, cx, cy - half_h + 0.5 * strip + 0.001, face,
+              knobs=[("SPEED", 0.5), ("IRON", 0.7)],
+              buttons=[("HOME", False), ("PICK", tool == "pick"), ("SOLDER", tool == "solder"),
+                       ("PRINT", tool == "print"), ("HOLD", False)],
+              lcd=[f"{tool.upper():6s} X{head[0] * 1000:+.0f} Z{head[1] * 1000:+.0f}", "PART 23/61  U4"])
+    m.parts.append(_label(f"{ident}.name", "ASSEMBLY", cx - 0.180, cy - half_h + 0.5 * strip, face, 0.0034))
+    return m
+
+
+# ---------------------------------------------------------------------
+#  WINDER
+# ---------------------------------------------------------------------
+#: the hook-up wire on its spools: colour band, gauge
+SPOOLS = (("cable-band-red", 22), ("cable-band-black", 22), ("cable-band-yellow", 22), ("cable-band-green", 22),
+          ("cable-band-blue", 22), ("cable-band-white", 22), ("cable-band-orange", 24), ("cable-band-violet", 24))
+
+
+def winder(*, spools=SPOOLS, feeding=2, length_mm=150, tray_out=0.10):
+    """The rack cable factory: a bar out front with `spools` on it, the `feeding` spool's wire down through
+    the straightener into the cut-strip head, its tray pulled out `tray_out` m with cut wires in it."""
+    ident = "winder"
+    units = 3
+    m, (cx, cy), face = srp.rack_chassis(ident, "Wire winder", "a rack cable factory: spools on a bar, "
+                                         "straighten, measure, cut and strip", units=units, depth=0.18,
+                                         rated_w=60.0, rack=True)
+    half_h = 0.5 * units * lab.RACK_U
+    m.attributes = dict(getattr(m, "attributes", {}) or {})
+    m.attributes["winder"] = {"spools": [list(s) for s in spools], "feeding": feeding, "length_mm": length_mm}
+    bar_y, bar_z = cy + half_h - 0.024, face + 0.045
+    for side in (-1.0, 1.0):                             # the bar's brackets off the panel
+        m.parts.append(_box(f"{ident}.bracket_{'l' if side < 0 else 'r'}", (cx + side * 0.198, bar_y, face + 0.025),
+                            (0.003, 0.014, 0.025), "steel-plate", role="bracket"))
+    m.parts.append(cbin._tube(f"{ident}.bar", [(cx - 0.202, bar_y, bar_z), (cx + 0.202, bar_y, bar_z)], 0.005,
+                              "steel-plate", role="spool-bar", sides=16))
+    pitch = 0.380 / len(spools)
+    feed_at = None
+    for k, (mat, gauge) in enumerate(spools):
+        sx = cx - 0.190 + (k + 0.5) * pitch
+        m.parts.append(cbin._lathe(f"{ident}.spool_{k}", (sx - 0.018, bar_y, bar_z), X,
+                                   [(0.0, 0.0055), (0.0, 0.021), (0.003, 0.021), (0.003, 0.009), (0.033, 0.009),
+                                    (0.033, 0.021), (0.036, 0.021), (0.036, 0.0055)], "black-nylon",
+                                   role="spool", spool={"wire": mat, "awg": gauge}))
+        m.parts.append(cbin._lathe(f"{ident}.spool_{k}_wire", (sx - 0.015, bar_y, bar_z), X,
+                                   [(0.0, 0.009), (0.0, 0.017), (0.030, 0.017), (0.030, 0.009)], mat))
+        if k == feeding:
+            feed_at = sx
+    fx = feed_at
+    head_y = cy - half_h + 0.040
+    m.parts.append(_box(f"{ident}.straightener", (fx, cy - 0.006, face + 0.016), (0.012, 0.020, 0.012), "aluminium",
+                        role="straightener"))
+    for k in range(3):
+        m.parts.append(cbin._lathe(f"{ident}.roller_{k}", (fx - 0.006, cy + 0.006 - k * 0.012, face + 0.030), X,
+                                   [(0.0, 0.0), (0.0, 0.005), (0.012, 0.005), (0.012, 0.0)], "ivory-nylon"))
+    m.parts.append(cbin._tube(f"{ident}.feed_wire", [(fx, bar_y - 0.017, bar_z), (fx, cy + 0.016, face + 0.030),
+                                                     (fx, head_y + 0.014, face + 0.026)], 0.0006,
+                              spools[feeding][0], role="wire"))
+    m.parts.append(_box(f"{ident}.cut_head", (fx, head_y, face + 0.018), (0.018, 0.012, 0.016), "black_anodize",
+                        role="cut-strip-head", tool={"kind": "cut-strip", "strip_mm": 6}))
+    m.parts.append(_box(f"{ident}.blade_guard", (fx, head_y - 0.008, face + 0.035), (0.012, 0.003, 0.002),
+                        "clear-polycarbonate"))
+    # the tray, pulled out under the head, its cut wires
+    ty = cy - half_h + 0.010
+    m.parts.append(_box(f"{ident}.tray", (cx + 0.02, ty, face + 0.5 * tray_out), (0.150, 0.0015, 0.5 * tray_out),
+                        "steel-plate", role="tray", slide={"out_m": tray_out}))
+    for side in (-1.0, 1.0):
+        m.parts.append(_box(f"{ident}.tray_lip_{'l' if side < 0 else 'r'}",
+                            (cx + 0.02 + side * 0.150, ty + 0.007, face + 0.5 * tray_out), (0.0015, 0.007, 0.5 * tray_out),
+                            "steel-plate"))
+    m.parts.append(_box(f"{ident}.tray_lip_front", (cx + 0.02, ty + 0.007, face + tray_out), (0.150, 0.007, 0.0015),
+                        "steel-plate"))
+    rng = np.random.default_rng(7)
+    for k in range(9):
+        z = face + 0.015 + 0.07 * rng.random() * tray_out / 0.10
+        x = cx + 0.02 + 0.10 * (rng.random() - 0.5)
+        a = 0.3 * (rng.random() - 0.5)
+        d = np.array([np.cos(a), 0.0, np.sin(a)]) * 0.5 * length_mm / 1000
+        c = np.array([x, ty + 0.002 + 0.0007 * k, z])
+        m.parts.append(cbin._tube(f"{ident}.cut_{k}", [c - d, c + d], 0.0007, spools[feeding][0], role="wire"))
+        for e in (-1, 1):                                 # the stripped ends
+            m.parts.append(cbin._tube(f"{ident}.cut_{k}_end_{e + 1}", [c + e * d, c + e * d * (1 + 6 / length_mm * 2)],
+                                      0.0004, "copper", role="wire"))
+    # its display and keys, right of the head
+    _controls(m, ident, cx, cy - 0.012, face, knobs=[("STRIP", 0.4)], buttons=[("CUT", True), ("FEED", False)],
+              lcd=[f"LEN {length_mm:4d} MM AWG{spools[feeding][1]}", "COUNT   9 / 24"])
+    m.parts.append(_label(f"{ident}.name", "WIRE", cx - 0.190, cy - 0.036, face, 0.0034))
+    return m
+
+
+# ---------------------------------------------------------------------
+#  THE RACK
+# ---------------------------------------------------------------------
+def fabricator_rack(*, cabled=True):
+    """The fabricator rack: the chip programmer on top, the etcher, the assembler, the winder at the bottom."""
+    import chip_programmer
+    rows = [[("winder", winder())], [("assembler", assembler())], [("etcher", etcher())],
+            [("programmer", chip_programmer.chip_programmer())]]
+    return crt_bench.racked_bench("fabricator-rack", "Fabricator rack",
+                                  "the machines that make parts: program chips, etch boards, assemble and "
+                                  "solder them, cut and strip wire", 22, rows, [], cabled=cabled, rack_style="open")
+
+
+FABRICATOR_PARTS = {
+    "etcher": lambda: etcher(),
+    "etcher/spray": lambda: etcher(mode="spray", door_deg=0.0),
+    "assembler": lambda: assembler(),
+    "assembler/solder": lambda: assembler(tool="solder", head=(-0.03, 0.02)),
+    "winder": lambda: winder(),
+    "fabricator-rack": lambda: fabricator_rack(),
+}
