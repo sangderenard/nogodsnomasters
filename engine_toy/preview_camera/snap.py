@@ -82,7 +82,12 @@ if __name__ == "__main__":
     import studio_parts
     key, out, *rest = sys.argv[1:]
     view = dict(arg.split("=", 1) for arg in rest)
-    machine = studio_parts.instrument_builders()[key]()
+    if key.endswith(".pkl"):                     # a machine already built (a lit state, say), pickled
+        import pickle
+        machine = pickle.load(open(key, "rb"))
+        key = machine.identity
+    else:
+        machine = studio_parts.instrument_builders()[key]()
     back = view.pop("back", "")
     if back:
         # back=lip, back=bezel, back=bezel:bottom -- the back built further

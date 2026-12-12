@@ -36,7 +36,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-import segment_display as seg
+import ups_chips
 import ups_parts
 
 R_ON, R_OFF = 0.005, 1.0e9           # a closed relay contact, an open one (its insulation)
@@ -215,8 +215,8 @@ def networks(components):
 
 #: a 12 V VRLA block's and an LFP cell's open-circuit voltage against state of charge (rest), unit volts, the
 #: charge limit (VRLA 2.40 V a cell absorption, LFP 3.55 V) and the cutoff the MCU shuts the inverter down at
-OCV = {"agm": ((0.0, 0.1, 0.5, 0.9, 1.0), (11.6, 11.75, 12.2, 12.65, 12.85), 12.0, 14.4, 10.5),
-       "lifepo4": ((0.0, 0.05, 0.2, 0.8, 0.95, 1.0), (2.8, 3.0, 3.22, 3.30, 3.35, 3.45), 3.2, 3.55, 2.9)}
+OCV = {"agm": (*ups_chips.OCV_CURVES[0], 12.0, 14.4, 10.5),          # the battery chip's curves
+       "lifepo4": (*ups_chips.OCV_CURVES[1], 3.2, 3.55, 2.9)}
 #: a unit's internal resistance (a 9 Ah VRLA block, a 32700 LFP cell), ohms; Peukert's exponent
 UNIT_R = {"agm": 0.018, "lifepo4": 0.006}
 PEUKERT = {"agm": 1.15, "lifepo4": 1.03}
@@ -260,11 +260,6 @@ class Bank:
         xs, ys = OCV[self.chemistry][0], OCV[self.chemistry][1]
         return np.interp(soc, xs, ys) * self.series
 
-    def state(self, soc=1.0):
-        B = self.B
-        return {"soc": np.full(B, soc), "tap": np.zeros(B), "shutdown": np.zeros(B), "tripped": np.zeros(B),
-                "load_z": np.full(B, 1.0e3 + 0j), "pass_z": np.full(B, 1.0e6 + 0j), "rect_z": np.full(B, 1.0e4 + 0j),
-                "bus_v": np.full(B, self.bus_v), "duty": np.full(B, 0.9)}
 
 
 def readouts_of(mesh):
@@ -277,127 +272,179 @@ def readouts_of(mesh):
     return list(seen.values())
 
 
-def step(bank: Bank, state: dict, inputs: dict, dt: float):
-    """one step of a bank's chips and its two networks. inputs (each (B,)): line_v, load_w, pass_w (on the
-    surge-only outlets), mode (0 ONLINE, 1 STANDBY), avr (0/1), test (0/1). The new state, and every column the
-    MCU reports (the readouts' columns among them)."""
-    B = bank.B
-    z = np.zeros(B)
-    line_v = np.asarray(inputs["line_v"], float)
-    load_w = np.asarray(inputs["load_w"], float)
-    pass_w = np.asarray(inputs.get("pass_w", z), float)
-    standby = np.asarray(inputs["mode"], float)
-    avr_on = np.asarray(inputs["avr"], float)
-    test = np.asarray(inputs.get("test", z), float)
-    s = dict(state)
-    tripped = s["tripped"]
+def _relays(relays):
+    """the MCU's relay port (input, line side, inverter feeds, AVR tap) as the switches' closures."""
+    k1, k4, feeds, tap = (float(v) for v in relays)
+    return {"K1": k1, "K5": k1, "K2": float(tap > 0), "K3": float(tap < 0), "K4.line": k4, "K4.inverter": feeds}
 
-    # ---- U2, the MCU: the line window, the AVR taps with hysteresis, the transfer, low-battery shutdown
-    line_ok = (line_v > TRANSFER[0]) & (line_v < TRANSFER[1]) & (test < 0.5) & (tripped < 0.5)
-    tap = np.where(avr_on < 0.5, 0.0, s["tap"])
-    tap = np.where((avr_on > 0.5) & (line_v < AVR_BOOST), 1.0, tap)
-    tap = np.where((avr_on > 0.5) & (line_v > AVR_BUCK), -1.0, tap)
-    tap = np.where((tap > 0) & (line_v > AVR_BOOST + AVR_HYST), 0.0, tap)
-    tap = np.where((tap < 0) & (line_v < AVR_BUCK - AVR_HYST), 0.0, tap)
-    empty = (s["bus_v"] < bank.cutoff) | (s["soc"] < 0.01)
-    shutdown = np.where(line_ok, 0.0, np.maximum(s["shutdown"], empty.astype(float)))
-    online = standby < 0.5
-    inverter_feeds = np.where(online, 1.0, (~line_ok).astype(float)) * (1.0 - shutdown)
-    relays = {"K1": line_ok.astype(float), "K4": (1.0 - inverter_feeds) * line_ok,
-              "K2": (tap > 0).astype(float), "K3": (tap < 0).astype(float), "K5": line_ok.astype(float)}
-    ratios = bank.ref["T1"].value
-    ratio = np.where(tap > 0, ratios["boost"], np.where(tap < 0, ratios["buck"], ratios["through"]))
 
-    # ---- U1, the charger (averaged): constant current to its limit, then constant voltage
-    ocv = bank.ocv(s["soc"])
-    charge_a = np.where(line_ok, np.clip((bank.charge_cv - ocv) / bank.pack_r, 0.0, bank.charge_cc), 0.0)
-    charge_w = charge_a * bank.charge_cv
-
-    # ---- the networks: the constant-power loads' operating point, warm-started from the last step
-    load_z, pass_z, rect_z, bus_v, duty = s["load_z"], s["pass_z"], s["rect_z"], s["bus_v"], s["duty"]
+def ac_path(bank: Bank, fields: dict):
+    """the conditioner's linear chip: the AC network read off the mesh's components, solved at line frequency.
+    Its loads draw constant power, so their impedances are iterated to the operating point inside the chip."""
     bridge = next(c for c in bank.components if c.kind == "BRIDGE")
-    eff = bank.efficiency
-    for _ in range(ITERATIONS):
-        values = {"line": line_v * (tripped < 0.5) + 0j, "wiring": np.full(B, 0.15), "bond": np.full(B, 0.5),
-                  "load": load_z, "pass_load": pass_z, "U1.in": rect_z,
-                  f"{bridge.ref}": duty * bus_v / math.sqrt(2.0) * inverter_feeds + 0j,
-                  f"{bridge.ref}.rds": np.full(B, bridge.value), f"{bridge.ref}.float": np.full(B, R_OFF),
-                  "T1": ratio}
-        for c in bank.components:
-            if c.kind == "F":
-                values[c.ref] = 1.0 - tripped
-            elif c.kind == "K" and len(c.nodes) == 2:
-                values[c.ref] = relays.get(c.ref, np.ones(B))
-            elif c.kind == "K" and len(c.nodes) == 3:
-                values[f"{c.ref}.line"] = relays[c.ref]
-                values[f"{c.ref}.inverter"] = inverter_feeds
-            elif c.kind in ("R", "L", "C") and c.side == "ac":
-                values[c.ref] = np.full(B, c.value)
-            elif c.kind == "MOV":
-                values[c.ref] = np.full(B, R_OFF)
-            elif c.kind == "T" and c.ref != "T1":
-                values[c.ref] = np.full(B, c.value)
-        volts, currents = bank.ac.solve(values, 2 * math.pi * LINE_HZ)
-        v_out = np.abs(volts["out"])
-        # the bridge regulates its output: its duty follows the output's error, up to 0.95
-        duty = np.clip(duty * np.where((inverter_feeds > 0.5) & (v_out > 1.0), NOMINAL_V / np.maximum(v_out, 1.0),
-                                       1.0), 0.05, 0.95)
+    ratios = bank.ref["T1"].value
+
+    def run(chip, read, inputs):
+        line_v = float(inputs.get("ac_path.line", 0.0))
+        load_w = float(inputs.get("load_w", 0.0))
+        pass_w = float(inputs.get("pass_w", 0.0))
+        tripped = float(read("tripped"))
+        sw = _relays(read("relays"))
+        tap = float(read("relays")[3])
+        ratio = ratios["boost"] if tap > 0 else ratios["buck"] if tap < 0 else ratios["through"]
+        inverter_v = float(read("inverter_v"))
+        bus_v = max(float(read("bus_v")), 1.0)
+        feeds_line = sw["K1"] > 0.5 and sw["K4.inverter"] > 0.5        # online: the PFC feeds the bus off the line
+        rect_w = float(read("charge_w")) + (float(read("dc_draw_a")) * bus_v if feeds_line else 0.0) + 15.0
+        v_out = float(fields.get("ac_path.out_v", NOMINAL_V)) or NOMINAL_V
+        v_in = float(fields.get("ac_path.filtered_v", line_v)) or max(line_v, 1.0)
         sin = math.sin(math.acos(LOAD_PF))
-        s_load = load_w / LOAD_PF * (LOAD_PF + 1j * sin)
-        load_z = np.where(v_out > 1.0, v_out ** 2 / np.conj(s_load + 1e-9), load_z)
-        v_in = np.abs(volts["inlet"])
-        pass_z = np.where((v_in > 1.0) & (pass_w > 0.5), v_in ** 2 / (pass_w + 0j), 1.0e6 + 0j)
-        # what the bridge delivers: its source's volts times its current (the load, the winding, its own loss)
-        bridge_w = np.abs(currents[bridge.ref]) * np.abs(volts[f"{bridge.nodes[2]}_src"] - volts[bridge.nodes[3]])
-        dc_draw_w = np.where(inverter_feeds > 0.5, bridge_w / eff, 0.0)
-        # the line carries the charger, and in ONLINE the PFC feeding the bus; the battery what the line does not
-        rect_w = charge_w / 0.88 + np.where(online & line_ok, dc_draw_w, 0.0) + 15.0
-        v_f = np.maximum(np.abs(volts["filt"]), 1.0)
-        rect_z = np.where(line_ok, v_f ** 2 / rect_w + 0j, 1.0e6 + 0j)
-        draw_a = np.where(line_ok, 0.0, dc_draw_w) / np.maximum(bus_v, 1.0)
-        dvalues = {"BT1.ocv": ocv + 0j, "BT1.r": np.full(B, bank.pack_r), f"{bridge.ref}.draw": draw_a + 0j,
-                   "U1.out": charge_a + 0j}
+        s_load = load_w / LOAD_PF * (LOAD_PF + 1j * sin) + 1e-9
+        for _ in range(ITERATIONS):
+            load_z = v_out ** 2 / np.conj(s_load) if v_out > 1.0 else 1.0e6 + 0j
+            pass_z = v_in ** 2 / (pass_w + 0j) if (v_in > 1.0 and pass_w > 0.5) else 1.0e6 + 0j
+            rect_z = v_in ** 2 / rect_w + 0j if sw["K1"] > 0.5 else 1.0e6 + 0j
+            values = {"line": np.array([line_v * (tripped < 0.5) + 0j]), "wiring": np.array([0.15]),
+                      "bond": np.array([0.5]), "load": np.array([load_z]), "pass_load": np.array([pass_z]),
+                      "U1.in": np.array([rect_z]), bridge.ref: np.array([inverter_v + 0j]),
+                      f"{bridge.ref}.rds": np.array([bridge.value]), f"{bridge.ref}.float": np.array([R_OFF]),
+                      "T1": np.array([ratio])}
+            for c in bank.components:
+                if c.kind == "F":
+                    values[c.ref] = np.array([1.0 - tripped])
+                elif c.kind == "K" and len(c.nodes) == 2:
+                    values[c.ref] = np.array([sw.get(c.ref, 1.0)])
+                elif c.kind == "K" and len(c.nodes) == 3:
+                    values[f"{c.ref}.line"] = np.array([sw["K4.line"]])
+                    values[f"{c.ref}.inverter"] = np.array([sw["K4.inverter"]])
+                elif c.kind in ("R", "L", "C") and c.side == "ac":
+                    values[c.ref] = np.array([c.value])
+                elif c.kind == "MOV":
+                    values[c.ref] = np.array([R_OFF])
+                elif c.kind == "T" and c.ref != "T1":
+                    values[c.ref] = np.array([c.value])
+            volts, currents = bank.ac.solve(values, 2 * math.pi * LINE_HZ)
+            v_out = float(np.abs(volts["out"][0]))
+            v_in = max(float(np.abs(volts["filt"][0])), 1.0)
+        line_a = float(np.abs(currents["line"][0]))
+        return {"out": v_out, "pass_through": float(np.abs(volts["inlet"][0])), "filtered_v": v_in,
+                "out_v": v_out, "line_a": line_a, "load_w": load_w if v_out > 1.0 else 0.0,
+                "line_draw_w": float(np.real(volts["inlet"][0] * np.conj(currents["line"][0])))}
+    return run
+
+
+def dc_path(bank: Bank):
+    """the inverter board's linear chip: the DC network (the pack, its leads, the bus capacitors, the charger
+    feeding it, the bridge drawing from it) solved at DC. On the line the PFC carries the bridge; off it, the pack."""
+    bridge = next(c for c in bank.components if c.kind == "BRIDGE")
+
+    def run(chip, read, inputs):
+        line_ok = float(read("relays")[0]) > 0.5
+        draw_a = 0.0 if line_ok else float(read("dc_draw_a"))
+        values = {"BT1.ocv": np.array([float(read("ocv")) + 0j]), "BT1.r": np.array([bank.pack_r]),
+                  f"{bridge.ref}.draw": np.array([draw_a + 0j]), "U1.out": np.array([float(read("charge_a")) + 0j])}
         for c in bank.components:
             if c.side == "dc" and c.kind in ("R", "C"):
-                dvalues[c.ref] = np.full(B, c.value)
-        dvolts, _ = bank.dc.solve(dvalues, 0.0)
-        bus_v = np.real(dvolts[bridge.nodes[0]])
-    battery_a = np.real((dvolts["cells_int"] - dvolts["cells"]) / bank.pack_r)   # + discharging
-    line_a = np.abs(currents["line"])
-    tripped = np.maximum(tripped, (line_a > TRIP_FACTOR * bank.rating_a).astype(float))
-
-    # ---- BT1: its charge from its current (Peukert discharging, 95 % back charging)
-    i20 = bank.ah / 20.0
-    drawn = np.where(battery_a > 0, battery_a * np.maximum(battery_a / i20, 1.0) ** (bank.peukert - 1.0),
-                     0.95 * battery_a)
-    soc = np.clip(s["soc"] - drawn * dt / (bank.ah * 3600.0), 0.0, 1.0)
-
-    # ---- what the MCU reports: every readout's column, and the rest of its status
-    runtime = np.where(load_w > 1.0, bank.usable_wh * soc * eff / np.maximum(load_w, 1.0) * 60.0, 999.0)
-    report = {"input_v": line_v * (tripped < 0.5), "output_v": v_out, "output_hz": np.where(v_out > 1, LINE_HZ, 0.0),
-              "load_percent": 100.0 * load_w / bank.watts, "battery_percent": 100.0 * soc,
-              "runtime_min": runtime, "battery_a": battery_a, "bus_v": bus_v, "line_a": line_a,
-              "charge_a": charge_a, "on_battery": (~line_ok).astype(float) * (1 - shutdown), "tap": tap,
-              "shutdown": shutdown, "tripped": tripped, "duty": duty,
-              "led_online": ((v_out > 1) & line_ok).astype(float), "led_battery": (~line_ok & (v_out > 1)).astype(float),
-              "led_avr": (tap != 0).astype(float), "led_bypass": z, "led_fault": np.maximum(tripped, shutdown)}
-    s.update(soc=soc, tap=tap, shutdown=shutdown, tripped=tripped, load_z=load_z, pass_z=pass_z, rect_z=rect_z,
-             bus_v=bus_v, duty=duty)
-    return s, report
+                values[c.ref] = np.array([c.value])
+        volts, _ = bank.dc.solve(values, 0.0)
+        return {"bus_v": float(np.real(volts[bridge.nodes[0]][0])),
+                "battery_a": float(np.real((volts["cells_int"][0] - volts["cells"][0]) / bank.pack_r))}
+    return run
 
 
-#: every column the MCU reports (step's report): a readout on the panel must be one of these
-REPORTED = ("input_v", "output_v", "output_hz", "load_percent", "battery_percent", "runtime_min", "battery_a",
-            "bus_v", "line_a", "charge_a", "on_battery", "tap", "shutdown", "tripped", "duty",
-            "led_online", "led_battery", "led_avr", "led_bypass", "led_fault")
+class UPS:
+    """PROTOTYPE runner: one UPS's boards (pcb_ups) ticked as its table would be, at pcb_ups.STEP_HZ. The python
+    chips run as nodus's Python row runs them; the two linear chips are the solver above."""
+
+    def __init__(self, mesh, soc=1.0):
+        import pcb_ups
+        import ups_chips
+        self.mesh = mesh
+        self.machine = pcb_ups.ups_machine(mesh)
+        pcb_ups.check(mesh, self.machine)
+        self.bank = Bank([mesh])
+        self.dt = 1.0 / pcb_ups.STEP_HZ
+        b = self.bank
+        ocv = float(b.ocv(np.array([soc]))[0])
+        self.fields = {"battery.soc": soc, "battery.ocv": ocv, "dc_path.bus_v": ocv, "bridge.duty": 0.8,
+                       "line_sense.line_sense": NOMINAL_V, "line_sense.out_sense": NOMINAL_V,
+                       "ac_path.out_v": NOMINAL_V, "ac_path.filtered_v": NOMINAL_V,
+                       "mcu.relays": [1, 1, 0, 0], "led_driver.segments": [0] * ups_chips.DIGITS}
+        self.linear = {"ac_path": ac_path(b, self.fields), "dc_path": dc_path(b)}
+
+    def tick(self, line_v, load_w, *, pass_w=0.0, standby=False, avr=True, test=False, power=True):
+        import pcb
+        inputs = {"ac_path.line": line_v, "load_w": load_w, "pass_w": pass_w, "dc_path.external": 0.0,
+                  "mcu.buttons": [float(power), float(standby), float(avr), float(test)]}
+        pcb.tick(self.machine, self.fields, inputs, self.linear)
+        return self.report()
+
+    def report(self) -> dict:
+        """what the panel shows: the MCU's STATS by column, its LEDs, the latched segment words; and the state."""
+        import ups_chips
+        f = self.fields
+        out = dict(zip(ups_chips.STAT_COLUMNS, f.get("mcu.stats", [0.0] * len(ups_chips.STAT_COLUMNS))))
+        out.update({f"led_{n}": v for n, v in zip(ups_chips.LEDS, f.get("indicators.lit", [0.0] * 5))})
+        out.update(segments=list(f.get("led_driver.segments", [])), soc=f["battery.soc"], bus_v=f["dc_path.bus_v"],
+                   battery_a=f.get("dc_path.battery_a", 0.0), line_a=f.get("ac_path.line_a", 0.0),
+                   tripped=f.get("breaker.tripped", 0), shutdown=f.get("mcu.shutdown", 0),
+                   relays=list(f.get("mcu.relays", [])), duty=f.get("bridge.duty", 0.0),
+                   serial=f.get("mcu.serial", 0))
+        return out
 
 
-def display_adapter(bank: Bank, report: dict, k: int) -> dict:
-    """PROTOTYPE of U3's feed, the display adapter row: one UPS's report to each readout's segment masks
-    (bit 0 = a ... 6 = g), for the readouts the mesh has, in its formats."""
-    order = "abcdefg"
-    out = {}
-    for column, digits, fmt in bank.readouts:
-        text = fmt.format(min(float(report[column][k]), 10 ** digits - 1))[-digits:].rjust(digits)
-        out[column] = [sum(1 << order.index(ch) for ch in seg.GLYPHS.get(c, "")) for c in text]
+def readout_text(ups: UPS) -> dict:
+    """the readouts as the segments spell them: {column: text}, decoded from the latched words."""
+    import ups_chips
+    glyph = {v: k for k, v in ups_chips.GLYPH_BITS.items()}
+    words = ups.fields.get("led_driver.segments", [])
+    out, at = {}, 0
+    for column, digits, _ in ups.bank.readouts:
+        out[column] = "".join(glyph.get(int(w) & 0x7F, "?") for w in words[at:at + digits])
+        at += digits
     return out
+
+
+def shown(ups: UPS):
+    """a copy of the UPS's mesh lit as its boards say: every digit's segments from the LED driver's latched words
+    (the SPI frame the display adapter sent), the status LEDs from the indicators, the bars from the MCU's STATS.
+    So a photograph shows the running state, not the values the mesh was built with."""
+    import copy
+    import led_parts
+    import ups_chips
+    mesh = copy.deepcopy(ups.mesh)
+    words = list(ups.fields.get("led_driver.segments", []))
+    offsets, at = {}, 0
+    for column, digits, _ in ups.bank.readouts:
+        offsets[column] = at
+        at += digits
+    stats = dict(zip(ups_chips.STAT_COLUMNS, ups.fields.get("mcu.stats", [0.0] * len(ups_chips.STAT_COLUMNS))))
+    lit_leds = dict(zip(ups_chips.LEDS, ups.fields.get("indicators.lit", [0.0] * len(ups_chips.LEDS))))
+    undark = {v: k for k, v in led_parts.DARK.items()}
+    bit = {letter: k for k, letter in enumerate("abcdefg")}
+    digit_word = {}
+    for p in mesh.parts:
+        s = (p.attributes or {}).get("seven_segment")
+        if s and s.get("column") in offsets:
+            k = offsets[s["column"]] + s["index"]
+            digit_word[p.identity] = int(words[k]) if k < len(words) else 0
+    for p in mesh.parts:
+        a = p.attributes or {}
+        letter = a.get("segment")
+        if letter:
+            carrier = p.identity.rsplit("_", 1)[0]
+            if carrier in digit_word:
+                w = digit_word[carrier]
+                on = bool(w & 0x80) if letter == "dp" else bool(w & (1 << bit[letter]))
+                base = p.material[:-4] if p.material.endswith("-off") else p.material
+                p.material = base if on else base + "-off"
+        bar = a.get("bar")
+        if bar and bar.get("column") in stats:
+            on = bar["index"] < round(min(max(stats[bar["column"]] / 100.0, 0.0), 1.0) * bar["cells"])
+            base = p.material[:-4] if p.material.endswith("-off") else p.material
+            p.material = base if on else base + "-off"
+        name = p.identity.rsplit(".", 1)[-1]
+        if name.startswith("led_status_") and name[11:] in lit_leds and p.part_role == "indicator":
+            lens = undark.get(p.material, p.material)
+            p.material = lens if lit_leds[name[11:]] > 0.5 else led_parts.DARK.get(lens, lens)
+    return mesh

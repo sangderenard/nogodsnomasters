@@ -33,6 +33,7 @@ is to be built from and checked against, not Nodus content.
 from __future__ import annotations
 
 import pcb
+import ups_chips
 import ups_circuit
 import ups_parts
 from pcb import Board, Chip, Connector, Machine, Pin, Ribbon, Signal, Trace
@@ -45,6 +46,7 @@ WATTS = Signal("f64", 1, 1, STEP_HZ, "watts")
 VOLTS = Signal("f64", 1, 1, STEP_HZ, "volts")
 SOC = Signal("f64", 1, 1, STEP_HZ, "charge")
 FLAG = Signal("bool", 1, 1, STEP_HZ, "enable")
+FLAG_F = Signal("f64", 1, 1, STEP_HZ, "fraction")        # a duty cycle, 0..1
 RELAYS = Signal("i32", 4, 1, STEP_HZ, "relays")         # input, line side, inverter side, AVR tap (-1, 0, +1)
 BUTTONS = Signal("i32", 4, 1, STEP_HZ, "buttons")       # POWER, MODE, AVR, DISPLAY/TEST
 SERIAL = Signal("i32", 1, 1, STEP_HZ, "serial-bytes")
@@ -104,127 +106,147 @@ def ups_machine(mesh) -> Machine:
     import ups_schematic
     comps = ups_schematic.components_of(mesh)
     readouts = ups_circuit.readouts_of(mesh)
-    columns = [c for c, _, _ in readouts]
-    digits = sum(d for _, d, _ in readouts)
-    STATS = Signal("f64", len(columns), 1, STEP_HZ, "stats")
-    SEGMENTS = Signal("i32", digits, 1, STEP_HZ, "segments")
-    SPI = Signal("i32", 1, digits, STEP_HZ * digits, "spi-words")
+    STATS = Signal("f64", len(ups_chips.STAT_COLUMNS), 1, STEP_HZ, "stats")
+    SEGMENTS = Signal("i32", ups_chips.DIGITS, 1, STEP_HZ, "segments")
+    SPI = Signal("i32", 1, ups_chips.DIGITS, STEP_HZ * ups_chips.DIGITS, "spi-words")
+    LEDS = Signal("f64", len(ups_chips.LEDS), 1, STEP_HZ, "leds")
+    bank = ups_circuit.Bank([mesh])
 
     def refs(*kinds, side=None):
         return [c.ref for c in comps if c.kind in kinds and (side is None or c.side == side)]
 
+    def py(name, function, pins, **settings):
+        """a prototype chip in a socket: nodus's interpreted Python row runs ups_chips.<function>."""
+        return Chip(name, "python", pins, source=f"ups_chips:{function}",
+                    settings={k: float(v) for k, v in settings.items()})
+
     conditioner = Board("conditioner", [
         Chip("ac_path", "linear", (
             Pin("line", "in", MAINS), Pin("relays", "in", RELAYS), Pin("inverter_v", "in", VRMS),
+            Pin("tripped", "in", FLAG), Pin("charge_w", "in", WATTS), Pin("dc_draw_a", "in", AMPS),
+            Pin("bus_v", "in", VOLTS),
             Pin("out", "out", MAINS), Pin("pass_through", "out", MAINS), Pin("filtered_v", "out", VRMS),
-            Pin("out_v", "out", VRMS), Pin("load_w", "state", WATTS), Pin("line_draw_w", "out", WATTS)),
-            source="ups_circuit.networks (the AC network, read off the mesh's components)",
+            Pin("out_v", "out", VRMS), Pin("line_a", "out", AMPS), Pin("load_w", "state", WATTS),
+            Pin("line_draw_w", "out", WATTS)),
+            source="ups_circuit.ac_path (the AC network, read off the mesh's components)",
             settings={"line_hz": ups_circuit.LINE_HZ,
                       "components": refs("F", "K", "L", "C", "MOV", "T", "BRIDGE", "CHARGER", side="ac")}),
-        Chip("line_sense", "sympy", (
+        py("line_sense", "line_sense", (
             Pin("filtered_v", "in", VRMS), Pin("out_v", "in", VRMS),
-            Pin("line_sense", "out", VRMS), Pin("out_sense", "out", VRMS)),
-            source="true-RMS converter (prototype: ups_circuit.step)"),
+            Pin("line_sense", "state", VRMS), Pin("out_sense", "state", VRMS)), gain=1.0, window=0.5),
+        py("breaker", "breaker", (Pin("line_a", "in", AMPS), Pin("tripped", "state", FLAG)),
+           rating_a=bank.rating_a, trip_factor=ups_circuit.TRIP_FACTOR),
     ], [
         Trace("ac_path.filtered_v", ("line_sense.filtered_v",)),
         Trace("ac_path.out_v", ("line_sense.out_v",)),
+        Trace("ac_path.line_a", ("breaker.line_a",)),
     ])
     inverter = Board("inverter", [
-        Chip("bridge", "sympy", (
+        py("bridge", "bridge", (
             Pin("enable", "in", FLAG), Pin("load_w", "in", WATTS), Pin("bus_v", "in", VOLTS),
-            Pin("inverter_v", "out", VRMS), Pin("dc_draw_a", "out", AMPS)),
-            source="inverter regulation (prototype: ups_circuit.step)",
-            settings={"efficiency": spec["efficiency"], "topology": spec["inverter"]}),
+            Pin("out_sense", "in", VRMS),
+            Pin("inverter_v", "out", VRMS), Pin("dc_draw_a", "out", AMPS), Pin("duty", "state", FLAG_F)),
+           nominal_v=ups_circuit.NOMINAL_V, efficiency=bank.efficiency),
         Chip("dc_path", "linear", (
             Pin("ocv", "in", VOLTS), Pin("dc_draw_a", "in", AMPS), Pin("charge_a", "in", AMPS),
+            Pin("relays", "in", RELAYS),
             Pin("external", "in", VOLTS), Pin("bus_v", "state", VOLTS), Pin("battery_a", "out", AMPS)),
-            source="ups_circuit.networks (the DC network, read off the mesh's components)",
+            source="ups_circuit.dc_path (the DC network, read off the mesh's components)",
             settings={"components": refs("R", "C", "BATTERY", side="dc") + refs("BRIDGE", "CHARGER")}),
-        Chip("battery", "sympy", (
+        py("battery", "battery", (
             Pin("battery_a", "in", AMPS), Pin("ocv", "state", VOLTS), Pin("soc", "state", SOC)),
-            source="charge and open-circuit volts (prototype: ups_circuit.Bank.ocv, PEUKERT)",
-            settings={"chemistry": spec["chemistry"], "pack": dict(spec["pack"]), "bus_v": spec["bus_v"]}),
-    ], [
-        Trace("bridge.dc_draw_a", ("dc_path.dc_draw_a",)),
-        Trace("battery.ocv", ("dc_path.ocv",)),
+           chemistry=0 if bank.chemistry == "agm" else 1, series=bank.series, ah=bank.ah, peukert=bank.peukert,
+           dt=1.0 / STEP_HZ),
     ])
     charger = Board("charger", [
-        Chip("charger", "sympy", (
-            Pin("enable", "in", FLAG), Pin("bus_v", "in", VOLTS), Pin("charge_a", "out", AMPS)),
-            source="CC/CV charger (prototype: ups_circuit.step)",
-            settings={"c_rate": ups_parts.CHARGE_C[spec["chemistry"]]}),
+        py("charger", "charger", (
+            Pin("enable", "in", FLAG), Pin("ocv", "in", VOLTS),
+            Pin("charge_a", "out", AMPS), Pin("charge_w", "out", WATTS)),
+           charge_cv=bank.charge_cv, charge_cc=bank.charge_cc, pack_r=bank.pack_r, conversion=0.88),
     ])
     control = Board("control", [
-        Chip("mcu", "sympy", (
+        py("mcu", "mcu", (
             Pin("line_sense", "in", VRMS), Pin("out_sense", "in", VRMS), Pin("bus_v", "in", VOLTS),
             Pin("battery_a", "in", AMPS), Pin("soc", "in", SOC), Pin("load_w", "in", WATTS),
-            Pin("buttons", "in", BUTTONS),
+            Pin("tripped", "in", FLAG), Pin("buttons", "in", BUTTONS),
+            Pin("stats", "out", STATS), Pin("serial", "out", SERIAL), Pin("leds", "out", LEDS),
             Pin("relays", "state", RELAYS), Pin("inverter_enable", "state", FLAG),
-            Pin("charger_enable", "state", FLAG), Pin("stats", "out", STATS), Pin("serial", "out", SERIAL)),
-            source="the UPS's firmware (prototype: ups_circuit.step)",
-            settings={"mode": a["mode"], "avr": a["avr"], "transfer_v": ups_circuit.TRANSFER,
-                      "avr_v": (ups_circuit.AVR_BOOST, ups_circuit.AVR_BUCK, ups_circuit.AVR_HYST)}),
-        Chip("display_adapter", "nodus", (
-            Pin("stats", "in", STATS), Pin("spi", "out", SPI)),
-            source="row tool: the readouts' format and glyph lookup (prototype: ups_circuit.display_adapter)",
-            settings={"readouts": readouts, "colour": a["display_colour"]}),
+            Pin("charger_enable", "state", FLAG), Pin("shutdown", "state", FLAG)),
+           transfer_lo=ups_circuit.TRANSFER[0], transfer_hi=ups_circuit.TRANSFER[1],
+           avr_boost=ups_circuit.AVR_BOOST, avr_buck=ups_circuit.AVR_BUCK, avr_hyst=ups_circuit.AVR_HYST,
+           cutoff=bank.cutoff, watts=bank.watts, usable_wh=bank.usable_wh, efficiency=bank.efficiency,
+           line_hz=ups_circuit.LINE_HZ),
+        py("display_adapter", "display_adapter", (Pin("stats", "in", STATS), Pin("spi", "out", SPI)),
+           **ups_chips.readout_settings(readouts)),
     ], [
         Trace("mcu.stats", ("display_adapter.stats",)),
         # crossing to other boards
-        Trace("mcu.relays", ("ac_path.relays",)),
+        Trace("mcu.relays", ("ac_path.relays", "dc_path.relays")),
         Trace("mcu.inverter_enable", ("bridge.enable",)),
         Trace("mcu.charger_enable", ("charger.enable",)),
         Trace("display_adapter.spi", ("led_driver.spi",)),
+        Trace("mcu.leds", ("indicators.leds",)),
     ])
     display = Board("display", [
-        Chip("led_driver", "sympy", (
-            Pin("spi", "in", SPI), Pin("segments", "state", SEGMENTS)),
-            source="multiplexing LED driver", settings={"colour": a["display_colour"], "brightness": 12}),
+        py("led_driver", "led_driver", (Pin("spi", "in", SPI), Pin("segments", "state", SEGMENTS)),
+           brightness=12),
+        py("indicators", "indicators", (Pin("leds", "in", LEDS), Pin("lit", "out", LEDS))),
     ])
     conditioner.traces += [
         Trace("line_sense.line_sense", ("mcu.line_sense",)),
-        Trace("line_sense.out_sense", ("mcu.out_sense",)),
+        Trace("line_sense.out_sense", ("mcu.out_sense", "bridge.out_sense")),
         Trace("ac_path.load_w", ("bridge.load_w", "mcu.load_w")),
+        Trace("breaker.tripped", ("ac_path.tripped", "mcu.tripped")),
     ]
     inverter.traces += [
         Trace("bridge.inverter_v", ("ac_path.inverter_v",)),
-        Trace("dc_path.bus_v", ("bridge.bus_v", "charger.bus_v", "mcu.bus_v")),
+        Trace("bridge.dc_draw_a", ("dc_path.dc_draw_a", "ac_path.dc_draw_a")),
+        Trace("dc_path.bus_v", ("bridge.bus_v", "mcu.bus_v", "ac_path.bus_v")),
         Trace("dc_path.battery_a", ("battery.battery_a", "mcu.battery_a")),
         Trace("battery.soc", ("mcu.soc",)),
+        Trace("battery.ocv", ("dc_path.ocv", "charger.ocv")),
     ]
-    charger.traces += [Trace("charger.charge_a", ("dc_path.charge_a",))]
+    charger.traces += [Trace("charger.charge_a", ("dc_path.charge_a",)),
+                       Trace("charger.charge_w", ("ac_path.charge_w",))]
     boards = [conditioner, inverter, charger, control, display]
     chips = {c.name: c for b in boards for c in b.chips}
 
     def ribbon(name, a_board, b_board, pins, carries, fixed, *, part="", kind="idc"):
         """lay the carried traces on consecutive free conductors, the rest grounds (between signals, as IDC wants)."""
-        free = [k for k in range(1, pins + 1) if k not in fixed]
-        layout, at = {}, 0
-        for writer in carries:
+        taken = set(fixed)
+        layout = {}
+        for writer in carries:                 # each signal on a run of adjacent conductors, clear of the fixed
             c, p = writer.split(".")
             lanes = chips[c].pin(p).signal.lanes
-            if at + lanes > len(free):
+            first = next((k for k in range(1, pins - lanes + 2)
+                          if all(j not in taken for j in range(k, k + lanes))), None)
+            if first is None:
                 raise ValueError(f"{name}: {writer} does not fit its {pins} conductors")
-            layout[writer] = free[at]
-            at += lanes
-        return Ribbon(name, a_board, b_board, pins, layout, tuple(free[at:]), dict(fixed), part, kind)
+            layout[writer] = first
+            taken.update(range(first, first + lanes))
+        grounds = tuple(k for k in range(1, pins + 1) if k not in taken)
+        return Ribbon(name, a_board, b_board, pins, layout, grounds, dict(fixed), part, kind)
 
     def idc(board, carries, fixed):
         part, pins = ribbons_in_mesh.get(board, ("", {"inverter": 16, "display": 16}.get(board, 10)))
         return ribbon(f"ribbon_{board}", "control", board, pins, carries, fixed, part=part)
 
     ribbons = [
-        idc("conditioner", ("mcu.relays", "line_sense.line_sense", "line_sense.out_sense", "ac_path.load_w"),
+        idc("conditioner", ("mcu.relays", "line_sense.line_sense", "line_sense.out_sense", "ac_path.load_w",
+                            "breaker.tripped"),
             {9: "+12V relays", 10: "GND"}),
-        idc("inverter", ("mcu.inverter_enable", "dc_path.bus_v", "dc_path.battery_a", "battery.soc"),
+        idc("inverter", ("mcu.inverter_enable", "dc_path.bus_v", "dc_path.battery_a", "battery.soc", "mcu.relays"),
             {15: "+5V", 16: "GND"}),
         idc("charger", ("mcu.charger_enable",), {9: "+5V", 10: "GND"}),
-        idc("display", ("display_adapter.spi",), {3: "SCK", 5: "LATCH", 15: "+5V", 16: "GND"}),
+        idc("display", ("display_adapter.spi", "mcu.leds"), {3: "SCK", 5: "LATCH", 15: "+5V", 16: "GND"}),
         # power between the power boards: wire harnesses on Molex housings (declared; not drawn yet)
-        ribbon("harness_inverter_conditioner", "inverter", "conditioner", 6,
-               ("bridge.inverter_v", "ac_path.load_w"), {5: "L", 6: "N"}, kind="harness"),
-        ribbon("harness_charger_inverter", "charger", "inverter", 4,
-               ("charger.charge_a", "dc_path.bus_v"), {3: "BAT+", 4: "BAT-"}, kind="harness"),
+        ribbon("harness_inverter_conditioner", "inverter", "conditioner", 8,
+               ("bridge.inverter_v", "bridge.dc_draw_a", "line_sense.out_sense", "ac_path.load_w", "dc_path.bus_v"),
+               {7: "L", 8: "N"}, kind="harness"),
+        ribbon("harness_charger_inverter", "charger", "inverter", 6,
+               ("battery.ocv", "charger.charge_a"), {5: "BAT+", 6: "BAT-"}, kind="harness"),
+        ribbon("harness_charger_conditioner", "charger", "conditioner", 4,
+               ("charger.charge_w",), {3: "L", 4: "N"}, kind="harness"),
     ]
 
     # the panel's connectors, from the mesh's own parts: a kind the mesh lacks is no connector
@@ -254,7 +276,7 @@ def check(mesh, machine: Machine):
     if bad:
         raise ValueError(f"{machine.name}: connectors with no part: {bad}")
     shown = [c for c, _, _ in ups_circuit.readouts_of(mesh)]
-    unreported = [c for c in shown if c not in ups_circuit.REPORTED]
+    unreported = [c for c in shown if c not in ups_chips.STAT_COLUMNS]
     if unreported:
         raise ValueError(f"{machine.name}: readouts no chip writes: {unreported}")
     undrawn = [r.name for r in machine.ribbons if r.kind == "idc" and r.part not in {i.rsplit(".", 1)[0] for i in ids}]

@@ -38,7 +38,11 @@ ELEMENTS = {"bool": 1, "i32": 1, "f64": 1, "c128": 2}
 STORAGE = {"bool": "u8", "i32": "i32", "f64": "f64", "c128": "f64"}
 #: a radio trigger's air latency (the receiver's decode), added to its edge
 RADIO_LATENCY_S = 0.0003
-CHIP_KINDS = ("sympy", "linear", "nodus")
+#: sympy: a compiled law; linear: one linear solve; nodus: a nodus row tool, table or canvas; python: a prototype
+#: in a socket, run by nodus's interpreted Python row (python_row_tool.h): its function's arguments are its pins
+CHIP_KINDS = ("sympy", "linear", "nodus", "python")
+#: a pin's element as a nodus Python row port type
+PYTHON_PORT = {"f64": "Float64", "i32": "Int32", "bool": "UInt8"}
 CLASSES = ("realtime", "normal", "background")
 DIRECTIONS = ("in", "out", "state")
 
@@ -282,8 +286,149 @@ def check_ribbons(machine: Machine):
                     raise ValueError(f"{machine.name}: trace {t.writer} -> {rd} crosses {sorted(ends)} on no ribbon")
 
 
+def python_ports(chip: Chip):
+    """a python chip's ports as nodus's Python row sees them: (inputs, outputs), each [(name, type)]. The inputs
+    are its in and state pins, then its settings; the outputs its out and state pins. A pin of more than one
+    lane or sample becomes one scalar port per element, `pin_k`."""
+    def expand(p):
+        if p.signal.element not in PYTHON_PORT:
+            raise ValueError(f"chip {chip.name!r} pin {p.name!r}: a Python row carries no {p.signal.element}")
+        n = p.signal.lanes * p.signal.frame
+        kind = PYTHON_PORT[p.signal.element]
+        return [(p.name, kind)] if n == 1 else [(f"{p.name}_{k}", kind) for k in range(n)]
+    ins = [q for p in chip.pins if p.direction == "in" for q in expand(p)]
+    ins += [q for p in chip.pins if p.direction == "state" for q in expand(p)]
+    for key, value in chip.settings.items():
+        if not isinstance(value, (int, float)) or isinstance(value, bool):
+            raise ValueError(f"chip {chip.name!r}: setting {key!r} is not a number; a Python row's settings are "
+                             f"scalar input ports")
+        ins.append((key, "Float64"))
+    outs = [q for p in chip.pins if p.direction == "out" for q in expand(p)]
+    outs += [q for p in chip.pins if p.direction == "state" for q in expand(p)]
+    return ins, outs
+
+
+def python_callable(chip: Chip):
+    """the function a python chip names in its source, "module:function"."""
+    import importlib
+    module, _, name = chip.source.partition(":")
+    if not name:
+        raise ValueError(f"chip {chip.name!r}: a python chip's source is 'module:function', not {chip.source!r}")
+    return getattr(importlib.import_module(module), name)
+
+
+def check_python_chips(machine: Machine):
+    """every python chip's function takes exactly its pinout, in order: the pinout is the API."""
+    import inspect
+    for chip in machine.chips().values():
+        if chip.kind != "python":
+            continue
+        want = [n for n, _ in python_ports(chip)[0]]
+        have = list(inspect.signature(python_callable(chip)).parameters)
+        if want != have:
+            missing = [n for n in want if n not in have]
+            extra = [n for n in have if n not in want]
+            raise ValueError(f"{machine.name}: chip {chip.name!r} ({chip.source}) does not take its pinout: "
+                             f"missing {missing}, not pins {extra}" + ("" if missing or extra else ", out of order"))
+
+
+def run_python_chip(chip: Chip, values: dict) -> dict:
+    """call a python chip as nodus's Python row would: its inputs by port, positionally; its tuple back by port.
+    `values` maps port names (and pin names, for a pin of several elements: a sequence) to numbers."""
+    ins, outs = python_ports(chip)
+    args = []
+    for name, _ in ins:
+        if name in values:
+            args.append(values[name])
+        elif name in chip.settings:
+            args.append(chip.settings[name])
+        else:
+            base, _, k = name.rpartition("_")
+            args.append(values[base][int(k)])
+    result = python_callable(chip)(*args)
+    if not isinstance(result, tuple) or len(result) != len(outs):
+        raise ValueError(f"chip {chip.name!r} returned {len(result) if isinstance(result, tuple) else result!r}, "
+                         f"not its {len(outs)} output ports")
+    return {name: v for (name, _), v in zip(outs, result)}
+
+
+def tick(machine: Machine, fields: dict, inputs: dict, linear: dict) -> dict:
+    """PROTOTYPE of one tick of a machine's table: its rows in schedule order, each reading its in pins from the
+    field its trace's writer last wrote (or, for a pin no trace feeds, from `inputs` by "chip.pin": a panel
+    connector), its state pins from its own field (last tick's), and writing its out and state pins to its
+    fields. Python chips run as nodus's Python row would (run_python_chip); a linear chip runs
+    linear[name](chip, read, inputs) -> {pin: value}. `fields` ("chip.pin" -> number or list) is updated and
+    returned: it is the table."""
+    chips = machine.chips()
+    writer = {r: t.writer for b in machine.boards for t in b.traces for r in t.readers}
+
+    def read(chip_name, pin_name):
+        ref = f"{chip_name}.{pin_name}"
+        pin = chips[chip_name].pin(pin_name)
+        n = pin.signal.lanes * pin.signal.frame
+        if pin.direction == "state":
+            got = fields.get(ref)
+        elif ref in writer:
+            got = fields.get(writer[ref])
+        else:
+            got = inputs.get(ref)
+        if got is None:
+            got = 0.0 if n == 1 else [0.0] * n
+        return got
+
+    for name in _order(machine):
+        chip = chips[name]
+        if chip.kind == "python":
+            values = {p.name: read(name, p.name) for p in chip.pins if p.direction in ("in", "state")}
+            ports = run_python_chip(chip, values)
+            for p in chip.pins:
+                if p.direction == "in":
+                    continue
+                n = p.signal.lanes * p.signal.frame
+                fields[f"{name}.{p.name}"] = ports[p.name] if n == 1 else [ports[f"{p.name}_{k}"] for k in range(n)]
+        elif name in linear:
+            for pin, value in linear[name](chip, lambda pin, _n=name: read(_n, pin), inputs).items():
+                fields[f"{name}.{pin}"] = value
+        else:
+            raise ValueError(f"{machine.name}: no runner for {chip.kind} chip {name!r}")
+    return fields
+
+
+def python_row_descriptor(chip: Chip, machine_name: str, source_path: str) -> str:
+    """the NODUSPYROW descriptor (python_row_tool.cpp's read_descriptor format) for a python chip: its tool id
+    from its machine and name, its module and function from its source, its ports from its pins."""
+    module, _, name = chip.source.partition(":")
+    ins, outs = python_ports(chip)
+    q = lambda t: '"' + str(t).replace("\\", "\\\\").replace('"', '\\"') + '"'      # noqa: E731
+    lines = ["NODUSPYROW 2", "MODE INTERPRETED", f"TOOL_ID {q(f'chip.{machine_name}.{chip.name}')}",
+             f"TOOL_NAME {q(f'{machine_name} {chip.name}')}", f"SOURCE {q(source_path)}",
+             f"MODULE {q(module)}", f"CALLABLE {q(name)}"]
+    lines += [f"INPUT {q(n)} {t}" for n, t in ins]
+    lines += [f"OUTPUT {q(n)} {t}" for n, t in outs]
+    return "\n".join(lines) + "\n"
+
+
+def write_python_rows(machine: Machine, out_dir) -> list:
+    """write a NODUSPYROW descriptor for each python chip, naming its module's source file, one file a chip
+    (`chip.<machine>.<chip>.pyrow`), for nodus's python_row workflow to deploy. Returns the paths."""
+    import importlib
+    import pathlib
+    out = pathlib.Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for chip in machine.chips().values():
+        if chip.kind != "python":
+            continue
+        module = importlib.import_module(chip.source.partition(":")[0])
+        path = out / f"chip.{machine.name}.{chip.name}.pyrow"
+        path.write_text(python_row_descriptor(chip, machine.name, str(pathlib.Path(module.__file__).resolve())))
+        paths.append(path)
+    return paths
+
+
 def schedule(machine: Machine) -> Schedule:
     check_ribbons(machine)
+    check_python_chips(machine)
     chips = machine.chips()
     fields, state = [], []
     for b in machine.boards:
