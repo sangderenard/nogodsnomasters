@@ -34,10 +34,14 @@ chip to chip each step, as in PCB builder games and logic engineering tools.
 | Linear | an electrical network as a linear system, solved each step | a law row whose body is one `linalg.solve` | the strip's mains, the rack's earth (`power_strip_law`, `ground_law`) |
 | Nodus | a Nodus canvas, table or row used as a part | that row, in the machine's table | the FFT analyser's `nodus.fftfree` row |
 
-- **Traces** are fields of the machine's table: every chip of a machine is a
-  row sharing the table's one object, so a trace is a column one chip writes
-  and others read (`nodus.machine-table.v1`: stages in order, `bind` lines).
-  Off the board, a cable between machines is an edge between tables.
+- **Traces** are fields of the machine's table: a Nodus table holds any
+  registered row (law rows, `nodus.fftfree`, exec rows, the abstract-tensor
+  op rows, Python, GPU work rows), and with a class every row reads and writes
+  the one object's fields by name (`nodus/include/table_object.h`; rows are
+  hot-swappable, the state belongs to the table). A trace is a field one chip
+  writes and others read; a tensor (a frame, a spectrum) is a field holding a
+  Nodus tensor handle, as a medium's lookup already is. Off the board, a cable
+  between machines is an edge between tables.
 - **Simple components**: logic gates, flip-flops, counters, comparators,
   resistor dividers, switches and pots are small parts placed on a board and
   wired by traces. Each propagates its state each step (a gate is a boolean
@@ -77,6 +81,6 @@ Found by writing its origin (2026-12-12): it stops at the first missing law.
 | Automator | `automator_law` (staged LawSystem, slew state) | registered as a kind; its lane outputs on the automation socket |
 | Automation link | DE-9 sockets declared (in on machines, out on the automator) | a cable kind carrying the lane vector (value, channel per lane) |
 | Servos | drawn, channel-numbered | a servo stage per machine: each control follows the lane addressed to its channel at its servo's rate; the control's setting becomes that stage's state |
-| FFT analyser | names the `nodus.fftfree` row and writes its config; numpy is the reference | a table stage that is a Nodus row (not a CPU law): the machine-table format has law stages only |
+| FFT analyser | names the `nodus.fftfree` row and writes its config; numpy is the reference | the row in its table, its config, work words and tensors as fields. The table takes it as is; what to extend is the machine path's own reading of stages: `machine-table.v1`'s `stage` line names a CPU law manifest (`read_machine_table`), and `machine_product.canvas_processes` refuses a tool row that is not `turing.law.*` |
 | Display | screen texture written by the Python reference | the analyser's spectrum column landing on the screen (as the scope's landings do) |
 | Scheduling | none declared | the analyser and display low or framed; oscillators and automator realtime |
