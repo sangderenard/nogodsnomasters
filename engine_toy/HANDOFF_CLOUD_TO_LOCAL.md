@@ -47,23 +47,29 @@ machines into one table; radio links are derived by matching channel,
   fresnel), `light_modifiers.py` (softbox with a Lambertian diffuser and
   egg-crate grid, fresnel spot attachment, boom bracket, the overhead
   hung from it), an XLR jack, a planar `panel` mesh shape.
-- **Plans:** `STUDIO_ON_NODUS.md` (Studio as a Nodus canvas: machines as
+- **Plans:** `STUDIO_ON_NODUS.md` (its step 1 said `build_law_nodus_row`; read it as row tools) (Studio as a Nodus canvas: machines as
   tables, a GPU draw row with spectral-analyzer's 430 Phong shaders, frames
   to the web over the existing stream), `MACHINES_ON_NODUS.md` (the board
   representation).
 
-## In flight
+## In flight, corrected
 
-- **Hot-light law rows:** `hot_light_boards.py` compiles the tungsten head
-  (one lane) and the dimmer (four lanes, one per channel) through
-  `Turing/tools/build_law_nodus_row.build`. Running when this was written.
-
-  A correction to what I told the user: the board path in that tool takes
-  `signal_input` as one column name, and I handed it a list, so it
-  refused. That's my input, not a limit of the compiler; `build()` takes a
-  sequence of per-step columns, and the boards now call it that way.
-- **Uncompiled so far:** the sync distributor's law, the camera shutter
-  law, the flash pack's radio/slave inputs and pre-flash firing.
+- **Rows, not pieces.** Machine behaviour is to be AbstractTensor row
+  functions compiled to Nodus row tools (`nodus/tools/turing_row_tool_compiler.py`),
+  as `tone_kernel.tone_row` is. Not SymPy laws lowered to dt-system pieces
+  and hosted in the generic CPU law row (`build_law_nodus_row`). I briefly
+  started the hot lights down that piece path; it was stopped and produced
+  nothing. `hot_light_rows.py` has the dimmer (batch 4) and tungsten head
+  as row functions with their requests; not compiled yet.
+- **The SymPy laws I wrote are references, not product:** `ground_law`,
+  `automator_law`, `matrix_mixer(_3x3)`, `servo_chip`, `law_prefix`,
+  `led_meter_law`, `signal_router_law`, `flash_pack_law`, `dimmer_law`,
+  `tungsten_head_law`. Each needs a row function.
+- **Removed:** `synth_bench.run` (stepped the laws in Python by lambdify).
+- **Python only, kept as references:** `rack_ground.solve_earth`/`cable_hum`
+  (on `circuit_graph`, a numpy solver added by Codex on 2026-12-06 in
+  a342aaf, no native compile path); `fft_spectrogram.analyse` (numpy FFT,
+  the `fftfree` row's reference).
 
 ## Blocked on a machine with the Nodus toolchain
 

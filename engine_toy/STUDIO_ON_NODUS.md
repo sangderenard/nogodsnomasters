@@ -66,10 +66,10 @@ The rendering is rows on a studio table:
 
 ## Order
 
-1. **Compile the machines' laws to Nodus rows** (`hot_light_boards.py`, the
-   flash pack, the sync distributor, the camera shutter) with
-   `Turing/tools/build_law_nodus_row.py`, and lower the studio set's plan to
-   a machine bench (`build_machine_bench.py`).
+1. **Write the machines as Nodus rows**: AbstractTensor row functions
+   compiled to row tools (`hot_light_rows.py`; then the flash pack, the
+   sync distributor, the camera shutter), placed in tables from the
+   studio set's `pcb.plan`.
 2. **Scene export**: write each machine's mesh as a Nodus mesh table file
    (triangles, material ids, groups, emitter groups), plus the material
    tables, from the same graph Studio already exports.
