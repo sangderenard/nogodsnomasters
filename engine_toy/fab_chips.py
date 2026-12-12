@@ -403,6 +403,8 @@ def assembler_firmware(home, drill, pick, solder, print_, event, token, at, load
     if started:
         speed_run, fault, ack = speed, 0, 0
         name = ASM_OPS[op - 1]
+        if name == "home":
+            placed_n = soldered_n = 0                      # home takes a new board: nothing on it yet
         item = placed_n if name == "pick" else (soldered_n if name == "solder" else 0)
         if name in ("pick", "solder") and item >= parts:
             op, fault = 0, 1                               # every part placed (or soldered) already
@@ -452,12 +454,23 @@ def network_board(endpoints=("job",)):
     out pins here; the full manifest's chip (rest_chip.rest_chip) replaces it once a mesh gives one."""
     frames = pcb.Signal("i32", 1536 // 4, 1, 1000.0, "frame")
     phy = pcb.Chip("phy", "nodus", (pcb.Pin("line", "in", frames), pcb.Pin("rx", "out", frames)),
-                   source="nodus link rows (<id>.bulk.receive / .send)")
+                   source="nodus link rows (<id>.bulk.receive / .send)",
+                   settings={"part": "ENC28J60", "pins": 28, "xtal": True, "clock": "25 MHz"})
     path = pcb.Signal("i32", 1, 1, 1.0, "path")
     rest = pcb.Chip("rest", "rest", tuple(pcb.Pin(e, "out", path) for e in endpoints) + (pcb.Pin("rx", "in", frames),),
                     source="the machine's rest: 1 manifest", bus=("jobmem",))
     mem = pcb.memory_chip("jobmem", **JOBMEM)
     return pcb.Board("network", [phy, rest, mem], [pcb.Trace("phy.rx", ("rest.rx",))])
+
+
+def nvram(keeps=()):
+    """The controller's EEPROM (a 25LC256, 32 KB SPI): the firmware's progress, checkpointed every tick, survives
+    a power cycle (the server's watchdog resets a hung machine at its PDU outlet)."""
+    return pcb.memory_chip("nvram", "eeprom", 32 * 1024, part="25LC256", keeps=keeps)
+
+
+#: the machine's network jack, on the network board
+NET_JACK = pcb.Connector("net", "phy.line", kind="rj45")
 
 
 def network_ribbon():
@@ -492,7 +505,7 @@ def assembler_machine() -> pcb.Machine:
         ("op", "state", INT), ("request", "state", INT), ("last", "state", INT), ("origin", "state", A),
         ("speed_run", "state", CTRL), ("item", "state", INT), ("placed_n", "state", INT),
         ("soldered_n", "state", INT), ("ack", "state", INT), ("fault", "state", INT), ("waited", "state", CTRL)]),
-        source="fab_chips:assembler_firmware", settings={"period_s": PERIOD_S})
+        source="fab_chips:assembler_firmware", settings={"period_s": PERIOD_S}, bus=("nvram",))
     traces = [pcb.Trace("cam.tape", ("motion.tape",)), pcb.Trace("cam.steps", ("firmware.steps",)),
               pcb.Trace("cam.parts", ("firmware.parts",)),
               pcb.Trace("motion.pos", ("firmware.pos",)), pcb.Trace("motion.event", ("firmware.event",)),
@@ -502,8 +515,9 @@ def assembler_machine() -> pcb.Machine:
               pcb.Trace("firmware.item", ("cam.item",)), pcb.Trace("firmware.origin", ("cam.origin",)),
               pcb.Trace("firmware.speed_run", ("cam.speed",)), pcb.Trace("firmware.ack", ("motion.ack",))]
     traces.append(pcb.Trace("jobmem.handle", ("cam.job",)))
-    return pcb.Machine("assembler", [pcb.Board("controller", [cam, mot, fw], traces), network_board()],
-                       klass="normal", ribbons=[network_ribbon()])
+    keep = nvram(("firmware.placed_n", "firmware.soldered_n"))
+    return pcb.Machine("assembler", [pcb.Board("controller", [cam, mot, fw, keep], traces), network_board()],
+                       klass="normal", ribbons=[network_ribbon()], connectors=[NET_JACK])
 
 
 def etcher_machine() -> pcb.Machine:
@@ -527,12 +541,13 @@ def etcher_machine() -> pcb.Machine:
         ("rinse_lamp", "out", BIT), ("drain_lamp", "out", BIT), ("hold_lamp", "out", BIT),
         ("op", "state", INT), ("request", "state", INT), ("last", "state", INT), ("origin", "state", A),
         ("temp_run", "state", CTRL), ("fault", "state", INT)]),
-        source="fab_chips:etcher_firmware")
+        source="fab_chips:etcher_firmware", bus=("nvram",))
     traces = [pcb.Trace("cam.tape", ("motion.tape",)), pcb.Trace("cam.steps", ("firmware.steps",)),
               pcb.Trace("motion.pos", ("firmware.pos",)), pcb.Trace("motion.busy", ("firmware.busy",)),
               pcb.Trace("motion.serial", ("firmware.loaded",)),
               pcb.Trace("firmware.op", ("cam.op",)), pcb.Trace("firmware.request", ("cam.request",)),
               pcb.Trace("firmware.origin", ("cam.origin",)), pcb.Trace("firmware.temp_run", ("cam.temp",))]
     traces.append(pcb.Trace("jobmem.handle", ("cam.job",)))
-    return pcb.Machine("etcher", [pcb.Board("controller", [cam, mot, fw], traces), network_board()],
-                       klass="normal", ribbons=[network_ribbon()])
+    keep = nvram(("firmware.temp_run",))
+    return pcb.Machine("etcher", [pcb.Board("controller", [cam, mot, fw, keep], traces), network_board()],
+                       klass="normal", ribbons=[network_ribbon()], connectors=[NET_JACK])

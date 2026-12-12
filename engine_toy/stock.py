@@ -36,6 +36,8 @@ PACKAGES = (
     (r"^CP_Radial", "capacitor-radial"),
     (r"^SW_PUSH_6mm", "switch-tact"),
     (r"^IDC-Header", "header-idc"),
+    (r"^Crystal_HC49", "crystal"),
+    (r"^RJ45", "rj45"),
 )
 
 
@@ -115,7 +117,8 @@ def fabricator_stock():
                "HEADER": ("header-idc", "IDC box header, 2.54 mm, 2 rows", 60, "75869-131LF"),
                "RIVETS": ("rivet", "via rivet, 0.5 mm bore, tinned", 2000, "EasyContac 0.4"),
                "XTALS": ("crystal", "crystal, HC-49", 50, "ABL-16.000MHZ-B2"),
-               "FUSES": ("fuse", "fuse, 5x20 mm glass", 100, "0217001.HXP")}
+               "FUSES": ("fuse", "fuse, 5x20 mm glass", 100, "0217001.HXP"),
+               "JACKS": ("rj45", "RJ45 jack with magnetics, through-hole", 30, "HR911105A")}
     for label in fab_support.DRAWERS:
         key, what, count, typical = drawers[label]
         s.add(Item(key, what, f"drawer:{label}", count, typical))

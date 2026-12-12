@@ -92,7 +92,7 @@ def _stock(kind, identity, at, rng):
 HOPPERS = (("KNOBS", "knob", 240, ("assembler",)), ("DIP", "dip", 120, ("assembler", "programmer")),
            ("LEDS", "led", 500, ("assembler",)), ("SCREWS", "screw", 800, ("assembler", "winder")))
 #: the drawers' labels (what each holds)
-DRAWERS = ("DISPLAY", "SWITCH", "HEADER", "RIVETS", "XTALS", "FUSES")
+DRAWERS = ("DISPLAY", "SWITCH", "HEADER", "RIVETS", "XTALS", "FUSES", "JACKS")
 
 
 def hopper_bins(*, name="hopper-bins", tilted=(1,), drawer_out=(2,)):
@@ -242,6 +242,11 @@ def fume_extractor(*, name="fume-extractor", speed=0.6):
                                    "limit_m": [0.0, 0.050], "value_m": 0.0, "action": "pull"}))
     server_parts.fit_rj45(m)
     return m
+
+
+#: what each PDU outlet feeds (its cord's other end): the machines the server may power-cycle. The server, the
+#: switch and the console are on the UPS's own outlets, never switched: a watchdog must not cut its own power.
+PDU_FEEDS = {1: "etcher", 2: "assembler", 3: "winder", 4: "programmer", 5: "fume", 6: "inline-fan"}
 
 
 def switched_pdu(*, name="pdu", on=(0, 1, 2, 3, 4, 5), amps=3.4):

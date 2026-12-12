@@ -339,6 +339,8 @@ class Memory:
             return sum(Memory.size(v) for v in data.values())
         if isinstance(data, str):
             return len(data.encode())
+        if isinstance(data, (int, float, bool)):
+            return 8                                     # a number: one f64 word
         return int(getattr(data, "nbytes", len(data)))
 
     def used(self) -> int:
@@ -361,6 +363,18 @@ class Memory:
     def free(self, handle):
         self.cells.pop(int(handle), None)
 
+    def update(self, handle, data):
+        """Rewrite an allocation in place (a checkpoint): handle 1 is allocated on first use."""
+        handle = int(handle)
+        if handle not in self.cells:
+            self._room(data)
+            self.cells[handle] = data
+            self.last = max(self.last, handle)
+            return handle
+        self._room(data, replacing=handle)
+        self.cells[handle] = data
+        return handle
+
     def write(self, path, data):
         if self.by != "path":
             raise TypeError(f"{self.name} is {self.medium}: alloc(data)")
@@ -379,6 +393,7 @@ class Memory:
     def power_off(self):
         if self.volatile:
             self.cells.clear()
+            self.last = 0
 
     def store(self, fields: dict, data) -> int:
         """Allocate `data` and write the chip's pins (handle, used) into the table's fields."""
@@ -394,9 +409,12 @@ def memory_pins():
     return (Pin("handle", "out", i32), Pin("used", "out", Signal("i32", 1, 1, 1.0, "bytes")))
 
 
-def memory_chip(name, medium, capacity_bytes, part="", image=""):
-    """A memory chip: its medium, capacity and, for a disk, the image it holds."""
+def memory_chip(name, medium, capacity_bytes, part="", image="", keeps=()):
+    """A memory chip: its medium, capacity and, for a disk, the image it holds. `keeps`: the "chip.pin" state a
+    non-volatile chip checkpoints every tick and restores at power on (a firmware's progress counters)."""
     settings = {"medium": medium, "capacity_bytes": int(capacity_bytes)}
+    if keeps:
+        settings["keeps"] = tuple(keeps)
     if part:
         settings["part"] = part
     if image:

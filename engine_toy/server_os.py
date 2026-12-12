@@ -129,6 +129,7 @@ class Spooler:
         self.jobs: list[Job] = []
         self.budget = budget or server.policy.requests_per_tick
         self.next_id = 1
+        self.sent_job = {}                                 # machine -> the /job path last sent it
 
     def submit(self, name, text):
         steps = parse_job(text)
@@ -150,9 +151,14 @@ class Spooler:
             job.state = "running" if job.state == "queued" else job.state
             while spent < self.budget and job.at < len(job.steps):
                 s = job.steps[job.at]
+                if self.server.watchdog.busy(s.machine):
+                    job.state = "waiting"                  # its machine is being power-cycled
+                    break
                 address = self.server.address(s.machine)
                 if s.op == "PUT":
                     self.server.request(address, "PUT", s.path, s.value)
+                    if s.path == "/job":
+                        self.sent_job[s.machine] = s.value
                     spent += 1
                     job.at += 1
                     job.state = "running"
@@ -186,6 +192,103 @@ def _same(got, want):
 
 
 # ------------------------------------------------------------------------------------------ the server
+# ------------------------------------------------------------------------------------------ the watchdog
+@dataclass
+class WatchPolicy:
+    silent_s: float = 20.0       # a machine whose heartbeat has not moved this long (or that does not answer) is hung
+    off_s: float = 5.0           # its outlet held off this long
+    boot_s: float = 2.0          # after power on, before its job is sent again
+    resets: int = 2              # resets of one machine a job allows before it fails
+
+
+class Watchdog:
+    """The server watches the machines the running job uses: each answers GET /state with its controller's
+    heartbeat. One whose heartbeat stops, or that stops answering, is power-cycled at its switched PDU outlet;
+    once it has booted its job's files are sent again (its job memory is volatile) and the job resumes from the
+    press it was waiting on. Its firmware's progress comes back from its EEPROM. A machine reset too often fails
+    the job."""
+
+    def __init__(self, server, policy=None):
+        import fab_support
+        self.server = server
+        self.policy = policy or WatchPolicy()
+        self.outlet = {m: k for k, m in fab_support.PDU_FEEDS.items()}
+        self.seen = {}                  # machine -> (beat, clock when it last moved)
+        self.cycling = {}               # machine -> (phase, clock the phase began)
+        self.resets = {}                # (job id, machine) -> resets
+        self.clock = 0.0
+        self.log = []
+
+    def busy(self, machine):
+        return machine in self.cycling
+
+    def _note(self, job, text):
+        line = f"t={self.clock:.0f}s {text}"
+        self.log.append(line)
+        if job is not None:
+            job.log.append(text)
+
+    def tick(self, dt):
+        self.clock += dt
+        job = next((j for j in self.server.spooler.jobs if j.state not in ("done", "failed", "cancelled")), None)
+        if job is None:
+            return
+        for m in dict.fromkeys(s.machine for s in job.steps):
+            if m not in self.outlet:
+                continue                                  # not on a switched outlet: nothing the server can do
+            if m in self.cycling:
+                self._cycle(job, m)
+                continue
+            try:
+                st = self.server.request(self.server.address(m), "GET", "/state")
+            except KeyError:
+                continue
+            if isinstance(st, dict) and "beat" not in st:
+                continue                                  # it keeps no heartbeat: not watched
+            beat = st.get("beat") if isinstance(st, dict) else None
+            last = self.seen.get(m)
+            if last is None or (beat is not None and beat != last[0]):
+                self.seen[m] = (beat, self.clock)
+            elif self.clock - last[1] >= self.policy.silent_s:
+                n = self.resets.get((job.id, m), 0) + 1
+                self.resets[(job.id, m)] = n
+                if n > self.policy.resets:
+                    job.state = "failed"
+                    self._note(job, f"watchdog: {m} hung again after {n - 1} resets: job failed")
+                    return
+                why = "stopped answering" if beat is None else f"heartbeat stuck at {beat}"
+                self._note(job, f"watchdog: {m} {why} for {self.clock - last[1]:.0f}s: power-cycling outlet "
+                                f"{self.outlet[m]} (reset {n})")
+                self.server.request(self.server.address("pdu"), "PUT", f"/controls/outlet_{self.outlet[m]}", 0)
+                self.cycling[m] = ("off", self.clock)
+
+    def _cycle(self, job, m):
+        phase, since = self.cycling[m]
+        if phase == "off" and self.clock - since >= self.policy.off_s:
+            self.server.request(self.server.address("pdu"), "PUT", f"/controls/outlet_{self.outlet[m]}", 1)
+            self.cycling[m] = ("boot", self.clock)
+        elif phase == "boot" and self.clock - since >= self.policy.boot_s:
+            path = self.server.spooler.sent_job.get(m)
+            if path:
+                self.server.request(self.server.address(m), "PUT", "/job", path)
+            # back to the press the job was waiting on: the reset machine never took it
+            if job.at < len(job.steps) and job.steps[job.at].op == "WAIT" and job.steps[job.at].machine == m \
+                    and job.at > 0 and job.steps[job.at - 1].op == "PUT" and job.steps[job.at - 1].machine == m:
+                job.at -= 1
+            del self.cycling[m]
+            self.seen.pop(m, None)
+            self._note(job, f"watchdog: {m} back up, job re-sent, resuming at step {job.at + 1}")
+
+    def table(self):
+        rows = []
+        for m, k in self.outlet.items():
+            beat, t = self.seen.get(m, (None, self.clock))
+            state = self.cycling[m][0] if m in self.cycling else ("watched" if m in self.seen else "idle")
+            rows.append(f"{m:<11} outlet {k}  {state:<8} beat {beat if beat is not None else '-':<7} "
+                        f"quiet {self.clock - t:5.1f}s")
+        return rows + self.log[-4:]
+
+
 class Server:
     def __init__(self, manifests, bus, *, backend=None, image=None):
         self.router = rest_chip.Router(manifests)
@@ -196,6 +299,7 @@ class Server:
         self.store = Store(image or srv.image)
         self.policy = srv.tick
         self.spooler = Spooler(self)
+        self.watchdog = Watchdog(self)
         self.shell = Shell(self)
         for m in manifests:
             self.store.put(f"/etc/rest/{m['machine']}.yaml", yaml.safe_dump(m, sort_keys=False))
@@ -215,8 +319,9 @@ class Server:
         return self.bus(machine, pin, v if method == "PUT" else None)
 
     def tick(self, dt=1.0):
-        """One turn: the spooler's requests, then the machines' `dt` seconds of work."""
+        """One turn: the spooler's requests, the watchdog's rounds, then the machines' `dt` seconds of work."""
         spent = self.spooler.tick()
+        self.watchdog.tick(dt)
         if hasattr(self.bus, "step"):
             self.bus.step(dt)
         return spent
@@ -238,6 +343,7 @@ HELP = [
     "board                    the board in work",
     "wait [turns]             run until the jobs finish",
     "jobs  submit <job>  cancel <id>",
+    "watch                    the watchdog: heartbeats, resets",
     "tick [n]                 run the spooler",
     "backend [sim|wsl D|docker C]",
     "sh <cmd>                 on the backend",
@@ -340,6 +446,8 @@ class Shell:
             name = args[0]
             job = s.spooler.submit(name, s.store.get(f"/jobs/{name}.job"))
             return [f"job {job.id} {name}: {len(job.steps)} steps queued"]
+        if cmd == "watch":
+            return s.watchdog.table()
         if cmd == "jobs":
             return [f"{j.id:3d}  {j.name:<16} {j.state:<9} {j.at}/{len(j.steps)}" for j in s.spooler.jobs] or ["no jobs"]
         if cmd == "cancel":

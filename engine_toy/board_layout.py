@@ -132,7 +132,24 @@ def digit_module(n=3, pitch=10.75, height=12.5):
     return fp
 
 
-FOOTPRINTS = {"dip": dip, "7seg": seven_segment, "led": led_3mm, "axial": axial, "disc": disc,
+def hc49():
+    """An HC-49/U crystal: two leads 4.88 mm apart, its can 11 x 4.6 mm, 3.5 mm tall (the low HC-49/S)."""
+    return Footprint("Crystal_HC49-U_Vertical", [Pad("1", -2.44, 0.0, size=1.5), Pad("2", 2.44, 0.0, size=1.5)],
+                     (5.5, 2.3), 3.5)
+
+
+def rj45():
+    """An RJ45 jack with magnetics (the HR911105A family): 8 contacts in two staggered rows 1.27 mm apart, its
+    LED pins left out, two 3.2 mm board locks and the shield tabs; the body 16 x 21 mm, 13.5 mm tall, its mouth at
+    the board's edge (+y)."""
+    pads = [Pad(str(i + 1), -4.445 + i * 1.27, 6.35 - (i % 2) * 2.54, size=1.4, drill=0.9, square=(i == 0))
+            for i in range(8)]
+    pads += [Pad("SH1", -7.75, 3.05, size=2.4, drill=1.6), Pad("SH2", 7.75, 3.05, size=2.4, drill=1.6),
+             Pad("MH1", -5.715, -2.0, size=3.6, drill=3.2), Pad("MH2", 5.715, -2.0, size=3.6, drill=3.2)]
+    return Footprint("RJ45_MagJack_HR911105A", pads, (8.0, 10.6), 13.5)
+
+
+FOOTPRINTS = {"dip": dip, "hc49": hc49, "rj45": rj45, "7seg": seven_segment, "led": led_3mm, "axial": axial, "disc": disc,
               "radial": radial, "idc": idc, "tact": tact}
 
 
@@ -705,6 +722,17 @@ def _part_mesh(c: Component, identity, at, u, v, n):
         k = len(c.footprint.pads) // 2
         return [cbin._box(name, at(x, y, 0.0045), (0.5e-3 * (k * P + 5.0), 0.0045, 0.0045), np.array([cu, cv, n]),
                           "black-nylon", role="ribbon-header")]
+    if fp.startswith("Crystal"):
+        return [cbin._box(name, at(x, y, 0.00175), (0.0055, 0.0023, 0.00175), np.array([cu, cv, n]),
+                          "nickel-plate", role="pcb-component", component=c.value)]
+    if fp.startswith("RJ45"):
+        hw, hh = c.footprint.body
+        h = c.footprint.height * 1e-3
+        body = cbin._box(name, at(x, y, 0.5 * h), (hw * 1e-3, hh * 1e-3, 0.5 * h), np.array([cu, cv, n]),
+                         "nickel-plate", role="pcb-component", component=c.value)
+        mouth = cbin._box(f"{name}_mouth", at(x, y + hh - 0.6, 0.45 * h), (0.0058, 0.0007, 0.0035),
+                          np.array([cu, cv, n]), "black_matte_paint")
+        return [body, mouth]
     if fp.startswith("SW_PUSH"):
         return [cbin._box(name, at(x, y, 0.0018), (0.003, 0.003, 0.0018), np.array([cu, cv, n]), "black_matte_paint",
                           role="pcb-component"),

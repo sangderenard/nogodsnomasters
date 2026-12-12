@@ -32,6 +32,7 @@ import re
 import numpy as np
 
 import fab_chips as fc
+import fab_support
 import fab_kpath as kp
 import pcb
 import stock as stock_mod
@@ -79,7 +80,11 @@ class Machine:
         pcb.check_ribbons(controller)
         pcb.check_memory(controller)
         self.memory = pcb.memories(controller)              # this unit's memory chips' contents
+        self.setup = setup
         self.runners = fc.runners(self.memory["jobmem"], setup)
+        self.powered = True
+        self.hung = False                                   # its controller stopped (a crashed firmware): no ticks
+        self.beat = 0                                       # controller ticks since power on: the heartbeat
         self.fields = {}
         self.inputs = {}
         self.controls = {}
@@ -106,6 +111,8 @@ class Machine:
         return value
 
     def get(self, pin):
+        if not self.powered:
+            return None                                     # no answer from a machine with its power off
         if pin == "state":
             return self.state()
         if pin.startswith("indicators."):
@@ -123,14 +130,54 @@ class Machine:
             self.inputs[f"firmware.{pin}"] = 1 if self.controls.get(b) else 0
         self.inputs["motion.hold"] = 1 if self.controls.get("hold") else 0
 
+    # ---- power (its PDU outlet) and the EEPROM checkpoint
+    def power(self, on):
+        """Its outlet switched. Off: the controller stops, its volatile memory (the job's SRAM, the planner's
+        plan) is lost. On: the controller boots, the firmware's kept state restored from the EEPROM; the motors
+        hold where they stopped. A part on the nozzle drops when the vacuum dies."""
+        on = bool(on)
+        if on == self.powered:
+            return
+        if not on:
+            for mem in self.memory.values():
+                mem.power_off()
+            self.powered = False
+            self.on_power_loss()
+            return
+        axes = list(self.axes.values())
+        self.fields = {"motion.base": axes}
+        nv = self.memory.get("nvram")
+        if nv is not None:
+            self.fields.update(nv.read(1, {}) or {})
+        self.runners = fc.runners(self.memory["jobmem"], self.setup)
+        self.inputs = {}
+        for b in self.ops:                                  # the knobs stay where they are set; no press is pending
+            self.controls[b] = 0
+        self.powered, self.hung, self.beat, self._clock, self._seen = True, False, 0, 0.0, None
+
+    def on_power_loss(self):
+        pass
+
+    def _checkpoint(self):
+        nv = self.memory.get("nvram")
+        if nv is None:
+            return
+        keeps = self.controller.chips()["nvram"].settings.get("keeps", ())
+        nv.update(1, {k: self.fields.get(k, 0) for k in keeps})
+
     def step(self, dt):
         """dt seconds of the machine: its controller's ticks, the physics after each."""
+        if not self.powered or self.hung:
+            self.physics(dt) if self.powered else None     # a hung controller: the world goes on, no one steers
+            return
         self._clock += dt
         while self._clock >= fc.PERIOD_S - 1e-9:
             self._clock -= fc.PERIOD_S
             self._panel()
             before = self.fields.get("firmware.request", 0)
             pcb.tick(self.controller, self.fields, self.inputs, self.runners)
+            self.beat += 1
+            self._checkpoint()
             self.physics(fc.PERIOD_S)
             if self.fields.get("firmware.request", 0) != before:    # the press was taken: the button lets go
                 for b in self.ops:
@@ -170,7 +217,7 @@ class Machine:
         left = 0.0
         if self.running and tape is not None and len(tape):
             left = kp.duration(tape) * (1.0 - self.progress())
-        return {"machine": self.name, "running": self.running or "", "left_s": round(left, 1),
+        return {"machine": self.name, "beat": self.beat, "running": self.running or "", "left_s": round(left, 1),
                 "fault": self.world_fault or fault, "holding": self.holding,
                 "axes": {k: round(float(v), 4) for k, v in self.axes.items()}}
 
@@ -311,6 +358,12 @@ class Assembler(Machine):
         self.size_mm = (100.0, 100.0)
         self.controls.update(speed=0.5, iron=0.7)
         self.hits, self.parts, self.pads_of = [], [], {}
+
+    def on_power_loss(self):
+        if self.carrying:
+            self.bus.log.append(f"{self.board.name if self.board else 'assembler'}: power lost: "
+                                f"the {self.carrying} on the nozzle dropped")
+            self.carrying = None
 
     def home_axes(self):
         return [fc.PARK[0], fc.PARK[1], 0.0]
@@ -462,7 +515,7 @@ class FabBus:
     def __init__(self, stock=None):
         self.stock = stock or stock_mod.fabricator_stock()
         self.etcher, self.assembler = Etcher(self), Assembler(self)
-        self.values = {}
+        self.values = {f"pdu.controls.outlet_{k}": 1 for k in fab_support.PDU_FEEDS}   # the outlets as built
         self.layouts = {}               # board name -> board_layout.Job (the files' source, for the board's mesh)
         self.boards_in_work = {}
         self.log = []
@@ -479,6 +532,12 @@ class FabBus:
         key = f"{machine}.{pin}"
         if value is not None:
             self.values[key] = value
+            if machine == "pdu" and pin.startswith("controls.outlet_"):
+                fed = fab_support.PDU_FEEDS.get(int(pin.rsplit("_", 1)[1]))
+                proc = {"etcher": self.etcher, "assembler": self.assembler}.get(fed)
+                if proc is not None:
+                    proc.power(bool(int(value)))
+                    self.log.append(f"{fed}: power {'on' if int(value) else 'off'} (pdu outlet {pin.rsplit('_', 1)[1]})")
             return value
         if pin == "state":
             return {"machine": machine, "running": "", "fault": "", "holding": ""}
