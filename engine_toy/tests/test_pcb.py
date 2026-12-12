@@ -89,17 +89,19 @@ def test_the_studio_set_reads_its_boards_off_its_meshes():
         assert dip.attributes["control_value"] + 1 == chan
 
 
-def test_the_splitters_coefficients_are_python_chips_on_their_boards():
-    """Every coefficient the band rows read is computed by a python chip on the machine's board (nodus's Python
-    row), so a compiled chip can replace it later; each takes its pinout and fills its pins."""
-    for machine in (pcb_synth.band_split(), pcb_synth.fft_split(), pcb_synth.fir_split()):
-        pcb.check_python_chips(machine)
+def test_the_splitters_coefficients_are_compiled_rows_on_their_boards():
+    """Every coefficient the band rows read comes from a compiled coefficient row on the machine's board (a nodus
+    chip), not a python chip: the band splitter's edges, the FFT splitter's bin weights, the linear-phase
+    splitter's taps (a row a crossover). Only MODE MUSICAL's constant-Q transform is still a python chip."""
+    expect = {"band_split": ["coefficients"], "fft_split": ["weights"],
+              "fir_split": [f"taps_{j}" for j in range(9)]}
+    for name, machine in (("band_split", pcb_synth.band_split()), ("fft_split", pcb_synth.fft_split()),
+                          ("fir_split", pcb_synth.fir_split())):
         pcb.plan(Bench([machine], []))
-        chips = [c for c in machine.chips().values() if c.kind == "python" and c.name != "musical"]
-        assert len(chips) == 1
-        out = pcb.run_python_chip(chips[0], {})
-        for pin, values in out.items():
-            assert len(values) == chips[0].pin(pin).signal.lanes
+        chips = machine.chips()
+        assert [c.name for c in chips.values() if c.kind == "python"] == (["musical"] if name == "fft_split" else [])
+        for c in expect[name]:
+            assert chips[c].kind == "nodus" and "row_request(" in chips[c].source
 
 
 def test_every_band_has_its_own_jack_carrying_one_band():

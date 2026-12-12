@@ -435,7 +435,7 @@ def band_split(*, positions=None):
                    {"module": "band_rows", "stages": ["crossover"], "rows": "sample",
                     "nodus_row": {"row": "band_rows.band_split_row", "batch": len(BANDS),
                                   "request": "band_rows.row_request('band_split_row')",
-                                  "python_chip": "band_rows:iir_coefficients_chip",
+                                  "coefficient_row": "band_rows.row_request('iir_coefficients_row')",
                                   "work": "a lane a band: its band pass, order from SLOPE"}},
                    knobs=[_level("input_level", "INPUT"), _switch("slope", "SLOPE dB", SLOPES)],
                    rear=_band_rear("out"), positions=positions)
@@ -455,7 +455,7 @@ def fir_split(*, positions=None):
                    {"module": "band_rows", "stages": ["crossover"], "rows": "sample",
                     "nodus_row": {"row": "band_rows.fir_split_row", "batch": 1,
                                   "request": "band_rows.row_request('fir_split_row')",
-                                  "python_chip": "band_rows:fir_taps_chip",
+                                  "coefficient_row": "band_rows.row_request('fir_taps_row', crossover=j) for j in 0 .. 8",
                                   "work": "crossover.py's tree: a linear-phase FIR low pass a crossover, "
                                           "the high side the delayed input less it"}},
                    knobs=[_level("input_level", "INPUT")],
@@ -547,7 +547,7 @@ def fft_split(*, positions=None, bands_per_octave=1, history_frames=HISTORY_FRAM
                                              f"nodus.fftfree inverse, {n} lanes, overlap-add"],
                                   "request": f"band_rows.row_request('fft_split_row', "
                                              f"bands_per_octave={bands_per_octave})",
-                                  "python_chip": "band_rows:crossover_weights_chip",
+                                  "coefficient_row": "band_rows.row_request('crossover_weights_row')",
                                   "musical_chip": "band_rows:musical_split_chip",
                                   "work": f"each band's bins at its level, {n} spectra a frame; MODE picks "
                                           "the FFT's bands or the constant-Q chip's"},

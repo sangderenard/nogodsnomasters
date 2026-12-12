@@ -109,6 +109,9 @@ The user asked for all three kinds, each labelled honestly:
     `band_combine_row`, `buffer_row`, `mode_select_row`; `sync_rows.sync_row`) with the row-tool compiler.
   * Replace the python chips (`iir_coefficients_chip`, `crossover_weights_chip`, `fir_taps_chip`,
     `musical_split_chip`) with compiled ones; until then each runs every tick in nodus's Python row.
+    **Done by the cloud worker for the first three:** `band_rows.iir_coefficients_row`, `crossover_weights_row`
+    and `fir_taps_row` are AbstractTensor row functions (checked against the old Python to rounding), on the
+    boards as nodus chips. `musical_split_chip` (torch CQ-NSGT) is still a python chip.
   * The FFT splitter's output frame declared at the hop, and the band combiners' boards (none yet).
   * Photographs of the three splitters, the FFT splitter's LINK and SERIAL ports, and the DC supply, once the
     Studio defaults are migrated.

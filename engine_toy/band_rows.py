@@ -241,23 +241,92 @@ def fir_constants(rate_hz=48000.0):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-#  PYTHON CHIPS: the coefficients these rows read, computed in Python, so each sits on its machine's board as a
-#  python chip (pcb "python": nodus's Python row, its arguments its pins) and can be replaced by a compiled chip
-#  without touching the board. Each takes its settings (scalar ports) and returns its coefficient pins packed
-#  (pcb.pack), as a Python row's Bytes ports carry them.
+#  COEFFICIENT ROWS: what the split rows read, computed by compiled rows of their own (each a nodus chip on its
+#  machine's board, its arguments its pins), not by Python. A row's structure (which crossover a band's path
+#  takes, each tap's and bin's index) is its input columns, built here as the mesh's contract; the arithmetic is
+#  the row's.
 # ---------------------------------------------------------------------------------------------------------------
-def iir_coefficients_chip(rate_hz):
-    """The band splitter's band passes' edges at `rate_hz`: k_lo, k_hi (prewarp)."""
-    import pcb
-    k = prewarp(rate_hz)
-    return pcb.pack(k["k_lo"], "f64"), pcb.pack(k["k_hi"], "f64")
+IIR_COEFFICIENTS_SOURCE = '''
+def iir_coefficients_row(centre, rate_hz):
+    pi = 3.141592653589793
+    top = rate_hz * 0.45
+    lo = centre * 0.7071067811865476
+    hi = top + (centre * 1.4142135623730951 - top).clamp(max=0.0)
+    wl = pi * lo / rate_hz
+    wh = pi * hi / rate_hz
+    return wl.sin() / wl.cos(), wh.sin() / wh.cos()
+'''
+IIR_COEFFICIENTS_INPUTS = ("centre", "rate_hz")
+IIR_COEFFICIENTS_OUTPUTS = ("k_lo", "k_hi")
+
+CROSSOVER_WEIGHTS_SOURCE = '''
+def crossover_weights_row(bin, size, rate_hz, xo, low, high, on, order):
+    f = bin * rate_hz / size
+    r = (f / xo) ** order
+    lp = 1.0 / (1.0 + r)
+    factor = low * lp + high * (1.0 - lp) + (1.0 - low - high)
+    return factor.prod(dim=1) * on
+'''
+CROSSOVER_WEIGHTS_INPUTS = ("bin", "size", "rate_hz", "xo", "low", "high", "on", "order")
+CROSSOVER_WEIGHTS_OUTPUTS = ("weight",)
+
+FIR_TAPS_SOURCE = '''
+def fir_taps_row(t, k, n, fc, rate_hz, order):
+    pi = 3.141592653589793
+    f = k * rate_hz / n
+    gain = 1.0 / (1.0 + (f / fc) ** order)
+    twice = 2.0 - (1.0 - k).clamp(min=0.0, max=1.0)
+    phase = 2.0 * pi * (t - (n - 1.0) * 0.5) * k / n
+    h = (twice * gain * phase.cos()).sum(dim=1) / n
+    w = 0.5 - 0.5 * (2.0 * pi * (t[:, 0] + 1.0) / (n + 1.0)).cos()
+    hw = h * w
+    return hw / hw.sum()
+'''
+FIR_TAPS_INPUTS = ("t", "k", "n", "fc", "rate_hz", "order")
+FIR_TAPS_OUTPUTS = ("h",)
 
 
-def crossover_weights_chip(size, rate_hz, bands_per_octave):
-    """The FFT splitter's bin weights (crossover.py's tree at each bin), [bands x (size/2 + 1)] row-major."""
-    import pcb
-    w = bin_weights(int(size), rate_hz, bands_per_octave=int(bands_per_octave))
-    return (pcb.pack(w.ravel().tolist(), "f64"),)
+def iir_constants():
+    """The IIR coefficient row's input columns: each lane's band centre (Hz)."""
+    return {"centre": list(CENTRES)}
+
+
+def crossover_constants(size, rate_hz, bands_per_octave=1, order=FFT_ORDER):
+    """The crossover weights row's input columns: each bin's index, the crossovers below Nyquist, and each band's
+    path down crossover.py's balanced tree as two masks [bands, crossovers, 1]: `low` where the band takes a
+    split's low side, `high` its high side (neither: the split is not on its path), and `on` [bands, 1]: 0 for
+    a band above Nyquist at a low rate (none of the tree's leaves: silent)."""
+    nyquist = 0.5 * rate_hz
+    xo = [f for f in crossovers(bands_per_octave) if 0.0 < f < nyquist]
+    bands = 10 * bands_per_octave
+    low = np.zeros((bands, len(xo), 1))
+    high = np.zeros((bands, len(xo), 1))
+
+    def walk(first, idx):                    # crossover.py's _tree_response, as which band gets which side
+        if not idx:
+            return [first]
+        mid = len(idx) // 2
+        left = walk(first, idx[:mid])
+        right = walk(first + len(left), idx[mid + 1:])
+        for b in left:
+            low[b, idx[mid], 0] = 1.0
+        for b in right:
+            high[b, idx[mid], 0] = 1.0
+        return left + right
+    walk(0, list(range(len(xo))))
+    on = [[1.0 if b <= len(xo) else 0.0] for b in range(bands)]
+    return {"bin": [float(i) for i in range(size // 2 + 1)], "size": [float(size)], "rate_hz": [float(rate_hz)],
+            "xo": [[f] for f in xo], "low": low.tolist(), "high": high.tolist(), "on": on,
+            "order": [float(order)]}
+
+
+def fir_constants_for(j, rate_hz=48000.0, order=FFT_ORDER):
+    """The FIR taps row's input columns for crossover `j`: its tap indices [n, 1], the frequency indices [K]
+    (0 .. n // 2: n is odd, so no Nyquist term), n, its crossover and the rate."""
+    fc = crossovers()[j]
+    n = int(round(FIR_CYCLES * rate_hz / fc)) | 1
+    return {"t": [[float(i)] for i in range(n)], "k": [float(i) for i in range(n // 2 + 1)], "n": [float(n)],
+            "fc": [float(fc)], "rate_hz": [float(rate_hz)], "order": [float(order)]}
 
 
 #: the musical mode's analysis window, in FFT frames: the python chip transforms the last MUSICAL_WINDOW frames
@@ -339,14 +408,8 @@ MODE_SELECT_INPUTS = ("linear", "musical", "mode")
 MODE_SELECT_OUTPUTS = ("bands",)
 
 
-def fir_taps_chip(rate_hz):
-    """The linear-phase splitter's nine low passes' taps, h_0 ... h_8 (fir_taps)."""
-    import pcb
-    return tuple(pcb.pack(h.tolist(), "f64") for h in fir_taps(rate_hz))
-
-
-def row_request(entry, output_dir, *, size=1024, rate_hz=48000.0, bands_per_octave=1, turing_root=None,
-                backend="llvm"):
+def row_request(entry, output_dir, *, size=1024, rate_hz=48000.0, bands_per_octave=1, crossover=0,
+                turing_root=None, backend="llvm"):
     """Write the Nodus row-tool request for one of this module's rows -> its path."""
     import hot_light_rows
     bands, bins = len(CENTRES), size // 2 + 1
@@ -368,6 +431,20 @@ def row_request(entry, output_dir, *, size=1024, rate_hz=48000.0, bands_per_octa
     if entry == "mode_select_row":
         table[entry] = (MODE_SELECT_SOURCE, MODE_SELECT_INPUTS, MODE_SELECT_OUTPUTS, bands * size,
                         {"mode": [1]})
+    if entry == "iir_coefficients_row":
+        table[entry] = (IIR_COEFFICIENTS_SOURCE, IIR_COEFFICIENTS_INPUTS, IIR_COEFFICIENTS_OUTPUTS, len(CENTRES),
+                        {"rate_hz": [1]})
+    if entry == "crossover_weights_row":
+        c = crossover_constants(size, rate_hz, bands_per_octave)
+        nb, nx = 10 * bands_per_octave, len(c["xo"])
+        table[entry] = (CROSSOVER_WEIGHTS_SOURCE, CROSSOVER_WEIGHTS_INPUTS, CROSSOVER_WEIGHTS_OUTPUTS, bins,
+                        {"size": [1], "rate_hz": [1], "order": [1], "xo": [nx, 1], "low": [nb, nx, 1],
+                         "high": [nb, nx, 1], "on": [nb, 1], "weight": [nb, bins]})
+    if entry == "fir_taps_row":
+        c = fir_constants_for(crossover, rate_hz)
+        n, k = len(c["t"]), len(c["k"])
+        table[entry] = (FIR_TAPS_SOURCE, FIR_TAPS_INPUTS, FIR_TAPS_OUTPUTS, n,
+                        {"t": [n, 1], "k": [k], "n": [1], "fc": [1], "rate_hz": [1], "order": [1], "h": [n]})
     if entry == "fir_split_row":
         source, inputs, outputs, shapes = _fir_split_source(rate_hz)
         table[entry] = (source, inputs, outputs, 1, shapes)

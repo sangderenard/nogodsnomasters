@@ -77,7 +77,7 @@ def fft_analyser(name="fft", size=1024):
 
 
 def _coefficients(lanes):
-    """A coefficient set a python chip computes and a row reads: `lanes` values, one set a tick."""
+    """A coefficient set a coefficient row computes and a split row reads: `lanes` values, one set a tick."""
     return Signal("f64", lanes, 1, TICK_HZ, "coefficient")
 
 
@@ -87,13 +87,14 @@ def _band_jacks(chip, pins):
 
 
 def band_split(name="bands"):
-    """The band splitter (clean separation, not reconstructing): its band passes' edges from a python chip, the
-    ten band passes one batched Nodus row, a lane a band."""
+    """The band splitter (clean separation, not reconstructing): its band passes' edges from a compiled
+    coefficient row, the ten band passes one batched Nodus row, a lane a band."""
     import band_rows
     n = len(band_rows.CENTRES)
-    coef = Chip("coefficients", "python", (
+    coef = Chip("coefficients", "nodus", (
         Pin("k_lo", "out", _coefficients(n)), Pin("k_hi", "out", _coefficients(n)),
-    ), source="band_rows:iir_coefficients_chip", settings={"rate_hz": RATE})
+    ), source="band_rows.row_request('iir_coefficients_row')", batch=n,
+        settings={"rate_hz": RATE, "centre": tuple(band_rows.CENTRES)})
     split = Chip("split", "nodus", (
         Pin("input", "in", AUDIO),
         Pin("k_lo", "in", _coefficients(n)), Pin("k_hi", "in", _coefficients(n)),
@@ -109,8 +110,8 @@ def band_split(name="bands"):
 
 
 def fft_split(name="fft_bands", size=1024, bands_per_octave=1, history_frames=None):
-    """The FFT splitter (reconstructing, a frame late): fftfree forward, crossover.py's bin weights from a python
-    chip, the mask row, fftfree inverse by overlap-add, a lane a band (MODE LINEAR); or spectral-analyzer's
+    """The FFT splitter (reconstructing, a frame late): fftfree forward, crossover.py's bin weights from a
+    compiled weights row, the mask row, fftfree inverse by overlap-add, a lane a band (MODE LINEAR); or spectral-analyzer's
     constant-Q transform as a python chip (MODE MUSICAL); a mode row picks which reaches the jacks. Its history of spectra is kept in a DRAM
     chip the mask row writes, served by the network board's REST chip (its manifest the mesh's: GET /history,
     GET /bands, a PUT for each control). Every band leaves by the SERIAL port (one DE-9, all lanes); up to
@@ -125,9 +126,11 @@ def fft_split(name="fft_bands", size=1024, bands_per_octave=1, history_frames=No
     frame_rate = RATE / size
     spectrum = Signal("c128", bins, 1, frame_rate, "spectrum")
     bands_spectra = Signal("c128", n * bins, 1, frame_rate, "spectrum")
-    weights = Chip("weights", "python", (Pin("weight", "out", Signal("f64", n * bins, 1, frame_rate, "coefficient")),),
-                   source="band_rows:crossover_weights_chip",
-                   settings={"size": float(size), "rate_hz": RATE, "bands_per_octave": float(bands_per_octave)})
+    weights = Chip("weights", "nodus", (Pin("weight", "out", Signal("f64", n * bins, 1, frame_rate, "coefficient")),),
+                   source=f"band_rows.row_request('crossover_weights_row', size={size}, "
+                          f"bands_per_octave={bands_per_octave})", batch=bins,
+                   settings={"structure": "band_rows.crossover_constants", "size": float(size), "rate_hz": RATE,
+                             "bands_per_octave": float(bands_per_octave)})
     frame = Signal("f64", 1, size, RATE, "voltage")
     band_frames = Signal("f64", n, size, RATE, "voltage")
     buffer = Chip("buffer", "nodus", (Pin("input", "in", frame), Pin("output", "out", frame)),
@@ -170,14 +173,17 @@ def fft_split(name="fft_bands", size=1024, bands_per_octave=1, history_frames=No
 
 def fir_split(name="fir_bands"):
     """The linear-phase splitter (reconstructing and separating, band_rows.fir_latency() samples late): its nine
-    low passes' taps from a python chip, the crossover tree one Nodus row, each band its own output."""
+    low passes' taps from compiled taps rows (a row a crossover), the crossover tree one Nodus row, each band its
+    own output."""
     import band_rows
     src, inputs, outputs, shapes = band_rows._fir_split_source(RATE)
     taps = sorted((a for a in inputs if a.startswith("h_")), key=lambda a: int(a[2:]))   # h_0 ... h_8, as the chip returns them
     states = [a for a in inputs if a.startswith(("d_", "e_"))]
     n = len(band_rows.CENTRES)
-    coef = Chip("taps", "python", tuple(Pin(h, "out", _coefficients(shapes[h][0])) for h in taps),
-                source="band_rows:fir_taps_chip", settings={"rate_hz": RATE})
+    coefs = [Chip(f"taps_{h[2:]}", "nodus", (Pin("h", "out", _coefficients(shapes[h][0])),),
+                  source=f"band_rows.row_request('fir_taps_row', crossover={h[2:]})", batch=shapes[h][0],
+                  settings={"structure": f"band_rows.fir_constants_for({h[2:]})", "rate_hz": RATE})
+             for h in taps]
     split = Chip("split", "nodus", (
         Pin("input", "in", AUDIO),
         *(Pin(h, "in", _coefficients(shapes[h][0])) for h in taps),
@@ -185,7 +191,7 @@ def fir_split(name="fir_bands"):
         *(Pin(f"band_{k + 1}", "out", AUDIO) for k in range(n)),
     ), source="band_rows.row_request('fir_split_row')",
         settings={"input_level": 1.0, "levels": (1.0,) * n, "latency_samples": band_rows.fir_latency(RATE)})
-    board = Board("main", [coef, split], [Trace(f"taps.{h}", (f"split.{h}",)) for h in taps]
+    board = Board("main", [*coefs, split], [Trace(f"taps_{h[2:]}.h", (f"split.{h}",)) for h in taps]
                   + [Trace(f"split.{z}", (f"split.{z}",)) for z in states])
     return Machine(name, [board], _band_jacks("split", [f"band_{k + 1}" for k in range(n)]), klass="realtime")
 
