@@ -212,7 +212,7 @@ def fit(machine):
     head = port[0]
     head.part_role = "automation-port"
     head.attributes.update({"protocol": "Sony 9-pin RS-422", "channels": channels,
-                            "control_label": "AUTOMATION", "carries": "automation", "flow": "in"})
+                            "control_label": "AUTOMATION", "carries": "automation", "flow": "in", "connector_flow": "in"})
     machine.parts += port
     machine.lines.append(_contact(f"{ident}.back_holds_automation", back.identity, head.identity))
     return machine
@@ -274,7 +274,7 @@ def _fit_assembly(machine):
                              gender="female", mount="panel", pinout=SONY_9PIN)
             port[0].part_role = "automation-port"
             port[0].attributes.update({"protocol": "Sony 9-pin RS-422", "channels": channels,
-                                       "control_label": "AUTOMATION", "carries": "automation", "flow": "in"})
+                                       "control_label": "AUTOMATION", "carries": "automation", "flow": "in", "connector_flow": "in"})
             extra.parts += port
     g = extra.build_graph()
     doc["nodes"] += g["nodes"]

@@ -91,7 +91,7 @@ def automator(*, channels=None, depths=None, slews=None, device_id=1, rack=True)
     head = port[0]
     head.part_role = "automation-port"
     head.attributes.update({"protocol": "Sony 9-pin RS-422 (controller)", "channels": CHANNELS,
-                            "control_label": "AUTOMATION OUT", "carries": "automation", "flow": "out"})
+                            "control_label": "AUTOMATION OUT", "carries": "automation", "flow": "out", "connector_flow": "out"})
     host.parts += port
     host.lines.append(_contact(f"{identity}.back_holds_automation_out", back.identity, head.identity))
     return host
