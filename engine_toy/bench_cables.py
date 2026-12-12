@@ -48,6 +48,23 @@ def rca_colour(port):
     return lab.RCA_COLOURS.get(name.rsplit("_", 1)[-1], "yellow")
 
 
+def adapted(identity, name, port):
+    """A lab coax onto an RCA socket goes through a BNC-to-RCA adapter seated
+    in it: (the adapter's parts, the port its BNC socket offers the cable's
+    plug). Any other socket: (no parts, the port)."""
+    if plug_kind(port) != "RCA":
+        return [], port
+    import connector_bin as cbin
+    at = np.asarray(port["position"], np.float64)
+    out = np.asarray(port["direction"], np.float64)
+    out = out / np.linalg.norm(out)
+    parts = cbin.bnc_rca_adapter(f"{identity}.adapter_{name}", at - out * RCA_SEAT, out)
+    parts[0].attributes["connected_to"] = port["identity"]
+    mouth = at + out * (cbin.adapter_reach() - RCA_SEAT)
+    return parts, dict(port, identity=f"{identity}.adapter_{name}.bnc", position=tuple(mouth.tolist()),
+                       role="bnc-centre", port_role="bnc-centre")
+
+
 def plug_tail(port):
     """How far out of its socket's contact a straight plug lets the cable go."""
     import cable_bake as cb
@@ -142,9 +159,10 @@ def plug_box(port):
     at = np.asarray(port["position"], np.float64)
     out = np.asarray(port["direction"], np.float64)
     out = out / np.linalg.norm(out)
-    rca = plug_kind(port) == "RCA"
-    tail = at + out * (RCA_TAIL if rca else PLUG_LENGTH + RELIEF_LENGTH)
-    pad = (RCA_PLUG_RADIUS if rca else PLUG_RADIUS) * np.sqrt(np.clip(1.0 - out * out, 0.0, 1.0))
+    import connector_bin as cbin
+    rca = plug_kind(port) == "RCA"           # an adapter, then the BNC plug on it
+    tail = at + out * ((cbin.adapter_reach() - RCA_SEAT if rca else 0.0) + PLUG_LENGTH + RELIEF_LENGTH)
+    pad = PLUG_RADIUS * np.sqrt(np.clip(1.0 - out * out, 0.0, 1.0))
     return (np.minimum(at, tail) - pad).tolist(), (np.maximum(at, tail) + pad).tolist()
 
 
@@ -187,16 +205,17 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
     route (stock_length; a baked cable's default); or metres. `via`: points
     the cable must pass, each (point, the direction it passes in, a toward
     b): a rack's brush panel, round a rack's corner."""
-    ends = []
+    ends, adapters = [], []
     for name, port in (("a", a), ("b", b)):
         if port.get("port_role", port.get("role")) not in ("bnc-centre", "rca-centre"):
             raise ValueError(f"{identity}: end {name} is not a BNC or RCA socket's centre pin "
                              f"({port.get('identity')})")
+        extra, port = adapted(identity, name, port)
+        adapters += extra
         at = np.asarray(port["position"], np.float64)
         out = np.asarray(port["direction"], np.float64)
         out = out / np.linalg.norm(out)
-        reach = RCA_TAIL if plug_kind(port) == "RCA" else PLUG_LENGTH + RELIEF_LENGTH
-        ends.append((name, port, at, out, at + out * reach))
+        ends.append((name, port, at, out, at + out * (PLUG_LENGTH + RELIEF_LENGTH)))
     tails = [e[4] for e in ends]
     route = _through(tails, via, slack_fraction=slack_fraction, samples=samples, floor_y=floor_y, boxes=boxes)
     if band is not None and band not in BAND_COLOURS:
@@ -207,10 +226,12 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
                                                          floor_y=floor_y, boxes=boxes)))
         else:
             run_m = float(length)
-        return _baked_bnc_cable(identity, a, b, ends, run_m, slack_fraction=slack_fraction,
-                                floor_y=floor_y, boxes=boxes, tolerance_m=tolerance_m, band=band, label=label,
-                                via=via)
-    parts = []
+        m = _baked_bnc_cable(identity, a, b, ends, run_m, slack_fraction=slack_fraction,
+                             floor_y=floor_y, boxes=boxes, tolerance_m=tolerance_m, band=band, label=label,
+                             via=via)
+        m.parts += adapters
+        return m
+    parts = list(adapters)
     for name, port, at, out, tail in ends:
         if plug_kind(port) == "RCA":
             import connector_bin as cbin

@@ -29,6 +29,16 @@ from dataclasses import dataclass, field
 
 #: a socket's cell: across, up (its nut and its label above it)
 PITCH_X, PITCH_Y = 0.022, 0.0175
+#: each kind of socket's cell (across, up): a BNC's 12.8 mm nut; an RCA's
+#: 10 mm nut packs tighter; a speaker terminal is a red and black clip pair
+#: side by side (lab_instrument.speaker_terminal)
+KIND_PITCH = {"bnc": (PITCH_X, PITCH_Y), "rca": (0.0175, 0.0160), "speaker": (0.034, 0.0255)}
+
+
+def socket_kind(socket):
+    """A socket's kind ("bnc", "rca", "speaker"): its sixth field's head
+    ("rca:white" is an RCA in white), else a BNC."""
+    return str(socket[5]).split(":", 1)[0] if len(socket) > 5 and socket[5] else "bnc"
 #: a socket's label space above its centre: offset up, half extents
 LABEL_UP, LABEL_HALF = 0.0087, (0.0095, 0.0018)
 #: in a cell, the label's band along its top, the socket centred below it
@@ -51,6 +61,7 @@ class Group:
     sockets: list
     rows: int = 1
     cols: int = 1
+    kind: str = "bnc"
     box: tuple = (0.0, 0.0, 0.0, 0.0)            # x0, x1, y0, y1 of its frame
     cells: list = field(default_factory=list)    # per socket: (x, y) of its centre
 
@@ -73,12 +84,19 @@ def group_sockets(sockets):
     for s in sockets:
         groups.setdefault(group_key(s), []).append(s)
     order = [k for k in GROUP_ORDER if k in groups] + [k for k in groups if k not in GROUP_ORDER]
-    return [Group(k, GROUP_TITLES.get(k, k.upper()), groups[k]) for k in order]
+    out = []
+    for k in order:
+        kinds = {socket_kind(x) for x in groups[k]}
+        if len(kinds) != 1:
+            raise ValueError(f"group {k}: one kind of socket a group, not {sorted(kinds)}")
+        out.append(Group(k, GROUP_TITLES.get(k, k.upper()), groups[k], kind=kinds.pop()))
+    return out
 
 
-def _frame_size(rows, cols, titled):
-    return (cols * PITCH_X + 2 * FRAME_PAD,
-            rows * PITCH_Y + 2 * FRAME_PAD + (TITLE_H if titled else 0.0))
+def _frame_size(rows, cols, titled, kind="bnc"):
+    px, py = KIND_PITCH[kind]
+    return (cols * px + 2 * FRAME_PAD,
+            rows * py + 2 * FRAME_PAD + (TITLE_H if titled else 0.0))
 
 
 def _shapes(n, max_rows):
@@ -99,17 +117,19 @@ def layout(groups, region, *, titled=None):
     x0, x1, y0, y1 = region
     width, height = x1 - x0, y1 - y0
     if titled is None:
-        titled = _frame_size(1, 1, True)[1] <= height
-    max_rows = int((height - 2 * FRAME_PAD - (TITLE_H if titled else 0.0)) // PITCH_Y)
-    if max_rows < 1:
+        titled = all(_frame_size(1, 1, True, g.kind)[1] <= height for g in groups)
+
+    def max_rows(g):
+        return int((height - 2 * FRAME_PAD - (TITLE_H if titled else 0.0)) // KIND_PITCH[g.kind][1])
+    if any(max_rows(g) < 1 for g in groups):
         raise ValueError(f"a {height * 1000:.1f} mm high region holds no row of sockets")
     # start every group at its least wasteful shape; while too wide, take
     # another row on the widest group that can
-    options = [_shapes(len(g.sockets), max_rows) for g in groups]
+    options = [_shapes(len(g.sockets), max_rows(g)) for g in groups]
     choice = [0] * len(groups)
 
     def total():
-        return (sum(_frame_size(*options[i][choice[i]], titled)[0] for i in range(len(groups)))
+        return (sum(_frame_size(*options[i][choice[i]], titled, groups[i].kind)[0] for i in range(len(groups)))
                 + GROUP_GAP * (len(groups) - 1))
 
     while total() > width:
@@ -130,11 +150,12 @@ def layout(groups, region, *, titled=None):
     x = x0 + 0.5 * (width - total())
     for i, g in enumerate(groups):
         g.rows, g.cols = options[i][choice[i]]
-        fw, fh = _frame_size(g.rows, g.cols, titled)
+        fw, fh = _frame_size(g.rows, g.cols, titled, g.kind)
         g.box = (x, x + fw, y1 - fh, y1)
         top = y1 - FRAME_PAD - (TITLE_H if titled else 0.0)
-        g.cells = [(x + FRAME_PAD + (k % g.cols + 0.5) * PITCH_X,
-                    top - (k // g.cols) * PITCH_Y - LABEL_BAND - 0.5 * (PITCH_Y - LABEL_BAND))
+        px, py = KIND_PITCH[g.kind]
+        g.cells = [(x + FRAME_PAD + (k % g.cols + 0.5) * px,
+                    top - (k // g.cols) * py - LABEL_BAND - 0.5 * (py - LABEL_BAND))
                    for k in range(len(g.sockets))]
         x += fw + GROUP_GAP
     return groups, titled
@@ -205,7 +226,8 @@ def _rule(identity, name, centre, half, face_z, label=None, region=None):
 
 
 def rear_grid(host, identity, sockets, *, region=None, titled=None):
-    """`sockets` (name, label, column, flow[, group]) as BNCs on `host`'s back
+    """`sockets` (name, label, column, flow[, group[, kind]]) on `host`'s back
+    (BNCs, or as each socket's kind says: "rca:<colour>", "speaker")
     in labelled groups (see the module's note); `region` overrides the free
     region back_region finds. Returns the parts (BNCs first, then the
     screen: rules and titles)."""
@@ -226,11 +248,26 @@ def rear_grid(host, identity, sockets, *, region=None, titled=None):
     out, screen = [], []
     normal = (0.0, 0.0, -1.0)
     for g in groups:
-        for (name, text, column, flow, *_), (x, y) in zip(g.sockets, g.cells):
-            label = {"center_m": [x, y + LABEL_UP, face_z - 0.0002],
-                     "half_extent_m": list(LABEL_HALF), "normal": list(normal)}
-            out.append(lab.bnc_jack(identity, name, x, y, face_z, normal, label=text, carries=column,
-                                    flow=flow, label_region=label))
+        px, py = KIND_PITCH[g.kind]
+        half = (min(LABEL_HALF[0], 0.5 * px - 0.0012), LABEL_HALF[1])
+        for sock, (x, y) in zip(g.sockets, g.cells):
+            name, text, column, flow = sock[:4]
+            extra = {"delay_frames": sock[6]} if len(sock) > 6 and sock[6] else {}
+            if g.kind == "speaker":
+                y -= 0.003                                   # the clip pair is taller than a socket
+            label = {"center_m": [x, y + LABEL_UP + (0.0105 - 0.0087 + 0.003 if g.kind == "speaker" else
+                                                     (-0.0012 if g.kind == "rca" else 0.0)), face_z - 0.0002],
+                     "half_extent_m": list(half), "normal": list(normal)}
+            if g.kind == "rca":
+                colour = str(sock[5]).split(":", 1)[1] if ":" in str(sock[5]) else "black"
+                out.append(lab.rca_jack(identity, name, x, y, face_z, normal, label=text, carries=column,
+                                        flow=flow, colour=colour, label_region=label, **extra))
+            elif g.kind == "speaker":
+                out += lab.speaker_terminal(identity, name, x, y, face_z, normal, label=text, carries=column,
+                                            flow=flow, label_region=label)
+            else:
+                out.append(lab.bnc_jack(identity, name, x, y, face_z, normal, label=text, carries=column,
+                                        flow=flow, label_region=label, **extra))
         gx0, gx1, gy0, gy1 = g.box
         w, h = gx1 - gx0, gy1 - gy0
         cx, cy = 0.5 * (gx0 + gx1), 0.5 * (gy0 + gy1)

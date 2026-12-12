@@ -61,7 +61,7 @@ def test_speaker_wire_pushes_bare_twisted_ends_into_each_clip():
     assert pts[-1][2] > 0.0 and abs(pts[-1][0]) < 1e-9
 
 
-def test_an_rca_socket_takes_an_rca_plug_seated_on_its_barrel():
+def test_lab_coax_reaches_an_rca_socket_through_a_bnc_to_rca_adapter():
     jack = lab.rca_jack("rx", "rec_left", 0.0, 0.1, -0.2, (0.0, 0.0, -1.0), label="REC L", carries="rec_left",
                         flow="out", colour="white")
     port = {"identity": jack.ports[0].identity, "position": tuple(jack.ports[0].position),
@@ -70,5 +70,10 @@ def test_an_rca_socket_takes_an_rca_plug_seated_on_its_barrel():
     other = {"identity": "x/y.out.centre", "position": (0.3, 0.1, 0.0), "direction": (0.0, 0.0, 1.0),
              "role": "bnc-centre"}
     m = bc.bnc_cable("c", other, port)
-    roles = {n["identity"]: n.get("part_role") for n in m.build_graph()["nodes"]}
-    assert roles["c.plug_b"] == "rca-plug" and roles["c.plug_a"] == "bnc-plug"
+    g = m.build_graph()
+    roles = {n["identity"]: n.get("part_role") for n in g["nodes"]}
+    assert roles["c.plug_b"] == "bnc-plug" and roles["c.adapter_b"] == "bnc-rca-adapter"
+    nodes = {n["identity"]: n for n in g["nodes"]}
+    assert nodes["c.adapter_b"]["connected_to"] == port["identity"]
+    run = next(e for e in g["edges"] if e.get("cable") == "RG-58 coax")
+    assert run["connects"] == ["x/y.out.centre", port["identity"]]

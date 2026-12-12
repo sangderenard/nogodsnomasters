@@ -11,7 +11,8 @@ import connectors as C
 def test_every_family_has_a_plug_and_a_socket_and_every_spec_draws():
     for fam in C.families():
         genders = {s.gender for s in C.REGISTRY if s.family == fam}
-        assert genders == {"male", "female"}, fam
+        # an adapter or a cable's choke is a family of its own, one part
+        assert genders == {"male", "female"} or genders <= {"adapter", "clamp"}, fam
     for s in C.REGISTRY:
         assert s.mount in C.MOUNTS
         assert s.parts("t.x", (0, 0, 0), (0, 0, 1), (0, 1, 0)), s.key

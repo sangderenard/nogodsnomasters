@@ -71,6 +71,34 @@ FACE_Z = DEPTH + lab.FASCIA_THICKNESS
 ROW_Y = FRONT_Y
 
 
+#: the back's groups, left to right as seen from behind: (group title, [(socket
+#: name, its label)]); the column and flow each socket carries come from
+#: BACK_SOCKETS
+REAR_GROUPS = (("AUDIO IN", [("audio_1_left", "1 L"), ("audio_1_right", "1 R"),
+                             ("audio_2_left", "2 L"), ("audio_2_right", "2 R")]),
+               ("TAPE", [("rec_left", "REC L"), ("rec_right", "REC R"),
+                         ("monitor_in_left", "MON L"), ("monitor_in_right", "MON R")]),
+               ("PRE OUT", [("pre_left", "L"), ("pre_right", "R")]),
+               ("VIDEO 1", [(f"video_1_{w}", WIRE_LABEL[w]) for w in crt_video.WIRES]),
+               ("VIDEO 2", [(f"video_2_{w}", WIRE_LABEL[w]) for w in crt_video.WIRES]),
+               ("VIDEO OUT", [*((f"video_output_{w}", WIRE_LABEL[w]) for w in crt_video.WIRES),
+                              ("y_output", "Y")]))
+
+
+def rear_sockets():
+    """The back's sockets for connector_grid.rear_grid: each RCA in its
+    group and colour, MONITOR IN read a frame late; then the speaker clips."""
+    spec = {name: (column, flow) for name, _label, column, flow in BACK_SOCKETS}
+    out = []
+    for title, members in REAR_GROUPS:
+        for name, label in members:
+            column, flow = spec[name]
+            out.append((name, label, column, flow, title, f"rca:{rca_colour(name)}",
+                        MONITOR_DELAY_FRAMES if name.startswith("monitor_in") else 0))
+    out += [(f"speaker_{c}", m, f"speaker_{c}", "out", "SPEAKERS", "speaker") for c, m in (("left", "L"), ("right", "R"))]
+    return out
+
+
 def rca_colour(name):
     """An RCA socket's colour by what it carries (lab_instrument.RCA_COLOURS)."""
     if name.endswith("_left"):
@@ -219,27 +247,16 @@ def amplifier(mount=None, *, needle_left=0.0, needle_right=0.0):
         m.parts += parts
         m.lines += [*lines, _contact(f"{identity}.fascia_holds_{role}", fascia.identity, parts[0].identity)]
     hx, _hy, _hz = lab.case_half(FRONT_HALF, DEPTH)
-    left, right = -hx + 0.02, hx - 0.07
     back = []
-    pitch = (right - left) / (len(VIDEO_SOCKETS) - 1)
-    for row, dy in ((AUDIO_SOCKETS, AUDIO_ROW_DY), (VIDEO_SOCKETS, VIDEO_ROW_DY)):
-        # a consumer receiver's line sockets are RCA, in the colour code
-        back += [lab.rca_jack(identity, name, left + k * pitch, FRONT_Y + dy, -DEPTH, (0.0, 0.0, -1.0),
-                              label=label, carries=column, flow=flow, colour=rca_colour(name),
-                              delay_frames=MONITOR_DELAY_FRAMES if name.startswith("monitor_in") else 0)
-                 for k, (name, label, column, flow) in enumerate(row)]
-    # the speaker outputs: a red and black spring-clip pair a channel, in the
-    # audio row past its sockets
-    for k, (channel, mark) in enumerate((("left", "L"), ("right", "R"))):
-        sx = left + (len(AUDIO_SOCKETS) + 0.5 + 1.25 * k) * pitch
-        back += lab.speaker_terminal(identity, f"speaker_{channel}", sx, FRONT_Y + AUDIO_ROW_DY, -DEPTH,
-                                     (0.0, 0.0, -1.0), label=f"SPEAKER {mark}", carries=f"speaker_{channel}",
-                                     flow="out")
-    # provisional nameplate: a 2U A/V receiver idling; its meter lamps (both
-    # bulbs, one lamp law) on their own 6.3 V winding
     back += lab.power_inlet(identity, hx - 0.03, FRONT_Y, DEPTH, rated_w=150.0, winding_volts=6.3)
     m.parts += back
     amp_board(m)
+    # the line sockets (RCA, packed, in the colour code) and the speaker
+    # clips in titled groups across the rest of the back (connector_grid)
+    import connector_grid
+    grid = connector_grid.rear_grid(m, identity, rear_sockets())
+    m.parts += grid
+    back += grid
     for part in (*hull, *back, fascia, bevel):
         m.lines.append(_contact(f"{identity}.case_to_{part.identity[len(identity) + 1:].replace('.', '_')}",
                                 case.identity, part.identity))

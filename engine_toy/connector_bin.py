@@ -1170,3 +1170,91 @@ def st_adapter(identity, at, axis, *, fibre="multimode"):
                             u * side, [[0.0, 0.0], [0.0, 0.0005], [0.0010, 0.0005], [0.0010, 0.0]], "nickel-plate",
                             segments=10))
     return parts
+
+
+# ---------------------------------------------------------------------
+#  ADAPTERS, PADS AND CHOKES BETWEEN LAB AND AUDIO GEAR
+# ---------------------------------------------------------------------
+#: a BNC-female-to-RCA-male adapter, z from the RCA pin's tip: the RCA
+#: plug's pin and split shell, a hex flat to turn it by, the knurled body,
+#: the BNC female's front from ADAPTER_BNC_BASE (its mouth facing on along
+#: the axis); a pad is the same with its body lengthened to hold the
+#: resistors (and a stated loss)
+ADAPTER_HEX, ADAPTER_BNC_BASE, PAD_EXTRA = (0.0098, 0.0130), 0.0200, 0.0160
+
+
+def _rca_nose(identity, at, axis, role, **attrs):
+    """An RCA plug's pin and gripping shell, the front of an adapter."""
+    return [_lathe(f"{identity}", at, axis,
+                   [[0.0, 0.0], [0.0, 0.0009], [0.0006, 0.0016], [0.0092, 0.0016], [0.0092, 0.0]],
+                   "gold-plate", role=role, connector="RCA", connector_gender="male", **attrs),
+            _lathe(f"{identity}.shell", at, axis,
+                   [[0.0025, 0.0042], [0.0025, 0.0046], [0.0030, 0.0048], [0.0098, 0.0048], [0.0098, 0.0042]],
+                   "gold-plate", segments=24, lathe_lobes=[0.0045, 0.88]),
+            _lathe(f"{identity}.insulator", at, axis, [[0.0080, 0.0016], [0.0080, 0.0042], [0.0098, 0.0042],
+                                                       [0.0098, 0.0016]], "ptfe")]
+
+
+def bnc_rca_adapter(identity, at, axis, *, pad_db=None):
+    """A BNC female to RCA male adapter (lab coax onto an audio socket): the
+    RCA nose at `at` (its pin's tip) running along `axis`, a hex flat and a
+    knurled body, the BNC female's front at its far end, its mouth facing on
+    along `axis`. With `pad_db`, an inline attenuator: the body lengthened
+    over its resistor network, its loss marked (a 20 dB pad takes a lab
+    generator's volts down to line level)."""
+    a = _unit(axis)
+    u = _across(a)
+    at = np.asarray(at, np.float64)
+    extra = PAD_EXTRA if pad_db else 0.0
+    parts = _rca_nose(identity, at, a, "bnc-rca-adapter", adapter=["RCA-male", "BNC-female"],
+                      **({"pad_db": float(pad_db)} if pad_db else {}))
+    h0, h1 = ADAPTER_HEX
+    flat = 0.0064 / math.cos(math.pi / 6)
+    parts.append(_lathe(f"{identity}.hex", at, a, [[h0, 0.0], [h0, flat], [h1, flat], [h1, 0.0]], "nickel-plate",
+                        segments=6, lathe_smooth=False, lathe_phase_deg=30.0))
+    base = ADAPTER_BNC_BASE + extra
+    parts.append(_lathe(f"{identity}.body", at, a, [[h1, 0.0], [h1, 0.0050], [h1 + 0.0005, 0.0054],
+                                                    [base - 0.0005, 0.0054], [base, 0.0050], [base, 0.0]],
+                        "nickel-plate", segments=48, lathe_lobes=[0.0052, 0.96]))
+    if pad_db:
+        parts.append(_lathe(f"{identity}.pad_band", at, a, [[h1 + 0.004, 0.0053], [h1 + 0.004, 0.0057],
+                                                            [h1 + 0.004 + 0.006, 0.0057], [h1 + 0.004 + 0.006, 0.0053]],
+                            "cable-band-blue"))
+    parts += _bnc_front(f"{identity}.bnc", at + a * base, a, u, role="connector-dress", mount="inline")
+    return parts
+
+
+def adapter_reach(pad_db=None):
+    """From an adapter's RCA pin tip to its BNC socket's contact (the mouth)."""
+    import lab_instrument as lab
+    return ADAPTER_BNC_BASE + (PAD_EXTRA if pad_db else 0.0) + lab.BNC_LENGTH
+
+
+#: a clamp-on (split) ferrite core for a cable: its length, the core's outer
+#: radius over a cable of radius r, the hinged polypropylene case around it
+FERRITE_LENGTH, FERRITE_WALL = 0.032, 0.0040
+
+
+def ferrite_clamp(identity, at, axis, cable_radius):
+    """A snap-on ferrite choke round a cable at `at` (its middle), along
+    `axis`: the grey hinged case, its latch, the ferrite's dark ends showing
+    at each end round the cable. It damps common-mode RF on the shield (a
+    part to fit where a run picks up hum or radiates, not by default)."""
+    a = _unit(axis)
+    u, v = _across(a), np.cross(a, _across(a))
+    at = np.asarray(at, np.float64)
+    L, w = FERRITE_LENGTH, FERRITE_WALL
+    ri, ro = cable_radius + 0.0003, cable_radius + 0.0003 + w
+    start = at - a * (0.5 * L)
+    case_r = ro + 0.0015
+    parts = [_lathe(f"{identity}", start, a,
+                    [[0.0, ri + 0.0002], [0.0, case_r - 0.0008], [0.0008, case_r], [L - 0.0008, case_r],
+                     [L, case_r - 0.0008], [L, ri + 0.0002]], "cable-band-grey", role="ferrite-clamp", segments=24,
+                    choke={"kind": "split-ferrite", "impedance_ohm_at_100mhz": 200.0, "cable_od_m": 2 * cable_radius}),
+             _lathe(f"{identity}.core", start, a, [[-0.0003, ri], [-0.0003, ro], [L + 0.0003, ro], [L + 0.0003, ri]],
+                    "black_matte_paint", segments=24)]
+    parts.append(_box(f"{identity}.latch", at + u * (case_r + 0.0010), (0.0040, 0.0012, 0.0060), [v, u, a],
+                      "cable-band-grey"))
+    parts.append(_box(f"{identity}.hinge", at - u * (case_r + 0.0006), (0.0020, 0.0008, 0.5 * L - 0.002), [v, u, a],
+                      "cable-band-grey"))
+    return parts

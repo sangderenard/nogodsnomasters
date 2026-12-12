@@ -65,5 +65,5 @@ def test_a_cords_law_wires_ride_it():
     model = machine_page_model.bench_page_model(crt_bench.cabinet_bench())
     ridden = [c for c in model["cables"] if c.get("rides")]
     assert ridden and all("#" in c["from"] and "#" in c["to"] for c in ridden)
-    assert {c["identity"] for c in ridden} >= {"cord_speaker_left#admittance", "cord_speaker_left#supply"}
+    assert {c["identity"] for c in ridden} >= {"cord_receiver#admittance", "cord_receiver#supply"}
     assert all(c["identity"].split("#")[0] == c["rides"] for c in ridden)

@@ -244,6 +244,11 @@ for _size, _cur in (("1/4", 5.0), ("3.5mm", 1.0)):
                 variant=_v, **_r)
 
 _RCA = dict(current_a=2.0, voltage_v=50.0, impedance_ohm=75.0, cycles=5000)
+declare("BNC-RCA", "adapter", "inline", 2, lambda n, at, ax, up: cbin.bnc_rca_adapter(n, at, ax), **_RCA)
+declare("BNC-RCA", "adapter", "inline", 2, lambda n, at, ax, up: cbin.bnc_rca_adapter(n, at, ax, pad_db=20.0),
+        variant="20 dB pad", **_RCA)
+declare("ferrite", "clamp", "cable", 0, lambda n, at, ax, up: cbin.ferrite_clamp(n, at, ax, 0.0025),
+        variant="RG-58")
 declare("RCA", "male", "cable", 2, lambda n, at, ax, up: cbin.rca_plug(n, at, ax), **_RCA)
 declare("RCA", "female", "inline", 2, lambda n, at, ax, up: cbin.rca_cable_jack(n, at, ax), **_RCA)
 declare("RCA", "female", "panel", 2, lambda n, at, ax, up: cbin.rca_jack(n, at, ax), **_RCA)

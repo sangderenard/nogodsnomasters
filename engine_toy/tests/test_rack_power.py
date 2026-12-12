@@ -51,7 +51,7 @@ def _strip_law(doc, power=None, filament_k=None):
 def test_every_inlet_is_plugged_into_its_own_outlet_by_a_routed_three_core_cord():
     doc = _doc()
     plugged = rack_power.plugged(doc)
-    assert set(plugged) == set(rack_power.inlets(doc)) and len(plugged) == 8
+    assert set(plugged) == set(rack_power.inlets(doc)) and len(plugged) == 6   # the speakers are passive
     assert len({k for k, _ in plugged.values()}) == len(plugged)
     for _k, run in plugged.values():
         assert run["transport_domain"] == "electrical"
