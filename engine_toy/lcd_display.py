@@ -45,24 +45,32 @@ def _part(identity, centre, half, material, role, mass=0.002, **attrs):
 
 
 def lcd_module(identity, x, y, face_z, *, pixels=PIXELS, half=SCREEN_HALF, source="spectrogram",
-               column="spectrogram", mode="texture"):
-    """A square display seated in a panel whose front face is at `face_z`,
-    centred at (x, y): (parts, lines). Its screen part carries the
-    `display` declaration a page draws it from."""
+               column="spectrogram", mode="texture", touch=False, frame=None):
+    """A display seated in a panel whose front face is at `face_z`,
+    centred at (x, y): (parts, lines). `half`: the active area's half side,
+    or (half width, half height) for a wide panel. Its screen part carries
+    the `display` declaration a page draws it from; `frame` names the
+    columns of an RGB frame a row draws ({"red", "green", "blue"}), for a
+    screen fed a picture rather than a column. `touch`: a projected-
+    capacitive touch layer over the screen (a cover glass bonded to it) and
+    its controller on the driver board, reporting TOUCHED, TOUCH_X and
+    TOUCH_Y (0 .. 1) to the host's law."""
     cols, rows = pixels
-    outer = half + BEZEL_BORDER
+    hx, hy = (half, half) if not isinstance(half, (tuple, list)) else half
+    outer_x, outer_y = hx + BEZEL_BORDER, hy + BEZEL_BORDER
     z = face_z
-    bezel = _part(f"{identity}.display", (x, y, z + 0.5 * BEZEL_PROUD), (outer, outer, 0.5 * BEZEL_PROUD),
+    bezel = _part(f"{identity}.display", (x, y, z + 0.5 * BEZEL_PROUD), (outer_x, outer_y, 0.5 * BEZEL_PROUD),
                   "black_matte_paint", "display-bezel", 0.02,
                   shape="rounded-loft", loft_normal=list(AXIS), loft_u=[1.0, 0.0, 0.0],
-                  loft_half_m=[outer, outer], loft_radius_m=0.003,
+                  loft_half_m=[outer_x, outer_y], loft_radius_m=0.003,
                   loft_profile_m=[[0.0, -0.5 * BEZEL_PROUD], [0.0008, 0.5 * BEZEL_PROUD],
                                   [BEZEL_BORDER - 0.0006, 0.5 * BEZEL_PROUD],
                                   [BEZEL_BORDER, -0.5 * BEZEL_PROUD + 0.0004]],
                   loft_cap=False)
-    screen = _part(f"{identity}.display_screen", (x, y, z + 0.0006), (half, half, 0.0006),
+    screen = _part(f"{identity}.display_screen", (x, y, z + 0.0006), (hx, hy, 0.0006),
                    "display-screen", "display-screen", 0.01,
-                   display={"pixels": [cols, rows], "pitch_m": 2.0 * half / cols,
+                   display={"pixels": [cols, rows], "pitch_m": 2.0 * hx / cols,
+                            **({"frame": dict(frame)} if frame else {}),
                             "layout": "rgb-stripe", "subpixel_texels": fs.SUBPIXEL,
                             "source": source, "column": column, "modes": ["texture", "mono"],
                             "mode": mode, "filter": "nearest", "face_normal": list(AXIS)})
@@ -70,23 +78,36 @@ def lcd_module(identity, x, y, face_z, *, pixels=PIXELS, half=SCREEN_HALF, sourc
     for sx in (-1, 1):
         for sy in (-1, 1):
             parts.append(_part(f"{identity}.display_screw_{'l' if sx < 0 else 'r'}{'b' if sy < 0 else 't'}",
-                               (x + sx * (outer - 0.0022), y + sy * (outer - 0.0022), z + BEZEL_PROUD + 0.0004),
+                               (x + sx * (outer_x - 0.0022), y + sy * (outer_y - 0.0022), z + BEZEL_PROUD + 0.0004),
                                (0.0011, 0.0011, 0.0004), "black_matte_paint", "fastener", 0.0005,
                                shape="drum", drum_axis=list(AXIS), drum_radius_m=0.0011,
                                drum_length_m=0.0008))
     # behind the panel: the driver board, its controller, the flex to the host
     board_z = z - 0.004 - 0.0008
-    parts.append(_part(f"{identity}.display_driver", (x, y, board_z), (outer, outer, 0.0008), "fr4-laminate",
+    parts.append(_part(f"{identity}.display_driver", (x, y, board_z), (outer_x, outer_y, 0.0008), "fr4-laminate",
                        "circuit-board", 0.02, in_view=True))
     parts.append(_part(f"{identity}.display_controller", (x - 0.008, y - 0.010, board_z - 0.0014),
                        (0.007, 0.007, 0.0006), "black_matte_paint", "ic-package", 0.001))
-    parts.append(_part(f"{identity}.display_flex", (x, y - outer - 0.006, board_z - 0.0004),
+    parts.append(_part(f"{identity}.display_flex", (x, y - outer_y - 0.006, board_z - 0.0004),
                        (0.010, 0.006, 0.0001), "kapton", "flex-ribbon", 0.0005))
     lines = [_contact(f"{identity}.display_holds_screen", bezel.identity, screen.identity),
              _contact(f"{identity}.display_on_driver", screen.identity, f"{identity}.display_driver"),
              _contact(f"{identity}.driver_holds_controller", f"{identity}.display_driver",
                       f"{identity}.display_controller"),
              _contact(f"{identity}.driver_to_flex", f"{identity}.display_driver", f"{identity}.display_flex")]
+    if touch:
+        glass = _part(f"{identity}.touch_glass", (x, y, z + 0.0014), (hx + 0.001, hy + 0.001, 0.00035),
+                      "clear-glass", "touch-glass", 0.004,
+                      touch={"kind": "projected-capacitive", "points": 1, "reports": ["touched", "touch_x",
+                                                                                       "touch_y"],
+                             "rate_hz": 100.0, "face_normal": list(AXIS)})
+        chip = _part(f"{identity}.touch_controller", (x + 0.010, y - 0.010, board_z - 0.0012),
+                     (0.0025, 0.0025, 0.0004), "black_matte_paint", "ic-package", 0.0003,
+                     chip={"part": "FT5316", "bus": "I2C", "reports": ["touched", "touch_x", "touch_y"]})
+        parts += [glass, chip]
+        lines += [_contact(f"{identity}.screen_holds_touch_glass", screen.identity, glass.identity),
+                  _contact(f"{identity}.driver_holds_touch_controller", f"{identity}.display_driver",
+                           chip.identity)]
     return parts, lines
 
 

@@ -71,6 +71,7 @@ KIND_PARAMETERS = {
     "cassette-fourtrack": lambda: dict(importlib.import_module("fourtrack_law").PARAMS),
     "tape-mixer": lambda: dict(importlib.import_module("tape_mixer_law").PARAMS),
     "strip-chart": lambda: dict(importlib.import_module("plotter_law").PARAMS),
+    "envelope-unit": lambda: dict(importlib.import_module("envelope_law").PARAMS),
     "modular-voice": lambda: dict(importlib.import_module("voice_law").PARAMS),
     "modular-lfo": lambda: dict(importlib.import_module("lfo_law").PARAMS),
     "modular-quantizer": lambda: dict(importlib.import_module("quantizer_law").PARAMS),

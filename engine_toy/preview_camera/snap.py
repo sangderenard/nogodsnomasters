@@ -53,6 +53,11 @@ def snap(key, machine, out, **view):
     # a pixel display's picture (lcd_display, fft_spectrogram): the demo
     # signal's spectrogram at the machine's own FFT settings, as a texture
     screens = [p for p in machine_parts(machine) if p.attributes.get("display")]
+    if screens and "screen" not in view and screens[0].attributes["display"].get("source") == "envelope":
+        import envelope_rows
+        avg = envelope_rows.preview_screen(work / f"{stem}_screen.png", play=0.3, grab=2.0)
+        view["screen"] = f"work/{stem}_screen.png"
+        view["screen_avg"] = ",".join(f"{c:.4f}" for c in avg)
     if screens and "screen" not in view:
         import fft_spectrogram
         cols, rows = screens[0].attributes["display"]["pixels"]
