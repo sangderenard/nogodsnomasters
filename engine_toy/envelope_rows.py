@@ -99,17 +99,14 @@ def reference(**knobs):
 
 
 def preview_screen(path, **knobs):
-    """The screen as the display shows it, for a photograph: the reference frame laid out in the display's RGB
-    stripes (fft_spectrogram's texture: each pixel SUBPIXEL texels square, a stripe per colour, the gap dark),
-    written as a PNG at `path` -> the frame's mean colour (the mono fallback's emissive colour)."""
+    """The screen as the TFT shows it, for a photograph: the reference frame at the panel's own 480 x 272, one
+    texel a pixel (the page filters it smooth), written as a PNG at `path` -> the frame's mean colour (the mono
+    fallback's emissive colour)."""
     import numpy as np
     import fft_spectrogram as fs
     img = reference(**knobs)
     rgb = np.stack([img["red"], img["green"], img["blue"]], -1)
-    screen = fs.SpectrogramScreen(COLS, ROWS, FRAME_HZ)
-    n = fs.SUBPIXEL
-    for c in range(3):
-        for r in range(n - 1):
-            screen.texture[r::n, c::n, c] = (255 * rgb[:, :, c]).astype(np.uint8)
+    screen = fs.SpectrogramScreen(1, 1, FRAME_HZ)
+    screen.texture = np.ascontiguousarray((255 * np.clip(rgb, 0.0, 1.0)).astype(np.uint8))
     screen.png(path)
     return rgb.reshape(-1, 3).mean(axis=0)

@@ -55,7 +55,10 @@ if(mats.display_screen&&(q.get('screen')||q.get('screen_avg'))){
     m.color.setRGB(0.02,0.02,0.02); m.emissive.setRGB(...avg); m.emissiveIntensity=1.4;
   } else {
     const t=await new THREE.TextureLoader().loadAsync(q.get('screen'));
-    t.magFilter=THREE.NearestFilter; t.minFilter=THREE.NearestFilter; t.generateMipmaps=false;
+    // an old LED panel keeps its stripes nearest-neighbour; a TFT (screen_filter=linear) is filtered smooth
+    if(q.get('screen_filter')==='linear'){ t.magFilter=THREE.LinearFilter; t.minFilter=THREE.LinearMipmapLinearFilter;
+      t.generateMipmaps=true; t.anisotropy=8; }
+    else { t.magFilter=THREE.NearestFilter; t.minFilter=THREE.NearestFilter; t.generateMipmaps=false; }
     t.colorSpace=THREE.SRGBColorSpace;
     m.color.setRGB(0.02,0.02,0.02); m.map=null; m.emissiveMap=t; m.emissive.setRGB(1,1,1);
     m.emissiveIntensity=1.25; m.roughness=0.12; m.needsUpdate=true;

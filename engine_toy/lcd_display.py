@@ -45,7 +45,7 @@ def _part(identity, centre, half, material, role, mass=0.002, **attrs):
 
 
 def lcd_module(identity, x, y, face_z, *, pixels=PIXELS, half=SCREEN_HALF, source="spectrogram",
-               column="spectrogram", mode="texture", touch=False, frame=None):
+               column="spectrogram", mode="texture", touch=False, frame=None, layout="rgb-stripe"):
     """A display seated in a panel whose front face is at `face_z`,
     centred at (x, y): (parts, lines). `half`: the active area's half side,
     or (half width, half height) for a wide panel. Its screen part carries
@@ -54,7 +54,10 @@ def lcd_module(identity, x, y, face_z, *, pixels=PIXELS, half=SCREEN_HALF, sourc
     screen fed a picture rather than a column. `touch`: a projected-
     capacitive touch layer over the screen (a cover glass bonded to it) and
     its controller on the driver board, reporting TOUCHED, TOUCH_X and
-    TOUCH_Y (0 .. 1) to the host's law."""
+    TOUCH_Y (0 .. 1) to the host's law. `layout`: "rgb-stripe" (an old
+    composite LED or segment panel: each pixel drawn as its three stripes and
+    a dark gap, enlarged nearest-neighbour) or "tft" (a modern colour panel at
+    its own resolution: one texel a pixel, filtered smooth)."""
     cols, rows = pixels
     hx, hy = (half, half) if not isinstance(half, (tuple, list)) else half
     outer_x, outer_y = hx + BEZEL_BORDER, hy + BEZEL_BORDER
@@ -71,7 +74,7 @@ def lcd_module(identity, x, y, face_z, *, pixels=PIXELS, half=SCREEN_HALF, sourc
                    "display-screen", "display-screen", 0.01,
                    display={"pixels": [cols, rows], "pitch_m": 2.0 * hx / cols,
                             **({"frame": dict(frame)} if frame else {}),
-                            "layout": "rgb-stripe", "subpixel_texels": fs.SUBPIXEL,
+                            "layout": layout, **({"subpixel_texels": fs.SUBPIXEL} if layout == "rgb-stripe" else {}),
                             "source": source, "column": column, "modes": ["texture", "mono"],
                             "mode": mode, "filter": "nearest", "face_normal": list(AXIS)})
     parts = [bezel, screen]

@@ -53,7 +53,7 @@ def envelope_unit(*, attack=0.010, decay=0.200, sustain=0.6, release=0.400, curv
     dx = left + SCREEN_HALF[0] + lcd_display.BEZEL_BORDER
     parts, lines = lcd_display.lcd_module(
         identity, dx, cy, face, pixels=(envelope_rows.COLS, envelope_rows.ROWS), half=SCREEN_HALF,
-        source="envelope", column="screen", touch=True,
+        source="envelope", column="screen", touch=True, layout="tft",
         frame={"red": "screen_red", "green": "screen_green", "blue": "screen_blue"})
     host.parts += parts
     host.lines += [*lines, _contact(f"{identity}.case_holds_display", host.parts[0].identity, parts[0].identity)]

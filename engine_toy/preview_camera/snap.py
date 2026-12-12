@@ -58,6 +58,8 @@ def snap(key, machine, out, **view):
         avg = envelope_rows.preview_screen(work / f"{stem}_screen.png", play=0.3, grab=2.0)
         view["screen"] = f"work/{stem}_screen.png"
         view["screen_avg"] = ",".join(f"{c:.4f}" for c in avg)
+    if screens and screens[0].attributes["display"].get("layout") == "tft":
+        view.setdefault("screen_filter", "linear")
     if screens and "screen" not in view:
         import fft_spectrogram
         cols, rows = screens[0].attributes["display"]["pixels"]
