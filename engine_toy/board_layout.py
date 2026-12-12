@@ -534,7 +534,7 @@ RESIST = "cable-band-blue"                  # dry-film photoresist: a blue film 
 
 
 def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.6, solder_mask=None,
-               stage="finished", placed=None, soldered=None, silkscreen=None):
+               stage="finished", placed=None, soldered=None, silkscreen=None, holes=None, riveted=None):
     """The board: its lower left corner at `origin` (m), x along `u`, y along `v` (its top face's normal u x v).
 
     `stage` is how far it has come (STAGES): a copper-clad blank, coated with photoresist, exposed, developed
@@ -542,7 +542,9 @@ def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.
     copper traces and pads, no holes), drilled (holes, the
     vias riveted), finished. `placed`: the refs standing in their footprints (default: all when `populated`, none
     before finished); `soldered`: the refs whose pads are tinned with solder (default: the placed ones when
-    finished). `silkscreen`: the legend printed (default: when finished)."""
+    finished). `silkscreen`: the legend printed (default: when finished). `holes`: the (x, y) mm points drilled so far
+    on an etched board (default: all once drilled, none before); `riveted`: the via points with their rivet set
+    (default: all once drilled)."""
     if stage not in STAGES:
         raise ValueError(f"stage {stage!r} not in {STAGES}")
     u = np.asarray(u, float) / np.linalg.norm(u)
@@ -599,9 +601,19 @@ def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.
                                RESIST if on_resist else "copper", role="pcb-trace",
                                net=net, layer="F.Cu" if l == 0 else "B.Cu"))
     drilled = k_stage >= STAGES.index("drilled")
+
+    def _key(x, y):
+        return (round(x, 2), round(y, 2))
+
+    holes = None if holes is None else {_key(*h) for h in holes}
+    riveted = None if riveted is None else {_key(*h) for h in riveted}
+
+    def bored(x, y):
+        return drilled if holes is None else (drilled or _key(x, y) in holes)
+
     for k, (ref, num, x, y, size, drill, square, net) in enumerate(job.pads):
         material = RESIST if on_resist else ("tinned-copper" if ref in soldered else "copper")
-        hole = 0.5e-3 * drill if drilled else 0.0
+        hole = 0.5e-3 * drill if bored(x, y) else 0.0
         for side, z in (("f", 0.00003 + lift), ("b", -t - 0.00003 - lift)):
             if square:
                 parts.append(cbin._box(f"{identity}.pad_{ref}_{num}_{side}", at(x, y, z),
@@ -611,7 +623,14 @@ def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.
                                          [(-0.00002, hole), (-0.00002, 0.5e-3 * size), (0.00002, 0.5e-3 * size),
                                           (0.00002, hole)], material, role="pcb-pad", segments=12))
     for k, (x, y, net) in enumerate(job.vias):
-        if drilled:                              # a tinned rivet through the hole, its heads on both faces
+        rivet = drilled if riveted is None else _key(x, y) in riveted
+        if bored(x, y) and not rivet:            # drilled, its rivet not yet set: an open hole in the land
+            for side, z in (("f", 0.00003 + lift), ("b", -t - 0.00003 - lift)):
+                parts.append(cbin._lathe(f"{identity}.via_{k}_{side}", at(x, y, z), tuple(n),
+                                         [(-0.00002, 0.5e-3 * VIA_DRILL), (-0.00002, 0.5e-3 * VIA_PAD),
+                                          (0.00002, 0.5e-3 * VIA_PAD), (0.00002, 0.5e-3 * VIA_DRILL)], "copper",
+                                         role="pcb-via", segments=10))
+        elif rivet:                              # a tinned rivet through the hole, its heads on both faces
             parts.append(cbin._lathe(f"{identity}.via_{k}", at(x, y, -0.5 * t), tuple(n),
                                      [(-0.5 * t - 0.00006, 0.5e-3 * VIA_DRILL - 0.0001),
                                       (-0.5 * t - 0.00006, 0.5e-3 * VIA_PAD), (0.5 * t + 0.00006, 0.5e-3 * VIA_PAD),

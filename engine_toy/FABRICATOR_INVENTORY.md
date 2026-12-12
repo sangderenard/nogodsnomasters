@@ -111,3 +111,13 @@ worth watching, and nothing stops a later server from taking more on.
 - **Not yet:** the legend (silkscreen) is not printed by any machine, so fabricated boards have none; the server's
   files are read for the placement order and hole counts, but the board's mesh still comes from the layout it
   was written from (the bus's `layouts`); no machine meshes move with the process (playback, step 6).
+
+## Real motion (gantry_motion.py)
+
+The etcher and assembler controllers no longer count down timers or pick poses: each button runs a program of
+moves on the machine's axes (trapezoidal profiles, exact at any tick) built from the job's files and the machine as
+built. A hole counts when the spindle has plunged at it; a rivet when the nozzle has pressed it into its via; a part
+is taken when the nozzle is down at its reel or pocket (the job holds there if the stock is empty) and placed when
+it comes down over its footprint and lets go; a joint when the iron has dwelt on the pad. The etcher shuts its door,
+rasters the UV window at its scan speed, pumps each liquid up and back. The render reads the axes as they are.
+UPS display board: 3831 server turns (~64 min), 297 drill hits, 95 rivets, 27 parts, 1212 mm of solder.

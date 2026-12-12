@@ -154,7 +154,11 @@ def _bottle(identity, at, height, radius, liquid_frac, liquid, cap):
 # ---------------------------------------------------------------------
 #  ETCHER
 # ---------------------------------------------------------------------
-def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0)):
+#: what the bath holds, by the reservoir it was pumped from
+BATH = {"etchant": "orange-dyed-glass", "developer": "fibre-aqua", "rinse": "clear-glass"}
+
+
+def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0), liquid="etchant"):
     """The etcher, its door open `door_deg`; `mode` bath (the tank filled to `level` of its depth over the
     board) or spray (the tank drained, the spray bar on); the head at `head` (x, z offset across the board)."""
     ident = "etcher"
@@ -211,10 +215,11 @@ def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0)):
                         role="workpiece", workpiece={"kind": "pcb-blank", "layers": 2}))
     m.parts.append(_box(f"{ident}.board_copper", (tc[0], board_y + 0.0009, tc[2]), (0.084, 0.0001, 0.059),
                         "copper", role="workpiece"))
-    depth = (ty1 - ty0 - wall) * (level if mode == "bath" else 0.06)
+    depth = max((ty1 - ty0 - wall) * (level if mode == "bath" else 0.06), 0.0002)
     m.parts.append(_box(f"{ident}.etchant", (tc[0], ty0 + wall + 0.5 * depth, tc[2]),
-                        (thw - wall, 0.5 * depth, thd - wall), "orange-dyed-glass", role="liquid-surface",
-                        liquid={"what": "ferric chloride", "level": level if mode == "bath" else 0.06,
+                        (thw - wall, 0.5 * depth, thd - wall), BATH.get(liquid, "orange-dyed-glass"),
+                        role="liquid-surface",
+                        liquid={"what": liquid, "level": level if mode == "bath" else 0.06,
                                 "rises": "pumped from its reservoir in bath mode, drained back in spray"}))
     for k, name in enumerate(("heater", "air_0", "air_1")):   # a quartz heater and two bubbler bars on the floor
         zk = tz0 + 0.012 + k * 0.4 * thd
@@ -265,7 +270,7 @@ def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0)):
 # ---------------------------------------------------------------------
 #  ASSEMBLER
 # ---------------------------------------------------------------------
-def assembler(*, head=(0.02, 0.0), tool="pick"):
+def assembler(*, head=(0.02, 0.0), tool="pick", down=1.0, spindle=False):
     """The open-bay gantry: tape-reel feeders at its left, the board clamped on its tooling plate, the head
     at `head` (x, z over the plate) with `tool` lowered (pick, solder or print)."""
     ident = "assembler"
@@ -316,8 +321,9 @@ def assembler(*, head=(0.02, 0.0), tool="pick"):
     # the gantry and the head with its three tools
     gx, gy, gz = _gantry(m, ident, x0 + 0.004, x1 - 0.004, z0 + 0.01, z1 - 0.01, y1 - 0.075,
                          (pc[0] + head[0], pc[2] + head[1]), carriage_drop=0.0)
-    drop = {"pick": (0.030, 0.012, 0.012, 0.012), "solder": (0.012, 0.030, 0.012, 0.012),
-            "print": (0.012, 0.012, 0.030, 0.012), "drill": (0.012, 0.012, 0.012, 0.030)}[tool]
+    # every tool rides up at 12 mm; the selected one is let down `down` of its 18 mm stroke
+    k_tool = ("pick", "solder", "print", "drill").index(tool)
+    drop = tuple(0.012 + (0.018 * float(down) if k == k_tool else 0.0) for k in range(4))
     m.parts.append(_box(f"{ident}.head", (gx, gy - 0.010, gz), (0.030, 0.012, 0.014), "black_anodize",
                         role="tool-head", tools=["pick", "solder", "print", "drill"],
                         job_files=["excellon", "centroid", "bom"]))
@@ -327,7 +333,8 @@ def assembler(*, head=(0.02, 0.0), tool="pick"):
     m.parts.append(cbin._lathe(f"{ident}.tool_drill", top, -Y,
                                [(0.0, 0.0), (0.0, 0.0050), (reach - 0.008, 0.0050), (reach - 0.008, 0.0016),
                                 (reach - 0.002, 0.0005), (reach, 0.0003), (reach, 0.0)], "steel-plate", role="tool",
-                               tool={"kind": "drill-spindle", "bit_mm": 0.8, "down": tool == "drill"}))
+                               tool={"kind": "drill-spindle", "bit_mm": 0.8, "down": tool == "drill",
+                                     "spinning": bool(spindle)}))
     for k, (name, dx) in enumerate((("pick", -0.020), ("solder", -0.006), ("print", 0.008))):
         top = np.array([gx + dx, gy - 0.022, gz])
         reach = drop[k]

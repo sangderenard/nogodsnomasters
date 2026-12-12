@@ -26,6 +26,7 @@ Times are a small desktop fab's: minutes in the tank, seconds a part.
 from __future__ import annotations
 
 import csv
+import math
 import io
 from dataclasses import dataclass, field
 
@@ -33,6 +34,7 @@ import re
 
 import numpy as np
 
+import gantry_motion as gm
 import stock as stock_mod
 
 _GERBER_XY = re.compile(r"X(-?\d+)Y(-?\d+)D0[12]")
@@ -50,9 +52,15 @@ def _tour(points):
     return out
 
 ETCH_S_AT_45C = 480.0       # an etch at 45 C; every 10 C cooler doubles it
-STAGE_S = {"expose": 90.0, "develop": 60.0, "rinse": 60.0, "drain": 45.0}
-HOME_S, DRILL_S, RIVET_S, PICK_S, SOLDER_S_PAD = 6.0, 1.5, 2.0, 5.0, 1.2
+SOAK_S = {"develop": 60.0, "rinse": 60.0}
+DRY_S = 20.0                 # air off the bubblers after the drain
+SOLDER_S_PAD = 1.2           # the iron's dwell on a pad while the wire feeds
 SOLDER_MM_PAD = 6.0          # solder wire a joint takes
+PRESS_S = 0.6                # a rivet pressed home
+VIA_MM = 0.5                 # the drill file's via tool
+UV_SCAN_M_S = 0.004          # the UV window's scan speed: a point under it gets about 4 s
+UV_DX, UV_SPAN_Z = -0.006, 0.020   # the UV window's offset on the etcher's head, the band it exposes a pass
+FILL_LEVEL = 0.7             # the bath over the board
 
 
 @dataclass
@@ -64,25 +72,49 @@ class Workpiece:
     placed: list = field(default_factory=list)
     soldered: list = field(default_factory=list)
     where: str = "etcher"
+    holes: list = field(default_factory=list)       # (x, y) mm drilled so far
+    riveted: list = field(default_factory=list)     # (x, y) mm vias with their rivet set
+    tinned: dict = field(default_factory=dict)      # ref -> pads soldered so far
 
 
 class Process:
-    """A machine's controller: its controls, its lamps, what it is doing, how long that has left."""
+    """A machine's controller: its controls, its lamps, its axes and the program it is running on them.
+
+    A button starts a program built from the job's files and the machine as built; how long it takes is how long
+    its axes take to do it. A step's effect on the workpiece happens at the moment in the program where the tool
+    does it."""
     buttons = ()
 
-    def __init__(self, bus, name):
+    def __init__(self, bus, name, axes):
         self.bus, self.name = bus, name
         self.controls = {}
-        self.running, self.left, self.total = None, 0.0, 0.0
-        self.fault, self.holding = "", ""
+        self.motion = gm.Motion(axes)
+        self.running = None
+        self.fault = ""
         self.path = None
 
-    def _run(self, name, seconds):
-        self.running, self.left, self.total = name, seconds, seconds
+    @property
+    def holding(self):
+        return self.motion.held
+
+    @property
+    def axes(self):
+        return {k: a.pos for k, a in self.motion.axes.items()}
+
+    def _run(self, name, ops):
+        self.running = name
+        self.motion.run(list(ops) + [("do", self._done)])
+
+    def _done(self):
+        self.running = None
+        return ""
 
     def progress(self):
-        """How far through its stage it is, 0..1."""
-        return 1.0 - self.left / self.total if self.running and self.total > 0 else 0.0
+        """How far through its program it is, 0..1, by time."""
+        if not self.running:
+            return 0.0
+        left = self.motion.estimate()
+        return self.motion.elapsed / max(self.motion.elapsed + left, 1e-9)
 
     def put(self, pin, value):
         kind, _, name = pin.partition(".")
@@ -92,13 +124,14 @@ class Process:
             self.load(value)
             return value
         self.controls[name] = value
+        if name == "hold":
+            self.motion.paused = bool(value)
+            return value
         if name in self.buttons and value and self.running is None:
             self.fault = ""
             why = self.start(name)
             if why:
                 self.fault = f"{name}: {why}"
-            elif self.running is None:      # done at once (nothing to do)
-                pass
         return value
 
     def get(self, pin):
@@ -107,36 +140,49 @@ class Process:
         if pin.startswith("indicators."):
             col = pin.split(".", 1)[1]
             if col == "hold_lamp":
-                return 1 if self.holding else 0
+                return 1 if (self.holding or self.motion.paused) else 0
             return 1 if self.running and col == f"{self.running}_lamp" else 0
         return self.controls.get(pin.split(".", 1)[1], 0)
 
     def step(self, dt):
-        if self.running is None or self.holding:
-            return
-        self.left -= dt
-        if self.left <= 0.0:
-            done, self.running, self.left = self.running, None, 0.0
-            self.total = 0.0
-            self.finish(done)
+        self.motion.step(dt)
 
     def state(self):
-        return {"machine": self.name, "running": self.running or "", "left_s": round(self.left, 1),
-                "fault": self.fault, "holding": self.holding}
+        return {"machine": self.name, "running": self.running or "",
+                "left_s": round(self.motion.estimate(), 1) if self.running else 0.0,
+                "fault": self.fault, "holding": self.holding,
+                "axes": {k: round(v, 4) for k, v in self.axes.items()}}
 
     def load(self, path):
         pass
 
 
+def _edge_size(disk, path, name):
+    edge = disk.get(f"{path}/{name}-Edge_Cuts.gbr")
+    xy = [(int(m.group(1)) * 1e-6, int(m.group(2)) * 1e-6) for m in _GERBER_XY.finditer(edge)]
+    return (max(p[0] for p in xy), max(p[1] for p in xy)) if xy else (100.0, 100.0)
+
+
 class Etcher(Process):
+    """Door, pump and UV head. EXPOSE shuts the door and rasters the UV window over the board's extent at its scan
+    speed; DEVELOP, ETCH and RINSE pump their liquid up over the board, soak, and (but the rinse) pump it back;
+    DRAIN lets the rinse out and dries the board on the bubblers' air."""
     buttons = ("expose", "develop", "etch", "rinse", "drain")
     order = {"expose": "coated", "develop": "exposed", "etch": "developed", "rinse": "unstripped"}
     after = {"expose": "exposed", "develop": "developed", "etch": "unstripped", "rinse": "etched"}
+    liquid_of = {"develop": "developer", "etch": "etchant", "rinse": "rinse"}
+    PARK = (0.0, -0.06)
 
     def __init__(self, bus):
-        super().__init__(bus, "etcher")
+        super().__init__(bus, "etcher", {
+            "door": gm.Axis("door", 55.0, 40.0, 80.0, 0.0, 95.0),          # degrees open
+            "level": gm.Axis("level", 0.0, 0.0175, 0.05, 0.0, 1.0),       # the bath's level, of the tank's depth
+            "hx": gm.Axis("hx", self.PARK[0], 0.10, 1.0, -0.16, 0.16),     # the head over the tank, from its centre
+            "hz": gm.Axis("hz", self.PARK[1], 0.10, 1.0, -0.09, 0.09)})
         self.board: Workpiece | None = None
+        self.liquid = "etchant"
         self.controls.update(temp=0.6, time=0.35, vent=False)
+        self.size_mm = (100.0, 100.0)
 
     def temperature_c(self):
         return 20.0 + 40.0 * float(self.controls.get("temp", 0.6))
@@ -149,39 +195,61 @@ class Etcher(Process):
             self.fault = "job: no blanks"
             return
         name = path.rstrip("/").rsplit("/", 1)[-1]
-        edge = self.bus.store.get(f"{path}/{name}-Edge_Cuts.gbr")
-        xy = [(int(m.group(1)) * 1e-6, int(m.group(2)) * 1e-6) for m in _GERBER_XY.finditer(edge)]
-        self.size_mm = (max(p[0] for p in xy), max(p[1] for p in xy))
+        self.size_mm = _edge_size(self.bus.store, path, name)
         self.board = Workpiece(name, path)
         self.bus.boards_in_work[name] = self.board
+
+    def _set(self, **kw):
+        def act():
+            for k, v in kw.items():
+                setattr(self.board, k, v)
+            return ""
+        return ("do", act)
+
+    def _liquid(self, what):
+        def act():
+            self.liquid = what
+            return ""
+        return ("do", act)
 
     def start(self, button):
         b = self.board
         if b is None or b.where != "etcher":
             return "no board in the tank"
+        shut, open_ = ("move", {"door": 0.0}), ("move", {"door": 55.0})
         if button == "drain":
             if not b.wet:
                 return "nothing to drain"
-            self._run("drain", STAGE_S["drain"])
+            self._run("drain", [shut, ("move", {"level": 0.0}), ("dwell", DRY_S), self._set(wet=False), open_])
             return ""
         if b.stage != self.order[button]:
             return f"needs a {self.order[button]} board, this one is {b.stage}"
-        if button == "etch":
-            self._run("etch", ETCH_S_AT_45C * 2.0 ** ((45.0 - self.temperature_c()) / 10.0))
+        if button == "expose":
+            w, h = (1e-3 * v for v in self.size_mm)
+            passes = max(1, math.ceil(h / UV_SPAN_Z))
+            ops = [shut]
+            for k in range(passes):                       # back and forth, a band a pass
+                z = -h * ((k + 0.5) / passes - 0.5) - HEAD_DZ
+                xs = (-0.5 * w - UV_DX, 0.5 * w - UV_DX)
+                a, c = xs if k % 2 == 0 else xs[::-1]
+                ops += [("move", {"hx": a, "hz": z}), ("move", {"hx": c}, UV_SCAN_M_S / 0.10)]
+            ops += [("move", {"hx": self.PARK[0], "hz": self.PARK[1]}), self._set(stage="exposed"), open_]
+            self._run("expose", ops)
+            return ""
+        soak = (ETCH_S_AT_45C * 2.0 ** ((45.0 - self.temperature_c()) / 10.0) if button == "etch"
+                else SOAK_S[button])
+        ops = [shut, self._liquid(self.liquid_of[button]), ("move", {"level": FILL_LEVEL}), ("dwell", soak),
+               self._set(stage=self.after[button])]
+        if button == "rinse":
+            ops += [self._set(wet=True)]                  # the board stays under the rinse till DRAIN
         else:
-            self._run(button, STAGE_S[button])
+            ops += [("move", {"level": 0.0}), open_]      # pumped back to its reservoir
+        self._run(button, ops)
         return ""
-
-    def finish(self, button):
-        b = self.board
-        if button == "drain":
-            b.wet = False
-            return
-        b.stage = self.after[button]
-        b.wet = button == "rinse" or b.wet
 
     def state(self):
         s = super().state()
+        s.update(liquid=self.liquid)
         if self.board:
             s.update(board=self.board.name, stage=self.board.stage, wet=self.board.wet,
                      temp_c=round(self.temperature_c(), 1))
@@ -189,70 +257,127 @@ class Etcher(Process):
 
 
 class Assembler(Process):
-    buttons = ("home", "drill", "pick", "solder", "print", "hold")
+    """One head over the plate, four tools on it. HOME homes the axes (and takes the etched board when one is
+    waiting); DRILL drills every hole of the drill file along a nearest-next path, then sets a rivet in each via;
+    PICK takes the next part of the placement file from where its stock is and sets it on its footprint; SOLDER
+    puts the iron on each pad of the next placed part. HOLD stops the axes where they are."""
+    buttons = ("home", "drill", "pick", "solder", "print")
 
     def __init__(self, bus):
-        super().__init__(bus, "assembler")
+        g = assembler_geometry()
+        super().__init__(bus, "assembler", {
+            "hx": gm.Axis("hx", *g["park"][:1], 0.20, 2.0, -0.20, 0.17),   # the head from the plate's centre
+            "hz": gm.Axis("hz", g["park"][1], 0.20, 2.0, -0.09, 0.07),
+            "down": gm.Axis("down", 0.0, 2.0, 30.0, 0.0, 1.0)})             # the tool's stroke let down
+        self.tool, self.spindle, self.carrying = "pick", False, None
         self.board: Workpiece | None = None
-        self.order, self.holes, self.footprints, self.pads = [], 0, {}, {}
-        self.vias = 0
+        self.order, self.footprints, self.at = [], {}, {}
+        self.hits, self.vias = [], []
+        self.pad_xy = {}
         self.solder_mm = 0.0
         self.next_part = None
+        self.size_mm = (100.0, 100.0)
+        self.controls.update(speed=0.5, iron=0.7)
 
     def load(self, path):
-        """The files the server points it at: the placement order, the drill file's hole count, the BOM."""
+        """The files the server points it at: the placement file, the board's edge, the drill file."""
         name = path.rstrip("/").rsplit("/", 1)[-1]
         disk = self.bus.store
         rows = list(csv.reader(io.StringIO(disk.get(f"{path}/{name}-pos.csv"))))[1:]
         self.order = [r[0] for r in rows]
         self.footprints = {r[0]: r[2] for r in rows}
         self.at = {r[0]: (float(r[3]), float(r[4])) for r in rows}
-        edge = disk.get(f"{path}/{name}-Edge_Cuts.gbr")
-        xy = [(int(m.group(1)) * 1e-6, int(m.group(2)) * 1e-6) for m in _GERBER_XY.finditer(edge)]
-        self.size_mm = (max(p[0] for p in xy), max(p[1] for p in xy)) if xy else (100.0, 100.0)
+        self.size_mm = _edge_size(disk, path, name)
         drill = disk.get(f"{path}/{name}.drl").splitlines()
         tools = {ln.split("C")[0]: float(ln.split("C")[1]) for ln in drill if ln.startswith("T") and "C" in ln}
-        tool, self.holes, self.vias = None, 0, 0
-        hits = []
+        tool, hits, vias = None, [], []
         for ln in drill:
             if ln in tools:
                 tool = ln
             elif ln.startswith("X"):
                 x, y = (float(v) for v in ln[1:].split("Y"))
                 hits.append((x, y))
-                if tools.get(tool) == 0.5:                # the via size
-                    self.vias += 1
-                else:
-                    self.holes += 1
+                if tools.get(tool) == VIA_MM:
+                    vias.append((x, y))
         self.hits = _tour(hits)                           # the drill's path: nearest hole next
+        self.vias = _tour(vias)
         job = self.bus.layouts.get(name)
-        self.pads, self.pad_xy = {}, {}
+        self.pad_xy = {}
         if job is not None:
             for ref, _num, x, y, *_ in job.pads:
-                self.pads[ref] = self.pads.get(ref, 0) + 1
                 self.pad_xy.setdefault(ref, []).append((x, y))
+
+    # ---- the program's pieces
+    def _scale(self):
+        return 0.25 + 1.5 * float(self.controls.get("speed", 0.5))
+
+    def _over(self, tool, point):
+        """The head's (hx, hz) that puts `tool`'s tip over a point (rack x, z)."""
+        px, _, pz = assembler_geometry()["plate"]
+        return {"hx": point[0] - TOOL_DX[tool] - px, "hz": point[1] - HEAD_DZ - pz}
+
+    def _go(self, tool, point):
+        return ("move", self._over(tool, point), self._scale())
+
+    def _select(self, tool, spindle=False):
+        def act():
+            self.tool, self.spindle = tool, spindle
+            return ""
+        return [("move", {"down": 0.0}), ("do", act)]
+
+    def _do(self, fn):
+        return ("do", fn)
 
     def start(self, button):
         b = self.board
         if button == "home":
-            if b is None or b.where != "assembler":
+            def take_board():
                 fin = next((w for w in self.bus.boards_in_work.values()
                             if w.where == "etcher" and w.stage == "etched" and not w.wet), None)
-                if fin is not None:
+                if fin is not None and (b is None or b.where != "assembler"):
                     fin.where = "assembler"
                     self.board = fin
                     self.bus.etcher.board = None
                     self.bus.log.append(f"{fin.name}: carried from the etcher to the assembler's plate")
-            self._run("home", HOME_S)
+                return ""
+            park = assembler_geometry()["park"]
+            self._run("home", self._select("pick") + [("move", {"hx": park[0], "hz": park[1]}), ("do", take_board)])
             return ""
         if b is None or b.where != "assembler":
-            return "no board on the plate"
+            return "no board in the clamps"
         if button == "drill":
             if b.stage != "etched":
                 return f"needs an etched board, this one is {b.stage}"
-            self._run("drill", self.holes * DRILL_S + self.vias * RIVET_S)
-            if not self.bus.stock.take("rivet", self.vias):
-                self.holding = f"out of rivet (needs {self.vias})"
+            ops = self._select("drill", spindle=True)
+            for hit in self.hits:
+                def bored(h=hit):
+                    b.holes.append(h)
+                    return ""
+                ops += [self._go("drill", _on_plate(self, hit)),
+                        ("move", {"down": 1.0}, 0.10),            # the plunge at its feed
+                        ("do", bored), ("move", {"down": 0.0})]
+            ops += self._select("pick")
+            src = _source(self.bus, "rivet")
+            for via in self.vias:
+                def take(v=via):
+                    return "" if self.bus.stock.take("rivet") else "out of rivet"
+
+                def hold(v=via):
+                    self.carrying = "rivet"
+                    return ""
+
+                def set_(v=via):
+                    self.carrying = None
+                    b.riveted.append(v)
+                    return ""
+                ops += [self._go("pick", src), ("move", {"down": 1.0}), ("do", take), ("do", hold),
+                        ("move", {"down": 0.0}), self._go("pick", _on_plate(self, via)),
+                        ("move", {"down": 1.0}), ("dwell", PRESS_S), ("do", set_), ("move", {"down": 0.0})]
+
+            def drilled():
+                b.stage = "drilled"
+                return ""
+            self._run("drill", ops + [("do", drilled)])
             return ""
         if b.stage != "drilled":
             return f"needs a drilled board, this one is {b.stage}"
@@ -262,52 +387,63 @@ class Assembler(Process):
                 return "every part is placed"
             ref = left[0]
             key = stock_mod.key_of(self.footprints[ref])
-            if not self.bus.stock.take(key):
-                self.holding = f"out of {key} for {ref}"
-                self._run("pick", PICK_S)
-                self.next_part = ref
-                return ""
             self.next_part = ref
-            self._run("pick", PICK_S)
+
+            def take():
+                return "" if self.bus.stock.take(key) else f"out of {key} for {ref}"
+
+            def lift():
+                self.carrying = ref
+                return ""
+
+            def release():
+                self.carrying = None
+                b.placed.append(ref)
+                return ""
+            self._run("pick", self._select("pick") + [
+                self._go("pick", _source(self.bus, key)), ("move", {"down": 1.0}), ("do", take), ("do", lift),
+                ("move", {"down": 0.0}), self._go("pick", _on_plate(self, self.at[ref])),
+                ("move", {"down": 1.0}), ("do", release), ("move", {"down": 0.0})])
             return ""
         if button == "solder":
             todo = [r for r in b.placed if r not in b.soldered]
             if not todo:
                 return "nothing placed to solder"
-            self.next_part = todo[0]
-            self._run("solder", self.pads.get(todo[0], 2) * SOLDER_S_PAD)
+            ref = todo[0]
+            self.next_part = ref
+            ops = self._select("solder")
+            pads = self.pad_xy.get(ref) or [self.at[ref]]
+            for pad in pads:
+                def joint(r=ref):
+                    b.tinned[r] = b.tinned.get(r, 0) + 1
+                    self.solder_mm += SOLDER_MM_PAD
+                    return ""
+                ops += [self._go("solder", _on_plate(self, pad)), ("move", {"down": 1.0}),
+                        ("dwell", SOLDER_S_PAD), ("do", joint), ("move", {"down": 0.0})]
+
+            def done():
+                b.soldered.append(ref)
+                if len(b.soldered) == len(self.order):
+                    b.where = "done"
+                    self.bus.log.append(f"{b.name}: every part placed and soldered")
+                return ""
+            self._run("solder", ops + [("do", done)])
             return ""
-        if button in ("print", "hold"):
-            return "" if button == "hold" else "no print job"
+        if button == "print":
+            return "no print job"
         return "unknown"
 
     def refill(self):
-        """A bin was filled: a held pick goes on."""
-        if self.holding and self.running == "pick" and self.next_part:
-            key = stock_mod.key_of(self.footprints[self.next_part])
-            if self.bus.stock.take(key):
-                self.holding = ""
-        elif self.holding.startswith("out of rivet") and self.bus.stock.take("rivet", self.vias):
-            self.holding = ""
-
-    def finish(self, button):
-        b = self.board
-        if button == "drill":
-            b.stage = "drilled"
-        elif button == "pick":
-            b.placed.append(self.next_part)
-        elif button == "solder":
-            b.soldered.append(self.next_part)
-            self.solder_mm += self.pads.get(self.next_part, 2) * SOLDER_MM_PAD
-            if len(b.soldered) == len(self.order):
-                b.where = "done"
-                self.bus.log.append(f"{b.name}: every part placed and soldered")
+        """A bin was filled: a held pick tries its stock again on the next tick by itself."""
+        return self.holding
 
     def state(self):
         s = super().state()
+        s.update(tool=self.tool, spindle=self.spindle, carrying=self.carrying or "")
         if self.board:
-            s.update(board=self.board.name, stage=self.board.stage, placed=len(self.board.placed),
-                     soldered=len(self.board.soldered), of=len(self.order), solder_mm=round(self.solder_mm))
+            s.update(board=self.board.name, stage=self.board.stage, drilled=len(self.board.holes),
+                     of_holes=len(self.hits), placed=len(self.board.placed), soldered=len(self.board.soldered),
+                     of=len(self.order), solder_mm=round(self.solder_mm))
         return s
 
 
@@ -364,9 +500,11 @@ def publish(server, job, files_dir):
 def workpiece_mesh(job, board: Workpiece, identity, origin, u, v):
     """The board as it stands in the fabricator: its stage, the parts placed and soldered so far."""
     import board_layout as bl
-    stage = board.stage if board.stage != "drilled" or not board.placed else "drilled"
-    return bl.board_mesh(job, identity, origin, u, v, stage=stage, placed=set(board.placed),
-                         soldered=set(board.soldered), silkscreen=False)
+    extra = {}
+    if board.stage == "etched" and (board.holes or board.riveted):      # being drilled: the holes so far
+        extra = {"holes": list(board.holes), "riveted": list(board.riveted)}
+    return bl.board_mesh(job, identity, origin, u, v, stage=board.stage, placed=set(board.placed),
+                         soldered=set(board.soldered), silkscreen=False, **extra)
 
 
 def place_on(machine_mesh, job, board: Workpiece):
@@ -390,15 +528,13 @@ def place_on(machine_mesh, job, board: Workpiece):
     return machine_mesh
 
 
-# ------------------------------------------------------------------------------------------ poses
-# Where a machine's parts are at a moment comes from what it is doing and the job's files, never from a routine
-# made for one board: the drill visits the drill file's holes, the pick nozzle goes from the part's stock to the
-# placement file's position, the iron visits the part's pads, the UV head rasters the board's extent.
+# ------------------------------------------------------------------------------------------ geometry
+# Where the machines' things are as built: the tools on the assembler's head, its plate, its feeders, the kitting
+# tray. The controllers move to these; nothing here is made for one board.
 
 #: each tool's tip from the head's reference (the gantry carriage), along x; the head sits HEAD_DZ behind the beam
 TOOL_DX = {"pick": -0.020, "solder": -0.006, "print": 0.008, "drill": 0.025}
 HEAD_DZ = 0.016
-UV_DX, UV_SPAN_Z = -0.006, 0.020                  # the UV window's offset on the etcher's head, the band it exposes
 KIT_POCKET = 0.014                                # a kitting tray pocket's pitch
 
 
@@ -406,7 +542,8 @@ _GEOMETRY = {}
 
 
 def assembler_geometry():
-    """The assembler as built: its plate's centre and extent, each feeder's pick point (its tape's front end)."""
+    """The assembler as built: its plate's centre and extent, each feeder's pick point (its tape's front end),
+    the head's park (the pick nozzle over the feeders' ends)."""
     if "assembler" not in _GEOMETRY:
         import fabricator
         m = fabricator.assembler()
@@ -415,8 +552,10 @@ def assembler_geometry():
         feeders = []
         for k in range(4):
             f = parts[f"assembler.feeder_{k}"]
-            feeders.append((f.position[0] + f.half_extent_m[0], f.position[2]))
-        _GEOMETRY["assembler"] = {"plate": plate.position, "plate_half": plate.half_extent_m, "feeders": feeders}
+            feeders.append((f.position[0] + f.half_extent_m[0] - 0.004, f.position[2]))
+        park = (-0.10 - TOOL_DX["pick"], 0.04 - HEAD_DZ)
+        _GEOMETRY["assembler"] = {"plate": plate.position, "plate_half": plate.half_extent_m, "feeders": feeders,
+                                  "park": park}
     return _GEOMETRY["assembler"]
 
 
@@ -448,51 +587,16 @@ def _on_plate(asm, xy):
 
 
 def assembler_pose(asm):
-    """fabricator.assembler's keyword arguments for the moment: the tool down and the head over its target."""
-    g = assembler_geometry()
-    px, _, pz = g["plate"]
-    tool, target = "pick", (px - 0.10, pz + 0.04)          # parked: over the feeders' ends
-    f = asm.progress()
-    if asm.running == "drill" and getattr(asm, "hits", None):
-        tool = "drill"
-        target = _on_plate(asm, asm.hits[min(int(f * len(asm.hits)), len(asm.hits) - 1)])
-    elif asm.running == "pick" and asm.next_part:
-        tool = "pick"
-        src = _source(asm.bus, stock_mod.key_of(asm.footprints[asm.next_part]))
-        dst = _on_plate(asm, asm.at[asm.next_part])
-        # out to the stock for the first half, then across to the board
-        target = src if (f < 0.5 or asm.holding) else (src[0] + (dst[0] - src[0]) * (f - 0.5) / 0.5,
-                                                         src[1] + (dst[1] - src[1]) * (f - 0.5) / 0.5)
-    elif asm.running == "solder" and asm.next_part:
-        tool = "solder"
-        pads = asm.pad_xy.get(asm.next_part) or [asm.at[asm.next_part]]
-        target = _on_plate(asm, pads[min(int(f * len(pads)), len(pads) - 1)])
-    return {"tool": tool, "head": (target[0] - TOOL_DX[tool] - px, target[1] - HEAD_DZ - pz)}
+    """fabricator.assembler's keyword arguments read off the controller's axes as they are."""
+    ax = asm.axes
+    return {"tool": asm.tool, "head": (ax["hx"], ax["hz"]), "down": ax["down"], "spindle": asm.spindle}
 
 
 def etcher_pose(et):
-    """fabricator.etcher's keyword arguments: the door shut while it works, the bath's level, the head's place
-    (rastering the board's extent during EXPOSE, parked at the back otherwise)."""
-    f = et.progress()
-    running = et.running
-    door = 0.0 if running else 55.0
-    level = 0.0
-    if running in ("develop", "etch", "rinse"):
-        level = 0.7
-    elif running == "drain":
-        level = 0.7 * (1.0 - f)
-    head = (0.0, -0.06)
-    if running == "expose" and et.board is not None:
-        w, h = et.size_mm if hasattr(et, "size_mm") else (200.0, 100.0)
-        passes = max(1, int(np.ceil(h * 1e-3 / UV_SPAN_Z)))
-        k = min(int(f * passes), passes - 1)
-        t = f * passes - k
-        sweep = t if k % 2 == 0 else 1.0 - t            # back and forth, a band a pass
-        x = 1e-3 * w * (sweep - 0.5)
-        z = -1e-3 * h * ((k + 0.5) / passes - 0.5)
-        head = (x - UV_DX, z - HEAD_DZ)
-    return {"door_deg": door, "mode": "spray" if running == "etch" and et.controls.get("spray") else "bath",
-            "level": level, "head": head}
+    """fabricator.etcher's keyword arguments read off its axes: door, bath level and liquid, head."""
+    ax = et.axes
+    return {"door_deg": ax["door"], "mode": "bath", "level": ax["level"], "head": (ax["hx"], ax["hz"]),
+            "liquid": et.liquid}
 
 
 def scene(bus):
@@ -508,6 +612,26 @@ def scene(bus):
     a = fabricator.assembler(**assembler_pose(asm))
     if asm.board is not None and asm.board.where in ("assembler", "done") and asm.board.name in bus.layouts:
         place_on(a, bus.layouts[asm.board.name], asm.board)
+    if asm.carrying:                                      # what the nozzle holds, hanging under its tip
+        tip = next(p for p in a.parts if p.identity == "assembler.tool_pick")
+        reach = 0.012 + 0.018 * asm.axes["down"] if asm.tool == "pick" else 0.012
+        tx, ty, tz = tip.position[0], tip.position[1] - reach, tip.position[2]
+        job = bus.layouts.get(asm.board.name) if asm.board else None
+        comp = next((c for c in job.design.components if c.ref == asm.carrying), None) if job else None
+        if comp is None:                                  # a rivet
+            a.parts.append(cbin._lathe("assembler.carried", (tx, ty - 0.0018, tz), (0.0, 1.0, 0.0),
+                                       [(0.0, 0.0), (0.0, 0.0003), (0.0016, 0.0003), (0.0016, 0.0006),
+                                        (0.0018, 0.0006), (0.0018, 0.0)], "tinned-copper", role="carried"))
+        else:
+            import board_layout as bl
+            h = 0.0081 if comp.footprint.name.startswith("7SEG") else 1e-3 * getattr(comp.footprint, "height", 3.5)
+            base = np.array([tx, ty - h, tz])
+            u, v, n = np.array([1.0, 0, 0]), np.array([0, 0, -1.0]), np.array([0, 1.0, 0])
+            cx, cy = comp.at
+
+            def at(x, y, z=0.0):
+                return tuple((base + u * (x - cx) * 1e-3 + v * (y - cy) * 1e-3 + n * z).tolist())
+            a.parts += bl._part_mesh(comp, "assembler.carried", at, u, v, n)
     g = assembler_geometry()
     y = g["plate"][1] + g["plate_half"][1]
     pockets = kit_pockets(bus.stock)
