@@ -165,7 +165,8 @@ def matrix_cell(rows, cols, bay="matrix", *, pitch=(MATRIX_PITCH, MATRIX_PITCH),
     card = MachinePart(f"{identity}.card", "structural-member",
                        (plate.position[0], plate.position[1], -card_half[2] - 0.001), card_half,
                        mass_kg=0.03, material="fr4-laminate", part_role="circuit-board",
-                       attributes={"law": {"module": "matrix_mixer", "stages": ["mix"],
+                       attributes={"law": {"module": "matrix_mixer" if (rows, cols) == (4, 4)
+                                           else f"matrix_mixer_{rows}x{cols}", "stages": ["mix"],
                                            "rows": "sample", "inputs": rows, "outputs": cols},
                                    "controls": [*(f"gain_{r + 1}_{c + 1}" for r in range(rows)
                                                   for c in range(cols)),
@@ -289,10 +290,35 @@ def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0), rack=True):
     fits = []
     for (name, labels), f in zip(rows, frequencies):
         glyphs, kilo = lcd_digits.frequency_state(f)
-        fits.append(modular.Fit(name, tone.tone_cell(name, lcd_glyphs=glyphs, lcd_k=kilo,
-                                                     labels=labels), name, "chassis"))
-    fits.append(modular.Fit("matrix", matrix_cell(3, 3), "matrix", "chassis"))
+        cell = _prefix_cell(tone.tone_cell(name, lcd_glyphs=glyphs, lcd_k=kilo, labels=labels), name,
+                            {"frequency": float(f)})
+        fits.append(modular.Fit(name, cell, name, "chassis"))
+    matrix = matrix_cell(3, 3)
+    card = next(p for p in matrix.parts if (p.attributes or {}).get("law"))
+    # the board's traces: each oscillator's output is its matrix row's input
+    card.attributes["law"]["traces"] = {f"input_{k}": f"osc_{k}_output" for k in (1, 2, 3)}
+    fits.append(modular.Fit("matrix", matrix, "matrix", "chassis"))
     return modular.assemble(identity, host.label, host.note, ("chassis", host), fits)
+
+
+def _prefix_cell(cell, prefix, settings=()):
+    """A cell whose chip runs as `<prefix>_<column>` (law_prefix): its law
+    module, the columns its sockets carry and the settings its controls and
+    readout name, and its own `settings` as its law's parameters."""
+    for p in cell.parts:
+        a = p.attributes or {}
+        law = a.get("law")
+        if law:
+            law["module"] = f"{law['module']}__{prefix}"
+            law["parameters"] = {**law.get("parameters", {}),
+                                 **{f"{prefix}_{k}": v for k, v in dict(settings).items()}}
+        if a.get("carries") not in (None, "ground"):
+            a["carries"] = f"{prefix}_{a['carries']}"
+        if a.get("setting"):
+            a["setting"] = f"{prefix}_{a['setting']}"
+        if isinstance(a.get("readout"), dict) and a["readout"].get("setting"):
+            a["readout"]["setting"] = f"{prefix}_{a['readout']['setting']}"
+    return cell
 
 
 # ---------------------------------------------------------------------

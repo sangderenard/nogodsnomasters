@@ -169,6 +169,29 @@ def _control_name(identity):
     return f"{insert}/{own}" if insert else own
 
 
+def _assign_channels(law_nodes, channels):
+    """Write each automated control's channel onto the chip that holds its
+    setting as state (a law node listing it in `controls`): the chip's
+    `chan_<setting>` parameter, read by its servo (servo_chip)."""
+    by_column = {c["column"]: c["channel"] for c in channels if c.get("column")}
+    for attrs in law_nodes:
+        law = attrs.get("law")
+        if not law or not attrs.get("controls"):
+            continue
+        params = law.setdefault("parameters", {})
+        for col in attrs["controls"]:
+            if col in by_column:
+                params[f"chan_{col}"] = float(by_column[col])
+
+
+def _port_attributes(channels, flow):
+    """The DE-9's head: a socket whose in-row ports are the lanes."""
+    import servo_chip
+    return {"protocol": "Sony 9-pin RS-422", "channels": channels, "control_label": "AUTOMATION",
+            "carries": "automation", "flow": flow, "connector_flow": flow,
+            "law_ports": [{"name": n, "carries": n, "flow": flow} for n, _f in servo_chip.lane_ports()]}
+
+
 def fit(machine):
     """Servos behind every control and the automation port on the back:
     the machine, fitted in place. A machine with no controls, no back, or
@@ -201,6 +224,7 @@ def fit(machine):
     if attrs is None:
         machine.attributes = attrs = {}
     attrs["automation_channels"] = channels
+    _assign_channels([p.attributes for p in machine.parts], channels)
     if spot is None:
         attrs["automation_port"] = "no room on the back"
         return machine
@@ -211,8 +235,7 @@ def fit(machine):
                      gender="female", mount="panel", pinout=SONY_9PIN)
     head = port[0]
     head.part_role = "automation-port"
-    head.attributes.update({"protocol": "Sony 9-pin RS-422", "channels": channels,
-                            "control_label": "AUTOMATION", "carries": "automation", "flow": "in", "connector_flow": "in"})
+    head.attributes.update(_port_attributes(channels, "in"))
     machine.parts += port
     machine.lines.append(_contact(f"{ident}.back_holds_automation", back.identity, head.identity))
     return machine
@@ -254,6 +277,7 @@ def _fit_assembly(machine):
                          "column": c.node.get("law_column") or c.node.get("control_role"),
                          "servo": c.node["servo"], "positions": list(c.node.get("control_positions") or [])})
     doc["automation_channels"] = channels
+    _assign_channels(doc["nodes"], channels)
     back = next((n for n in doc["nodes"] if n.get("hull") == "back-panel"), None)
     if back is not None:
         host = Machine(identity="probe", label="")
@@ -273,8 +297,7 @@ def _fit_assembly(machine):
             port = cbin.dsub(f"{root}.automation", (x, y, face), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="E",
                              gender="female", mount="panel", pinout=SONY_9PIN)
             port[0].part_role = "automation-port"
-            port[0].attributes.update({"protocol": "Sony 9-pin RS-422", "channels": channels,
-                                       "control_label": "AUTOMATION", "carries": "automation", "flow": "in", "connector_flow": "in"})
+            port[0].attributes.update(_port_attributes(channels, "in"))
             extra.parts += port
     g = extra.build_graph()
     doc["nodes"] += g["nodes"]

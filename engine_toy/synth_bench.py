@@ -30,22 +30,23 @@ PATCHES = [("mix_to_fft", "osc/matrix/matrix-cell.output_1.centre",
             "fft/fft-analyser.input.centre", 0.35)]
 
 
-def bench(cabled=True):
+def bench(cabled=True, analyser=True):
     import automator_parts
     import lcd_display
     import synth_rack_parts
     osc = synth_rack_parts.triple_oscillator(frequencies=(110.0, 165.0, 55.0), rack=False)
     lane = next(c for c in osc.document["automation_channels"] if c["control"] == "osc_3/knob_coarse")
     auto = automator_parts.automator(channels=[lane["channel"]] + [0] * (automator_law.LANES - 1), rack=False)
-    return stacked_bench(
+    b = stacked_bench(
         "synth-bench", "Synth bench",
         "The automator, the triple oscillator and the FFT analyser on a bench: the mix into "
         "the analyser, automator lane 1 sweeping oscillator 3's COARSE knob.",
-        [("automator", auto), ("osc", osc), ("fft", lcd_display.fft_analyser(rack=False))],
-        PATCHES, cabled=cabled,
-        setup={"automation_link": {"from": "automator/automator.automation_out",
-                                   "to": "osc (triple oscillator automation port)",
-                                   "lane_1_channel": lane["channel"], "drives": lane["control"]}})
+        [("automator", auto), ("osc", osc)] + ([("fft", lcd_display.fft_analyser(rack=False))] if analyser else []),
+        PATCHES if analyser else [], cabled=cabled)
+    b.document["automation_link"] = {"from": "automator/automator.automation_out",
+                                     "to": "osc (triple oscillator automation port)",
+                                     "lane_1_channel": lane["channel"], "drives": lane["control"]}
+    return b
 
 
 def _oscillators():

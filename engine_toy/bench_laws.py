@@ -45,6 +45,7 @@ import importlib
 
 import sympy as sp
 
+import law_prefix  # noqa: F401  (insert law modules: <module>__<prefix>)
 import modular_assembly as modular
 
 #: columns every instrument shares: the bench's step
@@ -63,6 +64,11 @@ KIND_PARAMETERS = {
     "power-strip": lambda: {**importlib.import_module("power_strip_law").PARAMS,
                             **importlib.import_module("ground_law").PARAMS},
     "rack-cabinet": lambda: dict(importlib.import_module("rack_cabinet").PARAMS),
+    "automator": lambda: dict(importlib.import_module("automator_law").PARAMS),
+    # assembled machines: their chips' own PARAMS (each law node's module) are their operating point
+    "triple-oscillator": dict,
+    "matrix-mixer": dict,
+    "fft-analyser": dict,
 }
 
 
@@ -244,6 +250,16 @@ def bench_laws(machine) -> dict:
                 binding[own] = binding.get(to, to)
                 cables.append({"cable": f"{n['identity']}:closure", "from": binding[own], "to": own,
                                "closure": True})
+    # a board's traces: a chip's column read from another chip's column on the
+    # same machine (the triple oscillator's matrix inputs from its cells' outputs)
+    for n in graph["nodes"]:
+        traces = (n.get("law") or {}).get("traces")
+        if traces:
+            p = _placement(n["identity"], placed)
+            for reads, from_ in traces.items():
+                binding.setdefault(column(p, reads), column(p, from_))
+                cables.append({"cable": f"{n['identity']}:trace", "from": column(p, from_),
+                               "to": column(p, reads), "trace": True})
     laws = {key: [_rename(eq, key[0], binding) for eq in eqs] for key, eqs in raw.items()}
     io = {key: ({str(f) for eq in eqs for f in eq.rhs.free_symbols},
                 {modular._column(eq.lhs): str(eq.lhs).endswith("_next") for eq in eqs})
