@@ -221,8 +221,10 @@ def instrument_builders() -> dict:
     import light_modifiers
     import photo_cabinet
     import ups_parts
+    import battery_pack
+    import car_battery
     import synth_bench
-    found = {**flash_parts.FLASH_PARTS, **hot_light_parts.HOT_LIGHT_PARTS, **light_modifiers.MODIFIER_PARTS, **photo_cabinet.PHOTO_CABINET_PARTS, **ups_parts.UPS_PARTS, **automator_parts.AUTOMATOR_PARTS, **synth_bench.SYNTH_BENCH_PARTS, **connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
+    found = {**flash_parts.FLASH_PARTS, **hot_light_parts.HOT_LIGHT_PARTS, **light_modifiers.MODIFIER_PARTS, **photo_cabinet.PHOTO_CABINET_PARTS, **ups_parts.UPS_PARTS, **battery_pack.BATTERY_PACK_PARTS, **car_battery.CAR_BATTERY_PARTS, **automator_parts.AUTOMATOR_PARTS, **synth_bench.SYNTH_BENCH_PARTS, **connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
             **amplifier_parts.AMPLIFIER_PARTS, **lcd_display.LCD_PARTS, **vu_meter_parts.VU_METER_PARTS,
             **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}

@@ -9,9 +9,11 @@ lead from the first - post; both leads behind the rack and in at its open
 back to one grey SB50 housing mated on the UPS's EXT BATTERY port.
 
 `bank_and_harness(doc)` places it all from where the rack's ports are (a
-racked_bench `extras`). `string_source(harness, bank)` is what the string
-looks like from the UPS's port: its open-circuit volts and its resistance,
-cells (battery_cells.CellBank) plus copper (the harness's schema).
+racked_bench `extras`). `ExternalString` / `ExternalPacks` are what the UPS's
+port sees: groups of batteries in parallel, each its cells (one batched
+battery_cells.CellBank) plus its copper (the harness's schema).
+`pack_cables(doc, n)` cables racked expansion packs (battery_pack) to the
+port, chained.
 """
 from __future__ import annotations
 
@@ -36,23 +38,28 @@ def _box(doc):
     return (pts - half).min(axis=0), (pts + half).max(axis=0)
 
 
-def _port(doc):
-    """The UPS's EXT BATTERY housing in the rack: (its face centre, its outward axis, {"+": contact, "-":
-    contact} identities and face points)."""
+def _housing(doc, house):
+    """An SB50 housing on a back panel: (its face centre, its outward axis, {"+": (contact identity, face
+    point), "-": ...})."""
     nodes = {n["identity"]: n for n in doc["nodes"]}
-    house = next((n for n in doc["nodes"] if n["identity"].endswith(".external_battery")
-                  and n.get("part_role") == "dc-connector"), None)
-    if house is None:
-        raise ValueError("the rack has no UPS with an external battery port")
-    axis = np.asarray(house["keyed_axis"], float)           # into the UPS
+    axis = np.asarray(house["keyed_axis"], float)           # into the machine
     face = np.asarray(house["reference_position"], float) - axis * 0.5 * cbin.SB50["length"]
     contacts = {}
-    for k, polarity in ((1, "+"), (0, "-")):                # the panel's red-lead side is +
+    for k, polarity in ((1, "+"), (0, "-")):                # the red-lead side is +
         ident = f"{house['identity']}.contact_{k}"
         c = np.asarray(nodes[ident]["reference_position"], float)
         c = c - axis * (c - face) @ axis                    # onto the face
         contacts[polarity] = (ident, c)
     return face, -axis, contacts
+
+
+def _port(doc):
+    """The UPS's EXT BATTERY housing in the rack (as _housing)."""
+    house = next((n for n in doc["nodes"] if n["identity"].endswith(".external_battery")
+                  and n.get("part_role") == "dc-connector"), None)
+    if house is None:
+        raise ValueError("the rack has no UPS with an external battery port")
+    return _housing(doc, house)
 
 
 def bank_and_harness(doc, *, count=4, gauge=6, fuse=60):
@@ -101,33 +108,92 @@ def bank_and_harness(doc, *, count=4, gauge=6, fuse=60):
     return out
 
 
-def string_source(schema: dict, bank: battery_cells.CellBank, count=4):
-    """The string as the UPS's port sees it: (open-circuit volts, series resistance): each battery's open
-    circuit and internal resistance from the cell law's state, the harness's copper and contacts (its schema,
-    as the harness machine carries it)."""
-    names = [f"battery_{k}" for k in range(count)]
-    ocv = sum(bank.open_circuit(n) for n in names)
-    cells = sum(b.r_ohm for n, b, _first, _rows in bank.batteries if n in names)
-    copper = sum(e["ohm"] for c in schema["cables"] for e in c["elements"])
-    return float(ocv), float(cells + copper)
+class ExternalBatteries:
+    """PROTOTYPE: what is on a UPS's EXT BATTERY port (ups_circuit.UPS(external=...)): groups in parallel,
+    each batteries in series and the copper between them and the port (cells, cables and contacts from the
+    harness's schema). All the batteries' cells are rows of one CellBank (the batched cell law). source() is
+    what the port sees: (open circuit, ohms); draw(amps, dt) shares the port's current among the groups by
+    their open circuits and resistances, and steps every cell by its group's current (+ discharging)."""
 
-
-class ExternalString:
-    """PROTOTYPE: the string on a UPS's EXT BATTERY port (ups_circuit.UPS(external=...)): its batteries' cells
-    in one CellBank (the batched cell law), its harness's schema. source() is what the port sees; draw(amps,
-    dt) steps every cell by the string's current (+ discharging)."""
-
-    def __init__(self, schema: dict, count=4, kind="car-group-31", soc=1.0):
-        self.schema, self.count = schema, count
+    def __init__(self, groups, soc=1.0):
+        self.groups = [dict(g) for g in groups]           # {"batteries": [(name, kind)], "ohm": copper}
         self.bank = battery_cells.CellBank()
-        for k in range(count):
-            self.bank.add(f"battery_{k}", battery_cells.BATTERIES[kind], soc)
+        for g in self.groups:
+            for name, kind in g["batteries"]:
+                self.bank.add(name, battery_cells.BATTERIES[kind], soc)
+
+    def _group(self, g):
+        v = sum(self.bank.open_circuit(n) for n, _k in g["batteries"])
+        r = sum(battery_cells.BATTERIES[k].r_ohm for _n, k in g["batteries"]) + g["ohm"]
+        return v, r
 
     def source(self):
-        return string_source(self.schema, self.bank, self.count)
+        vr = [self._group(g) for g in self.groups]
+        conductance = sum(1.0 / r for _v, r in vr)
+        return float(sum(v / r for v, r in vr) / conductance), float(1.0 / conductance)
 
     def draw(self, amps, dt):
-        self.bank.step({f"battery_{k}": amps for k in range(self.count)}, dt)
+        vr = [self._group(g) for g in self.groups]
+        conductance = sum(1.0 / r for _v, r in vr)
+        port = (sum(v / r for v, r in vr) - amps) / conductance
+        currents = {}
+        for g, (v, r) in zip(self.groups, vr):
+            for name, _k in g["batteries"]:
+                currents[name] = (v - port) / r
+        self.bank.step(currents, dt)
+        return currents
+
+
+def copper(schema, cables=None):
+    """A harness's copper and contacts (ohm), all its cables' elements or those named."""
+    return sum(e["ohm"] for c in schema["cables"] if cables is None or c["name"] in cables for e in c["elements"])
+
+
+def ExternalString(schema, count=4, kind="car-group-31", soc=1.0):
+    """The car battery string: one group, `count` batteries in series, the harness's copper."""
+    return ExternalBatteries([{"batteries": [(f"battery_{k}", kind) for k in range(count)],
+                               "ohm": copper(schema)}], soc)
+
+
+def ExternalPacks(schema, models, soc=1.0):
+    """Rack packs chained on the port: pack k's group is its battery and every cable between it and the UPS
+    (pack_cable_0 .. pack_cable_k)."""
+    return ExternalBatteries([{"batteries": [(f"pack_{k}", model)],
+                               "ohm": copper(schema, {f"pack_cable_{j}" for j in range(k + 1)})}
+                              for k, model in enumerate(models)], soc)
+
+
+def pack_cables(doc, count, *, gauge=6):
+    """The SB50 jumper cables of `count` racked packs (placed "pack_0".."pack_{count-1}"): the UPS's port to
+    pack 0's TO UPS, each pack's CHAIN to the next one's TO UPS. Each a red and a black conductor with an SB50
+    housing mated at each end, looping out behind the rack."""
+    houses = {n["identity"]: n for n in doc["nodes"] if n.get("part_role") == "dc-connector"}
+
+    def pack_house(k, index):
+        return next(n for i, n in houses.items() if i.startswith(f"pack_{k}/") and i.endswith(f".sb50_{index}"))
+
+    ends = [(_port(doc), pack_house(0, 0))] + [(_housing(doc, pack_house(k - 1, 1)), pack_house(k, 0))
+                                              for k in range(1, count)]
+    cables, plugs = [], []
+    for k, (a, house_b) in enumerate(ends):
+        b = _housing(doc, house_b)
+        name = f"pack_cable_{k}"
+        for side, (face, axis, _c) in (("a", a), ("b", b)):
+            plugs += cbin.anderson_sb50(f"{name}.sb50_{side}", face, axis, colour="grey", gauge_awg=gauge,
+                                        cable=False)
+        for polarity, colour, lift in (("+", "red", 0.0), ("-", "black", 0.012)):
+            la = a[2][polarity][1] + a[1] * cbin.SB50["length"]
+            lb = b[2][polarity][1] + b[1] * cbin.SB50["length"]
+            out = 0.09 + lift
+            route = [la + a[1] * out, lb + b[1] * out]
+            cables.append(cf.build(cf.CableSpec(
+                f"{name}{'+' if polarity == '+' else '-'}", cf.Conductor(name, gauge, colour),
+                (cf.End("sb50-contact", tuple(la), tuple(a[1]), a[2][polarity][0], polarity),
+                 cf.End("sb50-contact", tuple(lb), tuple(b[1]), b[2][polarity][0], polarity)),
+                route=route)))
+            cables[-1].schema["name"] = name                # both conductors are the one cable's
+    harness = cf.Harness("pack_cables", cables, connectors=plugs)
+    return [Placement("pack_cables", harness.machine("Battery pack cables"), (0.0, 0.0, 0.0))]
 
 
 def harness_schema(doc_or_machine):

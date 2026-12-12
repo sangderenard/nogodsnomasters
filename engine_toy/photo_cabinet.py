@@ -22,16 +22,24 @@ UNITS = 12
 
 
 def photo_cabinet(*, door_open_deg=0.0, cabled=True, levels=(0.85, 0.6, 0.3, 1.0), ups="ups-1500-vrla",
-                  display="blue", batteries=0):
+                  display="blue", batteries=0, packs=()):
     """The cabinet, its door open `door_open_deg` degrees; `ups` the UPS
     model at its bottom (ups_parts.MODELS), or None. `batteries`: a string
     of that many car batteries on a tray beside it, wired in series to the
     UPS's EXT BATTERY port by a home-made harness (battery_harness): 4 for
-    the 1500's 48 V bus."""
+    the 1500's 48 V bus. `packs`: rack expansion packs (battery_pack.PACKS
+    names) hung under the UPS, chained to its port by SB50 cables."""
     extras = None
-    if batteries:
-        import battery_harness
-        extras = lambda doc: battery_harness.bank_and_harness(doc, count=batteries)
+    import battery_harness
+    if batteries or packs:
+        extras = lambda doc: [*(battery_harness.bank_and_harness(doc, count=batteries) if batteries else []),
+                              *(battery_harness.pack_cables(doc, len(packs)) if packs else [])]
+    floor = []
+    if packs:
+        import battery_pack
+        floor += [[(f"pack_{k}", battery_pack.battery_pack(name))] for k, name in enumerate(packs)]
+    if ups:
+        floor.append([("ups", ups_parts.ups(ups, colour=display))])
     rows = [[("dimmer", hot_light_parts.dimmer_pack(levels=list(levels), modes=[1, 1, 1, 2]))],
             [("sync", flash_parts.sync_distributor(
                 outputs=8, rack=True, channels=[1, 2, 3, 4, 5, 6, 7, 8],
@@ -42,7 +50,7 @@ def photo_cabinet(*, door_open_deg=0.0, cabled=True, levels=(0.85, 0.6, 0.3, 1.0
         "four-channel dimmer pack for the hot lights, a UPS at the bottom: the rack's strip on its "
         "battery-backed outlets, an added strip on its pass-through outlet for what needs no battery.",
         UNITS, rows, [], cabled=cabled, cabinet=door_open_deg,
-        floor_rows=[[("ups", ups_parts.ups(ups, colour=display))]] if ups else (),
+        floor_rows=floor,
         aux_strips=("ups-bypass",) if ups else (), extras=extras)
 
 
@@ -51,4 +59,5 @@ PHOTO_CABINET_PARTS = {
     "photo-cabinet": lambda: photo_cabinet(door_open_deg=0.0),
     "photo-cabinet/open": lambda: photo_cabinet(door_open_deg=100.0),
     "photo-cabinet/48v-string": lambda: photo_cabinet(door_open_deg=100.0, batteries=4),
+    "photo-cabinet/two-packs": lambda: photo_cabinet(door_open_deg=100.0, packs=("pack-48-vrla", "pack-48-vrla")),
 }
