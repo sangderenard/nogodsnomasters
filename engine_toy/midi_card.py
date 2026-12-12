@@ -208,3 +208,95 @@ def card_parts() -> list:
             ("Y1", "crystal", "16 MHz", "HC-49"),
             ("C1", "capacitor", "100n  the opto's decoupling", "disc"),
             ("C2", "capacitor", "10u 25V", "radial")]
+
+
+# ------------------------------------------------------------------------------------------- the card's chip
+SLOT_HZ = BAUD / BITS_PER_BYTE        # one byte slot: the UART's whole-byte rate, 3 125 a second
+STACK = 16                            # keys the voice holds for last-note priority
+STATE = 12 + STACK                    # the chip's state lanes (STATE_LAYOUT)
+STATE_LAYOUT = ("status", "data0", "ndata", "sysex", "velocity", "bend", "cc", "clocks", "running",
+                "clock_prev", "pulse", "depth") + tuple(f"held_{k}" for k in range(STACK))
+CLOCK_HIGH = 2.5                      # CLOCK IN's threshold (V): a master clock pulse is 0/10 V
+PULSE_SLOTS = 16                      # CLOCK OUT's pulse width in slots (5 ms)
+
+
+CC_NUMBERS = (1, 2, 7, 11, 74)         # the CC switch: MOD WHEEL, BREATH, VOLUME, EXPRESSION, CUTOFF
+BEND_RANGES = (2, 7, 12)               # the BEND switch: semitones each way
+
+
+def interface_chip(midi_in, clock_in, state, channel, cc_select, bend_select):
+    """The MIDI interface's MCU, one byte slot a call (a Python chip: nodus's Python row runs it at SLOT_HZ).
+
+    midi_in    the byte the UART received this slot, -1 for none
+    clock_in   the master clock's CLOCK OUT (V): each rising edge sends a MIDI clock byte
+    state      STATE_LAYOUT, carried
+    channel, cc_select, bend_select  the front panel's switches: CHANNEL (0 omni, 1 .. 16), CC (CC_NUMBERS's
+               position), BEND (BEND_RANGES's position)
+    returns (pitch_code, gate_code, velocity_code, bend_code, cc_code, clock_code, run_code, midi_out, midi_thru,
+    state): the DAC counts the output law turns to volts, CLOCK OUT and RUN as levels, the MCU's byte for the OUT
+    jack (a MIDI clock on each CLOCK IN edge; -1 for none), and THRU's byte, the input echoed by the 74HC14 in
+    hardware (the MCU never touches it: nothing it sends can crowd THRU out)."""
+    s = [int(v) for v in state] if len(state) == STATE else [0] * STATE
+    if len(state) != STATE:
+        s[5] = 8192
+    status, data0, ndata, sysex, velocity, bend, cc, clocks, running, clock_prev, pulse, depth = s[:12]
+    held = s[12:12 + depth]
+    b = int(midi_in)
+    channel = int(channel)
+    cc_number = CC_NUMBERS[min(max(int(cc_select), 0), len(CC_NUMBERS) - 1)]
+    span = float(BEND_RANGES[min(max(int(bend_select), 0), len(BEND_RANGES) - 1)])
+
+    def wanted(st):
+        return channel == 0 or (st & 0x0F) + 1 == channel
+
+    if 0 <= b <= 0xFF:
+        if b >= 0xF8:
+            if b == CLOCK and running:
+                clocks += 1
+                pulse = PULSE_SLOTS                              # CLOCK OUT at 24 PPQN: the rack's own clock
+            elif b == START:
+                running, clocks = 1, 0
+            elif b == CONTINUE:
+                running = 1
+            elif b == STOP:
+                running = 0
+        elif b == SYSEX:
+            sysex, status = 1, 0
+        elif sysex and not b & 0x80:
+            pass
+        elif b & 0x80:
+            sysex = 0
+            status, ndata = (0, 0) if b >= 0xF0 else (b, 0)
+        elif status:
+            kind = status & 0xF0
+            if ndata == 0 and DATA_BYTES.get(kind, 2) == 2:
+                data0, ndata = b, 1
+            else:
+                a, v = (data0, b) if ndata else (b, 0)
+                ndata = 0
+                if wanted(status):
+                    if kind == NOTE_ON and v > 0:
+                        held = [k for k in held if k != a][-(STACK - 1):] + [a]
+                        velocity = v
+                    elif kind in (NOTE_ON, NOTE_OFF):
+                        held = [k for k in held if k != a]
+                    elif kind == BEND:
+                        bend = v << 7 | a
+                    elif kind == CC and a == cc_number:
+                        cc = v
+    rising = clock_in > CLOCK_HIGH and not clock_prev
+    clock_prev = int(clock_in > CLOCK_HIGH)
+    out = CLOCK if rising else -1
+    thru = b if 0 <= b <= 0xFF else -1
+    pulse = max(0, pulse - 1)
+
+    def code(v):
+        return int(round(max(0.0, min(DAC_VOLTS, v)) / DAC_VOLTS * DAC_FULL))
+    bend_st = (bend - 8192) / 8192 * span
+    key = held[-1] if held else None
+    pitch = code(((key if key is not None else LOWEST_KEY) - LOWEST_KEY + bend_st) / 12.0)
+    state_out = [status, data0, ndata, sysex, velocity, bend, cc, clocks, running, clock_prev, pulse, len(held),
+                 *held, *[0] * (STACK - len(held))]
+    return (pitch, DAC_FULL if key is not None else 0, code(velocity / 127 * DAC_VOLTS),
+            code(5.0 + (bend - 8192) / 8192 * 5.0), code(cc / 127 * DAC_VOLTS),
+            DAC_FULL if pulse else 0, DAC_FULL if running else 0, out, thru, state_out)
