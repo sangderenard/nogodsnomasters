@@ -97,8 +97,8 @@ The user asked for all three kinds, each labelled honestly:
 
 ## Handing back
 
-* **Where it is:** everything above is on workspace `claude/vu-bake-amber`; review `d9dfad34` (head `f508a23c`)
-  holds all of it, every earlier review of the branch already landed. Once it lands it is on `nogodsnomasters`:
+* **Where it is:** everything above is on workspace `claude/vu-bake-amber`; the branch's newest open review holds
+  all of it (every earlier review of the branch has landed). Once it lands it is on `nogodsnomasters`:
   merge that into `claude/great-wright-fv56a8` to pick it up. Turing (`claude/machine-page-facing`) and nodus
   (`claude/machine-shell`) have nothing unsubmitted.
 * **Yours again, as listed in your continuation:** items 2 (shutter, flash pack inputs), 4, 6, 11 to 14, 17, and
