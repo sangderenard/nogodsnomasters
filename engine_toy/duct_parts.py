@@ -18,7 +18,7 @@ import connector_bin as cbin
 
 INCH = 0.0254
 #: nominal round duct sizes: name -> collar outside diameter (m)
-SIZES = {'3"': 3 * INCH, '4"': 4 * INCH, '5"': 5 * INCH, '6"': 6 * INCH, '8"': 8 * INCH}
+SIZES = {'2"': 2 * INCH, '3"': 3 * INCH, '4"': 4 * INCH, '5"': 5 * INCH, '6"': 6 * INCH, '8"': 8 * INCH}
 #: flex duct: the wall's thickness and the wire's pitch
 FLEX_WALL, FLEX_PITCH = 0.0015, 0.025
 #: inline fans by size: (body diameter, body length, flow m3/s at free air, watts)
@@ -35,6 +35,29 @@ def _frame(axis):
 
 def radius(size):
     return 0.5 * SIZES[size]
+
+
+def fit_vent(m, *, name="vent", size='2"', at=None, label="VENT", from_right=0.062):
+    """A sequenced extraction vent on `m`'s back: a small fan in the back panel pulling the machine's own air out
+    through a collar a duct slips over, toward the fume extractor's inlet. The fan is a control (`setting`
+    vent, a switch: PUT /controls/vent on its REST manifest), so the job turns it on only for the steps that need
+    it: a bath left to vent all the time would evaporate. Fit before the machine's RJ45 (its manifest)."""
+    import connector_grid
+    import cooling_parts
+    import print_labels
+    (x0, x1, y0, y1), back = connector_grid.back_region(m)
+    x, y = at if at is not None else (x1 - from_right, y1 - 0.034)
+    fan_size = 0.040 if SIZES[size] < 0.06 else 0.060
+    fan = cooling_parts.fan(m.identity, name, (x, y, back + 0.012), (0.0, 0.0, -1.0), fan_size)
+    fan[0].attributes.update({"setting": name, "control_role": "switch", "control_label": label,
+                              "vent": {"size": size, "sequenced": True,
+                                       "note": "on only for the steps that make fumes"}})
+    m.parts += fan
+    m.parts.append(collar(f"{m.identity}.{name}_collar", (x, y, back), (0.0, 0.0, -1.0), size, length=0.030))
+    m.parts[-1].attributes["duct_collar"] = {"size": size, "vent": name, "flow": "out"}
+    m.parts.append(print_labels.decal(f"{m.identity}.{name}_label", label, (x, y - radius(size) - 0.007, back - 0.0001),
+                                      (-1.0, 0.0, 0.0), (0.0, 0.0, -1.0), 0.0024, ink="pad-white"))
+    return fan[0]
 
 
 def clamp(identity, at, axis, size):
@@ -176,6 +199,19 @@ def fume_run(doc, *, collar_of="fume", ceiling_m=0.75, size='4"'):
     port = duct_port("ceiling_port", (x, ceiling, z), (0.0, -1.0, 0.0), size)
     port_end = np.array([x, ceiling - 0.040, z])
     parts = flex_duct("fume_duct", [end, (x, end[1], z + 0.06), (x, end[1] + 0.06, z), inlet], size)
+    # the hoods: each machine's sequenced vent to one of the extractor's inlets, in lanes nearer the rack
+    vents = sorted((n for n in nodes if (n.get("duct_collar") or {}).get("flow") == "out"),
+                   key=lambda n: -n["reference_position"][1])
+    inlets = sorted((n for n in nodes if n.get("placement") == collar_of and
+                     (n.get("duct_collar") or {}).get("flow") == "in"), key=lambda n: n["reference_position"][0])
+    lane0 = min(backs) - 0.035
+    for k, (v, i) in enumerate(zip(vents, inlets)):
+        a_ = np.asarray(v["reference_position"]) - np.array([0.0, 0.0, 0.030])
+        b_ = np.asarray(i["reference_position"]) - np.array([0.0, 0.0, 0.030])
+        zl = lane0 - 0.004
+        s_ = i["duct_collar"]["size"]
+        parts += flex_duct(f"hood_duct_{k}", [a_, (a_[0], a_[1], zl + 0.03), (a_[0], a_[1] - 0.03 * np.sign(a_[1] - b_[1]), zl),
+                                             (a_[0], b_[1], zl), (b_[0], b_[1], zl), (b_[0], b_[1], b_[2] - 0.02), b_], s_)
     parts += flex_duct("fume_duct_up", [outlet, port_end], size)
     m = _machine("fume_ducting", "Fume ducting", f"{size} flex duct from the fume extractor through an inline fan "
                  "to a ceiling port.")

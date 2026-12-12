@@ -256,6 +256,7 @@ def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0)):
               knobs=[("TEMP", 0.6), ("TIME", 0.35)],
               buttons=[("EXPOSE", False), ("DEVELOP", False), ("ETCH", True), ("RINSE", False), ("DRAIN", False)],
               lcd=[f"{mode.upper()} 45C  LVL {int(level * 100)}%", "ETCH 06:40 /12:00"])
+    duct_parts.fit_vent(m)
     server_parts.fit_rj45(m)
     m.parts.append(_label(f"{ident}.name", "ETCHER", cx - 0.185, cy - half_h + 0.5 * strip, face, 0.0036))
     return m
@@ -348,6 +349,7 @@ def assembler(*, head=(0.02, 0.0), tool="pick"):
               buttons=[("HOME", False), ("PICK", tool == "pick"), ("SOLDER", tool == "solder"),
                        ("PRINT", tool == "print"), ("HOLD", False)],
               lcd=[f"{tool.upper():6s} X{head[0] * 1000:+.0f} Z{head[1] * 1000:+.0f}", "PART 23/61  U4"])
+    duct_parts.fit_vent(m, from_right=0.122)   # its run beside the etcher's
     server_parts.fit_rj45(m)
     m.parts.append(_label(f"{ident}.name", "ASSEMBLY", cx - 0.180, cy - half_h + 0.5 * strip, face, 0.0034))
     return m

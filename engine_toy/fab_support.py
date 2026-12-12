@@ -226,6 +226,20 @@ def fume_extractor(*, name="fume-extractor", speed=0.6):
     # the back: a 4" (dryer-vent) collar; its duct is laid by the rack (duct_parts.fume_run)
     back = min(p.position[2] - p.half_extent_m[2] for p in m.parts if p.attributes.get("hull") == "back-panel")
     m.parts.append(duct_parts.collar(f"{name}.collar", (cx - 0.120, cy, back), (0.0, 0.0, -1.0), '4"'))
+    # the hood inlets: 2" collars the machines' sequenced vents duct into, each behind a blast gate
+    import connector_grid
+    (x0, x1, y0, y1), _b = connector_grid.back_region(m)
+    for k, x in enumerate((x1 - 0.120, x1 - 0.060)):
+        c = duct_parts.collar(f"{name}.inlet_{k}", (x, cy + 0.010, back), (0.0, 0.0, -1.0), '2"', length=0.030)
+        c.attributes["duct_collar"] = {"size": '2"', "flow": "in", "inlet": k}
+        m.parts.append(c)
+        # a blast gate on the collar: its housing, and the blade's handle standing out of its top
+        m.parts.append(_box(f"{name}.inlet_{k}_gate", (x, cy + 0.010, back - 0.010), (0.031, 0.031, 0.006),
+                            "aluminium", role="blast-gate"))
+        m.parts.append(_box(f"{name}.inlet_{k}_blade", (x, cy + 0.010 + 0.031 + 0.005, back - 0.010),
+                            (0.012, 0.005, 0.0012), "aluminium", role="blast-gate-blade",
+                            joint={"type": "prismatic", "axis": [0.0, 1.0, 0.0], "origin_offset": [0.0, 0.0, 0.0],
+                                   "limit_m": [0.0, 0.050], "value_m": 0.0, "action": "pull"}))
     server_parts.fit_rj45(m)
     return m
 
