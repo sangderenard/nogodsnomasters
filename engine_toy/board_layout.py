@@ -412,8 +412,10 @@ def gerber_copper(job: Job, layer: int):
     for (size, square), c in ap.items():
         out.append(f"D{c}*")
         for p in job.pads:
-            if (p[4], p[6]) == (size, square):
+            if (p[4], p[6]) == (size, square):       # Gerber X2: each pad flash names its part's pin
+                out.append(f"%TO.P,{p[0]},{p[1]}*%")
                 out.append(f"X{_xy(p[2])}Y{_xy(p[3])}D03*")
+                out.append("%TD*%")
     out.append(f"D{via_ap}*")
     for x, y, _n in job.vias:
         out.append(f"X{_xy(x)}Y{_xy(y)}D03*")

@@ -1,0 +1,478 @@
+"""The etcher's and the assembler's controller boards: their chips and the traces between them.
+
+Each machine's behaviour is three chips in sockets on its controller board, each a pure function whose arguments
+are its pins (pcb.py: a python chip, run by nodus's interpreted Python row; the chip programmer can replace any of
+them, in the design and in a deployed unit, with a compiled one of the same pinout):
+
+  cam       the planner: the job's files (as the network board hands them over, serial lines) and the operation
+            asked for, in; a kpath step tape (fab_kpath) out. Nothing in it knows one board: it reads the drill
+            file, the placement file, the copper's pad flashes (Gerber X2 TO.P), the board's edge, and the
+            feeder setup, and plans coordinated moves at the machine's limits.
+  motion    the motion controller: runs a kpath tape on the machine's axes, a period at a time, exactly; stops on
+            an event step and raises it until acknowledged. The same chip on both machines.
+  firmware  the front panel and the sequence: a button's edge starts an operation (latching where the axes are
+            and the knob settings for the planner), events are acknowledged when the sensors agree (a pick waits
+            for the vacuum switch), lamps show what runs, HOLD shows a wait.
+
+What the tools do to the workpiece is the machine's physics, not a chip (fab_process): a hole is where the bit
+plunged, a part goes where the nozzle let it go.
+"""
+from __future__ import annotations
+
+import csv
+import functools
+import io
+import math
+import re
+
+import fab_kpath as kp
+import pcb
+
+# --------------------------------------------------------------------------------------------- signals
+FILE = pcb.Signal("u8", frame=65536, rate_hz=1.0, meaning="file", serial=True)
+TAPE = pcb.Signal("f64", frame=120000, rate_hz=1.0, meaning="kpath-tape", serial=True)
+PERIOD_S = 0.1                                       # the controller table's tick
+CTRL = pcb.Signal("f64", rate_hz=1.0 / PERIOD_S, meaning="control")
+INT = pcb.Signal("i32", rate_hz=1.0 / PERIOD_S, meaning="control")
+BIT = pcb.Signal("bool", rate_hz=1.0 / PERIOD_S, meaning="control")
+
+
+def _lanes(x):
+    """a lane pin as nodus's Python row hands it over (its packed f64 bytes) as numbers."""
+    return list(pcb.unpack(x, "f64")) if isinstance(x, (bytes, bytearray)) else list(x)
+
+
+def _packed(values):
+    return pcb.pack([float(v) for v in values], "f64")
+
+
+def LANES(n):
+    return pcb.Signal("f64", lanes=n, rate_hz=1.0 / PERIOD_S, meaning="position")
+
+
+# --------------------------------------------------------------------------------------------- the head as built
+#: each tool's tip from the head's reference, along x (m); the head's reference sits HEAD_DZ behind the beam
+TOOLS = ("pick", "solder", "print", "drill")
+TOOL_DX = {"pick": -0.020, "solder": -0.006, "print": 0.008, "drill": 0.025}
+HEAD_DZ = 0.016
+PARK = (-0.10 - TOOL_DX["pick"], 0.04 - HEAD_DZ)     # the nozzle over the feeders' ends
+UV_DX, UV_SPAN_Z = -0.006, 0.020                     # the etcher's UV window on its head, the band it covers
+UV_HALF_X = 0.008                                    # the window's half width along its scan (each pass overscans it)
+UV_SCAN_M_S = 0.004                                  # a point under the window gets about 4 s
+ETCHER_PARK = (0.0, -0.06)
+FILL_LEVEL, DOOR_OPEN = 0.7, 55.0
+SOLDER_S_PAD, PRESS_S, DRY_S = 1.2, 0.6, 20.0
+VACUUM_SETTLE_S = 0.5                                # no part on the nozzle after this long down: a missing part
+SOAK_S = {"develop": 60.0, "rinse": 60.0}
+ETCH_S_AT_45C = 480.0
+
+#: events a tape raises (sync_id)
+E_BORE, E_TAKE, E_PLACE, E_PRESS, E_JOINT, E_HOME = 1, 2, 3, 4, 5, 6
+#: operations the firmware asks its planner for
+ASM_OPS = ("home", "drill", "pick", "solder", "print")
+ETCH_OPS = ("expose", "develop", "etch", "rinse", "drain")
+RESERVOIRS = ("developer", "etchant", "rinse")       # the etcher's tool_id when it pumps
+
+
+# --------------------------------------------------------------------------------------------- reading the files
+_XY = re.compile(r"X(-?\d+)Y(-?\d+)D0([123])")
+
+
+def _text(line):
+    return bytes(line).rstrip(b"\0").decode("utf-8", "replace")
+
+
+def edge_size(edge):
+    xy = [(int(m.group(1)) * 1e-6, int(m.group(2)) * 1e-6) for m in _XY.finditer(_text(edge))]
+    return (max(p[0] for p in xy), max(p[1] for p in xy)) if xy else (0.0, 0.0)
+
+
+def drill_hits(drill):
+    """[(x, y, diameter mm)] in the drill file's order."""
+    tools, tool, out = {}, None, []
+    for ln in _text(drill).splitlines():
+        if ln.startswith("T") and "C" in ln:
+            tools[ln.split("C")[0]] = float(ln.split("C")[1])
+        elif ln in tools:
+            tool = ln
+        elif ln.startswith("X") and "Y" in ln:
+            x, y = (float(v) for v in ln[1:].split("Y"))
+            out.append((x, y, tools.get(tool, 0.0)))
+    return out
+
+
+def placements(centroid):
+    """[(ref, package, x, y)] in the placement file's order."""
+    rows = list(csv.reader(io.StringIO(_text(centroid))))[1:]
+    return [(r[0], r[2], float(r[3]), float(r[4])) for r in rows if r]
+
+
+def pad_flashes(copper):
+    """{ref: [(x, y) mm]} from the copper layer's flashes and their Gerber X2 pin attributes (TO.P)."""
+    out, ref = {}, None
+    for ln in _text(copper).splitlines():
+        if ln.startswith("%TO.P,"):
+            ref = ln[6:].split(",")[0]
+        elif ln.startswith("%TD"):
+            ref = None
+        else:
+            m = _XY.match(ln)
+            if m and m.group(3) == "3" and ref:
+                out.setdefault(ref, []).append((int(m.group(1)) * 1e-6, int(m.group(2)) * 1e-6))
+    return out
+
+
+def feeder_setup(setup):
+    """[(stock key, x, z)]: the feeder setup file, each place a part is taken from, in head frame (m from the
+    plate's centre, the nozzle's tip)."""
+    rows = list(csv.reader(io.StringIO(_text(setup))))[1:]
+    return [(r[0], float(r[1]), float(r[2])) for r in rows if r]
+
+
+def _tour(points):
+    left, out, cur = list(points), [], (0.0, 0.0)
+    while left:
+        k = min(range(len(left)), key=lambda i: (left[i][0] - cur[0]) ** 2 + (left[i][1] - cur[1]) ** 2)
+        cur = left.pop(k)
+        out.append(cur)
+    return out
+
+
+def package_key(package):
+    import stock
+    return stock.key_of(package)
+
+
+# --------------------------------------------------------------------------------------------- the planners
+def _on_board(size, tool, xy):
+    """(hx, hz) that puts `tool`'s tip over a board point (mm from its lower left), the board centred on the plate,
+    its x across, its y toward the back."""
+    w, h = size
+    return {"hx": 1e-3 * (xy[0] - 0.5 * w) - TOOL_DX[tool], "hz": -1e-3 * (xy[1] - 0.5 * h) - HEAD_DZ}
+
+
+def _at_source(tool, x, z):
+    return {"hx": x - TOOL_DX[tool], "hz": z - HEAD_DZ}
+
+
+@functools.lru_cache(maxsize=16)
+def _plan_assembler(drill, centroid, edge, copper, setup, op, request, item, origin, speed, lim):
+    v_xy, a_xy, v_down, a_down, feed = lim
+    scale = 0.25 + 1.5 * speed
+    t = kp.Tape(("hx", "hz", "down"), origin, serial=request)
+    name = ASM_OPS[op - 1] if 1 <= op <= len(ASM_OPS) else ""
+    size = edge_size(edge)
+    parts = placements(centroid)
+    feeders = feeder_setup(setup)
+    where = {k: (x, z) for k, x, z in feeders}
+    token = {k: j for j, (k, _x, _z) in enumerate(feeders)}
+
+    def go(target):
+        t.move(target, v_xy * scale, a_xy)
+
+    def down(to, v=None):
+        t.move({"down": to}, v or v_down, a_down)
+
+    def select(tool, mode=kp.TOOL_OFF):
+        down(0.0)
+        t.set_tool(mode=mode, tool_id=TOOLS.index(tool), power=1.0 if mode else 0.0)
+
+    if name == "home":
+        select("pick")
+        go({"hx": PARK[0], "hz": PARK[1]})
+        t.event(E_HOME)
+    elif name == "drill" and size[0] > 0:
+        hits = drill_hits(drill)
+        select("drill", kp.TOOL_SPINDLE)
+        order = _tour([(x, y) for x, y, _d in hits])
+        index = {(x, y): k for k, (x, y, _d) in enumerate(hits)}
+        for x, y in order:
+            go(_on_board(size, "drill", (x, y)))
+            down(1.0, feed)                                # the plunge, at its feed
+            t.event(E_BORE, index[(x, y)])
+            down(0.0)
+        vias = _tour([(x, y) for x, y, d in hits if abs(d - 0.5) < 1e-6])
+        if vias and "rivet" in where:
+            select("pick")
+            for x, y in vias:
+                t.set_tool(mode=kp.TOOL_VACUUM)
+                go(_at_source("pick", *where["rivet"]))
+                down(1.0)
+                t.event(E_TAKE, token["rivet"])
+                down(0.0)
+                go(_on_board(size, "pick", (x, y)))
+                down(1.0)
+                t.dwell(PRESS_S)
+                t.event(E_PRESS, index[(x, y)])
+                t.set_tool(mode=kp.TOOL_OFF)
+                down(0.0)
+    elif name == "pick" and 0 <= item < len(parts):
+        ref, package, x, y = parts[item]
+        key = package_key(package)
+        if key in where:
+            select("pick", kp.TOOL_VACUUM)
+            go(_at_source("pick", *where[key]))
+            down(1.0)
+            t.event(E_TAKE, token[key])
+            down(0.0)
+            go(_on_board(size, "pick", (x, y)))
+            down(1.0)
+            t.set_tool(mode=kp.TOOL_OFF)                    # vacuum off: the part let go
+            t.event(E_PLACE, item)
+            down(0.0)
+    elif name == "solder" and 0 <= item < len(parts):
+        ref = parts[item][0]
+        pads = pad_flashes(copper).get(ref, [])
+        select("solder", kp.TOOL_IRON)
+        for k, pad in enumerate(pads):
+            go(_on_board(size, "solder", pad))
+            down(1.0)
+            t.dwell(SOLDER_S_PAD)                           # the wire feeding into the joint
+            t.event(E_JOINT, item)
+            down(0.0)
+    return t.pack(), len(t.steps)
+
+
+def assembler_cam(drill, centroid, edge, copper, setup, op, request, item, origin, speed,
+                  v_xy, a_xy, v_down, a_down, feed):
+    """The assembler's planner. op: 0 none, else ASM_OPS index + 1; item: the placement file's row (pick,
+    solder). Returns (tape, steps, parts)."""
+    if op == 0 or request == 0:
+        return b"", 0, len(placements(centroid)) if centroid else 0
+    tape, steps = _plan_assembler(bytes(drill), bytes(centroid), bytes(edge), bytes(copper), bytes(setup),
+                                  int(op), int(request), int(item), tuple(round(v, 9) for v in _lanes(origin)),
+                                  round(float(speed), 6), (v_xy, a_xy, v_down, a_down, feed))
+    return tape, steps, len(placements(centroid))
+
+
+@functools.lru_cache(maxsize=16)
+def _plan_etcher(edge, op, request, origin, temp, lim):
+    v_door, v_pump, v_head, a_head = lim
+    t = kp.Tape(("door", "level", "hx", "hz"), origin, serial=request)
+    name = ETCH_OPS[op - 1] if 1 <= op <= len(ETCH_OPS) else ""
+    shut = lambda: t.move({"door": 0.0}, v_door, 2 * v_door)              # noqa: E731
+    open_ = lambda: t.move({"door": DOOR_OPEN}, v_door, 2 * v_door)       # noqa: E731
+    if name == "expose":
+        w, h = (1e-3 * v for v in edge_size(edge))
+        shut()
+        passes = max(1, math.ceil(h / UV_SPAN_Z))
+        for k in range(passes):                            # back and forth, a band a pass
+            z = -h * ((k + 0.5) / passes - 0.5) - HEAD_DZ
+            xs = (-0.5 * w - UV_HALF_X - UV_DX, 0.5 * w + UV_HALF_X - UV_DX)
+            a, c = xs if k % 2 == 0 else xs[::-1]
+            t.set_tool(mode=kp.TOOL_OFF, power=0.0)
+            t.move({"hx": a, "hz": z}, v_head, a_head)
+            t.set_tool(mode=kp.TOOL_UV, power=1.0)
+            t.move({"hx": c}, UV_SCAN_M_S, a_head)
+        t.set_tool(mode=kp.TOOL_OFF, power=0.0)
+        t.move({"hx": ETCHER_PARK[0], "hz": ETCHER_PARK[1]}, v_head, a_head)
+        open_()
+    elif name in ("develop", "etch", "rinse"):
+        liquid = {"develop": "developer", "etch": "etchant", "rinse": "rinse"}[name]
+        soak = (ETCH_S_AT_45C * 2.0 ** ((45.0 - (20.0 + 40.0 * temp)) / 10.0) if name == "etch" else SOAK_S[name])
+        shut()
+        t.set_tool(mode=kp.TOOL_PUMP, tool_id=RESERVOIRS.index(liquid), power=1.0)
+        t.move({"level": FILL_LEVEL}, v_pump, 4 * v_pump)
+        t.set_tool(mode=kp.TOOL_OFF, power=0.0)
+        t.dwell(soak)
+        if name != "rinse":                                # pumped back; the rinse stays till DRAIN
+            t.set_tool(mode=kp.TOOL_PUMP, power=1.0)
+            t.move({"level": 0.0}, v_pump, 4 * v_pump)
+            t.set_tool(mode=kp.TOOL_OFF, power=0.0)
+            open_()
+    elif name == "drain":
+        shut()
+        t.set_tool(mode=kp.TOOL_PUMP, tool_id=RESERVOIRS.index("rinse"), power=1.0)
+        t.move({"level": 0.0}, v_pump, 4 * v_pump)
+        t.set_tool(mode=kp.TOOL_OFF, tool_id=0, power=1.0)   # the bubblers' air over the board
+        t.dwell(DRY_S)
+        t.set_tool(power=0.0)
+        open_()
+    return t.pack(), len(t.steps)
+
+
+def etcher_cam(edge, op, request, origin, temp, v_door, v_pump, v_head, a_head):
+    """The etcher's planner: (tape, steps)."""
+    if op == 0 or request == 0:
+        return b"", 0
+    return _plan_etcher(bytes(edge), int(op), int(request), tuple(round(v, 9) for v in _lanes(origin)),
+                        round(float(temp), 6), (v_door, v_pump, v_head, a_head))
+
+
+# --------------------------------------------------------------------------------------------- the motion chip
+@functools.lru_cache(maxsize=4)
+def _tape(data):
+    return kp.unpack(data)
+
+
+def motion(tape, ack, hold, cursor, t_in, base, serial, period_s):
+    """Run the tape `period_s` further. State: the step (cursor), the time into it, where the axes were when it
+    began (base), the tape's serial. Out: where the axes are, the event raised (0: none) and its token, the
+    tool's channels, busy."""
+    base = _lanes(base)
+    got = _tape(bytes(tape)) if tape else None
+    if got is None:
+        return _packed(base), 0, 0, 0, 0, 0.0, False, cursor, t_in, _packed(base), serial
+    tser, a, s, deltas, ch = got
+    if tser != serial:                                     # a new tape: from its first step, from here
+        cursor, t_in, serial = 0, 0.0, tser
+    left = 0.0 if hold else period_s
+    event = token = 0
+    while cursor < s:
+        if ch["sync_id"][cursor]:
+            if int(ack) == cursor + 1:                     # acknowledged: on past it
+                cursor += 1
+                continue
+            event, token = int(ch["sync_id"][cursor]), int(ch["token_id"][cursor])
+            break
+        dt = ch["dt"][cursor]
+        if t_in + left >= dt:
+            left -= dt - t_in
+            for k in range(a):
+                base[k] += deltas[k][cursor]
+            cursor, t_in = cursor + 1, 0.0
+            continue
+        t_in += left
+        break
+    k_ch = min(cursor, s - 1)
+    pos = list(base)
+    if cursor < s and not ch["sync_id"][cursor] and ch["dt"][cursor] > 0:
+        f = kp.fraction(int(ch["interp_mode"][cursor]), t_in / ch["dt"][cursor])
+        pos = [base[k] + deltas[k][cursor] * f for k in range(a)]
+    busy = cursor < s
+    return (_packed(pos), event, token, int(ch["tool_mode"][k_ch]) if busy else 0, int(ch["tool_id"][k_ch]),
+            float(ch["tool_power"][k_ch]) if busy else 0.0, busy, cursor, t_in, _packed(base), serial)
+
+
+# --------------------------------------------------------------------------------------------- the firmware
+def _sequence(buttons, ops, loaded, busy, steps, pos, op, request, last, origin):
+    """Shared: a button's rising edge starts its operation when idle; the operation ends when its tape (this
+    request's) has run. Returns (op, request, last, origin, started, finished, nothing_to_do)."""
+    pressed = sum(1 << k for k, b in enumerate(buttons) if b)
+    rising = pressed & ~int(last)
+    started = finished = empty = False
+    if op == 0 and rising:
+        k = (rising & -rising).bit_length() - 1
+        op, request, origin, started = k + 1, request + 1, _lanes(pos), True
+    elif op:                                               # the planner has seen this request since the start
+        if steps == 0:
+            empty, op = True, 0
+        elif int(loaded) == request and not busy:
+            finished, op = True, 0
+    return op, request, pressed, origin, started, finished, empty
+
+
+def assembler_firmware(home, drill, pick, solder, print_, event, token, at, loaded, busy, steps, vacuum, parts,
+                       speed, pos, op, request, last, origin, speed_run, item, placed_n, soldered_n, ack, fault,
+                       waited, period_s):
+    """The assembler's panel and sequence. Pick and solder take the next part of the placement file each press;
+    a TAKE event is acknowledged only once the vacuum switch says a part is on the nozzle (till then: HOLD)."""
+    was = op
+    op, request, last, origin, started, finished, empty = _sequence(
+        (home, drill, pick, solder, print_), ASM_OPS, loaded, busy, steps, pos, op, request, last, origin)
+    if started:
+        speed_run, fault, ack = speed, 0, 0
+        name = ASM_OPS[op - 1]
+        item = placed_n if name == "pick" else (soldered_n if name == "solder" else 0)
+        if name in ("pick", "solder") and item >= parts:
+            op, fault = 0, 1                               # every part placed (or soldered) already
+    if finished:
+        name = ASM_OPS[was - 1]
+        if name == "pick":
+            placed_n += 1
+        elif name == "solder":
+            soldered_n += 1
+    if empty:
+        fault = 2                                          # the planner found nothing to do
+    waiting = False
+    if event == E_TAKE and not vacuum:
+        waited += period_s                                 # the nozzle down at the stock, the vacuum not yet made
+        waiting = waited > VACUUM_SETTLE_S                 # long enough: no part there (HOLD till there is one)
+    elif event:
+        ack, waited = at + 1, 0.0
+    lamps = [1 if op == k + 1 else 0 for k in range(len(ASM_OPS))]
+    return (*lamps, 1 if waiting else 0, op, request, last, _packed(_lanes(origin)), speed_run, item, placed_n,
+            soldered_n, ack, fault, waited)
+
+
+def etcher_firmware(expose, develop, etch, rinse, drain, loaded, busy, steps, pos, temp,
+                    op, request, last, origin, temp_run, fault):
+    op, request, last, origin, started, finished, empty = _sequence(
+        (expose, develop, etch, rinse, drain), ETCH_OPS, loaded, busy, steps, pos, op, request, last, origin)
+    if started:
+        temp_run, fault = temp, 0
+    if empty:
+        fault = 2
+    lamps = [1 if op == k + 1 else 0 for k in range(len(ETCH_OPS))]
+    return (*lamps, 0, op, request, last, _packed(_lanes(origin)), temp_run, fault)
+
+
+# --------------------------------------------------------------------------------------------- the boards
+def _pins(spec):
+    return tuple(pcb.Pin(n, d, s) for n, d, s in spec)
+
+
+def assembler_machine() -> pcb.Machine:
+    A = LANES(3)
+    cam = pcb.Chip("cam", "python", _pins([
+        ("drill", "in", FILE), ("centroid", "in", FILE), ("edge", "in", FILE), ("copper", "in", FILE),
+        ("setup", "in", FILE), ("op", "in", INT), ("request", "in", INT), ("item", "in", INT),
+        ("origin", "in", A), ("speed", "in", CTRL),
+        ("tape", "out", TAPE), ("steps", "out", INT), ("parts", "out", INT)]),
+        source="fab_chips:assembler_cam",
+        settings={"v_xy": 0.20, "a_xy": 2.0, "v_down": 2.0, "a_down": 30.0, "feed": 0.20})
+    mot = pcb.Chip("motion", "python", _pins([
+        ("tape", "in", TAPE), ("ack", "in", INT), ("hold", "in", BIT),
+        ("pos", "out", A), ("event", "out", INT), ("token", "out", INT), ("tool_mode", "out", INT),
+        ("tool_id", "out", INT), ("tool_power", "out", CTRL), ("busy", "out", BIT),
+        ("cursor", "state", INT), ("t_in", "state", CTRL), ("base", "state", A), ("serial", "state", INT)]),
+        source="fab_chips:motion", settings={"period_s": PERIOD_S})
+    fw = pcb.Chip("firmware", "python", _pins([
+        ("home", "in", BIT), ("drill", "in", BIT), ("pick", "in", BIT), ("solder", "in", BIT),
+        ("print_", "in", BIT), ("event", "in", INT), ("token", "in", INT), ("at", "in", INT),
+        ("loaded", "in", INT), ("busy", "in", BIT), ("steps", "in", INT), ("vacuum", "in", BIT),
+        ("parts", "in", INT), ("speed", "in", CTRL), ("pos", "in", A),
+        ("home_lamp", "out", BIT), ("drill_lamp", "out", BIT), ("pick_lamp", "out", BIT),
+        ("solder_lamp", "out", BIT), ("print_lamp", "out", BIT), ("hold_lamp", "out", BIT),
+        ("op", "state", INT), ("request", "state", INT), ("last", "state", INT), ("origin", "state", A),
+        ("speed_run", "state", CTRL), ("item", "state", INT), ("placed_n", "state", INT),
+        ("soldered_n", "state", INT), ("ack", "state", INT), ("fault", "state", INT), ("waited", "state", CTRL)]),
+        source="fab_chips:assembler_firmware", settings={"period_s": PERIOD_S})
+    traces = [pcb.Trace("cam.tape", ("motion.tape",)), pcb.Trace("cam.steps", ("firmware.steps",)),
+              pcb.Trace("cam.parts", ("firmware.parts",)),
+              pcb.Trace("motion.pos", ("firmware.pos",)), pcb.Trace("motion.event", ("firmware.event",)),
+              pcb.Trace("motion.token", ("firmware.token",)), pcb.Trace("motion.busy", ("firmware.busy",)),
+              pcb.Trace("motion.cursor", ("firmware.at",)), pcb.Trace("motion.serial", ("firmware.loaded",)),
+              pcb.Trace("firmware.op", ("cam.op",)), pcb.Trace("firmware.request", ("cam.request",)),
+              pcb.Trace("firmware.item", ("cam.item",)), pcb.Trace("firmware.origin", ("cam.origin",)),
+              pcb.Trace("firmware.speed_run", ("cam.speed",)), pcb.Trace("firmware.ack", ("motion.ack",))]
+    return pcb.Machine("assembler", [pcb.Board("controller", [cam, mot, fw], traces)], klass="normal")
+
+
+def etcher_machine() -> pcb.Machine:
+    A = LANES(4)
+    cam = pcb.Chip("cam", "python", _pins([
+        ("edge", "in", FILE), ("op", "in", INT), ("request", "in", INT), ("origin", "in", A), ("temp", "in", CTRL),
+        ("tape", "out", TAPE), ("steps", "out", INT)]),
+        source="fab_chips:etcher_cam", settings={"v_door": 40.0, "v_pump": 0.0175, "v_head": 0.10, "a_head": 1.0})
+    mot = pcb.Chip("motion", "python", _pins([
+        ("tape", "in", TAPE), ("ack", "in", INT), ("hold", "in", BIT),
+        ("pos", "out", A), ("event", "out", INT), ("token", "out", INT), ("tool_mode", "out", INT),
+        ("tool_id", "out", INT), ("tool_power", "out", CTRL), ("busy", "out", BIT),
+        ("cursor", "state", INT), ("t_in", "state", CTRL), ("base", "state", A), ("serial", "state", INT)]),
+        source="fab_chips:motion", settings={"period_s": PERIOD_S})
+    fw = pcb.Chip("firmware", "python", _pins([
+        ("expose", "in", BIT), ("develop", "in", BIT), ("etch", "in", BIT), ("rinse", "in", BIT),
+        ("drain", "in", BIT), ("loaded", "in", INT), ("busy", "in", BIT), ("steps", "in", INT), ("pos", "in", A),
+        ("temp", "in", CTRL),
+        ("expose_lamp", "out", BIT), ("develop_lamp", "out", BIT), ("etch_lamp", "out", BIT),
+        ("rinse_lamp", "out", BIT), ("drain_lamp", "out", BIT), ("hold_lamp", "out", BIT),
+        ("op", "state", INT), ("request", "state", INT), ("last", "state", INT), ("origin", "state", A),
+        ("temp_run", "state", CTRL), ("fault", "state", INT)]),
+        source="fab_chips:etcher_firmware")
+    traces = [pcb.Trace("cam.tape", ("motion.tape",)), pcb.Trace("cam.steps", ("firmware.steps",)),
+              pcb.Trace("motion.pos", ("firmware.pos",)), pcb.Trace("motion.busy", ("firmware.busy",)),
+              pcb.Trace("motion.serial", ("firmware.loaded",)),
+              pcb.Trace("firmware.op", ("cam.op",)), pcb.Trace("firmware.request", ("cam.request",)),
+              pcb.Trace("firmware.origin", ("cam.origin",)), pcb.Trace("firmware.temp_run", ("cam.temp",))]
+    return pcb.Machine("etcher", [pcb.Board("controller", [cam, mot, fw], traces)], klass="normal")

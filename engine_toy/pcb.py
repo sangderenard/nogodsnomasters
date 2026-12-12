@@ -34,8 +34,8 @@ from dataclasses import dataclass, field
 from math import ceil
 
 #: storage elements a sample-lane takes, and their storage type: a contact is a byte, c128 is paired f64
-ELEMENTS = {"bool": 1, "i32": 1, "f64": 1, "c128": 2}
-STORAGE = {"bool": "u8", "i32": "i32", "f64": "f64", "c128": "f64"}
+ELEMENTS = {"bool": 1, "i32": 1, "f64": 1, "c128": 2, "u8": 1}
+STORAGE = {"bool": "u8", "i32": "i32", "f64": "f64", "c128": "f64", "u8": "u8"}
 #: a radio trigger's air latency (the receiver's decode), added to its edge
 RADIO_LATENCY_S = 0.0003
 #: sympy: a compiled law; linear: one linear solve; nodus: a nodus row tool, table or canvas; python: a prototype
@@ -44,14 +44,16 @@ RADIO_LATENCY_S = 0.0003
 #: drives or reads), served by nodus's REST server row among every other machine's manifests
 CHIP_KINDS = ("sympy", "linear", "nodus", "python", "rest")
 #: a pin's element as a nodus Python row port type; a pin of more than one element is one Bytes port
-PYTHON_PORT = {"f64": "Float64", "i32": "Int32", "bool": "UInt8"}
+PYTHON_PORT = {"f64": "Float64", "i32": "Int32", "bool": "UInt8", "u8": "UInt8"}
 #: how a pin's elements pack into a Bytes port (little-endian, STORAGE's widths)
-PACK = {"f64": "<d", "i32": "<i", "bool": "<B"}
+PACK = {"f64": "<d", "i32": "<i", "bool": "<B", "u8": "<B"}
 
 
 def pack(values, element):
     """a pin's elements as the bytes its Bytes port carries."""
     import struct
+    if isinstance(values, (bytes, bytearray)):        # already the line's bytes (a serial signal's packet)
+        return bytes(values)
     return b"".join(struct.pack(PACK[element], v if element == "f64" else int(v)) for v in values)
 
 
@@ -70,6 +72,8 @@ class Signal:
     frame: int = 1             # samples in one packet
     rate_hz: float = 48000.0   # samples a second
     meaning: str = "voltage"   # voltage, control, spectrum, lane, ... (what a reader may assume)
+    serial: bool = False       # a serialized data line: the packet travels as its packed bytes end to end (a
+                               # file, a kpath tape), up to `frame` elements, shorter ones zero-padded by length
 
     def __post_init__(self):
         if self.element not in ELEMENTS:
@@ -368,6 +372,13 @@ def run_python_chip(chip: Chip, values: dict) -> dict:
                          f"not its {len(outs)} output ports")
     out = {}
     for (name, kind), v in zip(outs, result):
+        if kind == "Bytes" and pins[name].signal.serial:
+            n = pins[name].signal.lanes * pins[name].signal.frame * ELEMENTS[pins[name].signal.element]
+            width = {"f64": 8, "i32": 4}.get(pins[name].signal.element, 1)
+            if len(v) > n * width:
+                raise ValueError(f"chip {chip.name!r} pin {name!r}: {len(v)} bytes, over its {n * width}")
+            out[name] = bytes(v)
+            continue
         if kind == "Bytes":
             v = unpack(v, pins[name].signal.element)
             n = pins[name].signal.lanes * pins[name].signal.frame
@@ -398,7 +409,7 @@ def tick(machine: Machine, fields: dict, inputs: dict, linear: dict) -> dict:
         else:
             got = inputs.get(ref)
         if got is None:
-            got = 0.0 if n == 1 else [0.0] * n
+            got = b"" if pin.signal.serial else (0.0 if n == 1 else [0.0] * n)
         return got
 
     for name in _order(machine):

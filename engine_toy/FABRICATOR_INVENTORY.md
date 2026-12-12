@@ -112,12 +112,25 @@ worth watching, and nothing stops a later server from taking more on.
   files are read for the placement order and hole counts, but the board's mesh still comes from the layout it
   was written from (the bus's `layouts`); no machine meshes move with the process (playback, step 6).
 
-## Real motion (gantry_motion.py)
+## Behaviour on chips (fab_chips.py, fab_kpath.py)
 
-The etcher and assembler controllers no longer count down timers or pick poses: each button runs a program of
-moves on the machine's axes (trapezoidal profiles, exact at any tick) built from the job's files and the machine as
-built. A hole counts when the spindle has plunged at it; a rivet when the nozzle has pressed it into its via; a part
-is taken when the nozzle is down at its reel or pocket (the job holds there if the stock is empty) and placed when
-it comes down over its footprint and lets go; a joint when the iron has dwelt on the pad. The etcher shuts its door,
-rasters the UV window at its scan speed, pumps each liquid up and back. The render reads the axes as they are.
-UPS display board: 3831 server turns (~64 min), 297 drill hits, 95 rivets, 27 parts, 1212 mm of solder.
+The etcher and assembler each have a controller board (`fab_chips.etcher_machine()`, `assembler_machine()`, pcb
+boards) with three python chips in sockets, pure functions whose arguments are their pins, run each 0.1 s tick by
+`pcb.tick` as nodus's Python row would run them. The chip programmer can replace any of them with a compiled chip of
+the same pinout, in the design and in a deployed unit.
+
+- `cam` (planner): reads the job's files as the network board hands them over (drill file, placement file, the
+  copper layer's pad flashes by their Gerber X2 TO.P pin attributes, the board edge, the feeder setup file) and
+  writes a kpath step tape: nodus kpath's StepTape layout under its core metric schema v0.1 (per-axis deltas;
+  dt, feed_rate, interp_mode, tool_mode, tool_id, tool_power, sync_id, token_id), coordinated trapezoidal moves.
+- `motion`: runs the tape on the axes a tick at a time, exactly (EASE_IN, LINEAR, EASE_OUT steps), stopping on an
+  event step until it is acknowledged. The same chip on both machines.
+- `firmware`: buttons' rising edges start operations (latching the axes and knob settings for the planner);
+  events are acknowledged when sensors agree (a pick waits 0.5 s for the vacuum switch, then lights HOLD).
+
+`fab_process` is only the machines' physics: the UV dose each part of the board takes under the window, soak times
+under each liquid, a hole where the bit plunged, a part taken from the place under the nozzle, landing where it is
+let go, pads tinned where the iron dwells. The etcher's UV raster overscans the board by half its window.
+
+UPS display board through both machines: 3925 server turns (~65 min); 297 hits, 95 rivets, 27 parts each on its
+own footprint, 1212 mm of solder; a short display drawer held the job at DS5 until refilled.
