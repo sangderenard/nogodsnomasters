@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
+import fab_support
 import netplan
 import network
 import pcb
@@ -396,6 +397,14 @@ class Server:
                 return a
         raise KeyError(f"no machine {who}")
 
+    def _up(self, machine):
+        """Whether a machine's network port has power: off when its PDU outlet is off."""
+        values = getattr(self.bus, "values", {})
+        for k, m in fab_support.PDU_FEEDS.items():
+            if m == machine:
+                return bool(values.get(f"pdu.controls.outlet_{k}", 1))
+        return True
+
     def request(self, address, method, path, value=None):
         """A request from the server's port: refused (netplan.Unreachable) unless the switch's tables let the
         server reach the machine, then routed to the machine's pin by its manifest."""
@@ -410,6 +419,8 @@ class Server:
         spent = self.spooler.tick()
         self.deploy.tick()
         self.watchdog.tick(dt)
+        for line in self.net.tick(dt, self._up):
+            self.watchdog.log.append(f"t={self.net.clock:.0f}s net: {line}")
         if hasattr(self.bus, "step"):
             self.bus.step(dt)
         return spent

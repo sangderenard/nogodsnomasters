@@ -31,6 +31,10 @@ Names (DNS), when a server is set to host a domain:
               included (negative caching). It never copies the zone: its table is only what has been asked.
   lookup      a bare name gets the search domain appended; a name in no zone and with no upstream is SERVFAIL.
 
+Leases run on the network's clock (tick()): a machine that is up renews at half its lease (T1); one that is
+down cannot, and when its lease runs out its address is gone, its name leaves the zone and the gateway forgets
+it. When it comes back up it asks DHCP again (its reservation, if it has one, gives it the same address).
+
 Python here is the plan and its reference: the nodus side holds these tables as a row's state.
 """
 from __future__ import annotations
@@ -162,6 +166,14 @@ class Dhcp:
 
     def release(self, mac):
         self.leases.pop(mac, None)
+
+    def renew(self, mac, now):
+        lease = self.leases.get(mac)
+        if lease is None or lease.expires <= now:
+            return None
+        sub = next(s for s in self.subnets.values() if s.name == lease.subnet)
+        lease.expires = now + sub.lease_s
+        return lease
 
 
 @dataclass
@@ -361,6 +373,36 @@ class Network:
             raise
         res.cache[n] = (ip, self.clock + ttl, "NOERROR", src)
         return ip, f"forwarded to {src}, cached {ttl} s"
+
+    def tick(self, dt, up=lambda machine: True):
+        """Advance the clock by `dt`: machines that are up renew their leases at T1 (half the lease), expired
+        leases lose their address and their name, and a machine that is up with no address asks DHCP again."""
+        self.clock += dt
+        now, dhcp, log = self.clock, self.switch.dhcp, []
+        for m, pa in list(self.addresses.items()):
+            if pa.mode != "dhcp":
+                continue
+            lease = dhcp.leases.get(pa.mac) if dhcp else None
+            alive = up(m)
+            if pa.ip and lease is not None:
+                if alive and lease.expires - now <= pa.lease / 2:
+                    dhcp.renew(pa.mac, now)
+                elif lease.expires <= now:
+                    dhcp.release(pa.mac)
+                    if self.zone is not None:
+                        self.zone.unregister(pa.hostname or m)
+                    if self.switch.resolver is not None:
+                        self.switch.resolver.flush(pa.fqdn)
+                    log.append(f"{m}: lease on {pa.ip} expired")
+                    pa.ip, pa.dns, pa.domain = "", "", ""
+            elif not pa.ip and alive:
+                n = self.port_of(m)
+                fresh = self.join(m, pa.port, n)
+                log.append(f"{m}: DHCP gave {fresh.ip}")
+        if self.switch.resolver is not None:
+            self.switch.resolver.expire(now)
+        self.switch.age(now)
+        return log
 
     def machine_at(self, ip):
         return next((m for m, pa in self.addresses.items() if pa.ip == ip), None)
