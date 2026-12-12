@@ -89,3 +89,16 @@ worth watching, and nothing stops a later server from taking more on.
 4. Server spooler driving those two over the REST manifests; requests act on control columns.
 5. Programmer and winder steps; the remaining UPS boards and harnesses; PDU wiring; playback.
 6. The UPS's logic layer and live readout, on boards the rack has made.
+
+
+## Progress (2026-12-12)
+
+- **Step 1 done:** `board_layout.py` (footprints, packer, two-layer router, Gerber X2 / Excellon / centroid / BOM,
+  the board as a mesh) and `ups_display.py` (the UPS display board designed from the UPS's panel, fully routed,
+  fitted behind the panel).
+- **Server OS started:** `server_os.py`, the server board's Python chip: the disk image's files, a spooler running
+  job files of REST steps checked against the machines' contracts within the tick budget, and a walk-up shell drawn
+  on the console. `fab <board>` builds a board's job from its files. Backends: sim, WSL, Docker (the command line
+  is built; it runs on the host only when told live and the tool is there).
+- **Stand-in:** `server_os.SimBus` answers for the machines (a pressed button's lamp goes out after a few reads)
+  until the etcher's and assembler's steps run (steps 2 and 3).

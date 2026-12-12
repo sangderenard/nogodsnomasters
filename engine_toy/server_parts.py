@@ -227,10 +227,16 @@ def console(*, name="console", drawer_out=0.16, lines=None):
     text = lines or ["FABRICATOR  10.40.0.0/24", "", "SERVER     10.40.0.10  UP", "PROGRAMMER 10.40.0.20  UP",
                      "ETCHER     10.40.0.21  BATH", "ASSEMBLER  10.40.0.22  PICK", "WINDER     10.40.0.23  CUT",
                      "", "> JOBS", "  1  BOARD VOICE -> CANVAS  PASS 3/3", "> _"]
+    # the text fills the glass: a row's pitch from the rows shown, a glyph's height from the longest line
+    # (a 5x7 glyph on a 6-wide cell: a character is 6/7 of its height wide)
+    rows = max(len(text), 1)
+    pitch = min(0.0125, 0.150 / rows)
+    widest = max((len(t) for t in text), default=1)
+    height = min(0.0060, 0.62 * pitch, 0.200 / (max(widest, 1) * 6.0 / 7.0))
     for j, t in enumerate(text):
         if t:
             m.parts.append(print_labels.decal(f"{name}.screen_line_{j}", t, screen_c + Z * 0.0210
-                                              + X * -0.100 + Y * (0.070 - j * 0.0125), X, Z, 0.0060,
+                                              + X * -0.100 + Y * (0.072 - (j + 0.5) * pitch), X, Z, height,
                                               ink="laser", align="left"))
     _lamp(m, name, "monitor_power", float(screen_c[0] + 0.115), float(screen_c[1] - 0.090),
           float(screen_c[2] + 0.020), "green", True)
