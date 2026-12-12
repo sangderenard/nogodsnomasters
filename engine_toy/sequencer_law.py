@@ -26,15 +26,10 @@ import sympy as sp
 from crt_law_kit import LawSystem, s
 
 STEPS = 16
-SCALES = ("ionian", "dorian", "phrygian", "lydian", "mixolydian", "aeolian", "locrian", "harmonic_minor",
-          "melodic_minor", "pentatonic_major", "pentatonic_minor", "blues", "whole_tone", "chromatic")
-#: sequence_engine.MODAL_SCALES, for SCALES (copied so this law needs nothing from that module at run time)
-INTERVALS = {"ionian": [0, 2, 4, 5, 7, 9, 11], "dorian": [0, 2, 3, 5, 7, 9, 10], "phrygian": [0, 1, 3, 5, 7, 8, 10],
-             "lydian": [0, 2, 4, 6, 7, 9, 11], "mixolydian": [0, 2, 4, 5, 7, 9, 10],
-             "aeolian": [0, 2, 3, 5, 7, 8, 10], "locrian": [0, 1, 3, 5, 6, 8, 10],
-             "harmonic_minor": [0, 2, 3, 5, 7, 8, 11], "melodic_minor": [0, 2, 3, 5, 7, 9, 11],
-             "pentatonic_major": [0, 2, 4, 7, 9], "pentatonic_minor": [0, 3, 5, 7, 10], "blues": [0, 3, 5, 6, 7, 10],
-             "whole_tone": [0, 2, 4, 6, 8, 10], "chromatic": list(range(12))}
+import scale_rom
+#: the scales, from the scale ROM's image (scale_rom: the chip and this law hold one table)
+SCALES = scale_rom.SCALES
+INTERVALS = {k: scale_rom.table(f"scales/{k}") for k in SCALES}
 DIVS = (24, 12, 6, 3)
 NOTES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 M, A = 2147483647, 16807

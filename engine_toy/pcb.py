@@ -45,8 +45,10 @@ RADIO_LATENCY_S = 0.0003
 CHIP_KINDS = ("sympy", "linear", "nodus", "python", "rest", "memory")
 
 #: a memory chip's media: volatile (lost at power off), and how it is addressed: a heap of allocations by handle,
-#: or a file system by path (a disk holding an image, as the server's)
-MEDIA = {"sram": dict(volatile=True, by="handle"), "dram": dict(volatile=True, by="handle"),
+#: or a file system by path (a disk holding an image, as the server's); a mask ROM holds the image it was made
+#: with by path, and refuses every write after (a device's intrinsic tables: the rhythm machines' scale ROM)
+MEDIA = {"rom": dict(volatile=False, by="path", read_only=True),
+         "sram": dict(volatile=True, by="handle"), "dram": dict(volatile=True, by="handle"),
          "flash": dict(volatile=False, by="handle"), "eeprom": dict(volatile=False, by="handle"),
          "disk": dict(volatile=False, by="path")}
 #: a pin's element as a nodus Python row port type; a pin of more than one element is one Bytes port
@@ -336,8 +338,10 @@ class Memory:
         self.by = MEDIA[self.medium]["by"]
         self.cells: dict = {}
         self.last = 0
+        self.sealed = False
         for path, data in (image or {}).items():
             self.write(path, data)
+        self.sealed = MEDIA[self.medium].get("read_only", False)      # a ROM: its contents are its image
 
     @staticmethod
     def size(data) -> int:
@@ -353,6 +357,8 @@ class Memory:
         return sum(self.size(v) for v in self.cells.values())
 
     def _room(self, data, replacing=None):
+        if self.sealed:
+            raise PermissionError(f"{self.name} is a {self.medium}: read only")
         old = self.size(self.cells[replacing]) if replacing in self.cells else 0
         if self.used() - old + self.size(data) > self.capacity:
             raise MemoryError(f"{self.name}: {self.size(data)} bytes into {self.capacity - self.used() + old} free")
