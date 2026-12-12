@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import yaml
 
+import netplan
 import network
 import pcb
 
@@ -154,5 +155,5 @@ def fabricator_manifests(doc_or_meshes):
     out = []
     for machine, port, host in network.FABRICATOR:
         mesh = doc_or_meshes[machine]
-        out.append(manifest(mesh, machine, f"10.40.0.{host}", port))
+        out.append(manifest(mesh, machine, netplan.address_of(machine), port))
     return out

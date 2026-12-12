@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
+import netplan
 import network
 import pcb
 import rest_chip
@@ -156,6 +157,12 @@ class Spooler:
                     job.state = "waiting"                  # its machine is being power-cycled
                     break
                 address = self.server.address(s.machine)
+                try:
+                    self.server.net.request("server", self.server.router.machines.get(address, address))
+                except netplan.Unreachable as e:
+                    job.state = "failed"
+                    job.log.append(str(e))
+                    break
                 if s.op == "PUT":
                     self.server.request(address, "PUT", s.path, s.value)
                     if s.path == "/job":
@@ -244,6 +251,8 @@ class Watchdog:
                 st = self.server.request(self.server.address(m), "GET", "/state")
             except KeyError:
                 continue
+            except netplan.Unreachable:
+                continue                                  # not the machine's fault: the network refuses
             if isinstance(st, dict) and "beat" not in st:
                 continue                                  # it keeps no heartbeat: not watched
             beat = st.get("beat") if isinstance(st, dict) else None
@@ -358,6 +367,7 @@ class ChipDeploy:
 class Server:
     def __init__(self, manifests, bus, *, backend=None, image=None):
         self.router = rest_chip.Router(manifests)
+        self.net = netplan.fabricator()                   # addresses, the switch's tables: who reaches whom
         self.manifests = {m["machine"]: m for m in manifests}
         self.bus = bus                                    # (machine, pin, value or None) -> answer
         self.backend = backend or Backend()
@@ -382,6 +392,11 @@ class Server:
         raise KeyError(f"no machine {who}")
 
     def request(self, address, method, path, value=None):
+        """A request from the server's port: refused (netplan.Unreachable) unless the switch's tables let the
+        server reach the machine, then routed to the machine's pin by its manifest."""
+        target = self.router.machines.get(address, address)
+        if target in self.net.addresses:
+            self.net.request("server", target)
         machine, pin, v = self.router.route(address, method, path, value)
         return self.bus(machine, pin, v if method == "PUT" else None)
 
@@ -401,6 +416,8 @@ HELP = [
     "ls [dir]  cat <file>     the disk",
     "df  uname  whoami  ip    the server",
     "machines  ping <m>       the network",
+    "net  leases  macs        subnets and ACLs, DHCP, the switch",
+    "route <m>  loopback      reachability, host port map",
     "get <m> <path>           read a machine",
     "put <m> <path> <value>   drive a machine",
     "power <n> on|off         a switched outlet",
@@ -436,6 +453,8 @@ class Shell:
         self.history.append(line)
         try:
             out = self.run(line)
+        except netplan.Unreachable as e:
+            out = [f"unreachable: {e}"]
         except (KeyError, ValueError) as e:
             out = [f"error: {e.args[0] if e.args else e}"]
         if out == ["\f"]:
@@ -474,7 +493,26 @@ class Shell:
         if cmd == "whoami":
             return [USER]
         if cmd == "ip":
-            return [f"eth0  {s.address('server') if 'server' in s.manifests else '10.40.0.10'}/24"]
+            pa = s.net.addresses["server"]
+            return [f"eth0  {pa.ip}/{pa.prefix}  gw {pa.gateway}  vlan {pa.vlan}  {pa.mode}  mac {pa.mac}"]
+        if cmd == "net":
+            out = [f"{sub.name:<5} {sub.cidr:<15} vlan {sub.vlan:<3} gw {sub.gateway:<11} pool .{sub.pool[0]}-.{sub.pool[1]}"
+                   for sub in s.net.subnets]
+            out += [f"acl  {a.action:<6} {a.src:<15} -> {a.dst}" for a in s.net.switch.acl]
+            return out + [f"acl  default {s.net.switch.acl_default} (routed traffic)"]
+        if cmd == "leases":
+            return [f"{l.ip:<12} {l.mac}  {'reserved' if l.reserved else 'pool'}  {l.subnet}"
+                    for l in s.net.switch.dhcp.leases.values()] or ["no leases"]
+        if cmd == "macs":
+            wired = s.net.switch.wiring
+            return [f"port {n:<2} vlan {v:<3} {mac}  {wired.get(n, '')}"
+                    for mac, (n, v, _t) in sorted(s.net.switch.macs.items(), key=lambda t: t[1][0])]
+        if cmd == "route":
+            ok, why = s.net.reach("server", args[0])
+            return [f"server -> {args[0]}: {'reachable' if ok else 'UNREACHABLE'}: {why}"]
+        if cmd == "loopback":
+            return [f"{h}:{p:<6} -> {m:<11} {ip}:{sp}" for (h, p), (m, ip, sp) in sorted(s.net.loopback().items(),
+                                                                                    key=lambda t: t[0][1])]
         if cmd == "machines":
             return [f"{a:<12} {m}" for a, m in sorted(s.router.machines.items(), key=lambda t: int(t[0].split('.')[-1]))]
         if cmd == "ping":

@@ -54,10 +54,8 @@ def fit_rj45(m, name="net", label="NET", serves=None):
 
 
 def address_of(machine):
-    for mach, _port, host in network.FABRICATOR:
-        if mach == machine or machine.endswith("-" + mach) or machine.startswith(mach + "-"):
-            return f"{network.SUBNET.rsplit('.', 1)[0]}.{host}"
-    return None
+    import netplan
+    return netplan.address_of(machine)
 
 
 def fit_network_board(m, port, jack_at):
@@ -73,6 +71,10 @@ def fit_network_board(m, port, jack_at):
     cx = x - 0.016
     card = _box(f"{m.identity}.{port}_board", (cx, y, zc), (0.026, 0.0115, 0.0008), "fr4-laminate",
                 role="pcb", pcb={"board": "network", "chips": ["phy", "rest"], "port": port})
+    import netplan
+    pa = netplan.port_address(m.identity)
+    if pa is not None:                                    # the port's addressing and its loopback map
+        card.attributes["net"] = pa.record()
     m.parts.append(card)
     m.attributes = dict(getattr(m, "attributes", {}) or {})
     m.attributes["rest_manifest"] = man
