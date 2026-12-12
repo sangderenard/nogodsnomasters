@@ -690,7 +690,8 @@ def _part_mesh(c: Component, identity, at, u, v, n):
     fp = c.footprint.name
     if fp.startswith("DIP"):
         pins = len(c.footprint.pads)
-        return ic_parts.dip(name, at(x, y, 0.0), cu, n, pins=pins, marking=c.marking or c.value)
+        rows = round(float(fp.split("_W")[1].rstrip("m")) / 25.4, 1) if "_W" in fp else 0.3
+        return ic_parts.dip(name, at(x, y, 0.0), cu, n, pins=pins, rows=rows, marking=c.marking or c.value)
     if fp.startswith("7SEG"):
         hw, hh = c.footprint.body
         body = cbin._box(name, at(x, y, 0.0040), (hw * 1e-3, hh * 1e-3, 0.0040), np.array([cu, cv, n]),

@@ -19,6 +19,7 @@ moving thing names its axis so a nodus row can drive it later; nothing here runs
 from __future__ import annotations
 
 import math
+import pathlib
 import numpy as np
 
 import connector_bin as cbin
@@ -159,7 +160,7 @@ def _bottle(identity, at, height, radius, liquid_frac, liquid, cap):
 BATH = {"etchant": "orange-dyed-glass", "developer": "fibre-aqua", "rinse": "clear-glass"}
 
 
-def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0), liquid="etchant"):
+def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0), liquid="etchant", boards=True):
     """The etcher, its door open `door_deg`; `mode` bath (the tank filled to `level` of its depth over the
     board) or spray (the tank drained, the spray bar on); the head at `head` (x, z offset across the board)."""
     ident = "etcher"
@@ -264,6 +265,8 @@ def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0), liquid="e
               lcd=[f"{mode.upper()} 45C  LVL {int(level * 100)}%", "ETCH 06:40 /12:00"])
     duct_parts.fit_vent(m)
     server_parts.fit_rj45(m)
+    if boards:
+        own_boards(m, "etcher")
     m.parts.append(_label(f"{ident}.name", "ETCHER", cx - 0.185, cy - half_h + 0.5 * strip, face, 0.0036))
     return m
 
@@ -271,7 +274,7 @@ def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0), liquid="e
 # ---------------------------------------------------------------------
 #  ASSEMBLER
 # ---------------------------------------------------------------------
-def assembler(*, head=(0.02, 0.0), tool="pick", down=1.0, spindle=False, reels=None):
+def assembler(*, head=(0.02, 0.0), tool="pick", down=1.0, spindle=False, reels=None, boards=True):
     """The open-bay gantry: tape-reel feeders at its left, the board clamped on its tooling plate, the head
     at `head` (x, z over the plate) with `tool` lowered (pick, solder or print)."""
     ident = "assembler"
@@ -380,6 +383,8 @@ def assembler(*, head=(0.02, 0.0), tool="pick", down=1.0, spindle=False, reels=N
               lcd=[f"{tool.upper():6s} X{head[0] * 1000:+.0f} Z{head[1] * 1000:+.0f}", "PART 23/61  U4"])
     duct_parts.fit_vent(m, from_right=0.122)   # its run beside the etcher's
     server_parts.fit_rj45(m)
+    if boards:
+        own_boards(m, "assembler")
     m.parts.append(_label(f"{ident}.name", "ASSEMBLY", cx - 0.180, cy - half_h + 0.5 * strip, face, 0.0034))
     return m
 
@@ -500,3 +505,86 @@ FABRICATOR_PARTS = {
     "winder": lambda: winder(),
     "fabricator-rack": lambda: fabricator_rack(),
 }
+
+
+# ------------------------------------------------------------------------------------------ the machines' own boards
+BOARD_BAKES = pathlib.Path(__file__).with_name("board_bakes")
+_LAID = {}
+
+
+def own_job(kind, board):
+    """A fabricator machine's own board, packed and routed from its pcb.Machine (board_from_pcb.lay_out): the
+    same layout the fabricator fabricates for it. Cached by the board's netlist, in memory and on disk."""
+    import hashlib
+    import pickle
+    import board_from_pcb as bp
+    import fab_chips as fc
+    machine = {"etcher": fc.etcher_machine, "assembler": fc.assembler_machine}[kind]()
+    key = hashlib.sha1(repr((board, [(b.name, [(c.name, c.kind, [(p.name, p.direction) for p in c.pins],
+                                                 sorted(map(str, c.settings.items())))
+                                                for c in b.chips],
+                                       [(t.writer, t.readers) for t in b.traces]) for b in machine.boards]))
+                       .encode()).hexdigest()[:16]
+    if key in _LAID:
+        return _LAID[key]
+    path = BOARD_BAKES / f"{kind}-{board}-{key}.pkl"
+    if path.exists():
+        job = pickle.loads(path.read_bytes())
+    else:
+        job = bp.lay_out(machine, board)
+        BOARD_BAKES.mkdir(exist_ok=True)
+        path.write_bytes(pickle.dumps(job))
+    _LAID[key] = job
+    return job
+
+
+def own_boards(m, kind):
+    """Stand the machine's own controller and network boards inside its back, as a card cage does: the network
+    board behind its RJ45, the jack on its component side facing the panel (the panel's jack is that jack's
+    face), the controller beside it facing the bay, the 10-way ribbon between their J1 headers. The stand-in
+    network card goes."""
+    import board_layout as bl
+    port = next(p for p in m.parts if (p.attributes or {}).get("network_interface"))
+    stand_in = f"{m.identity}.{port.attributes['network_interface']['port']}_"
+    m.parts = [p for p in m.parts if not (p.identity.startswith(stand_in) and
+                                          p.identity[len(stand_in):].split("_")[0] in
+                                          ("board", "magnetics", "phy", "rest", "crystal", "cap"))]
+    net, ctl = own_job(kind, "network"), own_job(kind, "controller")
+    jx, jy, back = port.position
+    gap = back + 0.0215                                    # the board behind the jack's 21 mm body
+    j2 = next(c for c in net.design.components if c.footprint.name.startswith("RJ45"))
+    # the network board faces the panel: x along -X, y up, its top face toward -Z
+    n_origin = (jx + 1e-3 * j2.at[0], jy - 1e-3 * j2.at[1], gap)
+    refs = {c.ref for c in net.design.components} - {j2.ref}
+    m.parts += bl.board_mesh(net, f"{m.identity}.network_board", n_origin, (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+                             placed=refs, soldered=refs, silkscreen=True)
+    # the controller beside it, toward the left, facing the bay, in front of anything standing off the back
+    # inside its outline (a fan, a duct collar) on 12 mm standoffs' worth of clearance
+    left = n_origin[0] - 1e-3 * net.design.width - 0.012
+    cx0, cy0 = left - 1e-3 * ctl.design.width, jy - 0.5e-3 * ctl.design.height
+    cx1, cy1 = left, cy0 + 1e-3 * ctl.design.height
+    clear = gap + 0.004
+    for p in m.parts:
+        if (p.attributes or {}).get("hull") or ".network_board" in p.identity:
+            continue
+        x, y, z = p.position
+        ex, ey, ez = p.half_extent_m
+        if x + ex > cx0 and x - ex < cx1 and y + ey > cy0 and y - ey < cy1 and z - ez < back + 0.06 and z + ez > back - 0.002:
+            clear = max(clear, z + ez + 0.012)
+    c_origin = (cx0, cy0, clear)
+    m.parts += bl.board_mesh(ctl, f"{m.identity}.controller_board", c_origin, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+                             silkscreen=True)
+
+    def j1(job, origin, u):
+        c = next(c for c in job.design.components if c.ref == "J1")
+        return (origin[0] + u * 1e-3 * c.at[0], origin[1] + 1e-3 * c.at[1])
+    (ax_, ay), (bx, by) = j1(net, n_origin, -1.0), j1(ctl, c_origin, 1.0)
+    zr = gap + 0.009                                       # over the headers, in the gap between the boards
+    mx, my = 0.5 * (ax_ + bx), 0.5 * (ay + by)
+    ln = math.hypot(ax_ - bx, ay - by)
+    ang = math.atan2(ay - by, ax_ - bx)
+    m.parts.append(_box(f"{m.identity}.board_ribbon", (mx, my, zr), (0.5 * ln, 0.0064, 0.0004), "ribbon-grey",
+                        role="ribbon", axes=((math.cos(ang), math.sin(ang), 0.0), (-math.sin(ang), math.cos(ang), 0.0),
+                                             (0.0, 0.0, 1.0)), ribbon={"ways": 10, "from": "network.J1",
+                                                                       "to": "controller.J1"}))
+    return m

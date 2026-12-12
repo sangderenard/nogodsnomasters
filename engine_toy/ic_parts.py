@@ -27,7 +27,7 @@ import print_labels
 
 PITCH = 0.00254
 #: a DIP's body: width for each row spacing (m), its thickness (plastic, ceramic)
-DIP_BODY_W = {0.3: 0.00635, 0.6: 0.0140}
+DIP_BODY_W = {0.3: 0.00635, 0.6: 0.0140, 0.9: 0.0216}
 DIP_THICK = {"plastic": 0.0033, "ceramic": 0.0042}
 #: a universal ZIF: its body's half width and height (m), the lever's reach
 ZIF_HALF_W, ZIF_H, ZIF_LEVER = 0.0125, 0.0105, 0.018

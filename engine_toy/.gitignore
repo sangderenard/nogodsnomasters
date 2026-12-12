@@ -39,3 +39,6 @@ baked/
 
 # baked cable rest shapes (cable_bake.baked): rebuilt on demand
 cable_bakes/
+
+# routed board layouts (fabricator.own_boards): rebuilt on demand
+board_bakes/

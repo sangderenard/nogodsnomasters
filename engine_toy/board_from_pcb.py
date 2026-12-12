@@ -24,7 +24,9 @@ import math
 import board_layout as bl
 import pcb
 
-DIPS = (8, 14, 16, 18, 20, 24, 28, 32, 40)
+DIPS = (8, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64)
+#: a DIP's row spacing (mm): 300 mil to 40 pins as these boards have them, 600 mil at 48, 900 mil at 64 (a 68000)
+DIP_ROWS = {48: 15.24, 64: 22.86}
 IDCS = (10, 16, 20, 26, 34, 40, 50)
 SERIAL_ABOVE = 8                      # lanes x frame above this: a serialized pin (three conductors)
 SERIAL = ("CLK", "DATA", "STB")
@@ -78,7 +80,7 @@ def chip_package(chip: pcb.Chip, owner: bool, shown=frozenset()):
         need = max(need, int(chip.settings["pins"]))
     n = next((d for d in DIPS if d >= need), None)
     if n is None:
-        raise ValueError(f"{chip.name}: {need} pins is more than a DIP-40: split it, or serialize its pins")
+        raise ValueError(f"{chip.name}: {need} pins is more than a DIP-64: split it, or serialize its pins")
     free = [k for k in range(1, n + 1) if k not in (n // 2, n)]
     pins = {c: free[i] for i, c in enumerate(names)}
     pins["GND"], pins["VCC"] = n // 2, n
@@ -122,7 +124,7 @@ def design(machine: pcb.Machine, board_name: str, *, title=""):
             part = chip.settings.get("part", "")
             marking = part or f"{chip.kind.upper()}\n{chip.name.upper()}"
             value = f"{part or chip.kind.upper()} {chip.name}"
-        comps.append(bl.Component(ref, bl.dip(n), value, None, kind="dip", marking=marking))
+        comps.append(bl.Component(ref, bl.dip(n, DIP_ROWS.get(n, 7.62)), value, None, kind="dip", marking=marking))
         for c, pad in pins.items():
             pad_of[(chip.name, c)] = (ref, pad)
         net("GND", ref, pins["GND"])
