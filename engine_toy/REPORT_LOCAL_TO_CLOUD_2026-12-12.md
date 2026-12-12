@@ -94,3 +94,21 @@ The user asked for all three kinds, each labelled honestly:
 * The DC supply (`dc_supply_parts`): its readouts aren't fed across placements yet (the light table has no page),
   and it hasn't been photographed.
 * The cable solver still solves one cable at a time.
+
+## Handing back
+
+* **Where it is:** everything above is on workspace `claude/vu-bake-amber`; review `d9dfad34` (head `f508a23c`)
+  holds all of it, every earlier review of the branch already landed. Once it lands it is on `nogodsnomasters`:
+  merge that into `claude/great-wright-fv56a8` to pick it up. Turing (`claude/machine-page-facing`) and nodus
+  (`claude/machine-shell`) have nothing unsubmitted.
+* **Yours again, as listed in your continuation:** items 2 (shutter, flash pack inputs), 4, 6, 11 to 14, 17, and
+  the review requests. 16 and 18 wait on compile rights; 3 and 15 on the user; 8 and 9 are Codex's; 19 is
+  unassigned.
+* **New with these three splitters, yours if you take the synth rack on:**
+  * Compile the new rows (`band_rows`: `band_split_row`, `fir_split_row`, `fft_split_row`, `fft_combine_row`,
+    `band_combine_row`, `buffer_row`, `mode_select_row`; `sync_rows.sync_row`) with the row-tool compiler.
+  * Replace the python chips (`iir_coefficients_chip`, `crossover_weights_chip`, `fir_taps_chip`,
+    `musical_split_chip`) with compiled ones; until then each runs every tick in nodus's Python row.
+  * The FFT splitter's output frame declared at the hop, and the band combiners' boards (none yet).
+  * Photographs of the three splitters, the FFT splitter's LINK and SERIAL ports, and the DC supply, once the
+    Studio defaults are migrated.
