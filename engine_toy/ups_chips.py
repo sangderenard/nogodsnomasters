@@ -1,9 +1,10 @@
 """The UPS's prototype chips: each one a chip in a socket, run by nodus's interpreted Python row.
 
 PROTOTYPES, by design. Each function here is the body of one chip on the UPS's boards (`pcb_ups`). Its
-arguments are exactly the chip's in and state pins, lanes expanded (`relays_0` ... `relays_3`), then its
-settings; it returns its out and state pins in pin order, lanes expanded. That is the calling convention of
-nodus's interpreted Python row (`nodus/include/python_row_tool.h`: one scalar port per argument, a tuple back),
+arguments are exactly the chip's in and state pins, then its settings; it returns its out and state pins in pin
+order. A pin of one element is a number; a pin of several (the relay port's four lanes, the SPI frame's words: a
+tensor) is one `bytes` of its elements packed little-endian, the Bytes port of nodus's interpreted Python row
+(`nodus/include/python_row_tool.h`, ABI v2), never spread into scalars. That is the row's calling convention,
 so `pcb.python_row_descriptor` writes each chip's NODUSPYROW descriptor straight from its pins, and
 `pcb.check_python_chips` refuses a chip whose function no longer matches its pinout. The pinout is the API.
 
@@ -18,6 +19,23 @@ solver prototype in `ups_circuit`, not here.
 from __future__ import annotations
 
 import math
+import struct
+
+
+def _f64(data):
+    return [v for (v,) in struct.iter_unpack("<d", data)]
+
+
+def _i32(data):
+    return [v for (v,) in struct.iter_unpack("<i", data)]
+
+
+def _F64(values):
+    return struct.pack(f"<{len(values)}d", *values)
+
+
+def _I32(values):
+    return struct.pack(f"<{len(values)}i", *(int(v) for v in values))
 
 #: the columns the MCU's STATS port carries, in lane order (the display adapter picks its readouts from these)
 STAT_COLUMNS = ("input_v", "output_v", "output_hz", "load_percent", "battery_percent", "runtime_min")
@@ -53,18 +71,18 @@ def line_sense(filtered_v, out_v, line_sense, out_sense, gain, window):
     return (line_sense + window * (gain * filtered_v - line_sense), out_sense + window * (gain * out_v - out_sense))
 
 
-def mcu(line_sense, out_sense, bus_v, battery_a, soc, load_w, tripped,
-        buttons_0, buttons_1, buttons_2, buttons_3,
-        relays_0, relays_1, relays_2, relays_3, inverter_enable, charger_enable, shutdown,
+def mcu(line_sense, out_sense, bus_v, battery_a, soc, load_w, tripped, buttons, relays,
+        inverter_enable, charger_enable, shutdown,
         transfer_lo, transfer_hi, avr_boost, avr_buck, avr_hyst, cutoff, watts, usable_wh, efficiency, line_hz):
     """U2, the firmware. Buttons: POWER, MODE (0 online, 1 standby), AVR, TEST. Relays: input (K1, K5), line side
     of the changeover (K4), inverter feeds, AVR tap (-1 buck, 0 through, +1 boost). It watches the line window,
     steps the AVR taps with hysteresis, transfers, and shuts down on an empty battery; it reports STATS, a serial
     status byte and its LED port."""
-    del relays_0, relays_1, relays_2, inverter_enable, charger_enable     # recomputed every tick from the inputs
-    power, standby, avr_on, test = buttons_0 > 0.5, buttons_1 > 0.5, buttons_2 > 0.5, buttons_3 > 0.5
+    del inverter_enable, charger_enable             # recomputed every tick from the inputs
+    power, standby, avr_on, test = (b > 0 for b in _i32(buttons))
+    last_tap = _i32(relays)[3]
     line_ok = transfer_lo < line_sense < transfer_hi and not test and tripped < 0.5
-    tap = 0.0 if not avr_on else relays_3
+    tap = 0.0 if not avr_on else float(last_tap)
     if avr_on and line_sense < avr_boost:
         tap = 1.0
     if avr_on and line_sense > avr_buck:
@@ -91,7 +109,7 @@ def mcu(line_sense, out_sense, bus_v, battery_a, soc, load_w, tripped,
             0.0, 1.0 if tripped > 0.5 or shutdown > 0.5 else 0.0)
     serial = ((int(line_ok) << 0) | (int(feeds > 0.5) << 1) | (int(tap != 0) << 2) | (int(shutdown > 0.5) << 3)
                    | (int(tripped > 0.5) << 4) | (int(soc < 0.2) << 5))
-    return (*stats, serial, *leds, int(k1), int(k4), int(feeds), int(tap), int(feeds), int(k1), int(shutdown))
+    return (_F64(stats), serial, _F64(leds), _I32((k1, k4, feeds, tap)), int(feeds), int(k1), int(shutdown))
 
 
 def charger(enable, ocv, charge_cv, charge_cc, pack_r, conversion):
@@ -143,38 +161,34 @@ def _readout(value, digits, decimals):
     return words
 
 
-def display_adapter(stats_0, stats_1, stats_2, stats_3, stats_4, stats_5,
-                    r0_column, r0_digits, r0_decimals, r1_column, r1_digits, r1_decimals,
+def display_adapter(stats, r0_column, r0_digits, r0_decimals, r1_column, r1_digits, r1_decimals,
                     r2_column, r2_digits, r2_decimals, r3_column, r3_digits, r3_decimals,
                     r4_column, r4_digits, r4_decimals, r5_column, r5_digits, r5_decimals):
     """U3's feed: the readouts' values to the SPI frame of segment words the LED driver latches, readout after
-    readout in the panel's order; unused words blank. The bus carries integers; this is all the board does with
-    them. In: stats. Out: spi (DIGITS words)."""
-    stats = (stats_0, stats_1, stats_2, stats_3, stats_4, stats_5)
+    readout in the panel's order; unused words blank. The frame goes down one serialized data line. In: stats.
+    Out: spi (DIGITS words)."""
+    values = _f64(stats)
     config = ((r0_column, r0_digits, r0_decimals), (r1_column, r1_digits, r1_decimals),
               (r2_column, r2_digits, r2_decimals), (r3_column, r3_digits, r3_decimals),
               (r4_column, r4_digits, r4_decimals), (r5_column, r5_digits, r5_decimals))
     words = []
     for column, digits, decimals in config:
         if column >= 0 and digits > 0:
-            words += _readout(stats[int(column)], int(digits), int(decimals))
-    words = (words + [0] * DIGITS)[:DIGITS]
-    return tuple(words)
+            words += _readout(values[int(column)], int(digits), int(decimals))
+    return (_I32((words + [0] * DIGITS)[:DIGITS]),)
 
 
-# led_driver's pins, spelled out so its signature is its pinout (pcb.check_python_chips reads it)
-_SPI = ", ".join(f"spi_{k}" for k in range(DIGITS))
-_SEG = ", ".join(f"segments_{k}" for k in range(DIGITS))
-exec(f"def led_driver({_SPI}, {_SEG}, brightness):\n"
-     f"    return tuple(int(w) & 0xFF for w in ({_SPI},))\n")
-led_driver.__doc__ = ("the multiplexing LED driver: it latches the SPI frame into its segment registers each tick. "
-                      "In: spi (DIGITS words). State: segments. Setting: brightness (its current DAC, 0..15).")
+def led_driver(spi, segments, brightness):
+    """the multiplexing LED driver: it shifts the SPI frame in and latches it into its segment registers each tick.
+    In: spi (DIGITS words). State: segments (its registers). Setting: brightness (its current DAC, 0..15)."""
+    del segments, brightness
+    return (_I32([w & 0xFF for w in _i32(spi)]),)
 
 
-def indicators(leds_0, leds_1, leds_2, leds_3, leds_4):
+def indicators(leds):
     """the panel's indicator LEDs (ONLINE, BATTERY, AVR, BYPASS, FAULT) behind their driver transistors: each is
     lit when the MCU's port drives it. In: leds. Out: lit."""
-    return tuple(1.0 if v > 0.5 else 0.0 for v in (leds_0, leds_1, leds_2, leds_3, leds_4))
+    return (_F64([1.0 if v > 0.5 else 0.0 for v in _f64(leds)]),)
 
 
 def readout_settings(readouts):

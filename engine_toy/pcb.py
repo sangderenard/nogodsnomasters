@@ -41,8 +41,22 @@ RADIO_LATENCY_S = 0.0003
 #: sympy: a compiled law; linear: one linear solve; nodus: a nodus row tool, table or canvas; python: a prototype
 #: in a socket, run by nodus's interpreted Python row (python_row_tool.h): its function's arguments are its pins
 CHIP_KINDS = ("sympy", "linear", "nodus", "python")
-#: a pin's element as a nodus Python row port type
+#: a pin's element as a nodus Python row port type; a pin of more than one element is one Bytes port
 PYTHON_PORT = {"f64": "Float64", "i32": "Int32", "bool": "UInt8"}
+#: how a pin's elements pack into a Bytes port (little-endian, STORAGE's widths)
+PACK = {"f64": "<d", "i32": "<i", "bool": "<B"}
+
+
+def pack(values, element):
+    """a pin's elements as the bytes its Bytes port carries."""
+    import struct
+    return b"".join(struct.pack(PACK[element], v if element == "f64" else int(v)) for v in values)
+
+
+def unpack(data, element):
+    """a Bytes port's bytes as the pin's elements."""
+    import struct
+    return [v for (v,) in struct.iter_unpack(PACK[element], bytes(data))]
 CLASSES = ("realtime", "normal", "background")
 DIRECTIONS = ("in", "out", "state")
 
@@ -288,14 +302,14 @@ def check_ribbons(machine: Machine):
 
 def python_ports(chip: Chip):
     """a python chip's ports as nodus's Python row sees them: (inputs, outputs), each [(name, type)]. The inputs
-    are its in and state pins, then its settings; the outputs its out and state pins. A pin of more than one
-    lane or sample becomes one scalar port per element, `pin_k`."""
+    are its in and state pins, then its settings; the outputs its out and state pins. A pin of one element is a
+    scalar port; a pin of more (a lane vector, a serialized frame: a tensor) is one Bytes port carrying its
+    elements packed (PACK), never spread into scalars."""
     def expand(p):
         if p.signal.element not in PYTHON_PORT:
             raise ValueError(f"chip {chip.name!r} pin {p.name!r}: a Python row carries no {p.signal.element}")
         n = p.signal.lanes * p.signal.frame
-        kind = PYTHON_PORT[p.signal.element]
-        return [(p.name, kind)] if n == 1 else [(f"{p.name}_{k}", kind) for k in range(n)]
+        return [(p.name, PYTHON_PORT[p.signal.element] if n == 1 else "Bytes")]
     ins = [q for p in chip.pins if p.direction == "in" for q in expand(p)]
     ins += [q for p in chip.pins if p.direction == "state" for q in expand(p)]
     for key, value in chip.settings.items():
@@ -333,23 +347,32 @@ def check_python_chips(machine: Machine):
 
 
 def run_python_chip(chip: Chip, values: dict) -> dict:
-    """call a python chip as nodus's Python row would: its inputs by port, positionally; its tuple back by port.
-    `values` maps port names (and pin names, for a pin of several elements: a sequence) to numbers."""
+    """call a python chip as nodus's Python row would: its inputs positionally, its tuple back. `values` maps pin
+    names to a number, or a sequence for a pin of several elements (packed into its Bytes port here, unpacked
+    from it on the way out); the result maps out and state pins the same way."""
     ins, outs = python_ports(chip)
+    pins = {p.name: p for p in chip.pins}
     args = []
-    for name, _ in ins:
-        if name in values:
-            args.append(values[name])
-        elif name in chip.settings:
+    for name, kind in ins:
+        if name in chip.settings and name not in pins:
             args.append(chip.settings[name])
+        elif kind == "Bytes":
+            args.append(pack(values[name], pins[name].signal.element))
         else:
-            base, _, k = name.rpartition("_")
-            args.append(values[base][int(k)])
+            args.append(values[name])
     result = python_callable(chip)(*args)
     if not isinstance(result, tuple) or len(result) != len(outs):
         raise ValueError(f"chip {chip.name!r} returned {len(result) if isinstance(result, tuple) else result!r}, "
                          f"not its {len(outs)} output ports")
-    return {name: v for (name, _), v in zip(outs, result)}
+    out = {}
+    for (name, kind), v in zip(outs, result):
+        if kind == "Bytes":
+            v = unpack(v, pins[name].signal.element)
+            n = pins[name].signal.lanes * pins[name].signal.frame
+            if len(v) != n:
+                raise ValueError(f"chip {chip.name!r} pin {name!r}: {len(v)} elements, not {n}")
+        out[name] = v
+    return out
 
 
 def tick(machine: Machine, fields: dict, inputs: dict, linear: dict) -> dict:
@@ -380,12 +403,8 @@ def tick(machine: Machine, fields: dict, inputs: dict, linear: dict) -> dict:
         chip = chips[name]
         if chip.kind == "python":
             values = {p.name: read(name, p.name) for p in chip.pins if p.direction in ("in", "state")}
-            ports = run_python_chip(chip, values)
-            for p in chip.pins:
-                if p.direction == "in":
-                    continue
-                n = p.signal.lanes * p.signal.frame
-                fields[f"{name}.{p.name}"] = ports[p.name] if n == 1 else [ports[f"{p.name}_{k}"] for k in range(n)]
+            for pin, value in run_python_chip(chip, values).items():
+                fields[f"{name}.{pin}"] = value
         elif name in linear:
             for pin, value in linear[name](chip, lambda pin, _n=name: read(_n, pin), inputs).items():
                 fields[f"{name}.{pin}"] = value
