@@ -1,0 +1,116 @@
+"""CV OVERRIDE: control voltages into a servo'd machine's controls over DB-25s on its back, and the 1U patch plate that
+brings them to the front of the rack.
+
+The port (on the machine's back, a female DB-25 a group of controls)
+--------------------------------------------------------------------
+    pins 1 .. 12, 14 .. 25   a control's CV each (PINS, in order), 0 .. 10 V over its travel; a stepped switch takes
+                             its positions in equal steps
+    pin 13 and the shell     ground
+The servo card holds each line at -12 V through 100k. A plugged source (a few hundred ohms) overrides that pull, so
+the card reads a line in 0 .. 10 V as a CV and a line below -1 V as nothing plugged. With a CV in, the card makes it
+the control's servo target: the knob turns to follow it, as it follows automation, and the voltage wins over a SET
+frame. Unplugged, the knob is the hand's and automation's again. Nothing at the plate is powered or switched.
+
+The plate (1U, 24 BNC jacks on the front, a DB-25 on the back of its shallow box, wired jack n to PINS[n - 1])
+-------------------------------------------------------------------------------------------------------------
+A DB-25 snake (cable_factory.db25_snake) joins a machine's port to a plate. A breakout (cable_factory.db25_breakout)
+takes the port straight to BNC plugs where there is no plate.
+"""
+from machines import MachinePart
+
+import connector_bin as cbin
+import lab_instrument as lab
+from light_table_parts import _contact, _machine
+
+PINS = tuple(range(1, 13)) + tuple(range(14, 26))
+GROUND_PIN = 13
+CV_RANGE = (0.0, 10.0)
+UNPLUGGED_V, PULL_OHM, SENSE_BELOW = -12.0, 100e3, -1.0
+PROTOCOL = "CV override: 0 .. 10 V over the control's travel; unplugged lines pulled to -12 V (100k), read as none"
+
+
+def pinout(controls):
+    """{pin: control} for up to 24 controls in order, ground on GROUND_PIN."""
+    if len(controls) > len(PINS):
+        raise ValueError(f"{len(controls)} controls: a DB-25 carries {len(PINS)}")
+    return {**{PINS[k]: c for k, c in enumerate(controls)}, GROUND_PIN: "ground"}
+
+
+def port(identity, at, *, controls, label):
+    """A female panel DB-25 on a back at `at` (its face, the panel's outward normal -z): its parts, the first
+    naming the port and carrying its pinout."""
+    parts = cbin.dsub(identity, at, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="B", gender="female",
+                      mount="panel")
+    head = parts[0]
+    head.part_role = "cv-override-port"
+    head.attributes.update({"control_label": label, "connector": "DB-25", "flow": "in", "protocol": PROTOCOL,
+                            "pinout": pinout(controls), "cv_range_v": list(CV_RANGE),
+                            "unplugged_v": UNPLUGGED_V, "pull_ohm": PULL_OHM, "sense_below_v": SENSE_BELOW})
+    return parts
+
+
+def target(volts, positions=0):
+    """The servo target (0 .. 1 of travel) a CV makes, or None for an unplugged line; a stepped control's
+    `positions` > 1 snaps it to the nearest step."""
+    if volts < SENSE_BELOW:
+        return None
+    t = min(max((volts - CV_RANGE[0]) / (CV_RANGE[1] - CV_RANGE[0]), 0.0), 1.0)
+    return round(t * (positions - 1)) / (positions - 1) if positions > 1 else t
+
+
+# ------------------------------------------------------------------------------------------------ the plate
+PLATE_JACKS = len(PINS)
+PLATE_PITCH = 0.0178                  # a 1U 24-way BNC panel's pitch
+BOX_DEPTH = 0.045                     # the shallow box behind the plate that holds the wiring and the DB-25
+
+
+def cv_patch_plate(identity="cv-plate", *, labels=None, title="CV OVERRIDE", u=0):
+    """A 1U plate of 24 BNC jacks, jack n wired to the DB-25's PINS[n - 1] on the back of its box. `labels` each
+    jack's legend (the controls the snake reaches, "" for a spare); `u` the rack unit it hangs in."""
+    import rack_parts
+    labels = list(labels or [str(k + 1) for k in range(PLATE_JACKS)])
+    labels += [""] * (PLATE_JACKS - len(labels))
+    m = _machine(identity, f"1U CV patch plate, {PLATE_JACKS} way",
+                 f"{title}: {PLATE_JACKS} BNC jacks on the front of the rack wired to a DB-25 behind, the far end "
+                 f"of a snake from a machine's CV OVERRIDE port.")
+    y0 = rack_parts.bottom_of_units() + u * lab.RACK_U
+    yc = y0 + 0.5 * lab.RACK_U
+    t = 0.0015
+    z = 0.5 * t
+    plate = MachinePart(f"{identity}.plate", "structural-member", (0.0, yc, z),
+                        (0.5 * lab.RACK_PANEL_WIDTH, 0.5 * (lab.RACK_U - 0.0008), 0.5 * t), mass_kg=0.3,
+                        material="black_matte_paint", part_role="panel",
+                        attributes={"control_label": title})
+    hw = 0.5 * PLATE_PITCH * PLATE_JACKS + 0.004
+    box = MachinePart(f"{identity}.box", "structural-member", (0.0, yc, -0.5 * BOX_DEPTH),
+                      (hw, 0.5 * lab.RACK_U - 0.004, 0.5 * BOX_DEPTH), mass_kg=0.25, material="steel-plate",
+                      part_role="enclosure", attributes={"hull": "back-panel"})
+    m.parts = [plate, box]
+    jacks = []
+    for k in range(PLATE_JACKS):
+        x = (k - 0.5 * (PLATE_JACKS - 1)) * PLATE_PITCH
+        jack = lab.bnc_jack(identity, f"cv_{k + 1}", x, yc + 0.003, z + 0.5 * t, (0.0, 0.0, 1.0),
+                            label=labels[k] or "-", carries=f"pin_{PINS[k]}", flow="through")
+        jack.attributes.update({"db25_pin": PINS[k], "spare": not labels[k]})
+        m.parts.append(jack)
+        m.lines.append(_contact(f"{identity}.plate_holds_cv_{k + 1}", plate.identity, jack.identity))
+        jacks.append(jack.identity)
+    db = cbin.dsub(f"{identity}.db25", (0.0, yc, -BOX_DEPTH), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="B",
+                   gender="female", mount="panel")
+    db[0].part_role = "cv-override-port"
+    db[0].attributes.update({"control_label": title, "connector": "DB-25", "flow": "through",
+                             "pinout": {**{PINS[k]: f"jack {k + 1}: {labels[k] or 'spare'}"
+                                           for k in range(PLATE_JACKS)}, GROUND_PIN: "ground"}})
+    m.parts += db
+    m.lines.append(_contact(f"{identity}.box_holds_db25", box.identity, db[0].identity))
+    for k, sx in enumerate((-1.0, 1.0)):
+        m.parts.append(MachinePart(f"{identity}.screw_{k}", "structural-member",
+                                   (sx * 0.5 * lab.RACK_HOLE_SPAN, y0 + lab.RACK_HOLES[0], z + 0.5 * t + 0.0008),
+                                   (0.0035, 0.0035, 0.0008), mass_kg=0.002, material="steel-plate",
+                                   part_role="fastener",
+                                   attributes={"shape": "drum", "drum_axis": [0.0, 0.0, 1.0],
+                                               "drum_radius_m": 0.0035, "drum_length_m": 0.0016}))
+    return m
+
+
+CV_PARTS = {"cv-patch-plate": cv_patch_plate}

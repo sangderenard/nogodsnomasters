@@ -254,6 +254,27 @@ def matrix_mixer(*, rows=4, cols=4):
 # ---------------------------------------------------------------------
 #  THE TRIPLE OSCILLATOR
 # ---------------------------------------------------------------------
+#: the triple oscillator's CV OVERRIDE ports: each a DB-25 (cv_override), the controls on its pins in order
+MATRIX_CV = tuple(f"matrix/knob_gain_{r}_{c}" for r in (1, 2, 3) for c in (1, 2, 3)) + \
+    tuple(f"matrix/knob_level_{k}" for k in (1, 2, 3))
+OSC_CV = tuple(f"osc_{k}/knob_{c}" for k in (1, 2, 3) for c in ("coarse", "fine", "am_depth", "fm_deviation", "wave"))
+DB25_HALF = (0.5 * 0.05304, 0.5 * 0.01255)
+
+
+def cv_plate_labels(controls):
+    """A plate's jack legends for a port's controls: OSC1 CRS, G11, L2 ..."""
+    short = {"coarse": "CRS", "fine": "FINE", "am_depth": "AM", "fm_deviation": "FM", "wave": "WAVE"}
+    out = []
+    for c in controls:
+        insert, knob = c.split("/")
+        name = knob.removeprefix("knob_")
+        if insert == "matrix":
+            out.append(("G" + name[5:].replace("_", "")) if name.startswith("gain_") else f"L{name[-1]}")
+        else:
+            out.append(f"{insert[-1]} {short[name]}")
+    return out
+
+
 def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0), rack=True):
     """Three tone generator inserts stacked tight in 2U, the top one carrying
     the column labels, and a 3x3 matrix cell packed to their right, its rows
@@ -295,6 +316,17 @@ def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0), rack=True):
           role="seat:matrix")
     host.parts += connector_grid.rear_grid(host, identity, [
         ("ref_input", "REF IN 10 MHz", "ref", "in"), ("ref_output", "REF OUT 10 MHz", "ref", "out")])
+    # CV OVERRIDE: the matrix's twelve controls on one DB-25, the oscillators' fifteen on another
+    import automation
+    import cv_override
+    back = automation._back(host)
+    for port_name, label, controls in (("cv_matrix", "CV MATRIX", MATRIX_CV), ("cv_oscillators", "CV OSC", OSC_CV)):
+        spot = automation._free_spot(host, back, half=DB25_HALF)
+        if spot is None:
+            raise ValueError(f"{identity}: no room on the back for {label}")
+        parts = cv_override.port(f"{identity}.{port_name}", spot, controls=controls, label=label)
+        host.parts += parts
+        host.lines.append(_contact(f"{identity}.back_holds_{port_name}", back.identity, parts[0].identity))
     fits = []
     for (name, labels), f in zip(rows, frequencies):
         glyphs, kilo = lcd_digits.frequency_state(f)

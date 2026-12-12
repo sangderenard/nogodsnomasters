@@ -38,7 +38,9 @@ AWG = {0: (0.008252, 0.0003224, 0.0068), 2: (0.006544, 0.0005127, 0.0058), 4: (0
 #: clean post, a crimp, an Anderson contact's spring face
 CONTACT_OHM = {"post-clamp": 0.00020, "ring-lug": 0.00010, "sb50-contact": 0.00030, "crimp": 0.00005,
                "rj45-plug": 0.020, "dupont-female": 0.010, "dupont-male": 0.010, "ferrule": 0.0005, "de9-plug": 0.010,
-               "din5-plug": 0.010}
+               "din5-plug": 0.010, "db25-plug": 0.010, "bnc-plug": 0.005, "breakout-boot": 0.0}
+#: a multicore's jacket (m, outer radius): a DB-25 snake's 25 x 26 AWG under foil; a breakout tail's RG-174
+JACKET_M = {"db25-snake": 0.0045, "rg174": 0.00140}
 #: an inline part's resistance (ohm): a MIDI fuse by rating (its strip)
 MIDI_FUSE_OHM = {30: 0.0024, 40: 0.0017, 60: 0.0011, 80: 0.0008, 100: 0.0006, 125: 0.0005}
 #: insulation colours as catalogue materials
@@ -64,6 +66,9 @@ class End:
     # "de9-plug": a DE-9 on the cable mated with the panel D-sub whose mouth is at `at`, `toward` out of it;
     # `gender` the cable's (the panel's opposite)
     # "din5-plug": a 5-pin 180-degree DIN plug in the DIN socket whose mouth is at `at`, `toward` out of it
+    # "db25-plug": a DB-25 on the cable mated with the panel D-sub whose mouth is at `at`, `toward` out of it
+    # "bnc-plug": a BNC plug in the jack whose face is at `at`, `toward` out of the panel
+    # "breakout-boot": where a multicore splits into tails: a moulded boot at `at`, the wires leaving `toward`
     gender: str = "male"
 
 
@@ -90,6 +95,7 @@ class CableSpec:
     ends: tuple                      # (End, End)
     route: list = field(default_factory=list)   # waypoints between the ends
     inlines: list = field(default_factory=list)
+    jacket_m: float = 0.0            # a multicore's outer radius (0: the conductor's own, AWG)
 
 
 @dataclass
@@ -167,6 +173,28 @@ def _end(identity, end: End, gauge):
         up = (0.0, 1.0, 0.0) if abs(a[1]) < 0.9 else (0.0, 0.0, 1.0)
         parts = cbin.din5_plug(identity, end.at, a, up, jacket=end.polarity or "black")
         return parts, np.asarray(end.at, float) + a * cbin.DIN5_PLUG_LENGTH, a
+    if end.kind == "db25-plug":                         # mated face to face with a panel DB-25
+        a = np.asarray(end.toward, float)
+        a /= np.linalg.norm(a)
+        up = (0.0, 1.0, 0.0) if abs(a[1]) < 0.9 else (0.0, 0.0, 1.0)
+        parts = cbin.dsub(identity, end.at, a, up, shell="B", gender=end.gender, mount="cable")
+        relief = next(p for p in parts if p.identity.endswith(".strain_relief"))
+        return parts, np.asarray(relief.position, float) + a * 0.015, a
+    if end.kind == "bnc-plug":                          # a tail's BNC in a jack whose face is at `at`
+        import cable_bake
+        a = np.asarray(end.toward, float)
+        a /= np.linalg.norm(a)
+        parts = cable_bake.bnc_plug_parts(identity, end.at, a, JACKET_M["rg174"], connected_to=end.port)
+        reach = max(float(np.dot(np.asarray(p.position, float) - np.asarray(end.at, float), a)) + max(p.half_extent_m)
+                    for p in parts)
+        return parts, np.asarray(end.at, float) + a * reach, a
+    if end.kind == "breakout-boot":                     # the moulded split a multicore's tails leave
+        a = np.asarray(end.toward, float)
+        a /= np.linalg.norm(a)
+        boot = cbin._lathe(f"{identity}.boot", end.at, -a, [(0.0, 0.0), (0.0, 0.0062), (0.010, 0.0062),
+                                                           (0.026, 0.0048), (0.030, 0.0)],
+                           "black-nylon", role="breakout-boot")
+        return [boot], np.asarray(end.at, float) + a * 0.002, a
     if end.kind == "sb50-contact":
         a = np.asarray(end.toward, float)
         return [], np.asarray(end.at, float), a / np.linalg.norm(a)
@@ -233,6 +261,43 @@ def midi_cable(name, a_at, a_toward, b_at, b_toward, *, route=(), jacket="black"
     return cable
 
 
+def db25_snake(name, a_at, a_toward, b_at, b_toward, *, route=(), a_port="", b_port="", pinout=None):
+    """A DB-25 snake: a male DB-25 on each end of 25 x 26 AWG under a foil shield, wired pin to pin. `*_toward`
+    out of each panel socket; `pinout` {pin: what it carries}, recorded."""
+    spec = CableSpec(name, Conductor("multicore", 26, "grey"),
+                     (End("db25-plug", tuple(a_at), tuple(a_toward), a_port or f"{name}:a", gender="male"),
+                      End("db25-plug", tuple(b_at), tuple(b_toward), b_port or f"{name}:b", gender="male")),
+                     list(route), jacket_m=JACKET_M["db25-snake"])
+    cable = build(spec)
+    cable.schema.update(conductors=25, shield="foil", wiring="pin to pin", pinout=dict(pinout or {}))
+    return cable
+
+
+def db25_breakout(name, plug_at, plug_toward, split_at, tails, *, trunk_route=(), plug_port="", pinout=None):
+    """A DB-25 breakout: a male DB-25, a trunk of 25 x 26 AWG to a moulded boot at `split_at`, then a tail of
+    RG-174 with a BNC plug for each signal pin, its shield the pin's ground. `tails`: [(pin, jack face, out of
+    the jack, port)]; each tail leaves the boot toward its jack. A Harness: the trunk and each tail a cable."""
+    split = np.asarray(split_at, float)
+    into = split - np.asarray(plug_at, float)
+    into /= np.linalg.norm(into)
+    trunk = build(CableSpec(f"{name}.trunk", Conductor("multicore", 26, "black"),
+                            (End("db25-plug", tuple(plug_at), tuple(plug_toward), plug_port or f"{name}:plug",
+                                 gender="male"),
+                             End("breakout-boot", tuple(split), tuple(-into), f"{name}:split")),
+                            list(trunk_route), jacket_m=JACKET_M["db25-snake"]))
+    trunk.schema.update(conductors=25, pinout=dict(pinout or {}))
+    cables = [trunk]
+    for pin, at, toward, port in tails:
+        lead = np.asarray(at, float) + np.asarray(toward, float) * 0.06
+        cable = build(CableSpec(f"{name}.pin_{pin}", Conductor("coax", 26, "black"),
+                                (End("breakout-boot", tuple(split + into * 0.004), tuple(into), f"{name}:split"),
+                                 End("bnc-plug", tuple(at), tuple(toward), port)),
+                                [tuple(lead)], jacket_m=JACKET_M["rg174"]))
+        cable.schema.update(pin=pin, carries=(pinout or {}).get(pin))
+        cables.append(cable)
+    return Harness(name, cables)
+
+
 #: the jumper kit the factory preps for a bin: lengths (m), end pairs, colours in the rainbow order
 JUMPER_KIT = {"lengths": (0.05, 0.10, 0.15, 0.20, 0.30),
               "ends": (("dupont-female", "dupont-female"), ("dupont-male", "dupont-female"),
@@ -261,7 +326,7 @@ def jumper_kit(name="jumpers", *, per=2, origin=(0.0, 0.0, 0.0)):
 def build(spec: CableSpec) -> Cable:
     """The cable as made: its ends, the run between them filleted at its bend radius, its inline parts."""
     gauge = spec.conductor.gauge
-    radius = AWG[gauge][2]
+    radius = spec.jacket_m or AWG[gauge][2]
     a_parts, a_at, a_dir = _end(f"{spec.name}.end_a", spec.ends[0], gauge)
     b_parts, b_at, b_dir = _end(f"{spec.name}.end_b", spec.ends[1], gauge)
     # straight out of each end before it may bend (a short jumper: a quarter of the gap between its ends)

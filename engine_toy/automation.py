@@ -121,9 +121,10 @@ def _back(machine):
     return next((p for p in machine.parts if p.attributes.get("hull") == "back-panel"), None)
 
 
-def _free_spot(machine, back):
-    """Where on the back a DE-9's flange fits clear of everything already on
-    it: (x, y) or None. Scans from the top left, as a panel layout would."""
+def _free_spot(machine, back, half=None):
+    """Where on the back a DE-9's flange (or a flange of `half` (x, y) extents)
+    fits clear of everything already on it: (x, y) or None. Scans from the top
+    left, as a panel layout would."""
     px, py, pz = back.position
     hx, hy, hz = back.half_extent_m
     face = pz - hz
@@ -135,7 +136,8 @@ def _free_spot(machine, back):
         ex, ey, ez = p.half_extent_m
         if z - ez < face + 0.0015 and z + ez > face - 0.08:     # on or through the back
             taken.append((x - ex, x + ex, y - ey, y + ey))
-    w, h = PORT_HALF[0] + PORT_CLEAR, PORT_HALF[1] + PORT_CLEAR
+    hx_port, hy_port = half or PORT_HALF
+    w, h = hx_port + PORT_CLEAR, hy_port + PORT_CLEAR
     x0, x1 = px - hx + 0.012 + w, px + hx - 0.012 - w
     y0, y1 = py - hy + 0.003 + h, py + hy - 0.004 - h
     if x1 < x0 or y1 < y0:
