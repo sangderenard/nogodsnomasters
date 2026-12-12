@@ -130,7 +130,7 @@ def mini_knob(identity, name, x, y, face, *, label, value, positions=None, span=
     at = np.array([x, y, face])
     knob = cbin._lathe(f"{identity}.{name}", at, AXIS,
                        [[0.0, 0.0], [0.0, MINI_R], [0.007, MINI_R * 0.95], [0.009, MINI_R * 0.8], [0.009, 0.0]],
-                       "black-nylon", segments=36, lathe_lobes=[MINI_R - 0.0003, 0.95], role="control",
+                       "black-nylon", segments=36, lathe_lobes=[MINI_R - 0.0003, 0.95], role="control-knob",
                        control_role=name, control_label=label, law_column=name, control_value=value,
                        control_sweep_deg=sweep, label_region=synth._label(x, y - MINI_R - 0.0045, face), **attrs)
     d = np.array([math.sin(angle), math.cos(angle), 0.0])
