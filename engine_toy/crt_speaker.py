@@ -1,8 +1,10 @@
-"""The powered speaker's law: a volume-controlled amplifier into a two-way
-cabinet, and the cheap band detectors that move its cones.
+"""The passive speaker's law: the amplifier's output into a two-way cabinet,
+and the cheap band detectors that move its cones.
 
-  drive      `volume` times the input (the amplifier; it is what the page
-             plays out of the computer's speaker on this cabinet's side);
+  drive      the input, at `volume` (1: a passive cabinet has no level of
+             its own; the receiver's amplifier sets it). It is what the
+             page plays out of the computer's speaker on this cabinet's
+             side;
   low        a one-pole low-pass of the drive at `crossover` hertz: the
              woofer's band; the tweeter's is the drive less it;
   woofer, tweeter

@@ -495,11 +495,8 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
                                      front, thickness=2 * FASCIA_HALF[2])
     hull.append(bevel)
     m.parts = [case, *hull, *bezels, fascia]
-    # ---- the chassis's own connectors: a ground post in the jack row, and
-    # on the back the Z-axis (beam intensity) input and the mains inlet
-    post = lab.binding_post(identity, "ground_post", cell_x(KNOB_COLUMNS - 1), JACK_Y, FACE_Z,
-                            label="GND", label_region=label_region(cell_x(KNOB_COLUMNS - 1), JACK_Y,
-                                                                   lab.POST_RADIUS))
+    # ---- the chassis's own connectors, on the back: the Z-axis (beam
+    # intensity) input and the mains inlet (its earth terminals beside it)
     z_axis = lab.bnc_jack(identity, "z_axis_input", -0.06, lab.FOOT_HEIGHT + hy + 0.03, -hz,
                           (0.0, 0.0, -1.0), label="Z-AXIS IN", carries="z_axis", flow="in")
     # the X and Y preamplifier outputs (crt_scope_board: each axis's drive, a
@@ -509,8 +506,8 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
                            flow="out")
               for axis, x in (("x", -0.02), ("y", 0.02))]
     inlet = lab.power_inlet(identity, hx - 0.06, lab.FOOT_HEIGHT + 0.04, hz, rated_w=75.0)  # provisional nameplate
-    m.parts += [post, z_axis, *preamp, *inlet]
-    hull += [post, z_axis, *preamp, *inlet]
+    m.parts += [z_axis, *preamp, *inlet]
+    hull += [z_axis, *preamp, *inlet]
     # ---- knobs: one drum per control of the installed modules, six columns
     # from the top, each with the region under it kept for its label
     if len(controls) > KNOB_COLUMNS * grid_rows():

@@ -1,320 +1,324 @@
-"""Tapped holes, machined clamps, and the two ways threads go wrong.
+"""Screws, nuts and washers, in real sizes: one parametric fastener, drawn
+two ways.
 
-NAMED `fasteners` AND NOT `threading`, because a module called
-`threading` on the path shadows Python's own, and every import of the
-standard library's threading in the whole process silently gets this
-instead. It surfaced as an AttributeError at interpreter shutdown, which
-is a long way from the cause.
+A fastener is built simple: one drum the size of its head (and its washer),
+a stand-in for a distant shot, a live view or a page's region, the way
+`bnc_jack` draws a BNC. It carries its declaration, `fastener` (its thread,
+head, drive, washer, the seat it sits on and the axis it points out along),
+so `detailed_fasteners` can redraw it as the turned part it is for a close
+photograph: the head a lathe of its real section, the drive recess, the
+washer under it, the thread showing past a nut. The node keeps its identity,
+ports and declarations; the details are added as nodes of their own
+(`<screw>.washer`, `.drive_<k>`, `.shank`).
 
-A tapped hole is the joining method a pair of hands can actually perform
-with a drill and a tap, and it carries a decision the others do not: the
-hole is IN THE PART. A bolt that breaks is a consumable; threads that
-strip have destroyed the component they were cut into. That asymmetry is
-the whole of thread design.
-
-THE RULE THAT FOLLOWS FROM IT: engage enough thread that THE BOLT BREAKS
-FIRST. A broken bolt is drilled out and replaced in an afternoon; a
-stripped boss is a new part. The minimum engagement is not a convention,
-it is wherever the female thread's shear capacity overtakes the bolt's
-tensile capacity -- which is why the rule of thumb is one diameter into
-steel and two into aluminium. It is the same calculation with a weaker
-female material.
-
-THE TAP DRILL IS THE OTHER DECISION, and it is counter-intuitive. A
-bigger hole means less thread engaged -- 75% instead of 100% -- and
-costs only about five per cent of the strength, while nearly HALVING the
-torque needed to cut it. Chasing 100% thread buys almost nothing and is
-the single most common way to snap a tap.
-
-AND TAPS BREAK. A small tap in a deep hole in tough material is very
-near its own torsional limit while cutting, and a broken tap is hardened
-steel sitting in a hole that cannot be drilled out. That is the risk the
-player is actually managing, and it is worse for SMALL threads, because
-tap strength falls with the cube of diameter while cutting torque falls
-only with the square.
+Sizes are real ones. THREADS: a thread's major diameter and pitch (Unified
+numbered sizes and metric coarse). HEADS: each style's head diameter and
+height as multiples of the major diameter, after ASME B18.6.3 (US machine
+screws) and ISO 7045/7380/4762 (metric) - proportions, not a vendor's
+drawing. One screw scaled across THREADS serves a terminal block (6-32
+binding head), a case (6-32 pan), a rack ear (10-32 or M6 in a cup washer)
+and an earth stud (1/4-20 with its nut and star washer).
 """
+
 from __future__ import annotations
 
+import copy
 import math
-from dataclasses import dataclass
 
-from milspec import MATERIAL_BY_KEY
+from machines import Machine, MachinePart
 
-
-@dataclass(frozen=True)
-class Thread:
-    """An ISO metric coarse thread."""
-    designation: str
-    major_mm: float
-    pitch_mm: float
-
-    @property
-    def tensile_stress_area_m2(self) -> float:
-        """The bolt's effective section: the standard ISO expression,
-        taken at the mean of pitch and minor diameters."""
-        d = (self.major_mm - 0.9382 * self.pitch_mm) / 1000.0
-        return math.pi * d * d / 4.0
-
-    @property
-    def pitch_diameter_mm(self) -> float:
-        return self.major_mm - 0.6495 * self.pitch_mm
-
-
-THREADS = {t.designation: t for t in (
-    Thread("M3", 3.0, 0.5), Thread("M4", 4.0, 0.7), Thread("M5", 5.0, 0.8),
-    Thread("M6", 6.0, 1.0), Thread("M8", 8.0, 1.25), Thread("M10", 10.0, 1.5),
-    Thread("M12", 12.0, 1.75), Thread("M16", 16.0, 2.0), Thread("M20", 20.0, 2.5),
-)}
-
-#: Bolt property classes, ultimate tensile in Pa. Real values.
-BOLT_CLASS = {"4.8": 420e6, "8.8": 830e6, "10.9": 1040e6, "12.9": 1220e6}
-
-#: HSS tap torsional strength coefficient: taps break at roughly this
-#: shear stress across their core, which is about 0.7 of the major
-#: diameter. Brittle and hard, so it snaps rather than yields.
-TAP_SHEAR_PA = 1150e6
-TAP_CORE_FRACTION = 0.70
-
-#: Calibrated so an M10 x 1.5 at 75% thread, 1.5 diameters deep, in 4130
-#: lands near the published 15 N.m. Empirical, and labelled as such
-#: rather than dressed up as a derivation. The first version of this
-#: expression carried a stray factor of a thousand and reported 633 N.m
-#: to tap an M3, which is roughly the torque of a car engine.
-TAPPING_TORQUE_COEFFICIENT = 3.8e-4
-
-
-def tap_drill_mm(thread: Thread, percent_thread: float = 75.0) -> float:
-    """The hole to drill before tapping.
-
-    Percent thread is how much of the full thread form is actually cut.
-    The relation is the standard one, and the useful thing it shows is
-    how little the hole has to grow to take a lot of work out of the
-    cut."""
-    return thread.major_mm - (percent_thread / 76.98) * thread.pitch_mm
-
-
-def percent_thread_for(thread: Thread, drill_mm: float) -> float:
-    return 76.98 * (thread.major_mm - drill_mm) / thread.pitch_mm
-
-
-@dataclass
-class TappedHole:
-    """A thread cut into a part, and what it will and will not hold."""
-    thread: str = "M10"
-    material: str = "4130n"
-    engagement_mm: float = 15.0
-    percent_thread: float = 75.0
-    bolt_class: str = "10.9"
-    insert: bool = False              # a wire thread insert (Helicoil)
-
-    @property
-    def spec(self) -> Thread:
-        return THREADS[self.thread]
-
-    @property
-    def mat(self):
-        return MATERIAL_BY_KEY[self.material]
-
-    @property
-    def drill_mm(self) -> float:
-        return tap_drill_mm(self.spec, self.percent_thread)
-
-    # ------------------------------------------------------------------
-    def thread_shear_area_m2(self) -> float:
-        """The cylindrical area the female threads shear across.
-
-        Machinery's Handbook / FED-STD-H28 internal-thread shear area,
-
-            A_n = pi n L_e D_s [ 1/(2n) + 0.57735 (D_s - E_n) ],
-
-        n threads per unit length, D_s the external thread's major
-        diameter, E_n the internal thread's pitch diameter.  For the ISO
-        basic profile (E_n = D - 0.6495 p) the bracket is 0.875 p, so the
-        area is 0.875 pi D L_e -- the 0.5 pi D L_e shortcut understates
-        pull-out by 43%.  Scaled by how much thread was actually cut
-        (engineering approximation: the basic formula assumes full form)."""
-        t = self.spec
-        n = 1.0 / t.pitch_mm                            # threads per mm
-        D_s, E_n = t.major_mm, t.pitch_diameter_mm
-        area_mm2 = (math.pi * n * self.engagement_mm * D_s
-                    * (1.0 / (2.0 * n) + 0.57735 * (D_s - E_n)))
-        return area_mm2 * 1e-6 * (self.percent_thread / 100.0)
-
-    def pull_out_n(self) -> float:
-        """Force to strip the threads out of the PART."""
-        shear = self.mat.yield_pa * 0.577
-        if self.insert:
-            # A WIRE INSERT IS STRONGER THAN THE PARENT THREAD, which
-            # sounds like cheating and is not: the coil spreads load over
-            # a larger diameter and more turns, so soft materials gain
-            # the most. It is why aluminium castings are built with them
-            # from new rather than only repaired with them.
-            shear *= 1.0 + 0.9 * (1.0 - min(1.0, self.mat.yield_pa / 460e6))
-            shear *= 1.35
-        return self.thread_shear_area_m2() * shear
-
-    def bolt_break_n(self) -> float:
-        """Force to break the BOLT."""
-        return self.spec.tensile_stress_area_m2 * BOLT_CLASS[self.bolt_class]
-
-    def minimum_engagement_mm(self) -> float:
-        """How deep before the bolt becomes the weaker element.
-
-        This reproduces the rules of thumb rather than restating them:
-        about one diameter into steel, about two into aluminium, and the
-        reason is entirely the female material's shear strength."""
-        shear = self.mat.yield_pa * 0.577
-        if self.insert:
-            shear *= 1.35
-        per_mm = (0.5 * math.pi * (self.spec.major_mm / 1000.0)
-                  * 0.001 * (self.percent_thread / 100.0) * shear)
-        return self.bolt_break_n() / max(per_mm, 1e-9)
-
-    def bolt_breaks_first(self) -> bool:
-        """The condition you actually want to be true."""
-        return self.bolt_break_n() <= self.pull_out_n()
-
-    # ------------------------------------------------------------------
-    def tapping_torque_nm(self) -> float:
-        """What it takes to cut the thread.
-
-        Rises with the square of diameter, with depth, and steeply with
-        percent thread -- which is the term the tap drill controls."""
-        t = self.spec
-        d = t.major_mm / 1000.0
-        depth_ratio = (self.engagement_mm / 1000.0) / max(d, 1e-9)
-        shear = self.mat.yield_pa * 0.577
-        return (TAPPING_TORQUE_COEFFICIENT * shear * d * d * depth_ratio
-                * (self.percent_thread / 75.0) ** 1.7)
-
-    def tap_breaking_torque_nm(self) -> float:
-        """What the tap itself will take before it snaps.
-
-        Falls with the CUBE of diameter, which is why small taps are
-        dangerous and large ones are not."""
-        core = self.spec.major_mm / 1000.0 * TAP_CORE_FRACTION
-        return math.pi * core ** 3 / 16.0 * TAP_SHEAR_PA
-
-    def tap_margin(self) -> float:
-        """How much room there is between cutting and snapping."""
-        return self.tap_breaking_torque_nm() / max(self.tapping_torque_nm(), 1e-9)
-
-    # ------------------------------------------------------------------
-    def report(self) -> list:
-        s = self.spec
-        out = [f"  {self.thread} x {s.pitch_mm} in {self.mat.label}, "
-               f"{self.engagement_mm:.0f} mm deep at {self.percent_thread:.0f}% thread",
-               f"    tap drill {self.drill_mm:5.2f} mm"
-               + ("   (wire thread insert fitted)" if self.insert else ""),
-               f"    strips at {self.pull_out_n() / 1000:7.1f} kN   "
-               f"bolt {self.bolt_class} breaks at {self.bolt_break_n() / 1000:7.1f} kN"
-               f"   -> {'BOLT breaks first (good)' if self.bolt_breaks_first() else 'THREADS STRIP FIRST -- the part is lost'}",
-               f"    minimum engagement for that: {self.minimum_engagement_mm():5.1f} mm "
-               f"= {self.minimum_engagement_mm() / s.major_mm:.2f} x diameter"]
-        margin = self.tap_margin()
-        risk = ("safe" if margin > 3.0 else "tight" if margin > 1.6
-                else "MARGINAL" if margin > 1.0 else "THE TAP WILL BREAK")
-        out.append(f"    tapping {self.tapping_torque_nm():6.2f} N.m against a tap that "
-                   f"snaps at {self.tap_breaking_torque_nm():6.2f} N.m  -> {margin:4.1f}x, {risk}")
-        return out
-
-
-# =====================================================================
-#  MACHINED CLAMPS
-# =====================================================================
-#: Dry friction coefficients for clamped steel joints. Design practice
-#: uses the low end, because a clamp that slips has lost nothing but a
-#: clamp that was sized on optimism has lost the setting.
-CLAMP_FRICTION = {
-    "steel-on-steel": 0.15,
-    "steel-on-aluminium": 0.20,
-    "knurled-or-serrated": 0.35,
-    "oily": 0.08,
+INCH = 0.0254
+#: thread -> (major diameter, pitch), metres
+THREADS = {
+    "4-40": (0.112 * INCH, INCH / 40), "6-32": (0.138 * INCH, INCH / 32),
+    "8-32": (0.164 * INCH, INCH / 32), "10-32": (0.190 * INCH, INCH / 32),
+    "12-24": (0.216 * INCH, INCH / 24), "1/4-20": (0.250 * INCH, INCH / 20),
+    "M3": (0.003, 0.0005), "M4": (0.004, 0.0007), "M5": (0.005, 0.0008), "M6": (0.006, 0.001),
 }
+#: head style -> (head diameter, head height) per major diameter
+HEADS = {
+    "pan": (2.0, 0.70),         # B18.6.3 pan: #10 0.373 x 0.133
+    "truss": (2.45, 0.55),      # wide, low dome: what holds a panel without marking it
+    "oval": (1.95, 0.30),       # raised countersunk: the dome above the seat (the cone below)
+    "binding": (2.0, 0.75),     # tall, flat-topped, undercut: a terminal screw
+    "flat": (1.95, 0.0),        # countersunk, flush
+    "socket": (1.5, 1.0),       # ISO 4762 socket cap
+    "hex-washer": (2.2, 0.55),  # a flange with a hex on it
+    "nut": (1.75, 0.85),        # a hex nut (across flats), on its own
+    "set": (1.0, 0.0),          # a socket set screw: headless, its hex socket flush in its hole
+}
+DRIVES = ("phillips", "slot", "combo", "hex-socket", None)
+#: washer -> (outer diameter, inner, thickness) per major diameter
+WASHERS = {
+    "flat": (2.3, 1.1, 0.16),
+    "cup": (2.7, 1.1, 0.35),    # a finishing cup washer: a rack screw's, nylon or nickel
+    "star": (2.1, 1.08, 0.12),  # external tooth lock washer: it bites through paint to bond
+}
+STAR_TEETH = 10
+#: the drive's recess is drawn as shadow on the head
+RECESS = "black_matte_paint"
+#: how far a drawn recess stands proud of the head it is on
+PROUD = 0.00002
 
-#: Nut factor relating bolt torque to preload: F = T / (K d). 0.2 dry.
-NUT_FACTOR = 0.20
+
+def spec(thread):
+    if thread not in THREADS:
+        raise ValueError(f"thread {thread!r}: one of {sorted(THREADS)}")
+    return THREADS[thread]
 
 
-@dataclass
-class MachinedClamp:
-    """A split clamp machined to a bore, closed by bolts.
+def envelope(thread, head, washer=None):
+    """(radius, height above its seat) of a fastener's head and washer."""
+    d, _ = spec(thread)
+    hd, hk = HEADS[head]
+    r, k = 0.5 * hd * d, hk * d
+    if head in ("flat", "set"):
+        k = 0.02 * d
+    if washer is not None:
+        wo, _wi, wt = WASHERS[washer]
+        r, k = max(r, 0.5 * wo * d), k + wt * d
+    return r, k
 
-    THE PUREST FORM OF THE REVERSIBLE JOINT, and the reason to treat it
-    as its own class rather than a bolted joint with extra steps: it
-    transmits by FRICTION over a machined interface rather than by form
-    or by fusion. Nothing melts, nothing cures, nothing is consumed, and
-    it can be loosened, slid along, re-aimed and retightened -- which no
-    weld, braze, rivet or bond can do at all.
 
-    AND IT FAILS BENIGNLY. Every other joint here fails by fracture: the
-    weld cracks, the thread strips, the rivet shears, and the part is
-    damaged. A clamp SLIPS. The setting is lost, nothing is broken, and
-    tightening it again restores it. For anything that can be re-datumed
-    -- a shaft collar, a yoke, a tube joint, a sight mount -- that is a
-    different category of failure rather than a milder one.
+def fastener(identity, seat, axis, *, thread="10-32", head="pan", drive="phillips", washer=None,
+             material="nickel-plate", washer_material=None, shank_m=0.0, part_role="fastener",
+             mass_kg=None, attributes=None):
+    """A screw (or `head` "nut") seated on a face at `seat`, pointing out of
+    it along `axis`: its simple part, a drum the size of its head and washer,
+    declaring `fastener` for `detailed_fasteners` (its seat is the drum's
+    back face, its axis the drum's: both move with the machine). `shank_m`, the thread
+    left showing behind the seat (drawn only in detail)."""
+    import numpy as np
+    if head not in HEADS:
+        raise ValueError(f"{identity}: head {head!r}: one of {sorted(HEADS)}")
+    if drive not in DRIVES:
+        raise ValueError(f"{identity}: drive {drive!r}: one of {DRIVES}")
+    if washer is not None and washer not in WASHERS:
+        raise ValueError(f"{identity}: washer {washer!r}: one of {sorted(WASHERS)}")
+    d, _ = spec(thread)
+    n = np.asarray(axis, np.float64)
+    n = n / np.linalg.norm(n)
+    seat = np.asarray(seat, np.float64)
+    r, k = envelope(thread, head, washer)
+    centre = seat + n * 0.5 * k
+    half = [r, r, r]
+    for i in range(3):
+        if abs(n[i]) > 0.9:
+            half[i] = 0.5 * k
+    if mass_kg is None:
+        mass_kg = 7800.0 * math.pi * r * r * k * 0.6
+    attrs = {"shape": "drum", "drum_axis": n.tolist(), "drum_radius_m": r, "drum_length_m": k,
+             "fastener": {"thread": thread, "head": head, "drive": drive, "washer": washer,
+                          "washer_material": washer_material or material,
+                          "shank_m": float(shank_m)},
+             **(attributes or {})}
+    return MachinePart(identity, "structural-member", tuple(centre.tolist()), tuple(half),
+                       mass_kg=mass_kg, material=material, part_role=part_role, attributes=attrs)
 
-    THE PRICE IS PRECISION. Friction needs contact, and contact needs the
-    bore to actually fit. A clamp machined loose bears on two lines
-    instead of an arc, and its capacity falls with the contact it really
-    has, not the contact it was drawn with. This is the one joint in the
-    set whose strength depends on how well it was MADE rather than on
-    what it was made of.
-    """
-    bore_diameter_m: float = 0.040
-    width_m: float = 0.020
-    bolts: int = 2
-    bolt: str = "M8"
-    bolt_class: str = "10.9"
-    preload_fraction: float = 0.70       # of proof load, standard practice
-    contact: str = "steel-on-steel"
-    #: how much of the bore actually touches. A properly machined clamp
-    #: is near 1.0; a bored-out-of-round one is far less.
-    contact_fraction: float = 0.95
-    #: two-piece clamps pull from both sides; a single split pulls one
-    two_piece: bool = True
 
-    @property
-    def spec(self) -> Thread:
-        return THREADS[self.bolt]
+# ---------------------------------------------------------------------
+#  DETAIL
+# ---------------------------------------------------------------------
+def _frame(n):
+    import numpy as np
+    across = np.array((1.0, 0.0, 0.0)) if abs(n[0]) < 0.9 else np.array((0.0, 1.0, 0.0))
+    u = across - n * float(across @ n)
+    return u / np.linalg.norm(u)
 
-    def bolt_preload_n(self) -> float:
-        """What each bolt actually pulls with."""
-        proof = self.spec.tensile_stress_area_m2 * BOLT_CLASS[self.bolt_class] * 0.9
-        return proof * self.preload_fraction
 
-    def bolt_torque_nm(self) -> float:
-        """What the wrench reads to get there. F = T / (K d)."""
-        return self.bolt_preload_n() * NUT_FACTOR * self.spec.major_mm / 1000.0
+def head_profile(thread, head):
+    """The head's section [(z, r), ...] from its seat (z = 0) up, traced for
+    mesh_primitives.lathe_mesh, and the radius of its flat top (where a drive
+    is cut), and its top's height."""
+    d, _ = spec(thread)
+    hd, hk = HEADS[head]
+    R, k, s = 0.5 * hd * d, hk * d, 0.5 * d
+    if head == "pan":
+        return [(0, 0), (0, R), (0.45 * k, R), (0.8 * k, 0.86 * R), (k, 0.62 * R), (k, 0)], 0.6 * R, k
+    if head == "truss":
+        return [(0, 0), (0, R), (0.18 * k, R), (0.6 * k, 0.8 * R), (0.9 * k, 0.5 * R),
+                (k, 0.3 * R), (k, 0)], 0.42 * R, k
+    if head == "oval":
+        # the cone sinks into its washer or countersink; the dome rises over it
+        return [(-0.5 * R, 0), (-0.5 * R, s), (0, R), (0.35 * k, 0.9 * R), (0.75 * k, 0.6 * R),
+                (k, 0.3 * R), (k, 0)], 0.4 * R, k
+    if head == "binding":
+        return [(0, 0), (0, 0.84 * R), (0.18 * k, R), (0.86 * k, R), (k, 0.9 * R), (k, 0)], 0.88 * R, k
+    if head == "flat":
+        t = 0.02 * d
+        return [(-(R - s), 0), (-(R - s), s), (0, R), (t, R), (t, 0)], 0.95 * R, t
+    if head == "socket":
+        return [(0, 0), (0, R), (0.92 * k, R), (k, 0.92 * R), (k, 0)], 0.6 * R, k
+    if head == "set":
+        # the screw's end, sunk a hair below the surface it sits in: its thread's crest ring
+        t = 0.02 * d
+        return [(-0.3 * d, 0), (-0.3 * d, R), (t, R), (t, 0)], 0.95 * R, t
+    if head == "hex-washer":
+        t = 0.14 * d
+        return [(0, 0), (0, R), (t, R), (t, 0)], 0.6 * R, k
+    if head == "nut":
+        return None, 0.0, k
+    raise ValueError(head)
 
-    def normal_force_n(self) -> float:
-        """The radial load pressing the bore onto the shaft.
 
-        A two-piece clamp closes from both sides, so both bolt groups
-        contribute; a single-split clamp hinges on its uncut side and
-        gets roughly half the benefit."""
-        pull = self.bolts * self.bolt_preload_n()
-        return pull * (2.0 if self.two_piece else 1.0) * self.contact_fraction
+def thread_profile(thread, length):
+    """A threaded shank's section from z = 0 back to -length: the crest and
+    root rings at its pitch (a lathe draws them as rings, not a helix)."""
+    d, p = spec(thread)
+    major, minor = 0.5 * d, 0.5 * (d - 1.2269 * p)
+    out = [(0.0, minor)]
+    z = 0.0
+    while z - p > -length:
+        out += [(z - 0.25 * p, major), (z - 0.5 * p, major * 0.995), (z - 0.75 * p, minor)]
+        z -= p
+    out += [(-length + 0.15 * p, minor), (-length, 0.8 * minor), (-length, 0.0)]
+    # traced from the seat back: reverse so it reads back -> out -> forward
+    return [(z_, r_) for z_, r_ in reversed(out)] + [(0.0, 0.0)]
 
-    def torque_capacity_nm(self) -> float:
-        """Torque it holds before it SLIPS. T = mu N r."""
-        mu = CLAMP_FRICTION[self.contact]
-        return mu * self.normal_force_n() * self.bore_diameter_m / 2.0
 
-    def axial_capacity_n(self) -> float:
-        """And how hard it resists being pushed along the shaft."""
-        return CLAMP_FRICTION[self.contact] * self.normal_force_n()
+def _detail_one(node):
+    """The nodes that dress one fastener node (and the node itself redrawn)."""
+    import numpy as np
+    f = node["fastener"]
+    thread, head, drive, washer = f["thread"], f["head"], f["drive"], f["washer"]
+    d, _p = spec(thread)
+    # the drum's axis and centre: placed with the machine (compose turns them)
+    n = np.asarray(node["drum_axis"], np.float64)
+    n = n / np.linalg.norm(n)
+    centre = np.asarray(node["reference_position"], np.float64)
+    seat = centre - n * 0.5 * float(node["drum_length_m"])
+    u = _frame(n)
+    v = np.cross(n, u)
+    ident = node["identity"]
+    wt = WASHERS[washer][2] * d if washer else 0.0
+    base = seat + n * wt                         # where the head seats
+    off = float((base - centre) @ n)            # the head's profile, relative to the node's centre
+    extra = []
 
-    def report(self) -> list:
-        return [
-            f"  {self.bore_diameter_m * 1000:.0f} mm bore, {self.bolts} x {self.bolt} "
-            f"{self.bolt_class}{'  two-piece' if self.two_piece else '  single split'}, "
-            f"{self.contact}",
-            f"    each bolt {self.bolt_preload_n() / 1000:5.1f} kN at "
-            f"{self.bolt_torque_nm():5.1f} N.m on the wrench",
-            f"    contact {self.contact_fraction * 100:.0f}% -> normal "
-            f"{self.normal_force_n() / 1000:6.1f} kN",
-            f"    holds {self.torque_capacity_nm():7.1f} N.m of torque, "
-            f"{self.axial_capacity_n() / 1000:6.1f} kN axially, then SLIPS "
-            f"(nothing breaks)",
-        ]
+    def lathe(name, at, profile, material, *, segments=32, **kw):
+        r = max(abs(q[1]) for q in profile) or 0.001
+        return MachinePart(f"{ident}.{name}", "structural-member", tuple(at.tolist()), (r, r, r),
+                           mass_kg=0.0002, material=material, part_role="fastener-dress",
+                           attributes={"shape": "lathe", "lathe_axis": n.tolist(),
+                                       "lathe_u": u.tolist(), "lathe_segments": segments,
+                                       "lathe_profile_m": [list(map(float, q)) for q in profile],
+                                       **kw})
+
+    def slab(name, at, along, length, width):
+        half = np.abs(along) * 0.5 * length + np.abs(np.cross(n, along)) * 0.5 * width \
+            + np.abs(n) * 0.00004
+        return MachinePart(f"{ident}.{name}", "structural-member", tuple(at.tolist()),
+                           tuple(np.maximum(half, 1e-5).tolist()), mass_kg=1e-6, material=RECESS,
+                           part_role="fastener-dress")
+
+    profile, top_r, top = head_profile(thread, head)
+    if head == "nut":
+        af = HEADS["nut"][0] * d
+        corner, c = af / math.sqrt(3.0), 0.1 * d
+        k = HEADS["nut"][1] * d
+        node.update(shape="lathe", lathe_axis=n.tolist(), lathe_u=u.tolist(), lathe_segments=6,
+                    lathe_smooth=False, lathe_phase_deg=30.0, lathe_profile_m=[
+                        [z + off, r] for z, r in ((0, 0.55 * d), (0, corner - c), (c, corner),
+                                                  (k - c, corner), (k, corner - c), (k, 0.55 * d),
+                                                  (0, 0.55 * d))])
+        # the bolt's thread through it, past its face
+        shank = f["shank_m"] or 0.6 * d
+        extra.append(lathe("shank", base + n * (k + shank), thread_profile(thread, k + shank),
+                           node.get("material", "steel-plate"), segments=20))
+    else:
+        node.update(shape="lathe", lathe_axis=n.tolist(), lathe_u=u.tolist(), lathe_segments=36,
+                    lathe_profile_m=[[z + off, r] for z, r in profile])
+        if head == "socket":
+            node["lathe_segments"] = 72
+            node["lathe_lobes"] = [0.97 * 0.5 * HEADS["socket"][0] * d, 0.0]  # knurl flats
+            node["lathe_smooth"] = False
+        if head == "hex-washer":
+            af = 1.5 * d
+            corner = af / math.sqrt(3.0)
+            t = 0.14 * d
+            extra.append(lathe("hex", base, [(t, 0), (t, corner), (top, corner), (top, 0)],
+                               node.get("material"), segments=6, lathe_smooth=False,
+                               lathe_phase_deg=30.0))
+        if f["shank_m"] > 0:
+            extra.append(lathe("shank", seat, thread_profile(thread, f["shank_m"]),
+                               node.get("material", "steel-plate"), segments=20))
+        # the drive, cut in the flat of its top
+        face = base + n * (top + PROUD)
+        if drive in ("phillips", "combo"):
+            arm, w = min(1.05 * d, 2 * top_r), 0.2 * d
+            extra += [slab("drive_0", face, u, arm, w), slab("drive_1", face, v, arm, w),
+                      lathe("drive_2", face, [(0, 0), (0, 0.24 * d), (PROUD, 0.24 * d), (PROUD, 0)],
+                            RECESS, segments=16)]
+        if drive in ("slot", "combo"):
+            extra.append(slab("drive_slot", face + n * PROUD, u, 2 * top_r, 0.16 * d))
+        if drive == "hex-socket":
+            af = 0.83 * d
+            extra.append(lathe("drive_hex", face, [(0, 0), (0, af / math.sqrt(3.0)),
+                                                   (PROUD, af / math.sqrt(3.0)), (PROUD, 0)],
+                               RECESS, segments=6, lathe_smooth=False, lathe_phase_deg=30.0))
+    if washer:
+        wo, wi, wt_ = WASHERS[washer]
+        ro, ri, t = 0.5 * wo * d, 0.5 * wi * d, wt_ * d
+        material = f.get("washer_material") or node.get("material")
+        if washer == "flat":
+            prof = [(0, ri), (0, ro), (t, ro), (t, ri), (0, ri)]
+            extra.append(lathe("washer", seat, prof, material, segments=36))
+        elif washer == "cup":
+            # dished: a raised rim round a cone the oval head sinks into
+            prof = [(0, ri), (0, ro), (0.35 * t, ro), (t, 0.75 * ro), (t, 0.62 * ro),
+                    (0.4 * t, ri + 0.1 * d), (0.4 * t, ri), (0, ri)]
+            extra.append(lathe("washer", seat, prof, material, segments=36))
+        else:
+            prof = [(0, ri), (0, ro), (t, ro), (t, ri), (0, ri)]
+            extra.append(lathe("washer", seat, prof, material, segments=2 * STAR_TEETH,
+                               lathe_lobes=[0.5 * (ri + ro) + 0.1 * (ro - ri), 0.0],
+                               lathe_smooth=False))
+    return extra
+
+
+def detailed_fasteners(doc):
+    """`doc` (a machine's graph) with every declared fastener drawn as the
+    turned part it is (see the module's note). Idempotent."""
+    doc = copy.deepcopy(doc)
+    added_nodes, added_edges = [], []
+    from light_table_parts import _contact
+    for node in doc["nodes"]:
+        if not node.get("fastener") or node.get("shape") == "lathe":
+            continue
+        dress = _detail_one(node)
+        if not dress:
+            continue
+        host = Machine(identity=node["identity"], label="fastener dress", power="self-contained",
+                       medium="mechanical", note="")
+        host.parts = dress
+        host.lines = [_contact(f"{node['identity']}.dress_{k}", dress[0].identity, p.identity)
+                      for k, p in enumerate(dress[1:])]
+        graph = host.build_graph()
+        for added in graph["nodes"]:
+            if node.get("placement") is not None:
+                added["placement"] = node["placement"]
+            added_nodes.append(added)
+        added_edges += graph["edges"]
+    doc["nodes"] = list(doc["nodes"]) + added_nodes
+    doc["edges"] = list(doc.get("edges", [])) + added_edges
+    return doc
+
+
+def detailed(doc):
+    """`doc` with every fastener, every BNC, every knob and fader
+    (panel_controls) and the mains inlet and rocker (mains_detail) detailed:
+    the close-up's drawing."""
+    import lab_instrument as lab
+    import led_parts
+    import mains_detail
+    import panel_controls
+    import cooling_parts
+    return cooling_parts.detailed_cooling(led_parts.detailed_lights(mains_detail.detailed_mains(
+        panel_controls.detailed_controls(detailed_fasteners(lab.detailed_bnc(doc))))))
+
+
+def with_detail(machine):
+    """`machine` drawn in detail (`detailed`)."""
+    from modular_assembly import AssembledMachine
+    return AssembledMachine(machine.identity, machine.label, machine.note,
+                            detailed(machine.build_graph()))

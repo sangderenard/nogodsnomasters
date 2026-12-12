@@ -484,6 +484,17 @@ def declared_in_view(graph: dict) -> set[str]:
     return out
 
 
+def declared_out_of_view(graph: dict) -> set[str]:
+    """Part names a graph has explicitly asked NOT to be drawn
+    (`in_view=False`)."""
+    out: set[str] = set()
+    for key, prefix in (("nodes", "node_"), ("edges", "edge_")):
+        for item in graph.get(key, ()):
+            if item.get("in_view") is False:
+                out.add(prefix + str(item["identity"]).replace("/", "_").replace(".", "_"))
+    return out
+
+
 # WHAT IS AND IS NOT A BODY.
 #
 # `wanted_in_view` below is a keyword allowlist of part NAMES, and it
@@ -599,8 +610,14 @@ def build_engine_mesh(graph: dict, crank_angle_deg: float = 0.0, covers_off: boo
     # part whose name happens to be on the keyword list would otherwise
     # walk straight back into the mesh through `wanted_in_view`
     hidden = enclosed_bodies(graph, breached) if breached is not None else frozenset()
+    # a node or edge that DECLARES in_view=False is believed over the
+    # keyword list too: `wanted_in_view` matched "pan" (an oil pan) inside
+    # "front_panel" and drew every instrument's case-to-panel joint as a
+    # tube poking through its panel's face
+    refused = declared_out_of_view(graph)
     parts = [p for p in build_drivetrain_solid_parts(graph, crank_angle_deg=crank_angle_deg, covers_off=covers_off)
-             if (p.name in declared or wanted_in_view(p.name)) and p.name not in hidden]
+             if (p.name in declared or (wanted_in_view(p.name) and p.name not in refused))
+             and p.name not in hidden]
     static = _from_parts([p for p in parts if not is_moving(p.name)], moving=False)
     moving = _from_parts([p for p in parts if is_moving(p.name)], moving=True)
     return static, moving

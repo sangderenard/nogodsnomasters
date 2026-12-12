@@ -437,10 +437,33 @@ def rounded_rect_loft_mesh(center, normal, u_dir, half_w: float, half_h: float, 
             emit(p0[j], p0[k], p1[k], expected)
             emit(p0[j], p1[k], p1[j], expected)
     if cap and hole is None:
+        # a strip zipped between the outline's upper and lower chains, both
+        # walked along u (the outline is convex): no fan of slivers meeting
+        # at one point, whose pinholes show at a wide panel's centre
         last = rings[-1][0]
-        middle = sum(last) / len(last)
-        for j in range(len(last)):
-            emit(middle, last[j], last[(j + 1) % len(last)], n)
+        uv = [(float(np.dot(q - center, u)), float(np.dot(q - center, v))) for q in last]
+        order = sorted(range(len(last)), key=lambda j: (uv[j][0], uv[j][1]))
+        lo, hi = order[0], order[-1]
+        count = len(last)
+
+        def chain(step):
+            out, j = [lo], lo
+            while j != hi:
+                j = (j + step) % count
+                out.append(j)
+            return out
+
+        a_chain, b_chain = chain(1), chain(-1)
+        upper, lower = (a_chain, b_chain) if (sum(uv[j][1] for j in a_chain) / len(a_chain)
+                                              >= sum(uv[j][1] for j in b_chain) / len(b_chain)) else (b_chain, a_chain)
+        i = k = 0
+        while i < len(upper) - 1 or k < len(lower) - 1:
+            if k >= len(lower) - 1 or (i < len(upper) - 1 and uv[upper[i + 1]][0] <= uv[lower[k + 1]][0]):
+                emit(last[upper[i]], last[lower[k]], last[upper[i + 1]], n)
+                i += 1
+            else:
+                emit(last[upper[i]], last[lower[k]], last[lower[k + 1]], n)
+                k += 1
     elif cap:
         import math
         inset, height = profile[-1]
@@ -515,4 +538,160 @@ def folded_sheet_mesh(path_uv, thickness: float, center, axis, half_length: floa
     for i, sign in ((0, -1.0), (count - 1, 1.0)):
         t = tangents[i] * sign
         quad(to3(path[i], -1), to3(inner[i], -1), to3(inner[i], 1), to3(path[i], 1), u * t[0] + v * t[1])
+    return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)
+
+
+def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
+               phase_deg: float = 0.0, smooth: bool = True,
+               lobes=None, flat=None) -> tuple[np.ndarray, np.ndarray]:
+    """A body turned on a lathe: the profile [(z, r), ...] (z along `axis`
+    from `centre`, r from it) revolved through a full turn in `segments`
+    steps. Trace the profile the way a turned part's section reads with its
+    material on the right: from the axis at the back, out, forward, and in
+    (a bore traced back toward the back); each step's outward normal is
+    (-dr, dz) in (z, r). `segments` 6 with `smooth` False is a hex (a nut),
+    `phase_deg` turning its flats; `u_dir` the direction angle 0 points
+    (perpendicular to the axis; any when None). `lobes` = (from_r,
+    root_fraction) cuts teeth: on every odd angle step, the profile beyond
+    radius from_r is pulled in to root_fraction of its reach (with
+    `segments` = twice the teeth, a star washer's teeth or a knurl's ridges);
+    its facets are then shaded flat. `flat`, a distance along `u_dir`: the
+    body is cut by the plane there (a D-shaft's flat, a D-bore's key)."""
+    import math
+    centre = np.asarray(centre, dtype=np.float64)
+    axis = _normalized3(np.asarray(axis, dtype=np.float64))
+    if u_dir is None:
+        u, v = _perpendicular_basis(axis)
+    else:
+        u = np.asarray(u_dir, dtype=np.float64)
+        u = _normalized3(u - axis * float(u @ axis))
+        v = np.cross(axis, u)
+    phase = math.radians(phase_deg)
+    radial = [math.cos(phase + 2 * math.pi * k / segments) * u +
+              math.sin(phase + 2 * math.pi * k / segments) * v for k in range(segments + 1)]
+    verts, norms = [], []
+
+    def reach(r, k):
+        if lobes is None or k % 2 == 0 or r <= lobes[0]:
+            return r
+        return lobes[0] + (r - lobes[0]) * lobes[1]
+
+    for (z0, r0), (z1, r1) in zip(profile, profile[1:]):
+        dz, dr = z1 - z0, r1 - r0
+        length = math.hypot(dz, dr)
+        if length < 1e-12:
+            continue
+        nz, nr = -dr / length, dz / length
+        for k in range(segments):
+            ra, rb = radial[k], radial[k + 1]
+            ka, kb = k % segments, (k + 1) % segments
+            p00, p01 = centre + axis * z0 + ra * reach(r0, ka), centre + axis * z0 + rb * reach(r0, kb)
+            p10, p11 = centre + axis * z1 + ra * reach(r1, ka), centre + axis * z1 + rb * reach(r1, kb)
+            if flat is not None:
+                cut = []
+                for p in (p00, p01, p10, p11):
+                    over = float((p - centre) @ u) - flat
+                    cut.append(p - u * over if over > 0.0 else p)
+                p00, p01, p10, p11 = cut
+            if smooth:
+                na, nb = axis * nz + ra * nr, axis * nz + rb * nr
+            else:
+                mid = _normalized3(ra + rb)
+                na = nb = _normalized3(axis * nz + mid * nr * math.cos(math.pi / segments))
+            for tri, tn in (((p00, p10, p11), (na, na, nb)), ((p00, p11, p01), (na, nb, nb))):
+                a, b, c = tri
+                cross = np.cross(b - a, c - a)
+                if float(np.linalg.norm(cross)) < 1e-18:
+                    continue                      # a step on the axis: its sliver has no area
+                if float(cross @ (tn[0] + tn[2])) < 0.0:
+                    tri, tn = (a, c, b), (tn[0], tn[2], tn[1])
+                    cross = -cross
+                if lobes is not None or flat is not None:
+                    facet = cross / float(np.linalg.norm(cross))
+                    tn = (facet, facet, facet)
+                verts.extend(tri)
+                norms.extend(tn)
+    return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)
+
+
+def keyed_outline(half_w: float, half_h: float, c_top: float, c_bottom: float):
+    """A rectangle's outline with its two top corners cut by `c_top` and its
+    two bottom ones by `c_bottom` (an IEC coupler's key, or a moulding's
+    softened corners): always 8 points, anticlockwise from the bottom
+    middle-left, so outlines of one shape loft point to point."""
+    hw, hh = float(half_w), float(half_h)
+    ct, cb = min(float(c_top), hw, hh), min(float(c_bottom), hw, hh)
+    return [(-hw + cb, -hh), (hw - cb, -hh), (hw, -hh + cb), (hw, hh - ct),
+            (hw - ct, hh), (-hw + ct, hh), (-hw, hh - ct), (-hw, -hh + cb)]
+
+
+def keyed_loft_mesh(center, axis, u_dir, stations, cap_start: bool = True, cap_end: bool = True):
+    """A moulded body lofted through keyed outlines (`keyed_outline`): each
+    station (along, half_w, half_h, c_top, c_bottom) an outline at `along`
+    on `axis` from `center`, u across, v = u x axis up (the top corners
+    are those on +v). Consecutive outlines are joined face to face and the
+    two ends capped (the outlines are convex). The plug bodies, the cord
+    grips, a moulded relief's square root."""
+    center = np.asarray(center, dtype=np.float64)
+    a = _normalized3(np.asarray(axis, dtype=np.float64))
+    u = _normalized3(np.asarray(u_dir, dtype=np.float64) - a * float(np.dot(u_dir, a)))
+    v = np.cross(u, a)
+    rings = []
+    for along, hw, hh, ct, cb in stations:
+        rings.append([center + a * float(along) + u * p + v * q for p, q in keyed_outline(hw, hh, ct, cb)])
+    verts, norms = [], []
+
+    def emit(p, q, r, expected):
+        face = np.cross(q - p, r - p)
+        length = float(np.linalg.norm(face))
+        if length <= 1e-14:
+            return
+        face /= length
+        if float(np.dot(face, expected)) < 0.0:
+            q, r, face = r, q, -face
+        verts.extend((p, q, r)); norms.extend((face, face, face))
+
+    for r0, r1 in zip(rings, rings[1:]):
+        mid = 0.25 * (sum(r0) / len(r0) + sum(r1) / len(r1)) * 2.0
+        for j in range(len(r0)):
+            k = (j + 1) % len(r0)
+            out = 0.25 * (r0[j] + r0[k] + r1[j] + r1[k]) - mid
+            out = out - a * float(np.dot(out, a))
+            emit(r0[j], r0[k], r1[k], out)
+            emit(r0[j], r1[k], r1[j], out)
+    for ring, sign, on in ((rings[0], -1.0, cap_start), (rings[-1], 1.0, cap_end)):
+        if not on:
+            continue
+        c = sum(ring) / len(ring)
+        for j in range(len(ring)):
+            emit(c, ring[j], ring[(j + 1) % len(ring)], a * sign)
+    return np.asarray(verts, dtype=np.float32), np.asarray(norms, dtype=np.float32)
+
+
+def panel_mesh(center, corners, thickness: float) -> tuple[np.ndarray, np.ndarray]:
+    """A thin panel through a planar polygon: `corners` (k x 3, about
+    `center`, counter-clockwise seen from the face the normal leaves) given
+    `thickness`. Both faces fanned from the corners' mean, the rim's quads
+    closing it: the shape a softbox's fabric side or diffuser is."""
+    c = np.asarray(center, dtype=np.float64)
+    p = np.asarray(corners, dtype=np.float64) + c
+    m = p.mean(axis=0)
+    n = np.zeros(3)
+    for i in range(len(p)):                       # Newell's normal: any planar polygon
+        a, b = p[i], p[(i + 1) % len(p)]
+        n += np.array([(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])])
+    n = _normalized3(n)
+    top, bot = p + 0.5 * thickness * n, p - 0.5 * thickness * n
+    mt, mb = m + 0.5 * thickness * n, m - 0.5 * thickness * n
+    verts, norms = [], []
+    k = len(p)
+    for i in range(k):
+        j = (i + 1) % k
+        for q in (mt, top[i], top[j]):
+            verts.append(q); norms.append(n)
+        for q in (mb, bot[j], bot[i]):
+            verts.append(q); norms.append(-n)
+        side = _normalized3(np.cross(top[j] - top[i], n))
+        for q in (bot[i], bot[j], top[j], bot[i], top[j], top[i]):
+            verts.append(q); norms.append(side)
     return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)

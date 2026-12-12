@@ -71,6 +71,128 @@ FACE_Z = DEPTH + lab.FASCIA_THICKNESS
 ROW_Y = FRONT_Y
 
 
+#: the back's groups, left to right as seen from behind: (group title, [(socket
+#: name, its label)]); the column and flow each socket carries come from
+#: BACK_SOCKETS
+REAR_GROUPS = (("AUDIO IN", [("audio_1_left", "1 L"), ("audio_1_right", "1 R"),
+                             ("audio_2_left", "2 L"), ("audio_2_right", "2 R")]),
+               ("TAPE", [("rec_left", "REC L"), ("rec_right", "REC R"),
+                         ("monitor_in_left", "MON L"), ("monitor_in_right", "MON R")]),
+               ("PRE OUT", [("pre_left", "L"), ("pre_right", "R")]),
+               ("VIDEO 1", [(f"video_1_{w}", WIRE_LABEL[w]) for w in crt_video.WIRES]),
+               ("VIDEO 2", [(f"video_2_{w}", WIRE_LABEL[w]) for w in crt_video.WIRES]),
+               ("VIDEO OUT", [*((f"video_output_{w}", WIRE_LABEL[w]) for w in crt_video.WIRES),
+                              ("y_output", "Y")]))
+
+
+def rear_sockets():
+    """The back's sockets for connector_grid.rear_grid: each RCA in its
+    group and colour, MONITOR IN read a frame late; then the speaker clips."""
+    spec = {name: (column, flow) for name, _label, column, flow in BACK_SOCKETS}
+    out = []
+    for title, members in REAR_GROUPS:
+        for name, label in members:
+            column, flow = spec[name]
+            out.append((name, label, column, flow, title, f"rca:{rca_colour(name)}",
+                        MONITOR_DELAY_FRAMES if name.startswith("monitor_in") else 0))
+    out += [(f"speaker_{c}", m, f"speaker_{c}", "out", "SPEAKERS", "speaker") for c, m in (("left", "L"), ("right", "R"))]
+    return out
+
+
+def rca_colour(name):
+    """An RCA socket's colour by what it carries (lab_instrument.RCA_COLOURS)."""
+    if name.endswith("_left"):
+        return "white"
+    if name.endswith("_right"):
+        return "red"
+    if name == "y_output":
+        return "yellow"
+    return lab.RCA_COLOURS[name.rsplit("_", 1)[1]]
+
+
+#: the power amplifier inside: a two-channel class AB board along the back,
+#: its output devices (TO-3P, two a channel) on an upright finned aluminium
+#: bar, the reservoir capacitors, the speaker protection relay; its toroidal
+#: transformer on the pan beside it
+AMP_BOARD = (0.17, 0.075)                # across, front to back
+AMP_SINK = (0.15, 0.045, 0.004, 0.018)   # length, height, base thickness, fin depth
+AMP_TOROID = (0.045, 0.030)              # radius, height
+
+
+def amp_board(m):
+    """The power amplifier's parts inside `m` (the receiver's chassis), in
+    place: board, heatsink and fins, output devices, caps, relay, toroid."""
+    from cooling_parts import _box, _drum, interior, _contact_all, _hull, BOARD_STANDOFF, BOARD_T
+    import fasteners
+    room = interior(m)
+    ident = m.identity
+    bw, bd = AMP_BOARD
+    x0 = -room["x"] + 0.006
+    z0 = room["z_back"] + 0.010
+    cx, cz = x0 + 0.5 * bw, z0 + 0.5 * bd
+    by = room["y0"] + BOARD_STANDOFF + 0.5 * BOARD_T
+    top = by + 0.5 * BOARD_T
+    height = room["y1"] - top - 0.002
+    parts = [_box(f"{ident}.amp_board", (cx, by, cz), (0.5 * bw, 0.5 * BOARD_T, 0.5 * bd), "fr4-laminate",
+                  "amplifier-board", amplifier={"channels": 2, "class": "AB", "rated_w_per_channel": 50.0,
+                                                "load_ohm": 8.0})]
+    for k, (sx, sz) in enumerate(((x0 + 0.004, z0 + 0.004), (x0 + bw - 0.004, z0 + 0.004),
+                                  (x0 + 0.004, z0 + bd - 0.004), (x0 + bw - 0.004, z0 + bd - 0.004))):
+        parts.append(_drum(f"{ident}.amp_standoff_{k}", (sx, room["y0"] + 0.5 * BOARD_STANDOFF, sz),
+                           (0.0, 1.0, 0.0), 0.0025, BOARD_STANDOFF, "nickel-plate", "amplifier-dress"))
+    sl, sh, sb, sf = AMP_SINK
+    sh = min(sh, height)
+    sz = z0 + 0.010
+    parts.append(_box(f"{ident}.amp_heatsink", (cx, top + 0.5 * sh, sz), (0.5 * sl, 0.5 * sh, 0.5 * sb),
+                      "aluminium", "heatsink", thermal={"heat_w": 2 * 50.0 * 0.35}))
+    fins = 12
+    for k in range(fins):
+        fx = cx - 0.5 * sl + (k + 0.5) * sl / fins
+        parts.append(_box(f"{ident}.amp_heatsink_fin_{k}", (fx, top + 0.5 * sh, sz - 0.5 * sb - 0.5 * sf),
+                          (0.0008, 0.5 * sh - 0.001, 0.5 * sf), "aluminium", "heatsink-dress"))
+    # the output devices on the bar's front face, a channel's pair each side
+    for k, dx in enumerate((-0.055, -0.025, 0.025, 0.055)):
+        at = (cx + dx, top + 0.012, sz + 0.5 * sb + 0.00125)
+        parts.append(_box(f"{ident}.amp_output_{k}", at, (0.0078, 0.010, 0.00125), "black_matte_paint",
+                          "amplifier-dress", package="TO-3P"))
+        parts.append(fasteners.fastener(f"{ident}.amp_output_screw_{k}", (at[0], at[1] + 0.004, at[2] + 0.00125),
+                                        (0.0, 0.0, 1.0), thread="M3", head="pan", material="steel-plate",
+                                        mass_kg=0.001))
+        for j in range(3):
+            parts.append(_drum(f"{ident}.amp_output_{k}_lead_{j}", (at[0] + (j - 1) * 0.0054, top + 0.001, at[2]),
+                               (0.0, 1.0, 0.0), 0.0004, 0.004, "tinned-copper", "amplifier-dress"))
+    cap_h = min(0.040, height)
+    for k in range(2):
+        parts.append(_drum(f"{ident}.amp_reservoir_{k}", (x0 + 0.030 + 0.026 * k, top + 0.5 * cap_h, z0 + bd - 0.016),
+                           (0.0, 1.0, 0.0), 0.011, cap_h, "black_matte_paint", "amplifier-dress",
+                           capacitance_f=0.010))
+    parts.append(_box(f"{ident}.amp_relay", (x0 + bw - 0.030, top + 0.0075, z0 + bd - 0.014), (0.009, 0.0075, 0.006),
+                      "black_matte_paint", "amplifier-dress", role_note="speaker protection relay"))
+    parts.append(_box(f"{ident}.amp_rectifier", (x0 + 0.090, top + 0.004, z0 + bd - 0.014), (0.007, 0.004, 0.007),
+                      "black_matte_paint", "amplifier-dress"))
+    r, h = AMP_TOROID
+    h = min(h, room["y1"] - room["y0"] - 0.004)
+    tx, tz = x0 + bw + 0.008 + r, z0 + r + 0.004
+    parts.append(_box(f"{ident}.amp_transformer", (tx, room["y0"] + 0.5 * h, tz), (r, 0.5 * h, r), "copper",
+                      "transformer", shape="lathe", lathe_axis=[0.0, 1.0, 0.0], lathe_u=[1.0, 0.0, 0.0],
+                      lathe_segments=36,
+                      lathe_profile_m=[[-0.5 * h, 0.28 * r], [-0.5 * h, 0.85 * r], [-0.35 * h, r], [0.35 * h, r],
+                                       [0.5 * h, 0.85 * r], [0.5 * h, 0.28 * r], [0.35 * h, 0.2 * r],
+                                       [-0.35 * h, 0.2 * r], [-0.5 * h, 0.28 * r]],
+                      thermal={"heat_w": 6.0}))
+    parts.append(_drum(f"{ident}.amp_transformer_bolt", (tx, room["y0"] + h + 0.001, tz), (0.0, 1.0, 0.0),
+                       0.004, 0.002, "steel-plate", "amplifier-dress"))
+    _contact_all(m, _hull(m, "bottom-pan"), parts)
+    # the law board keeps clear: cut back to in front of the amplifier
+    board = next((p for p in m.parts if p.part_role == "circuit-board"), None)
+    if board is not None:
+        (bx, byy, bz), (hx, hy, hz) = board.position, board.half_extent_m
+        front = bz + hz
+        back = max(bz - hz, z0 + bd + 0.004)
+        board.position, board.half_extent_m = (bx, byy, 0.5 * (front + back)), (hx, hy, 0.5 * (front - back))
+    return parts
+
+
 def label_region(x, radius):
     half = tone.LABEL_HALF
     return {"center_m": [x, ROW_Y - radius - tone.LABEL_GAP - half[1], FACE_Z + 0.0002],
@@ -84,7 +206,8 @@ def amplifier(mount=None, *, needle_left=0.0, needle_right=0.0):
                  "Two stereo audio sources and two video sources, a switch for each; a tape "
                  "monitor loop (REC OUT carries the source, MONITOR IN returns, MONITOR picks "
                  "which the speakers hear); a VU meter and a level control on each channel; "
-                 "PRE OUT for powered speakers, "
+                 "a two-channel power amplifier on spring-clip speaker terminals, PRE OUT for "
+                 "powered speakers, line sockets on RCA, "
                  "VIDEO OUT (RGB and key) for a screen or a keyer, Y OUT for a mono monitor.")
     case, *hull = lab.hull(identity, FRONT_HALF, DEPTH)
     fascia, bevel = lab.control_area(identity, "fascia", (0.0, FRONT_Y), FASCIA_HALF, DEPTH)
@@ -124,20 +247,18 @@ def amplifier(mount=None, *, needle_left=0.0, needle_right=0.0):
         m.parts += parts
         m.lines += [*lines, _contact(f"{identity}.fascia_holds_{role}", fascia.identity, parts[0].identity)]
     hx, _hy, _hz = lab.case_half(FRONT_HALF, DEPTH)
-    left, right = -hx + 0.02, hx - 0.07
     back = []
-    for row, dy in ((AUDIO_SOCKETS, AUDIO_ROW_DY), (VIDEO_SOCKETS, VIDEO_ROW_DY)):
-        pitch = (right - left) / (len(VIDEO_SOCKETS) - 1)
-        back += [lab.bnc_jack(identity, name, left + k * pitch, FRONT_Y + dy, -DEPTH, (0.0, 0.0, -1.0),
-                              label=label, carries=column, flow=flow,
-                              delay_frames=MONITOR_DELAY_FRAMES if name.startswith("monitor_in") else 0)
-                 for k, (name, label, column, flow) in enumerate(row)]
-    # provisional nameplate: a 2U A/V receiver idling; its meter lamps (both
-    # bulbs, one lamp law) on their own 6.3 V winding
     back += lab.power_inlet(identity, hx - 0.03, FRONT_Y, DEPTH, rated_w=150.0, winding_volts=6.3)
     m.parts += back
+    amp_board(m)
+    # the line sockets (RCA, packed, in the colour code) and the speaker
+    # clips in titled groups across the rest of the back (connector_grid)
+    import connector_grid
+    grid = connector_grid.rear_grid(m, identity, rear_sockets())
+    m.parts += grid
+    back += grid
     for part in (*hull, *back, fascia, bevel):
-        m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
+        m.lines.append(_contact(f"{identity}.case_to_{part.identity[len(identity) + 1:].replace('.', '_')}",
                                 case.identity, part.identity))
     chassis = lab.mounted(m, mount)
     return modular.assemble(identity, m.label, m.note, ("chassis", chassis),

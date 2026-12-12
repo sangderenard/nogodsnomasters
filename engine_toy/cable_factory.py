@@ -1,0 +1,233 @@
+"""The cable factory: a cable is made from a spec, and the spec is the cable.
+
+A `CableSpec` names its conductors (gauge, colour), its route (the
+waypoints a run is laid along), its two `End`s (what is crimped or moulded
+on: a post clamp, a ring lug, a connector's contact) and its `Inline`
+parts (a fuse holder, a choke, a pad: each sits on the run and adds a node
+to it). `build` turns a spec into a `Cable`: its parts (the mesh) and its
+schema, the record a solver or a drawing reads: each conductor's length
+and copper resistance, each end's connector and the port it lands on,
+each inline part's element and the nodes either side of it.
+
+A `Harness` is a set of cables made together as one assembly (they share a
+connector, as a battery harness's two leads share their SB50 housing),
+with its own schema: its nets (which ports one conductor joins) and its
+elements as a circuit's resistors.
+
+PROTOTYPE: Python objects carrying the cable schema; the schema, not the
+code, is what a later nodus form reads.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+import connector_bin as cbin
+from light_table_parts import _machine
+
+#: AWG: conductor diameter (m), copper resistance (ohm/m at 20 C), the
+#: outer radius over its insulation (m) of a battery or hookup cable
+AWG = {0: (0.008252, 0.0003224, 0.0068), 2: (0.006544, 0.0005127, 0.0058), 4: (0.005189, 0.0008152, 0.0050),
+       6: (0.004115, 0.001296, 0.0045), 8: (0.003264, 0.002061, 0.0036), 10: (0.002588, 0.003277, 0.0029),
+       12: (0.002053, 0.005211, 0.0024), 14: (0.001628, 0.008286, 0.0020), 16: (0.001291, 0.01317, 0.0017),
+       18: (0.001024, 0.02095, 0.0014), 22: (0.000644, 0.05296, 0.0009)}
+#: a bolted or crimped joint's contact resistance (ohm): a post clamp on a
+#: clean post, a crimp, an Anderson contact's spring face
+CONTACT_OHM = {"post-clamp": 0.00020, "ring-lug": 0.00010, "sb50-contact": 0.00030, "crimp": 0.00005}
+#: an inline part's resistance (ohm): a MIDI fuse by rating (its strip)
+MIDI_FUSE_OHM = {30: 0.0024, 40: 0.0017, 60: 0.0011, 80: 0.0008, 100: 0.0006, 125: 0.0005}
+#: insulation colours as catalogue materials
+COLOURS = {"red": "cable-band-red", "black": "cable-band-black", "grey": "pvc-grey-light"}
+#: a cable's minimum bend radius, in outer radii (a multi-strand battery cable)
+BEND_RADII = 5.0
+
+
+@dataclass
+class End:
+    """What is on one end of a run. kind: "post-clamp" (on a battery post at `at`, the clamp's barrel aiming
+    `toward`), "ring-lug" (on a stud at `at`, its tongue along `toward`), "sb50-contact" (one contact of an
+    SB50 housing the harness makes, the wire leaving at `at` along `toward`). `port`: the port the end lands on
+    (a machine's port identity, or a harness connector's contact)."""
+    kind: str
+    at: tuple
+    toward: tuple
+    port: str
+    polarity: str = "+"
+
+
+@dataclass
+class Conductor:
+    name: str
+    gauge: int
+    colour: str
+
+
+@dataclass
+class Inline:
+    """A part on the run, `along` the fraction of the route's waypoints it sits at (it replaces that stretch).
+    kind: "midi-fuse" (rating amps)."""
+    kind: str
+    along: float
+    rating: float = 60
+
+
+@dataclass
+class CableSpec:
+    name: str
+    conductor: Conductor
+    ends: tuple                      # (End, End)
+    route: list = field(default_factory=list)   # waypoints between the ends
+    inlines: list = field(default_factory=list)
+
+
+@dataclass
+class Cable:
+    spec: CableSpec
+    parts: list
+    schema: dict
+
+
+def _fillet(points, radius, steps=5):
+    """A polyline with each inner corner rounded on an arc of `radius` (the cable's bend)."""
+    pts = [np.asarray(p, float) for p in points]
+    out = [pts[0]]
+    for a, b, c in zip(pts, pts[1:], pts[2:]):
+        u, w = b - a, c - b
+        la, lc = np.linalg.norm(u), np.linalg.norm(w)
+        if la < 1e-9 or lc < 1e-9:
+            continue
+        u, w = u / la, w / lc
+        cos = float(np.clip(u @ w, -1.0, 1.0))
+        if cos > 0.9999:
+            out.append(b)
+            continue
+        half = 0.5 * np.arccos(cos)
+        cut = min(radius * np.tan(half), 0.45 * la, 0.45 * lc)
+        p0, p1 = b - u * cut, b + w * cut
+        for t in np.linspace(0.0, 1.0, steps):
+            q = (1 - t) ** 2 * p0 + 2 * (1 - t) * t * b + t ** 2 * p1   # a quadratic through the corner
+            out.append(q)
+    out.append(pts[-1])
+    return out
+
+
+def _length(points):
+    return float(sum(np.linalg.norm(np.asarray(b) - np.asarray(a)) for a, b in zip(points, points[1:])))
+
+
+def _end(identity, end: End, gauge):
+    """The end's parts and where the wire leaves it (point, direction)."""
+    if end.kind == "post-clamp":
+        parts, exit_at, exit_dir = cbin.post_clamp(identity, end.at, end.polarity, end.toward, gauge_awg=gauge)
+        return parts, exit_at, exit_dir
+    if end.kind == "ring-lug":
+        a = np.asarray(end.toward, float) - np.asarray(end.at, float)
+        a /= np.linalg.norm(a)
+        parts = cbin.ring_terminal(identity, end.at, a, (0.0, 1.0, 0.0), gauge="10-12", stud="1/4")
+        return parts, np.asarray(end.at, float) + a * 0.030, a
+    if end.kind == "sb50-contact":
+        a = np.asarray(end.toward, float)
+        return [], np.asarray(end.at, float), a / np.linalg.norm(a)
+    raise ValueError(f"no end kind {end.kind!r}")
+
+
+def build(spec: CableSpec) -> Cable:
+    """The cable as made: its ends, the run between them filleted at its bend radius, its inline parts."""
+    gauge = spec.conductor.gauge
+    radius = AWG[gauge][2]
+    a_parts, a_at, a_dir = _end(f"{spec.name}.end_a", spec.ends[0], gauge)
+    b_parts, b_at, b_dir = _end(f"{spec.name}.end_b", spec.ends[1], gauge)
+    # straight out of each end before it may bend (a short jumper: a quarter of the gap between its ends)
+    lead = min(2.5 * BEND_RADII * radius, 0.25 * float(np.linalg.norm(b_at - a_at)) + 0.01)
+    route = [a_at, a_at + a_dir * lead, *[np.asarray(p, float) for p in spec.route], b_at + b_dir * lead, b_at]
+    path = _fillet(route, BEND_RADII * radius)
+    parts = [*a_parts, *b_parts]
+    material = COLOURS[spec.conductor.colour]
+    elements = [{"name": f"{spec.name}.{spec.ends[0].kind}", "kind": "R",
+                 "nodes": [spec.ends[0].port, f"{spec.name}:a"], "ohm": CONTACT_OHM[spec.ends[0].kind]}]
+    runs, node, cut = [], f"{spec.name}:a", 0
+    for k, inline in enumerate(sorted(spec.inlines, key=lambda i: i.along)):
+        at = min(max(int(round(inline.along * (len(path) - 1))), 1), len(path) - 2)
+        centre, along = path[at], path[at + 1] - path[at - 1]
+        if inline.kind != "midi-fuse":
+            raise ValueError(f"no inline kind {inline.kind!r}")
+        fparts, (stud_a, stud_b) = cbin.midi_fuse_holder(f"{spec.name}.fuse_{k}", centre, along, amps=int(inline.rating))
+        parts += fparts
+        runs.append(path[cut:at] + [stud_a])
+        out = f"{spec.name}:fuse_{k}"
+        elements.append({"name": f"{spec.name}.run_{len(runs) - 1}", "kind": "R", "nodes": [node, f"{out}.in"],
+                         "ohm": AWG[gauge][1] * _length(runs[-1]) + 2 * CONTACT_OHM["ring-lug"]})
+        elements.append({"name": f"{spec.name}.fuse_{k}", "kind": "FUSE", "nodes": [f"{out}.in", f"{out}.out"],
+                         "ohm": MIDI_FUSE_OHM[int(inline.rating)], "rating_a": inline.rating})
+        node = f"{out}.out"
+        path, cut = [stud_b] + path[at + 1:], 0           # the rest of the run leaves the fuse's other stud
+    runs.append(path[cut:])
+    elements.append({"name": f"{spec.name}.run_{len(runs) - 1}", "kind": "R", "nodes": [node, f"{spec.name}:b"],
+                     "ohm": AWG[gauge][1] * _length(runs[-1])})
+    elements.append({"name": f"{spec.name}.{spec.ends[1].kind}", "kind": "R",
+                     "nodes": [f"{spec.name}:b", spec.ends[1].port], "ohm": CONTACT_OHM[spec.ends[1].kind]})
+    for k, run in enumerate(runs):
+        parts.append(cbin._tube(f"{spec.name}.jacket_{k}", run, radius, material, role="cable-jacket", sides=14,
+                                cable={"name": spec.name, "gauge_awg": gauge, "colour": spec.conductor.colour}))
+    length = sum(_length(r) for r in runs)
+    schema = {"name": spec.name, "conductor": {"name": spec.conductor.name, "gauge_awg": gauge,
+                                               "colour": spec.conductor.colour},
+              "length_m": length, "copper_ohm": AWG[gauge][1] * length,
+              "ends": [{"kind": e.kind, "port": e.port, "polarity": e.polarity} for e in spec.ends],
+              "inlines": [{"kind": i.kind, "rating_a": i.rating} for i in spec.inlines],
+              "elements": elements}
+    return Cable(spec, parts, schema)
+
+
+@dataclass
+class Harness:
+    """Cables made together: `connectors` the parts the harness itself carries (a shared housing), `cables`."""
+    name: str
+    cables: list
+    connectors: list = field(default_factory=list)
+
+    def machine(self, label):
+        m = _machine(self.name, label, f"A harness of {len(self.cables)} cables.")
+        m.parts = [*self.connectors, *(p for c in self.cables for p in c.parts)]
+        for p in m.parts:
+            p.attributes.setdefault("harness", self.name)
+        if m.parts:                                    # the record rides the harness's first part into the bench
+            m.parts[0].attributes["harness_schema"] = self.schema()
+        return m
+
+    def elements(self):
+        return [e for c in self.cables for e in c.schema["elements"]]
+
+    def schema(self):
+        return {"name": self.name, "cables": [c.schema for c in self.cables],
+                "nets": nets(self.elements())}
+
+    def resistance(self, a, b):
+        """The resistance between ports `a` and `b` along the harness's elements in series (a path search: a
+        harness is a tree of series runs)."""
+        graph = {}
+        for e in self.elements():
+            x, y = e["nodes"]
+            graph.setdefault(x, []).append((y, e["ohm"]))
+            graph.setdefault(y, []).append((x, e["ohm"]))
+        stack, seen = [(a, 0.0)], {a}
+        while stack:
+            n, r = stack.pop()
+            if n == b:
+                return r
+            for m, ohm in graph.get(n, ()):
+                if m not in seen:
+                    seen.add(m)
+                    stack.append((m, r + ohm))
+        raise ValueError(f"{self.name}: no path {a} to {b}")
+
+
+def nets(elements):
+    """The ports each element's nodes join, as nets: an element's two nodes are distinct nets (it is a
+    resistor between them); a node named by two elements is one net."""
+    out = {}
+    for e in elements:
+        for n in e["nodes"]:
+            out.setdefault(n, []).append(e["name"])
+    return out

@@ -34,6 +34,7 @@ import tone_generator_parts
 import crt_bench
 import half_width_parts
 import amplifier_parts
+import lcd_display
 import rack_parts
 import raster_source_parts
 import studio_materials
@@ -88,16 +89,27 @@ DECLARATIONS = ("door_closed_m", "emitter", "optic", "apertures", "context_spher
                 # a tone generator's readout, switch positions, tuning and output
                 "readout", "control_positions", "control_sweep_deg", "control_carry",
                 "setting", "pointer_angle_deg",
+                # a slide fader's travel, the direction it rises along, where its cap stands
+                # (0 bottom .. 1 top) and its taper
+                "control_travel_m", "control_axis", "control_position", "control_taper",
                 # a raster source's disk drive: the medium a page loads a file through
                 "media",
                 # a speaker's cone: the band envelope that moves it, the audio it plays
                 "driver",
                 # an amplifier's VU meter: the needle's column, where 0 VU stands, its arc
                 "meter", "indicator",
+                # lit parts (led_parts): an LED's form and colour, a bar meter's scale, the
+                # value a radio button sets on its column
+                "led", "led_ladder", "control_value",
+                # the light a lit part joins when a photograph's lights run short
+                # (Studio: one light per group and material, else one per piece)
+                "light_group",
                 # panel connectors: what a socket is and carries
                 "connector", "connector_gender", "connector_flow", "carries",
                 # a switched input's normal: the column it reads with nothing plugged in
-                "closure")
+                "closure",
+                # tiny print (print_labels): a decal's text, ink and where its glyphs lie
+                "print")
 
 #: the parameter values the Studio chooses from: catalogue key -> builder
 # Each laser key is a physical fixed-line module identity, not a wavelength pot.
@@ -198,7 +210,23 @@ def studio_part_catalog() -> dict:
 def instrument_builders() -> dict:
     """Every bench instrument and assembled bench: catalogue key -> builder."""
     import vu_meter_parts
-    return {**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
+    import led_parts
+    import synth_rack_parts
+    import connector_bin
+    import connectors
+    import automation
+    import automator_parts
+    import flash_parts
+    import hot_light_parts
+    import light_modifiers
+    import photo_cabinet
+    import ups_parts
+    import battery_pack
+    import car_battery
+    import synth_bench
+    found = {**flash_parts.FLASH_PARTS, **hot_light_parts.HOT_LIGHT_PARTS, **light_modifiers.MODIFIER_PARTS, **photo_cabinet.PHOTO_CABINET_PARTS, **ups_parts.UPS_PARTS, **battery_pack.BATTERY_PACK_PARTS, **car_battery.CAR_BATTERY_PARTS, **automator_parts.AUTOMATOR_PARTS, **synth_bench.SYNTH_BENCH_PARTS, **connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
-            **amplifier_parts.AMPLIFIER_PARTS, **vu_meter_parts.VU_METER_PARTS,
+            **amplifier_parts.AMPLIFIER_PARTS, **lcd_display.LCD_PARTS, **vu_meter_parts.VU_METER_PARTS,
             **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}
+    # every machine with controls servo'd, its automation port on its back
+    return {k: (lambda b=b: automation.fit(b())) for k, b in found.items()}

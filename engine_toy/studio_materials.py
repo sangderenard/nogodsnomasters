@@ -58,6 +58,8 @@ BRIDGE = {
     "black_felt": {"studio": "black_felt", "optical": None, "milspec": None, "em": None},
     # a white card: the sensor card's face
     "card-stock": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
+    # a softbox's white diffusion fabric (its exit close to Lambertian): matte white
+    "diffusion-fabric": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
     # wire insulation
     "pvc-insulation": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                        "em": None},
@@ -87,6 +89,26 @@ BRIDGE = {
     # An indicator lens for the sampler's physical disk reads.
     "lamp-lens-green": {"studio": "rack_disk_read_led_green", "optical": None, "milspec": None,
                         "em": None},
+    # LED lenses and a lamp button's cap (led_parts), each colour its own emitter
+    "led-lens-green": {"studio": "rack_led_green", "optical": None, "milspec": None, "em": None},
+    "led-lens-amber": {"studio": "rack_led_amber", "optical": None, "milspec": None, "em": None},
+    "led-lens-red": {"studio": "rack_led_red", "optical": None, "milspec": None, "em": None},
+    "lamp-lens-white": {"studio": "rack_lamp_white", "optical": None, "milspec": None, "em": None},
+    # the same lenses dark (led_parts.lit_state): tinted glass, no emission
+    "led-lens-green-off": {"studio": "rack_led_green_off", "optical": None, "milspec": None, "em": None},
+    "led-lens-amber-off": {"studio": "rack_led_amber_off", "optical": None, "milspec": None, "em": None},
+    "led-lens-red-off": {"studio": "rack_led_red_off", "optical": None, "milspec": None, "em": None},
+    "led-lens-blue": {"studio": "rack_led_blue", "optical": None, "milspec": None, "em": None},
+    "led-lens-blue-off": {"studio": "rack_led_blue_off", "optical": None, "milspec": None, "em": None},
+    "vrla-case": {"studio": "vrla_case_abs", "optical": None, "milspec": None, "em": None},
+    # a car battery's polypropylene case and lid, its lead terminal posts
+    "polypropylene-black": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},
+    "battery-lead": {"studio": "metal_iron", "optical": None, "milspec": None, "em": "copper"},
+    "lfp-sleeve": {"studio": "lfp_cell_sleeve", "optical": None, "milspec": None, "em": None},
+    "ribbon-grey": {"studio": "ribbon_grey", "optical": None, "milspec": None, "em": None},
+    **{f"print-{ink}": {"studio": "print_" + ink.replace("-", "_"), "optical": None, "milspec": None, "em": None}
+       for ink in ("silkscreen", "pad-white", "pad-black", "laser", "pencil", "pad-yellow")},
+    "lamp-lens-white-off": {"studio": "rack_lamp_white_off", "optical": None, "milspec": None, "em": None},
     "white-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None,
                      "em": None},
     "vu-dial-card": {"studio": "vu_dial_gloss_white", "optical": None, "milspec": None,
@@ -99,6 +121,46 @@ BRIDGE = {
                         "milspec": None, "em": None},
     "orange-dyed-glass": {"studio": "vu_pointer_orange_glass", "optical": None,
                             "milspec": None, "em": "glass"},
+    # a connector's bright nickel plating, its gold-flashed contacts and its
+    # PTFE dielectric (lab_instrument.detailed_bnc)
+    "nickel-plate": {"studio": "metal_chrome", "optical": None, "milspec": None, "em": None},
+    "gold-plate": {"studio": "metal_gold", "optical": None, "milspec": None, "em": None},
+    "ptfe": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
+    # an earth terminal's green screw (lab_instrument.ground_block)
+    "green-earth-screw": {"studio": "reference_green_matte", "optical": None, "milspec": None,
+                          "em": None},
+    # a patch cable's colour band on both its plugs (bench_cables.BAND_COLOURS)
+    "pvc-grey-light": {"studio": "mains_cord_grey", "optical": None, "milspec": None, "em": None},
+    "ivory-nylon": {"studio": "ivory_nylon", "optical": None, "milspec": None, "em": None},
+    "display-screen": {"studio": "display_screen", "optical": None, "milspec": None, "em": "glass"},
+    "kapton": {"studio": "kapton_flex", "optical": None, "milspec": None, "em": None},
+    "olive-drab-anodise": {"studio": "olive_drab_anodise", "optical": None, "milspec": None, "em": "aluminium"},
+    "pvc-green": {"studio": "earth_wire_green", "optical": None, "milspec": None, "em": None},
+    "fibre-beige": {"studio": "fibre_beige", "optical": None, "milspec": None, "em": None},
+    "fibre-aqua": {"studio": "fibre_aqua", "optical": None, "milspec": None, "em": None},
+    "cable-band-black": {"studio": "cable_band_black", "optical": None, "milspec": None, "em": None},
+    "cable-band-brown": {"studio": "cable_band_brown", "optical": None, "milspec": None, "em": None},
+    "cable-band-red": {"studio": "cable_band_red", "optical": None, "milspec": None, "em": None},
+    "cable-band-orange": {"studio": "cable_band_orange", "optical": None, "milspec": None, "em": None},
+    "cable-band-yellow": {"studio": "cable_band_yellow", "optical": None, "milspec": None, "em": None},
+    "cable-band-green": {"studio": "cable_band_green", "optical": None, "milspec": None, "em": None},
+    "cable-band-blue": {"studio": "cable_band_blue", "optical": None, "milspec": None, "em": None},
+    "cable-band-violet": {"studio": "cable_band_violet", "optical": None, "milspec": None, "em": None},
+    "cable-band-grey": {"studio": "cable_band_grey", "optical": None, "milspec": None, "em": None},
+    "cable-band-white": {"studio": "cable_band_white", "optical": None, "milspec": None, "em": None},
+    # a patch cable's masking-tape cord label (bench_cables.cord_label)
+    "masking-tape": {"studio": "masking_tape", "optical": None, "milspec": None, "em": None},
+    # the connector parts bin (connector_bin): brass contacts, tinned wire,
+    # a modular plug's clear body, nylon housings
+    "brass": {"studio": "metal_brass", "optical": None, "milspec": None, "em": "copper"},
+    "tinned-copper": {"studio": "metal_chrome", "optical": None, "milspec": None, "em": "copper"},
+    "clear-polycarbonate": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": None},
+    # a monolight (flash_parts): its quartz flash tube and clear dome, its frosted modelling lamp
+    "clear-quartz": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
+    "clear-glass": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
+    "frosted-glass": {"studio": "marble_milk_glass", "optical": None, "milspec": None, "em": "glass"},
+    "natural-nylon": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
+    "black-nylon": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},
     # signal_ports.build_signal_jack's body until a jack part is chosen
     "unresolved-polymer": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                            "em": None},

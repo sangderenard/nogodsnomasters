@@ -33,9 +33,11 @@ _POINT_KEYS = ("fixture_centre_m", "face_center_m", "vertex_m", "flat_m", "image
                "centre_m", "center_m")
 #: attribute keys holding several points
 _POINTS_KEYS = ("vertices_m",)
+#: attribute keys holding several offsets from the node's own centre: turned, not moved
+_OFFSETS_KEYS = ("panel_corners_m", "sweep_points_m")
 #: attribute keys holding a direction in the part frame
 _VECTOR_KEYS = ("direction", "axis", "annulus_axis", "drum_axis", "optical_axis", "face_normal",
-                "tangent", "joint_axis")
+                "tangent", "joint_axis", "lathe_axis", "lathe_u", "keyed_axis", "keyed_u")
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,8 @@ def _placed(value, rotation, offset):
                 out[k] = (rotation @ np.asarray(v, np.float64)).tolist()
             elif k in _POINTS_KEYS:
                 out[k] = [point(q) for q in v]
+            elif k in _OFFSETS_KEYS:
+                out[k] = [(rotation @ np.asarray(q, np.float64)).tolist() for q in v]
             else:
                 out[k] = _placed(v, rotation, offset)
         return out
@@ -105,7 +109,9 @@ def _placed(value, rotation, offset):
 def compose(placements, wires=()) -> dict:
     """One graph for the whole table, in the table frame."""
     nodes, edges, ports = [], [], {}
+    import automation
     for pl in placements:
+        automation.fit(pl.machine)            # servo'd controls and the automation port, by default
         g = pl.machine.build_graph()
         off = np.asarray(pl.at_m, np.float64)
         rot = pl.matrix()

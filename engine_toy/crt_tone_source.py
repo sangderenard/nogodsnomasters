@@ -74,3 +74,10 @@ def params(prefix=None):
 def stage_laws(prefix=None):
     law, stages = tone_law(prefix)
     return law.stage_laws(stages)
+
+
+def prefixed(prefix):
+    """(stage_laws, PARAMS) with every column `<prefix>_<column>` (law_prefix)."""
+    def laws():   # its stages keep their own names; their columns carry the prefix
+        return {k.removeprefix(f"{prefix}_"): v for k, v in stage_laws(prefix).items()}
+    return laws, params(prefix)

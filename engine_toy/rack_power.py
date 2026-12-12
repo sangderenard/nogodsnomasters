@@ -41,13 +41,14 @@ def outlet_law_ports(k):
             {"name": "supply", "carries": f"outlet_{k}_v", "flow": "out"}]
 
 
-def power_strip(height, *, x, z, bottom):
+def power_strip(height, *, x, z, bottom, identity="power-strip", law=True, side="output"):
     """A zero-U outlet strip `height` tall with power_strip_law.OUTLETS IEC
     C13 sockets, standing on the rack's rear rail at (x, bottom, z), its
     outlets facing back (-z), each with its line, neutral and earth contacts
-    (lab_instrument.mains_contacts, side "output") and its law ports; its
-    body carries the strip's circuit law."""
-    identity = "power-strip"
+    (lab_instrument.mains_contacts, side `side`) and its law ports; its
+    body carries the strip's circuit law. An added strip (`law` False, its
+    contacts' side "aux-output") is hardware only: outlets for what is
+    plugged into it by hand, kept off the rack's instrument cords."""
     outlets = power_strip_law.OUTLETS
     m = _machine(identity, f"{outlets}-outlet power strip",
                  "A zero-U outlet strip on the rack's rear right rail: IEC C13 outlets facing "
@@ -57,8 +58,8 @@ def power_strip(height, *, x, z, bottom):
                        (hx, 0.5 * height, hz), mass_kg=1.2, material="black_matte_paint",
                        part_role="circuit-board",
                        attributes={"instrument": True,
-                                   "law": {"module": "power_strip_law", "stages": ["mains"], "rows": "frame",
-                                           "parameters": {}}})
+                                   **({"law": {"module": "power_strip_law", "stages": ["mains"], "rows": "frame",
+                                               "parameters": {}}} if law else {"strip": {"added": True}})})
     m.parts = [body]
     pitch = height / outlets
     for k in range(outlets):
@@ -67,10 +68,38 @@ def power_strip(height, *, x, z, bottom):
         outlet = MachinePart(f"{identity}.outlet_{k}", "structural-member", (x, y, face), OUTLET_HALF,
                              mass_kg=0.01, material="pvc-insulation", part_role="power-outlet",
                              attributes={"connector": "IEC-60320-C13", "face_normal": [0.0, 0.0, -1.0],
-                                         "outlet": k, "law_ports": outlet_law_ports(k)})
-        outlet.ports += lab.mains_contacts(outlet.identity, x, y, face - OUTLET_HALF[2], -1.0, "output")
+                                         "outlet": k, **({"law_ports": outlet_law_ports(k)} if law else {})})
+        outlet.ports += lab.mains_contacts(outlet.identity, x, y, face - OUTLET_HALF[2], -1.0, side)
         m.parts.append(outlet)
         m.lines.append(_contact(f"{identity}.body_holds_outlet_{k}", body.identity, outlet.identity))
+    # its earth bus's terminal: a green screw at its foot, the end the rack's
+    # earth lead lands on (rack_ground)
+    import fasteners
+    import numpy as np
+    from assembly_ports import PartPort
+    screw = fasteners.fastener(f"{identity}.earth_screw", (x, bottom + 0.012, z - hz), (0.0, 0.0, -1.0),
+                               thread="10-32", head="hex-washer", drive="slot",
+                               material="green-earth-screw", part_role="ground-terminal")
+    _r, k = fasteners.envelope("10-32", "hex-washer")
+    screw.ports.append(PartPort(f"{screw.identity}.contact", screw.identity, "electrical-contact",
+                                np.array((x, bottom + 0.012, z - hz - k)), np.array((0.0, 0.0, -1.0)),
+                                0.002, False, fluid="electricity", role="strip-earth"))
+    if not law:                       # an added strip: its outlets and its earth screw, no circuit of its own
+        m.parts.append(screw)
+        m.lines.append(_contact(f"{identity}.body_holds_earth_screw", body.identity, screw.identity))
+        return m
+    # the earth bus inside the body: its law is the rack's earth network
+    # (ground_law), a table of its own on its own rows, "ground", so the
+    # earth runs at its own pace beside the mains frame and never holds it
+    bus = MachinePart(f"{identity}.earth_bus", "structural-member", (x, bottom + 0.5 * height, z),
+                      (0.003, 0.5 * height - 0.004, 0.001), mass_kg=0.05, material="copper",
+                      part_role="circuit-board",
+                      attributes={"in_view": False,
+                                  "law": {"module": "ground_law", "stages": ["earth"],
+                                          "rows": "frame", "parameters": {}}})
+    m.parts += [screw, bus]
+    m.lines += [_contact(f"{identity}.body_holds_earth_screw", body.identity, screw.identity),
+                _contact(f"{identity}.earth_bus_to_screw", bus.identity, screw.identity)]
     return m
 
 
@@ -123,9 +152,183 @@ def cord_patches(doc):
     return patches
 
 
+#: a moulded mains end's reach from its mating face to its relief's tip
+#: (connector_bin): the C14 plug on the strip's outlet, the C13 connector in
+#: the instrument's inlet
+C14_REACH = 0.0095 + 0.026 + 0.028
+C13_REACH = 0.0085 + 0.026 + 0.028
+
+
+def _face(contacts):
+    """(the contacts' middle, the face's outward normal) of a coupler."""
+    import numpy as np
+    mid = np.mean([np.asarray(p["position"], float) for p in contacts.values()], axis=0)
+    n = np.asarray(contacts["line"].get("direction") or (0.0, 0.0, -1.0), float)
+    return mid, n / np.linalg.norm(n)
+
+
+def _moved(contacts, offset):
+    """The contacts' records with their positions moved by `offset` (the
+    cord's end, at its plug's relief): identity kept, so the cord still
+    lands on these contacts."""
+    out = {}
+    for core, port in contacts.items():
+        q = dict(port)
+        q["position"] = [float(a + b) for a, b in zip(port["position"], offset)]
+        out[core] = q
+    return out
+
+
 def power_cords(doc, boxes=()):
-    """A routed mains cord (light_table_cabling.mains_lead) for every patch."""
-    return [(name, mains_lead(name, outlet, inlet, boxes=boxes)) for name, outlet, inlet in cord_patches(doc)]
+    """A routed mains cord (light_table_cabling.mains_lead) for every patch,
+    its ends moulded: an IEC C14 plug pushed home over the strip's C13
+    outlet and a C13 connector home in the instrument's C14 inlet
+    (connector_bin), the cord leaving each from its relief's tip."""
+    import connector_bin as cbin
+    out = []
+    for name, outlet, inlet in cord_patches(doc):
+        (om, on), (im, inn) = _face(outlet), _face(inlet)
+        mouth = om - on * cbin.C14_HOME                 # the shroud's rim on the strip's face
+        face = im - inn * cbin.C13_HOME                 # the nose's face inside the inlet's shroud
+        cord = mains_lead(name, _moved(outlet, mouth + on * C14_REACH - om),
+                          _moved(inlet, face + inn * C13_REACH - im), boxes=boxes)
+        for line in cord.lines:
+            line.material = "pvc-grey-light"          # a light grey PVC jacket
+        cord.parts += cbin.iec_c14_plug(f"{name}.plug_strip", mouth, on)
+        cord.parts += cbin.iec_c13(f"{name}.plug_inlet", face, inn)
+        out.append((name, cord))
+    return out
+
+
+#: the strip's own protection and supply: a 15 A push-to-reset breaker on its
+#: face (a branch circuit's continuous load is held to 80 % of it), its cord
+#: to the wall, 14 AWG three-core ending in a NEMA 5-15 plug
+STRIP_BREAKER_A, CONTINUOUS_FRACTION = 15.0, 0.8
+
+
+def strip_supply(strip_doc_nodes, *, floor_y=0.0, run_m=0.6):
+    """The strip's breaker and its cord to the wall: [MachinePart]. The
+    breaker sits on the strip's face above its outlets; the cord leaves the
+    strip's foot, drops to the floor and runs `run_m` back, its NEMA 5-15P
+    lying where a wall receptacle would take it."""
+    import numpy as np
+    import connector_bin as cbin
+    from light_table_cabling import relaxed_cable_route
+    body = next(n for n in strip_doc_nodes if n["identity"].endswith("power-strip.body"))
+    c = np.asarray(body["reference_position"], float)
+    h = np.asarray(body.get("body_half_extent_m") or body.get("half_extent_m"), float)
+    face = c[2] - h[2]
+    parts = cbin.push_breaker("power-strip.breaker", (c[0], c[1] + h[1] - 0.025, face), (0.0, 0.0, -1.0),
+                              rating_a=STRIP_BREAKER_A)
+    foot = np.array((c[0], c[1] - h[1] - 0.004, c[2]))
+    plug_at = np.array((c[0], floor_y + 0.016, c[2] - run_m))
+    tail = plug_at + np.array((0.0, 0.0, 0.0640))        # the plug's relief tip, toward the strip
+    points = relaxed_cable_route(tuple(foot), tuple(tail), slack_fraction=0.15, floor_y=floor_y)
+    parts += cbin.nema_plug("power-strip.wall_plug", plug_at, (0.0, 0.0, 1.0), amps=15)
+    p = np.asarray(points, float)
+    mid = p.mean(axis=0)
+    from machines import MachinePart
+    parts.append(MachinePart("power-strip.wall_cord", "structural-member", tuple(mid.tolist()),
+                             tuple(np.maximum(0.5 * (p.max(0) - p.min(0)), 0.0045).tolist()), mass_kg=0.2,
+                             material="pvc-grey-light", part_role="mains-cord",
+                             attributes={"shape": "swept-tube", "sweep_points_m": (p - mid).tolist(),
+                                         "sweep_radius_m": 0.0045, "sweep_sides": 12,
+                                         "cable": "SJT 14/3", "plug": "NEMA-5-15P"}))
+    return parts
+
+
+def ups_outlets(doc):
+    """[(node, {core: port}, backed)] for every UPS outlet in `doc`: its
+    flange node (attributes `ups_outlet`), its face's contacts, and whether
+    the battery backs it (else it is a pass-through: surge only)."""
+    out = []
+    for n in doc["nodes"]:
+        spec = n.get("ups_outlet")
+        if spec is None:
+            continue
+        contacts = {}
+        for q in n.get("ports", ()):
+            role = q.get("port_role", q.get("role", ""))
+            if role.startswith("mains-ups-"):
+                contacts[role.rsplit("-", 1)[-1] if not role.endswith("earth") else "protective-earth"] = q
+        out.append((n, contacts, bool(spec["backed"])))
+    return out
+
+
+def _route_cord(name, start, plug_tail, *, radius=0.0045, floor_y=0.0, slack=0.15, cable="SJT 14/3"):
+    import numpy as np
+    from light_table_cabling import relaxed_cable_route
+    from machines import MachinePart
+    p = np.asarray(relaxed_cable_route(tuple(start), tuple(plug_tail), slack_fraction=slack, floor_y=floor_y), float)
+    mid = p.mean(axis=0)
+    return MachinePart(name, "structural-member", tuple(mid.tolist()),
+                       tuple(np.maximum(0.5 * (p.max(0) - p.min(0)), radius).tolist()), mass_kg=0.2,
+                       material="pvc-grey-light", part_role="mains-cord",
+                       attributes={"shape": "swept-tube", "sweep_points_m": (p - mid).tolist(), "sweep_radius_m": radius,
+                                   "sweep_sides": 12, "cable": cable})
+
+
+def strip_feed(strip_doc_nodes, outlet, *, prefix="power-strip", breaker=True):
+    """A strip's breaker and its cord into a UPS `outlet` (a ups_outlets
+    entry) instead of the wall: [MachinePart]. The cord leaves the strip's
+    foot and ends in a C14 plug pushed home in the outlet."""
+    import numpy as np
+    import connector_bin as cbin
+    body = next(n for n in strip_doc_nodes if n["identity"].endswith(".body"))
+    c = np.asarray(body["reference_position"], float)
+    h = np.asarray(body.get("body_half_extent_m") or body.get("half_extent_m"), float)
+    parts = []
+    if breaker:
+        parts += cbin.push_breaker(f"{prefix}.breaker", (c[0], c[1] + h[1] - 0.025, c[2] - h[2]), (0.0, 0.0, -1.0),
+                                   rating_a=STRIP_BREAKER_A)
+    node, contacts, backed = outlet
+    mid = np.mean([np.asarray(q["position"], float) for q in contacts.values()], axis=0)
+    n = np.asarray(node.get("face_normal") or (0.0, 0.0, -1.0), float)
+    mouth = mid - n * cbin.C14_HOME
+    parts += cbin.iec_c14_plug(f"{prefix}.ups_plug", mouth, n)
+    tail = mouth + n * C14_REACH
+    foot = np.array((c[0], c[1] - h[1] - 0.004, c[2]))
+    cord = _route_cord(f"{prefix}.ups_cord", foot, tail, floor_y=min(foot[1], tail[1]) - 0.08)
+    cord.attributes.update({"plug": "IEC-60320-C14", "fed_from": node["identity"], "backed": backed})
+    return parts + [cord]
+
+
+def ups_wall_cord(ups_nodes, *, floor_y=0.0, run_m=0.7):
+    """A UPS's own cord from its gland to the wall: [MachinePart], its plug
+    the one the UPS declares (NEMA 5-15P, or an L5-30P for a 30 A unit)
+    lying on the floor behind the rack where a wall receptacle takes it."""
+    import numpy as np
+    import connector_bin as cbin
+    gland = next(n for n in ups_nodes if n.get("mains_input"))
+    plug, amps = gland["mains_input"]["plug"], gland["mains_input"]["amps"]
+    c = np.asarray(gland["reference_position"], float)
+    start = c + np.array((0.0, 0.0, -0.022))
+    plug_at = np.array((c[0], floor_y + 0.024, c[2] - run_m))
+    prefix = gland["identity"].rsplit(".", 1)[0]
+    if plug.startswith("NEMA-L5"):
+        parts = cbin.nema_locking_plug(f"{prefix}.wall_plug", plug_at, (0.0, 0.0, 1.0), amps=amps)
+        tail = plug_at + np.array((0.0, 0.0, 0.082))
+        radius = 0.0068
+    else:
+        parts = cbin.nema_plug(f"{prefix}.wall_plug", plug_at, (0.0, 0.0, 1.0), amps=amps)
+        tail = plug_at + np.array((0.0, 0.0, 0.0640))
+        radius = 0.0045
+    cord = _route_cord(f"{prefix}.wall_cord", start, tail, radius=radius, floor_y=floor_y,
+                       cable="SJT 10/3" if amps > 15 else "SJT 14/3")
+    cord.attributes.update({"plug": plug, "amps": amps})
+    return parts + [cord]
+
+
+def power_budget(doc):
+    """What the rack draws on the strip's breaker: {instrument: nameplate
+    watts}, their sum, the amps at the mains volts, and the fraction of the
+    breaker's continuous rating that is."""
+    rated = {p: float(n["law"]["parameters"]["mains_rated_w"]) for p, n in _inlet_nodes(doc).items()}
+    total = sum(rated.values())
+    amps = total / lab.MAINS_V
+    return {"instruments_w": rated, "total_w": total, "amps": amps, "breaker_a": STRIP_BREAKER_A,
+            "continuous_a": STRIP_BREAKER_A * CONTINUOUS_FRACTION,
+            "load_fraction": amps / (STRIP_BREAKER_A * CONTINUOUS_FRACTION)}
 
 
 def plugged(doc):

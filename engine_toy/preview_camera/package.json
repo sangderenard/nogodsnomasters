@@ -1,0 +1,6 @@
+{
+  "name": "engine-toy-preview-camera",
+  "private": true,
+  "description": "A quick three.js preview photograph of an engine_toy machine (not the Studio Phong shot)",
+  "dependencies": { "three": "0.170.0", "playwright": "^1.49.0" }
+}

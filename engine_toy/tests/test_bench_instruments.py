@@ -104,7 +104,7 @@ def test_whole_bench_composes_every_instrument():
     delayed = {(c["from"], c["to"]): c.get("delay_frames") for c in b["cables"]}
     assert delayed[("scope__x_preamp_out", "receiver__monitor_in_left")] == 1
     assert delayed[("scope__y_preamp_out", "receiver__monitor_in_right")] == 1
-    assert ("ab__out_2", "raster__raster_y_input") in joins and ("receiver__drive_left", "speaker_left__input") in joins
+    assert ("ab__out_2", "raster__raster_y_input") in joins and ("receiver__speaker_left", "speaker_left__input") in joins
     order = b["stages"]
     assert ("receiver", "incandescent_law", "lamp") in order
     signal = [placement for placement, module, _stage in order

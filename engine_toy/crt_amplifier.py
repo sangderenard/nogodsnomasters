@@ -11,6 +11,8 @@ meter on each, its needle a moving-coil movement on its rectified drive.
                 source, or with `monitor` on, MONITOR IN (`monitor_in_<c>`,
                 the recorder's return); PRE OUT, the line level a powered
                 speaker takes;
+  speaker_<c>   the power amplifier: `amp_gain` times the drive, on the
+                SPEAKER terminals a passive speaker's wire clips into;
   video_output_<w>  `select_video` 0 passes VIDEO 1 (`video_1_<w>`), 1
                 VIDEO 2, every wire of the RGB signal and its key together
                 (crt_video.WIRES): VIDEO OUT, for a screen or a keyer;
@@ -49,6 +51,7 @@ for c in ("left", "right"):
     chosen = LAW.let(f"rec_{c}", sp.Piecewise((s(f"audio_2_{c}"), second), (s(f"audio_1_{c}"), True)))
     heard = sp.Piecewise((s(f"monitor_in_{c}"), s("monitor") > sp.Rational(1, 2)), (chosen, True))
     drive = LAW.let(f"drive_{c}", s(f"level_{c}")*heard)
+    LAW.let(f"speaker_{c}", s("amp_gain")*drive)
     coil = sp.Abs(drive)*VU_ZERO/(SINE_MEAN*s("vu_reference"))
     w, z = s("vu_omega"), s("vu_damping")
     velocity = LAW.let(f"needle_{c}_velocity_next",
@@ -56,7 +59,7 @@ for c in ("left", "right"):
                                                          - 2*z*w*s(f"needle_{c}_velocity")))
     LAW.let(f"needle_{c}_next",
             sp.Min(VU_PIN, sp.Max(0, s(f"needle_{c}") + s("dt")*velocity)))
-    outs += [f"rec_{c}", f"drive_{c}", f"needle_{c}_velocity_next", f"needle_{c}_next"]
+    outs += [f"rec_{c}", f"drive_{c}", f"speaker_{c}", f"needle_{c}_velocity_next", f"needle_{c}_next"]
 picked = {}
 for w in crt_video.WIRES:
     picked[w] = LAW.let(f"video_output_{w}", sp.Piecewise(
@@ -71,7 +74,7 @@ PARAMS = dict(audio_1_left=0.0, audio_1_right=0.0, audio_2_left=0.0, audio_2_rig
               monitor_in_left=0.0, monitor_in_right=0.0, monitor=0.0,
               **{f"video_{k}_{w}": 0.0 for k in (1, 2) for w in crt_video.WIRES},
               select_audio=0.0, select_video=0.0,
-              level_left=1.0, level_right=1.0,
+              level_left=1.0, level_right=1.0, amp_gain=10.0,
               vu_reference=0.5, vu_omega=13.2, vu_damping=0.8,
               needle_left=0.0, needle_left_velocity=0.0,
               needle_right=0.0, needle_right_velocity=0.0)

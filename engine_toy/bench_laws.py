@@ -45,6 +45,7 @@ import importlib
 
 import sympy as sp
 
+import law_prefix  # noqa: F401  (insert law modules: <module>__<prefix>)
 import modular_assembly as modular
 
 #: columns every instrument shares: the bench's step
@@ -60,8 +61,14 @@ KIND_PARAMETERS = {
     "speaker-cabinet": lambda: dict(importlib.import_module("crt_speaker").PARAMS),
     "av-receiver": lambda: dict(importlib.import_module("crt_amplifier").PARAMS),
     "vu-meter": lambda: dict(importlib.import_module("vu_meter_law").PARAMS),
-    "power-strip": lambda: dict(importlib.import_module("power_strip_law").PARAMS),
+    "power-strip": lambda: {**importlib.import_module("power_strip_law").PARAMS,
+                            **importlib.import_module("ground_law").PARAMS},
     "rack-cabinet": lambda: dict(importlib.import_module("rack_cabinet").PARAMS),
+    "automator": lambda: dict(importlib.import_module("automator_law").PARAMS),
+    # assembled machines: their chips' own PARAMS (each law node's module) are their operating point
+    "triple-oscillator": dict,
+    "matrix-mixer": dict,
+    "fft-analyser": dict,
 }
 
 
@@ -95,17 +102,44 @@ def law_port_cables(graph) -> list:
     by_part = {}
     for ident, lp in law_ports(graph).items():
         by_part.setdefault(lp["part"], {})[lp["name"]] = (ident, lp)
-    found = []
-    for e in graph["edges"]:
-        if e.get("transport_domain") != "electrical" or not e.get("conductors"):
-            continue
-        ends = []
+    found, seen = [], set()
+    cables = [e for e in graph["edges"] if e.get("transport_domain") == "electrical" and e.get("conductors")]
+    nodes = {n["identity"]: n for n in graph["nodes"]}
+
+    def couplers_of(e):
+        out = []
         for end in (e["a"], e["b"]):
-            couplers = {ports[q["connected_to"]]["part"] for n in graph["nodes"] if n["identity"] == end
-                        for q in n.get("ports", ()) if q.get("connected_to") in ports}
-            ends += [c for c in couplers if c in by_part]
-        if len(ends) != 2:
+            out += sorted({ports[q["connected_to"]]["part"] for q in nodes.get(end, {}).get("ports", ())
+                           if q.get("connected_to") in ports})
+        return out
+
+    ends_of = {id(e): couplers_of(e) for e in cables}
+    at_jack = {}
+    for e in cables:
+        for c in ends_of[id(e)]:
+            at_jack.setdefault(c, []).append(e)
+
+    def through(c, came):
+        """Past any feed-through couplers (a patch panel's): the jack the
+        signal finally reaches from jack `c`, arriving on cable `came`."""
+        for _ in range(8):
+            twin = (nodes.get(c) or {}).get("feeds_through")
+            if not twin:
+                return c
+            twin_id = c.rsplit(".", 1)[0] + "." + twin
+            onward = [e for e in at_jack.get(twin_id, ()) if e is not came]
+            if not onward:
+                return None
+            came = onward[0]
+            c = next((x for x in ends_of[id(came)] if x != twin_id), None)
+        return c
+
+    for e in cables:
+        ends = [through(c, e) for c in ends_of[id(e)]]
+        ends = [c for c in ends if c in by_part]
+        if len(ends) != 2 or frozenset(ends) in seen:
             continue
+        seen.add(frozenset(ends))
         a, b = (by_part[c] for c in ends)
         for name in sorted(set(a) & set(b)):
             (ia, pa), (ib, pb) = a[name], b[name]
@@ -154,12 +188,36 @@ def bench_laws(machine) -> dict:
     binding, cables, unmodelled = {}, [], []
     lports = law_ports(graph)
     joins = []
-    for e in graph["edges"]:
-        if not e.get("connects"):
+    # a cable onto a patch panel's feed-through coupler joins the cable on its
+    # twin: the two make one run from jack to jack
+    linked = [e for e in graph["edges"] if e.get("connects")]
+    at_coupler = {}
+    for e in linked:
+        for p in e["connects"]:
+            if parts[ports[p]["part"]].get("feeds_through"):
+                at_coupler[ports[p]["part"]] = e
+    done = set()
+    for e in linked:
+        if id(e) in done:
             continue
-        ends = [parts[ports[p]["part"]] for p in e["connects"]]
-        out, into = sorted(ends, key=lambda n: n.get("connector_flow") != "out")
-        joins.append((e["identity"].split("/")[0], out["identity"], out, into["identity"], into))
+        done.add(id(e))
+        ends = [ports[p]["part"] for p in e["connects"]]
+        for k, c in enumerate(ends):
+            for _ in range(8):
+                twin = parts[c].get("feeds_through")
+                if not twin:
+                    break
+                onward = at_coupler.get(c.rsplit(".", 1)[0] + "." + twin)
+                if onward is None or id(onward) in done:
+                    break
+                done.add(id(onward))
+                c = next(ports[p]["part"] for p in onward["connects"]
+                         if ports[p]["part"] != c.rsplit(".", 1)[0] + "." + twin)
+            ends[k] = c
+        nodes_ = [parts[c] for c in ends]
+        out, into = sorted(nodes_, key=lambda n: n.get("connector_flow") != "out")
+        joins.append((e["identity"].split("/")[0].removesuffix("_rear"), out["identity"], out,
+                      into["identity"], into))
     for name, out, into in law_port_cables(graph):
         a, b = lports[out], lports[into]
         joins.append((name, a["part"], {"identity": a["part"], "connector_flow": "out", "carries": a["carries"]},
@@ -192,6 +250,16 @@ def bench_laws(machine) -> dict:
                 binding[own] = binding.get(to, to)
                 cables.append({"cable": f"{n['identity']}:closure", "from": binding[own], "to": own,
                                "closure": True})
+    # a board's traces: a chip's column read from another chip's column on the
+    # same machine (the triple oscillator's matrix inputs from its cells' outputs)
+    for n in graph["nodes"]:
+        traces = (n.get("law") or {}).get("traces")
+        if traces:
+            p = _placement(n["identity"], placed)
+            for reads, from_ in traces.items():
+                binding.setdefault(column(p, reads), column(p, from_))
+                cables.append({"cable": f"{n['identity']}:trace", "from": column(p, from_),
+                               "to": column(p, reads), "trace": True})
     laws = {key: [_rename(eq, key[0], binding) for eq in eqs] for key, eqs in raw.items()}
     io = {key: ({str(f) for eq in eqs for f in eq.rhs.free_symbols},
                 {modular._column(eq.lhs): str(eq.lhs).endswith("_next") for eq in eqs})

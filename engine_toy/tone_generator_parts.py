@@ -23,8 +23,8 @@ page channel an instance drives is the instance's, not the instrument's:
   am in,    BNC inputs carrying "am_input" and "fm_input": another
   fm in     instrument's output patched in modulates this one.
   output    a BNC jack carrying "output"; SYNC, a BNC carrying "sync" (a
-            square wave in step with the tone, for a scope's EXT TRIG); GND,
-            a binding post.
+            square wave in step with the tone, for a scope's EXT TRIG). The
+            ground is on the back, at the earth terminal block.
   back      REF IN and REF OUT, BNCs carrying the 10 MHz "ref" clock that
             locks generators to each other, and the mains inlet.
 
@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import lab_instrument as lab
 import lcd_digits
-from light_table_parts import AXIS, _contact, _machine
+from light_table_parts import AXIS, _box_mass, _contact, _machine, _port
 from machines import MachinePart
 
 #: the waveforms, as the page names them, in the switch's order
@@ -56,11 +56,11 @@ LABEL_GAP = 0.0015
 READOUT_HALF = (0.034, 0.0085)
 #: the readout's black bezel round its window
 BEZEL = 0.003
-#: the row: the readout, the wave, coarse and fine knobs, then OUTPUT, SYNC
-#: and GND; an item's width is the larger of its body's and its label's
+#: the row: the readout, the wave, coarse and fine knobs, then OUTPUT and
+#: SYNC; an item's width is the larger of its body's and its label's
 ITEM_HALF_WIDTHS = (READOUT_HALF[0] + BEZEL,
                     *(max(lab.SCALE_RING[1], LABEL_HALF[0]),) * 5,
-                    *(max(lab.BNC_RADIUS, lab.POST_RADIUS, SOCKET_LABEL_HALF[0]),) * 5)
+                    *(max(lab.BNC_RADIUS, SOCKET_LABEL_HALF[0]),) * 4)
 ROW_HALF_HEIGHT = max(READOUT_HALF[1] + BEZEL, lab.SCALE_RING[1])
 LABEL_BAND = LABEL_GAP + 2 * LABEL_HALF[1]
 FASCIA_HALF, ITEM_X = lab.control_strip(ITEM_HALF_WIDTHS, row_half_height=ROW_HALF_HEIGHT,
@@ -76,7 +76,7 @@ ROW_Y = FRONT_Y
 
 def cell_x(k):
     """The centre x of the k-th control cell: 0 wave, 1 coarse, 2 fine, 3 AM
-    depth, 4 FM deviation, 5 AM IN, 6 FM IN, 7 output, 8 sync, 9 ground."""
+    depth, 4 FM deviation, 5 AM IN, 6 FM IN, 7 output, 8 sync."""
     return ITEM_X[k + 1]
 
 
@@ -85,6 +85,95 @@ def label_region(x, y=None, radius=None, half=LABEL_HALF):
     on one line, in the band below the row."""
     return {"center_m": [x, ROW_Y - ROW_HALF_HEIGHT - LABEL_GAP - half[1], FACE_Z + 0.0002],
             "half_extent_m": list(half), "normal": list(AXIS)}
+
+
+def control_row(identity, fascia_id, ox, oy, face_z, *, lcd_glyphs=None, lcd_k=False,
+                labels="below"):
+    """The generator's one control row on a fascia (`fascia_id`) whose face is
+    at `face_z`, the row's centre at (ox, oy): the readout under its glass in
+    its bezel, the five knobs, the AM and FM inputs, OUTPUT and SYNC, as
+    (parts, lines). Shared by the generator (on its own fascia) and its insert
+    (tone_cell, on a faceplate of its own). `labels`: "below" keeps each
+    control's label region under it, "above" over it (the top cell of a
+    stack, heading its columns); None keeps none (a host that stacks cells
+    labels their columns once)."""
+    if labels not in ("below", "above", None):
+        raise ValueError(f"{identity}: labels {labels!r}: below, above or None")
+
+    def label_region(x, y=None, radius=None, half=LABEL_HALF):
+        if labels is None:
+            return None
+        dy = ROW_HALF_HEIGHT + LABEL_GAP + half[1]
+        return {"center_m": [x, oy - dy if labels == "below" else oy + dy, face_z + 0.0002],
+                "half_extent_m": list(half), "normal": list(AXIS)}
+
+    def cell_x(k):
+        return ox + ITEM_X[k + 1]
+
+    parts, lines = [], []
+    # ---- the readout: a lit LCD and its segments under glass in a black bezel
+    rx = ox + ITEM_X[0]
+    lcd = MachinePart(
+        f"{identity}.readout", "structural-member", (rx, oy, face_z + 0.0005),
+        (*READOUT_HALF, 0.0005), mass_kg=0.004, material="lcd-reflector", part_role="readout",
+        attributes={"readout": {"setting": "frequency", "integer_digits": INTEGER_DIGITS,
+                                "decimal_digits": DECIMAL_DIGITS, "unit": "Hz",
+                                "prefix_annunciator": {"symbol": "k",
+                                                       "threshold_hz": 1000.0,
+                                                       "scale": 1000.0},
+                                "label": "FREQUENCY"}})
+    glass = MachinePart(
+        f"{identity}.readout_glass", "structural-member", (rx, oy, face_z + 0.0020),
+        (*READOUT_HALF, 0.00035), mass_kg=0.003, material="crt-glass", part_role="structure")
+    rim_half = [READOUT_HALF[0] + BEZEL, READOUT_HALF[1] + BEZEL]
+    rim = MachinePart(
+        f"{identity}.readout_bezel", "structural-member", (rx, oy, face_z), (*rim_half, 0.002),
+        mass_kg=0.003, material="black_matte_paint", part_role="structure",
+        attributes={"shape": "rounded-loft", "loft_normal": list(AXIS), "loft_u": [1.0, 0.0, 0.0],
+                    "loft_half_m": rim_half, "loft_radius_m": 0.002,
+                    "loft_profile_m": [[0.0, 0.0], [0.001, 0.002], [0.003, 0.002]]})
+    glyphs = lcd_digits.frequency_glyphs(440.0) if lcd_glyphs is None else lcd_glyphs
+    segments = [*lcd_digits.digit_parts(identity, rx, oy, face_z, glyphs),
+                *lcd_digits.unit_parts(identity, rx, oy, face_z, kilo=lcd_k)]
+    parts += [lcd, glass, rim, *segments]
+    lines += [_contact(f"{identity}.readout_holds_{part.identity.rsplit('.', 1)[1]}",
+                       lcd.identity, part.identity) for part in segments]
+    lines += [_contact(f"{identity}.fascia_holds_readout", fascia_id, rim.identity),
+              _contact(f"{identity}.readout_stack", rim.identity, lcd.identity),
+              _contact(f"{identity}.readout_cover", lcd.identity, glass.identity)]
+    # ---- the knobs: waveform switch, coarse, fine
+    knobs = (
+        ("wave", "WAVE", {"control_positions": list(WAVES), "control_sweep_deg": WAVE_SWEEP_DEG,
+                          "setting": "waveform"}, -0.5 * WAVE_SWEEP_DEG),
+        ("coarse", "COARSE", {"control_step": 1.0, "control_carry": "fine", "setting": "frequency"}, 0.0),
+        ("fine", "FINE", {"control_step": 0.01, "control_carry": "coarse", "setting": "frequency"}, 0.0),
+        # the modulation depths: what a volt at AM IN or FM IN does (crt_tone_source)
+        ("am_depth", "AM", {"control_step": 0.1, "setting": "am_depth"}, 0.0),
+        ("fm_deviation", "FM", {"control_step": 10.0, "setting": "fm_deviation"}, 0.0))
+    for c, (role, label, extra, angle) in enumerate(knobs):
+        x = cell_x(c)
+        region = label_region(x, oy, lab.SCALE_RING[1])
+        knob, knob_lines = lab.knob(identity, role, x, oy, face_z, {
+            "control_role": role, "control_label": label,
+            **({"label_region": region} if region else {}), **extra}, angle_deg=angle)
+        parts += knob
+        lines += [*knob_lines, _contact(f"{identity}.fascia_holds_{role}", fascia_id,
+                                        knob[0].identity)]
+    # ---- the inputs and outputs, last in the row
+    region = lambda k: label_region(cell_x(k), oy, lab.SCALE_RING[1], SOCKET_LABEL_HALF)  # noqa: E731
+    am_in = lab.bnc_jack(identity, "am_input", cell_x(5), oy, face_z, AXIS, label="AM IN",
+                         carries="am_input", flow="in", label_region=region(5))
+    fm_in = lab.bnc_jack(identity, "fm_input", cell_x(6), oy, face_z, AXIS, label="FM IN",
+                         carries="fm_input", flow="in", label_region=region(6))
+    output = lab.bnc_jack(identity, "output", cell_x(7), oy, face_z, AXIS, label="OUTPUT",
+                          carries="output", flow="out", label_region=region(7))
+    sync = lab.bnc_jack(identity, "sync_output", cell_x(8), oy, face_z, AXIS, label="SYNC",
+                        carries="sync", flow="out", label_region=region(8))
+    sockets = (am_in, fm_in, output, sync)
+    parts += sockets
+    lines += [_contact(f"{identity}.fascia_holds_{p.identity.rsplit('.', 1)[1]}", fascia_id,
+                       p.identity) for p in sockets]
+    return parts, lines
 
 
 def tone_generator(mount=None, *, lcd_glyphs=None, lcd_k=False):
@@ -99,69 +188,10 @@ def tone_generator(mount=None, *, lcd_glyphs=None, lcd_k=False):
     m.parts = [case, *hull, fascia, bevel,
                lab.law_board(identity, FRONT_HALF, DEPTH, {"module": "crt_tone_source",
                              "stages": ["oscillator"], "rows": "sample"})]
-    # ---- the readout: a lit LCD and its segments under glass in a black bezel
-    rx = ITEM_X[0]
-    lcd = MachinePart(
-        f"{identity}.readout", "structural-member", (rx, ROW_Y, FACE_Z + 0.0005),
-        (*READOUT_HALF, 0.0005), mass_kg=0.004, material="lcd-reflector", part_role="readout",
-        attributes={"readout": {"setting": "frequency", "integer_digits": INTEGER_DIGITS,
-                                "decimal_digits": DECIMAL_DIGITS, "unit": "Hz",
-                                "prefix_annunciator": {"symbol": "k",
-                                                       "threshold_hz": 1000.0,
-                                                       "scale": 1000.0},
-                                "label": "FREQUENCY"}})
-    glass = MachinePart(
-        f"{identity}.readout_glass", "structural-member", (rx, ROW_Y, FACE_Z + 0.0020),
-        (*READOUT_HALF, 0.00035), mass_kg=0.003, material="crt-glass", part_role="structure")
-    rim_half = [READOUT_HALF[0] + BEZEL, READOUT_HALF[1] + BEZEL]
-    rim = MachinePart(
-        f"{identity}.readout_bezel", "structural-member", (rx, ROW_Y, FACE_Z), (*rim_half, 0.002),
-        mass_kg=0.003, material="black_matte_paint", part_role="structure",
-        attributes={"shape": "rounded-loft", "loft_normal": list(AXIS), "loft_u": [1.0, 0.0, 0.0],
-                    "loft_half_m": rim_half, "loft_radius_m": 0.002,
-                    "loft_profile_m": [[0.0, 0.0], [0.001, 0.002], [0.003, 0.002]]})
-    glyphs = lcd_digits.frequency_glyphs(440.0) if lcd_glyphs is None else lcd_glyphs
-    segments = [*lcd_digits.digit_parts(identity, rx, ROW_Y, FACE_Z, glyphs),
-                *lcd_digits.unit_parts(identity, rx, ROW_Y, FACE_Z, kilo=lcd_k)]
-    m.parts += [lcd, glass, rim, *segments]
-    m.lines += [_contact(f"{identity}.readout_holds_{part.identity.rsplit('.', 1)[1]}",
-                         lcd.identity, part.identity) for part in segments]
-    m.lines += [_contact(f"{identity}.fascia_holds_readout", fascia.identity, rim.identity),
-                _contact(f"{identity}.readout_stack", rim.identity, lcd.identity),
-                _contact(f"{identity}.readout_cover", lcd.identity, glass.identity)]
-    # ---- the knobs: waveform switch, coarse, fine
-    knobs = (
-        ("wave", "WAVE", {"control_positions": list(WAVES), "control_sweep_deg": WAVE_SWEEP_DEG,
-                          "setting": "waveform"}, -0.5 * WAVE_SWEEP_DEG),
-        ("coarse", "COARSE", {"control_step": 1.0, "control_carry": "fine", "setting": "frequency"}, 0.0),
-        ("fine", "FINE", {"control_step": 0.01, "control_carry": "coarse", "setting": "frequency"}, 0.0),
-        # the modulation depths: what a volt at AM IN or FM IN does (crt_tone_source)
-        ("am_depth", "AM", {"control_step": 0.1, "setting": "am_depth"}, 0.0),
-        ("fm_deviation", "FM", {"control_step": 10.0, "setting": "fm_deviation"}, 0.0))
-    for c, (role, label, extra, angle) in enumerate(knobs):
-        x = cell_x(c)
-        parts, lines = lab.knob(identity, role, x, ROW_Y, FACE_Z, {
-            "control_role": role, "control_label": label,
-            "label_region": label_region(x, ROW_Y, lab.SCALE_RING[1]), **extra}, angle_deg=angle)
-        m.parts += parts
-        m.lines += [*lines, _contact(f"{identity}.fascia_holds_{role}", fascia.identity,
-                                     parts[0].identity)]
-    # ---- the outputs and the ground post, last in the row
-    region = lambda k: label_region(cell_x(k), ROW_Y, lab.SCALE_RING[1], SOCKET_LABEL_HALF)  # noqa: E731
-    am_in = lab.bnc_jack(identity, "am_input", cell_x(5), ROW_Y, FACE_Z, AXIS, label="AM IN",
-                         carries="am_input", flow="in", label_region=region(5))
-    fm_in = lab.bnc_jack(identity, "fm_input", cell_x(6), ROW_Y, FACE_Z, AXIS, label="FM IN",
-                         carries="fm_input", flow="in", label_region=region(6))
-    output = lab.bnc_jack(identity, "output", cell_x(7), ROW_Y, FACE_Z, AXIS, label="OUTPUT",
-                          carries="output", flow="out", label_region=region(7))
-    sync = lab.bnc_jack(identity, "sync_output", cell_x(8), ROW_Y, FACE_Z, AXIS, label="SYNC",
-                        carries="sync", flow="out", label_region=region(8))
-    post = lab.binding_post(identity, "ground_post", cell_x(9), ROW_Y, FACE_Z, label="GND",
-                            label_region=region(9))
-    sockets = (am_in, fm_in, output, sync, post)
-    m.parts += sockets
-    m.lines += [_contact(f"{identity}.fascia_holds_{p.identity.rsplit('.', 1)[1]}", fascia.identity,
-                         p.identity) for p in sockets]
+    parts, lines = control_row(identity, fascia.identity, 0.0, ROW_Y, FACE_Z,
+                               lcd_glyphs=lcd_glyphs, lcd_k=lcd_k)
+    m.parts += parts
+    m.lines += lines
     # ---- the back: the reference clock in and out, the mains inlet
     hx, hy, _ = lab.case_half(FRONT_HALF, DEPTH)
     back = [lab.bnc_jack(identity, "ref_input", -0.05, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),
@@ -177,4 +207,50 @@ def tone_generator(mount=None, *, lcd_glyphs=None, lcd_k=False):
     return lab.mounted(m, mount)
 
 
-TONE_GENERATOR_PARTS = {"tone-generator": tone_generator}
+#: the tone cell: its faceplate's thickness, the clear margin round its row,
+#: and the depth of the card behind it
+CELL_PLATE, CELL_PAD, CELL_CARD_DEPTH = 0.0025, 0.0005, 0.07
+
+
+def cell_half_height(labels="below"):
+    """(above, below) the row's centre line: how far a tone cell's faceplate
+    reaches each way."""
+    edge = ROW_HALF_HEIGHT + CELL_PAD
+    return (edge + (LABEL_BAND if labels == "above" else 0.0),
+            edge + (LABEL_BAND if labels == "below" else 0.0))
+
+
+def tone_cell(bay="tone", *, lcd_glyphs=None, lcd_k=False, labels="below"):
+    """The generator's insert: its control row on a faceplate of its own, the
+    oscillator card behind it carrying the law, seated on a host by its
+    `seat:<bay>` mount (modular_assembly.Fit). The generator's front is this
+    row in a margin of case; a host may stack cells as tight as their
+    faceplates allow (`labels` None: no label band, the host labels the
+    columns once). Its frame: the row's centre on the faceplate's back at the
+    origin, its face at z = CELL_PLATE."""
+    identity = "tone-cell"
+    m = _machine(identity, "Tone cell",
+                 "The tone generator's insert: a frequency readout, waveform switch, coarse and "
+                 "fine tuning, AM and FM depth, AM IN, FM IN, OUTPUT and SYNC on one "
+                 "faceplate, its oscillator card behind.")
+    above, below = cell_half_height(labels)
+    half = (FASCIA_HALF[0], 0.5 * (above + below), 0.5 * CELL_PLATE)
+    plate = MachinePart(f"{identity}.faceplate", "structural-member",
+                        (0.0, 0.5 * (above - below), 0.5 * CELL_PLATE), half,
+                        mass_kg=_box_mass(half, 2700.0),
+                        material=lab.FASCIA_PAINT, part_role="structure",
+                        attributes={"insert": {"bay": bay, "above_m": above, "below_m": below}})
+    _port(plate, "seat", "structural-mount", (0.0, 0.0, 0.0), (0.0, 0.0, -1.0), 0.004, role=f"seat:{bay}")
+    card_half = (0.9 * FASCIA_HALF[0], 0.0008, 0.5 * CELL_CARD_DEPTH)
+    card = MachinePart(f"{identity}.card", "structural-member", (0.0, 0.0, -card_half[2] - 0.001),
+                       card_half, mass_kg=0.04, material="fr4-laminate", part_role="circuit-board",
+                       attributes={"law": {"module": "crt_tone_source", "stages": ["oscillator"],
+                                           "rows": "sample"}, "controls": []})
+    parts, lines = control_row(identity, plate.identity, 0.0, 0.0, CELL_PLATE,
+                               lcd_glyphs=lcd_glyphs, lcd_k=lcd_k, labels=labels)
+    m.parts = [plate, card, *parts]
+    m.lines = [*lines, _contact(f"{identity}.faceplate_holds_card", plate.identity, card.identity)]
+    return m
+
+
+TONE_GENERATOR_PARTS = {"tone-generator": tone_generator, "tone-cell": tone_cell}
