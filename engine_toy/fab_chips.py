@@ -63,6 +63,12 @@ UV_SCAN_M_S = 0.004                                  # a point under the window 
 ETCHER_PARK = (0.0, -0.06)
 FILL_LEVEL, DOOR_OPEN = 0.7, 55.0
 SOLDER_S_PAD, PRESS_S, DRY_S = 1.2, 0.6, 20.0
+#: the homing cycle: each axis's home coordinate (where its half-flag switch sits), the way it seeks (0: not a
+#: motor, e.g. the bath level, which its float reads), and how fast it creeps (the latch error is one period's creep)
+ASM_HOMING = {"home": (PARK[0], PARK[1], 0.0), "seek_dir": (-1, 1, -1), "v_seek": (0.01, 0.01, 0.5)}
+ETCH_HOMING = {"home": (DOOR_OPEN, 0.0, ETCHER_PARK[0], ETCHER_PARK[1]), "seek_dir": (1, 0, 1, -1),
+               "v_seek": (10.0, 0.0, 0.01, 0.01)}
+HOMING_BUMP = 50.0                                   # the second touch's creep is this much slower
 VACUUM_SETTLE_S = 0.5                                # no part on the nozzle after this long down: a missing part
 SOAK_S = {"develop": 60.0, "rinse": 60.0}
 ETCH_S_AT_45C = 480.0
@@ -285,6 +291,40 @@ ETCH_FILES = {"edge": "-Edge_Cuts.gbr"}
 
 
 # --------------------------------------------------------------------------------------------- the nodus chips
+def home_cycle(base, switch, seeking, backing, found, fine, home, seek_dir, v_seek, period_s):
+    """kpath's homing cycle (a CNC's G28), a period. Each motor axis (seek_dir +1 or -1; 0: not homed) runs to its
+    home switch, a half flag that reads 1 on the home side of the axis's home position: an axis that starts on
+    the flag backs off it first, then every axis creeps toward the switch at v_seek; when it trips the axis backs
+    off and comes in again at v_seek / HOMING_BUMP (a second, slow touch, as GRBL and Marlin home), and when it
+    trips again its position is latched to its home coordinate (the counter set; the motor does not move). The
+    latch is good to one period of the slow creep. Returns (pos, busy, homed, seeking, backing, found, fine)."""
+    base = list(base)
+    mask = sum(1 << k for k, d in enumerate(seek_dir) if d)
+    if not seeking:
+        seeking, backing, found, fine = 1, int(switch) & mask, 0, 0
+    for k, d in enumerate(seek_dir):
+        bit = 1 << k
+        if not d or found & bit:
+            continue
+        on = bool(int(switch) & bit)
+        v = v_seek[k] / (HOMING_BUMP if fine & bit else 1.0)
+        if backing & bit:
+            if on:
+                base[k] -= d * v_seek[k] * period_s
+            else:
+                backing &= ~bit
+        elif on and fine & bit:
+            found |= bit
+            base[k] = float(home[k])
+        elif on:
+            fine |= bit
+            backing |= bit
+        else:
+            base[k] += d * v * period_s
+    homed = found == mask
+    return base, not homed, homed, 0 if homed else seeking, backing, found, fine
+
+
 def run_tape(tape, ack, hold, cursor, t_in, base, serial, period_s):
     """kpath's step-tape runner, a period: (pos, event, token, tool_mode, tool_id, tool_power, busy, cursor, t_in,
     base, serial). State: the step (cursor), the time into it, where the axes were when it began (base), the
@@ -362,11 +402,19 @@ def runners(jobmem: pcb.Memory, setup=""):
         return out
 
     def motion(chip, read, inputs):
+        st = chip.settings
+        if int(read("seek")):                              # the firmware asks for a homing cycle
+            pos, busy, homed, seeking, backing, found, fine = home_cycle(
+                read("base"), read("switch"), int(read("seeking")), int(read("backing")), int(read("found")),
+                int(read("fine")), st["home"], st["seek_dir"], st["v_seek"], st["period_s"])
+            return {"pos": pos, "base": pos, "busy": busy, "homed": int(homed), "seeking": seeking,
+                    "backing": backing, "found": found, "fine": fine, "event": 0, "token": 0, "tool_mode": 0, "tool_power": 0.0}
         names = ("pos", "event", "token", "tool_mode", "tool_id", "tool_power", "busy", "cursor", "t_in", "base",
                  "serial")
         got = run_tape(read("tape"), read("ack"), read("hold"), int(read("cursor")), float(read("t_in")),
-                       read("base"), int(read("serial")), chip.settings["period_s"])
-        return dict(zip(names, got))
+                       read("base"), int(read("serial")), st["period_s"])
+        mask = sum(1 << k for k, d in enumerate(st["seek_dir"]) if d)
+        return dict(zip(names, got), homed=int(int(read("found")) == mask), seeking=0)
 
     def phy(chip, read, inputs):                           # the link rows: frames arrive as REST deliveries
         return {}
@@ -375,9 +423,12 @@ def runners(jobmem: pcb.Memory, setup=""):
 
 
 # --------------------------------------------------------------------------------------------- the firmware
-def _sequence(buttons, ops, loaded, busy, steps, pos, op, request, last, origin):
+def _sequence(buttons, ops, loaded, busy, steps, pos, op, request, last, origin, homed=1):
     """Shared: a button's rising edge starts its operation when idle; the operation ends when its tape (this
-    request's) has run. Returns (op, request, last, origin, started, finished, nothing_to_do)."""
+    request's) has run. Till the axes are homed nothing starts and a held button keeps its edge for after.
+    Returns (op, request, last, origin, started, finished, nothing_to_do)."""
+    if not homed:
+        return op, request, last, origin, False, False, False
     pressed = sum(1 << k for k, b in enumerate(buttons) if b)
     rising = pressed & ~int(last)
     started = finished = empty = False
@@ -393,13 +444,13 @@ def _sequence(buttons, ops, loaded, busy, steps, pos, op, request, last, origin)
 
 
 def assembler_firmware(home, drill, pick, solder, print_, event, token, at, loaded, busy, steps, vacuum, parts,
-                       speed, pos, op, request, last, origin, speed_run, item, placed_n, soldered_n, ack, fault,
+                       speed, pos, homed, seek, op, request, last, origin, speed_run, item, placed_n, soldered_n, ack, fault,
                        waited, period_s):
     """The assembler's panel and sequence. Pick and solder take the next part of the placement file each press;
     a TAKE event is acknowledged only once the vacuum switch says a part is on the nozzle (till then: HOLD)."""
     was = op
     op, request, last, origin, started, finished, empty = _sequence(
-        (home, drill, pick, solder, print_), ASM_OPS, loaded, busy, steps, pos, op, request, last, origin)
+        (home, drill, pick, solder, print_), ASM_OPS, loaded, busy, steps, pos, op, request, last, origin, homed)
     if started:
         speed_run, fault, ack = speed, 0, 0
         name = ASM_OPS[op - 1]
@@ -423,20 +474,20 @@ def assembler_firmware(home, drill, pick, solder, print_, event, token, at, load
     elif event:
         ack, waited = at + 1, 0.0
     lamps = [1 if op == k + 1 else 0 for k in range(len(ASM_OPS))]
-    return (*lamps, 1 if waiting else 0, op, request, last, _packed(_lanes(origin)), speed_run, item, placed_n,
-            soldered_n, ack, fault, waited)
+    return (*lamps, 1 if waiting else 0, 0 if homed else 1, op, request, last, _packed(_lanes(origin)), speed_run,
+            item, placed_n, soldered_n, ack, fault, waited)
 
 
-def etcher_firmware(expose, develop, etch, rinse, drain, loaded, busy, steps, pos, temp,
+def etcher_firmware(expose, develop, etch, rinse, drain, loaded, busy, steps, pos, temp, homed, seek,
                     op, request, last, origin, temp_run, fault):
     op, request, last, origin, started, finished, empty = _sequence(
-        (expose, develop, etch, rinse, drain), ETCH_OPS, loaded, busy, steps, pos, op, request, last, origin)
+        (expose, develop, etch, rinse, drain), ETCH_OPS, loaded, busy, steps, pos, op, request, last, origin, homed)
     if started:
         temp_run, fault = temp, 0
     if empty:
         fault = 2
     lamps = [1 if op == k + 1 else 0 for k in range(len(ETCH_OPS))]
-    return (*lamps, 0, op, request, last, _packed(_lanes(origin)), temp_run, fault)
+    return (*lamps, 0, 0 if homed else 1, op, request, last, _packed(_lanes(origin)), temp_run, fault)
 
 
 # --------------------------------------------------------------------------------------------- the boards
@@ -493,15 +544,17 @@ def assembler_machine() -> pcb.Machine:
         ("tape", "in", TAPE), ("ack", "in", INT), ("hold", "in", BIT),
         ("pos", "out", A), ("event", "out", INT), ("token", "out", INT), ("tool_mode", "out", INT),
         ("tool_id", "out", INT), ("tool_power", "out", CTRL), ("busy", "out", BIT),
-        ("cursor", "state", INT), ("t_in", "state", CTRL), ("base", "state", A), ("serial", "state", INT)]),
-        source="kpath.step_tape_runner", settings={"period_s": PERIOD_S})
+        ("seek", "in", BIT), ("switch", "in", INT), ("homed", "out", BIT),
+        ("cursor", "state", INT), ("t_in", "state", CTRL), ("base", "state", A), ("serial", "state", INT),
+        ("seeking", "state", BIT), ("backing", "state", INT), ("found", "state", INT), ("fine", "state", INT)]),
+        source="kpath.step_tape_runner + homing cycle", settings={"period_s": PERIOD_S, **ASM_HOMING})
     fw = pcb.Chip("firmware", "python", _pins([
         ("home", "in", BIT), ("drill", "in", BIT), ("pick", "in", BIT), ("solder", "in", BIT),
         ("print_", "in", BIT), ("event", "in", INT), ("token", "in", INT), ("at", "in", INT),
         ("loaded", "in", INT), ("busy", "in", BIT), ("steps", "in", INT), ("vacuum", "in", BIT),
-        ("parts", "in", INT), ("speed", "in", CTRL), ("pos", "in", A),
+        ("parts", "in", INT), ("speed", "in", CTRL), ("pos", "in", A), ("homed", "in", BIT),
         ("home_lamp", "out", BIT), ("drill_lamp", "out", BIT), ("pick_lamp", "out", BIT),
-        ("solder_lamp", "out", BIT), ("print_lamp", "out", BIT), ("hold_lamp", "out", BIT),
+        ("solder_lamp", "out", BIT), ("print_lamp", "out", BIT), ("hold_lamp", "out", BIT), ("seek", "state", BIT),
         ("op", "state", INT), ("request", "state", INT), ("last", "state", INT), ("origin", "state", A),
         ("speed_run", "state", CTRL), ("item", "state", INT), ("placed_n", "state", INT),
         ("soldered_n", "state", INT), ("ack", "state", INT), ("fault", "state", INT), ("waited", "state", CTRL)]),
@@ -513,7 +566,8 @@ def assembler_machine() -> pcb.Machine:
               pcb.Trace("motion.cursor", ("firmware.at",)), pcb.Trace("motion.serial", ("firmware.loaded",)),
               pcb.Trace("firmware.op", ("cam.op",)), pcb.Trace("firmware.request", ("cam.request",)),
               pcb.Trace("firmware.item", ("cam.item",)), pcb.Trace("firmware.origin", ("cam.origin",)),
-              pcb.Trace("firmware.speed_run", ("cam.speed",)), pcb.Trace("firmware.ack", ("motion.ack",))]
+              pcb.Trace("firmware.speed_run", ("cam.speed",)), pcb.Trace("firmware.ack", ("motion.ack",)),
+              pcb.Trace("motion.homed", ("firmware.homed",)), pcb.Trace("firmware.seek", ("motion.seek",))]
     traces.append(pcb.Trace("jobmem.handle", ("cam.job",)))
     keep = nvram(("firmware.placed_n", "firmware.soldered_n"))
     return pcb.Machine("assembler", [pcb.Board("controller", [cam, mot, fw, keep], traces), network_board()],
@@ -531,14 +585,16 @@ def etcher_machine() -> pcb.Machine:
         ("tape", "in", TAPE), ("ack", "in", INT), ("hold", "in", BIT),
         ("pos", "out", A), ("event", "out", INT), ("token", "out", INT), ("tool_mode", "out", INT),
         ("tool_id", "out", INT), ("tool_power", "out", CTRL), ("busy", "out", BIT),
-        ("cursor", "state", INT), ("t_in", "state", CTRL), ("base", "state", A), ("serial", "state", INT)]),
-        source="kpath.step_tape_runner", settings={"period_s": PERIOD_S})
+        ("seek", "in", BIT), ("switch", "in", INT), ("homed", "out", BIT),
+        ("cursor", "state", INT), ("t_in", "state", CTRL), ("base", "state", A), ("serial", "state", INT),
+        ("seeking", "state", BIT), ("backing", "state", INT), ("found", "state", INT), ("fine", "state", INT)]),
+        source="kpath.step_tape_runner + homing cycle", settings={"period_s": PERIOD_S, **ETCH_HOMING})
     fw = pcb.Chip("firmware", "python", _pins([
         ("expose", "in", BIT), ("develop", "in", BIT), ("etch", "in", BIT), ("rinse", "in", BIT),
         ("drain", "in", BIT), ("loaded", "in", INT), ("busy", "in", BIT), ("steps", "in", INT), ("pos", "in", A),
-        ("temp", "in", CTRL),
+        ("temp", "in", CTRL), ("homed", "in", BIT),
         ("expose_lamp", "out", BIT), ("develop_lamp", "out", BIT), ("etch_lamp", "out", BIT),
-        ("rinse_lamp", "out", BIT), ("drain_lamp", "out", BIT), ("hold_lamp", "out", BIT),
+        ("rinse_lamp", "out", BIT), ("drain_lamp", "out", BIT), ("hold_lamp", "out", BIT), ("seek", "state", BIT),
         ("op", "state", INT), ("request", "state", INT), ("last", "state", INT), ("origin", "state", A),
         ("temp_run", "state", CTRL), ("fault", "state", INT)]),
         source="fab_chips:etcher_firmware", bus=("nvram",))
@@ -546,7 +602,8 @@ def etcher_machine() -> pcb.Machine:
               pcb.Trace("motion.pos", ("firmware.pos",)), pcb.Trace("motion.busy", ("firmware.busy",)),
               pcb.Trace("motion.serial", ("firmware.loaded",)),
               pcb.Trace("firmware.op", ("cam.op",)), pcb.Trace("firmware.request", ("cam.request",)),
-              pcb.Trace("firmware.origin", ("cam.origin",)), pcb.Trace("firmware.temp_run", ("cam.temp",))]
+              pcb.Trace("firmware.origin", ("cam.origin",)), pcb.Trace("firmware.temp_run", ("cam.temp",)),
+              pcb.Trace("motion.homed", ("firmware.homed",)), pcb.Trace("firmware.seek", ("motion.seek",))]
     traces.append(pcb.Trace("jobmem.handle", ("cam.job",)))
     keep = nvram(("firmware.temp_run",))
     return pcb.Machine("etcher", [pcb.Board("controller", [cam, mot, fw, keep], traces), network_board()],

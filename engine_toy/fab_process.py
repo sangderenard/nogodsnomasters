@@ -94,7 +94,8 @@ class Machine:
         self.world_fault = ""
         self._seen = None
         self.fields["motion.base"] = list(self.home_axes())
-        self._clock = 0.0
+        self.offset = [0.0] * len(axes)                     # where each axis really is, less where the controller
+        self._clock = 0.0                                    # counts it: nonzero till a homing cycle latches it
 
     def home_axes(self):
         return [0.0] * len(self.axis_names)
@@ -144,8 +145,11 @@ class Machine:
             self.powered = False
             self.on_power_loss()
             return
-        axes = list(self.axes.values())
-        self.fields = {"motion.base": axes}
+        real = list(self.axes.values())                     # the motors hold where they stopped; the step
+        homing = self.controller.chips()["motion"].settings  # counters start again from the home coordinates
+        counted = [h if d else r for r, h, d in zip(real, homing["home"], homing["seek_dir"])]
+        self.offset = [r - c for r, c in zip(real, counted)]
+        self.fields = {"motion.base": counted}
         nv = self.memory.get("nvram")
         if nv is not None:
             self.fields.update(nv.read(1, {}) or {})
@@ -175,7 +179,15 @@ class Machine:
             self._clock -= fc.PERIOD_S
             self._panel()
             before = self.fields.get("firmware.request", 0)
+            real, found = list(self.axes.values()), int(self.fields.get("motion.found", 0) or 0)
+            self.inputs["motion.switch"] = self._switches()
             pcb.tick(self.controller, self.fields, self.inputs, self.runners)
+            latched = int(self.fields.get("motion.found", 0) or 0) & ~found
+            if latched:                                     # a counter set on its switch: the motor did not move
+                pos = self.fields.get("motion.pos") or self.fields.get("motion.base")
+                for k in range(len(self.offset)):
+                    if latched >> k & 1:
+                        self.offset[k] = real[k] - pos[k]
             self.beat += 1
             self._checkpoint()
             self.physics(fc.PERIOD_S)
@@ -186,8 +198,18 @@ class Machine:
     # ---- reading the chips
     @property
     def axes(self):
+        """Where the axes really are: the controller's count plus what it lost when its power went."""
         pos = self.fields.get("motion.pos") or self.fields.get("motion.base")
-        return dict(zip(self.axis_names, pos))
+        return dict(zip(self.axis_names, (p + o for p, o in zip(pos, self.offset))))
+
+    def _switches(self):
+        """The home switches, half flags: 1 on the home side of each motor axis's home position."""
+        st = self.controller.chips()["motion"].settings
+        out = 0
+        for k, (x, h, d) in enumerate(zip(self.axes.values(), st["home"], st["seek_dir"])):
+            if d and (x - h) * d >= -1e-12:
+                out |= 1 << k
+        return out
 
     @property
     def running(self):
@@ -219,6 +241,7 @@ class Machine:
             left = kp.duration(tape) * (1.0 - self.progress())
         return {"machine": self.name, "beat": self.beat, "running": self.running or "", "left_s": round(left, 1),
                 "fault": self.world_fault or fault, "holding": self.holding,
+                "homing": bool(self.fields.get("firmware.seek", 0)),
                 "axes": {k: round(float(v), 4) for k, v in self.axes.items()}}
 
     def tool(self):
