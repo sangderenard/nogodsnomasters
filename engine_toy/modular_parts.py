@@ -192,7 +192,7 @@ def case(hp=ROW_HP):
                             (0.004, 0.5 * PANEL_H + 0.002, 0.5 * depth), "aluminium", hull="wrapper"))
         ear_x = x + (-1 if side == "left" else 1) * 0.0158
         m.parts.append(_box(f"{identity}.ear_{side}", (ear_x, 0.5 * PANEL_H, 0.001),
-                            (0.0118, 0.5 * PANEL_H + 0.002, 0.001), "aluminium", hull="front-panel",
+                            (0.0118, 0.5 * PANEL_H + 0.002, 0.001), "aluminium", hull="rack-ear",
                             rack={"units": 3}))
     for name, y in (("bottom", 0.5 * RAIL_H), ("top", PANEL_H - 0.5 * RAIL_H)):
         m.parts.append(_box(f"{identity}.rail_{name}", (0.5 * w, y, -0.004), (0.5 * w, 0.5 * RAIL_H, 0.004),
@@ -210,13 +210,56 @@ def case(hp=ROW_HP):
     return m
 
 
+#: a patch cable's plug from its tip to the end of its strain relief (connector_bin.phone_plug, 3.5 mm)
+PLUG_REACH = 0.0140 + 1.6 * 0.020
+#: where a seated plug's tip sits behind the jack's tip contact
+PLUG_SEAT = 0.0140
+CORD_RADIUS = 0.0016
+PATCH_COLOURS = ("red", "yellow", "blue", "green", "orange", "violet", "white", "black")
+
+
+def patch_cable(identity, a, b, *, colour="red", slack_fraction=0.35, boxes=()):
+    """A 3.5 mm mono patch cable from jack contact `a` to `b` (port records, role phone-tip): a moulded TS plug
+    at each end in the jack, the cord hung between them as bench_cables hangs a BNC's. Its run `connects` the
+    two contacts, so bench_laws joins the sockets' columns."""
+    import bench_cables
+    from machines import Machine, MachineLine
+    ends, parts = [], []
+    for name, port in (("a", a), ("b", b)):
+        if port.get("port_role", port.get("role")) != "phone-tip":
+            raise ValueError(f"{identity}: end {name} is not a 3.5 mm jack's tip ({port.get('identity')})")
+        at = np.asarray(port["position"], np.float64)
+        out = np.asarray(port["direction"], np.float64)
+        out = out / np.linalg.norm(out)
+        plug = cbin.phone_plug(f"{identity}.plug_{name}", at - out * PLUG_SEAT, out, size="3.5mm", poles=2,
+                               handle=f"cable-band-{colour}")
+        plug[0].attributes["connected_to"] = port["identity"]
+        parts += plug
+        ends.append(at + out * (PLUG_REACH - PLUG_SEAT))
+    route = bench_cables._through(ends, (), slack_fraction=slack_fraction, samples=32, floor_y=-1.0, boxes=boxes)
+    run = MachineLine(f"{identity}.run", f"{identity}.plug_a", f"{identity}.plug_b", constraint="flexible-cable",
+                      radius=CORD_RADIUS, circuit_identity=identity, material=f"cable-band-{colour}",
+                      attributes={"waypoints": [list(p) for p in route],
+                                  "cable_length_m": bench_cables.route_length_m(route), "cable": "3.5 mm patch",
+                                  "transport_domain": "signal-electrical", "routed": True,
+                                  "connects": [a["identity"], b["identity"]]})
+    return Machine(identity, "3.5 mm patch cable", power="passive", medium="electrical", parts=parts, lines=[run],
+                   note="A mono 3.5 mm patch cable, moulded plugs, its cord hung between two jacks.")
+
+
 #: the default row, left to right
 ROW = ("voice", "voice", "quantizer", "lfo", "panner", "panner")
+#: the default patch: (from module index, jack, to module index, jack) - LFO 1 steps through the quantizer into
+#: voice 1's pitch, LFO 2 swings panner 1, voice 1 into panner 1, the quantizer's TRIG gates voice 1, LFO 3
+#: into voice 2's pitch and voice 2 into panner 2
+PATCH = ((4, "out_1", 3, "in"), (3, "out", 1, "pitch_in"), (3, "trig", 1, "gate_in"), (1, "out", 5, "in"),
+         (4, "out_2", 5, "az_cv"), (4, "out_3", 2, "pitch_in"), (2, "out", 6, "in"))
 
 
-def modular_case(row=ROW):
+def modular_case(row=ROW, patch=PATCH):
     """The case with `row`'s modules screwed to its rails left to right (each panel's back on the rails' face),
-    the rest of the row blank."""
+    the rest of the row blank; `patch` [(from, jack, to, jack)] (modules counted from 1) cabled in 3.5 mm
+    patch cables."""
     used = 0
     placements = [Placement("case", case(), (0.0, 0.0, 0.0))]
     for i, kind in enumerate(row):
@@ -230,9 +273,18 @@ def modular_case(row=ROW):
         blank = _machine("modular-blank", "Blank panel", "A blank Eurorack panel closing the row's empty HP.")
         w = (ROW_HP - used) * HP - CLEAR
         blank.parts.append(_box("modular-blank.panel", (0.0, 0.5 * PANEL_H, 0.5 * PANEL_T),
-                                (0.5 * w, 0.5 * PANEL_H, 0.5 * PANEL_T), "aluminium", hull="front-panel"))
+                                (0.5 * w, 0.5 * PANEL_H, 0.5 * PANEL_T), "aluminium", hull="blank-panel"))
         placements.append(Placement("blank", blank, ((used + 0.5 * (ROW_HP - used)) * HP, 0.0, 0.0)))
     doc = compose(placements)
+    if patch:
+        ports = {p["identity"]: p for n in doc["nodes"] for p in n.get("ports", ())}
+        name = {i + 1: f"m{i + 1}_{kind}/modular-{kind}" for i, kind in enumerate(row)}
+        cables = []
+        for k, (fa, ja, fb, jb) in enumerate(patch):
+            a, b = ports[f"{name[fa]}.{ja}.tip"], ports[f"{name[fb]}.{jb}.tip"]
+            cables.append(Placement(f"patch_{k + 1}", patch_cable(
+                f"patch_{k + 1}", a, b, colour=PATCH_COLOURS[k % len(PATCH_COLOURS)]), (0.0, 0.0, 0.0)))
+        doc = compose([*placements, *cables])
     doc.update(identity="modular-case-row", label="Modular case")
     return AssembledMachine("modular-case-row", "Modular case",
                             f"A 3U modular case: {', '.join(row)} ({used} of {ROW_HP} HP).", doc)
