@@ -318,6 +318,34 @@ declare("ST", "male", "cable", 1, lambda n, at, ax, up: cbin.st_plug(n, at, ax),
 # ---------------------------------------------------------------------
 #  THE SECOND TRAY: inline sockets, board jacks, optical, D-subs
 # ---------------------------------------------------------------------
+# mains: the IEC 60320 cord ends a rack's cords carry, the NEMA plugs and
+# receptacles of a North American wall, and machine sim's heavier power
+# (hardware_catalogue's NEMA 5-20, IEC 60309 and MIL Class L, whose
+# construction records `catalogue` names: those records' contacts, seals and
+# ratings are the reference; these are their drawings)
+_IEC = dict(voltage_v=250.0, current_a=15.0, impedance_ohm=None, cycles=5000)
+declare("IEC-C13/C14", "female", "cable", 3, lambda n, at, ax, up: cbin.iec_c13(n, at, ax, up),
+        variant="C13 connector", **_IEC)
+declare("IEC-C13/C14", "male", "cable", 3, lambda n, at, ax, up: cbin.iec_c14_plug(n, at, ax, up),
+        variant="C14 plug", **_IEC)
+declare("NEMA-5-15", "male", "cable", 3, lambda n, at, ax, up: cbin.nema_plug(n, at, ax, up, amps=15),
+        voltage_v=125.0, current_a=15.0, cycles=5000)
+declare("NEMA-5-15", "female", "panel", 3, lambda n, at, ax, up: cbin.nema_receptacle(n, at, ax, up, amps=15),
+        voltage_v=125.0, current_a=15.0, cycles=5000)
+declare("NEMA-5-20", "male", "cable", 3, lambda n, at, ax, up: cbin.nema_plug(n, at, ax, up, amps=20),
+        voltage_v=125.0, current_a=20.0, cycles=5000, catalogue="home.nema5-20.plug")
+declare("NEMA-5-20", "female", "panel", 3, lambda n, at, ax, up: cbin.nema_receptacle(n, at, ax, up, amps=20),
+        voltage_v=125.0, current_a=20.0, cycles=5000, catalogue="home.nema5-20.receptacle")
+declare("IEC-60309", "male", "cable", 4, lambda n, at, ax, up: cbin.iec60309_plug(n, at, ax, up),
+        variant="3P+E 7h 480 V", voltage_v=480.0, current_a=60.0, catalogue="industrial.iec60-480-7h.plug")
+declare("IEC-60309", "female", "panel", 4, lambda n, at, ax, up: cbin.iec60309_receptacle(n, at, ax, up),
+        variant="3P+E 7h 480 V", voltage_v=480.0, current_a=60.0, catalogue="industrial.iec60-480-7h.receptacle")
+declare("Class-L", "male", "cable", 5, lambda n, at, ax, up: cbin.class_l_plug(n, at, ax, up),
+        variant="shell 32-12", voltage_v=208.0, current_a=60.0, catalogue="military.class-l32-12.plug")
+declare("Class-L", "female", "panel", 5, lambda n, at, ax, up: cbin.class_l_receptacle(n, at, ax, up),
+        variant="shell 32-12", voltage_v=208.0, current_a=60.0, catalogue="military.class-l32-12.receptacle")
+
+
 def _x_span(p):
     """A part's reach along x: (low, high)."""
     import numpy as np

@@ -612,3 +612,57 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
                 verts.extend(tri)
                 norms.extend(tn)
     return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)
+
+
+def keyed_outline(half_w: float, half_h: float, c_top: float, c_bottom: float):
+    """A rectangle's outline with its two top corners cut by `c_top` and its
+    two bottom ones by `c_bottom` (an IEC coupler's key, or a moulding's
+    softened corners): always 8 points, anticlockwise from the bottom
+    middle-left, so outlines of one shape loft point to point."""
+    hw, hh = float(half_w), float(half_h)
+    ct, cb = min(float(c_top), hw, hh), min(float(c_bottom), hw, hh)
+    return [(-hw + cb, -hh), (hw - cb, -hh), (hw, -hh + cb), (hw, hh - ct),
+            (hw - ct, hh), (-hw + ct, hh), (-hw, hh - ct), (-hw, -hh + cb)]
+
+
+def keyed_loft_mesh(center, axis, u_dir, stations, cap_start: bool = True, cap_end: bool = True):
+    """A moulded body lofted through keyed outlines (`keyed_outline`): each
+    station (along, half_w, half_h, c_top, c_bottom) an outline at `along`
+    on `axis` from `center`, u across, v = u x axis up (the top corners
+    are those on +v). Consecutive outlines are joined face to face and the
+    two ends capped (the outlines are convex). The plug bodies, the cord
+    grips, a moulded relief's square root."""
+    center = np.asarray(center, dtype=np.float64)
+    a = _normalized3(np.asarray(axis, dtype=np.float64))
+    u = _normalized3(np.asarray(u_dir, dtype=np.float64) - a * float(np.dot(u_dir, a)))
+    v = np.cross(u, a)
+    rings = []
+    for along, hw, hh, ct, cb in stations:
+        rings.append([center + a * float(along) + u * p + v * q for p, q in keyed_outline(hw, hh, ct, cb)])
+    verts, norms = [], []
+
+    def emit(p, q, r, expected):
+        face = np.cross(q - p, r - p)
+        length = float(np.linalg.norm(face))
+        if length <= 1e-14:
+            return
+        face /= length
+        if float(np.dot(face, expected)) < 0.0:
+            q, r, face = r, q, -face
+        verts.extend((p, q, r)); norms.extend((face, face, face))
+
+    for r0, r1 in zip(rings, rings[1:]):
+        mid = 0.25 * (sum(r0) / len(r0) + sum(r1) / len(r1)) * 2.0
+        for j in range(len(r0)):
+            k = (j + 1) % len(r0)
+            out = 0.25 * (r0[j] + r0[k] + r1[j] + r1[k]) - mid
+            out = out - a * float(np.dot(out, a))
+            emit(r0[j], r0[k], r1[k], out)
+            emit(r0[j], r1[k], r1[j], out)
+    for ring, sign, on in ((rings[0], -1.0, cap_start), (rings[-1], 1.0, cap_end)):
+        if not on:
+            continue
+        c = sum(ring) / len(ring)
+        for j in range(len(ring)):
+            emit(c, ring[j], ring[(j + 1) % len(ring)], a * sign)
+    return np.asarray(verts, dtype=np.float32), np.asarray(norms, dtype=np.float32)

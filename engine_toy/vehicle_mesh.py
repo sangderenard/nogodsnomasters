@@ -697,6 +697,17 @@ def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float =
             parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
                                    name=f"node_{name}", declared_material=node.get("material")))
             continue
+        if shape == "keyed-loft":
+            # a moulded body through keyed outlines (mesh_primitives): a mains
+            # coupler's nose and grip, declared by its stations
+            from mesh_primitives import keyed_loft_mesh
+            vertices, normals = keyed_loft_mesh(center, node["keyed_axis"], node["keyed_u"],
+                                                node["keyed_stations_m"])
+            group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
+            name = node["identity"].replace("/", "_").replace(".", "_")
+            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
+                                   name=f"node_{name}", declared_material=node.get("material")))
+            continue
         if shape == "swept-tube":
             # a cable's jacket swept along its rested centreline (cable_bake):
             # the points are offsets from the node's reference position

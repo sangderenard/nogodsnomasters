@@ -406,6 +406,13 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     if bond is not None:
         earth.append(Placement(bond[0], bond[1], (0.0, 0.0, 0.0)))
     doc = compose([*placements, *cables, *power, *earth])
+    strip_nodes = [n for n in doc["nodes"] if n["identity"].startswith("power_strip/") or
+                   n["identity"].endswith("power-strip.body")]
+    if strip_nodes:                       # the strip's breaker and its cord to the wall
+        from light_table_parts import _machine
+        supply = _machine("strip_supply", "Strip supply", "The strip's breaker and its cord to the wall.")
+        supply.parts = rack_power.strip_supply(strip_nodes)
+        doc = compose([*placements, *cables, *power, *earth, Placement("strip_supply", supply, (0.0, 0.0, 0.0))])
     rack_power.wire_strip(doc)
     rack_ground.wire_ground(doc)
     doc.update(identity=identity, label=label, setup=dict(setup or {}), views=rack_views(doc, units, cabinet))

@@ -1258,3 +1258,394 @@ def ferrite_clamp(identity, at, axis, cable_radius):
     parts.append(_box(f"{identity}.hinge", at - u * (case_r + 0.0006), (0.0020, 0.0008, 0.5 * L - 0.002), [v, u, a],
                       "cable-band-grey"))
     return parts
+
+
+# ---------------------------------------------------------------------
+#  MAINS: IEC 60320 cord ends, NEMA plugs and receptacles, IEC 60309
+#  pin-and-sleeve, MIL Class L; the strip's push-to-reset breaker
+# ---------------------------------------------------------------------
+#: where a mains coupler's three contacts sit on its face (u across, v toward
+#: the earth side): lab_instrument.MAINS_CONTACT_AT's figures
+MAINS_CONTACT_AT = {"line": (0.007, 0.0), "neutral": (-0.007, 0.0), "protective-earth": (0.0, 0.004)}
+#: a C13 connector's nose (it goes into a C14 inlet's 24.5 x 16.5 mm
+#: recess): half width, half height, the earth side's chamfer, the other
+#: corners' softening, and how far it reaches into the recess
+C13_NOSE, C13_NOSE_LEN = (0.0120, 0.0080, 0.0033, 0.0006), 0.0085
+#: a C14 plug's shroud (it goes over a C13 outlet): the recess, its wall,
+#: its depth; the blades (half across, half along, length) and the earth's
+C14_SHROUD, C14_SHROUD_WALL, C14_SHROUD_DEPTH = (0.01225, 0.00825, 0.0035), 0.0016, 0.0095
+C14_PLUG_BLADE, C14_PLUG_EARTH_LONGER = (0.0009, 0.0020, 0.0070), 0.0008
+#: how far each sits home: a C13's face this deep into its inlet's shroud,
+#: a C14's shroud this far over its outlet's face
+C13_HOME, C14_HOME = 0.0065, 0.0040
+#: a moulded mains end's grip and relief, behind its nose or shroud
+MAINS_GRIP_LEN, MAINS_RELIEF_LEN = 0.026, 0.028
+
+
+def _uv(axis, up):
+    """(a, u, v) with u x v = -a: u across, v toward `up`, the convention
+    mains_detail's keyed C14 outline is traced in."""
+    a = _unit(axis)
+    up = np.asarray(up, np.float64)
+    v = _unit(up - a * float(np.dot(up, a)))
+    return a, np.cross(a, v), v
+
+
+def _keyed(identity, at, a, u, stations, material, role="connector-dress", **attrs):
+    """A moulded body lofted through keyed outlines (mesh_primitives.
+    keyed_loft_mesh): stations (along a, half width, half height, top
+    chamfer, bottom chamfer)."""
+    at = np.asarray(at, np.float64)
+    zs = [q[0] for q in stations]
+    mid = 0.5 * (min(zs) + max(zs))
+    v = np.cross(u, a)
+    half = (np.abs(u) * max(q[1] for q in stations) + np.abs(v) * max(q[2] for q in stations)
+            + np.abs(a) * 0.5 * (max(zs) - min(zs)))             # its reach along the world's axes
+    return MachinePart(identity, "structural-member", tuple((at + a * mid).tolist()), tuple(half.tolist()),
+                       mass_kg=attrs.pop("mass_kg", 0.004), material=material, part_role=role,
+                       attributes={"shape": "keyed-loft", "keyed_axis": a.tolist(), "keyed_u": u.tolist(),
+                                   "keyed_stations_m": [[float(q[0] - mid), *map(float, q[1:])] for q in stations],
+                                   **attrs})
+
+
+def _grip(z0, hw, hh, ct, cb, ribs=4, length=MAINS_GRIP_LEN, tail=(0.0075, 0.0068)):
+    """A moulded grip's stations from `z0`: a lip, `ribs` finger ridges
+    along its sides, and its taper to the relief's root."""
+    out = [(z0, hw, hh, ct, cb), (z0 + 0.0015, hw + 0.0007, hh + 0.0007, ct + 0.0002, cb + 0.0002)]
+    rib_span = 0.6 * length
+    for k in range(2 * ribs):
+        z = z0 + 0.0025 + rib_span * (k + 0.5) / (2 * ribs)
+        g = 0.0004 if k % 2 == 0 else 0.0
+        out.append((z, hw + 0.0003 + g, hh + 0.0003 + g, ct + 0.0002, cb + 0.0002))
+    out += [(z0 + 0.0025 + rib_span + 0.002, hw + 0.0002, hh + 0.0002, ct, cb),
+            (z0 + length, tail[0], tail[1], 0.0025, 0.0025)]
+    return out
+
+
+def _mains_relief(identity, at, a, z0, r0=0.0060, r1=0.0042, length=MAINS_RELIEF_LEN, material="pvc-grey-light"):
+    """A moulded mains cord relief: a ribbed taper from the grip to the cord."""
+    prof = [[z0, 0.0], [z0, r0]]
+    for k in range(7):
+        z = z0 + length * (k + 0.5) / 7
+        r = r0 + (r1 - r0) * (k + 0.5) / 7
+        prof += [[z - 0.0012, r], [z, r + 0.00045], [z + 0.0012, r]]
+    prof += [[z0 + length, r1], [z0 + length, 0.0]]
+    return _lathe(f"{identity}.relief", at, a, prof, material, segments=24)
+
+
+def iec_c13(identity, at, axis, up=(0.0, 1.0, 0.0), *, material="pvc-grey-light"):
+    """An IEC 60320 C13 connector: the cord-end socket that goes into an
+    instrument's C14 inlet. `at` its mating face, `axis` back into its
+    cord; the nose keyed by its chamfered earth side (toward `up`), the
+    three socket slots in its face, a ribbed grip and a moulded relief."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    hw, hh, ct, cb = C13_NOSE
+    parts = [_keyed(identity, at, a, u, [(0.0, hw, hh, ct, cb), (C13_NOSE_LEN, hw, hh, ct, cb)], material,
+                    role="mains-plug", connector="IEC-60320-C13", connector_gender="female")]
+    parts.append(_keyed(f"{identity}.grip", at, a, u, _grip(C13_NOSE_LEN, hw + 0.0018, hh + 0.0020, ct + 0.0008,
+                                                             cb + 0.0014), material))
+    for core, (cu, cv) in MAINS_CONTACT_AT.items():
+        parts.append(_box(f"{identity}.slot_{core}", at + u * cu + v * cv - a * 0.00008, (0.0011, 0.0024, 0.0001),
+                          [u, v, a], "black_matte_paint"))
+    parts.append(_mains_relief(identity, at, a, C13_NOSE_LEN + MAINS_GRIP_LEN))
+    return parts
+
+
+def iec_c14_plug(identity, at, axis, up=(0.0, 1.0, 0.0), *, material="pvc-grey-light"):
+    """An IEC 60320 C14 plug: the cord end that goes into a strip's C13
+    outlet. `at` its shroud's mouth, `axis` back into its cord: the keyed
+    shroud, three nickel blades standing in it (earth the longer), the grip
+    and the relief."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    from mains_detail import _keyed_outline
+    hw, hh, c = C14_SHROUD
+    shroud = MachinePart(identity, "structural-member", tuple((at + a * 0.5 * C14_SHROUD_DEPTH).tolist()),
+                         tuple((np.abs(u) * (hw + C14_SHROUD_WALL) + np.abs(v) * (hh + C14_SHROUD_WALL)
+                                + np.abs(a) * 0.5 * C14_SHROUD_DEPTH).tolist()), mass_kg=0.004,
+                         material=material, part_role="mains-plug",
+                         attributes={"shape": "folded-sheet", "sheet_path_m": _keyed_outline(hw, hh, c),
+                                     "sheet_thickness_m": C14_SHROUD_WALL, "sheet_axis": (-a).tolist(),
+                                     "sheet_half_length_m": 0.5 * C14_SHROUD_DEPTH,
+                                     "sheet_u": u.tolist(), "sheet_v": v.tolist(),
+                                     "connector": "IEC-60320-C14", "connector_gender": "male"})
+    W = C14_SHROUD_WALL
+    parts = [shroud,
+             _keyed(f"{identity}.grip", at, a, u, _grip(C14_SHROUD_DEPTH, hw + W, hh + W, c + 0.6 * W, 0.0008),
+                    material)]
+    bx, by, bl = C14_PLUG_BLADE
+    for core, (cu, cv) in MAINS_CONTACT_AT.items():
+        length = bl + (C14_PLUG_EARTH_LONGER if core == "protective-earth" else 0.0)
+        parts.append(_box(f"{identity}.blade_{core}", at + u * cu + v * cv + a * (C14_SHROUD_DEPTH - 0.5 * length),
+                          (bx, by, 0.5 * length), [u, v, a], "nickel-plate"))
+    parts.append(_mains_relief(identity, at, a, C14_SHROUD_DEPTH + MAINS_GRIP_LEN))
+    return parts
+
+
+#: NEMA 5 blades (ANSI C73): the flat blades' spacing, width, thickness and
+#: length; the round earth pin's diameter, length and drop below the blades
+NEMA_BLADE_SPACING, NEMA_BLADE = 0.0127, (0.00635, 0.0015, 0.0159)
+NEMA_NEUTRAL_15, NEMA_EARTH = 0.0079, (0.0047, 0.0187, 0.0119)
+
+
+def nema_plug(identity, at, axis, up=(0.0, 1.0, 0.0), *, amps=15, material="pvc-grey-light"):
+    """A NEMA 5-15P (or, `amps` 20, a 5-20P: its neutral blade turned
+    across) moulded plug: `at` its face, `axis` back into its cord. Hot
+    blade narrow, neutral wide (polarised), the round earth pin below."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    stations = [(0.0, 0.0170, 0.0145, 0.0045, 0.0045), (0.0015, 0.0178, 0.0153, 0.0048, 0.0048)]
+    stations += _grip(0.0040, 0.0178, 0.0153, 0.0048, 0.0048, ribs=3, length=0.026, tail=(0.0072, 0.0068))[1:]
+    parts = [_keyed(identity, at, a, u, stations, material, role="mains-plug",
+                    connector=f"NEMA-5-{amps}P", connector_gender="male")]
+    w, t, length = NEMA_BLADE
+    top = 0.0035
+    for side, name in ((1.0, "hot"), (-1.0, "neutral")):
+        centre = at + u * side * 0.5 * NEMA_BLADE_SPACING + v * top - a * 0.5 * length
+        if name == "neutral" and amps == 20:          # the 5-20P's neutral lies across (its T slot's foot)
+            parts.append(_box(f"{identity}.blade_{name}", centre, (0.5 * w, 0.5 * t, 0.5 * length), [u, v, a],
+                              "brass"))
+        else:
+            ww = NEMA_NEUTRAL_15 if name == "neutral" else w
+            parts.append(_box(f"{identity}.blade_{name}", centre, (0.5 * t, 0.5 * ww, 0.5 * length), [u, v, a],
+                              "brass"))
+        parts.append(_lathe(f"{identity}.blade_{name}_hole", centre - a * (0.5 * length - 0.0035), u,
+                            [[-0.5 * t - 0.0001, 0.0], [-0.5 * t - 0.0001, 0.0016], [0.5 * t + 0.0001, 0.0016],
+                             [0.5 * t + 0.0001, 0.0]], "black_matte_paint", segments=12))
+    d, el, drop = NEMA_EARTH
+    r = 0.5 * d
+    parts.append(_lathe(f"{identity}.earth_pin", at + v * (top - drop), -a,
+                        [[0.0, 0.0], [0.0, r], [el - r, r], [el - 0.4 * r, 0.75 * r], [el, 0.0]], "brass", segments=16))
+    parts.append(_mains_relief(identity, at, a, 0.0040 + 0.026, r0=0.0062, r1=0.0045))
+    return parts
+
+
+def nema_receptacle(identity, at, axis, up=(0.0, 1.0, 0.0), *, amps=20, material="ivory-nylon"):
+    """A NEMA 5-20R (or 5-15R) single receptacle on a panel: `at` its face,
+    `axis` out of the panel. The moulded face, its two blade slots (the
+    neutral a T on a 5-20R), the round earth hole below, the brass yoke's
+    ears and their screws."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    parts = [_keyed(identity, at, a, u, [(0.0, 0.0175, 0.0205, 0.0035, 0.0035),
+                                           (0.0045, 0.0175, 0.0205, 0.0035, 0.0035),
+                                           (0.0060, 0.0165, 0.0195, 0.0030, 0.0030)], material,
+                    role="mains-receptacle", connector=f"NEMA-5-{amps}R", connector_gender="female")]
+    face = at + a * 0.0060
+    w, t, _length = NEMA_BLADE
+    top = 0.0045
+    dark = lambda name, c, half: _box(f"{identity}.{name}", c + a * 0.00008, half, [u, v, a], "black_matte_paint")  # noqa: E731
+    parts.append(dark("slot_hot", face + u * 0.5 * NEMA_BLADE_SPACING + v * top, (0.0010, 0.0037, 0.0001)))
+    parts.append(dark("slot_neutral", face - u * 0.5 * NEMA_BLADE_SPACING + v * top,
+                      (0.0010, 0.0044 if amps == 15 else 0.0037, 0.0001)))
+    if amps == 20:
+        parts.append(dark("slot_neutral_t", face - u * 0.5 * NEMA_BLADE_SPACING + v * (top - 0.0030),
+                          (0.0037, 0.0010, 0.0001)))
+    parts.append(_lathe(f"{identity}.earth_hole", face + v * (top - NEMA_EARTH[2]) + a * 0.00008, a,
+                        [[-0.0001, 0.0], [-0.0001, 0.0028], [0.0, 0.0028], [0.0, 0.0]], "black_matte_paint",
+                        segments=16))
+    for side in (1.0, -1.0):
+        ear = at + v * side * 0.0270
+        parts.append(_box(f"{identity}.yoke_{'top' if side > 0 else 'bottom'}", ear + a * 0.0004,
+                          (0.0090, 0.0060, 0.0004), [u, v, a], "brass"))
+        parts.append(_lathe(f"{identity}.yoke_screw_{'top' if side > 0 else 'bottom'}", ear + a * 0.0008, a,
+                            [[0.0, 0.0], [0.0, 0.0028], [0.0010, 0.0026], [0.0016, 0.0], ], "brass", segments=16))
+    return parts
+
+
+#: IEC 60309 pin-and-sleeve, the 60 A size (a 3P+E): the sleeve's
+#: radius, the pins' pitch circle, the line pins' and the earth's radii;
+#: the colour code is by voltage (red 380-480 V, blue 200-250 V)
+IEC60309 = {"sleeve_r": 0.0300, "pitch_r": 0.0190, "pin_r": 0.0040, "earth_r": 0.0050, "pin_len": 0.030}
+IEC60309_COLOUR = {480: "cable-band-red", 400: "cable-band-red", 240: "cable-band-blue", 230: "cable-band-blue",
+                   125: "cable-band-yellow"}
+
+
+def _clock(h, r):
+    """A point `r` out at clock hour `h` (12 up) on a pin-and-sleeve face."""
+    t = math.radians(90.0 - 30.0 * h)
+    return r * math.cos(t), r * math.sin(t)
+
+
+def iec60309_plug(identity, at, axis, up=(0.0, 1.0, 0.0), *, volts=480, clock=7):
+    """An IEC 60309 3P+E pin-and-sleeve plug: `at` its sleeve's mouth,
+    `axis` back into its cord. The sleeve in the voltage's colour, three
+    line pins on a pitch circle and the larger earth pin at `clock` hours
+    (the key that keeps voltages apart), the coupling ring, the body and
+    the cable gland."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    g, col = IEC60309, IEC60309_COLOUR.get(volts, "cable-band-red")
+    R, L, floor = g["sleeve_r"], 0.040, 0.032
+    parts = [_lathe(identity, at, a, [[0.0, R - 0.0025], [0.0, R], [L, R], [L, 0.0], [floor, 0.0],
+                                     [floor, R - 0.0025]], col, role="mains-plug", segments=40,
+                    connector=f"IEC-60309-3P+E-{clock}h", connector_gender="male")]
+    parts.append(_lathe(f"{identity}.ring", at + a * 0.018, a,
+                        [[0.0, 0.0], [0.0, R + 0.0030], [0.0025, R + 0.0042], [0.0140, R + 0.0042],
+                         [0.0165, R + 0.0030], [0.0165, 0.0]], "black-nylon", segments=48,
+                        lathe_lobes=[R + 0.0036, 0.96]))
+    parts.append(_lathe(f"{identity}.body", at + a * L, a,
+                        [[0.0, 0.0], [0.0, R + 0.0010], [0.045, R - 0.0020], [0.055, 0.016], [0.055, 0.0]], col,
+                        segments=40))
+    parts.append(_lathe(f"{identity}.gland", at + a * (L + 0.055), a,
+                        [[0.0, 0.0], [0.0, 0.0140], [0.006, 0.0140], [0.008, 0.0120], [0.022, 0.0105],
+                         [0.022, 0.0]], "black-nylon", segments=6))
+    lines = [h for h in (1, 5, 9, 11, 3, 7) if h != clock][:3]
+    for k, h in enumerate(lines + [clock]):
+        x, y = _clock(h, g["pitch_r"])
+        r = g["earth_r"] if h == clock else g["pin_r"]
+        reach = floor - 0.004                                 # the tips stand back inside the sleeve
+        parts.append(_lathe(f"{identity}.pin_{'earth' if h == clock else k + 1}", at + u * x + v * y + a * floor, -a,
+                            [[0.0, 0.0], [0.0, r], [reach - r, r], [reach - 0.4 * r, 0.75 * r], [reach, 0.0]],
+                            "brass", segments=16))
+    parts.append(_box(f"{identity}.key", at + v * (R - 0.0010) + a * 0.003, (0.0020, 0.0010, 0.003), [u, v, a], col))
+    return parts
+
+
+def iec60309_receptacle(identity, at, axis, up=(0.0, 1.0, 0.0), *, volts=480, clock=7):
+    """An IEC 60309 3P+E panel receptacle: `at` on the panel, `axis` out of
+    it. A square mounting flange with four screws, the barrel in the
+    voltage's colour, its hinged lid (shut: it springs closed when no plug
+    is in), the socket tubes inside on the plug's pitch circle with
+    the earth socket at `clock`."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    g, col = IEC60309, IEC60309_COLOUR.get(volts, "cable-band-red")
+    R = g["sleeve_r"] - 0.0030                       # the plug's sleeve goes over the barrel
+    side = 0.046
+    parts = [_keyed(identity, at, a, u, [(0.0, side, side, 0.006, 0.006), (0.0060, side, side, 0.006, 0.006),
+                                         (0.0080, side - 0.002, side - 0.002, 0.005, 0.005)], col,
+                    role="mains-receptacle", connector=f"IEC-60309-3P+E-{clock}h", connector_gender="female")]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            parts.append(_lathe(f"{identity}.screw_{'l' if sx < 0 else 'r'}{'b' if sy < 0 else 't'}",
+                                at + u * sx * (side - 0.0060) + v * sy * (side - 0.0060) + a * 0.0080, a,
+                                [[0.0, 0.0], [0.0, 0.0030], [0.0012, 0.0027], [0.0016, 0.0]], "nickel-plate",
+                                segments=16))
+    base = at + a * 0.0080
+    parts.append(_lathe(f"{identity}.barrel", base, a, [[0.0, 0.0], [0.0, R + 0.0040], [0.004, R + 0.0040],
+                                                         [0.006, R], [0.034, R], [0.034, R - 0.0030],
+                                                         [0.010, R - 0.0030], [0.010, 0.0]], col, segments=40))
+    floor = base + a * 0.010
+    for k, h in enumerate([h for h in (1, 5, 9, 11, 3, 7) if h != clock][:3] + [clock]):
+        x, y = _clock(h, g["pitch_r"])
+        r = (g["earth_r"] if h == clock else g["pin_r"]) + 0.0015
+        parts.append(_lathe(f"{identity}.socket_{'earth' if h == clock else k + 1}", floor + u * x + v * y, a,
+                            [[0.0, 0.0], [0.0, r], [0.006, r], [0.006, r - 0.0012], [0.001, r - 0.0012],
+                             [0.001, 0.0]], "black-nylon", segments=16))
+    hinge = base + a * 0.034 + v * (R + 0.0040)
+    parts.append(_lathe(f"{identity}.lid", base + a * 0.0355 + v * 0.0, a,
+                        [[0.0, 0.0], [0.0, R + 0.0050], [0.004, R + 0.0050], [0.006, R + 0.0010],
+                         [0.006, 0.0]], col, segments=40))
+    parts.append(_box(f"{identity}.hinge", hinge + a * 0.0015, (0.0110, 0.0025, 0.0030), [u, v, a], col))
+    return parts
+
+
+#: MIL-DTL-22992 Class L, shell 32: the receptacle flange's side and screw
+#: spacing (p.468 S and R), the barrel's radius and depths
+CLASS_L = {"flange": 2.625 * 0.0254, "holes": 2.062 * 0.0254, "hole_d": 0.209 * 0.0254,
+           "barrel_r": 0.0270, "front": 2.188 * 0.0254, "rear": 1.376 * 0.0254}
+#: its insert's five contacts (hardware_catalogue.class_l_32_12's layout):
+#: (letter, x, y, contact size: "4" power, "6N" earth)
+CLASS_L_CONTACTS = (("A", -0.010, 0.013, 4), ("N", 0.010, 0.013, 4), ("B", 0.015, -0.007, 4),
+                    ("C", -0.015, -0.007, 4), ("G", 0.0, -0.019, 6))
+
+
+def class_l_receptacle(identity, at, axis, up=(0.0, 1.0, 0.0)):
+    """A Class L shell-32 wall receptacle: `at` on the panel, `axis` out.
+    The square flange (2.625 in) with four screws on a 2.062 in square,
+    the olive drab barrel with its double-stub coupling thread, the insert
+    with its five sockets (A, N, B, C and the earth G), the dust cap's
+    chain lug."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    c = CLASS_L
+    s = 0.5 * c["flange"]
+    parts = [_keyed(identity, at, a, u, [(0.0, s, s, 0.004, 0.004), (0.0032, s, s, 0.004, 0.004)],
+                    "olive-drab-anodise", role="mains-receptacle", connector="MIL-DTL-22992-Class-L-32-12",
+                    connector_gender="female")]
+    h = 0.5 * c["holes"]
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            parts.append(_lathe(f"{identity}.screw_{'l' if sx < 0 else 'r'}{'b' if sy < 0 else 't'}",
+                                at + u * sx * h + v * sy * h + a * 0.0032, a,
+                                [[0.0, 0.0], [0.0, 0.5 * c["hole_d"] + 0.0014], [0.0018, 0.5 * c["hole_d"] + 0.0010],
+                                 [0.0022, 0.0]], "nickel-plate", segments=16))
+    R, front = c["barrel_r"], c["front"] - 0.0032
+    prof = [[0.0, 0.0], [0.0, R + 0.0020], [0.004, R + 0.0020], [0.004, R]]
+    for k in range(6):                                          # the double-stub thread's crests
+        z = 0.010 + k * 0.0042
+        prof += [[z, R], [z + 0.0010, R + 0.0011], [z + 0.0021, R + 0.0011], [z + 0.0031, R]]
+    prof += [[front, R], [front, R - 0.0030], [0.008, R - 0.0030], [0.008, 0.0]]
+    parts.append(_lathe(f"{identity}.barrel", at + a * 0.0032, a, prof, "olive-drab-anodise", segments=48))
+    insert = at + a * (0.0032 + 0.008)
+    parts.append(_lathe(f"{identity}.insert", insert, a, [[0.0, 0.0], [0.0, R - 0.0031], [0.010, R - 0.0031],
+                                                           [0.010, 0.0]], "black-nylon", segments=48))
+    for letter, x, y, size in CLASS_L_CONTACTS:
+        r = 0.0035 if size == 4 else 0.0028
+        parts.append(_lathe(f"{identity}.socket_{letter}", insert + u * x + v * y + a * 0.010, a,
+                            [[-0.0002, 0.0], [-0.0002, r], [0.0001, r], [0.0001, 0.0]], "black_matte_paint",
+                            segments=16))
+        parts.append(_lathe(f"{identity}.socket_{letter}_contact", insert + u * x + v * y + a * 0.004, a,
+                            [[0.0, 0.0], [0.0, 0.55 * r], [0.0058, 0.55 * r], [0.0058, 0.0]], "brass", segments=12))
+    parts.append(_box(f"{identity}.key", insert + v * (R - 0.0040) + a * 0.008, (0.0025, 0.0012, 0.0020),
+                      [u, v, a], "olive-drab-anodise"))
+    parts.append(_lathe(f"{identity}.chain_lug", at + u * (s - 0.004) + v * 0.0 + a * 0.0032, u,
+                        [[-0.0010, 0.0], [-0.0010, 0.0040], [0.0010, 0.0040], [0.0010, 0.0]], "olive-drab-anodise",
+                        segments=16))
+    return parts
+
+
+def class_l_plug(identity, at, axis, up=(0.0, 1.0, 0.0)):
+    """A Class L shell-32 cable plug: `at` its coupling nut's mouth, `axis`
+    back into its cable. The knurled coupling nut that threads onto the
+    receptacle's barrel, the pins in their insert, the backshell and its
+    two-screw cable clamp."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    c = CLASS_L
+    R = c["barrel_r"] + 0.0030
+    parts = [_lathe(identity, at, a, [[0.0, R - 0.0010], [0.0, R + 0.0040], [0.030, R + 0.0040], [0.032, R + 0.0020],
+                                     [0.032, 0.0], [0.012, 0.0], [0.012, R - 0.0010]],
+                    "olive-drab-anodise", role="mains-plug", segments=72, lathe_lobes=[R + 0.0030, 0.97],
+                    connector="MIL-DTL-22992-Class-L-32-12", connector_gender="male")]
+    face = at + a * 0.012
+    for letter, x, y, size in CLASS_L_CONTACTS:
+        r = 0.0024 if size == 4 else 0.0019
+        parts.append(_lathe(f"{identity}.pin_{letter}", face + u * x + v * y, -a,
+                            [[0.0, 0.0], [0.0, r], [0.0085, r], [0.0100, 0.5 * r], [0.0100, 0.0]], "brass",
+                            segments=12))
+    parts.append(_lathe(f"{identity}.backshell", at + a * 0.032, a,
+                        [[0.0, 0.0], [0.0, R + 0.0010], [0.020, R - 0.0020], [0.030, 0.019], [0.030, 0.0]],
+                        "olive-drab-anodise", segments=48))
+    clamp = at + a * 0.068
+    parts.append(_box(f"{identity}.clamp", clamp, (0.022, 0.006, 0.006), [u, v, a], "olive-drab-anodise"))
+    for side in (-1.0, 1.0):
+        parts.append(_lathe(f"{identity}.clamp_screw_{'l' if side < 0 else 'r'}", clamp + u * side * 0.016 + v * 0.006,
+                            v, [[0.0, 0.0], [0.0, 0.0026], [0.0024, 0.0026], [0.0024, 0.0]], "nickel-plate",
+                            segments=6))
+    parts.append(_lathe(f"{identity}.saddle", at + a * 0.062, a,
+                        [[0.0, 0.0], [0.0, 0.0150], [0.012, 0.0150], [0.012, 0.0]], "olive-drab-anodise",
+                        segments=32))
+    return parts
+
+
+def push_breaker(identity, at, axis, up=(0.0, 1.0, 0.0), *, rating_a=15):
+    """A push-to-reset thermal circuit breaker on a panel (the kind a rack
+    strip carries): `at` on the panel, `axis` out. Its threaded bushing and
+    hex nut, and the black button; tripped, the button stands out to show
+    its white band (`tripped`)."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    parts = [_lathe(identity, at, a, [[0.0, 0.0], [0.0, 0.0047], [0.0080, 0.0047], [0.0080, 0.0]], "nickel-plate",
+                    role="circuit-breaker", segments=24, breaker_rating_a=float(rating_a),
+                    connector=None)]
+    parts.append(_lathe(f"{identity}.nut", at, a, [[0.0, 0.0], [0.0, 0.0072], [0.0030, 0.0072], [0.0030, 0.0]],
+                        "nickel-plate", segments=6))
+    parts.append(_lathe(f"{identity}.band", at + a * 0.0080, a, [[0.0, 0.0], [0.0, 0.0036], [0.0015, 0.0036],
+                                                                  [0.0015, 0.0]], "ptfe"))
+    parts.append(_lathe(f"{identity}.button", at + a * 0.0080, a,
+                        [[0.0, 0.0], [0.0, 0.0038], [0.0060, 0.0038], [0.0072, 0.0030], [0.0075, 0.0]],
+                        "black-nylon", segments=24))
+    return parts

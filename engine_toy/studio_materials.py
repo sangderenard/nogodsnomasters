@@ -119,6 +119,8 @@ BRIDGE = {
                           "em": None},
     # a patch cable's colour band on both its plugs (bench_cables.BAND_COLOURS)
     "pvc-grey-light": {"studio": "mains_cord_grey", "optical": None, "milspec": None, "em": None},
+    "ivory-nylon": {"studio": "ivory_nylon", "optical": None, "milspec": None, "em": None},
+    "olive-drab-anodise": {"studio": "olive_drab_anodise", "optical": None, "milspec": None, "em": "aluminium"},
     "pvc-green": {"studio": "earth_wire_green", "optical": None, "milspec": None, "em": None},
     "fibre-beige": {"studio": "fibre_beige", "optical": None, "milspec": None, "em": None},
     "fibre-aqua": {"studio": "fibre_aqua", "optical": None, "milspec": None, "em": None},

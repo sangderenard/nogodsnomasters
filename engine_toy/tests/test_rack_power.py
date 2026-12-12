@@ -45,7 +45,7 @@ def _strip_law(doc, power=None, filament_k=None):
     x = np.linalg.solve(np.array(solve.matrix.subs(sub).tolist(), dtype=float),
                         np.array(solve.rhs.subs(sub).tolist(), dtype=float).ravel())
     component = {c: x[c.index] for e in equations for c in e.rhs.atoms(LinearSolveComponent)}
-    return {str(e.lhs): float(e.rhs.xreplace(component)) for e in equations}
+    return {str(e.lhs): float(e.rhs.xreplace(component).subs(sub)) for e in equations}
 
 
 def test_every_inlet_is_plugged_into_its_own_outlet_by_a_routed_three_core_cord():
@@ -92,3 +92,31 @@ def test_each_cord_carries_its_inlet_and_outlet_law_ports():
     receiver = [s for s in composed["stages"] if s[0] == "receiver"]
     assert receiver.index(("receiver", "mains_inlet_law", "winding")) < receiver.index(
         ("receiver", "incandescent_law", "lamp"))
+
+
+def test_the_breaker_carries_the_racks_draw_and_its_budget_adds_up():
+    # the strip law's current through its breaker is what the outlets' loads
+    # draw (to the copper's loss), and the nameplate budget sits well inside
+    # the 15 A breaker's 12 A continuous rating
+    doc = _doc()
+    law = _strip_law(doc)
+    drawn = sum(law[f"outlet_{k}_v"] ** 2 * a for k, a in
+                ((k, v) for k, v in _admittances(doc).items()))
+    assert law["strip_a"] > 0.0 and abs(law["strip_a"] * law["strip_v"] - drawn) / drawn < 0.02
+    assert abs(law["breaker_load"] - law["strip_a"] / 15.0) < 1e-12
+    budget = rack_power.power_budget(doc)
+    assert budget["total_w"] == sum(budget["instruments_w"].values()) and budget["load_fraction"] < 1.0
+
+
+def _admittances(doc):
+    nodes = rack_power._inlet_nodes(doc)
+    return {k: rack_power.inlet_admittance(nodes[p]["law"]) for p, (k, _run) in rack_power.plugged(doc).items()}
+
+
+def test_every_cord_is_moulded_at_both_ends():
+    # a C14 plug home on the strip's outlet, a C13 connector home in the inlet
+    doc = _doc()
+    ids = {n["identity"] for n in doc["nodes"]}
+    for name in (f"cord_{p}" for p in rack_power.inlets(doc)):
+        assert any(i.endswith(f"{name}.plug_strip") for i in ids) and any(i.endswith(f"{name}.plug_inlet") for i in ids)
+    assert any(i.endswith("power-strip.breaker") for i in ids) and any(i.endswith("power-strip.wall_plug") for i in ids)
