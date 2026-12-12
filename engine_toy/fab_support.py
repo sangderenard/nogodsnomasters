@@ -5,8 +5,8 @@ assembler fits: knob caps, DIP blanks, LEDs, screws in the hoppers; fuses, cryst
 drawers. Each bin declares `hopper` (what it holds as a catalogue kind, how many, which machines draw from
 it): where a finished machine's knobs come from.
 
-FUME EXTRACTOR (2U): a fan pulling through a carbon filter, a front intake grille, a duct collar on the back
-and the duct rising behind the rack: the etcher's vapour and the iron's flux smoke.
+FUME EXTRACTOR (3U, the height a 4" dryer-vent collar needs): a fan pulling through a carbon filter, a front
+intake grille, a 4" collar on the back (its duct laid by the rack: duct_parts.fume_run): the etcher's vapour and the iron's flux smoke.
 
 SWITCHED PDU (1U): eight C13 outlets on its back, a lit switch per outlet and an ammeter readout on its
 front, a NET port: each outlet a PUT endpoint of its REST manifest, so the server can power-cycle a hung
@@ -19,6 +19,7 @@ from __future__ import annotations
 import numpy as np
 
 import connector_bin as cbin
+import duct_parts
 import ic_parts
 import lab_instrument as lab
 import led_parts
@@ -130,8 +131,12 @@ def hopper_bins(*, name="hopper-bins", tilted=(1,), drawer_out=(2,)):
         bd = 0.100                                         # a tilt-out bin: shallow, its back low
         low = 0.55 * hh
         bin_ = dict(bin=k, label=label, holds=kind, count=count, feeds=list(feeds), open=bool(tip))
-        m.parts.append(_box(f"{name}.hopper_{k}", at((0.0, 0.0012, -0.5 * bd)), (0.5 * bw - 0.002, 0.0012, 0.5 * bd),
-                            "polypropylene-black", role="hopper", axes=R.T, hopper=bin_))
+        bottom = np.asarray(at((0.0, 0.0012, -0.5 * bd)))
+        m.parts.append(_box(f"{name}.hopper_{k}", tuple(bottom), (0.5 * bw - 0.002, 0.0012, 0.5 * bd),
+                            "polypropylene-black", role="hopper", axes=R.T, hopper=bin_,
+                            joint={"type": "revolute", "axis": [1.0, 0.0, 0.0],
+                                   "origin_offset": (pivot - bottom).tolist(), "limit_deg": [0.0, 22.0],
+                                   "value_deg": tip, "action": "tip"}))
         for side in (-1.0, 1.0):                          # its sides full height in front, low behind
             sx = side * (0.5 * bw - 0.003)
             m.parts.append(_box(f"{name}.hopper_{k}_wall_{'l' if side < 0 else 'r'}",
@@ -203,35 +208,24 @@ def hopper_bins(*, name="hopper-bins", tilted=(1,), drawer_out=(2,)):
     return m
 
 
-def fume_extractor(*, name="fume-extractor", speed=0.6, duct_m=0.45, clear_m=0.20):
+def fume_extractor(*, name="fume-extractor", speed=0.6):
     """2U: a fan pulling through a carbon filter, the intake grille across its face, the duct up the back."""
     m, (cx, cy), face = srp.rack_chassis(name, "Fume extractor", "a fan through a carbon filter: the etcher's "
-                                         "vapour and the iron's flux smoke out of the rack", units=2, depth=0.15,
+                                         "vapour and the iron's flux smoke out of the rack", units=3, depth=0.15,
                                          rated_w=30.0)
     for j in range(36):                                   # the intake: a field of slots, left of the controls
         x = cx - 0.205 + j * 0.0068
-        m.parts.append(_box(f"{name}.grille_{j}", (x, cy + 0.004, face + 0.0001), (0.0018, 0.022, 0.0001),
+        m.parts.append(_box(f"{name}.grille_{j}", (x, cy + 0.004, face + 0.0001), (0.0018, 0.042, 0.0001),
                             "black_matte_paint", role="vent"))
     _controls(m, name, cx, cy, face, [("SPEED", speed)], [("ON", True), ("FILTER", False)])
     # inside: the carbon filter right behind the grille, the fan behind it, both in the work area
-    m.parts.append(_box(f"{name}.filter", (cx - 0.085, cy + 0.004, face - 0.020), (0.120, 0.024, 0.012),
+    m.parts.append(_box(f"{name}.filter", (cx - 0.085, cy + 0.004, face - 0.020), (0.120, 0.045, 0.012),
                         "black_felt", role="filter", filter={"medium": "activated carbon", "life_h": 600}))
-    m.parts.append(_box(f"{name}.filter_frame", (cx - 0.085, cy + 0.004, face - 0.020), (0.124, 0.027, 0.0125),
+    m.parts.append(_box(f"{name}.filter_frame", (cx - 0.085, cy + 0.004, face - 0.020), (0.124, 0.048, 0.0125),
                         "aluminium"))
-    # the back: a duct collar and the flexible duct rising behind the rack
+    # the back: a 4" (dryer-vent) collar; its duct is laid by the rack (duct_parts.fume_run)
     back = min(p.position[2] - p.half_extent_m[2] for p in m.parts if p.attributes.get("hull") == "back-panel")
-    at = np.array([cx - 0.130, cy, back])
-    m.parts.append(cbin._lathe(f"{name}.collar", tuple(at), -Z, [(0.0, 0.032), (0.035, 0.032), (0.035, 0.030),
-                                                                 (0.0, 0.030)], "aluminium", role="duct-collar"))
-    ring = 0.034
-    # out the back past the deepest unit above it (`clear_m` behind its own back), then up to the room's exhaust
-    pts = [at - Z * 0.035, at - Z * (clear_m - 0.04), at - Z * clear_m + Y * 0.045, at - Z * clear_m + Y * duct_m]
-    m.parts.append(cbin._tube(f"{name}.duct", [tuple(p) for p in pts], ring, "aluminium", role="duct",
-                              sides=24, duct={"flow_m3_s": 0.03, "to": "outside"}))
-    for j in range(12):                                   # its spiral wire as rings
-        p = pts[2] + (pts[3] - pts[2]) * (j / 11.0)
-        m.parts.append(cbin._lathe(f"{name}.duct_rib_{j}", tuple(p), Y, [(0.0, ring + 0.0012), (0.002, ring + 0.0012)],
-                                   "aluminium"))
+    m.parts.append(duct_parts.collar(f"{name}.collar", (cx - 0.120, cy, back), (0.0, 0.0, -1.0), '4"'))
     server_parts.fit_rj45(m)
     return m
 
@@ -277,7 +271,28 @@ def blank(units=1, *, vented=False, name=None):
     return m
 
 
+def _loose(identity, label, note, parts):
+    from crt_bench import _machine
+    m = _machine(identity, label, note)
+    m.parts = parts
+    return m
+
+
+def inline_duct_fan(size='4"'):
+    parts, inlet, outlet = duct_parts.inline_fan("inline-fan", (0.0, 0.12, 0.0), (1.0, 0.0, 0.0), size)
+    parts += duct_parts.flex_duct("inline-fan.duct_in", [inlet, inlet - np.array([0.25, 0.0, 0.0])], size)
+    return _loose("inline-duct-fan", f"Inline duct fan {size}", "a mixed-flow inline fan on a run of flex duct",
+                  parts)
+
+
+def duct_port(size='4"'):
+    return _loose("duct-port", f"Duct port {size}", "a wall or ceiling port with a gravity backdraft flap",
+                  duct_parts.duct_port("duct-port", (0.0, 0.10, 0.0), (0.0, 0.0, 1.0), size))
+
+
 SUPPORT_PARTS = {
+    "inline-duct-fan": lambda: inline_duct_fan(),
+    "duct-port": lambda: duct_port(),
     "hopper-bins": lambda: hopper_bins(),
     "fume-extractor": lambda: fume_extractor(),
     "switched-pdu": lambda: switched_pdu(),

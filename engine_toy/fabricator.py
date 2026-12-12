@@ -22,6 +22,7 @@ import numpy as np
 
 import connector_bin as cbin
 import crt_bench
+import duct_parts
 import lab_instrument as lab
 import led_parts
 import print_labels
@@ -444,7 +445,7 @@ def fabricator_rack(*, cabled=True):
     import fab_support
     import ups_parts
     rows = [[("etcher", etcher())], [("vent_blank", fab_support.blank(1, vented=True))],
-            [("assembler", assembler())], [("fume", fab_support.fume_extractor(duct_m=1.0, clear_m=0.17))],
+            [("assembler", assembler())], [("fume", fab_support.fume_extractor())],
             [("hoppers", fab_support.hopper_bins())], [("server", server_parts.server())],
             [("pdu", fab_support.switched_pdu())],
             [("winder", winder())], [("programmer", chip_programmer.chip_programmer())],
@@ -455,9 +456,9 @@ def fabricator_rack(*, cabled=True):
                                   "the machines that make parts: program chips, etch boards, assemble and "
                                   "solder them, cut and strip wire; their stock in hoppers, their fumes drawn "
                                   "off; a server, a switch, a switched PDU and a console serve them, a lithium "
-                                  "UPS under it all", 32, rows, [], cabled=cabled, rack_style="open",
+                                  "UPS under it all", 33, rows, [], cabled=cabled, rack_style="open",
                                   keep_order=True, floor_rows=[[("ups", ups_parts.ups("ups-1000-lfp"))]],
-                                  extras=rack_network.cabling)
+                                  extras=lambda doc: rack_network.cabling(doc) + duct_parts.fume_run(doc))
 
 
 FABRICATOR_PARTS = {
