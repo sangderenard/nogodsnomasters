@@ -44,14 +44,22 @@ def panel_room(units):
     return 0.5 * (units * lab.RACK_U - lab.RACK_CLEARANCE) - RIM - 0.0005
 
 
+#: how far a rack case's body stands in from its unit's edges, top and bottom
+#: (m): an instrument's case leaves room round it; a FULL body (a UPS, a
+#: battery pack: heavy, packed, nothing on its panel needing a margin) fills
+#: its units but for the rack's clearance and a sheet's play
+BODY_MARGIN, FULL_BODY_MARGIN = 0.006, 0.0012
+
+
 def rack_chassis(identity, label, note, *, units, depth, law=None, rated_w=15.0,
-                 supply="auto", cooling="auto", rack=True):
+                 supply="auto", cooling="auto", rack=True, full=False):
     """A rack-form lab case `units` tall and `depth` deep, its panel's border
     flattened to a rim: (machine, (panel centre x, y), panel face z). `law`
     puts the instrument's board over the bottom pan; the mains inlet is on the
     back at the right. Add the front's parts to the machine, centred on the
-    panel's centre."""
-    front_half = (PANEL_ROOM_HALF_WIDTH - 0.004, 0.5 * units * lab.RACK_U - 0.006)
+    panel's centre. `full`: the body fills its units (FULL_BODY_MARGIN)."""
+    front_half = (PANEL_ROOM_HALF_WIDTH - 0.004,
+                  0.5 * units * lab.RACK_U - (FULL_BODY_MARGIN if full else BODY_MARGIN))
     m = _machine(identity, label, note)
     case, *hull = lab.hull(identity, front_half, depth)
     m.parts = [case, *hull]

@@ -75,7 +75,7 @@ MODELS = {
     "ups-1000-lfp": dict(units=1, depth=0.45, va=1000, watts=900, chemistry="lifepo4",
                          pack=dict(kind="cells", series=16, parallel=2, across=8, rows=4), bus_v=51.2,
                          inverter="high-frequency", efficiency=0.94, protection=("fuse", 12),
-                         backed=("C13",) * 4, bypass=1, external_battery=False, plug=("NEMA-5-15P", 15),
+                         backed=("C13",) * 3, bypass=1, external_battery=True, plug=("NEMA-5-15P", 15),
                          digit_h=0.0095),
     "ups-1500-vrla": dict(units=2, depth=0.50, va=1500, watts=1350, chemistry="agm",
                           pack=dict(kind="blocks", count=4, across=2, rows=2, standing=False), bus_v=48.0,
@@ -260,7 +260,8 @@ def ups(model="ups-1500-vrla", *, mode="ONLINE", avr=True, colour="blue", load=0
         f"A {units}U rack UPS, {spec['va']} VA / {spec['watts']} W: {rate['chemistry']} at {spec['bus_v']:.0f} V, "
         f"{rate['nominal_wh']:.0f} Wh; a {spec['inverter']} inverter; ONLINE or STANDBY, a switchable line "
         "conditioner, big LED readouts in blue, red or green; backed and pass-through outlets on the back.",
-        units=units, depth=0.5 * depth, rated_w=25.0, supply="smps", cooling="rear" if units > 1 else "heatsink")
+        units=units, depth=0.5 * depth, rated_w=25.0, supply="smps", cooling="rear" if units > 1 else "heatsink",
+        full=True)
     # a UPS is fed from the wall on its own cord: no IEC inlet, no back rocker (its POWER is on the front)
     gone = {p.identity for p in m.parts if p.part_role == "power-inlet"
             or p.identity.endswith((".power_bezel", ".power_switch"))}

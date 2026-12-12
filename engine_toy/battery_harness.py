@@ -62,8 +62,20 @@ def _port(doc):
     return _housing(doc, house)
 
 
-def bank_and_harness(doc, *, count=4, gauge=6, fuse=60):
-    """The placements: the tray and its batteries to the rack's right on the floor, the harness."""
+def last_open_port(doc):
+    """The SB50 a new battery goes on: the last racked pack's CHAIN if packs are chained on the UPS, else the
+    UPS's own EXT BATTERY housing."""
+    packs = sorted({n["identity"].split("/")[0] for n in doc["nodes"]
+                    if n.get("part_role") == "dc-connector" and n["identity"].startswith("pack_")})
+    if packs:
+        return next(n for n in doc["nodes"] if n.get("part_role") == "dc-connector"
+                    and n["identity"].startswith(f"{packs[-1]}/") and n["identity"].endswith(".sb50_1"))
+    return None
+
+
+def bank_and_harness(doc, *, count=4, gauge=6, fuse=60, port=None):
+    """The placements: the tray and its batteries to the rack's right on the floor, the harness. `port`: the
+    SB50 housing node the harness plugs into (last_open_port), or the UPS's EXT BATTERY."""
     lo, hi = _box(doc)
     tray, batteries = cb.battery_bank(count)
     span = (count - 1) * cb.PITCH + cb.WIDTH + 0.024
@@ -87,7 +99,7 @@ def bank_and_harness(doc, *, count=4, gauge=6, fuse=60):
             (cf.End("post-clamp", tuple(a), tuple(a + rear), f"battery_{k}/battery-{k}.plus.terminal", "+"),
              cf.End("post-clamp", tuple(b), tuple(b + rear), f"battery_{k + 1}/battery-{k + 1}.minus.terminal", "-")),
             route=[mid])))
-    face, out_axis, contacts = _port(doc)
+    face, out_axis, contacts = _port(doc) if port is None else _housing(doc, port)
     leave = {p: c + out_axis * cbin.SB50["length"] for p, (_i, c) in contacts.items()}
     for polarity, post, colour, lift in (("-", posts[0]["-"], "black", 0.0), ("+", posts[-1]["+"], "red", 0.014)):
         name = "lead_plus" if polarity == "+" else "lead_minus"

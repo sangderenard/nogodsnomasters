@@ -6,10 +6,10 @@ BATTERY port.
                 of four (18 Ah), for the 1500 VA's 48 V bus.
   pack-96-vrla  3U, 96 V: sixteen blocks standing in two strings of eight
                 (18 Ah), for the 3000 VA's 96 V bus.
-  pack-51-lfp   2U, 51.2 V: 48 LiFePO4 32700 cells, 16 in series three
-                wide (18 Ah), a BMS board along its back. A drop-in for a
-                48 V lead-acid bus: its BMS holds the cells inside the
-                charger's float.
+  pack-51-lfp   1U, 51.2 V: 48 LiFePO4 32700 cells, 16 in series three
+                wide (18 Ah), a BMS board along its back. For the 1 kVA LFP
+                UPS: only on a lithium bus (on a lead-acid one it would
+                charge the lead-acid pack, sitting 2 V higher).
 
 Each has no mains at all: its back carries two SB50 housings (one to the
 UPS, one to chain the next pack: the two are in parallel inside), a DC
@@ -37,9 +37,9 @@ PACKS = {
     "pack-96-vrla": dict(units=3, depth=0.70, chemistry="agm", bus_v=96.0, breaker=40,
                          pack=dict(kind="blocks", count=16, across=4, rows=4, standing=True),
                          battery=("agm-9ah", 48, 2), for_ups="ups-3000-vrla"),
-    "pack-51-lfp": dict(units=2, depth=0.55, chemistry="lifepo4", bus_v=51.2, breaker=60,
+    "pack-51-lfp": dict(units=1, depth=0.55, chemistry="lifepo4", bus_v=51.2, breaker=60,
                         pack=dict(kind="cells", series=16, parallel=3, across=8, rows=6),
-                        battery=("lfp-32700", 16, 3), for_ups="ups-1500-vrla"),
+                        battery=("lfp-32700", 16, 3), for_ups="ups-1000-lfp"),
 }
 for _name, _spec in PACKS.items():                 # each pack's battery in the cell law's terms
     _cell, _series, _parallel = _spec["battery"]
@@ -57,7 +57,7 @@ def battery_pack(model="pack-48-vrla", *, charge=0.97):
         ident, f"Battery pack {bat.nominal_v:.0f} V ({spec['chemistry']})",
         f"A {units}U external battery pack: {bat.nominal_v:.1f} V {bat.capacity_ah:.0f} Ah ({wh:.0f} Wh) "
         f"{spec['chemistry']}, for the {spec['for_ups']}'s EXT BATTERY port; two SB50s to chain packs, "
-        "a DC breaker; no mains.", units=units, depth=0.5 * depth, rated_w=1.0, cooling="passive")
+        "a DC breaker; no mains.", units=units, depth=0.5 * depth, rated_w=1.0, cooling="passive", full=True)
     # no mains: the chassis's inlet, rocker and supply go
     gone = {p.identity for p in m.parts if p.part_role in ("power-inlet", "power-supply")
             or p.identity.endswith((".power_bezel", ".power_switch"))}

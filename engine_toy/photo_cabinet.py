@@ -32,7 +32,9 @@ def photo_cabinet(*, door_open_deg=0.0, cabled=True, levels=(0.85, 0.6, 0.3, 1.0
     extras = None
     import battery_harness
     if batteries or packs:
-        extras = lambda doc: [*(battery_harness.bank_and_harness(doc, count=batteries) if batteries else []),
+        extras = lambda doc: [*(battery_harness.bank_and_harness(doc, count=batteries,
+                                                                 port=battery_harness.last_open_port(doc))
+                                if batteries else []),
                               *(battery_harness.pack_cables(doc, len(packs)) if packs else [])]
     floor = []
     if packs:
@@ -60,4 +62,7 @@ PHOTO_CABINET_PARTS = {
     "photo-cabinet/open": lambda: photo_cabinet(door_open_deg=100.0),
     "photo-cabinet/48v-string": lambda: photo_cabinet(door_open_deg=100.0, batteries=4),
     "photo-cabinet/two-packs": lambda: photo_cabinet(door_open_deg=100.0, packs=("pack-48-vrla", "pack-48-vrla")),
+    "photo-cabinet/packs-and-string": lambda: photo_cabinet(door_open_deg=100.0, packs=("pack-48-vrla", "pack-48-vrla"),
+                                                            batteries=4),
+    "photo-cabinet/lithium": lambda: photo_cabinet(door_open_deg=100.0, ups="ups-1000-lfp", packs=("pack-51-lfp",)),
 }
