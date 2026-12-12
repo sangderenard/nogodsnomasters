@@ -25,6 +25,7 @@ import crt_bench
 import lab_instrument as lab
 import led_parts
 import print_labels
+import server_parts
 import synth_rack_parts as srp
 
 X, Y, Z = np.eye(3)
@@ -253,6 +254,7 @@ def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0)):
               knobs=[("TEMP", 0.6), ("TIME", 0.35)],
               buttons=[("EXPOSE", False), ("DEVELOP", False), ("ETCH", True), ("RINSE", False), ("DRAIN", False)],
               lcd=[f"{mode.upper()} 45C  LVL {int(level * 100)}%", "ETCH 06:40 /12:00"])
+    server_parts.fit_rj45(m)
     m.parts.append(_label(f"{ident}.name", "ETCHER", cx - 0.185, cy - half_h + 0.5 * strip, face, 0.0036))
     return m
 
@@ -344,6 +346,7 @@ def assembler(*, head=(0.02, 0.0), tool="pick"):
               buttons=[("HOME", False), ("PICK", tool == "pick"), ("SOLDER", tool == "solder"),
                        ("PRINT", tool == "print"), ("HOLD", False)],
               lcd=[f"{tool.upper():6s} X{head[0] * 1000:+.0f} Z{head[1] * 1000:+.0f}", "PART 23/61  U4"])
+    server_parts.fit_rj45(m)
     m.parts.append(_label(f"{ident}.name", "ASSEMBLY", cx - 0.180, cy - half_h + 0.5 * strip, face, 0.0034))
     return m
 
@@ -423,6 +426,7 @@ def winder(*, spools=SPOOLS, feeding=2, length_mm=150, tray_out=0.10):
     # its display and keys, right of the head
     _controls(m, ident, cx, cy - 0.012, face, knobs=[("STRIP", 0.4)], buttons=[("CUT", True), ("FEED", False)],
               lcd=[f"LEN {length_mm:4d} MM AWG{spools[feeding][1]}", "COUNT   9 / 24"])
+    server_parts.fit_rj45(m)
     m.parts.append(_label(f"{ident}.name", "WIRE", cx - 0.190, cy - 0.036, face, 0.0034))
     return m
 
@@ -431,13 +435,17 @@ def winder(*, spools=SPOOLS, feeding=2, length_mm=150, tray_out=0.10):
 #  THE RACK
 # ---------------------------------------------------------------------
 def fabricator_rack(*, cabled=True):
-    """The fabricator rack: the chip programmer on top, the etcher, the assembler, the winder at the bottom."""
+    """The fabricator rack, top down: the console shelf (a terminal standing on it, its keyboard drawer), the
+    switch, the chip programmer, the winder, the server, the assembler, the etcher; every machine on the switch
+    (network.fabricator_network)."""
     import chip_programmer
-    rows = [[("winder", winder())], [("assembler", assembler())], [("etcher", etcher())],
-            [("programmer", chip_programmer.chip_programmer())]]
+    rows = [[("etcher", etcher())], [("assembler", assembler())], [("server", server_parts.server())],
+            [("winder", winder())], [("programmer", chip_programmer.chip_programmer())],
+            [("switch", server_parts.switch())], [("console", server_parts.console())]]
     return crt_bench.racked_bench("fabricator-rack", "Fabricator rack",
                                   "the machines that make parts: program chips, etch boards, assemble and "
-                                  "solder them, cut and strip wire", 22, rows, [], cabled=cabled, rack_style="open")
+                                  "solder them, cut and strip wire; a server, a switch and a console serve them",
+                                  27, rows, [], cabled=cabled, rack_style="open", keep_order=True)
 
 
 FABRICATOR_PARTS = {

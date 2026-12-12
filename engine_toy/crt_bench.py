@@ -253,7 +253,7 @@ def _through_patch_panel(patches, ports, back, couplers):
 
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
                  cabinet=None, dressed=False, rack_style="enclosed", passage="patch-panel", floor_rows=(),
-                 aux_strips=(), extras=None):
+                 aux_strips=(), extras=None, keep_order=False):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -295,6 +295,9 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     what is in it (a battery bank and its harness), placed from where the
     rack's ports turned out to be.
 
+    `keep_order`: hang `rows` bottom up as given instead of deepest lowest (a console shelf whose pulled-out
+    drawer is no measure of where it belongs).
+
     `floor_rows`: rows hung from the rack's bottom unit up, under everything
     else (heavy gear: a UPS), blanks between them and the rest in a cabinet.
 
@@ -308,7 +311,8 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     def depth(row):
         return max(float(np.subtract(*machine_box(machine.build_graph())[::-1])[2]) for _name, machine in row)
 
-    rows = sorted(rows, key=depth, reverse=True)
+    if not keep_order:
+        rows = sorted(rows, key=depth, reverse=True)
     floor_rows = list(floor_rows)
     floor_used = sum(max(machine_front_units(machine) for _name, machine in row) for row in floor_rows)
     used = sum(max(machine_front_units(machine) for _name, machine in row) for row in rows) + floor_used
