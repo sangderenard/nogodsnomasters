@@ -57,7 +57,7 @@ fault).
 - Board bake of the whole catalogue (`front_panel.fit` + `back_panel.fit` on every machine): the first run hit its
   time limit with its output buffered; a rerun writing one line per machine was started but won't finish here.
   Not checked: which machines fail to fit or leave nets unrouted.
-- Power room renders with the start wiring: started, not seen.
+- Power room renders with the start wiring: both came out blank (empty background) with the four racks in the room; the room without racks rendered before. Likely the page gives up on the ~21k-node assembly; not investigated.
 - Power room: engine-sim crank ↔ `gen_rpm` / `gen_shaft_nm` binding, and the room's `load_w` from the racks'
   budgets.
 - Older: max-quality re-renders of every configuration; monolight and hot-light meshes as Studio's lights; the
