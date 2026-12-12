@@ -40,6 +40,12 @@ def snap(key, machine, out, **view):
     import machine_obj
     import studio_parts
     obj, mtl = machine_obj.part_obj(studio_parts.studio_part(key, machine))
+    # an engine seated in the machine (engine_bay) is drawn from the engine sim's own mesh
+    import engine_bay
+    bays = [p for p in machine_parts(machine) if p.attributes.get("engine_bay")]
+    if bays:
+        extra, extra_mtl = engine_bay.bay_obj(bays, first_vertex=sum(1 for ln in obj.split("\n") if ln.startswith("v ")) + 1)
+        obj, mtl = obj.rstrip("\n") + "\n" + extra, mtl.rstrip("\n") + "\n\n" + extra_mtl
     stem = key.replace("/", "_")
     work = HERE / "work"
     work.mkdir(exist_ok=True)

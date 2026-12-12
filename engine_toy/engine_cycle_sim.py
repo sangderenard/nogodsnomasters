@@ -3116,6 +3116,14 @@ class EngineCycleSim:
             self.standalone_idle.reset()
             map_target = self.map_target_policy(self.throttle, self.state.rpm, eng.idle_rpm, eng,
                                                 intake_demand_kg_s=self._intake_demand_kg_s)
+        if eng.governor_mode == "flyweight" and eng.governor_target_rpm:
+            # the flyweight governor sets the throttle plate itself: wide
+            # open at the rated speed, shut at the no-load speed above it
+            top = eng.governor_target_rpm * (1.0 + eng.governor_droop)
+            governed = (top - self.state.rpm) / max(top - eng.governor_target_rpm, 1.0)
+            governed = min(1.0, max(0.0, governed))
+            map_target = self.map_target_policy(governed, self.state.rpm, eng.idle_rpm, eng,
+                                                intake_demand_kg_s=self._intake_demand_kg_s)
         if eng.governor_mode == "hit_and_miss":
             # no throttle plate at all -- the mixer/carburetor setting is
             # fixed, wide open; a flyball governor decides per-revolution

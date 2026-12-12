@@ -1621,8 +1621,14 @@ class Engine:
     # coasts on flywheel inertia through the misses and only fires again
     # once speed has actually dropped. Throttle input is ignored for these;
     # `governor_target_rpm` is the governed running speed.
+    # "flyweight": a portable generator's mechanical governor -- flyweights
+    # on the cam gear against a spring, linked to the throttle plate. It
+    # opens the throttle in proportion to how far speed sits below its
+    # no-load setting: full throttle at `governor_target_rpm`, closed at
+    # (1 + governor_droop) times it. The operator's throttle is ignored.
     governor_mode: str = "throttle"
     governor_target_rpm: float | None = None
+    governor_droop: float = 0.04
     # A real wet nitrous kit: bottle + solenoids + delivery lines, real
     # graph objects in drivetrain_graph.py (mirroring
     # abstract_ui_vehicles.py's own nitrous nodes/edges). Opt-in per
@@ -2574,6 +2580,40 @@ def _build_specialty_engines() -> list[Engine]:
                                       choke_max_enrichment=0.35, main_jet_diameter_mm=0.25),
         intake_system=IntakeSystem(filter_material="foam", filter_surface_area_cm2=12.0, plenum_volume_l=0.03),
         exhaust_system=ExhaustSystem(header_type="shorty-header", primary_diameter_mm=16.0),
+    ))
+
+    # -- A portable generator's engine: the common 420 cc air-cooled OHV
+    # single (90 x 66 mm, 8.3:1, about 15 hp at 3600 rpm), its crank
+    # bolted straight to the alternator's rotor -- no clutch, no gearbox.
+    # A mechanical flyweight governor on the cam gear holds the throttle
+    # plate: 3600 rpm at full load (60 Hz from a two-pole alternator) with
+    # the usual few-percent droop, so it runs near 62 Hz unloaded and
+    # settles back as load comes on. A splash-lubricated crankcase, recoil
+    # and electric start, a float carburetor with a manual choke.
+    genset_arch = EngineArchitecture(
+        layout="single-cylinder-ohv", cylinders=1, banks=1, bank_angle_degrees=0.0,
+        firing_order=[1], wobble_amt=0.0,
+    )
+    engines_out.append(Engine(
+        identity="genset-420cc-ohv-single",
+        label="420cc air-cooled OHV single (portable generator)", kind="combustion",
+        # 420 cc; 15 hp (11.2 kW) at 3600, 28.5 Nm at 2500 -> bmep 4*pi*28.5/0.00042 = 853 kPa
+        displacement_l=0.420, bmep_pa=853_000, braking_bmep_pa=110_000,
+        idle_rpm=1400, torque_peak_rpm=2500, power_peak_rpm=3600, redline_rpm=4000,
+        # the crank and the alternator's rotor together act as the flywheel
+        inertia_kg_m2=0.11, mass_kg=31.0, clutch_torque_nm=60.0,
+        combustion_efficiency=0.80, coupling_efficiency=0.97,
+        architecture=genset_arch,
+        accessories=Accessories(water_pump=False, mechanical_fan=False, alternator=False, coolant_pump=False),
+        preferred_fuel_profile="pump-gasoline-87",
+        fuel_compatibility=_pump_gas_profile("pump-gasoline-87"),
+        lifter_spring=LIFTER_SPRING_PRESETS["stock"],
+        rev_limiter=RevLimiterProfile.stock(),
+        carburetor=CarburetorProfile(is_carbureted=True, has_choke=True, choke_warmup_s=20.0,
+                                      choke_max_enrichment=0.30, main_jet_diameter_mm=1.0),
+        intake_system=IntakeSystem(filter_material="paper", filter_surface_area_cm2=600.0, plenum_volume_l=0.15),
+        exhaust_system=ExhaustSystem(header_type="stock-manifold", primary_diameter_mm=28.0),
+        governor_mode="flyweight", governor_target_rpm=3600.0, governor_droop=0.04,
     ))
 
     # -- Fairbanks-Morse Type Z, 6 HP: a real, widely-documented hit-and-
