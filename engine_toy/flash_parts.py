@@ -141,11 +141,13 @@ def mini_knob(identity, name, x, y, face, *, label, value, positions=None, span=
 
 
 def sync_distributor(*, outputs=4, channels=None, enabled=None, delays_ms=None, flashes=None,
-                     analysis_tap=False, rack=False):
+                     analysis_tap=False, rack=False, in_channel=1):
     """A desk sync distributor of `outputs` (4..8) outputs, each relayed by radio on its own channel too.
     `channels`: each output's radio channel (1..16); `enabled`: each output's ON toggle; `analysis_tap` fits
     the rear BNC that carries the sync line's waveform to a scope. `rack`: the 2U rack form, its
-    controls on the front and its output jacks on the back (wired once to the studio's sync runs)."""
+    controls on the front and its output jacks on the back (wired once to the studio's sync runs).
+    `in_channel`: the channel its built-in receiver listens on (a camera's transmitter), set by the DIP under
+    the input column; its wired IN jacks stay."""
     if not 2 <= outputs <= 8:
         raise ValueError("a sync distributor has 2 .. 8 outputs")
     channels = list(channels or range(1, outputs + 1))
@@ -160,7 +162,8 @@ def sync_distributor(*, outputs=4, channels=None, enabled=None, delays_ms=None, 
            "parameters": {**{f"out_{k + 1}_enabled": float(enabled[k]) for k in range(outputs)},
                           **{f"out_{k + 1}_channel": float(channels[k]) for k in range(outputs)},
                           **{f"out_{k + 1}_delay_ms": float(delays_ms[k]) for k in range(outputs)},
-                          **{f"out_{k + 1}_flashes": float(flashes[k]) for k in range(outputs)}}}
+                          **{f"out_{k + 1}_flashes": float(flashes[k]) for k in range(outputs)},
+                          "in_channel": float(in_channel)}}
     note = ("Fans one camera sync out to several flashes, each output wired on its 3.5 mm jack and relayed "
             "by radio on the channel its DIP switch sets.")
     if rack:
@@ -184,6 +187,9 @@ def sync_distributor(*, outputs=4, channels=None, enabled=None, delays_ms=None, 
     m.parts[-4].attributes.update({"control_label": "IN", "carries": "sync_in", "flow": "in", "signal": "bool",
                                    "label_region": synth._label(x0, cy + 0.030, face)})
     m.parts += sync_jack_35(f"{identity}.sync_in", x0, cy - 0.010, face, "IN 3.5", "sync_in", "in")
+    m.parts += adjusters.recessed_dip(f"{identity}.in_channel", (x0, cy - 0.030, face), AXIS,
+                                      column="in_channel", label=f"RX CH {in_channel}",
+                                      bits=channel_bits(in_channel))
     # the test column: a push button and the armed LED
     tx = x0 + COLUMN_PITCH
     m.parts.append(lab.push_button(identity, "test", tx, cy + 0.006, face,
@@ -218,9 +224,102 @@ def sync_distributor(*, outputs=4, channels=None, enabled=None, delays_ms=None, 
                                [[0.0, 0.0], [0.0, 0.0040], [0.0080, 0.0040], [0.0090, 0.0030], [0.0450, 0.0026],
                                 [0.0470, 0.0], ], "black-nylon", role="antenna", radio="transmitter",
                                channels=channels))
+    # the receiver's own antenna, at the back's other end (rack) or beside the transmitter's (desk)
+    m.parts.append(_stub_antenna(f"{identity}.rx_antenna", (hx - 0.015 if rack else hx - 0.040,
+                                                            cy + 0.020 if rack else cy + 0.006, -depth),
+                                 (0.0, 0.0, -1.0), radio="receiver", channel=in_channel, carries="sync_in"))
     if analysis_tap:
         m.parts.append(lab.bnc_jack(identity, "analysis", -hx + 0.02, cy, -depth, (0.0, 0.0, -1.0),
                                     label="ANALYSIS", carries="sync_waveform", flow="out"))
+    return m
+
+
+# ---------------------------------------------------------------------
+#  RADIO: THE RECEIVER DONGLE AND THE CAMERA'S TRANSMITTER
+# ---------------------------------------------------------------------
+def _stub_antenna(identity, at, axis, **attrs):
+    """A 47 mm rubber stub antenna on its swivel boss, along `axis` from `at`."""
+    return cbin._lathe(identity, at, axis, [[0.0, 0.0], [0.0, 0.0040], [0.0080, 0.0040], [0.0090, 0.0030],
+                                            [0.0450, 0.0026], [0.0470, 0.0]], "black-nylon", role="antenna",
+                       **attrs)
+
+
+def _case(identity, half, centre, axes=((1.0, 0, 0), (0, 1.0, 0), (0, 0, 1.0))):
+    return cbin._box(identity, centre, half, [np.asarray(a, float) for a in axes], "black-nylon",
+                     role="housing", mass_kg=0.03)
+
+
+RX_HALF = (0.0140, 0.0200, 0.0080)      # a receiver dongle's case: 28 x 40 x 16 mm
+
+
+def radio_receiver(*, channel=1):
+    """A receiver dongle: a 3.5 mm mono plug straight out of its foot, for a light (or anything with a 3.5 mm
+    sync IN) that has no receiver of its own; it closes the plug's contact when it hears its channel. Its
+    channel DIP and pairing LED on its face, its stub antenna out of its top. The plug points down (-y)."""
+    identity = "radio-receiver"
+    m = _machine(identity, f"Radio receiver (CH {channel})",
+                 "Plugs into a 3.5 mm sync IN and fires it when it hears the camera's transmitter on its channel.")
+    hx, hy, hz = RX_HALF
+    case = _case(identity, RX_HALF, (0.0, hy, 0.0))
+    case.attributes.update({"radio": "receiver", "channel": channel})
+    m.parts.append(case)
+    plug = [p for p in cbin.phone_plug(f"{identity}.plug", (0.0, -cbin.PHONE["3.5mm"]["pin"], 0.0), (0.0, 1.0, 0.0),
+                                       size="3.5mm", poles=2)
+            if not p.identity.endswith((".handle", ".spring"))]
+    plug[0].attributes.update({"carries": "sync_out", "flow": "out", "signal": "bool", "control_label": "SYNC"})
+    m.parts += plug
+    face = hz
+    m.parts += adjusters.recessed_dip(f"{identity}.channel", (0.0, hy - 0.004, face), AXIS, column="channel",
+                                      label=f"CH {channel}", bits=channel_bits(channel))
+    m.parts.append(led_parts.led(identity, "link", 0.0, hy + 0.010, face, "green",
+                                 {"column": "fired", "on_above": 0.5}, label="LINK"))
+    m.parts.append(_stub_antenna(f"{identity}.antenna", (hx - 0.005, 2 * hy, 0.0), (0.0, 1.0, 0.0),
+                                 radio="receiver", channel=channel))
+    for part in m.parts[1:]:
+        m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[-1]}", case.identity,
+                                part.identity))
+    return m
+
+
+#: the ISO 518 hot-shoe foot: 18 mm wide, 2 mm rails, 18 mm deep; its centre contact the X sync
+SHOE_FOOT = (0.0090, 0.0010, 0.0090)
+TX_HALF = (0.0200, 0.0175, 0.0150)      # a transmitter's case: 40 x 35 x 30 mm
+
+
+def radio_transmitter(*, channel=1):
+    """The camera's transmitter: it sits in the camera's hot shoe on its ISO 518 foot, the shoe's centre contact
+    (the camera's X sync) keying it, and sends on its channel to the sync distributor's receiver (or straight to
+    a light's). Its TEST button and LED on the face toward the photographer (+z; the lens looks along -z), its DIP on its side, its stub
+    antenna out of its top. The foot's underside is at y = 0."""
+    identity = "radio-transmitter"
+    m = _machine(identity, f"Radio transmitter (CH {channel})",
+                 "Rides the camera's hot shoe and sends its X sync by radio on its channel.")
+    fx, fy, fz = SHOE_FOOT
+    hx, hy, hz = TX_HALF
+    foot = cbin._box(f"{identity}.foot", (0.0, fy, 0.0), SHOE_FOOT,
+                     [np.array((1.0, 0, 0)), np.array((0, 1.0, 0)), np.array((0, 0, 1.0))], "nickel-plate",
+                     role="hot-shoe-foot", connector="hot-shoe-ISO518", connector_gender="male",
+                     carries="sync_in", flow="in", signal="bool")
+    pin = cbin._lathe(f"{identity}.x_contact", (0.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+                      [[0.0, 0.0], [0.0, 0.0012], [0.0006, 0.0012], [0.0006, 0.0]], "gold-plate")
+    stem = cbin._box(f"{identity}.stem", (0.0, 2 * fy + 0.003, 0.0), (0.0070, 0.0030, 0.0070),
+                     [np.array((1.0, 0, 0)), np.array((0, 1.0, 0)), np.array((0, 0, 1.0))], "black-nylon")
+    y0 = 2 * fy + 0.006
+    case = _case(identity, TX_HALF, (0.0, y0 + hy, 0.0))
+    case.attributes.update({"radio": "transmitter", "channel": channel})
+    m.parts += [case, foot, pin, stem]
+    face = hz
+    m.parts.append(lab.push_button(identity, "test", -0.006, y0 + hy - 0.004, face,
+                                   {"control_role": "test", "control_label": "TEST", "law_column": "test"}))
+    m.parts.append(led_parts.led(identity, "sent", 0.010, y0 + hy - 0.004, face, "red",
+                                 {"column": "sent", "on_above": 0.5}, label="TX"))
+    m.parts += adjusters.recessed_dip(f"{identity}.channel", (hx, y0 + hy, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+                                      column="channel", label=f"CH {channel}", bits=channel_bits(channel))
+    m.parts.append(_stub_antenna(f"{identity}.antenna", (hx - 0.006, y0 + 2 * hy, 0.0), (0.0, 1.0, 0.0),
+                                 radio="transmitter", channel=channel))
+    for part in m.parts[1:]:
+        m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[-1]}", case.identity,
+                                part.identity))
     return m
 
 
@@ -360,4 +459,6 @@ FLASH_PARTS = {
                                                    delays_ms=[0, 0, 5, 10, 20, 40, 60, 100],
                                                    flashes=[1, 1, 1, 2, 2, 3, 1, 1], analysis_tap=True),
     "monolight": monolight,
+    "radio-receiver": radio_receiver,
+    "radio-transmitter": radio_transmitter,
 }

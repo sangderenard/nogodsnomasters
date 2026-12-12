@@ -465,9 +465,7 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
             else:
                 if feed != "wall":
                     raise ValueError(f"{identity}: no free {feed} outlet for added strip {k + 1}")
-                m_k.parts = [p for p in rack_power.strip_supply(nodes_k, run_m=0.7 + 0.1 * k)]
-                for p in m_k.parts:
-                    p.identity = p.identity.replace("power-strip.", f"aux-strip-{k}.")
+                m_k.parts = rack_power.strip_supply(nodes_k, run_m=0.7 + 0.1 * k, prefix=f"aux-strip-{k}")
             feeds.append(Placement(f"aux_strip_{k}_supply", m_k, (0.0, 0.0, 0.0)))
         final += feeds
         doc = compose(final)

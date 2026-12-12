@@ -204,7 +204,9 @@ def fit(machine):
     if parts is None or (getattr(machine, "attributes", None) or {}).get("automation") is False:
         return machine
     ctrls = controls(machine)
-    if not ctrls or any(p.part_role == "automation-port" for p in parts):
+    # fitted once: a machine that was fitted carries its channels, port or no port (compose may see it again)
+    if not ctrls or "automation_channels" in (getattr(machine, "attributes", None) or {}) or \
+            any(p.part_role == "automation-port" for p in parts):
         return machine
     channels = []
     from light_table_parts import _contact

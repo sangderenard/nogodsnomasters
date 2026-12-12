@@ -206,29 +206,29 @@ def power_cords(doc, boxes=()):
 STRIP_BREAKER_A, CONTINUOUS_FRACTION = 15.0, 0.8
 
 
-def strip_supply(strip_doc_nodes, *, floor_y=0.0, run_m=0.6):
+def strip_supply(strip_doc_nodes, *, floor_y=0.0, run_m=0.6, prefix="power-strip"):
     """The strip's breaker and its cord to the wall: [MachinePart]. The
     breaker sits on the strip's face above its outlets; the cord leaves the
     strip's foot, drops to the floor and runs `run_m` back, its NEMA 5-15P
-    lying where a wall receptacle would take it."""
+    lying where a wall receptacle would take it. `prefix`: the strip's identity (an added strip's)."""
     import numpy as np
     import connector_bin as cbin
     from light_table_cabling import relaxed_cable_route
-    body = next(n for n in strip_doc_nodes if n["identity"].endswith("power-strip.body"))
+    body = next(n for n in strip_doc_nodes if n["identity"].endswith(f"{prefix}.body"))
     c = np.asarray(body["reference_position"], float)
     h = np.asarray(body.get("body_half_extent_m") or body.get("half_extent_m"), float)
     face = c[2] - h[2]
-    parts = cbin.push_breaker("power-strip.breaker", (c[0], c[1] + h[1] - 0.025, face), (0.0, 0.0, -1.0),
+    parts = cbin.push_breaker(f"{prefix}.breaker", (c[0], c[1] + h[1] - 0.025, face), (0.0, 0.0, -1.0),
                               rating_a=STRIP_BREAKER_A)
     foot = np.array((c[0], c[1] - h[1] - 0.004, c[2]))
     plug_at = np.array((c[0], floor_y + 0.016, c[2] - run_m))
     tail = plug_at + np.array((0.0, 0.0, 0.0640))        # the plug's relief tip, toward the strip
     points = relaxed_cable_route(tuple(foot), tuple(tail), slack_fraction=0.15, floor_y=floor_y)
-    parts += cbin.nema_plug("power-strip.wall_plug", plug_at, (0.0, 0.0, 1.0), amps=15)
+    parts += cbin.nema_plug(f"{prefix}.wall_plug", plug_at, (0.0, 0.0, 1.0), amps=15)
     p = np.asarray(points, float)
     mid = p.mean(axis=0)
     from machines import MachinePart
-    parts.append(MachinePart("power-strip.wall_cord", "structural-member", tuple(mid.tolist()),
+    parts.append(MachinePart(f"{prefix}.wall_cord", "structural-member", tuple(mid.tolist()),
                              tuple(np.maximum(0.5 * (p.max(0) - p.min(0)), 0.0045).tolist()), mass_kg=0.2,
                              material="pvc-grey-light", part_role="mains-cord",
                              attributes={"shape": "swept-tube", "sweep_points_m": (p - mid).tolist(),
