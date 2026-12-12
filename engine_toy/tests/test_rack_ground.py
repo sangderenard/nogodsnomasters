@@ -35,18 +35,29 @@ def test_no_instrument_has_a_ground_post_on_its_front(catalogue):
 
 
 def test_every_powered_instrument_has_its_ground_terminals_on_its_back(catalogue):
+    """Every powered rack unit (a rack-form front panel and a mains entry: an inlet, or a UPS's own cord) has
+    one ground terminal block on its back. A monolight or other free-standing gear is earthed through its
+    inlet alone, and a rack is checked unit by unit."""
     for key, m in catalogue.items():
-        nodes = _nodes(m)
-        inlets = [n for n in nodes if n.get("part_role") == "power-inlet"]
-        blocks = [n for n in nodes if n.get("part_role") == "ground-terminal-block"]
-        assert len(blocks) == len(inlets), key
-        for block in blocks:
+        units = {}
+        for n in _nodes(m):
+            unit = n["identity"].split("/", 1)[0] if "/" in n["identity"] else ""
+            units.setdefault(unit, []).append(n)
+        for unit, nodes in units.items():
+            if not any(n.get("hull") == "front-panel" and n.get("rack") for n in nodes):
+                continue
+            inlets = [n for n in nodes if n.get("part_role") in ("power-inlet", "mains-cord")]
+            blocks = [n for n in nodes if n.get("part_role") == "ground-terminal-block"]
+            if not inlets:
+                continue
+            assert len(blocks) == 1, (key, unit)
+            block = blocks[0]
             assert block["ground_terminals"]["mode"] == "linked"
             green = [n for n in nodes if n["identity"].endswith("ground_chassis_screw")]
             assert green and green[0]["material"] == "green-earth-screw"
             assert green[0]["fastener"]["thread"] == "10-32"
             # on the back, facing out of it
-            assert block["reference_position"][2] <= inlets[0]["reference_position"][2] + 0.01
+            assert block["face_normal"][2] < 0, (key, unit)
 
 
 def test_a_ground_mode_takes_the_link_out_and_puts_it_back():
