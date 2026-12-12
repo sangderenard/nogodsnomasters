@@ -87,6 +87,16 @@ fault).
   cord, breaker, boards and outlets, in all three UPS models.
 - **Battery cells as a row:** `battery_cells.CELL_ROW_SOURCE` / `row_request` (matches `cell_step` exactly on the
   numpy backend; not compiled here).
+- **EMT conduit:** `conduit_parts`: trade sizes with their bender radii, sticks with couplings, bends, set-screw
+  connectors, straps by the code's spacing, 4" square boxes with blank or duplex covers and knockouts;
+  `conduit_run` lays an orthogonal run from points; `emt-demo` in the catalogue. New material `galvanized-steel`
+  (Turing catalogue `metal_galvanized`).
+- **Power chain:** `power_chain_law` (`CANVAS = "power"`; stage `transfer` picks utility, the generator once it has
+  run good for its dwell, or the inverter; stage `supply` gives the panel voltage, the load and bank currents and
+  the lamps). Machines in `power_room_parts`: the transfer switch (carries the law), the inverter/charger, the
+  generator, and `power-room`, which composes them on a wall with EMT, the 48 V car-battery bank and the outlet
+  the rack's strip plugs into. The generator's ON/OFF (`gen_run`) is on the generator but read by the switch's
+  law: it needs a control cable or a cross-machine binding, which the bench does not have yet.
 
 ### Row requests waiting for a compile (none compiled here)
 
