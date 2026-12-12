@@ -53,7 +53,7 @@ fault).
    programmer; monolights and fresnels as Studio's lights.
 
 **Unfinished in the cloud container (2026-12-12, end of session):**
-- Song lowering and recording (above).
+- Song recording (above): lowered, but the host refused the master clock's feed rows.
 - Board bake of the whole catalogue (`front_panel.fit` + `back_panel.fit` on every machine): the first run hit its
   time limit with its output buffered; a rerun writing one line per machine was started but won't finish here.
   Not checked: which machines fail to fit or leave nets unrouted.
@@ -188,7 +188,10 @@ take is the sampler drive's TAKE L / R written out by the host.
   servo IN lanes on the same `lane_k_*` columns. Fixed in 4e3238d: senders write `send_k_value` /
   `send_k_channel`; the OUT port's law ports keep the names `lane_k_*` (cables pair ports by name) and carry
   `send_k_*`.
-- A second lowering was started in the cloud container and will not finish before this handoff. To redo it:
+- The second lowering (after the fix) completed: 6 machines, 5 cables (`song-bench.machine-bench.txt`). Recording
+  it with a `record_bench` built at 14:20 (before today's nodus merge) failed at once:
+  `FAIL master-clock: the feed rows`. Not investigated; first rebuild `record_bench` against current nodus. To redo
+  the lowering:
   `machine_origin.write_origin(song_bench.bench(), <origin>, [])`, then Turing's
   `tools/build_machine_bench.py <origin> <out> --rate 48000 --nodus <nodus tree>`; then build `hosts/record_bench`
   against the nodus libraries, run 30 s with `--sampler`, and check TAKE L / R is not silent.
