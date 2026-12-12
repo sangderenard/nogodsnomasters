@@ -96,10 +96,19 @@ def test_the_compiled_3x_row_matches_the_kernel(tmp_path):
             "am_depth": np.array([[0.0], [0.3], [0.0]]), "am_input": np.array([[0.0], [0.5], [0.0]]),
             "fm_deviation": np.full((3, 1), 20.0), "fm_input": np.array([[0.1], [0.0], [-0.2]]),
             "dt": np.full((3, 1), 1 / 48000.0), "k": np.arange(1, tk.HARMONICS + 1, dtype=float).reshape(1, -1)}
+    cols["sync_level"] = np.full((3, 1), 5.0)
     abi = product["buffer_abi"]["buffers"]
-    bufs = [np.ascontiguousarray(cols[b["column"]]) if b["role"] == "input" else np.zeros(b["shape"]) for b in abi]
-    lib.tone_row((ctypes.c_void_p * len(bufs))(*[b.ctypes.data for b in bufs]), (ctypes.c_int32 * 1)(0))
-    ref, _s, _p = tk.tone_step(AT, *[T(cols[n]) for n in ("phase", "frequency", "waveform", "amplitude", "am_depth",
-                                                           "am_input", "fm_deviation", "fm_input")],
-                               T(np.ones((3, 1))), 1 / 48000.0, T(cols["k"]))
-    assert np.abs(bufs[-1] - _np(ref)[:, 0]).max() < 1e-12
+    names = [b["column"] for b in abi]
+    phase_np = cols["phase"].copy()
+    for _ in range(64):                      # the table carries phase_next back to phase each sample
+        bufs = [np.ascontiguousarray(cols[b["column"]]) if b["role"] == "input" else np.zeros(b["shape"]) for b in abi]
+        lib.tone_row((ctypes.c_void_p * len(bufs))(*[b.ctypes.data for b in bufs]), (ctypes.c_int32 * 1)(0))
+        got = {n: bufs[names.index(n)] for n in tk.ROW_OUTPUTS}
+        ref, sync, nxt = tk.tone_step(AT, T(phase_np), *[T(cols[n]) for n in ("frequency", "waveform", "amplitude",
+                                      "am_depth", "am_input", "fm_deviation", "fm_input", "sync_level")],
+                                      1 / 48000.0, T(cols["k"]))
+        assert np.abs(got["output"] - _np(ref)[:, 0]).max() < 1e-12
+        assert np.abs(got["sync"] - _np(sync)[:, 0]).max() < 1e-12
+        assert np.abs(got["phase_next"] - _np(nxt)[:, 0]).max() < 1e-12
+        cols["phase"] = got["phase_next"].reshape(3, 1).copy()
+        phase_np = _np(nxt)

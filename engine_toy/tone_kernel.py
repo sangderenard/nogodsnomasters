@@ -61,7 +61,7 @@ def tone_step(AT, phase, frequency, waveform, amplitude, am_depth, am_input, fm_
 
 
 ROW_SOURCE = '''
-def tone_row(phase, frequency, waveform, amplitude, am_depth, am_input, fm_deviation, fm_input, dt, k):
+def tone_row(phase, frequency, waveform, amplitude, am_depth, am_input, fm_deviation, fm_input, sync_level, dt, k):
     f = (frequency + fm_deviation * fm_input).clamp(min=0.0)
     nyquist = 0.5 / dt
     odd = k % 2.0
@@ -80,13 +80,18 @@ def tone_row(phase, frequency, waveform, amplitude, am_depth, am_input, fm_devia
     t = ((hz - 0.9 * nyquist) / (0.1 * nyquist)).clamp(min=0.0, max=1.0)
     gain = 0.5 + 0.5 * (3.141592653589793 * t).cos()
     wave = (weights * gain * (6.283185307179586 * k * phase).sin()).sum(dim=1)
-    return amplitude[:, 0] * (1.0 + am_depth[:, 0] * am_input[:, 0]) * wave
+    output = amplitude[:, 0] * (1.0 + am_depth[:, 0] * am_input[:, 0]) * wave
+    sync = sync_level[:, 0] * (1.0 - (2.0 * phase[:, 0]).floor())
+    advanced = phase[:, 0] + f[:, 0] * dt[:, 0]
+    return output, sync, advanced - advanced.floor()
 '''
 
 
 #: the row's input columns, in the entry's order; each a [batch, 1] column but `k`, the [1, K] harmonic row
 ROW_INPUTS = ("phase", "frequency", "waveform", "amplitude", "am_depth", "am_input", "fm_deviation", "fm_input",
-              "dt", "k")
+              "sync_level", "dt", "k")
+#: its outputs, each [batch]: the voltage, the sync square, and the phase carried to the next sample
+ROW_OUTPUTS = ("output", "sync", "phase_next")
 TENSOR_TYPE = "src.common.tensors.abstraction.AbstractTensor"
 
 
@@ -109,7 +114,7 @@ def row_request(batch, output_dir, *, harmonics=HARMONICS, turing_root="/home/us
          "shape": shapes[n], "python_type": TENSOR_TYPE} for n in ROW_INPUTS]}
     (out / "tone_row.contract.yaml").write_text(yaml.safe_dump(contract))
     columns = [{"name": n, "role": "input", "dtype": "f64", "shape": shapes[n]} for n in ROW_INPUTS]
-    columns.append({"name": "output", "role": "output", "dtype": "f64", "shape": [batch]})
+    columns += [{"name": n, "role": "output", "dtype": "f64", "shape": [batch]} for n in ROW_OUTPUTS]
     request = {"source_text": ROW_SOURCE, "row_entry": "tone_row", "columns": columns, "backend": backend,
                "output_dir": str(out / "product"), "turing_root": str(turing_root),
                "extraction_contract": str(out / "tone_row.contract.yaml"), "allow_uncompiled": False}
