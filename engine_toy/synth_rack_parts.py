@@ -485,11 +485,13 @@ SYNTH_RACK_PARTS = {
 
 
 def synth_rack(*, units=16):
-    """The new machines hung together in an open rack, uncabled: the triple
-    oscillator, a graphic equaliser (the band splitter over the band
+    """The new machines hung together in an open rack, uncabled: the master
+    clock, the triple oscillator, a graphic equaliser (the band splitter over the band
     combiner, the faders in a smile), the FFT pair, and the matrix mixer."""
     import crt_bench
-    rows = [[("triple_osc", triple_oscillator())],
+    import clock_parts
+    rows = [[("clock", clock_parts.master_clock())],
+            [("triple_osc", triple_oscillator())],
             [("band_split", band_split(positions=SMILE))],
             [("band_combine", band_combine())],
             [("fft_split", fft_split(positions=tuple(reversed(SMILE))))],
@@ -497,7 +499,7 @@ def synth_rack(*, units=16):
             [("matrix", matrix_mixer())]]
     return crt_bench.racked_bench(
         "synth-rack", "Synth rack",
-        "The triple oscillator, the band and FFT splitters and combiners and a matrix mixer "
+        "The master clock, the triple oscillator, the band and FFT splitters and combiners and a matrix mixer "
         f"in a {units}U rack.", units, rows, (), cabled=False)
 
 
