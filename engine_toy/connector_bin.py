@@ -1931,3 +1931,89 @@ def nema_locking_plug(identity, at, axis, up=(0.0, 1.0, 0.0), *, amps=30):
             parts.append(_box(f"{identity}.blade_{k}_foot", c, (0.0012, 0.0018, 0.0010), [u, v, a], "nickel-plate"))
     parts.append(_mains_relief(identity, at, a, 0.0420, r0=0.0130, r1=0.0068, length=0.040))
     return parts
+
+
+# ---------------------------------------------------------------------
+#  BATTERY TERMINALS: SAE tapered lead posts, top-post clamps, a MIDI fuse
+# ---------------------------------------------------------------------
+#: an SAE top post: (base radius, top radius, height); the positive post is the larger (SAE J537)
+SAE_POST = {"+": (0.00888, 0.00794, 0.019), "-": (0.00800, 0.00715, 0.019)}
+#: the clamp's band around the post, its ear, its bolt (M8), its crimp barrel's reach
+CLAMP_WALL, CLAMP_EAR, CLAMP_BOLT_R, CLAMP_BARREL = 0.0032, 0.016, 0.004, 0.030
+
+
+def battery_post(identity, base, polarity, up=(0.0, 1.0, 0.0)):
+    """An SAE tapered lead post standing on a battery's lid at `base`, a moulded ring at its foot (red for +)."""
+    r0, r1, h = SAE_POST[polarity]
+    up = _unit(up)
+    base = np.asarray(base, np.float64)
+    return [_lathe(identity, base, up, [(0.0, 0.0), (0.0, r0), (h, r1), (h, 0.0)], "battery-lead",
+                   role="battery-terminal", connector="SAE-post", polarity=polarity, mass_kg=0.03),
+            _lathe(f"{identity}.ring", base - up * 0.0005, up,
+                   [(0.0, 0.0), (0.0, r0 + 0.0045), (0.0030, r0 + 0.0040), (0.0030, 0.0)],
+                   "cable-band-red" if polarity == "+" else "polypropylene-black", mass_kg=0.004)]
+
+
+def post_clamp(identity, base, polarity, toward, up=(0.0, 1.0, 0.0), *, gauge_awg=6):
+    """A top-post battery clamp on the post at `base`: the tinned band round the post's taper, its ear and M8
+    bolt and nut pinching it, the crimp barrel reaching toward `toward` (the wire's way), a boot over it (red
+    for +). Returns (parts, the wire's exit point, the wire's direction)."""
+    r0, r1, h = SAE_POST[polarity]
+    n = _unit(up)
+    base = np.asarray(base, np.float64)
+    d = np.asarray(toward, np.float64) - base
+    a = _unit(d - n * float(d @ n))
+    w = np.cross(n, a)
+    mid = base + n * (0.55 * h)
+    rr = 0.5 * (r0 + r1)
+    parts = [_lathe(identity, base + n * 0.004, n,
+                    [(0.0, rr), (0.0, rr + CLAMP_WALL), (0.013, rr + CLAMP_WALL), (0.013, rr)], "tinned-copper",
+                    role="battery-clamp", connector="SAE-post-clamp", polarity=polarity, mass_kg=0.06)]
+    # the split band's ears, opposite the barrel, and the bolt through them
+    ear_c = mid - a * (rr + 0.5 * CLAMP_EAR)
+    for k, side in enumerate((-1.0, 1.0)):
+        parts.append(_box(f"{identity}.ear_{k}", ear_c + w * side * 0.0030, (0.5 * CLAMP_EAR, 0.0012, 0.0062),
+                          [a, w, n], "tinned-copper"))
+    bolt = mid - a * (rr + 0.6 * CLAMP_EAR)
+    parts.append(_lathe(f"{identity}.bolt", bolt - w * 0.0075, w,
+                        [(0.0, 0.0), (0.0, 0.0065), (0.0045, 0.0065), (0.0045, CLAMP_BOLT_R),
+                         (0.0185, CLAMP_BOLT_R), (0.0185, 0.0)], "steel-plate", segments=6))
+    parts.append(_lathe(f"{identity}.nut", bolt + w * 0.0055, w,
+                        [(0.0, 0.0), (0.0, 0.0068), (0.0065, 0.0068), (0.0065, 0.0)], "steel-plate", segments=6))
+    # the crimp barrel out toward the wire, and its boot
+    b0 = mid + a * (rr + CLAMP_WALL - 0.001)
+    r_wire = 0.0045 if gauge_awg <= 6 else 0.0035
+    parts.append(_lathe(f"{identity}.barrel", b0, a,
+                        [(0.0, 0.0), (0.0, r_wire + 0.0012), (CLAMP_BARREL, r_wire + 0.0012), (CLAMP_BARREL, 0.0)],
+                        "tinned-copper", mass_kg=0.02))
+    parts.append(_lathe(f"{identity}.boot", b0 + a * 0.004, a,
+                        [(0.0, 0.0), (0.0, r_wire + 0.0040), (0.010, r_wire + 0.0042),
+                         (CLAMP_BARREL + 0.006, r_wire + 0.0016), (CLAMP_BARREL + 0.006, 0.0)],
+                        "cable-band-red" if polarity == "+" else "cable-band-black", mass_kg=0.008))
+    return parts, b0 + a * (CLAMP_BARREL + 0.004), a
+
+
+def midi_fuse_holder(identity, centre, along, up=(0.0, 1.0, 0.0), *, amps=60):
+    """An inline MIDI (strip) fuse holder: its black base, the two M5 studs and the fuse's tinned strip across
+    them, its clear cover; the leads land on the studs on ring lugs. Returns (parts, (end_a, end_b)): the
+    studs, where each lead's lug sits."""
+    t = _unit(along)
+    n = _unit(np.asarray(up, np.float64) - t * float(np.dot(up, t)))
+    w = np.cross(n, t)
+    c = np.asarray(centre, np.float64)
+    parts = [_box(identity, c, (0.034, 0.0075, 0.014), [t, n, w], "black-nylon", role="inline-fuse",
+                  fuse_amps=amps, fuse="MIDI"),
+             _box(f"{identity}.cover", c + n * 0.0135, (0.030, 0.0055, 0.012), [t, n, w], "clear-polycarbonate"),
+             _box(f"{identity}.link", c + n * 0.0082, (0.0145, 0.0004, 0.0055), [t, n, w], "tinned-copper",
+                  mass_kg=0.004),
+             _box(f"{identity}.rating", c + n * 0.0087 + w * 0.002, (0.0060, 0.0002, 0.0018), [t, n, w],
+                  "cable-band-orange" if amps < 80 else "cable-band-blue")]
+    ends = []
+    for k, side in enumerate((-1.0, 1.0)):
+        stud = c + t * side * 0.022 + n * 0.0075
+        parts.append(_lathe(f"{identity}.stud_{k}", stud, n,
+                            [(0.0, 0.0), (0.0, 0.0025), (0.008, 0.0025), (0.008, 0.0)], "steel-plate", segments=8))
+        parts.append(_lathe(f"{identity}.nut_{k}", stud + n * 0.0030, n,
+                            [(0.0, 0.0), (0.0, 0.0045), (0.0040, 0.0045), (0.0040, 0.0)], "steel-plate", segments=6))
+        ends.append(stud + n * 0.0015)
+    return parts, tuple(ends)

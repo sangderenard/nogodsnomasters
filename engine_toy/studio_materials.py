@@ -101,6 +101,9 @@ BRIDGE = {
     "led-lens-blue": {"studio": "rack_led_blue", "optical": None, "milspec": None, "em": None},
     "led-lens-blue-off": {"studio": "rack_led_blue_off", "optical": None, "milspec": None, "em": None},
     "vrla-case": {"studio": "vrla_case_abs", "optical": None, "milspec": None, "em": None},
+    # a car battery's polypropylene case and lid, its lead terminal posts
+    "polypropylene-black": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},
+    "battery-lead": {"studio": "metal_iron", "optical": None, "milspec": None, "em": "copper"},
     "lfp-sleeve": {"studio": "lfp_cell_sleeve", "optical": None, "milspec": None, "em": None},
     "ribbon-grey": {"studio": "ribbon_grey", "optical": None, "milspec": None, "em": None},
     **{f"print-{ink}": {"studio": "print_" + ink.replace("-", "_"), "optical": None, "milspec": None, "em": None}
