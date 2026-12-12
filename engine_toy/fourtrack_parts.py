@@ -154,6 +154,8 @@ def fourtrack(*, levels=(0.8,) * TRACKS, pans=(-0.6, 0.6, -0.2, 0.2), master=0.8
     # the tape's record head: the take, the columns a host writes to the cassette's four channels
     well[0].attributes["law_ports"] = [{"name": f"take_{k}", "carries": f"take_{k}", "flow": "out"}
                                        for k in range(1, TRACKS + 1)]
+    import back_panel
+    back_panel.fit(host)                                # the back's jacks on their board, its ribbon to the main board
     return host
 
 

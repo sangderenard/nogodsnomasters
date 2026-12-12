@@ -196,7 +196,10 @@ def stereo_sampler(mount=None, *, recording=False):
     for p in inlet:                                     # the inlet joins the back's parts (held by the case)
         m.parts.remove(p)
     back = [*inlet, *back]
-    return lab.mounted(_finish(m, identity, case, hull, fascia, bevel, front, back), mount)
+    m = _finish(m, identity, case, hull, fascia, bevel, front, back)
+    import back_panel
+    back_panel.fit(m)                                   # the jacks on their back board, its ribbon to the board
+    return lab.mounted(m, mount)
 
 
 HALF_WIDTH_PARTS = {"ab-switch": ab_switch, "stereo-sampler": stereo_sampler}
