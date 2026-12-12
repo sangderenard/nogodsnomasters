@@ -386,6 +386,11 @@ class Server:
     def address(self, who):
         if who in self.router.machines:
             return who
+        if "." in who and self.net.zone is not None and not who.replace(".", "").isdigit():
+            ip, _how = self.net.resolve("server", who)          # a DNS name, through the gateway
+            if ip in self.router.machines:
+                return ip
+            raise KeyError(f"{who} is {ip}, which serves no manifest")
         for a, m in self.router.machines.items():
             if m == who or m.startswith(who + "-") or m.endswith("-" + who):
                 return a
@@ -418,6 +423,7 @@ HELP = [
     "machines  ping <m>       the network",
     "net  leases  macs        subnets and ACLs, DHCP, the switch",
     "route <m>  loopback      reachability, host port map",
+    "host <name|ip>  dns  zone  names: look up, gateway cache, the zone",
     "get <m> <path>           read a machine",
     "put <m> <path> <value>   drive a machine",
     "power <n> on|off         a switched outlet",
@@ -455,6 +461,8 @@ class Shell:
             out = self.run(line)
         except netplan.Unreachable as e:
             out = [f"unreachable: {e}"]
+        except netplan.NameError_ as e:
+            out = [f"host: {e}"]
         except (KeyError, ValueError) as e:
             out = [f"error: {e.args[0] if e.args else e}"]
         if out == ["\f"]:
@@ -494,7 +502,10 @@ class Shell:
             return [USER]
         if cmd == "ip":
             pa = s.net.addresses["server"]
-            return [f"eth0  {pa.ip}/{pa.prefix}  gw {pa.gateway}  vlan {pa.vlan}  {pa.mode}  mac {pa.mac}"]
+            out = [f"eth0  {pa.ip}/{pa.prefix}  gw {pa.gateway}  vlan {pa.vlan}  {pa.mode}  mac {pa.mac}"]
+            if pa.dns:
+                out.append(f"      dns {pa.dns}  search {pa.domain}  name {pa.fqdn}")
+            return out
         if cmd == "net":
             out = [f"{sub.name:<5} {sub.cidr:<15} vlan {sub.vlan:<3} gw {sub.gateway:<11} pool .{sub.pool[0]}-.{sub.pool[1]}"
                    for sub in s.net.subnets]
@@ -510,6 +521,26 @@ class Shell:
         if cmd == "route":
             ok, why = s.net.reach("server", args[0])
             return [f"server -> {args[0]}: {'reachable' if ok else 'UNREACHABLE'}: {why}"]
+        if cmd in ("host", "dig"):
+            name = args[0]
+            if name.replace(".", "").isdigit():
+                fq, ttl = s.net.zone.reverse(name)
+                return [f"{name} is {fq} (PTR, ttl {ttl})"]
+            ip, how = s.net.resolve("server", name)
+            return [f"{s.net.qualify('server', name)} is {ip}  [{how}]"]
+        if cmd == "dns":
+            z, res = s.net.zone, s.net.switch.resolver
+            if z is None:
+                return ["no domain hosted"]
+            res.expire(s.net.clock)
+            out = [f"zone {z.name} on {z.server}, serial {z.serial}, ttl {z.ttl}, "
+                   f"{len(z.a)} names; gateway cache {len(res.cache)} ({res.hits} hits, {res.misses} misses)"]
+            out += [f"  {n:<20} {ip or rc:<12} {t - s.net.clock:5.0f} s  {src}"
+                    for n, (ip, t, rc, src) in sorted(res.cache.items())]
+            return out
+        if cmd == "zone":
+            z = s.net.zone
+            return [f"{n:<20} A   {ip}" for n, ip in sorted(z.a.items())] if z else ["no domain hosted"]
         if cmd == "loopback":
             return [f"{h}:{p:<6} -> {m:<11} {ip}:{sp}" for (h, p), (m, ip, sp) in sorted(s.net.loopback().items(),
                                                                                     key=lambda t: t[0][1])]
