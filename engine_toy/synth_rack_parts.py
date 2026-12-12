@@ -306,7 +306,8 @@ def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0), rack=True):
     # the board's traces: each oscillator's output is its matrix row's input
     card.attributes["law"]["traces"] = {f"input_{k}": f"osc_{k}_output" for k in (1, 2, 3)}
     fits.append(modular.Fit("matrix", matrix, "matrix", "chassis"))
-    return modular.assemble(identity, host.label, host.note, ("chassis", host), fits)
+    import synth_panel
+    return synth_panel.fit(modular.assemble(identity, host.label, host.note, ("chassis", host), fits), facade="clip")
 
 
 def _prefix_cell(cell, prefix, settings=()):
