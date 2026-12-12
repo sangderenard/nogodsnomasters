@@ -2017,3 +2017,150 @@ def midi_fuse_holder(identity, centre, along, up=(0.0, 1.0, 0.0), *, amps=60):
                             [(0.0, 0.0), (0.0, 0.0045), (0.0040, 0.0045), (0.0040, 0.0)], "steel-plate", segments=6))
         ends.append(stud + n * 0.0015)
     return parts, tuple(ends)
+
+
+# ---------------------------------------------------------------------
+#  DIN 41524 (IEC 60130-9) 5-pin 180 degree: the MIDI connector
+# ---------------------------------------------------------------------
+#: the pin circle's radius, a pin's radius, the plug shield's outer radius and reach, the key's width
+DIN = {"pitch_r": 0.0035, "pin_r": 0.0005, "shield_r": 0.0066, "shield_len": 0.0095, "key_half": 0.0012}
+#: pin numbers at their angle on the face (degrees from the key at 12 o'clock, clockwise looking at the
+#: socket's front): the 180 degree arc across the lower half, pin 2 at 6 o'clock
+DIN_PINS = {1: 90.0, 4: 135.0, 2: 180.0, 5: 225.0, 3: 270.0}
+#: MIDI 1.0's use of them: 4 the current source (+5 V through 220 ohm at an OUT), 5 the current sink (the
+#: data, low for a 0), 2 the shield (grounded at the OUT only); 1 and 3 not connected
+MIDI_PINOUT = {4: "source", 5: "sink", 2: "shield", 1: None, 3: None}
+
+
+def _din_spot(at, u, v, pin, r=None):
+    t = math.radians(DIN_PINS[pin])
+    r = DIN["pitch_r"] if r is None else r
+    return np.asarray(at, np.float64) + u * (r * math.sin(t)) + v * (r * math.cos(t))
+
+
+def _din_plug_front(identity, at, a, u, v, role, **attrs):
+    """The plug's mating front: the shield (a turned sleeve with its key rib on top), the insulator recessed in
+    it, the five pins standing out of the insulator to just inside the shield's mouth. `at` the mouth, `a` back
+    into the plug."""
+    R, L = DIN["shield_r"], DIN["shield_len"]
+    parts = [_lathe(identity, at, a, [[0.0, R - 0.0004], [0.0, R], [L, R], [L, 0.0], [L - 0.0008, 0.0],
+                                      [L - 0.0008, R - 0.0004]], "nickel-plate", role=role, segments=40, **attrs),
+             _lathe(f"{identity}.insulator", at + a * 0.0065, a,
+                    [[0.0, 0.0], [0.0, R - 0.0004], [L - 0.0073, R - 0.0004], [L - 0.0073, 0.0]], "black-nylon")]
+    parts.append(_box(f"{identity}.key", at + v * (R + 0.0004) + a * 0.0045, (DIN["key_half"], 0.0004, 0.0045),
+                      [u, v, a], "nickel-plate"))
+    for pin in DIN_PINS:
+        c = _din_spot(at + a * 0.0065, u, v, pin)
+        parts.append(_lathe(f"{identity}.pin_{pin}", c, -a, [[0.0, 0.0], [0.0, DIN["pin_r"]], [0.0050, DIN["pin_r"]],
+                                                             [0.0058, 0.6 * DIN["pin_r"]], [0.0060, 0.0]],
+                            "nickel-plate", segments=12))
+    return parts
+
+
+def _din_socket_face(identity, at, a, u, v, depth=0.0085):
+    """A socket's mating face, looking out along `a` from `at` (its mouth): the bore the plug's shield enters,
+    the insert at its floor with a contact tube at each pin and the key groove at 12 o'clock."""
+    R = DIN["shield_r"] + 0.0003
+    at = np.asarray(at, np.float64)
+    parts = [_lathe(f"{identity}.insert", at - a * depth, a,
+                    [[0.0, 0.0], [0.0, R], [0.0010, R], [0.0010, 0.0]], "black-nylon", segments=40)]
+    for pin in DIN_PINS:
+        c = _din_spot(at - a * depth, u, v, pin)
+        parts.append(_lathe(f"{identity}.contact_{pin}", c, a,
+                            [[0.0, 0.0], [0.0, 0.00085], [0.0012, 0.00085], [0.0012, 0.00055], [0.0003, 0.00055],
+                             [0.0003, 0.0]], "nickel-plate", segments=12))
+    parts.append(_box(f"{identity}.key_groove", at + v * (R + 0.0002) - a * 0.5 * depth,
+                      (DIN["key_half"] + 0.0002, 0.0004, 0.5 * depth), [u, v, a], "black-nylon"))
+    return parts
+
+
+def din5_plug(identity, at, axis, up=(0.0, 1.0, 0.0), *, jacket="black"):
+    """A 5-pin 180 degree DIN plug on a cable: its shield and pins, a moulded grip with ribs, and the strain
+    relief. `at` the shield's mouth, `axis` back into the cable."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    L = DIN["shield_len"]
+    parts = _din_plug_front(identity, at, a, u, v, "connector", connector="DIN-5-180", connector_gender="male")
+    col = {"black": "black-nylon", "grey": "pvc-grey-light"}.get(jacket, "black-nylon")
+    parts.append(_lathe(f"{identity}.grip", at + a * L, a,
+                        [[0.0, 0.0], [0.0, 0.0078], [0.0015, 0.0085], [0.0200, 0.0082], [0.0240, 0.0068],
+                         [0.0240, 0.0]], col, segments=40, lathe_lobes=[0.0082, 0.965]))
+    parts.append(_lathe(f"{identity}.strain_relief", at + a * (L + 0.024), a,
+                        [[0.0, 0.0], [0.0, 0.0050], [0.016, 0.0034], [0.022, 0.0031], [0.022, 0.0]], col,
+                        segments=24, lathe_lobes=[0.0042, 0.97]))
+    return parts
+
+
+DIN5_PLUG_LENGTH = DIN["shield_len"] + 0.024 + 0.022
+
+
+def din5_cable_jack(identity, at, axis, up=(0.0, 1.0, 0.0), *, jacket="black"):
+    """A 5-pin DIN socket on a cable (an extension's far end, a Y lead's tail): the socket face in a nickel
+    collar, the same grip and relief the plug has. `at` the mouth, `axis` back into the cable."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    R = DIN["shield_r"] + 0.0003
+    parts = [_lathe(identity, at, a, [[0.0, R], [0.0, R + 0.0012], [0.0110, R + 0.0012], [0.0110, 0.0],
+                                      [0.0095, 0.0], [0.0095, R]], "nickel-plate", role="connector", segments=40,
+                    connector="DIN-5-180", connector_gender="female")]
+    parts += _din_socket_face(identity, at, -a, u, v)
+    parts.append(_lathe(f"{identity}.grip", at + a * 0.0110, a,
+                        [[0.0, 0.0], [0.0, 0.0088], [0.0200, 0.0084], [0.0240, 0.0068], [0.0240, 0.0]],
+                        "black-nylon", segments=40, lathe_lobes=[0.0084, 0.965]))
+    parts.append(_lathe(f"{identity}.strain_relief", at + a * 0.035, a,
+                        [[0.0, 0.0], [0.0, 0.0050], [0.016, 0.0034], [0.022, 0.0031], [0.022, 0.0]],
+                        "black-nylon", segments=24, lathe_lobes=[0.0042, 0.97]))
+    return parts
+
+
+def din5_panel_jack(identity, at, axis, up=(0.0, 1.0, 0.0)):
+    """A chassis-mount 5-pin DIN socket: a nickel flange on the panel's front held by two screws 22.2 mm apart,
+    the socket face in its bore, the round body behind the panel with its solder cups. `at` on the panel's
+    front face, `axis` its outward normal."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    R = DIN["shield_r"] + 0.0003
+    parts = [_keyed(identity, at, a, u, [(0.0, 0.0150, 0.0095, 0.004, 0.004), (0.0007, 0.0150, 0.0095, 0.004, 0.004)],
+                    "nickel-plate", role="connector", connector="DIN-5-180", connector_gender="female",
+                    mount="panel"),
+             _lathe(f"{identity}.collar", at, a, [[0.0, R], [0.0, R + 0.0010], [0.0020, R + 0.0010], [0.0020, R]],
+                    "nickel-plate", segments=40)]
+    # a panel is drawn solid: the insert stands at the mouth (the bore's floor brought up to be seen)
+    parts += _din_socket_face(identity, at + a * 0.0019, a, u, v, depth=0.0010)
+    for sx in (-1, 1):
+        parts.append(_lathe(f"{identity}.screw_{'l' if sx < 0 else 'r'}", at + u * sx * 0.0111 + a * 0.0007, a,
+                            [[0.0, 0.0], [0.0, 0.0016], [0.0010, 0.0014], [0.0012, 0.0]], "nickel-plate",
+                            segments=16))
+    parts.append(_lathe(f"{identity}.body", at - a * 0.0145, a, [[0.0, 0.0], [0.0, 0.0090], [0.0145, 0.0090],
+                                                                [0.0145, 0.0]], "black-nylon", segments=32))
+    for pin in DIN_PINS:
+        c = _din_spot(at - a * 0.0145, u, v, pin, r=0.0055)
+        parts.append(_box(f"{identity}.cup_{pin}", c - a * 0.002, (0.0007, 0.0004, 0.002), [u, v, a], "nickel-plate"))
+    return parts
+
+
+def din5_pcb_jack(identity, at, axis, up=(0.0, 1.0, 0.0)):
+    """The right-angle board 5-pin DIN socket most MIDI gear uses: its black housing (20 x 20.5 mm, 18 deep)
+    behind the panel in a folded steel shield, its round mouth through a punched hole, five pins and two
+    shield tabs down into the board under it. `at` on the panel's front face, `axis` its outward normal."""
+    a, u, v = _uv(axis, up)
+    at = np.asarray(at, np.float64)
+    R = DIN["shield_r"] + 0.0003
+    W, H, D = 0.0100, 0.01025, 0.0180
+    centre = at - a * (0.0016 + 0.5 * D)
+    parts = [_box(identity, centre, (W, H, 0.5 * D), [u, v, a], "black-nylon", role="connector",
+                  connector="DIN-5-180", connector_gender="female", mount="pcb"),
+             _box(f"{identity}.shield", centre + v * 0.0002, (W + 0.0003, H - 0.0010, 0.5 * D - 0.001), [u, v, a],
+                  "nickel-plate"),
+             _lathe(f"{identity}.collar", at, a,
+                    [[0.0, R], [0.0, R + 0.0009], [0.0015, R + 0.0009], [0.0015, R]], "black-nylon", segments=40)]
+    parts += _din_socket_face(identity, at + a * 0.0014, a, u, v, depth=0.0010)
+    board = at - v * (H + 0.0003)                       # the board's top face, under the housing
+    for k, (pin, dx, dz) in enumerate(((1, -0.0050, 0.0080), (4, -0.0025, 0.0100), (2, 0.0, 0.0125),
+                                       (5, 0.0025, 0.0100), (3, 0.0050, 0.0080))):
+        parts.append(_box(f"{identity}.pin_{pin}", board + u * dx - a * (0.0016 + dz) - v * 0.0018,
+                          (0.0004, 0.0021, 0.0004), [u, v, a], "tinned-copper", role="pcb-pin"))
+    for sx in (-1, 1):
+        parts.append(_box(f"{identity}.tab_{'l' if sx < 0 else 'r'}", board + u * sx * 0.0075 - a * 0.0050
+                          - v * 0.0018, (0.0004, 0.0021, 0.0010), [u, v, a], "tinned-copper", role="pcb-pin"))
+    return parts

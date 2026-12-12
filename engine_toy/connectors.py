@@ -81,7 +81,7 @@ SIMPLE_DROP_M = 0.0016
 SIMPLE_KEEP = {"TOSLINK": ("lens",), "RCA": ("insulator",), "BNC": ("dielectric",),
                "modular-8P": ("mouth", "mouth_front", "led_l", "led_r"),
                "modular-6P": ("mouth", "mouth_front"), "LC": ("ferrule",), "SC": ("ferrule", "port"),
-               "ST": ("ferrule",)}
+               "ST": ("ferrule",), "DIN-5": ("insulator", "insert", "collar")}
 
 
 def _envelope(profile):
@@ -249,6 +249,14 @@ declare("BNC-RCA", "adapter", "inline", 2, lambda n, at, ax, up: cbin.bnc_rca_ad
         variant="20 dB pad", **_RCA)
 declare("ferrite", "clamp", "cable", 0, lambda n, at, ax, up: cbin.ferrite_clamp(n, at, ax, 0.0025),
         variant="RG-58")
+#: a 5-pin 180 degree DIN (MIDI's): the contacts a MIDI lead wires are pins 4, 5 and 2 (MIDI_PINOUT)
+_DIN = dict(volts_max=34.0, amps_max=2.0, midi_loop_ma=5.0, baud=31250, pinout=dict(cbin.MIDI_PINOUT))
+declare("DIN-5", "male", "cable", 5, lambda n, at, ax, up: cbin.din5_plug(n, at, ax, up), variant="180", **_DIN)
+declare("DIN-5", "female", "inline", 5, lambda n, at, ax, up: cbin.din5_cable_jack(n, at, ax, up), variant="180",
+        **_DIN)
+declare("DIN-5", "female", "panel", 5, lambda n, at, ax, up: cbin.din5_panel_jack(n, at, ax, up), variant="180",
+        **_DIN)
+declare("DIN-5", "female", "pcb", 5, lambda n, at, ax, up: cbin.din5_pcb_jack(n, at, ax, up), variant="180", **_DIN)
 declare("RCA", "male", "cable", 2, lambda n, at, ax, up: cbin.rca_plug(n, at, ax), **_RCA)
 declare("RCA", "female", "inline", 2, lambda n, at, ax, up: cbin.rca_cable_jack(n, at, ax), **_RCA)
 declare("RCA", "female", "panel", 2, lambda n, at, ax, up: cbin.rca_jack(n, at, ax), **_RCA)

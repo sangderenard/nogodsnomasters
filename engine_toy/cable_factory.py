@@ -37,7 +37,8 @@ AWG = {0: (0.008252, 0.0003224, 0.0068), 2: (0.006544, 0.0005127, 0.0058), 4: (0
 #: a bolted or crimped joint's contact resistance (ohm): a post clamp on a
 #: clean post, a crimp, an Anderson contact's spring face
 CONTACT_OHM = {"post-clamp": 0.00020, "ring-lug": 0.00010, "sb50-contact": 0.00030, "crimp": 0.00005,
-               "rj45-plug": 0.020, "dupont-female": 0.010, "dupont-male": 0.010, "ferrule": 0.0005, "de9-plug": 0.010}
+               "rj45-plug": 0.020, "dupont-female": 0.010, "dupont-male": 0.010, "ferrule": 0.0005, "de9-plug": 0.010,
+               "din5-plug": 0.010}
 #: an inline part's resistance (ohm): a MIDI fuse by rating (its strip)
 MIDI_FUSE_OHM = {30: 0.0024, 40: 0.0017, 60: 0.0011, 80: 0.0008, 100: 0.0006, 125: 0.0005}
 #: insulation colours as catalogue materials
@@ -62,6 +63,7 @@ class End:
     # "rj45-plug": an 8P8C plug in the modular jack whose mouth is at `at`, `toward` out of the jack
     # "de9-plug": a DE-9 on the cable mated with the panel D-sub whose mouth is at `at`, `toward` out of it;
     # `gender` the cable's (the panel's opposite)
+    # "din5-plug": a 5-pin 180-degree DIN plug in the DIN socket whose mouth is at `at`, `toward` out of it
     gender: str = "male"
 
 
@@ -159,6 +161,12 @@ def _end(identity, end: End, gauge):
         parts = cbin.dsub(identity, end.at, a, up, shell="E", gender=end.gender, mount="cable")
         relief = next(p for p in parts if p.identity.endswith(".strain_relief"))
         return parts, np.asarray(relief.position, float) + a * 0.015, a
+    if end.kind == "din5-plug":                         # a MIDI plug seated in a DIN socket's mouth
+        a = np.asarray(end.toward, float)
+        a /= np.linalg.norm(a)
+        up = (0.0, 1.0, 0.0) if abs(a[1]) < 0.9 else (0.0, 0.0, 1.0)
+        parts = cbin.din5_plug(identity, end.at, a, up, jacket=end.polarity or "black")
+        return parts, np.asarray(end.at, float) + a * cbin.DIN5_PLUG_LENGTH, a
     if end.kind == "sb50-contact":
         a = np.asarray(end.toward, float)
         return [], np.asarray(end.at, float), a / np.linalg.norm(a)
@@ -210,6 +218,19 @@ def jumper(name, a_at, a_toward, b_at, b_toward, *, ends=("dupont-female", "dupo
                      (End(ends[0], tuple(a_at), tuple(a_toward), a_port or f"{name}:a"),
                       End(ends[1], tuple(b_at), tuple(b_toward), b_port or f"{name}:b")), list(route))
     return build(spec)
+
+
+def midi_cable(name, a_at, a_toward, b_at, b_toward, *, route=(), jacket="black", a_port="", b_port=""):
+    """A MIDI cable: a 5-pin DIN plug on each end of shielded twisted pair (pins 4 and 5 the current loop,
+    pin 2 the shield, tied at the sending end only by the jacks it plugs into). `*_toward` out of each socket."""
+    spec = CableSpec(name, Conductor("midi-loop", 24, jacket),
+                     (End("din5-plug", tuple(a_at), tuple(a_toward), a_port or f"{name}:a", polarity=jacket),
+                      End("din5-plug", tuple(b_at), tuple(b_toward), b_port or f"{name}:b", polarity=jacket)),
+                     list(route))
+    cable = build(spec)
+    cable.schema.update(pins=dict(cbin.MIDI_PINOUT), conductors=2, shield=True, baud=31250,
+                        loop_ma=5.0, signal="midi")
+    return cable
 
 
 #: the jumper kit the factory preps for a bin: lengths (m), end pairs, colours in the rainbow order
