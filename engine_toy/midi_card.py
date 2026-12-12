@@ -197,6 +197,12 @@ def card_parts() -> list:
             ("U5", "MCP4922", "dual 12-bit DAC: bend, CC", "DIP-14"),
             ("U6", "TL074", "quad op-amp: the DACs' x2.44 output stages", "DIP-14"),
             ("U7", "LM4040-4.1", "4.096 V reference", "TO-92"),
+            *((f"U{8 + k}", "AD5328", f"octal 12-bit DAC: port lines {8 * k + 1} .. {8 * k + 8}", "TSSOP-16 on DIP adapter")
+              for k in range(6)),
+            *((f"U{14 + k}", "TL074", f"quad op-amp: port lines {4 * k + 1} .. {4 * k + 4}, x2.44", "DIP-14")
+              for k in range(12)),
+            ("J4", "DB-25 female", "VOICES: eight voices' pitch, gate, velocity", "db25-pcb"),
+            ("J5", "DB-25 female", "CONTROLS: twenty CCs, bend, pressure, clock, run", "db25-pcb"),
             ("D1", "1N4148", "reverse across the opto's LED", "DO-35"),
             ("R1", "resistor", "220R  IN pin 4 to the LED", "axial"),
             ("R2", "resistor", "270R  RX pull-up", "axial"),
@@ -213,9 +219,16 @@ def card_parts() -> list:
 # ------------------------------------------------------------------------------------------- the card's chip
 SLOT_HZ = BAUD / BITS_PER_BYTE        # one byte slot: the UART's whole-byte rate, 3 125 a second
 STACK = 16                            # keys the voice holds for last-note priority
-STATE = 12 + STACK                    # the chip's state lanes (STATE_LAYOUT)
-STATE_LAYOUT = ("status", "data0", "ndata", "sysex", "velocity", "bend", "cc", "clocks", "running",
-                "clock_prev", "pulse", "depth") + tuple(f"held_{k}" for k in range(STACK))
+VOICES = 8                            # the VOICES port's polyphonic voices: pitch, gate, velocity each
+CONTROL_CCS = (1, 2, 4, 5, 7, 8, 10, 11, 12, 13, 64, 65, 71, 72, 73, 74, 75, 76, 77, 78)
+#: the CONTROLS port's 24 lines: the 20 controllers, then bend, channel pressure, CLOCK and RUN
+CONTROL_LINES = tuple(f"CC{n}" for n in CONTROL_CCS) + ("BEND", "PRESSURE", "CLOCK", "RUN")
+STATE_LAYOUT = (("status", "data0", "ndata", "sysex", "velocity", "bend", "cc", "clocks", "running",
+                 "clock_prev", "pulse", "depth") + tuple(f"held_{k}" for k in range(STACK))
+                + ("voice_age", "pressure") + tuple(f"voice_{k}_{f}" for k in range(VOICES)
+                                                    for f in ("note", "velocity", "gate", "age"))
+                + tuple(f"cc_{n}" for n in CONTROL_CCS))
+STATE = len(STATE_LAYOUT)             # the chip's state lanes
 CLOCK_HIGH = 2.5                      # CLOCK IN's threshold (V): a master clock pulse is 0/10 V
 PULSE_SLOTS = 16                      # CLOCK OUT's pulse width in slots (5 ms)
 
@@ -232,15 +245,21 @@ def interface_chip(midi_in, clock_in, state, channel, cc_select, bend_select):
     state      STATE_LAYOUT, carried
     channel, cc_select, bend_select  the front panel's switches: CHANNEL (0 omni, 1 .. 16), CC (CC_NUMBERS's
                position), BEND (BEND_RANGES's position)
-    returns (pitch_code, gate_code, velocity_code, bend_code, cc_code, clock_code, run_code, midi_out, midi_thru,
-    state): the DAC counts the output law turns to volts, CLOCK OUT and RUN as levels, the MCU's byte for the OUT
-    jack (a MIDI clock on each CLOCK IN edge; -1 for none), and THRU's byte, the input echoed by the 74HC14 in
-    hardware (the MCU never touches it: nothing it sends can crowd THRU out)."""
+    returns (pitch_code, gate_code, velocity_code, bend_code, cc_code, clock_code, run_code, voices, controls,
+    midi_out, midi_thru, state): the front's DAC counts the output law turns to volts, CLOCK OUT and RUN as levels;
+    `voices` the VOICES port's 24 counts (voice k's pitch, gate, velocity at 3k .. 3k + 2: a note goes to the voice
+    already holding it, else the free voice longest idle, else the oldest is stolen), `controls` the CONTROLS
+    port's (CONTROL_LINES); the MCU's byte for the OUT jack (a MIDI clock on each CLOCK IN edge; -1 for none), and
+    THRU's byte, the input echoed by the 74HC14 in hardware (the MCU never touches it)."""
     s = [int(v) for v in state] if len(state) == STATE else [0] * STATE
     if len(state) != STATE:
         s[5] = 8192
     status, data0, ndata, sysex, velocity, bend, cc, clocks, running, clock_prev, pulse, depth = s[:12]
     held = s[12:12 + depth]
+    base = 12 + STACK
+    age, pressure = s[base], s[base + 1]
+    voice = [s[base + 2 + 4 * k: base + 6 + 4 * k] for k in range(VOICES)]      # note, velocity, gate, age
+    ccs = dict(zip(CONTROL_CCS, s[base + 2 + 4 * VOICES:]))
     b = int(midi_in)
     channel = int(channel)
     cc_number = CC_NUMBERS[min(max(int(cc_select), 0), len(CC_NUMBERS) - 1)]
@@ -278,12 +297,24 @@ def interface_chip(midi_in, clock_in, state, channel, cc_select, bend_select):
                     if kind == NOTE_ON and v > 0:
                         held = [k for k in held if k != a][-(STACK - 1):] + [a]
                         velocity = v
+                        age += 1
+                        same = [k for k in range(VOICES) if voice[k][0] == a and voice[k][3]]
+                        free = [k for k in range(VOICES) if not voice[k][2]]
+                        k = same[0] if same else min(free or range(VOICES), key=lambda j: voice[j][3])
+                        voice[k] = [a, v, 1, age]
                     elif kind in (NOTE_ON, NOTE_OFF):
                         held = [k for k in held if k != a]
+                        for k in range(VOICES):
+                            if voice[k][0] == a and voice[k][2]:
+                                voice[k][2] = 0
                     elif kind == BEND:
                         bend = v << 7 | a
-                    elif kind == CC and a == cc_number:
-                        cc = v
+                    elif kind == CC:
+                        cc = v if a == cc_number else cc
+                        if a in ccs:
+                            ccs[a] = v
+                    elif kind == PRESSURE:
+                        pressure = a
     rising = clock_in > CLOCK_HIGH and not clock_prev
     clock_prev = int(clock_in > CLOCK_HIGH)
     out = CLOCK if rising else -1
@@ -296,7 +327,35 @@ def interface_chip(midi_in, clock_in, state, channel, cc_select, bend_select):
     key = held[-1] if held else None
     pitch = code(((key if key is not None else LOWEST_KEY) - LOWEST_KEY + bend_st) / 12.0)
     state_out = [status, data0, ndata, sysex, velocity, bend, cc, clocks, running, clock_prev, pulse, len(held),
-                 *held, *[0] * (STACK - len(held))]
+                 *held, *[0] * (STACK - len(held)), age, pressure, *(x for v in voice for x in v),
+                 *(ccs[n] for n in CONTROL_CCS)]
+    voices = []
+    for note, vel, gate, _age in voice:
+        voices += [code(((note if _age else LOWEST_KEY) - LOWEST_KEY + bend_st) / 12.0),
+                   DAC_FULL if gate else 0, code(vel / 127 * DAC_VOLTS)]
+    controls = [code(ccs[n] / 127 * DAC_VOLTS) for n in CONTROL_CCS] + [
+        code(5.0 + (bend - 8192) / 8192 * 5.0), code(pressure / 127 * DAC_VOLTS),
+        DAC_FULL if pulse else 0, DAC_FULL if running else 0]
     return (pitch, DAC_FULL if key is not None else 0, code(velocity / 127 * DAC_VOLTS),
             code(5.0 + (bend - 8192) / 8192 * 5.0), code(cc / 127 * DAC_VOLTS),
-            DAC_FULL if pulse else 0, DAC_FULL if running else 0, out, thru, state_out)
+            DAC_FULL if pulse else 0, DAC_FULL if running else 0, voices, controls, out, thru, state_out)
+
+
+# ------------------------------------------------------------------------------- the ports' output stage
+#: the VOICES and CONTROLS ports' 48 DAC counts to volts: one batched row, a lane a line (AD5328s through
+#: x2.44 TL074 stages, as the front's MCP4922s); compiled, as every other row
+CV_DAC_SOURCE = '''
+def cv_dac_row(code):
+    return code.clamp(min=0.0, max=4095.0) * (10.0 / 4095.0)
+'''
+CV_DAC_INPUTS, CV_DAC_OUTPUTS = ("code",), ("volts",)
+PORT_LINES = 48
+
+
+def row_request(entry, output_dir, *, turing_root=None, backend="llvm"):
+    """Write the Nodus row-tool request for cv_dac_row -> its path."""
+    import hot_light_rows
+    if entry != "cv_dac_row":
+        raise ValueError(entry)
+    return hot_light_rows.write_row_request(entry, CV_DAC_SOURCE, CV_DAC_INPUTS, CV_DAC_OUTPUTS, PORT_LINES,
+                                            output_dir, turing_root=turing_root, backend=backend)

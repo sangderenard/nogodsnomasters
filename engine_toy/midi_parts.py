@@ -2,7 +2,9 @@
 
 Its front: CHANNEL (OMNI, 1 .. 16), CC (which controller drives CC OUT and the automation lane), BEND (its range)
 and GLIDE; MIDI and CLOCK lamps; CLOCK IN, and PITCH, GATE, VELOCITY, BEND, CC, CLOCK OUT and RUN out.
-Its back: MIDI IN, OUT and THRU on 5-pin DIN board jacks, the DE-9 automation out and the lane's CH switch.
+Its back: MIDI IN, OUT and THRU on 5-pin DIN board jacks, two DB-25s of CVs (VOICES: eight polyphonic voices'
+pitch, gate and velocity; CONTROLS: twenty controllers, bend, pressure, clock and run; cv_override's pinout, so a
+snake takes them to the CV patch plate), the DE-9 automation out and the lane's CH switch.
 
 What runs it: the card's MCU (midi_card.interface_chip, a Python chip in a socket, one call a byte slot) parses
 the input, keeps the held keys, sends a MIDI clock byte on each CLOCK IN edge, and writes DAC counts; midi_law
@@ -28,6 +30,7 @@ JACK_PITCH = 0.021
 CHANNEL_NAMES = ["OMNI", *(str(k) for k in range(1, 17))]
 CC_NAMES = ["MOD", "BREATH", "VOL", "EXPR", "CUTOFF"]
 DIN_PITCH = 0.024
+DB25_HALF = (0.5 * 0.05304, 0.5 * 0.01255)
 
 
 def midi_interface(*, channel=1, cc=1, bend=2, glide=0.0, lane_channel=0, rack=True):
@@ -42,8 +45,12 @@ def midi_interface(*, channel=1, cc=1, bend=2, glide=0.0, lane_channel=0, rack=T
                            "settings": ["channel", "cc_select", "bend_select"],
                            "ins": ["midi_in", "clock_in"], "state": {"state": mc.STATE},
                            "outs": ["pitch_code", "gate_code", "velocity_code", "bend_code", "cc_code",
-                                    "clock_code", "run_code", "midi_out", "midi_thru"],
-                           "work": "the MCU: parse the IN loop's bytes, hold the keys, write the DACs"}}
+                                    "clock_code", "run_code", "voices", "controls", "midi_out", "midi_thru"],
+                           "work": "the MCU: parse the IN loop's bytes, hold the keys, assign the voices, "
+                                   "write the DACs"},
+           "nodus_row": {"row": "midi_card.cv_dac_row", "batch": mc.PORT_LINES,
+                         "request": "midi_card.row_request('cv_dac_row')",
+                         "work": "the VOICES and CONTROLS ports' 48 DAC counts to volts, a lane a line"}}
     host, (cx, cy), face = synth.rack_chassis(
         identity, "MIDI interface",
         "MIDI to voltages and back: a channel's notes as 1 V an octave pitch, gate and velocity, its pitch bend "
@@ -119,6 +126,20 @@ def midi_interface(*, channel=1, cc=1, bend=2, glide=0.0, lane_channel=0, rack=T
                             "protocol": "Sony 9-pin RS-422 (controller)", "control_label": "AUTOMATION OUT"})
     host.parts += port
     host.lines.append(_contact(f"{identity}.back_holds_automation_out", back.identity, head.identity))
+    import cv_override
+    for name, label, lines in (("cv_voices", "VOICES", [f"V{k + 1} {f}" for k in range(mc.VOICES)
+                                                        for f in ("PITCH", "GATE", "VEL")]),
+                               ("cv_controls", "CONTROLS", list(mc.CONTROL_LINES))):
+        at = automation._free_spot(host, back, half=DB25_HALF)
+        if at is None:
+            raise ValueError(f"{identity}: no room on the back for {label}")
+        parts = cv_override.port(f"{identity}.{name}", at, controls=lines, label=label)
+        parts[0].attributes.update({"flow": "out", "part_role_note": "CV out (cv_override's pinout)",
+                                    "protocol": "CV out: 0 .. 10 V; pitch 1 V an octave from C1, gates 10 V"})
+        for k in ("unplugged_v", "pull_ohm", "sense_below_v"):
+            parts[0].attributes.pop(k, None)
+        host.parts += parts
+        host.lines.append(_contact(f"{identity}.back_holds_{name}", back.identity, parts[0].identity))
     bits = [(int(lane_channel) >> b) & 1 for b in range(6)]
     host.parts += adjusters.recessed_dip(f"{identity}.lane_1_channel", (px + 3 * DIN_PITCH + 0.052, py - 0.004, bz),
                                          column="lane_1_channel_setting", label="LANE CH", bits=bits)
