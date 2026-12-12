@@ -115,15 +115,16 @@ worth watching, and nothing stops a later server from taking more on.
 ## Behaviour on chips (fab_chips.py, fab_kpath.py)
 
 The etcher and assembler each have a controller board (`fab_chips.etcher_machine()`, `assembler_machine()`, pcb
-boards) with three python chips in sockets, pure functions whose arguments are their pins, run each 0.1 s tick by
-`pcb.tick` as nodus's Python row would run them. The chip programmer can replace any of them with a compiled chip of
-the same pinout, in the design and in a deployed unit.
+boards) with three chips in sockets, run each 0.1 s tick by `pcb.tick`: two nodus chips (kpath's planner and
+step-tape runner, run through the table's direct runner hook on the fields as they are) and one python chip (the
+firmware, scalar pins). Files never travel on a wire: PUT /job stores them in the controller's job store and the
+planner is handed the job's number. The chip programmer can replace any chip with another of the same pinout.
 
-- `cam` (planner): reads the job's files as the network board hands them over (drill file, placement file, the
+- `cam` (nodus: kpath toolpath planner, fires on request): reads the job's files from the controller's job store by job number (drill file, placement file, the
   copper layer's pad flashes by their Gerber X2 TO.P pin attributes, the board edge, the feeder setup file) and
-  writes a kpath step tape: nodus kpath's StepTape layout under its core metric schema v0.1 (per-axis deltas;
+  writes a kpath step tape (an f64 tensor): nodus kpath's StepTape layout under its core metric schema v0.1 (per-axis deltas;
   dt, feed_rate, interp_mode, tool_mode, tool_id, tool_power, sync_id, token_id), coordinated trapezoidal moves.
-- `motion`: runs the tape on the axes a tick at a time, exactly (EASE_IN, LINEAR, EASE_OUT steps), stopping on an
+- `motion` (nodus: kpath step-tape runner): runs the tape (an f64 field) on the axes a tick at a time, exactly (EASE_IN, LINEAR, EASE_OUT steps), stopping on an
   event step until it is acknowledged. The same chip on both machines.
 - `firmware`: buttons' rising edges start operations (latching the axes and knob settings for the planner);
   events are acknowledged when sensors agree (a pick waits 0.5 s for the vacuum switch, then lights HOLD).

@@ -1,18 +1,21 @@
 """The etcher's and the assembler's controller boards: their chips and the traces between them.
 
-Each machine's behaviour is three chips in sockets on its controller board, each a pure function whose arguments
-are its pins (pcb.py: a python chip, run by nodus's interpreted Python row; the chip programmer can replace any of
-them, in the design and in a deployed unit, with a compiled one of the same pinout):
+Each machine's behaviour is three chips in sockets on its controller board (the chip programmer can replace any of
+them, in the design and in a deployed unit, with another of the same pinout):
 
-  cam       the planner: the job's files (as the network board hands them over, serial lines) and the operation
-            asked for, in; a kpath step tape (fab_kpath) out. Nothing in it knows one board: it reads the drill
-            file, the placement file, the copper's pad flashes (Gerber X2 TO.P), the board's edge, and the
-            feeder setup, and plans coordinated moves at the machine's limits.
-  motion    the motion controller: runs a kpath tape on the machine's axes, a period at a time, exactly; stops on
+  cam       nodus: kpath's toolpath planner. Fires when an operation is asked for: reads the job's files from the
+            controller's job store (the network board put them there on PUT /job; the chip is handed the job's
+            number, never the files over a wire) and writes a kpath step tape (fab_kpath), an f64 field. Nothing
+            in it knows one board: it reads the drill file, the placement file, the copper's pad flashes (Gerber
+            X2 TO.P), the board's edge and the feeder setup, and plans coordinated moves at the machine's limits.
+  motion    nodus: kpath's step-tape runner: the tape on the machine's axes, a period at a time, exactly; stops on
             an event step and raises it until acknowledged. The same chip on both machines.
-  firmware  the front panel and the sequence: a button's edge starts an operation (latching where the axes are
-            and the knob settings for the planner), events are acknowledged when the sensors agree (a pick waits
-            for the vacuum switch), lamps show what runs, HOLD shows a wait.
+  firmware  python, scalar pins: the front panel and the sequence: a button's edge starts an operation (latching
+            where the axes are and the knob settings for the planner), events are acknowledged when the sensors
+            agree (a pick waits for the vacuum switch), lamps show what runs, HOLD shows a wait.
+
+`runners(store)` gives the table's runners for the two nodus chips here (pcb.tick's direct hook), working on the
+fields as they are: no packing, nothing pretending to be a Python row.
 
 What the tools do to the workpiece is the machine's physics, not a chip (fab_process): a hole is where the bit
 plunged, a part goes where the nozzle let it go.
@@ -20,7 +23,6 @@ plunged, a part goes where the nozzle let it go.
 from __future__ import annotations
 
 import csv
-import functools
 import io
 import math
 import re
@@ -29,8 +31,7 @@ import fab_kpath as kp
 import pcb
 
 # --------------------------------------------------------------------------------------------- signals
-FILE = pcb.Signal("u8", frame=65536, rate_hz=1.0, meaning="file", serial=True)
-TAPE = pcb.Signal("f64", frame=120000, rate_hz=1.0, meaning="kpath-tape", serial=True)
+TAPE = pcb.Signal("f64", frame=120000, rate_hz=1.0, meaning="kpath-tape")   # the step tape tensor (fab_kpath)
 PERIOD_S = 0.1                                       # the controller table's tick
 CTRL = pcb.Signal("f64", rate_hz=1.0 / PERIOD_S, meaning="control")
 INT = pcb.Signal("i32", rate_hz=1.0 / PERIOD_S, meaning="control")
@@ -78,8 +79,8 @@ RESERVOIRS = ("developer", "etchant", "rinse")       # the etcher's tool_id when
 _XY = re.compile(r"X(-?\d+)Y(-?\d+)D0([123])")
 
 
-def _text(line):
-    return bytes(line).rstrip(b"\0").decode("utf-8", "replace")
+def _text(text):
+    return text or ""
 
 
 def edge_size(edge):
@@ -155,7 +156,6 @@ def _at_source(tool, x, z):
     return {"hx": x - TOOL_DX[tool], "hz": z - HEAD_DZ}
 
 
-@functools.lru_cache(maxsize=16)
 def _plan_assembler(drill, centroid, edge, copper, setup, op, request, item, origin, speed, lim):
     v_xy, a_xy, v_down, a_down, feed = lim
     scale = 0.25 + 1.5 * speed
@@ -233,19 +233,9 @@ def _plan_assembler(drill, centroid, edge, copper, setup, op, request, item, ori
     return t.pack(), len(t.steps)
 
 
-def assembler_cam(drill, centroid, edge, copper, setup, op, request, item, origin, speed,
-                  v_xy, a_xy, v_down, a_down, feed):
-    """The assembler's planner. op: 0 none, else ASM_OPS index + 1; item: the placement file's row (pick,
-    solder). Returns (tape, steps, parts)."""
-    if op == 0 or request == 0:
-        return b"", 0, len(placements(centroid)) if centroid else 0
-    tape, steps = _plan_assembler(bytes(drill), bytes(centroid), bytes(edge), bytes(copper), bytes(setup),
-                                  int(op), int(request), int(item), tuple(round(v, 9) for v in _lanes(origin)),
-                                  round(float(speed), 6), (v_xy, a_xy, v_down, a_down, feed))
-    return tape, steps, len(placements(centroid))
+ASM_FILES = {"drill": ".drl", "centroid": "-pos.csv", "edge": "-Edge_Cuts.gbr", "copper": "-F_Cu.gbr"}
 
 
-@functools.lru_cache(maxsize=16)
 def _plan_etcher(edge, op, request, origin, temp, lim):
     v_door, v_pump, v_head, a_head = lim
     t = kp.Tape(("door", "level", "hx", "hz"), origin, serial=request)
@@ -291,28 +281,18 @@ def _plan_etcher(edge, op, request, origin, temp, lim):
     return t.pack(), len(t.steps)
 
 
-def etcher_cam(edge, op, request, origin, temp, v_door, v_pump, v_head, a_head):
-    """The etcher's planner: (tape, steps)."""
-    if op == 0 or request == 0:
-        return b"", 0
-    return _plan_etcher(bytes(edge), int(op), int(request), tuple(round(v, 9) for v in _lanes(origin)),
-                        round(float(temp), 6), (v_door, v_pump, v_head, a_head))
+ETCH_FILES = {"edge": "-Edge_Cuts.gbr"}
 
 
-# --------------------------------------------------------------------------------------------- the motion chip
-@functools.lru_cache(maxsize=4)
-def _tape(data):
-    return kp.unpack(data)
-
-
-def motion(tape, ack, hold, cursor, t_in, base, serial, period_s):
-    """Run the tape `period_s` further. State: the step (cursor), the time into it, where the axes were when it
-    began (base), the tape's serial. Out: where the axes are, the event raised (0: none) and its token, the
-    tool's channels, busy."""
-    base = _lanes(base)
-    got = _tape(bytes(tape)) if tape else None
+# --------------------------------------------------------------------------------------------- the nodus chips
+def run_tape(tape, ack, hold, cursor, t_in, base, serial, period_s):
+    """kpath's step-tape runner, a period: (pos, event, token, tool_mode, tool_id, tool_power, busy, cursor, t_in,
+    base, serial). State: the step (cursor), the time into it, where the axes were when it began (base), the
+    tape's serial."""
+    base = list(base)
+    got = kp.unpack(tape)
     if got is None:
-        return _packed(base), 0, 0, 0, 0, 0.0, False, cursor, t_in, _packed(base), serial
+        return base, 0, 0, 0, 0, 0.0, False, cursor, t_in, base, serial
     tser, a, s, deltas, ch = got
     if tser != serial:                                     # a new tape: from its first step, from here
         cursor, t_in, serial = 0, 0.0, tser
@@ -329,7 +309,7 @@ def motion(tape, ack, hold, cursor, t_in, base, serial, period_s):
         if t_in + left >= dt:
             left -= dt - t_in
             for k in range(a):
-                base[k] += deltas[k][cursor]
+                base[k] += float(deltas[k][cursor])
             cursor, t_in = cursor + 1, 0.0
             continue
         t_in += left
@@ -338,10 +318,72 @@ def motion(tape, ack, hold, cursor, t_in, base, serial, period_s):
     pos = list(base)
     if cursor < s and not ch["sync_id"][cursor] and ch["dt"][cursor] > 0:
         f = kp.fraction(int(ch["interp_mode"][cursor]), t_in / ch["dt"][cursor])
-        pos = [base[k] + deltas[k][cursor] * f for k in range(a)]
+        pos = [base[k] + float(deltas[k][cursor]) * f for k in range(a)]
     busy = cursor < s
-    return (_packed(pos), event, token, int(ch["tool_mode"][k_ch]) if busy else 0, int(ch["tool_id"][k_ch]),
-            float(ch["tool_power"][k_ch]) if busy else 0.0, busy, cursor, t_in, _packed(base), serial)
+    return (pos, event, token, int(ch["tool_mode"][k_ch]) if busy else 0, int(ch["tool_id"][k_ch]),
+            float(ch["tool_power"][k_ch]) if busy else 0.0, busy, cursor, t_in, base, serial)
+
+
+NO_TAPE = kp.np.zeros(0)
+
+
+class JobStore:
+    """The controller's job store: the network board writes a job's files here on PUT /job and hands the planner
+    the job's number."""
+
+    def __init__(self):
+        self.jobs = {}
+
+    def put(self, files: dict) -> int:
+        n = len(self.jobs) + 1
+        self.jobs[n] = dict(files)
+        return n
+
+    def get(self, n):
+        return self.jobs.get(int(n), {})
+
+
+def runners(store: JobStore, setup=""):
+    """The table's runners for the controller's nodus chips (pcb.tick's direct hook): the planner, which fires
+    only when its request changes, and the tape runner."""
+    planned = {}
+
+    def cam(chip, read, inputs):
+        key = (int(read("job")), int(read("op")), int(read("request")))
+        is_asm = any(p.name == "item" for p in chip.pins)
+        if is_asm:
+            key += (int(read("item")),)
+        if key in planned:
+            return planned[key]
+        files = store.get(key[0])
+        op, request = key[1], key[2]
+        origin = tuple(read("origin"))
+        lim = tuple(chip.settings.values())
+        if is_asm:
+            parts = len(placements(files.get("centroid", "")))
+            if op == 0 or request == 0 or not files:
+                out = {"tape": NO_TAPE, "steps": 0, "parts": parts}
+            else:
+                tape, steps = _plan_assembler(files["drill"], files["centroid"], files["edge"], files["copper"],
+                                              setup, op, request, key[3], origin, float(read("speed")), lim)
+                out = {"tape": tape, "steps": steps, "parts": parts}
+        elif op == 0 or request == 0 or not files:
+            out = {"tape": NO_TAPE, "steps": 0}
+        else:
+            tape, steps = _plan_etcher(files["edge"], op, request, origin, float(read("temp")), lim)
+            out = {"tape": tape, "steps": steps}
+        planned.clear()                                    # it holds only its latest plan
+        planned[key] = out
+        return out
+
+    def motion(chip, read, inputs):
+        names = ("pos", "event", "token", "tool_mode", "tool_id", "tool_power", "busy", "cursor", "t_in", "base",
+                 "serial")
+        got = run_tape(read("tape"), read("ack"), read("hold"), int(read("cursor")), float(read("t_in")),
+                       read("base"), int(read("serial")), chip.settings["period_s"])
+        return dict(zip(names, got))
+
+    return {"cam": cam, "motion": motion}
 
 
 # --------------------------------------------------------------------------------------------- the firmware
@@ -414,19 +456,18 @@ def _pins(spec):
 
 def assembler_machine() -> pcb.Machine:
     A = LANES(3)
-    cam = pcb.Chip("cam", "python", _pins([
-        ("drill", "in", FILE), ("centroid", "in", FILE), ("edge", "in", FILE), ("copper", "in", FILE),
-        ("setup", "in", FILE), ("op", "in", INT), ("request", "in", INT), ("item", "in", INT),
+    cam = pcb.Chip("cam", "nodus", _pins([
+        ("job", "in", INT), ("op", "in", INT), ("request", "in", INT), ("item", "in", INT),
         ("origin", "in", A), ("speed", "in", CTRL),
         ("tape", "out", TAPE), ("steps", "out", INT), ("parts", "out", INT)]),
-        source="fab_chips:assembler_cam",
+        source="kpath.toolpath_planner (kpath_toolpath_solver): drill, rivet, pick-place, solder plans",
         settings={"v_xy": 0.20, "a_xy": 2.0, "v_down": 2.0, "a_down": 30.0, "feed": 0.20})
-    mot = pcb.Chip("motion", "python", _pins([
+    mot = pcb.Chip("motion", "nodus", _pins([
         ("tape", "in", TAPE), ("ack", "in", INT), ("hold", "in", BIT),
         ("pos", "out", A), ("event", "out", INT), ("token", "out", INT), ("tool_mode", "out", INT),
         ("tool_id", "out", INT), ("tool_power", "out", CTRL), ("busy", "out", BIT),
         ("cursor", "state", INT), ("t_in", "state", CTRL), ("base", "state", A), ("serial", "state", INT)]),
-        source="fab_chips:motion", settings={"period_s": PERIOD_S})
+        source="kpath.step_tape_runner", settings={"period_s": PERIOD_S})
     fw = pcb.Chip("firmware", "python", _pins([
         ("home", "in", BIT), ("drill", "in", BIT), ("pick", "in", BIT), ("solder", "in", BIT),
         ("print_", "in", BIT), ("event", "in", INT), ("token", "in", INT), ("at", "in", INT),
@@ -451,16 +492,16 @@ def assembler_machine() -> pcb.Machine:
 
 def etcher_machine() -> pcb.Machine:
     A = LANES(4)
-    cam = pcb.Chip("cam", "python", _pins([
-        ("edge", "in", FILE), ("op", "in", INT), ("request", "in", INT), ("origin", "in", A), ("temp", "in", CTRL),
+    cam = pcb.Chip("cam", "nodus", _pins([
+        ("job", "in", INT), ("op", "in", INT), ("request", "in", INT), ("origin", "in", A), ("temp", "in", CTRL),
         ("tape", "out", TAPE), ("steps", "out", INT)]),
-        source="fab_chips:etcher_cam", settings={"v_door": 40.0, "v_pump": 0.0175, "v_head": 0.10, "a_head": 1.0})
-    mot = pcb.Chip("motion", "python", _pins([
+        source="kpath.toolpath_planner (kpath_toolpath_solver): UV raster, pump and soak plans", settings={"v_door": 40.0, "v_pump": 0.0175, "v_head": 0.10, "a_head": 1.0})
+    mot = pcb.Chip("motion", "nodus", _pins([
         ("tape", "in", TAPE), ("ack", "in", INT), ("hold", "in", BIT),
         ("pos", "out", A), ("event", "out", INT), ("token", "out", INT), ("tool_mode", "out", INT),
         ("tool_id", "out", INT), ("tool_power", "out", CTRL), ("busy", "out", BIT),
         ("cursor", "state", INT), ("t_in", "state", CTRL), ("base", "state", A), ("serial", "state", INT)]),
-        source="fab_chips:motion", settings={"period_s": PERIOD_S})
+        source="kpath.step_tape_runner", settings={"period_s": PERIOD_S})
     fw = pcb.Chip("firmware", "python", _pins([
         ("expose", "in", BIT), ("develop", "in", BIT), ("etch", "in", BIT), ("rinse", "in", BIT),
         ("drain", "in", BIT), ("loaded", "in", INT), ("busy", "in", BIT), ("steps", "in", INT), ("pos", "in", A),

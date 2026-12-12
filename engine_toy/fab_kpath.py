@@ -2,7 +2,7 @@
 
 The layout is nodus kpath's StepTape (include/common/tensors/abstraction/kpath/kpath_tape.h) under its core metric
 schema v0.1 (kpath_schema.h, MetricSchema::MakeCoreV01): per-axis deltas a step, structure-of-arrays, and per-step
-channels. A tape travels between chips as one serial f64 line:
+channels. A tape is one f64 tensor, a field of the controller's table the planner writes and the motion chip reads:
 
     [magic 'KPTP', version, axis_count A, step_count S, serial]
     axis_delta[A][S]                          how far each axis moves in the step
@@ -27,7 +27,8 @@ joint space under one speed profile, as a CNC's linear interpolation does.
 from __future__ import annotations
 
 import math
-import struct
+
+import numpy as np
 
 MAGIC, VERSION = float(0x4B505450), 1.0
 CHANNELS = ("dt", "feed_rate", "interp_mode", "tool_mode", "tool_id", "tool_power", "sync_id", "token_id")
@@ -90,25 +91,25 @@ class Tape:
     def event(self, sync, token=0):
         self._step([0.0] * len(self.axes), 0.0, 0.0, LINEAR, sync, token)
 
-    def pack(self) -> bytes:
+    def pack(self) -> np.ndarray:
         a, s = len(self.axes), len(self.steps)
-        out = [MAGIC, VERSION, float(a), float(s), float(self.serial)]
+        out = np.empty(HEADER + (a + len(CHANNELS)) * s)
+        out[:HEADER] = (MAGIC, VERSION, a, s, self.serial)
         for k in range(a):
-            out += [st[0][k] for st in self.steps]
-        for c in CHANNELS:
-            out += [float(st[1][c]) for st in self.steps]
-        return struct.pack(f"<{len(out)}d", *out)
+            out[HEADER + k * s:HEADER + (k + 1) * s] = [st[0][k] for st in self.steps]
+        for j, c in enumerate(CHANNELS):
+            out[HEADER + (a + j) * s:HEADER + (a + j + 1) * s] = [st[1][c] for st in self.steps]
+        return out
 
 
-def unpack(data: bytes):
-    """(serial, axis_count, step_count, deltas[A][S], channels{name: [S]}) or None for an empty line."""
-    if len(data) < 8 * HEADER:
+def unpack(tape):
+    """(serial, axis_count, step_count, deltas[A][S], channels{name: [S]}) or None for no tape."""
+    if tape is None or len(tape) < HEADER:
         return None
-    head = struct.unpack_from("<5d", data)
-    if head[0] != MAGIC:
+    if tape[0] != MAGIC:
         raise ValueError("not a kpath tape")
-    a, s, serial = int(head[2]), int(head[3]), int(head[4])
-    body = struct.unpack_from(f"<{(a + len(CHANNELS)) * s}d", data, 8 * HEADER)
+    a, s, serial = int(tape[2]), int(tape[3]), int(tape[4])
+    body = tape[HEADER:]
     deltas = [body[k * s:(k + 1) * s] for k in range(a)]
     ch = {c: body[(a + j) * s:(a + j + 1) * s] for j, c in enumerate(CHANNELS)}
     return serial, a, s, deltas, ch
@@ -124,6 +125,6 @@ def fraction(interp, u):
     return u
 
 
-def duration(data: bytes) -> float:
-    t = unpack(data)
-    return sum(t[4]["dt"]) if t else 0.0
+def duration(tape) -> float:
+    t = unpack(tape)
+    return float(np.sum(t[4]["dt"])) if t else 0.0

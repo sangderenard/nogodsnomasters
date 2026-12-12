@@ -72,10 +72,12 @@ class Machine:
     ops = ()
     buttons_pin = ()
 
-    def __init__(self, bus, name, controller: pcb.Machine, axes):
+    def __init__(self, bus, name, controller: pcb.Machine, axes, setup=""):
         self.bus, self.name = bus, name
         self.controller = controller
         pcb.check_python_chips(controller)
+        self.store = fc.JobStore()                          # the controller's job store
+        self.runners = fc.runners(self.store, setup)
         self.fields = {}
         self.inputs = {}
         self.controls = {}
@@ -126,7 +128,7 @@ class Machine:
             self._clock -= fc.PERIOD_S
             self._panel()
             before = self.fields.get("firmware.request", 0)
-            pcb.tick(self.controller, self.fields, self.inputs, {})
+            pcb.tick(self.controller, self.fields, self.inputs, self.runners)
             self.physics(fc.PERIOD_S)
             if self.fields.get("firmware.request", 0) != before:    # the press was taken: the button lets go
                 for b in self.ops:
@@ -153,10 +155,9 @@ class Machine:
         return "waiting"
 
     def progress(self):
-        tape = self.fields.get("cam.tape")
-        if not self.running or not tape:
+        t = kp.unpack(self.fields.get("cam.tape"))
+        if not self.running or t is None:
             return 0.0
-        t = kp.unpack(tape)
         cur = int(self.fields.get("motion.cursor", 0))
         done = sum(t[4]["dt"][:cur]) + float(self.fields.get("motion.t_in", 0.0))
         return done / max(sum(t[4]["dt"]), 1e-9)
@@ -165,7 +166,7 @@ class Machine:
         fault = {0: "", 1: "every part is done", 2: "nothing to do"}.get(int(self.fields.get("firmware.fault", 0)), "")
         tape = self.fields.get("cam.tape")
         left = 0.0
-        if self.running and tape:
+        if self.running and tape is not None and len(tape):
             left = kp.duration(tape) * (1.0 - self.progress())
         return {"machine": self.name, "running": self.running or "", "left_s": round(left, 1),
                 "fault": self.world_fault or fault, "holding": self.holding,
@@ -193,8 +194,13 @@ class Machine:
     def physics(self, dt):
         pass
 
-    def _file(self, path, suffix):
-        return self.bus.store.get(f"{path}{suffix}").encode()
+    def _take_job(self, path, files):
+        """The network board's PUT /job: the job's files from the server's disk into the controller's job store,
+        the planner handed the job's number."""
+        name = path.rstrip("/").rsplit("/", 1)[-1]
+        got = {k: self.bus.store.get(f"{path}/{name}{suffix}") for k, suffix in files.items()}
+        self.inputs["cam.job"] = self.store.put(got)
+        return got
 
 
 def _edge(disk, path, name):
@@ -232,8 +238,8 @@ class Etcher(Machine):
             self.world_fault = "job: no blanks"
             return
         name = path.rstrip("/").rsplit("/", 1)[-1]
-        self.inputs["cam.edge"] = self._file(path, f"/{name}-Edge_Cuts.gbr")
-        self.size_mm = fc.edge_size(self.inputs["cam.edge"])
+        files = self._take_job(path, fc.ETCH_FILES)
+        self.size_mm = fc.edge_size(files["edge"])
         self.board = Workpiece(name, path)
         w, h = self.size_mm
         self.board.dose = np.zeros((max(1, int(math.ceil(h / 2))), max(1, int(math.ceil(w / 2)))))
@@ -292,13 +298,13 @@ class Assembler(Machine):
     ops = fc.ASM_OPS
 
     def __init__(self, bus):
-        super().__init__(bus, "assembler", fc.assembler_machine(), ("hx", "hz", "down"))
+        self.setup = feeder_setup(bus.stock)                # the feeder setup file, as the operator kitted it
+        super().__init__(bus, "assembler", fc.assembler_machine(), ("hx", "hz", "down"), setup=self.setup)
         self.carrying = None
         self.solder_mm = 0.0
         self.size_mm = (100.0, 100.0)
         self.controls.update(speed=0.5, iron=0.7)
         self.hits, self.parts, self.pads_of = [], [], {}
-        self.inputs["cam.setup"] = feeder_setup(bus.stock).encode()
 
     def home_axes(self):
         return [fc.PARK[0], fc.PARK[1], 0.0]
@@ -325,14 +331,12 @@ class Assembler(Machine):
         self.inputs["firmware.vacuum"] = 1 if self.carrying else 0
 
     def load(self, path):
-        name = path.rstrip("/").rsplit("/", 1)[-1]
-        for pin, suffix in (("drill", f"/{name}.drl"), ("centroid", f"/{name}-pos.csv"),
-                            ("edge", f"/{name}-Edge_Cuts.gbr"), ("copper", f"/{name}-F_Cu.gbr")):
-            self.inputs[f"cam.{pin}"] = self._file(path, suffix)
-        self.size_mm = fc.edge_size(self.inputs["cam.edge"])
-        self.hits = fc.drill_hits(self.inputs["cam.drill"])
-        self.parts = fc.placements(self.inputs["cam.centroid"])
-        self.pads_of = fc.pad_flashes(self.inputs["cam.copper"])
+        files = self._take_job(path, fc.ASM_FILES)
+        # what the machine's physics needs to know of the board: where its holes, parts and pads are
+        self.size_mm = fc.edge_size(files["edge"])
+        self.hits = fc.drill_hits(files["drill"])
+        self.parts = fc.placements(files["centroid"])
+        self.pads_of = fc.pad_flashes(files["copper"])
 
     @property
     def order(self):
@@ -377,7 +381,7 @@ class Assembler(Machine):
             return
         if sync == fc.E_TAKE and down and self.carrying is None:
             _xy, (x, z) = self.tip("pick")
-            spot = self._near([(fx, fz, key) for key, fx, fz in fc.feeder_setup(self.inputs["cam.setup"])],
+            spot = self._near([(fx, fz, key) for key, fx, fz in fc.feeder_setup(self.setup)],
                               (x, z), 0.003)
             if spot is not None and self.bus.stock.take(spot[2]):
                 self.carrying = spot[2]
