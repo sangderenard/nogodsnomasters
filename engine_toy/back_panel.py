@@ -71,13 +71,14 @@ def back_jacks(machine):
     return back, out
 
 
-def design(identity, jacks, floor=None):
+def design(identity, jacks, floor=None, extend=0.0):
     """The back board: (Design, origin x (the board's right edge seen from inside, m), origin y, ribbon lines).
-    Seen from inside the case the back runs the other way, so local x runs along -X."""
+    Seen from inside the case the back runs the other way, so local x runs along -X. `extend` (m) lengthens the
+    board past its last jack, for a header that finds no room among few jacks."""
     xs = [j[2] for j in jacks]
     ys = [j[3] for j in jacks]
     reach = {"bnc": 0.0075, "rca": 0.0065, "dsub": 0.022}
-    x_lo = min(j[2] - reach[j[1]] for j in jacks)
+    x_lo = min(j[2] - reach[j[1]] for j in jacks) - extend
     x_hi = max(j[2] + reach[j[1]] for j in jacks)
     y_lo, y_hi = min(ys) - 0.0085, max(ys) + 0.0085
     ox, oy = x_hi + 1e-3 * MARGIN, y_lo - 1e-3 * MARGIN
@@ -116,7 +117,13 @@ def design(identity, jacks, floor=None):
     size = synth_panel._header_size(len(lines))
     lines += ["GND"] * (size - len(lines))
     hdr = synth_panel.idc_fine(size)
-    hx, hy = synth_panel._header_spot(comps, hdr, lines, nets, [], w, h)
+    try:
+        hx, hy = synth_panel._header_spot(comps, hdr, lines, nets, [], w, h)
+    except ValueError:
+        if extend > 0.08:
+            raise
+        # a jack or two leave no room beside them: run the board on past them, a header's length at a time
+        return design(identity, jacks, floor, extend + 1e-3 * (2 * hdr.body[0] + 2 * (1.3 + 2.3)))
     comps.append(bl.Component("P1", hdr, f"RIBBON {size} MAIN", None, kind="header", side="bottom", fixed=(hx, hy)))
     for pin, nm in enumerate(lines, start=1):
         net(nm, "P1", pin)

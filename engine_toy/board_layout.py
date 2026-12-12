@@ -23,7 +23,10 @@ from __future__ import annotations
 import csv
 import heapq
 import io
+import hashlib
 import os
+import pickle
+from pathlib import Path
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -360,7 +363,40 @@ def fit_holes(design: Design, extra=(), net="GND"):
     return pts
 
 
+#: a routed board is kept here by its design: the first build routes, the rest read back. Bump ROUTE_VERSION when
+#: the router changes what it draws.
+ROUTE_DIR = Path(__file__).resolve().parent / "baked_boards"
+ROUTE_VERSION = 1
+
+
+def _design_key(design: Design, passes: int) -> str:
+    comps = [(c.ref, c.value, c.kind, getattr(c, "side", None), c.at, getattr(c, "fixed", None),
+              [(p.number, p.x, p.y, p.size, getattr(p, "h", None), p.drill, getattr(p, "square", None))
+               for p in c.footprint.pads]) for c in design.components]
+    blob = repr((ROUTE_VERSION, passes, design.name, design.width, design.height, comps,
+                 sorted((k, sorted(map(tuple, v))) for k, v in design.nets.items()),
+                 design.keepout, design.rules, sorted(design.planes.items())))
+    return hashlib.sha1(blob.encode()).hexdigest()[:20]
+
+
 def route(design: Design, passes: int = 5) -> Job:
+    """`_route`, kept in ROUTE_DIR by the design: the first call routes, the rest read back."""
+    path = ROUTE_DIR / f"{_design_key(design, passes)}.pkl"
+    if path.exists():
+        with open(path, "rb") as f:
+            job = pickle.load(f)
+        job.design = design
+        return job
+    job = _route(design, passes)
+    ROUTE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp")
+    with open(tmp, "wb") as f:
+        pickle.dump(job, f)
+    os.replace(tmp, path)
+    return job
+
+
+def _route(design: Design, passes: int = 5) -> Job:
     """Rip up and retry: each pass routes the nets that failed last time first, and the best pass is kept."""
     first, best = [], None
     for _ in range(passes):

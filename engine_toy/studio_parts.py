@@ -243,5 +243,19 @@ def instrument_builders() -> dict:
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
             **amplifier_parts.AMPLIFIER_PARTS, **lcd_display.LCD_PARTS, **vu_meter_parts.VU_METER_PARTS,
             **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}
-    # every machine with controls servo'd, its automation port on its back
-    return {k: (lambda b=b: automation.fit(b())) for k, b in found.items()}
+    # every machine with controls servo'd, its automation port on its back, its back jacks and front controls on
+    # boards of their own (routed once, then read back from board_layout.ROUTE_DIR)
+    return {k: (lambda b=b: _with_boards(automation.fit(b()))) for k, b in found.items()}
+
+
+def _with_boards(m):
+    import back_panel
+    import front_panel
+    if getattr(m, "parts", None) is None:          # an assembled configuration: its machines carry their own
+        return m
+    for fit in (front_panel.fit, back_panel.fit):
+        try:
+            fit(m)
+        except (ValueError, StopIteration):
+            pass                    # no panel of that kind, or nothing a board could hold
+    return m

@@ -42,3 +42,4 @@ cable_bakes/
 
 # routed board layouts (fabricator.own_boards): rebuilt on demand
 board_bakes/
+baked_boards/
