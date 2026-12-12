@@ -449,6 +449,9 @@ def ups(model="ups-1500-vrla", *, mode="ONLINE", avr=True, colour="blue", load=0
            battery=battery, line_v=line_v)
     # ---- the back
     _back(m, ident, spec, room, inlet_at, 0.5 * depth)
+    # ---- the power harnesses between the cord, the boards and the outlets
+    import ups_harness
+    ups_harness.fit(m, ident, room)
     # ---- the schematic: every component on the boards a part of this mesh
     import ups_schematic
     ups_schematic.annotate(m, model, spec)
