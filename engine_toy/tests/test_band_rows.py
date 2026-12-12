@@ -101,3 +101,44 @@ def test_the_fftfree_configs_ask_for_complex_forward_and_overlap_add_inverse():
     assert fwd[21] == 0 and fwd[30] == 0 and fwd[4] == 0
     assert inv[3] == 10 and inv[4] == 1 and inv[30] == 1 and inv[34] == inv[31] and inv[38] == 1
     assert fs.fftfree_config(1024) == fs.fftfree_config(1024, magnitudes=True)   # the analyser's unchanged
+
+
+def fir_split(signal, levels=None):
+    """The linear-phase splitter run sample by sample -> [samples, bands]."""
+    src, inputs, outputs, shapes = br._fir_split_source(RATE)
+    ns = {"AbstractTensor": AT}
+    exec(src, ns)
+    row = ns["fir_split_row"]
+    n = len(br.CENTRES)
+    levels = np.ones(n) if levels is None else np.asarray(levels, float)
+    const = {k: T(v) for k, v in br.fir_constants(RATE).items()}
+    states = [a for a in inputs if a.startswith(("d_", "e_"))]
+    z = {a: T(np.zeros(shapes[a][0])) for a in states}
+    out = []
+    for x in signal:
+        args = {"input": T([x]), "input_level": T([1.0]),
+                **{f"band_{j + 1}_level": T([levels[j]]) for j in range(n)}, **const, **z}
+        res = row(*(args[a] for a in inputs))
+        out.append([float(_np(r)[0]) for r in res[:n]])
+        z = dict(zip(states, res[n:]))
+    return np.array(out)
+
+
+def test_the_linear_phase_splitter_reconstructs_exactly_a_fixed_delay_late():
+    lat = br.fir_latency(RATE)
+    x = np.random.default_rng(5).normal(size=lat + 1500)
+    bands = fir_split(x)
+    assert np.max(np.abs(bands.sum(axis=1)[lat:] - x[:-lat])) < 1e-9
+    assert np.max(np.abs(bands.sum(axis=1)[:lat])) < 1e-9          # nothing before its delay
+
+
+def test_the_linear_phase_splitter_separates_cleanly():
+    lat = br.fir_latency(RATE)
+    n = lat + 4800
+    tone = np.sin(2 * np.pi * 1000.0 * np.arange(n) / RATE)
+    bands = fir_split(tone)[lat + 2400:]
+    levels = np.array([_rms(bands[:, k]) for k in range(len(br.CENTRES))])
+    assert np.argmax(levels) == 5
+    assert levels[5] > 0.8 / np.sqrt(2)          # its own band carries it (LR8 at half an octave from each crossover)
+    assert levels.max() < 1.01 / np.sqrt(2)                          # no band louder than the input
+    assert levels[3] < 2e-3 * levels[5] and levels[7] < 2e-3 * levels[5]   # two octaves off: rejected

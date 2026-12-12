@@ -73,6 +73,7 @@ KIND_PARAMETERS = {
     "sync-distributor": dict,
     "sync-distributor-rack": dict,
     "band-split": dict,
+    "fir-split": dict,
     "band-combine": dict,
     "fft-split": dict,
     "fft-combine": dict,

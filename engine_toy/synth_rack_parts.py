@@ -440,6 +440,27 @@ def band_split(*, positions=None):
     return m
 
 
+def fir_split(*, positions=None):
+    """The linear-phase band splitter: IN on the back divided into ten
+    octave bands by spectral-analyzer's perfectly reconstructing crossover
+    tree (crossover.py) run sample by sample with linear-phase FIR low
+    passes, each band to its own BAND OUT at its fader's level. It both
+    separates cleanly and reconstructs: at unity faders the bands sum to
+    the input exactly, band_rows.fir_latency() samples late."""
+    m = fader_unit("fir-split", "Linear-phase band splitter",
+                   "One input divided into ten octave bands by a linear-phase crossover tree: the "
+                   "bands separate cleanly and sum back to the input exactly, a fixed delay late.",
+                   {"module": "band_rows", "stages": ["crossover"], "rows": "sample",
+                    "nodus_row": {"row": "band_rows.fir_split_row", "batch": 1,
+                                  "request": "band_rows.row_request('fir_split_row')",
+                                  "constants": "band_rows.fir_constants()",
+                                  "work": "crossover.py's tree: a linear-phase FIR low pass a crossover, "
+                                          "the high side the delayed input less it"}},
+                   knobs=[_level("input_level", "INPUT")],
+                   rear=_band_rear("out"), positions=positions)
+    return m
+
+
 def band_combine(*, positions=None):
     """The band combiner: ten BAND INs summed to OUT, each at its fader's
     level, and a master LEVEL."""
@@ -497,6 +518,7 @@ SYNTH_RACK_PARTS = {
     "matrix-mixer": matrix_mixer,
     "triple-oscillator": triple_oscillator,
     "band-split": band_split,
+    "fir-split": fir_split,
     "band-combine": band_combine,
     "fft-split": fft_split,
     "fft-combine": fft_combine,

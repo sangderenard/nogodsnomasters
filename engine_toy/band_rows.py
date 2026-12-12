@@ -2,13 +2,20 @@
 fft_combine): AbstractTensor row functions compiled to Nodus row tools, as the tone and hot-light rows are
 (hot_light_rows.write_row_request).
 
-Two kinds of split, two machines:
+Three kinds of split, three machines:
 
   band splitter   CLEAN SEPARATION, NOT PERFECT RECONSTRUCTION. band_split_row, a lane a band (BANDS, ten octaves):
                   the input through a Butterworth band pass
                   between the band's edges, its order from the SLOPE switch (12, 24, 48 dB/oct: one, two or four
                   second-order sections a side, the rest passed through), at INPUT and the band's fader. One sample
                   a tick; each section's two transposed direct-form states are columns carried tick to tick.
+  linear-phase    PERFECT RECONSTRUCTION AND CLEAN SEPARATION, a fixed delay late. fir_split_row: crossover.py's
+  splitter        balanced tree sample by sample, each node's low pass a linear-phase FIR on crossover.py's own
+                  zero-phase Linkwitz-Riley curve (frequency-sampled, Hann-windowed, its length scaled to its
+                  crossover), the high side the node's input DELAYED to the FIR's centre less the low pass. Linear
+                  phase keeps the high side a true high pass (no band louder than its input); the subtraction keeps
+                  each node's sides summing to its delayed input exactly; each band is padded to the longest path's
+                  delay, so the ten bands at unity faders are the input `fir_latency()` samples late, to rounding.
   band combiner   band_combine_row: the ten band inputs at their faders' levels, summed, at LEVEL, inverted by
                   PHASE 180.
   FFT splitter    PERFECT RECONSTRUCTION. nodus.fftfree forward (fft_spectrogram.fftfree_config, complex half
@@ -139,7 +146,87 @@ def bin_weights(size, rate_hz, order=FFT_ORDER):
     return torch.stack(w).numpy()
 
 
-def row_request(entry, output_dir, *, size=1024, turing_root=None, backend="llvm"):
+#: the linear-phase splitter's FIR length in cycles of its crossover (a node's taps: FIR_CYCLES * rate / fc, odd)
+FIR_CYCLES = 8.0
+
+
+def fir_taps(rate_hz=48000.0, order=FFT_ORDER):
+    """Each crossover's linear-phase low pass, [taps] per crossover (index = crossover): crossover.py's zero-phase
+    Linkwitz-Riley magnitude 1/(1 + (f/fc)^order) sampled on the FIR's own grid, made real and symmetric, centred,
+    Hann-windowed and scaled to unity gain at DC. Odd lengths, so the centre is a whole sample."""
+    out = []
+    for fc in crossovers():
+        n = int(round(FIR_CYCLES * rate_hz / fc)) | 1
+        f = np.fft.rfftfreq(n, 1.0 / rate_hz)
+        h = np.fft.irfft(1.0 / (1.0 + (f / fc) ** order), n)
+        h = np.roll(h, n // 2) * np.hanning(n + 2)[1:-1]
+        out.append(h / h.sum())
+    return out
+
+
+def _fir_plan(rate_hz=48000.0):
+    """crossover.py's tree over the nine crossovers: each node (crossover index, its input expression), each
+    leaf (band index, its expression, its path delay in samples)."""
+    taps = fir_taps(rate_hz)
+    nodes, leaves = [], []
+
+    def walk(signal, xo, delay):
+        if not xo:
+            leaves.append((signal, delay))
+            return
+        mid = len(xo) // 2
+        j = xo[mid]
+        nodes.append((j, signal))
+        centre = len(taps[j]) // 2
+        walk(f"lp_{j}", xo[:mid], delay + centre)
+        walk(f"hp_{j}", xo[mid + 1:], delay + centre)
+
+    walk("x", list(range(len(CENTRES) - 1)), 0)
+    return taps, nodes, leaves
+
+
+def fir_latency(rate_hz=48000.0):
+    """The linear-phase splitter's delay (samples): its longest path's FIR centres."""
+    return max(d for _s, d in _fir_plan(rate_hz)[2])
+
+
+def _fir_split_source(rate_hz=48000.0):
+    taps, nodes, leaves = _fir_plan(rate_hz)
+    n = len(CENTRES)
+    latency = max(d for _s, d in leaves)
+    levels = [f"band_{k + 1}_level" for k in range(n)]
+    body = ["    x = input * input_level"]
+    states, outs = [], []
+    for j, signal in nodes:
+        centre = len(taps[j]) // 2
+        body += [f"    d_{j}n = AbstractTensor.cat([{signal}, d_{j}[:-1]], dim=0)",
+                 f"    lp_{j} = (d_{j}n * h_{j}).sum(dim=0, keepdim=True)",
+                 f"    hp_{j} = d_{j}n[{centre}:{centre + 1}] - lp_{j}"]
+        states.append((f"d_{j}", len(taps[j])))
+    for k, (signal, delay) in enumerate(leaves):
+        pad = latency - delay
+        if pad:
+            body += [f"    e_{k}n = AbstractTensor.cat([{signal}, e_{k}[:-1]], dim=0)"]
+            states.append((f"e_{k}", pad + 1))
+            outs.append(f"e_{k}n[{pad}:{pad + 1}] * {levels[k]}")
+        else:
+            outs.append(f"{signal} * {levels[k]}")
+    args = ["input", "input_level", *levels, *(f"h_{j}" for j, _s in nodes), *(name for name, _l in states)]
+    lines = [f"def fir_split_row({', '.join(args)}):", *body,
+             f"    return {', '.join(outs + [f'{name}n' for name, _l in states])}"]
+    shapes = {**{f"h_{j}": [len(taps[j])] for j, _s in nodes}, **{name: [length] for name, length in states},
+              **{f"{name}_next": [length] for name, length in states}}
+    outputs = tuple(f"band_{k + 1}" for k in range(n)) + tuple(f"{name}_next" for name, _l in states)
+    return "\n".join(lines) + "\n", tuple(args), outputs, shapes
+
+
+def fir_constants(rate_hz=48000.0):
+    """The linear-phase splitter's tap columns h_<crossover> at `rate_hz`."""
+    taps, nodes, _leaves = _fir_plan(rate_hz)
+    return {f"h_{j}": taps[j] for j, _s in nodes}
+
+
+def row_request(entry, output_dir, *, size=1024, rate_hz=48000.0, turing_root=None, backend="llvm"):
     """Write the Nodus row-tool request for one of this module's rows -> its path."""
     import hot_light_rows
     bands, bins = len(CENTRES), size // 2 + 1
@@ -154,6 +241,9 @@ def row_request(entry, output_dir, *, size=1024, turing_root=None, backend="llvm
                             {"re": [bands, bins], "im": [bands, bins], "weight": [bands, bins],
                              "level": [bands, 1], "master": [1]}),
     }
+    if entry == "fir_split_row":
+        source, inputs, outputs, shapes = _fir_split_source(rate_hz)
+        table[entry] = (source, inputs, outputs, 1, shapes)
     source, inputs, outputs, batch, shapes = table[entry]
     return hot_light_rows.write_row_request(entry, source, inputs, outputs, batch, output_dir,
                                             turing_root=turing_root, backend=backend, shapes=shapes)
