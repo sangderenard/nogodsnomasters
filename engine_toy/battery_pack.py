@@ -31,14 +31,14 @@ import synth_rack_parts as srp
 import ups_parts
 
 PACKS = {
-    "pack-48-vrla": dict(units=2, depth=0.50, chemistry="agm", bus_v=48.0, breaker=60,
+    "pack-48-vrla": dict(units=2, depth=0.50, chemistry="agm", bus_v=48.0, breaker=50,       # the SB50's 50 A
                          pack=dict(kind="blocks", count=8, across=2, rows=4, standing=False),
                          battery=("agm-9ah", 24, 2), for_ups="ups-1500-vrla"),
     "pack-96-vrla": dict(units=3, depth=0.70, chemistry="agm", bus_v=96.0, breaker=40,
                          pack=dict(kind="blocks", count=16, across=4, rows=4, standing=True),
                          battery=("agm-9ah", 48, 2), for_ups="ups-3000-vrla"),
-    "pack-51-lfp": dict(units=1, depth=0.55, chemistry="lifepo4", bus_v=51.2, breaker=60,
-                        pack=dict(kind="cells", series=16, parallel=3, across=8, rows=6),
+    "pack-51-lfp": dict(units=1, depth=0.55, chemistry="lifepo4", bus_v=51.2, breaker=50,
+                        pack=dict(kind="cells", series=16, parallel=3, across=12, rows=4),
                         battery=("lfp-32700", 16, 3), for_ups="ups-1000-lfp"),
 }
 for _name, _spec in PACKS.items():                 # each pack's battery in the cell law's terms

@@ -58,3 +58,16 @@ def test_a_channel_feeds_the_light_table_drive():
     _currents, gains = lts.programmed_steady_gains(doc, {0: 1.0})
     assert 0.9 < gains[0] <= 1.0
     assert drive.CHANNELS >= 1
+
+
+def test_a_bench_with_the_fft_analyser_places_its_nodus_row():
+    """The analyser's board is a Nodus row (nodus.fftfree), not a SymPy law: the bench takes it as that row."""
+    import bench_laws
+    import crt_bench
+    import lcd_display
+    rack = crt_bench.racked_bench("fft-test", "FFT test", "x", 4, [[("fft", lcd_display.fft_analyser())]], [],
+                                  cabled=False)
+    laws = bench_laws.bench_laws(rack)
+    (row,) = laws["nodus_rows"]
+    assert row["row"] == "nodus.fftfree" and row["parameters"]["fft_size"] == 2048.0
+    assert not [s for s in laws["stages"] if s[1] == "fft_spectrogram"]

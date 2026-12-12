@@ -103,7 +103,7 @@ def installed_laws(doc) -> list:
     out = []
     for n in doc["nodes"]:
         law = n.get("law")
-        if law:
+        if law and not law.get("nodus_row"):      # a Nodus row board carries no SymPy stages
             out += [(law["module"], stage) for stage in law["stages"]]
     if len(out) != len(set(out)):
         dup = sorted({s for s in out if out.count(s) > 1})

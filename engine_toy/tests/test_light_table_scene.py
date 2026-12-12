@@ -327,3 +327,16 @@ def test_the_lamp_images_its_face_where_a_traced_ray_crosses_the_axis():
     z_axis = p[1] - p[0] * out[1] / out[0]
     assert z_axis == pytest.approx(lens["image_point_m"][2], rel=1e-5)
     assert lens["image_distance_m"] > optic["focal_length_m"]
+
+
+def test_every_shape_direction_turns_with_its_placement():
+    """Lofts, folded sheets, rings and flow plates are drawn along declared directions: a turned placement
+    turns all of them (else they draw unturned among turned neighbours)."""
+    import vehicle_mesh  # noqa: F401  (the mesher that reads them)
+    quarter = np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
+    keys = ("loft_normal", "loft_u", "sheet_axis", "sheet_u", "sheet_v", "ring_axis", "flow_axis",
+            "port_direction", "lathe_axis", "keyed_axis", "drum_axis")
+    node = {k: [1.0, 0.0, 0.0] for k in keys}
+    placed = lts._placed(node, quarter, np.array([5.0, 0.0, 0.0]))
+    for k in keys:
+        assert placed[k] == pytest.approx([0.0, 0.0, -1.0]), k

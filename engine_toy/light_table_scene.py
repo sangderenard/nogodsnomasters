@@ -37,7 +37,9 @@ _POINTS_KEYS = ("vertices_m",)
 _OFFSETS_KEYS = ("panel_corners_m", "sweep_points_m")
 #: attribute keys holding a direction in the part frame
 _VECTOR_KEYS = ("direction", "axis", "annulus_axis", "drum_axis", "optical_axis", "face_normal",
-                "tangent", "joint_axis", "lathe_axis", "lathe_u", "keyed_axis", "keyed_u")
+                "tangent", "joint_axis", "lathe_axis", "lathe_u", "keyed_axis", "keyed_u",
+                "loft_normal", "loft_u", "sheet_axis", "sheet_u", "sheet_v", "ring_axis", "flow_axis",
+                "port_direction")
 
 
 @dataclass(frozen=True)
