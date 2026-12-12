@@ -605,6 +605,23 @@ def build_engine_mesh(graph: dict, crank_angle_deg: float = 0.0, covers_off: boo
     default -- to get every body there is, which is what the ray mesh and
     the damage model need: you must be able to shoot what you cannot
     see."""
+    parts = _visible_solid_parts(graph, crank_angle_deg, covers_off, breached, instance_geometry=False)
+    static = _from_parts([p for p in parts if not is_moving(p.name)], moving=False)
+    moving = _from_parts([p for p in parts if is_moving(p.name)], moving=True)
+    return static, moving
+
+
+def build_engine_mesh_instances(graph: dict, crank_angle_deg: float = 0.0, covers_off: bool = False,
+                                breached: frozenset[str] | None = None):
+    """Visible parts with shared local geometry and one transform each.
+
+    A consumer can upload or serialize each distinct `part.geometry` once.
+    Use the placement's name for material overrides, picking and state.
+    """
+    return _visible_solid_parts(graph, crank_angle_deg, covers_off, breached, instance_geometry=True)
+
+
+def _visible_solid_parts(graph, crank_angle_deg, covers_off, breached, *, instance_geometry):
     declared = declared_in_view(graph) | bodies_in_view(graph)
     # subtracted AFTER the allowlist, not from `declared` -- a hidden
     # part whose name happens to be on the keyword list would otherwise
@@ -615,12 +632,10 @@ def build_engine_mesh(graph: dict, crank_angle_deg: float = 0.0, covers_off: boo
     # "front_panel" and drew every instrument's case-to-panel joint as a
     # tube poking through its panel's face
     refused = declared_out_of_view(graph)
-    parts = [p for p in build_drivetrain_solid_parts(graph, crank_angle_deg=crank_angle_deg, covers_off=covers_off)
-             if (p.name in declared or (wanted_in_view(p.name) and p.name not in refused))
-             and p.name not in hidden]
-    static = _from_parts([p for p in parts if not is_moving(p.name)], moving=False)
-    moving = _from_parts([p for p in parts if is_moving(p.name)], moving=True)
-    return static, moving
+    return [p for p in build_drivetrain_solid_parts(graph, crank_angle_deg=crank_angle_deg, covers_off=covers_off,
+                                                    instance_geometry=instance_geometry)
+            if (p.name in declared or (wanted_in_view(p.name) and p.name not in refused))
+            and p.name not in hidden]
 
 
 def build_moving_mesh(graph: dict, crank_angle_deg: float, covers_off: bool = False, spring_style: str = "helix") -> EngineMesh:

@@ -24,6 +24,8 @@ Two kinds of shape come out of one graph, and they are NOT equally real:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
+import json
 from typing import Any
 
 import numpy as np
@@ -477,6 +479,139 @@ class SolidPart:
     declared_material: str | None = None
 
 
+@dataclass(frozen=True, eq=False)
+class SolidPartInstance:
+    """Shared local triangle soup and one physical placement.
+
+    Frame rows are the local axes in world coordinates, as for an oriented
+    box. Identity, metal finish and thermal state belong to the placement.
+    """
+
+    geometry: tuple[np.ndarray, np.ndarray]
+    frame: np.ndarray
+    translation: np.ndarray
+    thermal_group: str | None
+    name: str
+    declared_material: str | None
+
+    @property
+    def vertices(self):
+        return self.geometry[0] @ self.frame + self.translation
+
+    @property
+    def normals(self):
+        return self.geometry[1] @ self.frame
+
+
+_SHAPE_FIELDS = {
+    "ring": ("ring_axis", "ring_outer_radius_m", "ring_inner_radius_m", "ring_thickness_m"),
+    "annulus": ("annulus_axis", "outer_radius_m", "inner_radius_m", "thickness_m", "draw_segments"),
+    "panel": ("panel_corners_m", "panel_thickness_m"),
+    "folded-sheet": ("sheet_path_m", "sheet_thickness_m", "sheet_axis", "sheet_half_length_m", "sheet_u", "sheet_v"),
+    "lathe": ("lathe_axis", "lathe_u", "lathe_profile_m", "lathe_segments", "lathe_phase_deg",
+              "lathe_smooth", "lathe_lobes", "lathe_flat_m"),
+}
+_DRUM_FIELDS = ("drum_axis", "drum_radius_m", "drum_length_m", "drum_bevel_m", "drum_end_radius_m")
+_AXIAL_FIELDS = {"ring": "ring_axis", "annulus": "annulus_axis", "drum": "drum_axis"}
+_IDENTITY_FRAME = np.eye(3)
+_ORIGIN = np.zeros(3)
+_LOCAL_AXIS = (0.0, 0.0, 1.0)
+
+
+def _local_solid_node(node):
+    """Keep the declared shape inputs, moving the supplied pose out of them."""
+    shape = node.get("shape")
+    center = np.asarray(node["reference_position"], dtype=np.float64)
+    frame = _IDENTITY_FRAME
+    local = {"reference_position": (0.0, 0.0, 0.0), "shape": shape}
+    if shape in _SHAPE_FIELDS:
+        local.update((key, node[key]) for key in _SHAPE_FIELDS[shape] if key in node)
+    elif node.get("drum_axis") is not None and (shape == "drum" or node.get("body_half_extent_m") is None):
+        local.update((key, node[key]) for key in _DRUM_FIELDS if key in node)
+    elif node.get("fan_disk_radius_m") is not None:
+        local["fan_disk_radius_m"] = node["fan_disk_radius_m"]
+    else:
+        # Resolve this before dropping the identity and mass fields used by
+        # the legacy engine's unsized nodes.
+        local["body_half_extent_m"] = _body_half_extent(node).tolist()
+        if node.get("box_axes") is not None:
+            frame = np.asarray(node["box_axes"], dtype=np.float64)
+
+    if shape == "lathe":
+        axis = _normalized3(np.asarray(node["lathe_axis"], dtype=np.float64))
+        direction = node.get("lathe_u")
+        if direction is None:
+            u, v = _perpendicular_basis(axis)
+        else:
+            u = np.asarray(direction, dtype=np.float64)
+            u = u - axis * float(u @ axis)
+            if np.linalg.norm(u) < 1e-12:
+                return local, frame, center
+            u = _normalized3(u)
+            v = np.cross(axis, u)
+        frame = np.array((u, v, axis))
+        local.update(lathe_axis=_LOCAL_AXIS, lathe_u=(1.0, 0.0, 0.0))
+    elif shape in ("ring", "annulus") or "drum_axis" in local:
+        field = _AXIAL_FIELDS.get(shape, "drum_axis")
+        axis = _normalized3(np.asarray(local.get(field, (0.0, 1.0, 0.0)), dtype=np.float64))
+        # An explicitly zero-length drum uses the original tube fallback,
+        # which fixes the cross-section even when its axis is ambiguous.
+        if field == "drum_axis" and (not np.any(local[field]) or local.get("drum_length_m", 0.05) <= 0):
+            return local, frame, center
+        u, v = _perpendicular_basis(axis)
+        # The primitive's own default basis about +Z is (-X, -Y).
+        frame = np.array((-u, -v, axis))
+        local[field] = _LOCAL_AXIS
+    return local, frame, center
+
+
+class _GeometryPool:
+    """Reuse authored recipes, then intern identical vertex and normal data."""
+
+    def __init__(self):
+        self.recipes = {}
+        self.buffers = {}
+
+    def intern(self, vertices, normals):
+        vertices = np.ascontiguousarray(vertices, dtype=np.float64)
+        normals = np.ascontiguousarray(normals, dtype=np.float64)
+        digest = sha256(memoryview(vertices.ravel()).cast("B"))
+        digest.update(memoryview(normals.ravel()).cast("B"))
+        key = (vertices.shape, normals.shape, digest.digest())
+        candidates = self.buffers.setdefault(key, [])
+        for shared in candidates:
+            if np.array_equal(vertices, shared[0]) and np.array_equal(normals, shared[1]):
+                return shared
+        vertices.setflags(write=False)
+        normals.setflags(write=False)
+        shared = (vertices, normals)
+        candidates.append(shared)
+        return shared
+
+    def node(self, node, group, name, material):
+        shape = node.get("shape")
+        # Loft caps resolve tied contour points in the supplied frame and
+        # cable sweeps transport their frames along the placed polyline.
+        # Keep their original triangles and intern only identical buffers.
+        if shape in ("plate-cell", "rounded-loft", "keyed-loft", "swept-tube") or (
+            node.get("of_engine") == "agt1500-abrams-turbine" and str(shape).startswith("agt1500-")
+        ):
+            return self.resident(SolidPart(*_node_solid_geometry(node), group, name, material))
+        local, frame, center = _local_solid_node(node)
+        key = json.dumps(local, sort_keys=True, default=lambda value: value.tolist())
+        mesh = self.recipes.get(key)
+        if mesh is None:
+            mesh = self.intern(*_node_solid_geometry(local))
+            self.recipes[key] = mesh
+        return SolidPartInstance(mesh, frame, center, group, name, material)
+
+    def resident(self, part):
+        center = part.vertices[0].copy() if len(part.vertices) else _ORIGIN
+        mesh = self.intern(part.vertices - center, part.normals)
+        return SolidPartInstance(mesh, _IDENTITY_FRAME, center, part.thermal_group,
+                                 part.name, part.declared_material)
+
+
 # Real max butterfly-plate opening -- the SAME real constant engine_
 # cycle_sim.py/throttle_body.py already use for the actual airflow
 # physics (not re-derived independently; this just draws the same
@@ -545,7 +680,141 @@ def build_throttle_parts(graph: dict[str, Any], throttle_frac: float = 1.0) -> l
     return parts
 
 
-def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float = 0.0, covers_off: bool = False) -> list[SolidPart]:
+def _node_solid_geometry(node):
+    """Build the authored solid of one node in the supplied frame."""
+    center = np.array(node["reference_position"], dtype=np.float64)
+    fan_radius = node.get("fan_disk_radius_m")
+    drum_axis = node.get("drum_axis")
+    # A DECLARED SHAPE wins over everything below. The rules that
+    # follow were written for engine parts and infer a shape from
+    # which attributes happen to be present, which cannot express
+    # "this is a ring" at all and quietly drew every machine part as
+    # a box. A part that knows what shape it is should just say so.
+    shape = node.get("shape")
+    if shape == "plate-cell":
+        vertices, normals = _plate_cell_mesh(node)
+        return vertices, normals
+    if (node.get("of_engine") == "agt1500-abrams-turbine"
+            and str(shape).startswith("agt1500-")):
+        vertices, normals = _agt1500_module_geometry(node)
+        return vertices, normals
+    if shape == "ring":
+        from mesh_primitives import ring_mesh
+        ax = np.array(node.get("ring_axis", (0.0, 1.0, 0.0)), dtype=np.float64)
+        vertices, normals = ring_mesh(
+            center, ax, float(node.get("ring_outer_radius_m", 0.5)),
+            float(node.get("ring_inner_radius_m", 0.3)),
+            float(node.get("ring_thickness_m", 0.06)))
+        return vertices, normals
+    if shape == "annulus":
+        # A DISC WITH A BORE, which mesh_primitives has had all
+        # along -- `ring_mesh` is even documented as "the shape a
+        # slew bearing actually is", complete with the note that
+        # drawing one as a box gives it no hole for a round to pass
+        # through. Nothing was wired to it, so every annulus in this
+        # project drew as a box or as a ring of little boxes.
+        from mesh_primitives import ring_mesh
+        ax = np.array(node.get("annulus_axis", (0.0, 1.0, 0.0)),
+                      dtype=np.float64)
+        vertices, normals = ring_mesh(
+            center, ax,
+            float(node.get("outer_radius_m", 0.5)),
+            float(node.get("inner_radius_m", 0.2)),
+            float(node.get("thickness_m", 0.04)),
+            segments=int(node.get("draw_segments", 48)))
+        return vertices, normals
+    if shape == "panel":
+        # a thin planar polygon (a softbox's side, a diffuser): declared corners
+        from mesh_primitives import panel_mesh
+        vertices, normals = panel_mesh(center, node["panel_corners_m"],
+                                       float(node.get("panel_thickness_m", 0.0008)))
+        return vertices, normals
+    if shape in ("rounded-loft", "folded-sheet"):
+        # a panel's rounded rim swept along its section, or a sheet folded
+        # along a path (mesh_primitives): declared, never inferred
+        from mesh_primitives import folded_sheet_mesh, rounded_rect_loft_mesh
+        if shape == "rounded-loft":
+            vertices, normals = rounded_rect_loft_mesh(
+                center, node["loft_normal"], node["loft_u"], *node["loft_half_m"],
+                node["loft_radius_m"], node["loft_profile_m"], cap=bool(node.get("loft_cap")),
+                hole=node.get("loft_hole_m"))
+        else:
+            vertices, normals = folded_sheet_mesh(
+                node["sheet_path_m"], node["sheet_thickness_m"], center, node["sheet_axis"],
+                node["sheet_half_length_m"], node["sheet_u"], node["sheet_v"])
+        return vertices, normals
+    if shape == "keyed-loft":
+        # a moulded body through keyed outlines (mesh_primitives): a mains
+        # coupler's nose and grip, declared by its stations
+        from mesh_primitives import keyed_loft_mesh
+        vertices, normals = keyed_loft_mesh(center, node["keyed_axis"], node["keyed_u"],
+                                            node["keyed_stations_m"])
+        return vertices, normals
+    if shape == "swept-tube":
+        # a cable's jacket swept along its rested centreline (cable_bake):
+        # the points are offsets from the node's reference position
+        from cable_bake import cable_mesh
+        line = center + np.asarray(node["sweep_points_m"], np.float64)
+        radius = node.get("sweep_radii_m") or float(node["sweep_radius_m"])
+        vertices, normals = cable_mesh(line, radius,
+                                       int(node.get("sweep_sides", 8)))
+        return vertices, normals
+    if shape == "lathe":
+        # a turned part: its section revolved about its axis (mesh_primitives.lathe_mesh)
+        from mesh_primitives import lathe_mesh
+        vertices, normals = lathe_mesh(
+            center, node["lathe_axis"], node["lathe_profile_m"],
+            int(node.get("lathe_segments", 48)), u_dir=node.get("lathe_u"),
+            phase_deg=float(node.get("lathe_phase_deg", 0.0)),
+            smooth=bool(node.get("lathe_smooth", True)),
+            lobes=tuple(node["lathe_lobes"]) if node.get("lathe_lobes") else None,
+            flat=node.get("lathe_flat_m"))
+        return vertices, normals
+    if shape == "drum" and drum_axis is not None:
+        from mesh_primitives import capped_tube_mesh
+        ax = np.array(drum_axis, dtype=np.float64)
+        ax = ax / max(np.linalg.norm(ax), 1e-9)
+        half = float(node.get("drum_length_m", 0.10)) / 2.0
+        vertices, normals = capped_tube_mesh(center - ax * half, center + ax * half,
+                                             float(node.get("drum_radius_m", 0.05)), sides=16)
+        return vertices, normals
+    if drum_axis is not None and node.get("body_half_extent_m") is None:
+        # a real drum-shaped part (air cleaner, spin-on filter,
+        # distributor, coil, dry-sump tank) along its own axis
+        from mesh_primitives import capped_tube_mesh, beveled_drum_mesh
+        ax = np.array(drum_axis, dtype=np.float64); ax = ax / max(np.linalg.norm(ax), 1e-9)
+        half = float(node.get("drum_length_m", 0.05)) / 2.0
+        bevel = node.get("drum_bevel_m")
+        if bevel:
+            # a can with bevelled corners (cat / muffler shell): conical
+            # transitions from the pipe radius up to the body
+            vertices, normals = beveled_drum_mesh(center - ax * half, center + ax * half, float(node.get("drum_radius_m", 0.03)),
+                                                  float(bevel), float(node.get("drum_end_radius_m", 0.02)), sides=18)
+        else:
+            vertices, normals = capped_tube_mesh(center - ax * half, center + ax * half, float(node.get("drum_radius_m", 0.03)), sides=18)
+    elif fan_radius is not None:
+        # A real circular fan blade sweep -- a short, wide tube
+        # along the crank's own rotation axis (X), tube_mesh's own
+        # cross-section (perpendicular to that axis) genuinely IS a
+        # disc, rather than the generic axis-aligned cube every
+        # other small node gets.
+        half_depth = 0.012
+        vertices, normals = tube_mesh(center - np.array([half_depth, 0.0, 0.0]),
+                                      center + np.array([half_depth, 0.0, 0.0]),
+                                      float(fan_radius), sides=16)
+    elif node.get("box_axes") is not None:
+        # a box placed turned: its declared axes (rows, in the
+        # document frame) are the axes its half extents run along
+        vertices, normals = _oriented_box(center, _body_half_extent(node),
+                                          np.asarray(node["box_axes"], dtype=np.float64))
+    else:
+        half_extent = _body_half_extent(node)
+        vertices, normals = cuboid_mesh(center, half_extent)
+    return vertices, normals
+
+
+def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float = 0.0, covers_off: bool = False,
+                                 *, instance_geometry: bool = False) -> list[SolidPart | SolidPartInstance]:
     """Every real line connection in the graph -- fluid lines (fuel,
     intake air, exhaust, coolant, oil, nitrous), torque shafts, cables,
     wiring harnesses, belts -- gets a real tube from the SAME ported
@@ -554,6 +823,7 @@ def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float =
     output, just also carrying each part's real thermal-circuit
     membership (WireframePart's own tagging) so a live renderer can
     shade/color it without re-deriving that from scratch."""
+    geometry = _GeometryPool() if instance_geometry else None
     positions = _node_position_lookup(graph["nodes"])
     chassis_side_ids = _chassis_side_ids(graph["nodes"])
     parts: list[SolidPart] = []
@@ -614,191 +884,21 @@ def build_drivetrain_solid_parts(graph: dict[str, Any], crank_angle_deg: float =
             # the generic block/pan boxes stand in only when there is no
             # real cylinder + crankcase geometry to draw
             continue
-        center = np.array(node["reference_position"], dtype=np.float64)
-        fan_radius = node.get("fan_disk_radius_m")
-        drum_axis = node.get("drum_axis")
-        # A DECLARED SHAPE wins over everything below. The rules that
-        # follow were written for engine parts and infer a shape from
-        # which attributes happen to be present, which cannot express
-        # "this is a ring" at all and quietly drew every machine part as
-        # a box. A part that knows what shape it is should just say so.
-        shape = node.get("shape")
-        if shape == "plate-cell":
-            vertices, normals = _plate_cell_mesh(node)
-            group = node.get("thermal_group") or _thermal_group_for(
-                None, node["identity"])
-            name = node["identity"].replace("/", "_").replace(".", "_")
-            parts.append(SolidPart(
-                vertices=vertices, normals=normals, thermal_group=group,
-                name=f"node_{name}",
-                declared_material=node.get("material")))
-            continue
-        if (node.get("of_engine") == "agt1500-abrams-turbine"
-                and str(shape).startswith("agt1500-")):
-            vertices, normals = _agt1500_module_geometry(node)
-            name = node["identity"].replace("/", "_").replace(".", "_")
-            parts.append(SolidPart(
-                vertices=vertices, normals=normals,
-                thermal_group=node.get("thermal_group"),
-                name=f"node_{name}",
-                declared_material=node.get("material")))
-            continue
-        if shape == "ring":
-            from mesh_primitives import ring_mesh
-            ax = np.array(node.get("ring_axis", (0.0, 1.0, 0.0)), dtype=np.float64)
-            vertices, normals = ring_mesh(
-                center, ax, float(node.get("ring_outer_radius_m", 0.5)),
-                float(node.get("ring_inner_radius_m", 0.3)),
-                float(node.get("ring_thickness_m", 0.06)))
-            group = node.get("thermal_group") or _thermal_group_for(
-                None, node["identity"])
-            name = node["identity"].replace("/", "_").replace(".", "_")
-            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
-                                   name=f"node_{name}", declared_material=node.get("material")))
-            continue
-        if shape == "annulus":
-            # A DISC WITH A BORE, which mesh_primitives has had all
-            # along -- `ring_mesh` is even documented as "the shape a
-            # slew bearing actually is", complete with the note that
-            # drawing one as a box gives it no hole for a round to pass
-            # through. Nothing was wired to it, so every annulus in this
-            # project drew as a box or as a ring of little boxes.
-            from mesh_primitives import ring_mesh
-            ax = np.array(node.get("annulus_axis", (0.0, 1.0, 0.0)),
-                          dtype=np.float64)
-            vertices, normals = ring_mesh(
-                center, ax,
-                float(node.get("outer_radius_m", 0.5)),
-                float(node.get("inner_radius_m", 0.2)),
-                float(node.get("thickness_m", 0.04)),
-                segments=int(node.get("draw_segments", 48)))
-            group = node.get("thermal_group") or _thermal_group_for(
-                None, node["identity"])
-            name = node["identity"].replace("/", "_").replace(".", "_")
-            parts.append(SolidPart(vertices=vertices, normals=normals,
-                                   thermal_group=group, name=f"node_{name}",
-                                   declared_material=node.get("material")))
-            continue
-        if shape == "panel":
-            # a thin planar polygon (a softbox's side, a diffuser): declared corners
-            from mesh_primitives import panel_mesh
-            vertices, normals = panel_mesh(center, node["panel_corners_m"],
-                                           float(node.get("panel_thickness_m", 0.0008)))
-            group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
-            name = node["identity"].replace("/", "_").replace(".", "_")
-            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
-                                   name=f"node_{name}", declared_material=node.get("material")))
-            continue
-        if shape in ("rounded-loft", "folded-sheet"):
-            # a panel's rounded rim swept along its section, or a sheet folded
-            # along a path (mesh_primitives): declared, never inferred
-            from mesh_primitives import folded_sheet_mesh, rounded_rect_loft_mesh
-            if shape == "rounded-loft":
-                vertices, normals = rounded_rect_loft_mesh(
-                    center, node["loft_normal"], node["loft_u"], *node["loft_half_m"],
-                    node["loft_radius_m"], node["loft_profile_m"], cap=bool(node.get("loft_cap")),
-                    hole=node.get("loft_hole_m"))
-            else:
-                vertices, normals = folded_sheet_mesh(
-                    node["sheet_path_m"], node["sheet_thickness_m"], center, node["sheet_axis"],
-                    node["sheet_half_length_m"], node["sheet_u"], node["sheet_v"])
-            group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
-            name = node["identity"].replace("/", "_").replace(".", "_")
-            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
-                                   name=f"node_{name}", declared_material=node.get("material")))
-            continue
-        if shape == "keyed-loft":
-            # a moulded body through keyed outlines (mesh_primitives): a mains
-            # coupler's nose and grip, declared by its stations
-            from mesh_primitives import keyed_loft_mesh
-            vertices, normals = keyed_loft_mesh(center, node["keyed_axis"], node["keyed_u"],
-                                                node["keyed_stations_m"])
-            group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
-            name = node["identity"].replace("/", "_").replace(".", "_")
-            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
-                                   name=f"node_{name}", declared_material=node.get("material")))
-            continue
-        if shape == "swept-tube":
-            # a cable's jacket swept along its rested centreline (cable_bake):
-            # the points are offsets from the node's reference position
-            from cable_bake import cable_mesh
-            line = center + np.asarray(node["sweep_points_m"], np.float64)
-            radius = node.get("sweep_radii_m") or float(node["sweep_radius_m"])
-            vertices, normals = cable_mesh(line, radius,
-                                           int(node.get("sweep_sides", 8)))
-            group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
-            name = node["identity"].replace("/", "_").replace(".", "_")
-            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
-                                   name=f"node_{name}", declared_material=node.get("material")))
-            continue
-        if shape == "lathe":
-            # a turned part: its section revolved about its axis (mesh_primitives.lathe_mesh)
-            from mesh_primitives import lathe_mesh
-            vertices, normals = lathe_mesh(
-                center, node["lathe_axis"], node["lathe_profile_m"],
-                int(node.get("lathe_segments", 48)), u_dir=node.get("lathe_u"),
-                phase_deg=float(node.get("lathe_phase_deg", 0.0)),
-                smooth=bool(node.get("lathe_smooth", True)),
-                lobes=tuple(node["lathe_lobes"]) if node.get("lathe_lobes") else None,
-                flat=node.get("lathe_flat_m"))
-            group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
-            name = node["identity"].replace("/", "_").replace(".", "_")
-            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
-                                   name=f"node_{name}", declared_material=node.get("material")))
-            continue
-        if shape == "drum" and drum_axis is not None:
-            from mesh_primitives import capped_tube_mesh
-            ax = np.array(drum_axis, dtype=np.float64)
-            ax = ax / max(np.linalg.norm(ax), 1e-9)
-            half = float(node.get("drum_length_m", 0.10)) / 2.0
-            vertices, normals = capped_tube_mesh(center - ax * half, center + ax * half,
-                                                 float(node.get("drum_radius_m", 0.05)), sides=16)
-            group = node.get("thermal_group") or _thermal_group_for(
-                None, node["identity"])
-            name = node["identity"].replace("/", "_").replace(".", "_")
-            parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
-                                   name=f"node_{name}", declared_material=node.get("material")))
-            continue
-        if drum_axis is not None and node.get("body_half_extent_m") is None:
-            # a real drum-shaped part (air cleaner, spin-on filter,
-            # distributor, coil, dry-sump tank) along its own axis
-            from mesh_primitives import capped_tube_mesh, beveled_drum_mesh
-            ax = np.array(drum_axis, dtype=np.float64); ax = ax / max(np.linalg.norm(ax), 1e-9)
-            half = float(node.get("drum_length_m", 0.05)) / 2.0
-            bevel = node.get("drum_bevel_m")
-            if bevel:
-                # a can with bevelled corners (cat / muffler shell): conical
-                # transitions from the pipe radius up to the body
-                vertices, normals = beveled_drum_mesh(center - ax * half, center + ax * half, float(node.get("drum_radius_m", 0.03)),
-                                                      float(bevel), float(node.get("drum_end_radius_m", 0.02)), sides=18)
-            else:
-                vertices, normals = capped_tube_mesh(center - ax * half, center + ax * half, float(node.get("drum_radius_m", 0.03)), sides=18)
-        elif fan_radius is not None:
-            # A real circular fan blade sweep -- a short, wide tube
-            # along the crank's own rotation axis (X), tube_mesh's own
-            # cross-section (perpendicular to that axis) genuinely IS a
-            # disc, rather than the generic axis-aligned cube every
-            # other small node gets.
-            half_depth = 0.012
-            vertices, normals = tube_mesh(center - np.array([half_depth, 0.0, 0.0]),
-                                          center + np.array([half_depth, 0.0, 0.0]),
-                                          float(fan_radius), sides=16)
-        elif node.get("box_axes") is not None:
-            # a box placed turned: its declared axes (rows, in the
-            # document frame) are the axes its half extents run along
-            vertices, normals = _oriented_box(center, _body_half_extent(node),
-                                              np.asarray(node["box_axes"], dtype=np.float64))
+        group = node.get("thermal_group") or _thermal_group_for(None, node["identity"])
+        if node.get("of_engine") == "agt1500-abrams-turbine" and str(node.get("shape")).startswith("agt1500-"):
+            group = node.get("thermal_group")
+        name = "node_" + node["identity"].replace("/", "_").replace(".", "_")
+        material = node.get("material")
+        if geometry is None:
+            vertices, normals = _node_solid_geometry(node)
+            parts.append(SolidPart(vertices, normals, group, name, material))
         else:
-            half_extent = _body_half_extent(node)
-            vertices, normals = cuboid_mesh(center, half_extent)
-        group = node.get("thermal_group") or _thermal_group_for(
-            None, node["identity"])
-        name = node["identity"].replace("/", "_").replace(".", "_")
-        parts.append(SolidPart(vertices=vertices, normals=normals, thermal_group=group,
-                               name=f"node_{name}", declared_material=node.get("material")))
+            parts.append(geometry.node(node, group, name, material))
 
     parts.extend(build_intake_bung_parts(graph))
     parts.extend(build_agt1500_moving_parts(graph, crank_angle_deg))
+    if geometry is not None:
+        return [part if isinstance(part, SolidPartInstance) else geometry.resident(part) for part in parts]
     return parts
 
 
