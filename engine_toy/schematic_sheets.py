@@ -42,10 +42,20 @@ def panel_sheet(machine, side="front", *, scale=2.4, depth_mm=4.0):
         face = hp[2] + sign * hh[2]
         x_lo, x_hi, y_lo, y_hi = hp[0] - hh[0] - 0.02, hp[0] + hh[0] + 0.02, hp[1] - hh[1] - 0.01, hp[1] + hh[1] + 0.01
     else:
-        zs = [p[2] + sign * h[2] for p, h in pts]
-        face = max(zs) if side == "front" else min(zs)
-        x_lo = y_lo = -1e9
-        x_hi = y_hi = 1e9
+        # no panel hull (a monolight's rear plate, a desk unit): the panel is wherever the labelled
+        # controls and connectors sit; such a machine has one control face, drawn as its "front"
+        marked = [(p, h) for n, (p, h) in zip(nodes, pts) if n.get("control_label") or n.get("connector")]
+        if side != "front" or not marked:
+            marked = []
+        if marked:
+            face = max(p[2] + h[2] for p, h in marked)
+            x_lo = min(p[0] - h[0] for p, h in marked) - 0.01
+            x_hi = max(p[0] + h[0] for p, h in marked) + 0.01
+            y_lo = min(p[1] - h[1] for p, h in marked) - 0.01
+            y_hi = max(p[1] + h[1] for p, h in marked) + 0.01
+            depth_mm = max(depth_mm, 1000 * (face - min(p[2] - h[2] for p, h in marked)))
+        else:
+            face, x_lo, x_hi, y_lo, y_hi = 0.0, 1.0, -1.0, 1.0, -1.0      # an empty window: no panel
     on = [] if hull is None else [(hull, hp, hh)]
     for n, (p, h) in zip(nodes, pts):
         if n is hull:
@@ -57,13 +67,15 @@ def panel_sheet(machine, side="front", *, scale=2.4, depth_mm=4.0):
         if not (reaches and inside and within) or tiny or n.get("print") or h[0] > 0.2 or h[1] > 0.06:
             continue
         on.append((n, p, h))
-    xs = [p[0] * sign for _, p, _ in on]
-    ys = [p[1] for _, p, _ in on]
+    if not on:          # nothing on that face (a light, a rack frame, a parts tray): say so on the sheet
+        return _svg(520, 120, [f'<text x="40" y="70" font-size="11" fill="{FAINT}">no {side} panel: '
+                               f'nothing on this face carries a control or a connector</text>'],
+                    f"{machine.identity}  {side} panel")
     all_x = [p[0] * sign + s * h[0] for _, p, h in on for s in (-1, 1)]
     all_y = [p[1] + s * h[1] for _, p, h in on for s in (-1, 1)]
     x0, x1, y0, y1 = min(all_x), max(all_x), min(all_y), max(all_y)
     pad = 40
-    W = (x1 - x0) * MM * scale + 2 * pad
+    W = max((x1 - x0) * MM * scale + 2 * pad, 560)
     H = (y1 - y0) * MM * scale + 2 * pad + 60
     X = lambda x: pad + (x - x0) * MM * scale                  # noqa: E731
     Y = lambda y: 60 + pad + (y1 - y) * MM * scale              # noqa: E731

@@ -194,13 +194,33 @@ def _box_axes(node):
 
 def _marking(node):
     """what a chip's top says: its part number from its circuit (a ref's value), else its component."""
-    c = node.get("circuit") or {}
+    c = node.get("circuit") if isinstance(node.get("circuit"), dict) else {}
     value = c.get("value")
     if c.get("kind") == "chip" and isinstance(value, str):
         return value.upper().replace(", ", " ")
     comp = node.get("component", "")
     return {"relay": "12VDC 16A", "mosfet-to247": "N-FET 100V", "mosfet-to220": "N-FET 600V",
             "bridge-rectifier-gbu": "GBU8J", "x2-capacitor": "X2 0.47UF", "mov": "180V"}.get(comp, "")
+
+
+FOOTPRINT_ROLES = ("control-scale", "fader-slot")
+
+
+def _footprint(nodes, part):
+    """the fixed panel marks that belong to `part` (its scale ring, a fader's slot and ticks): the legend goes
+    below all of them, not just below the part (a knob's skirt sits inside a wider scale; a fader's cap moves)."""
+    tail = part["identity"].rsplit(".", 1)[-1]
+    key = tail.split("_", 1)[1] if "_" in tail else tail
+    x = part["reference_position"][0]
+    out = []
+    for n in nodes:
+        if n.get("part_role") not in FOOTPRINT_ROLES:
+            continue
+        t = n["identity"].rsplit(".", 1)[-1]
+        if (t.endswith("_" + key) or ("_" + key + "_") in t) and abs(n["reference_position"][0] - x) < 0.02 \
+                and (n["reference_position"][2] > 0) == (part["reference_position"][2] > 0):
+            out.append(n)
+    return out
 
 
 def _decals(doc):
@@ -216,7 +236,7 @@ def _decals(doc):
     for n in nodes:
         ident, pos, half = n["identity"], np.asarray(n["reference_position"], float), \
             np.asarray(n.get("body_half_extent_m", (0, 0, 0)), float)
-        c = n.get("circuit")
+        c = n.get("circuit") if isinstance(n.get("circuit"), dict) else None
         if c and not c.get("member", False) and c.get("board") in boards:
             board = boards[c["board"]]
             top = board["reference_position"][1] + board["body_half_extent_m"][1]
@@ -254,7 +274,15 @@ def _decals(doc):
             front = pos[2] > 0
             face = np.array((0, 0, 1.0 if front else -1.0))
             u = np.array((1.0, 0, 0)) if front else np.array((-1.0, 0, 0))
-            at = (pos[0], pos[1] - half[1] - 0.0022, pos[2] + face[2] * half[2])
+            low, z = pos[1] - half[1], pos[2] + face[2] * half[2]
+            marks = _footprint(nodes, n)                 # a knob's scale ring, a fader's whole slot
+            for f in marks:
+                low = min(low, f["reference_position"][1] - f["body_half_extent_m"][1])
+            if marks:                                    # printed on the panel the marks lie on, not on the cap
+                z = max(f["reference_position"][2] * face[2] + f["body_half_extent_m"][2] for f in marks) * face[2]
+            if n.get("part_role") == "control-fader":    # clear of the slot's end screw
+                low -= 0.0035
+            at = (pos[0], low - 0.0022, z)
             out.append((ident, decal(f"{ident}.legend", label, at, u, face, LEGEND_H, "pad-white")))
         lf = n.get("label_face_m")
         if lf and n.get("label_of"):
