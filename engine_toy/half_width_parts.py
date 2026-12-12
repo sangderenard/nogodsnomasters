@@ -187,6 +187,12 @@ def stereo_sampler(mount=None, *, recording=False):
         own = p.identity.rsplit(".", 1)[1]
         if own in normal:
             p.attributes["closure"] = normal[own]
+    # the network port in the gap between the mains column and the grid: the sampler loads files the server
+    # serves (rest.<identity>, as every networked machine)
+    import server_parts
+    grid_x = max(p.position[0] + p.half_extent_m[0] for p in back)
+    gap_x = 0.5 * (grid_x + ix - 0.0125)
+    server_parts.fit_rj45(m, at=(gap_x, iy + 0.006))
     for p in inlet:                                     # the inlet joins the back's parts (held by the case)
         m.parts.remove(p)
     back = [*inlet, *back]

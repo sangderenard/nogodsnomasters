@@ -333,8 +333,11 @@ def printed(doc):
     import copy
     from machines import Machine
     doc = copy.deepcopy(doc)
-    if any(n.get("print") for n in doc["nodes"]):
+    # printed once: the document carries the mark (a decal a builder placed itself, such as a port's legend,
+    # is no sign the rest of the print is on)
+    if doc.get("printed"):
         return doc
+    doc["printed"] = True
     by_id = {n["identity"]: n for n in doc["nodes"]}
     added = []
     for host_id, part in _decals(doc):

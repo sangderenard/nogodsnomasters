@@ -38,16 +38,16 @@ def _lamp(m, ident, name, x, y, face, colour, on):
     m.parts.append(led)
 
 
-def fit_rj45(m, name="net", label="NET", serves=None):
-    """An RJ45 on `m`'s back, at the right of its free region: the machine's network interface."""
+def fit_rj45(m, name="net", label="NET", serves=None, at=None):
+    """An RJ45 on `m`'s back, at the right of its free region (or at `at`, its (x, y)): the machine's
+    network interface."""
     (x0, x1, y0, y1), back = connector_grid.back_region(m)
-    y = 0.5 * (y0 + y1)
+    jx, y = at if at is not None else (x1 - 0.012, 0.5 * (y0 + y1))
+    x1 = jx + 0.012
     jack = cbin.modular_jack(f"{m.identity}.{name}", (x1 - 0.012, y, back), (0.0, 0.0, -1.0), Y, positions=8)
     jack[0].attributes.update({"control_label": label, "network_interface": {"port": name, "serves": serves
                                                                               or f"rest.{m.identity}"}})
-    m.parts += jack
-    m.parts.append(_label(f"{m.identity}.{name}_label", label, x1 - 0.012, y - 0.014, back - 0.0001, 0.0024,
-                          u=-X, n=-Z))
+    m.parts += jack                                     # its legend: the print's, from its control_label
     if serves is not False and name != "eth1":
         fit_network_board(m, name, (x1 - 0.012, y, back))
     return jack[0]

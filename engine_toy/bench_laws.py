@@ -68,6 +68,7 @@ KIND_PARAMETERS = {
     "master-clock": lambda: dict(importlib.import_module("clock_law").PARAMS),
     "step-sequencer": lambda: dict(importlib.import_module("sequencer_law").PARAMS),
     "arpeggiator": lambda: dict(importlib.import_module("arp_law").PARAMS),
+    "cassette-fourtrack": lambda: dict(importlib.import_module("fourtrack_law").PARAMS),
     "beat-pattern": lambda: dict(importlib.import_module("beat_law").PARAMS),
     # assembled machines: their chips' own PARAMS (each law node's module) are their operating point
     "triple-oscillator": dict,
