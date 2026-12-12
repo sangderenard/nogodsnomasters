@@ -212,7 +212,12 @@ def instrument_builders() -> dict:
     import synth_rack_parts
     import connector_bin
     import connectors
-    return {**connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
+    import automation
+    import automator_parts
+    import synth_bench
+    found = {**automator_parts.AUTOMATOR_PARTS, **synth_bench.SYNTH_BENCH_PARTS, **connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
             **amplifier_parts.AMPLIFIER_PARTS, **lcd_display.LCD_PARTS, **vu_meter_parts.VU_METER_PARTS,
             **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}
+    # every machine with controls servo'd, its automation port on its back
+    return {k: (lambda b=b: automation.fit(b())) for k, b in found.items()}

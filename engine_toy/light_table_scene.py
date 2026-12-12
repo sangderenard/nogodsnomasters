@@ -105,7 +105,9 @@ def _placed(value, rotation, offset):
 def compose(placements, wires=()) -> dict:
     """One graph for the whole table, in the table frame."""
     nodes, edges, ports = [], [], {}
+    import automation
     for pl in placements:
+        automation.fit(pl.machine)            # servo'd controls and the automation port, by default
         g = pl.machine.build_graph()
         off = np.asarray(pl.at_m, np.float64)
         rot = pl.matrix()

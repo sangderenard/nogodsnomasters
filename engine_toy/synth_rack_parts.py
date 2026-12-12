@@ -45,7 +45,7 @@ def panel_room(units):
 
 
 def rack_chassis(identity, label, note, *, units, depth, law=None, rated_w=15.0,
-                 supply="auto", cooling="auto"):
+                 supply="auto", cooling="auto", rack=True):
     """A rack-form lab case `units` tall and `depth` deep, its panel's border
     flattened to a rim: (machine, (panel centre x, y), panel face z). `law`
     puts the instrument's board over the bottom pan; the mains inlet is on the
@@ -66,13 +66,15 @@ def rack_chassis(identity, label, note, *, units, depth, law=None, rated_w=15.0,
         m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
                                 case.identity, part.identity))
     lab.fit_ground_block(m)
-    lab.rack_form(m, units=units)
-    lab.clear_mains_top(m)
-    lab.fit_slide_taps(m)
+    if rack:                              # rack ears and its flattened rim; else a bench case on its feet
+        lab.rack_form(m, units=units)
+        lab.clear_mains_top(m)
+        lab.fit_slide_taps(m)
     import cooling_parts
     cooling_parts.fit_power_and_cooling(m, supply=supply, cooling=cooling)
     front = next(p for p in m.parts if p.attributes.get("hull") == "front-panel")
-    front.attributes["loft_profile_m"] = [list(q) for q in RIM_PROFILE]
+    if rack:
+        front.attributes["loft_profile_m"] = [list(q) for q in RIM_PROFILE]
     return m, (0.0, lab.front_y(front_half)), depth
 
 
@@ -243,7 +245,7 @@ def matrix_mixer(*, rows=4, cols=4):
 # ---------------------------------------------------------------------
 #  THE TRIPLE OSCILLATOR
 # ---------------------------------------------------------------------
-def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0)):
+def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0), rack=True):
     """Three tone generator inserts stacked tight in 2U, the top one carrying
     the column labels, and a 3x3 matrix cell packed to their right, its rows
     beside the oscillators that feed them (the oscillators' OUTPUT normalled
@@ -256,7 +258,7 @@ def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0)):
         "Three tone generator inserts stacked in 2U, one row each, and a three by three matrix "
         "mixer beside them: each oscillator's row of gains into three mixes, each mix's "
         "level and output at the right.",
-        units=2, depth=0.14, rated_w=30.0)
+        units=2, depth=0.14, rated_w=30.0, rack=rack)
     rows = [("osc_1", "above"), ("osc_2", None), ("osc_3", None)]
     heights = [tone.cell_half_height(labels) for _name, labels in rows]
     stack = sum(a + b for a, b in heights)

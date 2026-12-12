@@ -102,7 +102,7 @@ SIZE_LABELS = tuple(str(n) for n in fs.FFT_SIZES)
 OVERLAPS = ("50", "75", "87.5")
 
 
-def fft_analyser(*, size=2048, window="hann", overlap=0.75):
+def fft_analyser(*, size=2048, window="hann", overlap=0.75, rack=True):
     """The 2U FFT analyser: a rolling spectrogram on its square display, the
     SIZE dial turning the transform through powers of two."""
     identity = "fft-analyser"
@@ -116,7 +116,7 @@ def fft_analyser(*, size=2048, window="hann", overlap=0.75):
     host, (cx, cy), face = synth.rack_chassis(identity, "FFT analyser",
                                               "A rolling spectrogram on a square pixel display; the "
                                               "SIZE dial turns the transform through powers of two.",
-                                              units=2, depth=0.20, law=law, rated_w=18.0)
+                                              units=2, depth=0.20, law=law, rated_w=18.0, rack=rack)
     room = synth.panel_room(2)
     half = min(SCREEN_HALF, room - BEZEL_BORDER - 0.0015)
     left = -synth.PANEL_ROOM_HALF_WIDTH + 0.012

@@ -262,12 +262,14 @@ def assemble(identity, label, note, root, fits, columns=()) -> AssembledMachine:
             raise ValueError(f"{fit.host} has {len(target)} seats for {fit.bay!r}")
         at = [float(v) + float(o) for v, o in zip(target[0]["position"], offset)]
         placed[fit.name] = (fit.machine, port_landing(fit.machine, f"seat:{fit.bay}", at))
-    doc = compose([Placement(name, machine, at) for name, (machine, at) in placed.items()])
+    import automation
+    with automation.suspended():          # the product is fitted whole, its inserts' controls with its host's
+        doc = compose([Placement(name, machine, at) for name, (machine, at) in placed.items()])
     doc.update(identity=f"{identity}/machine", label=label)
     ports = ports_of(doc)
     for wire in harness(doc, columns):
         route_wire(doc, ports, wire)
-    return AssembledMachine(identity, label, note, doc)
+    return automation.fit(AssembledMachine(identity, label, note, doc))
 
 
 def controls_of(machines) -> tuple:
