@@ -142,3 +142,20 @@ a direct solve, as `power_strip_law` is checked against
   `rack_power.power_budget` gives the rack's draw (300 W, 2.5 A today).
 - **Catalogue parts:** a BNC-RCA adapter, a 20 dB pad and a ferrite clamp,
   drawn but with no laws yet.
+
+## Status (2026-12-12, cloud)
+
+| Item | State |
+|---|---|
+| Cable factory core | done: `cable_factory.build` from a `CableSpec`; ends post clamp, ring lug, SB50, RJ45, DE-9, DA-15, DIN-5, DB-25, BNC, breakout boot, Dupont, ferrule |
+| Inline components | done: MIDI fuse, BNC barrel, 20 dB pad (50-ohm T arms), ferrite; each adds a node and its element; placed by length along the run; `cable-tray` demo |
+| Y split, inline chip | not started |
+| Migrating `bnc_cable`, `speaker_wire`, `power_cords`, `_earth_lead` | not started: they bake through `cable_bake` and carry tests; left for whoever owns those paths |
+| EMT parts | done: `conduit_parts` tubes, bends, couplings, connectors, straps (NEC 358.30), 4" boxes, `conduit_run`, NEC chapter 9 fill checked per run |
+| Outpost fitted | not done: `station_powerplant`'s conduit is graph lines with tests of their own; proposal: draw each `electrical-conduit` line as a `conduit_run` between the station's switchboard and outlets |
+| Power chain law | done: `power_chain_law` (transfer with dwell; supply: panel volts, load, bank current, lamps), checked at three operating points |
+| Battery bank, cells | done: `battery_cells.cell_row` (a row request, not compiled) |
+| Panel and branch breakers, strip fed from the branch | not started |
+| Power room | done: `power_room_parts` (transfer switch, inverter/charger, generator, the wall with EMT, bank and outlet) |
+| Generator start | open: the generator's ON/OFF is read by the switch's law; a real ATS starts it over a two-wire start cable, which needs a cross-machine control binding |
+| End-to-end run and plots from the compiled package | waiting for a compile |

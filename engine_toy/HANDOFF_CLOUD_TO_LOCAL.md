@@ -97,6 +97,11 @@ fault).
   generator, and `power-room`, which composes them on a wall with EMT, the 48 V car-battery bank and the outlet
   the rack's strip plugs into. The generator's ON/OFF (`gen_run`) is on the generator but read by the switch's
   law: it needs a control cable or a cross-machine binding, which the bench does not have yet.
+- **Cable factory inlines:** `cable_factory` now makes a BNC barrel, an inline 20 dB pad (its element carries the
+  50-ohm T arms) and a ferrite (common-mode impedance, does not cut the run) besides the fuse; each adds a node.
+  Inlines sit by length along the run. `cable-tray` shows them. Status of the whole plan:
+  `PLAN_CABLES_CONDUIT_POWER.md`, last section.
+- **Conduit fill:** `conduit_parts.fill` (NEC chapter 9); `conduit_run(conductors=[AWG, ...])` refuses an overfull run.
 
 ### Row requests waiting for a compile (none compiled here)
 
