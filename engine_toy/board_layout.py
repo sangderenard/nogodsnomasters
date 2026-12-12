@@ -1,0 +1,638 @@
+"""Board layout: a design (components, footprints, nets) placed, routed, and written as the files a fab reads.
+
+A DESIGN is an outline, components (a reference, a footprint, a value, where it goes, or None to be packed) and
+nets (the pins each joins). layout() places the unplaced, routes every net on a grid over two copper layers
+(top runs, bottom runs, vias between) and returns a Job: the placed design, its copper, its drills, its silk.
+
+THE JOB'S FILES are the standard ones, so any fab tool (and our etcher, programmer and assembler) reads them:
+  <name>-F_Cu.gbr, <name>-B_Cu.gbr     Gerber X2 (RS-274X with X2 attributes): pads flashed, traces drawn
+  <name>-F_SilkS.gbr                   Gerber X2: reference designators and the title in the 5x7 print font,
+                                       each lit pixel a flashed square; component outlines drawn
+  <name>-Edge_Cuts.gbr                 Gerber X2: the outline
+  <name>.drl                           Excellon: every hole by tool size
+  <name>-pos.csv                       pick and place (centroid): Ref, Val, Package, PosX, PosY, Rot, Side
+  <name>-bom.csv                       bill of materials: Refs, Qty, Value, Package
+board_mesh(job, ...) is the board as the fabricator makes it: the laminate, its copper (traces, pads, vias),
+its silkscreen as print decals, its holes; with `populated` its parts standing in their footprints.
+
+Units: millimetres in the design, metres in meshes. Every footprint is through-hole (DIPs, axial and radial
+parts, LEDs, digits, headers, tactile switches): parts an etched board and a hobby assembler take.
+"""
+from __future__ import annotations
+
+import csv
+import heapq
+import io
+import os
+from dataclasses import dataclass, field
+
+import numpy as np
+
+import connector_bin as cbin
+import ic_parts
+import print_labels
+
+P = 2.54                                    # 0.1 inch
+GRID = 0.635                                # the router's grid (1/40 inch)
+TRACE, CLEAR = 0.40, 0.25                   # trace width, clearance (mm)
+VIA_PAD, VIA_DRILL = 1.0, 0.5
+
+
+# --------------------------------------------------------------------------------- footprints
+@dataclass
+class Pad:
+    number: str
+    x: float
+    y: float
+    size: float = 1.6
+    drill: float = 0.8
+    square: bool = False
+
+
+@dataclass
+class Footprint:
+    name: str
+    pads: list
+    body: tuple                             # (half w, half h) of its outline, mm
+    height: float = 3.0                     # its body's height (mm) above the board
+
+
+def dip(n, rows=7.62):
+    k = n // 2
+    pads = [Pad(str(i + 1), -0.5 * (k - 1) * P + i * P, -0.5 * rows, square=(i == 0)) for i in range(k)]
+    pads += [Pad(str(k + i + 1), 0.5 * (k - 1) * P - i * P, 0.5 * rows) for i in range(k)]
+    return Footprint(f"DIP-{n}_W{rows:.2f}mm", pads, (0.5 * k * P, 0.5 * rows - 1.0), 4.0)
+
+
+#: single digits by character height: (row spacing, body half width, body half height) mm
+DIGITS = {"0.39in": (10.16, 4.9, 6.9), "0.56in": (15.24, 6.3, 9.5)}
+
+
+def seven_segment(size="0.39in"):
+    """A single digit, common cathode, 10 pins: 1-5 along the bottom left to right, 6-10 along the top right to
+    left (the 5161 pinout: 1 E, 2 D, 3 COM, 4 C, 5 DP, 6 B, 7 A, 8 COM, 9 F, 10 G)."""
+    rows, hw, hh = DIGITS[size]
+    pads = [Pad(str(i + 1), -2 * P + i * P, -0.5 * rows, size=1.4, square=(i == 0)) for i in range(5)]
+    pads += [Pad(str(6 + i), 2 * P - i * P, 0.5 * rows, size=1.4) for i in range(5)]
+    return Footprint(f"7SEG_{size}", pads, (hw, hh), 7.0)
+
+
+def led_3mm():
+    return Footprint("LED_D3.0mm", [Pad("1", -0.5 * P, 0.0, square=True), Pad("2", 0.5 * P, 0.0)], (1.8, 1.8), 5.0)
+
+
+def axial(pitch=10.16):
+    return Footprint(f"R_Axial_P{pitch:.2f}mm", [Pad("1", -0.5 * pitch, 0.0), Pad("2", 0.5 * pitch, 0.0)],
+                     (0.5 * pitch - 1.5, 1.2), 2.5)
+
+
+def disc(pitch=5.08):
+    return Footprint(f"C_Disc_P{pitch:.2f}mm", [Pad("1", -0.5 * pitch, 0.0), Pad("2", 0.5 * pitch, 0.0)],
+                     (0.5 * pitch + 0.6, 1.4), 5.0)
+
+
+def radial(pitch=2.0, d=5.0, h=7.0):
+    """An electrolytic can (d x h mm): 5 x 7 holds 10 uF at 16 V and stands under an 8 mm gap."""
+    return Footprint(f"CP_Radial_D{d:.1f}mm_H{h:.1f}mm_P{pitch:.2f}mm",
+                     [Pad("1", -0.5 * pitch, 0.0, square=True), Pad("2", 0.5 * pitch, 0.0)], (0.5 * d, 0.5 * d), h)
+
+
+def idc(n):
+    k = n // 2
+    pads = []
+    for i in range(k):                      # odd pins on the bottom row, even above: the ribbon's order
+        pads.append(Pad(str(2 * i + 1), -0.5 * (k - 1) * P + i * P, -0.5 * P, square=(i == 0)))
+        pads.append(Pad(str(2 * i + 2), -0.5 * (k - 1) * P + i * P, 0.5 * P))
+    return Footprint(f"IDC-Header_2x{k:02d}_P2.54mm", pads, (0.5 * k * P + 2.5, 4.5), 9.0)
+
+
+def tact():
+    pads = [Pad(str(i + 1), x, y, size=1.8, drill=1.0) for i, (x, y) in
+            enumerate(((-3.25, -2.25), (3.25, -2.25), (-3.25, 2.25), (3.25, 2.25)))]
+    return Footprint("SW_PUSH_6mm", pads, (3.0, 3.0), 5.0)
+
+
+#: multi-digit modules, common cathode, one digit pitch apart: segments bussed inside, a common pin per digit.
+#: pins 1..k along the bottom left to right, then back along the top (the 3361AS / 2-digit equivalents)
+DIGIT_MODULES = {
+    3: ("E", "D", "DP", "C", "G", "DIG3", "B", "DIG2", "DIG1", "F", "A", "NC"),
+    2: ("E", "D", "DP", "C", "G", "DIG2", "B", "DIG1", "F", "A"),
+}
+
+
+def digit_module(n=3, pitch=10.75, height=12.5):
+    """A 0.5" n-digit module (pitch, character height mm): its pin names by number in `pin_names`."""
+    names = DIGIT_MODULES[n]
+    k = len(names) // 2
+    pads = [Pad(str(i + 1), (i - 0.5 * (k - 1)) * P, -7.62, size=1.5, square=(i == 0)) for i in range(k)]
+    pads += [Pad(str(k + 1 + i), (0.5 * (k - 1) - i) * P, 7.62, size=1.5) for i in range(k)]
+    fp = Footprint(f"7SEG_{n}x0.5in", pads, (0.5 * n * pitch - 0.2, 0.76 * height), 8.0)
+    fp.pin_names = {str(i + 1): nm for i, nm in enumerate(names)}
+    fp.digits, fp.pitch = n, pitch
+    return fp
+
+
+FOOTPRINTS = {"dip": dip, "7seg": seven_segment, "led": led_3mm, "axial": axial, "disc": disc,
+              "radial": radial, "idc": idc, "tact": tact}
+
+
+# --------------------------------------------------------------------------------- design
+@dataclass
+class Component:
+    ref: str
+    footprint: Footprint
+    value: str = ""
+    at: tuple | None = None                 # (x, y) mm, or None: packed
+    rot: float = 0.0                        # degrees
+    kind: str = ""                          # what the assembler takes from its stock: "dip", "led", ...
+    marking: str = ""                       # a chip's top marking
+    side: str = "top"                       # "top" or "bottom": which face it stands on (through-hole either way)
+
+
+@dataclass
+class Design:
+    name: str
+    width: float
+    height: float
+    components: list
+    nets: dict                              # net name -> [(ref, pad number)]
+    title: str = ""
+    keepout: list = field(default_factory=list)   # [(x0, y0, x1, y1)] mm where packing must not go
+
+
+def _pad_xy(c: Component, pad: Pad):
+    a = np.radians(c.rot)
+    x = pad.x * np.cos(a) - pad.y * np.sin(a)
+    y = pad.x * np.sin(a) + pad.y * np.cos(a)
+    return c.at[0] + x, c.at[1] + y
+
+
+def _extent(c: Component):
+    hw, hh = c.footprint.body
+    xs = [abs(p.x) + 0.5 * p.size for p in c.footprint.pads] + [hw]
+    ys = [abs(p.y) + 0.5 * p.size for p in c.footprint.pads] + [hh]
+    w, h = max(xs), max(ys)
+    return (h, w) if int(round(c.rot / 90.0)) % 2 else (w, h)
+
+
+def pack(design: Design, margin=1.5):
+    """Place each unplaced component left to right, bottom to top, in the first free spot on a 1.27 mm step."""
+    boxes = [(c.at[0] - _extent(c)[0] - margin, c.at[1] - _extent(c)[1] - margin,
+              c.at[0] + _extent(c)[0] + margin, c.at[1] + _extent(c)[1] + margin)
+             for c in design.components if c.at is not None] + list(design.keepout)
+
+    def free(b):
+        if b[0] < 1.0 or b[1] < 1.0 or b[2] > design.width - 1.0 or b[3] > design.height - 1.0:
+            return False
+        return all(b[2] <= o[0] or b[0] >= o[2] or b[3] <= o[1] or b[1] >= o[3] for o in boxes)
+
+    for c in design.components:
+        if c.at is not None:
+            continue
+        w, h = _extent(c)
+        done = False
+        for y in np.arange(h + margin + 1.0, design.height - h - margin, 1.27):
+            for x in np.arange(w + margin + 1.0, design.width - w - margin, 1.27):
+                b = (x - w - margin, y - h - margin, x + w + margin, y + h + margin)
+                if free(b):
+                    c.at = (float(x), float(y))
+                    boxes.append(b)
+                    done = True
+                    break
+            if done:
+                break
+        if not done:
+            raise ValueError(f"{design.name}: no room for {c.ref} ({c.footprint.name})")
+
+
+# --------------------------------------------------------------------------------- routing
+@dataclass
+class Job:
+    design: Design
+    pads: list                              # [(ref, number, x, y, size, drill, square, net)]
+    traces: list                            # [(layer 0 top | 1 bottom, (x0, y0), (x1, y1), net)]
+    vias: list                              # [(x, y, net)]
+    unrouted: list                          # [(net, ref.pad)]
+
+
+def route(design: Design, passes: int = 5) -> Job:
+    """Rip up and retry: each pass routes the nets that failed last time first, and the best pass is kept."""
+    first, best = [], None
+    for _ in range(passes):
+        job = _route_once(design, first)
+        if best is None or len(job.unrouted) < len(best.unrouted):
+            best = job
+        if not job.unrouted:
+            break
+        failed = list(dict.fromkeys(n for n, _ in job.unrouted))
+        first = failed + [n for n in first if n not in failed]
+    return best
+
+
+def _route_once(design: Design, first=()) -> Job:
+    nx, ny = int(design.width / GRID) + 1, int(design.height / GRID) + 1
+    owner = np.full((2, ny, nx), -1, np.int32)
+    owner[:, :2, :] = owner[:, -2:, :] = owner[:, :, :2] = owner[:, :, -2:] = -2       # the edge
+    copper = np.full_like(owner, -1)                     # routed traces only: the clearance between traces
+    names = sorted(design.nets)
+    net_of = {}
+    for i, n in enumerate(names):
+        for ref, num in design.nets[n]:
+            net_of[(ref, str(num))] = i
+    comps = {c.ref: c for c in design.components}
+    pads = []
+    pad_cells = {}
+    for c in design.components:
+        for pad in c.footprint.pads:
+            x, y = _pad_xy(c, pad)
+            net = net_of.get((c.ref, pad.number), -3)
+            pads.append((c.ref, pad.number, x, y, pad.size, pad.drill, pad.square,
+                         names[net] if net >= 0 else ""))
+            r = 0.5 * pad.size + CLEAR
+            cx, cy = int(round(x / GRID)), int(round(y / GRID))
+            k = int(np.ceil(r / GRID))
+            cells = []
+            for j in range(max(cy - k, 0), min(cy + k + 1, ny)):
+                for i in range(max(cx - k, 0), min(cx + k + 1, nx)):
+                    if (i * GRID - x) ** 2 + (j * GRID - y) ** 2 <= r * r:
+                        owner[:, j, i] = net if net >= 0 else -2
+                        cells.append((i, j))
+            pad_cells[(c.ref, pad.number)] = (cx, cy)
+
+    def ok(l, i, j, net):
+        if not (0 <= i < nx and 0 <= j < ny):
+            return False
+        if owner[l, j, i] not in (-1, net):
+            return False
+        for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):      # a cell's neighbours: no other net's trace
+            a, b = i + di, j + dj
+            if 0 <= a < nx and 0 <= b < ny and copper[l, b, a] >= 0 and copper[l, b, a] != net:
+                return False
+        return True
+
+    traces, vias, unrouted = [], [], []
+    order = list(first) + sorted((n for n in names if n not in first), key=lambda n: len(design.nets[n]))
+    for n in order:
+        net = names.index(n)
+        pins = [p for p in design.nets[n] if (p[0], str(p[1])) in pad_cells]
+        if len(pins) < 2:
+            continue
+        tree = {(l, *pad_cells[(pins[0][0], str(pins[0][1]))]) for l in (0, 1)}
+        rest = [pad_cells[(r, str(p))] for r, p in pins[1:]]
+        while rest:
+            # the pin nearest the tree next
+            rest.sort(key=lambda c: min(abs(c[0] - t[1]) + abs(c[1] - t[2]) for t in tree))
+            sx, sy = rest.pop(0)
+            path = _astar(ok, net, (sx, sy), tree, nx, ny)
+            if path is None:
+                unrouted.append((n, f"{sx},{sy}"))
+                continue
+            for l, i, j in path:
+                owner[l, j, i] = net
+                copper[l, j, i] = net
+            tree.update(path)
+            tree.update({(l, sx, sy) for l in (0, 1)})
+            _segments(path, n, traces, vias)
+    return Job(design, pads, traces, vias, unrouted)
+
+
+def _astar(ok, net, start, targets, nx, ny):
+    tl = list(targets)
+    tx = np.array([t[1] for t in tl])
+    ty = np.array([t[2] for t in tl])
+
+    def h(i, j):
+        return int(np.min(np.abs(tx - i) + np.abs(ty - j)))
+
+    best = {}
+    heap = []
+    for l in (0, 1):
+        s = (l, start[0], start[1])
+        best[s] = 0
+        heapq.heappush(heap, (h(start[0], start[1]), 0, s, None))
+    came = {}
+    seen = set()
+    while heap:
+        f, g, s, prev = heapq.heappop(heap)
+        if s in seen:
+            continue
+        seen.add(s)
+        came[s] = prev
+        if s in targets:
+            path = []
+            while s is not None:
+                path.append(s)
+                s = came[s]
+            return path[::-1]
+        l, i, j = s
+        # each layer has a preferred direction (front across, back up and down), so runs don't wall each other in
+        hc, vc = (1, 3) if l == 0 else (3, 1)
+        steps = [(l, i + 1, j, hc), (l, i - 1, j, hc), (l, i, j + 1, vc), (l, i, j - 1, vc), (1 - l, i, j, 10)]
+        for nl, a, b, cost in steps:
+            n = (nl, a, b)
+            if n in seen:
+                continue
+            if n not in targets and not ok(nl, a, b, net):
+                continue
+            # a turn costs a little: straight runs
+            turn = 0
+            if prev is not None and nl == l and (a - i, b - j) != (i - prev[1], j - prev[2]):
+                turn = 1
+            ng = g + cost + turn
+            if ng < best.get(n, 1 << 30):
+                best[n] = ng
+                heapq.heappush(heap, (ng + h(a, b), ng, n, s))
+        if len(seen) > 60000:
+            return None
+    return None
+
+
+def _segments(path, net, traces, vias):
+    run = [path[0]]
+    for s in path[1:]:
+        if s[0] != run[-1][0]:                                  # a via
+            vias.append((s[1] * GRID, s[2] * GRID, net))
+            _flush(run, net, traces)
+            run = [s]
+        else:
+            run.append(s)
+    _flush(run, net, traces)
+
+
+def _flush(run, net, traces):
+    if len(run) < 2:
+        return
+    a = run[0]
+    d = None
+    for p, q in zip(run, run[1:]):
+        step = (q[1] - p[1], q[2] - p[2])
+        if d is not None and step != d:
+            traces.append((a[0], (a[1] * GRID, a[2] * GRID), (p[1] * GRID, p[2] * GRID), net))
+            a = p
+        d = step
+    traces.append((a[0], (a[1] * GRID, a[2] * GRID), (run[-1][1] * GRID, run[-1][2] * GRID), net))
+
+
+def layout(design: Design) -> Job:
+    pack(design)
+    return route(design)
+
+
+# --------------------------------------------------------------------------------- the files
+def _xy(v):
+    return int(round(v * 1e6))
+
+
+def _gerber_head(design, function, polarity="Positive"):
+    return [f"%TF.GenerationSoftware,engine_toy,board_layout,1*%", f"%TF.ProjectId,{design.name}*%",
+            f"%TF.FileFunction,{function}*%", f"%TF.FilePolarity,{polarity}*%", "%FSLAX46Y46*%", "%MOMM*%",
+            "%LPD*%"]
+
+
+def gerber_copper(job: Job, layer: int):
+    d = job.design
+    out = _gerber_head(d, "Copper,L1,Top" if layer == 0 else "Copper,L2,Bot")
+    sizes = sorted({(p[4], p[6]) for p in job.pads})
+    ap = {}
+    code = 10
+    out.append(f"%ADD{code}C,{TRACE:.3f}*%")
+    trace_ap = code
+    for size, square in sizes:
+        code += 1
+        ap[(size, square)] = code
+        out.append(f"%ADD{code}{'R' if square else 'C'},{size:.3f}{'X%.3f' % size if square else ''}*%")
+    code += 1
+    via_ap = code
+    out.append(f"%ADD{code}C,{VIA_PAD:.3f}*%")
+    out.append(f"D{trace_ap}*")
+    for l, a, b, _net in job.traces:
+        if l == layer:
+            out.append(f"X{_xy(a[0])}Y{_xy(a[1])}D02*")
+            out.append(f"X{_xy(b[0])}Y{_xy(b[1])}D01*")
+    for (size, square), c in ap.items():
+        out.append(f"D{c}*")
+        for p in job.pads:
+            if (p[4], p[6]) == (size, square):
+                out.append(f"X{_xy(p[2])}Y{_xy(p[3])}D03*")
+    out.append(f"D{via_ap}*")
+    for x, y, _n in job.vias:
+        out.append(f"X{_xy(x)}Y{_xy(y)}D03*")
+    out.append("M02*")
+    return "\n".join(out) + "\n"
+
+
+def silk_text(text, x, y, height):
+    """The 5x7 print font's lit pixels for `text` centred at (x, y), `height` its cap height: [(x, y, pixel)]."""
+    bm = print_labels.bitmap(text)
+    rows, cols = bm.shape
+    px = height / 7.0
+    x0 = x - 0.5 * cols * px
+    y0 = y + 0.5 * rows * px
+    return [(x0 + (c + 0.5) * px, y0 - (r + 0.5) * px, px) for r in range(rows) for c in range(cols) if bm[r, c]]
+
+
+def silk(job: Job):
+    """[(text, x, y, height)]: each component's reference over its outline, the title along the top edge."""
+    d = job.design
+    out = []
+    for c in d.components:
+        w, h = _extent(c)
+        out.append((c.ref, c.at[0], c.at[1] + h + 1.2, 1.0))
+    if d.title:
+        out.append((d.title, 0.5 * d.width, d.height - 2.2, 1.4))
+    return out
+
+
+def gerber_silk(job: Job):
+    d = job.design
+    out = _gerber_head(d, "Legend,Top")
+    out += ["%ADD10C,0.150*%", "D10*"]
+    for c in d.components:                                      # outlines
+        w, h = _extent(c)
+        x0, y0, x1, y1 = c.at[0] - w, c.at[1] - h, c.at[0] + w, c.at[1] + h
+        out.append(f"X{_xy(x0)}Y{_xy(y0)}D02*")
+        for x, y in ((x1, y0), (x1, y1), (x0, y1), (x0, y0)):
+            out.append(f"X{_xy(x)}Y{_xy(y)}D01*")
+    sizes = {}
+    for text, x, y, hgt in silk(job):
+        for px_, py_, s in silk_text(text, x, y, hgt):
+            sizes.setdefault(round(s, 3), []).append((px_, py_))
+    for k, (s, pts) in enumerate(sizes.items()):
+        out.append(f"%ADD{20 + k}R,{s:.3f}X{s:.3f}*%")
+        out.append(f"D{20 + k}*")
+        out += [f"X{_xy(x)}Y{_xy(y)}D03*" for x, y in pts]
+    out.append("M02*")
+    return "\n".join(out) + "\n"
+
+
+def gerber_edge(job: Job):
+    d = job.design
+    out = _gerber_head(d, "Profile,NP") + ["%ADD10C,0.100*%", "D10*", "X0Y0D02*"]
+    for x, y in ((d.width, 0.0), (d.width, d.height), (0.0, d.height), (0.0, 0.0)):
+        out.append(f"X{_xy(x)}Y{_xy(y)}D01*")
+    out.append("M02*")
+    return "\n".join(out) + "\n"
+
+
+def excellon(job: Job):
+    holes = {}
+    for p in job.pads:
+        holes.setdefault(round(p[5], 2), []).append((p[2], p[3]))
+    for x, y, _n in job.vias:
+        holes.setdefault(VIA_DRILL, []).append((x, y))
+    out = ["M48", "; DRILL file engine_toy board_layout", "FMAT,2", "METRIC,TZ"]
+    tools = sorted(holes)
+    out += [f"T{k + 1}C{d:.3f}" for k, d in enumerate(tools)]
+    out.append("%")
+    out.append("G90")
+    out.append("G05")
+    for k, d in enumerate(tools):
+        out.append(f"T{k + 1}")
+        out += [f"X{x:.3f}Y{y:.3f}" for x, y in holes[d]]
+    out.append("M30")
+    return "\n".join(out) + "\n"
+
+
+def centroid(job: Job):
+    f = io.StringIO()
+    w = csv.writer(f)
+    w.writerow(["Ref", "Val", "Package", "PosX", "PosY", "Rot", "Side"])
+    for c in job.design.components:
+        w.writerow([c.ref, c.value, c.footprint.name, f"{c.at[0]:.4f}", f"{c.at[1]:.4f}", f"{c.rot:.1f}", c.side])
+    return f.getvalue()
+
+
+def bom(job: Job):
+    groups = {}
+    for c in job.design.components:
+        groups.setdefault((c.value, c.footprint.name, c.kind), []).append(c.ref)
+    f = io.StringIO()
+    w = csv.writer(f)
+    w.writerow(["Refs", "Qty", "Value", "Package", "Stock"])
+    for (v, fp, kind), refs in sorted(groups.items(), key=lambda kv: kv[1][0]):
+        w.writerow([" ".join(refs), len(refs), v, fp, kind])
+    return f.getvalue()
+
+
+def write(job: Job, directory):
+    """The job's files in `directory`: {file name: role}."""
+    os.makedirs(directory, exist_ok=True)
+    n = job.design.name
+    files = {f"{n}-F_Cu.gbr": gerber_copper(job, 0), f"{n}-B_Cu.gbr": gerber_copper(job, 1),
+             f"{n}-F_SilkS.gbr": gerber_silk(job), f"{n}-Edge_Cuts.gbr": gerber_edge(job),
+             f"{n}.drl": excellon(job), f"{n}-pos.csv": centroid(job), f"{n}-bom.csv": bom(job)}
+    for name, text in files.items():
+        with open(os.path.join(directory, name), "w") as fh:
+            fh.write(text)
+    return list(files)
+
+
+# --------------------------------------------------------------------------------- the mesh
+def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.6, solder_mask=None):
+    """The board as made: its lower left corner at `origin` (m), x along `u`, y along `v` (its top face's normal
+    u x v). Copper traces as thin strips on each face, pads and vias as tinned rings, silkscreen as print decals;
+    `populated`: the parts standing in their footprints."""
+    u = np.asarray(u, float) / np.linalg.norm(u)
+    v = np.asarray(v, float) / np.linalg.norm(v)
+    n = np.cross(u, v)
+    o = np.asarray(origin, float)
+    t = thickness * 1e-3
+    d = job.design
+    axes = np.array([u, v, n])
+
+    def at(x, y, z=0.0):
+        return tuple((o + u * x * 1e-3 + v * y * 1e-3 + n * z).tolist())
+
+    parts = [cbin._box(identity, at(0.5 * d.width, 0.5 * d.height, -0.5 * t), (0.5e-3 * d.width, 0.5e-3 * d.height,
+                                                                                0.5 * t),
+                       axes, "fr4-laminate", role="pcb", pcb={"board": d.name, "files": f"{d.name}-*.gbr",
+                                                             "populated": populated})]
+    for k, (l, a, b, net) in enumerate(job.traces):
+        z = 0.00002 if l == 0 else -t - 0.00002
+        ax = np.array(b) - np.array(a)
+        length = float(np.hypot(*ax)) + TRACE
+        c = 0.5 * (np.array(a) + np.array(b))
+        if abs(ax[0]) >= abs(ax[1]):
+            half = (0.5e-3 * length, 0.5e-3 * TRACE, 0.000018)
+        else:
+            half = (0.5e-3 * TRACE, 0.5e-3 * length, 0.000018)
+        parts.append(cbin._box(f"{identity}.trace_{k}", at(c[0], c[1], z), half, axes, "copper", role="pcb-trace",
+                               net=net, layer="F.Cu" if l == 0 else "B.Cu"))
+    for k, (ref, num, x, y, size, drill, square, net) in enumerate(job.pads):
+        for side, z in (("f", 0.00003), ("b", -t - 0.00003)):
+            if square:
+                parts.append(cbin._box(f"{identity}.pad_{ref}_{num}_{side}", at(x, y, z),
+                                       (0.5e-3 * size, 0.5e-3 * size, 0.00002), axes, "tinned-copper", role="pcb-pad"))
+            else:
+                parts.append(cbin._lathe(f"{identity}.pad_{ref}_{num}_{side}", at(x, y, z), tuple(n),
+                                         [(-0.00002, 0.5e-3 * drill), (-0.00002, 0.5e-3 * size), (0.00002, 0.5e-3 * size),
+                                          (0.00002, 0.5e-3 * drill)], "tinned-copper", role="pcb-pad", segments=12))
+    for k, (x, y, net) in enumerate(job.vias):
+        parts.append(cbin._lathe(f"{identity}.via_{k}", at(x, y, -0.5 * t), tuple(n),
+                                 [(-0.5 * t - 0.00003, 0.5e-3 * VIA_DRILL), (-0.5 * t - 0.00003, 0.5e-3 * VIA_PAD),
+                                  (0.5 * t + 0.00003, 0.5e-3 * VIA_PAD), (0.5 * t + 0.00003, 0.5e-3 * VIA_DRILL)],
+                                 "tinned-copper", role="pcb-via", segments=10))
+    for k, (text, x, y, hgt) in enumerate(silk(job)):
+        parts.append(print_labels.decal(f"{identity}.silk_{k}", text, at(x, y, 0.00005), u, n, hgt * 1e-3,
+                                        ink="silkscreen"))
+    if populated:
+        def under(x, y, z=0.0):                  # the bottom face, measured away from it
+            return at(x, y, -t - z)
+
+        for c in d.components:
+            if c.side == "bottom":
+                parts += _part_mesh(c, identity, under, u, -v, -n)
+            else:
+                parts += _part_mesh(c, identity, at, u, v, n)
+    return parts
+
+
+def _part_mesh(c: Component, identity, at, u, v, n):
+    a = np.radians(c.rot)
+    cu = np.cos(a) * u + np.sin(a) * v
+    cv = -np.sin(a) * u + np.cos(a) * v
+    x, y = c.at
+    name = f"{identity}.{c.ref}"
+    fp = c.footprint.name
+    if fp.startswith("DIP"):
+        pins = len(c.footprint.pads)
+        return ic_parts.dip(name, at(x, y, 0.0), cu, n, pins=pins, marking=c.marking or c.value)
+    if fp.startswith("7SEG"):
+        hw, hh = c.footprint.body
+        body = cbin._box(name, at(x, y, 0.0040), (hw * 1e-3, hh * 1e-3, 0.0040), np.array([cu, cv, n]),
+                         "black_matte_paint", role="pcb-component", component=c.value)
+        k = getattr(c.footprint, "digits", 1)
+        pitch = getattr(c.footprint, "pitch", 0.0)
+        faces = [print_labels.decal(f"{name}_face_{i}", "8", at(x + (i - 0.5 * (k - 1)) * pitch, y, 0.0081),
+                                    cu, n, 1.6 * hh * 1e-3 / (1.5 if k > 1 else 1.0), ink="laser")
+                 for i in range(k)]
+        return [body, *faces]
+    if fp.startswith("LED"):
+        return [cbin._lathe(name, at(x, y, 0.0), tuple(n), [(0.0, 0.0), (0.0, 0.0019), (0.0040, 0.0015),
+                                                             (0.0052, 0.0)], "led-lens-green", role="pcb-component")]
+    if fp.startswith("R_Axial"):
+        p = c.footprint.pads
+        a_ = np.array(at(x, y, 0.0012))
+        half = 0.5e-3 * (p[1].x - p[0].x) - 0.0016
+        return [cbin._tube(name, [tuple(a_ - cu * half), tuple(a_ + cu * half)], 0.0012, "fibre-beige", sides=10,
+                           role="pcb-component"),
+                cbin._tube(f"{name}_leads", [at(x + p[0].x, y, 0.0), tuple(a_ - cu * (half + 0.0015)),
+                                             tuple(a_ + cu * (half + 0.0015)), at(x + p[1].x, y, 0.0)],
+                           0.0003, "tinned-copper", sides=4)]
+    if fp.startswith("C_Disc"):
+        return [cbin._box(name, at(x, y, 0.0035), (0.0028, 0.0010, 0.0028), np.array([cu, cv, n]), "orange-dyed-glass",
+                          role="pcb-component")]
+    if fp.startswith("CP_Radial"):
+        r, h = c.footprint.body[0] * 1e-3, c.footprint.height * 1e-3
+        return [cbin._lathe(name, at(x, y, 0.0), tuple(n), [(0.0, r), (h - 0.0004, r), (h, r - 0.0004), (h, 0.0)],
+                            "black_matte_paint", role="pcb-component")]
+    if fp.startswith("IDC"):
+        k = len(c.footprint.pads) // 2
+        return [cbin._box(name, at(x, y, 0.0045), (0.5e-3 * (k * P + 5.0), 0.0045, 0.0045), np.array([cu, cv, n]),
+                          "black-nylon", role="ribbon-header")]
+    if fp.startswith("SW_PUSH"):
+        return [cbin._box(name, at(x, y, 0.0018), (0.003, 0.003, 0.0018), np.array([cu, cv, n]), "black_matte_paint",
+                          role="pcb-component"),
+                cbin._lathe(f"{name}_cap", at(x, y, 0.0036), tuple(n), [(0.0, 0.0018), (0.0015, 0.0018), (0.0015, 0.0)],
+                            "black-nylon")]
+    return []
