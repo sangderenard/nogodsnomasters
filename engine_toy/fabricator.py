@@ -512,6 +512,10 @@ BOARD_BAKES = pathlib.Path(__file__).with_name("board_bakes")
 _LAID = {}
 
 
+#: bump when board_layout or board_from_pcb lays boards out differently, so cached layouts are redone
+LAYOUT_VERSION = 2                          # 2: grounded mounting holes
+
+
 def own_job(kind, board):
     """A fabricator machine's own board, packed and routed from its pcb.Machine (board_from_pcb.lay_out): the
     same layout the fabricator fabricates for it. Cached by the board's netlist, in memory and on disk."""
@@ -520,7 +524,7 @@ def own_job(kind, board):
     import board_from_pcb as bp
     import fab_chips as fc
     machine = {"etcher": fc.etcher_machine, "assembler": fc.assembler_machine}[kind]()
-    key = hashlib.sha1(repr((board, [(b.name, [(c.name, c.kind, [(p.name, p.direction) for p in c.pins],
+    key = hashlib.sha1(repr((LAYOUT_VERSION, board, [(b.name, [(c.name, c.kind, [(p.name, p.direction) for p in c.pins],
                                                  sorted(map(str, c.settings.items())))
                                                 for c in b.chips],
                                        [(t.writer, t.readers) for t in b.traces]) for b in machine.boards]))
