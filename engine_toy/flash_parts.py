@@ -78,9 +78,9 @@ def pc_sync_plug(identity, at, axis):
                          [0.0260, 0.0016], [0.0260, 0.0]], "black-nylon", segments=32)]
 
 
-def sync_jack_35(identity, x, y, face, label, column, flow):
+def sync_jack_35(identity, x, y, face, label, column, flow, axis=AXIS):
     """A 3.5 mm mono sync jack in a panel: its parts, the head part carrying the sync column."""
-    parts = cbin.phone_jack(identity, (x, y, face), AXIS, size="3.5mm", poles=2)
+    parts = cbin.phone_jack(identity, (x, y, face), axis, size="3.5mm", poles=2)
     parts[0].attributes.update({"control_label": label, "carries": column, "flow": flow, "signal": "bool",
                                 "label_region": synth._label(x, y - 0.0085, face)})
     parts[0].part_role = "sync-jack"
@@ -141,10 +141,11 @@ def mini_knob(identity, name, x, y, face, *, label, value, positions=None, span=
 
 
 def sync_distributor(*, outputs=4, channels=None, enabled=None, delays_ms=None, flashes=None,
-                     analysis_tap=False):
+                     analysis_tap=False, rack=False):
     """A desk sync distributor of `outputs` (4..8) outputs, each relayed by radio on its own channel too.
     `channels`: each output's radio channel (1..16); `enabled`: each output's ON toggle; `analysis_tap` fits
-    the rear BNC that carries the sync line's waveform to a scope."""
+    the rear BNC that carries the sync line's waveform to a scope. `rack`: the 2U rack form, its
+    controls on the front and its output jacks on the back (wired once to the studio's sync runs)."""
     if not 2 <= outputs <= 8:
         raise ValueError("a sync distributor has 2 .. 8 outputs")
     channels = list(channels or range(1, outputs + 1))
@@ -160,17 +161,24 @@ def sync_distributor(*, outputs=4, channels=None, enabled=None, delays_ms=None, 
                           **{f"out_{k + 1}_channel": float(channels[k]) for k in range(outputs)},
                           **{f"out_{k + 1}_delay_ms": float(delays_ms[k]) for k in range(outputs)},
                           **{f"out_{k + 1}_flashes": float(flashes[k]) for k in range(outputs)}}}
-    m = _machine(identity, f"Sync distributor ({outputs} out)",
-                 "Fans one camera sync out to several flashes, each output wired on its 3.5 mm jack and relayed "
-                 "by radio on the channel its DIP switch sets.")
-    case, *hull = lab.hull(identity, front_half, depth)
-    m.parts = [case, *hull, lab.law_board(identity, front_half, depth, law)]
-    for part in m.parts[1:]:
-        if part.part_role != "foot":
-            m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
-                                    case.identity, part.identity))
-    face, cy = depth, lab.front_y(front_half)
-    x0 = -width + 0.012 + 0.5 * COLUMN_PITCH
+    note = ("Fans one camera sync out to several flashes, each output wired on its 3.5 mm jack and relayed "
+            "by radio on the channel its DIP switch sets.")
+    if rack:
+        identity = "sync-distributor-rack"
+        depth = 0.20
+        m, (cx, cy), face = synth.rack_chassis(identity, f"Rack sync distributor ({outputs} out)", note,
+                                               units=2, depth=depth, law=law, rated_w=6.0)
+        x0 = cx - 0.5 * (outputs + 2) * COLUMN_PITCH + 0.5 * COLUMN_PITCH
+    else:
+        m = _machine(identity, f"Sync distributor ({outputs} out)", note)
+        case, *hull = lab.hull(identity, front_half, depth)
+        m.parts = [case, *hull, lab.law_board(identity, front_half, depth, law)]
+        for part in m.parts[1:]:
+            if part.part_role != "foot":
+                m.lines.append(_contact(f"{identity}.case_to_{part.identity.rsplit('.', 1)[1]}",
+                                        case.identity, part.identity))
+        face, cy = depth, lab.front_y(front_half)
+        x0 = -width + 0.012 + 0.5 * COLUMN_PITCH
     # the input column: PC above, 3.5 mm below
     m.parts += pc_sync_socket(f"{identity}.sync_in_pc", (x0, cy + 0.018, face), AXIS)
     m.parts[-4].attributes.update({"control_label": "IN", "carries": "sync_in", "flow": "in", "signal": "bool",
@@ -195,13 +203,18 @@ def sync_distributor(*, outputs=4, channels=None, enabled=None, delays_ms=None, 
         m.parts += mini_knob(identity, f"out_{n}_flashes", x + 0.0075, cy + 0.012, face, label="PRE",
                              value=int(flashes[k]), positions=FLASH_COUNTS, sweep=60.0)
         m.parts[-2].attributes["pre_flash"] = dict(PRE_FLASH)
-        m.parts += sync_jack_35(f"{identity}.out_{n}", x, cy - 0.010, face, f"{n}", f"out_{n}", "out")
+        if rack:                                      # the outputs wired from the back, mirrored left to right
+            m.parts += sync_jack_35(f"{identity}.out_{n}", -x, cy, -depth, f"OUT {n}", f"out_{n}", "out",
+                                    axis=(0.0, 0.0, -1.0))
+        else:
+            m.parts += sync_jack_35(f"{identity}.out_{n}", x, cy - 0.010, face, f"{n}", f"out_{n}", "out")
         m.parts += adjusters.recessed_dip(f"{identity}.out_{n}_channel", (x, cy - 0.030, face), AXIS,
                                           column=f"out_{n}_channel", label=f"CH {channels[k]}",
                                           bits=channel_bits(channels[k]))
     # the radio: a stub antenna on the back, right; the optional analysis tap on the back, left
-    hx = lab.case_half(front_half, depth)[0]
-    m.parts.append(cbin._lathe(f"{identity}.antenna", (hx - 0.015, cy + 0.006, -depth), (0.0, 0.0, -1.0),
+    hx = 0.17 if rack else lab.case_half(front_half, depth)[0]
+    m.parts.append(cbin._lathe(f"{identity}.antenna", (-hx + 0.015 if rack else hx - 0.015, cy + 0.020 if rack
+                                                       else cy + 0.006, -depth), (0.0, 0.0, -1.0),
                                [[0.0, 0.0], [0.0, 0.0040], [0.0080, 0.0040], [0.0090, 0.0030], [0.0450, 0.0026],
                                 [0.0470, 0.0], ], "black-nylon", role="antenna", radio="transmitter",
                                channels=channels))

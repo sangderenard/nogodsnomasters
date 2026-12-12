@@ -163,58 +163,28 @@ def boom_bracket(*, label="Boom hanging bracket"):
     return m
 
 
-def _moved(part, rot, shift, prefix):
-    """`part` turned by `rot` and moved by `shift`, renamed under `prefix`."""
-    import dataclasses
-    attrs = dict(part.attributes)
-    for key in ("lathe_axis", "lathe_u", "keyed_axis", "keyed_u", "drum_axis", "panel_normal"):
-        if key in attrs:
-            attrs[key] = (rot @ np.asarray(attrs[key], float)).tolist()
-    for key in ("sweep_points_m", "panel_corners_m"):
-        if key in attrs:
-            attrs[key] = (np.asarray(attrs[key], float) @ rot.T).tolist()
-    if "box_axes" in attrs:
-        attrs["box_axes"] = [(rot @ np.asarray(ax, float)).tolist() for ax in attrs["box_axes"]]
-    pos = rot @ np.asarray(part.position, float) + shift
-    half = (np.asarray(part.half_extent_m, float) if "box_axes" in attrs     # a box's halves lie along its own axes
-            else np.abs(rot) @ np.asarray(part.half_extent_m, float))
-    return dataclasses.replace(part, identity=f"{prefix}/{part.identity}", position=tuple(pos.tolist()),
-                               half_extent_m=tuple(half.tolist()), attributes=attrs)
-
-
 def hung_head(*, modifier="softbox", studio_light=6, power_stops=-1.0, **modifier_args):
-    """The overhead: a monolight hanging aimed down from a boom's bracket,
-    `modifier` ("softbox", "octa", "fresnel" or None) on its ring."""
-    import dataclasses
-    from machines import MachineLine
+    """The overhead, as a configuration of existing machines: a monolight
+    hanging aimed down from a boom's bracket, `modifier` ("softbox",
+    "octa", "fresnel" or None) on its speed ring. Each is placed whole (its
+    own mesh), nothing is copied into a new machine."""
+    from light_table_scene import Placement, compose
+    from modular_assembly import AssembledMachine
     head = flash_parts.monolight(studio_light=studio_light, power_stops=power_stops)
     mod = {"softbox": lambda: softbox(studio_light=studio_light, **modifier_args),
            "octa": lambda: softbox(shape="octa", size=(1.5, 1.5), studio_light=studio_light, **modifier_args),
            "fresnel": lambda: fresnel_attachment(**modifier_args), None: None}[modifier]
-    identity = f"hung-head-{studio_light}"
-    m = _machine(identity, "Overhead head", "A monolight hanging from a boom bracket, aimed down, its modifier "
-                 "on its speed ring.")
-    down = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])    # the head's +z turned to -y
+    down = ((1.0, 0.0, 0.0), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0))        # the head's +z turned to -y
     spigot = next(p for p in head.parts if p.part_role == "stand-spigot")
-    tip = down @ np.asarray(spigot.position, float)
-    bracket = boom_bracket()
-    lift = np.array([0.0, 0.0, 0.0]) - tip + np.array([0.0, 0.0, 0.0])
-    groups = [("head", head, down, -tip + np.array([0.0, -0.08, 0.0]))]
+    tip = np.asarray(down) @ np.asarray(spigot.position, float)
+    at = tuple((-tip + np.array([0.0, -0.08, 0.0])).tolist())         # the spigot up in the receiver
+    placements = [Placement("bracket", boom_bracket(), (0.0, 0.0, 0.0)),
+                  Placement("head", head, at, down)]
     if mod is not None:
-        groups.append(("modifier", mod(), down, -tip + np.array([0.0, -0.08, 0.0])))
-    groups.append(("bracket", bracket, np.eye(3), np.array([0.0, 0.0, 0.0])))
-    for prefix, part_set, rot, shift in groups:
-        for p in part_set.parts:
-            m.parts.append(_moved(p, rot, shift, prefix))
-        for line in part_set.lines:
-            m.lines.append(dataclasses.replace(line, identity=f"{prefix}/{line.identity}", a=f"{prefix}/{line.a}",
-                                               b=f"{prefix}/{line.b}"))
-    head_body = f"head/{head.parts[0].identity}"
-    m.lines.append(_contact(f"{identity}.receiver_holds_spigot", f"bracket/{bracket.parts[0].identity}", head_body))
-    if mod is not None:
-        m.lines.append(_contact(f"{identity}.ring_holds_modifier", head_body,
-                                f"modifier/{m.parts[len(head.parts)].identity.split('/', 1)[1]}"))
-    return m
+        placements.append(Placement("modifier", mod(), at, down))
+    return AssembledMachine(f"hung-head-{studio_light}", "Overhead head",
+                            "A monolight hanging from a boom bracket, aimed down, its modifier on its speed ring.",
+                            compose(placements))
 
 
 MODIFIER_PARTS = {
