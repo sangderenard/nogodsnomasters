@@ -77,3 +77,12 @@ table.
   a342aaf, with no native compile path); `fft_spectrogram.analyse` (numpy
   FFT, the `fftfree` row's reference).
 - **Not touched by me:** Turing's machine path, the bench file format, Nodus.
+
+### UPS boards (mine, landed)
+
+`pcb_ups.py` describes the rack UPS's five boards from its mesh: two **linear** chips (the AC power path and the DC
+battery side, each one steady-state solve, no transients), sympy chips for the MCU, charger, battery, inverter
+regulation, RMS sense and LED driver, and one **nodus** chip, the display adapter (stats to segment masks, sent as an
+SPI frame). Board-crossing traces ride declared conductors: `pcb.Ribbon` (IDC ribbons, the mesh's own; power
+harnesses on Molex housings, declared, not drawn). `ups_circuit.py` is a PROTOTYPE (numpy plus AbstractTensor
+`linalg.solve`, batched across UPSes) of the step those rows are to be built from and checked against.

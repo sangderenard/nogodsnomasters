@@ -14,6 +14,11 @@ whose contract is spelled here in the FIFO's own terms.
            A chip names its pins and each pin's Signal; `state` pins are carried from tick to tick by the table.
   Trace    one writer pin to one or more reader pins on the same machine, all of one Signal. A field of the table.
   Connector  a board pin brought out to a panel jack: the place a cable attaches. Its Signal is the cable's.
+  Ribbon   a board-to-board cable inside one machine (an IDC ribbon between two box headers, or a power harness
+           on Molex housings): which trace rides
+           which conductor, and which conductors are ground. Once a machine declares ribbons, every trace that
+           crosses from one board to another must ride a conductor of a ribbon joining those two boards, one
+           conductor a lane, never on a ground conductor; the ribbon stays a field of the same table (no FIFO).
   Fifo     a cable's edge contract: stride (f64 elements a packet), slots, keep (0: a full ring refuses the write,
            lossless KPN backpressure; k > 0: keep the newest k, the oldest dropped), readers, and the latency it costs.
   Schedule a table's contract: its period (frame / rate), its class (realtime, normal, background), its deadline,
@@ -115,6 +120,19 @@ class Connector:
 
 
 @dataclass
+class Ribbon:
+    name: str
+    a: str                      # board name at one end
+    b: str                      # board name at the other
+    pins: int                   # conductors (an IDC ribbon: 10, 16, 20, 26, 34, 40, 50)
+    carries: dict = field(default_factory=dict)    # trace writer "chip.pin" -> first conductor (1-based)
+    ground: tuple = ()          # conductors tied to ground at both headers
+    fixed: dict = field(default_factory=dict)      # conductor -> what else it carries (SCK, LATCH, +5V, +12V)
+    part: str = ""              # the ribbon's identity in the mesh (connector_bin.ribbon_cable)
+    kind: str = "idc"           # idc (a ribbon between box headers) or harness (power wires on Molex housings)
+
+
+@dataclass
 class Board:
     name: str
     chips: list
@@ -127,6 +145,7 @@ class Machine:
     boards: list
     connectors: list = field(default_factory=list)
     klass: str = "normal"       # realtime, normal, background
+    ribbons: list = field(default_factory=list)
 
     def chips(self) -> dict:
         out = {}
@@ -224,7 +243,47 @@ def _order(machine: Machine) -> tuple:
     return tuple(order)
 
 
+def check_ribbons(machine: Machine):
+    """Every board-crossing trace rides a ribbon between its two boards, a conductor a lane, none on ground."""
+    if not machine.ribbons:
+        return
+    board_of = {c.name: b.name for b in machine.boards for c in b.chips}
+    chips = machine.chips()
+    for r in machine.ribbons:
+        used = {}
+        for g in r.ground:
+            if not 1 <= g <= r.pins:
+                raise ValueError(f"{machine.name} ribbon {r.name}: ground conductor {g} of {r.pins}")
+            used[g] = "ground"
+        for k, what in r.fixed.items():
+            if not 1 <= k <= r.pins or k in used:
+                raise ValueError(f"{machine.name} ribbon {r.name}: conductor {k} ({what}) is out of range or taken")
+            used[k] = what
+        for writer, first in r.carries.items():
+            wc, wp = _split(writer)
+            lanes = chips[wc].pin(wp).signal.lanes
+            for k in range(first, first + lanes):
+                if not 1 <= k <= r.pins:
+                    raise ValueError(f"{machine.name} ribbon {r.name}: {writer} needs conductor {k} of {r.pins}")
+                if k in used:
+                    raise ValueError(f"{machine.name} ribbon {r.name}: conductor {k} carries {writer} and {used[k]}")
+                used[k] = writer
+    for b in machine.boards:
+        if b.name == "cables":
+            continue                             # circuit cables between machines, joined by _joined
+        for t in b.traces:
+            wc, _ = _split(t.writer)
+            for rd in t.readers:
+                rc, _ = _split(rd)
+                ends = {board_of[wc], board_of[rc]}
+                if len(ends) == 1:
+                    continue
+                if not any({r.a, r.b} == ends and t.writer in r.carries for r in machine.ribbons):
+                    raise ValueError(f"{machine.name}: trace {t.writer} -> {rd} crosses {sorted(ends)} on no ribbon")
+
+
 def schedule(machine: Machine) -> Schedule:
+    check_ribbons(machine)
     chips = machine.chips()
     fields, state = [], []
     for b in machine.boards:
@@ -334,13 +393,17 @@ def _joined(bench: Bench) -> list:
             out.append(by[names[0]])
             continue
         klass = min((by[n].klass for n in names), key=CLASSES.index)
-        boards, connectors = [], []
+        boards, connectors, ribbons = [], [], []
         for n in names:
             m = by[n]
             for b in m.boards:
                 chips = [Chip(f"{n}/{c.name}", c.kind, c.pins, c.source, c.batch, c.settings) for c in b.chips]
                 traces = [Trace(f"{n}/{t.writer}", tuple(f"{n}/{r}" for r in t.readers)) for t in b.traces]
                 boards.append(Board(f"{n}/{b.name}", chips, traces))
+            ribbons += [Ribbon(f"{n}/{r.name}", f"{n}/{r.a}", f"{n}/{r.b}", r.pins,
+                               {f"{n}/{w}": k for w, k in r.carries.items()}, r.ground, dict(r.fixed), r.part,
+                               r.kind)
+                        for r in m.ribbons]
             connectors += [Connector(f"{n}/{c.name}", f"{n}/{c.pin}", c.part, c.kind) for c in m.connectors]
         wires = []
         for c in bench.cables:
@@ -349,7 +412,7 @@ def _joined(bench: Bench) -> list:
                 _rm, rc, _ = _connector(bench, c.reader)
                 wires.append(Trace(f"{_wm.name}/{wc.pin}", (f"{_rm.name}/{rc.pin}",)))
         boards.append(Board("cables", [], wires))
-        out.append(Machine("+".join(names), boards, connectors, klass))
+        out.append(Machine("+".join(names), boards, connectors, klass, ribbons))
     return out
 
 
