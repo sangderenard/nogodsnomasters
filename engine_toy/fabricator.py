@@ -542,18 +542,19 @@ def own_job(kind, board):
     return job
 
 
-def own_boards(m, kind):
+def own_boards(m, kind, jobs=None):
     """Stand the machine's own controller and network boards inside its back, as a card cage does: the network
     board behind its RJ45, the jack on its component side facing the panel (the panel's jack is that jack's
     face), the controller beside it facing the bay, the 10-way ribbon between their J1 headers. The stand-in
-    network card goes."""
+    network card goes. `jobs`: (network, controller) laid out elsewhere, for a machine that isn't a fab machine
+    (the chip programmer)."""
     import board_layout as bl
     port = next(p for p in m.parts if (p.attributes or {}).get("network_interface"))
     stand_in = f"{m.identity}.{port.attributes['network_interface']['port']}_"
     m.parts = [p for p in m.parts if not (p.identity.startswith(stand_in) and
                                           p.identity[len(stand_in):].split("_")[0] in
                                           ("board", "magnetics", "phy", "rest", "crystal", "cap"))]
-    net, ctl = own_job(kind, "network"), own_job(kind, "controller")
+    net, ctl = jobs if jobs is not None else (own_job(kind, "network"), own_job(kind, "controller"))
     jx, jy, back = port.position
     gap = back + 0.0215                                    # the board behind the jack's 21 mm body
     j2 = next(c for c in net.design.components if c.footprint.name.startswith("RJ45"))

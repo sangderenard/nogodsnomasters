@@ -324,6 +324,37 @@ def _demo_board():
                                           pcb.Connector("OUT", "vca.out")])
 
 
+def programmer_machine() -> pcb.Machine:
+    """The programmer's own electronics (pcb.Machine), the board the fabricator builds for it:
+
+    controller  the controller chip (chips/programmer_chip.py:programmer_row, a Nodus python row in its socket):
+                the job it reads from the job memory (its handle on `job`), PROGRAM on `go`, its `state` to the
+                panel's lamps and its `result` (a handle in the job memory: the product, or the failure) to the
+                LCD; the job memory on its bus. Each target site's ZIF lever switch on `site_k`.
+    network     the RJ45's PHY, the REST chip (PUT /job writes the job into the job memory and raises its
+                handle) and the job memory, as every fab machine's network board.
+    """
+    import fab_chips as fc
+    ctl_sig, bit, handle = fc.CTRL, fc.BIT, fc.INT
+    pins = [("job", "in", handle), ("go", "in", bit),
+            ("state", "out", ctl_sig), ("result", "out", handle)]
+    pins += [(f"site_{k}", "in", bit) for k in range(1, 5)]
+    controller = pcb.Chip("controller", "python", fc._pins(pins),
+                          source="chips.programmer_chip:programmer_row",
+                          settings={"part": "40-pin DIP module (python row in its socket)",
+                                    "compiler": "nodus tools/turing_row_tool_compiler.py",
+                                    "descriptor": "machine.chip-programmer.controller (NODUSPYROW 2)"},
+                          bus=("jobmem",))
+    traces = [pcb.Trace("jobmem.handle", ("controller.job",))]
+    board = pcb.Board("controller", [controller, fc.nvram(("controller.state",))], traces)
+    connectors = [fc.NET_JACK, pcb.Connector("PROGRAM", "controller.go", kind="button"),
+                  pcb.Connector("STATE", "controller.state", kind="lamp"),
+                  pcb.Connector("LCD", "controller.result", kind="lcd")]
+    connectors += [pcb.Connector(f"SITE {k}", f"controller.site_{k}", kind="zif-lever") for k in range(1, 5)]
+    return pcb.Machine("chip-programmer", [board, fc.network_board()], klass="background",
+                       ribbons=[fc.network_ribbon()], connectors=connectors)
+
+
 def _label(identity, text, x, y, face, h=0.0026, ink="pad-white"):
     return print_labels.decal(identity, text, (x, y, face + 0.0001), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), h, ink=ink)
 
@@ -426,13 +457,17 @@ def chip_programmer(*, rack=True, target="canvas", sites=4):
     # --- BACK -----------------------------------------------------------
     (x0, x1, y0, y1), back = connector_grid.back_region(m)
     yb = 0.5 * (y0 + y1)
-    m.parts += cbin.modular_jack(f"{ident}.link", (x1 - 0.012, yb, back), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0),
-                                 positions=8)
-    m.parts[-1].attributes.update({"control_label": "LINK",
-                                   "link": {"carries": "nodus contract socket / nodus link", "jobs": True},
-                                   "job_files": ["contract", "source"]})
     import server_parts
-    server_parts.fit_network_board(m, "link", (x1 - 0.012, yb, back))
+    link = server_parts.fit_rj45(m, "link", "LINK", serves=f"rest.{ident}", at=(x1 - 0.012, yb))
+    link.attributes.update({"link": {"carries": "nodus contract socket / nodus link", "jobs": True},
+                            "job_files": ["contract", "source"]})
+    # its own electronics, as the fabricator builds them: the network board behind LINK, the controller beside it
+    import board_from_pcb as bp
+    import fabricator
+    own = programmer_machine()
+    fabricator.own_boards(m, None, jobs=(bp.lay_out(own, "network"), bp.lay_out(own, "controller")))
+    m.attributes["electronics"] = {"machine": "chip_programmer.programmer_machine",
+                                   "controller": "chips/programmer_chip.py:programmer_row"}
     m.parts += cbin.dsub(f"{ident}.serial", (x1 - 0.050, yb, back), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="E",
                          gender="female", mount="panel")
     for name, x in (("LINK", x1 - 0.012), ("SERIAL", x1 - 0.050)):
