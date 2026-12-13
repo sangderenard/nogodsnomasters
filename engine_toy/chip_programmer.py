@@ -28,9 +28,11 @@ THE CONTRACTS (this module's real content; the mesh carries them)
             that stands for it once built. Every chip in the mesh carries its contract's record.
   Programmer.job()  a gang job: one source, N target sites, one contract each.
 
-Nothing here compiles: the programmer's jobs are the plan the compile side runs
-(the tools route() names). A python chip is compiled by the Turing compiler like
-any other source, through its extraction contract's ingest_python route.
+Programmer.burn() compiles for real: it hands the job to the machine's controller
+chip (chips/programmer_chip.py, a Nodus python row) which runs Nodus's
+tools/turing_row_tool_compiler.py (Turing's AST ingest -> LLVM) in a child Python
+process, then loads the built row and checks it against its source. How to use it:
+CHIP_PROGRAMMER.md.
 """
 from __future__ import annotations
 
@@ -184,6 +186,28 @@ class Programmer:
                     "canvas": f"nodus canvas {source.name}.canvas"}[target]
         return [replace(source, kind=target, status="programmed", stages=stages, artefact=artefact,
                         origin=source.origin or source.name) for _ in range(n)]
+
+
+    def burn(self, source: ChipContract, *, source_path: str, entry: str, products: str, batch=None,
+             source_text: str = "", timeout_s=3600.0):
+        """Compile `source` (a python or abstract-tensor chip) to a Nodus row and verify it: the contract, status
+        verified with its artefact (the product directory) on success; status programmed if it built but the
+        check failed. Raises with the compiler's log tail when nothing loadable was built."""
+        from chips import programmer_chip as controller
+        if source.kind not in ("python", "abstract-tensor"):
+            raise ValueError(f"burn compiles python and abstract-tensor chips; a {source.kind} source goes "
+                             "through route() (boards: pcb.plan, then tools/compile_row_table.py)")
+        job = {"name": source.name, "kind": source.kind, "entry": entry, "target": "row", "products": products,
+               "inputs": [p.name for p in source.pins if p.direction in ("in", "state")],
+               "outputs": [p.name for p in source.pins if p.direction == "out"],
+               "batch": int(batch or source.batch)}
+        job.update({"source_text": source_text} if source_text else {"source_path": source_path})
+        state, result = controller.run(job, timeout_s=timeout_s)
+        if state == controller.FAILED and "product" not in result:
+            raise RuntimeError(f"burn {source.name}: {result.get('error')}\n" + "\n".join(result.get("log") or ()))
+        status = "verified" if state == controller.VERIFIED else "programmed"
+        return replace(source, kind="row", status=status, stages=route(source.kind, "row"),
+                       artefact=result["product"], settings={**source.settings, "burn": result})
 
 
 # ---------------------------------------------------------------------
