@@ -29,14 +29,16 @@ THE CONTRACTS (this module's real content; the mesh carries them)
   Programmer.job()  a gang job: one source, N target sites, one contract each.
 
 Programmer.burn() compiles for real: it hands the job to the machine's controller
-chip (chips/programmer_chip.py, a Nodus python row) which runs Nodus's
-tools/turing_row_tool_compiler.py (Turing's AST ingest -> LLVM) in a child Python
-process, then loads the built row and checks it against its source. How to use it:
+chip: Nodus's Turing compile host on the machine's market row, which runs Nodus's
+compiler driver (Turing's AST ingest -> LLVM) and adopts and loads the built row
+on the canvas lane. How to use it:
 CHIP_PROGRAMMER.md.
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import numpy as np
 
@@ -115,7 +117,7 @@ def route(source, target):
     return tuple(stages)
 
 
-STATUSES = ("blank", "source", "programmed", "verified")
+STATUSES = ("blank", "source", "programmed", "verified", "adopted")
 
 
 @dataclass
@@ -188,26 +190,131 @@ class Programmer:
                         origin=source.origin or source.name) for _ in range(n)]
 
 
-    def burn(self, source: ChipContract, *, source_path: str, entry: str, products: str, batch=None,
-             source_text: str = "", timeout_s=3600.0):
-        """Compile `source` (a python or abstract-tensor chip) to a Nodus row and verify it: the contract, status
-        verified with its artefact (the product directory) on success; status programmed if it built but the
-        check failed. Raises with the compiler's log tail when nothing loadable was built."""
-        from chips import programmer_chip as controller
+    def burn(self, source: ChipContract, *, source_path: str, entry: str, jobs_dir, contract_id: int,
+             batch=None, source_text: str = "", port: int = None, wait_s=3600.0):
+        """Burn `source` (a python or abstract-tensor chip) on the running programmer: its compile request goes
+        into the job memory (`jobs_dir`, the canvas's compile host's job store) as contract `contract_id`, and the
+        contract is submitted on LINK. Nodus's compile host compiles it and adopts and loads the row. Returns the
+        contract, status "adopted" with its artefact (the product directory); raises with the host's error."""
         if source.kind not in ("python", "abstract-tensor"):
             raise ValueError(f"burn compiles python and abstract-tensor chips; a {source.kind} source goes "
                              "through route() (boards: pcb.plan, then tools/compile_row_table.py)")
-        job = {"name": source.name, "kind": source.kind, "entry": entry, "target": "row", "products": products,
-               "inputs": [p.name for p in source.pins if p.direction in ("in", "state")],
-               "outputs": [p.name for p in source.pins if p.direction == "out"],
-               "batch": int(batch or source.batch)}
-        job.update({"source_text": source_text} if source_text else {"source_path": source_path})
-        state, result = controller.run(job, timeout_s=timeout_s)
-        if state == controller.FAILED and "product" not in result:
-            raise RuntimeError(f"burn {source.name}: {result.get('error')}\n" + "\n".join(result.get("log") or ()))
-        status = "verified" if state == controller.VERIFIED else "programmed"
-        return replace(source, kind="row", status=status, stages=route(source.kind, "row"),
-                       artefact=result["product"], settings={**source.settings, "burn": result})
+        place_job(jobs_dir, contract_id, entry=entry,
+                  inputs=[p.name for p in source.pins if p.direction in ("in", "state")],
+                  outputs=[p.name for p in source.pins if p.direction == "out"],
+                  batch=int(batch or source.batch), source_path=source_path, source_text=source_text)
+        result = submit(contract_id, jobs_dir, port=port or LINK_PORT, wait_s=wait_s)
+        if result.get("status") != "adopted":
+            raise RuntimeError(f"burn {source.name}: {result.get('status')}: {result.get('error')}")
+        return replace(source, kind="row", status="adopted", stages=route(source.kind, "row"),
+                       artefact=str(Path(jobs_dir) / str(contract_id)), settings={**source.settings, "burn": result})
+
+
+# ---------------------------------------------------------------------
+#  RUNNING THE PROGRAMMER: Nodus's own machinery, nothing of ours in between
+#
+#  The controller chip is Nodus's Turing compile host (nodus/include/turing_compile_host_tool.h) attached to the
+#  machine's contract pair: its `<prefix>.market` row drives it on the canvas lane. The job memory is the host's
+#  job store (`<jobs>/<id>.request.json` in, product `<jobs>/<id>/` out). LINK is the canvas's contract port: a job
+#  is a contract id an engine submits there. The canvas is made by nodus tools/add_contract_port.py and run by
+#  nodus tools/run_canvas.py with the host attached.
+# ---------------------------------------------------------------------
+NODUS_ROOT = Path(__file__).resolve().parents[2] / "nodus"
+TURING_ROOT = Path(__file__).resolve().parents[2] / "Turing"
+PREFIX, HOST_ID, ENGINE_ID = "chipprog", 1, 7
+LINK_PORT = 47711
+LOAN_TICKS = 36000          # market turns a compile may hold its loan: 10 minutes at 60 turns/s
+TENSOR_TYPE = "src.common.tensors.abstraction.AbstractTensor"
+#: the compile host's result codes (turing_compile_host_tool.h CompileStatus)
+HOST_STATUS = {1: "adopted", 2: "compiled-not-adopted", 3: "existing-product", 4: "emitted-not-built",
+               16: "request-missing", 17: "compile-failed", 18: "adopt-failed", 19: "cancelled"}
+
+
+def make_canvas(directory, *, prefix=PREFIX, port=LINK_PORT, loan_ticks=LOAN_TICKS) -> Path:
+    """The programmer's canvas, made by nodus tools/add_contract_port.py: its `<prefix> market` and
+    `<prefix> worker` rows and LINK, the contract port on `port`. Its job memory is `<directory>/jobs`."""
+    import subprocess
+    directory = Path(directory)
+    (directory / "jobs").mkdir(parents=True, exist_ok=True)
+    canvas = directory / "programmer.nodus.txt"
+    subprocess.run([sys.executable, str(NODUS_ROOT / "tools" / "add_contract_port.py"), "--out", str(canvas),
+                    "--prefix", prefix, "--capacity", "4", "--port", str(port), "--loan", str(loan_ticks)],
+                   cwd=NODUS_ROOT, check=True, stdout=subprocess.DEVNULL)
+    return canvas
+
+
+def run_argv(canvas, *, prefix=PREFIX, rate=60.0, python=None, ticks=None) -> list:
+    """The command that powers the programmer on: nodus tools/run_canvas.py with the compile host attached to
+    the machine's pair, adopting what it compiles. Its first stdout line names LINK's listen port."""
+    import shutil
+    jobs = Path(canvas).parent / "jobs"
+    python = python or shutil.which("python3") or sys.executable
+    argv = [python, str(NODUS_ROOT / "tools" / "run_canvas.py"), "--canvas", str(canvas), "--rate", str(rate),
+            "--acquire", f"{prefix}:4:{LOAN_TICKS}", "--compile-host", f"{prefix}:{HOST_ID}:{jobs}",
+            "--compile-adopt", "--compile-python", python, "--turing-root", str(TURING_ROOT)]
+    return argv + (["--ticks", str(int(ticks))] if ticks else [])
+
+
+def place_job(jobs_dir, contract_id: int, *, entry, inputs, outputs, batch=1, source_path="", source_text=""):
+    """Write contract `contract_id`'s compile request into the job memory (what LINK's PUT delivers): the row
+    compiler's request for `entry` (Turing AST ingest -> LLVM), each pin a float64 [batch] span, with its
+    extraction contract beside it."""
+    import json
+    import yaml
+    jobs = Path(jobs_dir)
+    jobs.mkdir(parents=True, exist_ok=True)
+    contract = yaml.safe_load((TURING_ROOT / "extraction_contracts" / "program_extraction.yaml").read_text())
+    contract["program_abi"] = {"records": {}, "bindings": [], "values": [
+        {"function": entry, "parameter": n, "storage": "span", "dtype": "float64", "rank": 1, "shape": [batch],
+         "python_type": TENSOR_TYPE} for n in inputs]}
+    contract_path = jobs / f"{contract_id}.contract.yaml"
+    contract_path.write_text(yaml.safe_dump(contract))
+    columns = [{"name": n, "role": "input", "dtype": "f64", "shape": [batch]} for n in inputs]
+    columns += [{"name": n, "role": "output", "dtype": "f64", "shape": [batch]} for n in outputs]
+    request = {"row_entry": entry, "columns": columns, "backend": "llvm", "output_dir": str(jobs / str(contract_id)),
+               "turing_root": str(TURING_ROOT), "extraction_contract": str(contract_path), "allow_uncompiled": False}
+    request.update({"source_text": source_text} if source_text else {"source_path": str(Path(source_path).resolve())})
+    path = jobs / f"{contract_id}.request.json"
+    path.write_text(json.dumps(request, indent=1))
+    return path
+
+
+def submit(contract_id: int, jobs_dir, *, port=LINK_PORT, wait_s=3600.0) -> dict:
+    """Press PROGRAM from the network: submit contract `contract_id` on LINK as an engine (nodus
+    tools/contract_service_peer.py EnginePeer) and wait for the compile host's result; returns its record
+    (`<jobs>/<id>/compile-host.result.json`) with `status` named."""
+    import json
+    import time
+    sys.path[:0] = [str(NODUS_ROOT / "tools"), str(NODUS_ROOT)]
+    from contract_service_peer import ROLE_ENGINE, EnginePeer, connect_loopback
+    got = {}
+
+    class _Producer:
+        def admitted(self, identifier):
+            got["admitted"] = identifier
+
+        def route(self, result):
+            got["result"] = result
+            return 1
+
+    engine = EnginePeer(connect_loopback(port, ROLE_ENGINE, ENGINE_ID), _Producer())
+    try:
+        if not engine.submit((int(contract_id), ENGINE_ID, 1, 0)):
+            raise RuntimeError(f"LINK refused contract {contract_id}")
+        t0 = time.monotonic()
+        while "result" not in got and engine.error is None and time.monotonic() - t0 < wait_s:
+            engine.poll()
+            time.sleep(0.05)
+    finally:
+        engine.close()
+    if engine.error is not None:
+        raise RuntimeError(f"LINK: {engine.error}")
+    if "result" not in got:
+        raise TimeoutError(f"contract {contract_id}: no result in {wait_s:.0f} s")
+    record_path = Path(jobs_dir) / str(contract_id) / "compile-host.result.json"
+    record = json.loads(record_path.read_text()) if record_path.exists() else {"status": got["result"][7]}
+    record["status"] = HOST_STATUS.get(int(record["status"]), str(record["status"]))
+    return record
 
 
 # ---------------------------------------------------------------------
@@ -327,23 +434,22 @@ def _demo_board():
 def programmer_machine() -> pcb.Machine:
     """The programmer's own electronics (pcb.Machine), the board the fabricator builds for it:
 
-    controller  the controller chip (chips/programmer_chip.py:programmer_row, a Nodus python row in its socket):
-                the job it reads from the job memory (its handle on `job`), PROGRAM on `go`, its `state` to the
-                panel's lamps and its `result` (a handle in the job memory: the product, or the failure) to the
-                LCD; the job memory on its bus. Each target site's ZIF lever switch on `site_k`.
-    network     the RJ45's PHY, the REST chip (PUT /job writes the job into the job memory and raises its
-                handle) and the job memory, as every fab machine's network board.
+    controller  the controller chip: Nodus's Turing compile host (include/turing_compile_host_tool.h) on the
+                machine's `chipprog.market` row. `job` is the contract id (the job memory's handle: its request is
+                `<jobs>/<id>.request.json`), PROGRAM on `go`, its `state` to the panel's lamps and its `result`
+                (the host's status) to the LCD. Each target site's ZIF lever switch on `site_k`.
+    network     the RJ45's PHY, the REST chip (a job's PUT writes its request into the job memory) and the job
+                memory, as every fab machine's network board. LINK is the canvas's contract port.
     """
     import fab_chips as fc
     ctl_sig, bit, handle = fc.CTRL, fc.BIT, fc.INT
     pins = [("job", "in", handle), ("go", "in", bit),
             ("state", "out", ctl_sig), ("result", "out", handle)]
     pins += [(f"site_{k}", "in", bit) for k in range(1, 5)]
-    controller = pcb.Chip("controller", "python", fc._pins(pins),
-                          source="chips.programmer_chip:programmer_row",
-                          settings={"part": "40-pin DIP module (python row in its socket)",
-                                    "compiler": "nodus tools/turing_row_tool_compiler.py",
-                                    "descriptor": "machine.chip-programmer.controller (NODUSPYROW 2)"},
+    controller = pcb.Chip("controller", "nodus", fc._pins(pins),
+                          source="nodus TuringCompileHost (include/turing_compile_host_tool.h) on chipprog.market",
+                          settings={"part": "40-pin DIP module", "prefix": PREFIX, "host_id": HOST_ID,
+                                    "loan_ticks": LOAN_TICKS, "adopt": True},
                           bus=("jobmem",))
     traces = [pcb.Trace("jobmem.handle", ("controller.job",))]
     board = pcb.Board("controller", [controller, fc.nvram(("controller.state",))], traces)
@@ -467,7 +573,8 @@ def chip_programmer(*, rack=True, target="canvas", sites=4):
     own = programmer_machine()
     fabricator.own_boards(m, None, jobs=(bp.lay_out(own, "network"), bp.lay_out(own, "controller")))
     m.attributes["electronics"] = {"machine": "chip_programmer.programmer_machine",
-                                   "controller": "chips/programmer_chip.py:programmer_row"}
+                                   "controller": "nodus TuringCompileHost on chipprog.market",
+                                   "run": "chip_programmer.make_canvas + run_argv (nodus tools/run_canvas.py)"}
     m.parts += cbin.dsub(f"{ident}.serial", (x1 - 0.050, yb, back), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="E",
                          gender="female", mount="panel")
     for name, x in (("LINK", x1 - 0.012), ("SERIAL", x1 - 0.050)):
