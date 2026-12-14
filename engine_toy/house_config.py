@@ -58,8 +58,8 @@ class HousePlan:
     omit_beds: tuple = ()
     terrain_brushes: tuple = ()
     terrain_erosion_passes: int = 0
-    garden_programmer: str = "none"
-    garden_slots: int = 4
+    garden_programmer: str = "wall"
+    garden_slots: int = 20
     garden_cards: tuple = (1,)
 
     def __post_init__(self):

@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 import sympy as sp
 
 HERE = Path(__file__).resolve().parents[1]
@@ -30,7 +31,7 @@ def _doc():
     return _bench().build_graph()
 
 
-def _strip_law(doc, power=None, filament_k=None):
+def _strip_law(doc, power=None, filament_k=None, *, scalar=False):
     """The strip law's outputs at the admittances the inlets' laws publish."""
     power, filament_k = power or {}, filament_k or {}
     values = {**power_strip_law.PARAMS, **rack_power.wire_strip(doc)["law"]["parameters"]}
@@ -39,8 +40,10 @@ def _strip_law(doc, power=None, filament_k=None):
         values[f"outlet_{k}_admittance_s"] = (rack_power.inlet_admittance(nodes[placement]["law"],
                                                                           filament_k.get(placement))
                                               if power.get(placement, 1) else 0.0)
-    equations = power_strip_law.stage_laws()["mains"]
     sub = {sp.Symbol(k, real=True): v for k, v in values.items()}
+    if scalar:
+        return {str(e.lhs): float(e.rhs.subs(sub)) for e in power_strip_law.scalar_mains_law()}
+    equations = power_strip_law.stage_laws()["mains"]
     solve = next(iter(equations[0].rhs.atoms(LinearSolve)))
     x = np.linalg.solve(np.array(solve.matrix.subs(sub).tolist(), dtype=float),
                         np.array(solve.rhs.subs(sub).tolist(), dtype=float).ravel())
@@ -63,6 +66,7 @@ def test_the_strip_law_solves_the_circuit_the_placed_conductors_make():
     doc = _doc()
     for kwargs in ({}, {"filament_k": {"receiver": 2800.0}}, {"power": {"receiver": 0, "scope": 0}}):
         law = _strip_law(doc, **kwargs)
+        assert _strip_law(doc, scalar=True, **kwargs) == pytest.approx(law, rel=1e-10, abs=1e-10)
         reference = rack_power.solve_rack_power(doc, **kwargs)
         assert abs(law["strip_v"] - reference["strip_v"]) < 1e-9
         for r in reference["instruments"].values():

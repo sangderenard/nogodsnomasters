@@ -125,6 +125,58 @@ def attach_room_loads(document, branches):
     return lights
 
 
+def rack_connections(document):
+    """Read the installed strip circuits from the house's routed power cords."""
+    from power_strip_law import PARAMS
+    from rack_power import _copper, _role, inlet_admittance
+
+    nodes = {node["identity"]: node for node in document["nodes"]}
+    strips = {name.rsplit("/", 1)[0]: {"id": name, "branch": f"{node['room_id']}-receptacles",
+                                     "parameters": {**PARAMS, **node["law"]["parameters"]}, "outlets": []}
+              for name, node in nodes.items() if (node.get("law") or {}).get("module") == "power_strip_law"}
+    contacts = {port["identity"]: node for node in nodes.values() for port in node.get("ports", ())
+                if _role(port) in ("mains-output-line", "mains-input-line")}
+
+    def connected(part, scope):
+        for port in part.get("ports", ()):
+            target = port.get("connected_to")
+            if target and (node := contacts.get(target) or contacts.get(f"{scope}/{target}")):
+                return node
+        return None
+
+    for run in document["edges"]:
+        if run.get("transport_domain") != "electrical" or not run.get("conductors"):
+            continue
+        scope = run["a"].rsplit("/", 2)[0]
+        ends = [connected(nodes[part], scope) for part in (run["a"], run["b"]) if part in nodes]
+        inlet = next((end for end in ends if end and (end.get("law") or {}).get("module") == "mains_inlet_law"), None)
+        socket = next((end for end in ends if end and "outlet" in end), None)
+        if not inlet or not socket:
+            continue
+        strip = strips.get(socket["identity"].rsplit("/", 1)[0])
+        if strip is None:
+            continue
+        index = socket["outlet"]
+        if any(outlet["index"] == index for outlet in strip["outlets"]):
+            raise ValueError(f"Two cords occupy {socket['identity']}")
+        for core in ("line", "neutral"):
+            strip["parameters"][f"outlet_{index}_{core}_ohm"] = _copper(run, core)
+        strip["outlets"].append({"index": index, "owner": inlet["identity"].rsplit("/", 1)[0],
+                                 "admittance": inlet_admittance(inlet["law"])})
+    return [strip for strip in strips.values() if strip["outlets"]]
+
+
+def compile_rack_strip(directory):
+    """Build the authored strip's nodal solve as one native power tick."""
+    import power_strip_law
+    from light_thermal import _compile
+
+    artifact = _compile(power_strip_law.scalar_mains_law(), "house_rack_strip", directory)
+    return {"library": artifact.library_path.name, "entry": artifact.name,
+            "inputs": {field: power_strip_law.PARAMS[field] for field in artifact.input_names},
+            "outputs": artifact.output_names}
+
+
 def compile_service(directory, *, solar_a=0.):
     """Compile the transfer, feeder and endpoint equations as scalar-array kernels."""
     from sympy import Eq, Max, Min, Piecewise

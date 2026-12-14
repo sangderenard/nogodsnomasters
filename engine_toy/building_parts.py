@@ -389,6 +389,7 @@ def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0
 
 def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet_panels=None):
     """Kitchen, living room, garage and a paired bedroom floor over the living area."""
+    from garage_engine_shop import garage_engine_shop
     plan=HousePlan() if plan is None else plan
     kitchen_width,living_width,bay_width,garage_width=(
         plan.kitchen_width,plan.living_width,plan.stair_width,plan.garage_width)
@@ -548,7 +549,8 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         Placement("garage",garage(garage_width,height=room_height,door_pose=garage_pose,
                   window=plan.window("garage_rear"),interfaces=("west",),section_front=True,
                   service_pit=pit_bounds(garage_width) if plan.finish_basement else None,
-                  furnishings=(Placement("dyno",dyno_train(garage_width),(0,0,0)),) if plan.finish_basement else ()),
+                  furnishings=(Placement("engine_shop",garage_engine_shop(garage_width),(0,0,0)),)
+                  + ((Placement("dyno",dyno_train(garage_width),(0,0,0)),) if plan.finish_basement else ())),
                   (garage_x,GRADE,0)),
         Placement("foundation_and_yard",foundation,(entry_x,0,0)),
         Placement("site",site,(0,GRADE,0)),

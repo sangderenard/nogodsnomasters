@@ -475,13 +475,18 @@ def _property_services(nodes, bays):
         }
     if switch := next((node for node in nodes.values() if node.get("control_role")=="gen_mode"),None):
         result["generator"] = generator_control(switch)
-        if bays:
-            bay = bays[0]
+        if bay := next((node for node in bays if node["identity"].endswith("/generator.engine")), None):
             result["generator"]["bake"] = bay["identity"]
             result["generator"]["engine"] = bay["engine_bay"]["engine"]
             result["generator"]["shaft_at"] = bay["reference_position"]
             result["generator"]["crank_axis"] = bay.get("box_axes",np.eye(3).tolist())[0]
             result["generator"]["flywheel"] = f"{bay['identity']}/flywheel"
+    stations = [{**node["engine_shop_station"], "position": node["reference_position"]}
+                for node in nodes.values() if node.get("engine_shop_station")]
+    if stations:
+        bay, = (node for node in bays if node.get("engine_shop_output"))
+        result["engine_shop"] = {"stations": stations, "output": bay["engine_shop_output"],
+                                 "bay": bay["identity"]}
     return result
 
 
@@ -991,7 +996,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             for name,points,normals,finish in bay_mesh(bay):
                 material = "blackened_steel" if finish.name in {"hose","belt","casting_port","small_engine_kit"} else "cast-iron"
                 moving_flywheel = name in {"flywheel","crank_pulley"}
-                key = f"{bay['identity']}/flywheel" if moving_flywheel else None
+                key = (bay["identity"] if bay.get("engine_shop_output") else
+                       f"{bay['identity']}/flywheel" if moving_flywheel else None)
                 placements.append([*write_shape((points,normals)),entry(material)["studio"],key,
                                    np.eye(3).tolist(),[0.,0.,0.],-1,0,None,scope,False,
                                    bay["identity"],["engine-sim-bake"],material])
@@ -1015,15 +1021,21 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document["inventory_parts"] = inventory_parts
     if services:
         document["property_services"] = services
+        if shop := services.get("engine_shop"):
+            shop["output_mesh"] = [row for row in placements if row[3] == shop["bay"]]
+            document["placements"] = [row for row in placements if row[3] != shop["bay"]]
     if electrical := graph.get("house_electrical"):
         document["house_electrical"] = electrical
         if native_physics:
-            from house_electrical import compile_service
+            from house_electrical import compile_rack_strip, compile_service, rack_connections
             electrical["kernels"] = compile_service(destination/"native",solar_a=electrical["pv_available_a"])
+            if racks := rack_connections(graph):
+                electrical["racks"] = racks
+                electrical["kernels"]["rack_strip"] = compile_rack_strip(destination/"native")
     if garden:
         inactive = {slot["part"] for slot in garden["slots"] if not slot["installed"]}
         garden["unseated_meshes"] = [row for row in placements if row[3] in inactive]
-        document["placements"] = [row for row in placements if row[3] not in inactive]
+        document["placements"] = [row for row in document["placements"] if row[3] not in inactive]
         document["garden_play"] = garden
     document["mounted_mesh_models"] = list(mounted_models)
     document["sheet_motion"] = export_motion_boards(graph["nodes"],destination,flat_cuts=flat_cuts)
