@@ -335,7 +335,10 @@ def bench_laws(machine) -> dict:
 
     parameters = {}
     for placement, kind in placed.items():
-        for name, value in KIND_PARAMETERS[kind]().items():
+        defaults = KIND_PARAMETERS.get(kind)
+        if defaults is None:
+            continue
+        for name, value in defaults().items():
             parameters[column(placement, name)] = value
     for n in graph["nodes"]:
         law = n.get("law")
