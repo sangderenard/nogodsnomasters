@@ -1,8 +1,11 @@
 """Grading brushes and conservative thermal erosion for the authored yard."""
 
-from math import ceil
+from math import ceil, sqrt
 
 import numpy as np
+
+REPOSE_RISE_PER_METRE = 1 / sqrt(3)
+THERMAL_TRANSFER = 1 / 8
 
 
 def thermal_erosion(height, passes, cell_size):
@@ -14,12 +17,26 @@ def thermal_erosion(height, passes, cell_size):
             view = np.moveaxis(heights, axis, 0)
             movement = np.moveaxis(delta, axis, 0)
             slope = view[:-1] - view[1:]
-            excess = np.maximum(np.abs(slope) - spacing / np.sqrt(3), 0)
-            transfer = np.sign(slope) * excess / 8
+            excess = np.maximum(np.abs(slope) - spacing * REPOSE_RISE_PER_METRE, 0)
+            transfer = np.sign(slope) * excess * THERMAL_TRANSFER
             movement[:-1] -= transfer
             movement[1:] += transfer
         heights += delta
     return heights
+
+
+def compile_thermal_flux(destination):
+    """One signed neighbor exchange from the same angle-of-repose law."""
+    from sympy import Eq, Max
+    from crt_law_kit import s
+    from light_thermal import _compile
+
+    slope = s("height_a") - s("height_b")
+    threshold = s("spacing") * REPOSE_RISE_PER_METRE
+    flux = (Max(0, slope - threshold) - Max(0, -slope - threshold)) * THERMAL_TRANSFER
+    kernel = _compile((Eq(s("flux"), flux),), "yard_thermal_flux", destination)
+    return {"library": kernel.library_path.name, "entry": kernel.name,
+            "inputs": kernel.input_names, "outputs": kernel.output_names}
 
 
 def graded_heights(x_center, z_center, brushes, passes, spacing):

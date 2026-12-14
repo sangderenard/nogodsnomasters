@@ -835,6 +835,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
     from sheet_metal_parts import export_motion_boards, panel_cuts, read_panel_order
+    from house_config import HousePlan
     from workbench import load_panel_draft, panel_draft, panel_editor
     from tone_generator_parts import tone_generator
 
@@ -858,6 +859,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             for board in boards[panel.slot]:
                 revision = fabrication_key(fabrication_files(board))
                 write(board,face_dir/revision)
+    plan = plan or HousePlan()
     graph=studio_house(cable_paths=cable_paths,sheet_panels=flat_cuts,rear_draft=draft,plan=plan).build_graph()
     walk=house_walk(graph)
     avatar=human_form().build_graph()
@@ -1015,6 +1017,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document={"schema":"machine-sim.studio-property.v1","walk":walk,"placements":placements,
               "float_count":offset,"sun":graph["outdoor_sun"],
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
+    plan.save(destination / "house-plan.json")
+    document["house_plan"] = "house-plan.json"
     document["geometry_excluded_labels"] = ["cable"]
     document["rest_work"] = [edge for edge in graph["edges"] if edge.get("rest_work")]
     document["cabinet_doors"] = cabinet_doors
@@ -1037,6 +1041,10 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         garden["unseated_meshes"] = [row for row in placements if row[3] in inactive]
         document["placements"] = [row for row in document["placements"] if row[3] not in inactive]
         document["garden_play"] = garden
+        if native_physics:
+            from house_terrain import compile_thermal_flux
+
+            garden["erosion"] = compile_thermal_flux(destination / "native")
     document["mounted_mesh_models"] = list(mounted_models)
     document["sheet_motion"] = export_motion_boards(graph["nodes"],destination,flat_cuts=flat_cuts)
     from server_parts import export_panel_order_board
