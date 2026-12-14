@@ -136,16 +136,28 @@ def outlets(doc):
     return [(nodes[part]["outlet"], contacts) for part, contacts in ends.items()]
 
 
-def cord_patches(doc):
+def cord_patches(doc, aux_loads=None):
     """Which outlet feeds which inlet: the inlets by height, bottom up, each
     on the free outlet nearest its height. [(cord name, outlet contacts,
     inlet contacts)]."""
-    free = sorted((c for _k, c in outlets(doc)), key=lambda o: o["line"]["position"][1])
+    aux_loads = aux_loads or {}
+    primary = sorted((c for _k, c in outlets(doc)), key=lambda o: o["line"]["position"][1])
     found = inlets(doc)
-    if len(found) > len(free):
-        raise ValueError(f"{len(found)} inlets for {len(free)} outlets")
+    if aux_loads.keys()-found.keys():
+        raise ValueError("An auxiliary strip load has no placed mains inlet")
+    primary_loads = len(found)-len(aux_loads)
+    if primary_loads > len(primary):
+        raise ValueError(f"{primary_loads} inlets for {len(primary)} outlets")
+    auxiliary = {bank:list(_ends([port for node in doc["nodes"]
+                                 if node["placement"] == f"aux_strip_{bank}"
+                                 for port in node.get("ports",())], "aux-output").values())
+                 for bank in set(aux_loads.values())}
     patches = []
     for placement, contacts in sorted(found.items(), key=lambda kv: kv[1]["line"]["position"][1]):
+        bank = aux_loads.get(placement)
+        free = primary if bank is None else auxiliary[bank]
+        if not free:
+            raise ValueError(f"No free power outlet for {placement} on auxiliary strip {bank}")
         outlet = min(free, key=lambda o: abs(o["line"]["position"][1] - contacts["line"]["position"][1]))
         free.remove(outlet)
         patches.append((f"cord_{placement}", outlet, contacts))
@@ -179,14 +191,14 @@ def _moved(contacts, offset):
     return out
 
 
-def power_cords(doc, boxes=()):
+def power_cords(doc, boxes=(), *, aux_loads=None):
     """A routed mains cord (light_table_cabling.mains_lead) for every patch,
     its ends moulded: an IEC C14 plug pushed home over the strip's C13
     outlet and a C13 connector home in the instrument's C14 inlet
     (connector_bin), the cord leaving each from its relief's tip."""
     import connector_bin as cbin
     out = []
-    for name, outlet, inlet in cord_patches(doc):
+    for name, outlet, inlet in cord_patches(doc, aux_loads):
         (om, on), (im, inn) = _face(outlet), _face(inlet)
         mouth = om - on * cbin.C14_HOME                 # the shroud's rim on the strip's face
         face = im - inn * cbin.C13_HOME                 # the nose's face inside the inlet's shroud

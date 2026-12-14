@@ -294,7 +294,7 @@ def route_rear_patch(recipe, moves):
 
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
                  cabinet=None, dressed=False, rack_style="enclosed", passage="patch-panel", floor_rows=(),
-                 aux_strips=(), extras=None, keep_order=False, power_drop=None, binder=True,rear_draft=None):
+                 aux_strips=(), aux_loads=None, extras=None, keep_order=False, power_drop=None, binder=True,rear_draft=None):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -350,7 +350,8 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     the UPS takes over the rack's supply. `aux_strips` adds strips on the
     rear left rail, each fed as named: "ups-backed" (the UPS's next backed
     outlet), "ups-bypass" (its pass-through, surge-only outlet: loads that
-    need no battery) or "wall" (its own cord to the wall)."""
+    need no battery) or "wall" (its own cord to the wall). Named `aux_loads`
+    patch instrument inlets to outlets on a specified zero-based auxiliary strip."""
     def depth(row):
         return max(float(np.subtract(*machine_box(machine.build_graph())[::-1])[2]) for _name, machine in row)
 
@@ -519,7 +520,8 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
                 cables.append(Placement(placement,route,(0.,0.,0.)))
     # a cord from the strip to every instrument's inlet (rack_power), routed
     # like the patch cables round the machines and the plugs
-    power = [Placement(name, cord, (0.0, 0.0, 0.0)) for name, cord in rack_power.power_cords(doc, machines)]
+    power = [Placement(name, cord, (0.0, 0.0, 0.0))
+             for name, cord in rack_power.power_cords(doc, machines, aux_loads=aux_loads)]
     # the earth: a strap from every instrument's CHASSIS screw to the rack's
     # bar, the bar's stud to the strip's earth screw (rack_ground), and the
     # network solved into the strip's earth law

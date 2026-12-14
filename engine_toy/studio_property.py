@@ -338,7 +338,8 @@ def _inventory_parts(nodes):
                 members = cables[scope,cable] if cable else groups[scope]
                 record = {"part": name, "label": {"power": "Power cord", "power-outlet": "Power cord",
                               "earth": "Earth strap",
-                              "rj45-plug": "Ethernet cable", "lc-plug": "Optical fiber"}.get(connection,"Signal lead"),
+                              "rj45-plug": "Ethernet cable", "lc-plug": "Optical fiber",
+                              "dvi-plug": "DVI-D cable"}.get(connection,"Signal lead"),
                           "tool": False, "requires_tool": connection == "earth", "lead": True,
                           "members": members, "grips": [], "targets": set(), **grip}
                 serviced_leads[lead] = record
@@ -1118,6 +1119,19 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             "board": video_buffer["identity"], "circuit": video_buffer["pcb_machine"]}
         document["fiber_backbone"] = [{"jacket": n["identity"], **n["optical_fiber"]}
                                       for n in graph["nodes"] if n.get("optical_fiber")]
+        resident_boards = {n["pcb_machine"]["name"]: n["identity"] for n in graph["nodes"]
+                           if n.get("pcb_machine", {}).get("name") in {"resident", "avatar_projector"}}
+        if resident_boards:
+            from pcb import machine_from_record
+            from speaktome_bridge import board_product
+
+            bridge, = (route for route in document["rest_routes"]
+                       if route["interface"]["machine"] == "speaktome-bridge")
+            service, = (n for n in graph["nodes"] if n.get("pcb_machine", {}).get("name") == "speaktome-bridge")
+            firmware = machine_from_record(service["pcb_machine"]).chips()["firmware"]
+            document["resident_rack"] = {**resident_boards, "bridge": bridge["interface"],
+                                         "service_board": service["identity"],
+                                         **board_product(firmware, "speaktome-bridge", destination)}
         view_tools = {"camera", "geometry-filter"}
         view_boards = {n["pcb_machine"]["name"]: n["identity"] for n in graph["nodes"]
                        if n.get("pcb_machine", {}).get("name") in view_tools}
