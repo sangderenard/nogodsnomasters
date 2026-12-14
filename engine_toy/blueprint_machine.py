@@ -13,7 +13,7 @@ from house_trenches import floor_service_route
 from light_table_parts import _contact, _machine
 from light_table_scene import Placement, compose
 from room_parts import _box
-from video_buffer import VIDEO, buffer_board
+from video_buffer import FRAME_DESCRIPTOR, VIDEO, buffer_board
 
 
 PIXELS = (3840, 2160)
@@ -140,10 +140,15 @@ def ceiling_projector():
     box("exit_pupil", (-.001,-.315,.198), (.001,-.313,.199), "black_matte_paint",
         render_primitive=False, wall_projector=True)
     video_port(machine, (.093,-.312,-.183), (0,0,-1), "in")
-    receiver = pcb.Chip("video_rx", "nodus", (pcb.Pin("frame", "in", VIDEO),),
+    receiver = pcb.Chip("video_rx", "nodus", (pcb.Pin("frame", "in", VIDEO),
+                                              pcb.Pin("live", "in", FRAME_DESCRIPTOR)),
                         source="nodus.studio.blueprint.video_rx")
     design = pcb.Machine(name, [pcb.Board("input", [receiver])],
-                         [pcb.Connector("dvi", "video_rx.frame", f"{name}.dvi", "dvi-d")])
+                         [pcb.Connector("dvi", "video_rx.frame", f"{name}.dvi", "dvi-d"),
+                          pcb.Connector("live", "video_rx.live", f"{name}.live", "dvi-d")])
+    live_socket = cbin.dvi_d_panel(f"{name}.live",(-.082,-.312,-.183),(0,0,-1),(0,1,0))
+    live_socket[2].attributes.update(live_video_direction="in",face_normal=[0,0,-1])
+    machine.parts.extend(live_socket)
     box("input", (-.135,-.358,-.161), (.135,-.355,.032), "fr4-laminate",
         role="circuit-board", pcb_machine=asdict(design))
     buffer = buffer_board()
@@ -265,11 +270,16 @@ def install_fiber(document):
 
 
 def install_projection_cable(document):
-    endpoints = {n["dvi_direction"]: n for n in document["nodes"] if n.get("dvi_direction")}
+    _install_dvi(document,"dvi_direction","projection_cable","dvi_video","Blueprint DVI-D cable")
+    _install_dvi(document,"live_video_direction","live_projection_cable","live_projection_video","Live DVI-D cable")
+
+
+def _install_dvi(document,direction_key,placement,record,title):
+    endpoints = {n[direction_key]: n for n in document["nodes"] if n.get(direction_key)}
     if endpoints.keys() != {"out", "in"}:
         return
     a, b = (endpoints[direction] for direction in ("out", "in"))
-    machine = _machine("projection-cable", "Projector DVI-D cable", "Ceiling raceway run from the Blueprint desk.")
+    machine = _machine(placement,title,"Ceiling raceway run to the projector.")
     leads = []
     for direction, n in (("desk", a), ("ceiling", b)):
         center, normal = np.asarray(n["reference_position"]), np.asarray(n["face_normal"])
@@ -283,10 +293,10 @@ def install_projection_cable(document):
         (start[0],ceiling,start[2]+.04), (end[0],ceiling,start[2]+.04),
         (end[0],ceiling,end[2]-.06), (end[0],end[1],end[2]-.06), end], .025)
     machine.parts.append(cbin._tube("dvi", points, .004, "black_matte_paint", role="dvi-cable",
-        dvi_video={"from": a["identity"], "to": b["identity"], "format": "DVI-D", "pixels": [1920,1080]}))
-    add = compose([Placement("projection_cable", machine, (0,0,0))])
+        **{record:{"from": a["identity"], "to": b["identity"], "format": "DVI-D", "pixels": [1920,1080]}}))
+    add = compose([Placement(placement, machine, (0,0,0))])
     document["nodes"].extend(add["nodes"])
-    jacket, = (n for n in add["nodes"] if n.get("dvi_video"))
+    jacket, = (n for n in add["nodes"] if n.get(record))
     document["edges"].append({"identity": jacket["identity"]+".link", "a": a["identity"], "b": b["identity"],
         "constraint": "flexible-cable", "transport_domain": "digital-video", "in_view": False,
         "jacket": jacket["identity"]})

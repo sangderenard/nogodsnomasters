@@ -69,6 +69,7 @@ LIGHT_UNITS = 6
 def phong_renderer():
     from blueprint_machine import fiber_port
     import lab_instrument as lab
+    from video_buffer import FRAME_DESCRIPTOR, buffer_board, matrix_board
     name = "phong-renderer"
     mesh, (_, cy), face = rack.rack_chassis(name, "Marble Studio Phong", "Native Phong drawing and HDR exposure.",
                                             units=PHONG_UNITS, depth=DEPTH, rated_w=55)
@@ -135,6 +136,26 @@ def phong_renderer():
           *[pcb.Connector(key,f"panel.{key}",part,"panel-control") for key, part in controls]])
     mesh.parts.append(_box(f"{name}.main",(-.160,cy-.030,-.271),(.160,cy-.027,.095),
                            "fr4-laminate",role="circuit-board",pcb_machine=asdict(design)))
+    for key, label, x, positions in (
+        ("shell_source", "SCREEN", -.195, ("Player","Studio")),
+        ("projector_source", "PROJECTOR", .195, ("Player","Studio","Blueprint")),
+    ):
+        attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"control_label":label,
+                 "control_role":"switch","control_positions":list(positions)}
+        parts, lines = lab.knob(name,key,x,cy+.059,face+.0006,attrs)
+        mesh.parts.extend(parts)
+        mesh.lines.extend(lines)
+        panel_print(f"{key}_label",label,x,cy+.079,.0045)
+    matrix = matrix_board(name)
+    dvi_parts = cbin.dvi_d_panel(f"{name}.projector_video",(.13,cy,-DEPTH),(0,0,-1),(0,1,0))
+    dvi_parts[2].attributes.update(live_video_direction="out",face_normal=[0,0,-1])
+    mesh.parts.extend(dvi_parts)
+    mesh.parts.append(_box(f"{name}.video_output",(-.145,cy-.018,-.18),(.04,cy-.015,-.065),
+                           "fr4-laminate",role="circuit-board",pcb_machine=asdict(matrix)))
+    for feed, y in (("player",cy-.005),("studio",cy+.008)):
+        buffer = buffer_board(signal=FRAME_DESCRIPTOR)
+        mesh.parts.append(_box(f"{name}.buffer_{feed}",(-.144,y,-.17),(-.090,y+.003,-.105),
+                               "fr4-laminate", role="circuit-board",pcb_machine=asdict(buffer),video_feed=feed))
     return mesh,design
 
 
@@ -403,9 +424,15 @@ def installed_compute(graph):
     """Read the placed boards and cable ends from the assembled house."""
     boards = {}
     links = []
+    matrix = None
+    video_buffers = {}
     for node in graph["nodes"]:
         identity = node["identity"]
         board = node.get("pcb_machine")
+        if board and board["name"] == "video-matrix":
+            matrix = identity
+        if feed := node.get("video_feed"):
+            video_buffers[feed] = {"board": identity, "circuit": board}
         if board and any(chip["settings"].get("canvas") in ("compute","phong")
                          for card in board["boards"] for chip in card["chips"]):
             boards[identity] = board
@@ -421,6 +448,7 @@ def installed_compute(graph):
     if panel:
         panel = {**panel, **{end:f"{rack}/{panel[end]}" for end in ("from","to")}}
     return {"identity": rack, "boards": boards, "links": links,
+            "video_matrix": {"board":matrix,"buffers":video_buffers} if matrix else None,
             "light_panel": panel,
             "light": {**light["light_ethernet"],
                       "card": light["identity"].rsplit("/", 1)[0] + "/" + light["light_ethernet"]["card"]} if light else None}
