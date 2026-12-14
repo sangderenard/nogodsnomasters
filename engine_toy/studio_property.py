@@ -478,6 +478,7 @@ def _property_services(nodes, bays):
         if bays:
             bay = bays[0]
             result["generator"]["bake"] = bay["identity"]
+            result["generator"]["engine"] = bay["engine_bay"]["engine"]
             result["generator"]["shaft_at"] = bay["reference_position"]
             result["generator"]["crank_axis"] = bay.get("box_axes",np.eye(3).tolist())[0]
             result["generator"]["flywheel"] = f"{bay['identity']}/flywheel"
