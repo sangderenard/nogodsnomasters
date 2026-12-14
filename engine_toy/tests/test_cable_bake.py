@@ -8,6 +8,20 @@ import pytest
 import cable_bake as cb
 
 
+def test_together_keeps_original_cable_clamps_and_resolves_coupled_contact():
+    a = np.array([[-.08,.04,-.014],[-.04,.016,-.009],[0,.013,-.0007],
+                  [.04,.016,-.009],[.08,.04,-.014]])
+    b = a.copy()
+    b[:,2] *= -1
+    routes = [{"points":p,"cable":"zip-16"} for p in (a,b)]
+    rested, report = cb.relax_together(routes, rounds=2, max_iter=75)
+    assert len(rested) == report["cables"] == 2
+    for seed, points in zip((a,b), rested):
+        np.testing.assert_allclose(points[[0,-1]],seed[[0,-1]],atol=1e-10)
+    assert report["max_inter_cable_penetration_m"] < .0015
+    assert report["max_stretch_m"] < 5e-6
+
+
 def test_the_energy_gradient_is_the_energy_s_derivative():
     AT, T = cb._tensors()
     rng = np.random.default_rng(1)

@@ -255,9 +255,46 @@ def _through_patch_panel(patches, ports, back, couplers):
     return out
 
 
+def _rear_patch_offsets(doc, ports, draft):
+    if draft is None or draft.rear_board is None:
+        return {}
+    from workbench import MOVABLE_FITTINGS
+
+    placed = {node["identity"]:node for node in doc["nodes"]}
+    stock = next(part for part in draft.machine.parts if part.identity == draft.patterns.back.part)
+    fittings = {part.identity for part in draft.machine.parts if part.part_role in MOVABLE_FITTINGS}
+    offsets = {}
+    for identity,port in ports.items():
+        owner,_,part = port["part"].rpartition("/")
+        if part not in fittings or placed[port["part"]].get("panel_mount",{}).get("face") != "back":
+            continue
+        plate = placed.get(f"{owner}/{stock.identity}")
+        if not plate or not np.allclose(plate["body_half_extent_m"],stock.half_extent_m,atol=1e-6):
+            continue
+        axes = np.asarray(plate.get("box_axes",np.eye(3)))
+        offsets[identity] = plate["identity"],part,axes.tolist()
+    return offsets
+
+
+def route_rear_patch(recipe, moves):
+    """Seat the original patch lead from its rack routing constraints and stock length."""
+    from bench_cables import patch_cable_jacket
+
+    sockets = []
+    for port,fitting in zip(recipe["sockets"],recipe["fittings"],strict=True):
+        if fitting is not None:
+            part,axes = fitting
+            move = moves.get(part,(0.,0.))
+            port = {**port,"position":(np.asarray(port["position"])+np.asarray([*move,0.]) @ axes*.001).tolist()}
+        sockets.append(port)
+    route = bnc_cable(recipe["name"],*sockets,**recipe["options"])
+    patch_cable_jacket(route)
+    return route
+
+
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
                  cabinet=None, dressed=False, rack_style="enclosed", passage="patch-panel", floor_rows=(),
-                 aux_strips=(), extras=None, keep_order=False):
+                 aux_strips=(), extras=None, keep_order=False, power_drop=None, binder=True,rear_draft=None):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -294,6 +331,8 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         (in an open frame, round the frame's side).
     A cable to a machine beside the rack goes round its corner.
 
+    `binder`: mount the rack manual on the cabinet door or the right front post.
+
     `extras`: a function of the composed rack (its document) returning more
     placements to add to it: what stands beside the rack and is wired to
     what is in it (a battery bank and its harness), placed from where the
@@ -329,11 +368,13 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
             units += 1
         brush_u = (units - (used - floor_used) - 1) if cabinet is not None else used
     frame = rack.equipment_rack(units, style=rack_style)
+    if binder and cabinet is None:
+        rack_cabinet.mount_side_binder(frame, units)
     placements = [Placement("rack", frame, (0.0, 0.0, 0.0))]
     u = 0
     if cabinet is not None:
         u = units - used
-        enclosure = rack_cabinet.rack_cabinet(units, door_open_deg=float(cabinet))
+        enclosure = rack_cabinet.rack_cabinet(units, door_open_deg=float(cabinet), binder=binder)
         u = units - (used - floor_used)
         enclosure.parts += rack_cabinet.blank_panels("rack-cabinet", floor_used, u if brush_u is None else brush_u)
         placements.append(Placement("cabinet", enclosure, (0.0, 0.0, 0.0)))
@@ -384,6 +425,16 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
                                        z=strip_z - 0.05 * k, bottom=rack.bottom_of_units(),
                                        identity=f"aux-strip-{k}", law=False, side="aux-output")
         placements.append(Placement(f"aux_strip_{k}", extra, (0.0, 0.0, 0.0)))
+    installed = [{"identity": name, "label": machine.label} for row, _floor in order for name,machine in row]
+    installed.extend({"identity": placement.name, "label": placement.machine.label}
+                     for placement in placements if placement.name in {"power_strip","patch_panel","brush_panel"}
+                     or placement.name.startswith("aux_strip_"))
+    for placement in placements:
+        if placement.name not in {"rack","cabinet"}:
+            continue
+        for part in placement.machine.parts:
+            if part.attributes.get("rack_binder"):
+                part.attributes.update(rack_manual_title=label,rack_manual_machines=installed)
     doc = compose(placements)
     doc.update(identity=identity, label=label, setup=dict(setup or {}), views=rack_views(doc, units, cabinet))
     if not cabled:
@@ -433,7 +484,39 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
                                 via=via[name], **dress.get(name, {}))
         return bnc_cable(name, ports[a], ports[b], slack_fraction=slack, boxes=boxes, via=via[name],
                          **dress.get(name, {}))
-    cables = [Placement(name, cable(name, a, b, slack), (0.0, 0.0, 0.0)) for name, a, b, slack in patches]
+    offsets = _rear_patch_offsets(doc,ports,rear_draft)
+    cables = []
+    harness_routes = {}
+    for name,a,b,slack in patches:
+        cord = cable(name,a,b,slack)
+        cables.append(Placement(name,cord,(0.,0.,0.)))
+        affected = {socket:offsets[socket] for socket in (a,b) if socket in offsets}
+        if not affected or a.endswith(".plus"):
+            continue
+        from itertools import combinations
+        from bench_cables import patch_cable_jacket
+
+        patch_cable_jacket(cord)
+        length = cord.lines[0].attributes["cable_length_m"]
+        plates = sorted({plate for plate,_,_ in affected.values()})
+        boxes = machines + walls + [box for (other,_),box in plugs.items() if other != name]
+        for count in range(1,len(plates)+1):
+            for revised in combinations(plates,count):
+                mask = sum(1<<plates.index(plate) for plate in revised)
+                recipe = {"name":name,"sockets":[ports[a],ports[b]],
+                          "fittings":[list(affected[s][1:]) if s in affected and affected[s][0] in revised else None
+                                      for s in (a,b)],
+                          "options":{"slack_fraction":slack,"boxes":np.asarray(boxes).tolist(),"via":via[name],
+                                     "length":length,**dress.get(name,{})},
+                          "origin":[0.,0.,0.],"axes":np.eye(3).tolist()}
+                route = route_rear_patch(recipe,rear_draft.moves_mm)
+                route.lines.clear()          # only the original cable owns the circuit
+                placement = f"{name}.rear-{mask}"
+                for part in route.parts:
+                    harness_routes[f"{placement}/{part.identity}"] = {"lead":name,"plates":plates,"revised":list(revised),
+                        "grip":bool(part.attributes.pop("connected_to",None))}
+                harness_routes[f"{placement}/{route.parts[0].identity}"]["recipe"] = recipe
+                cables.append(Placement(placement,route,(0.,0.,0.)))
     # a cord from the strip to every instrument's inlet (rack_power), routed
     # like the patch cables round the machines and the plugs
     power = [Placement(name, cord, (0.0, 0.0, 0.0)) for name, cord in rack_power.power_cords(doc, machines)]
@@ -459,10 +542,10 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
             supply.parts = rack_power.strip_feed(strip_nodes, backed.pop(0))
             ups_nodes = [n for n in doc["nodes"] if n.get("mains_input")]
             wall = _machine("ups_supply", "UPS supply", "The UPS's own cord to the wall.")
-            wall.parts = rack_power.ups_wall_cord(ups_nodes)
+            wall.parts = rack_power.ups_wall_cord(ups_nodes,ceiling=power_drop)
             feeds.append(Placement("ups_supply", wall, (0.0, 0.0, 0.0)))
         else:
-            supply.parts = rack_power.strip_supply(strip_nodes)
+            supply.parts = rack_power.strip_supply(strip_nodes,ceiling=power_drop)
         feeds.append(Placement("strip_supply", supply, (0.0, 0.0, 0.0)))
         for k, feed in enumerate(aux_strips):
             nodes_k = [n for n in doc["nodes"] if n["identity"].startswith(f"aux_strip_{k}/")]
@@ -479,6 +562,9 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         doc = compose(final)
     if extras is not None:
         doc = compose([*final, *extras(doc)])
+    for node in doc["nodes"]:
+        if route := harness_routes.get(node["identity"]):
+            node["rear_harness"] = route
     rack_power.wire_strip(doc)
     rack_ground.wire_ground(doc)
     doc.update(identity=identity, label=label, setup=dict(setup or {}), views=rack_views(doc, units, cabinet))
@@ -587,15 +673,15 @@ SPEAKER_SETUP = {"receiver/monitor": 1.0}
 #: the studio bench's instruments in their rack forms, a row each (the A/B
 #: switch and sampler side by side in half-rack panels); racked_bench hangs
 #: them deepest at the bottom
-def _rack_rows(needle_left=0.0, needle_right=0.0, lcd_glyphs=None, lcd_k=None):
+def _rack_rows(needle_left=0.0, needle_right=0.0, lcd_glyphs=None, lcd_k=None, *, live_lcd=False):
     lcd_glyphs = lcd_glyphs or {}
     lcd_k = lcd_k or {}
     return [[("receiver", amp.amplifier({}, needle_left=needle_left, needle_right=needle_right))], [("scope", scope.oscilloscope(mount={}))],
             [("raster", raster.raster_source({}))],
             [("tone_ch1", tone.tone_generator({}, lcd_glyphs=lcd_glyphs.get("tone_ch1"),
-                                             lcd_k=lcd_k.get("tone_ch1", False)))],
+                                             lcd_k=lcd_k.get("tone_ch1", False), live_lcd=live_lcd))],
             [("tone_ch2", tone.tone_generator({}, lcd_glyphs=lcd_glyphs.get("tone_ch2"),
-                                             lcd_k=lcd_k.get("tone_ch2", False)))],
+                                             lcd_k=lcd_k.get("tone_ch2", False), live_lcd=live_lcd))],
             [("ab", half.ab_switch({"width": 0.5, "side": "left"})),
              ("sampler", half.stereo_sampler({"width": 0.5, "side": "right"}))]]
 
@@ -629,19 +715,32 @@ def whole_bench(*, cabled=True, needle_left=0.0, needle_right=0.0,
 CABINET_UNITS = 42
 
 
-def cabinet_bench(*, door_open_deg=0.0, cabled=True, dressed=False):
+def cabinet_bench(*, door_open_deg=0.0, cabled=True, dressed=False, power_drop=None, speakers=True, binder=True,
+                  live_lcd=False,rear_draft=None):
     """The whole bench's instruments at the top of a 42U rack closed in a
     smoked glass cabinet, blanks under them, a bookshelf speaker on the floor
     each side; the door open `door_open_deg` degrees."""
+    rows = _rack_rows(live_lcd=live_lcd)
+    if live_lcd:
+        import back_panel
+        import front_panel
+
+        for row in rows:
+            for name, instrument in row:
+                if name in ("tone_ch1", "tone_ch2"):
+                    front_panel.fit(instrument)
+                    back_panel.fit(instrument)
     return racked_bench(
         "crt-cabinet-bench", "CRT studio cabinet",
         "The studio rack's instruments at the top of a full-height 42U rack in a cabinet with a "
         "smoked glass door, steel blanks filling the units under them, a bookshelf speaker on "
         "the floor each side.",
-        CABINET_UNITS, _rack_rows(0.0, 0.0, None, None), WHOLE_PATCHES,
+        CABINET_UNITS, rows,
+        [patch for patch in WHOLE_PATCHES if speakers or not patch[2].startswith("speaker_")],
         beside=(("speaker_left", lambda _height: speaker.speaker_cabinet("left"), -1),
-                ("speaker_right", lambda _height: speaker.speaker_cabinet("right"), 1)),
-        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP}, cabinet=door_open_deg, dressed=dressed)
+                ("speaker_right", lambda _height: speaker.speaker_cabinet("right"), 1)) if speakers else (),
+        cabled=cabled, setup={**STUDIO_SETUP, **SPEAKER_SETUP}, cabinet=door_open_deg, dressed=dressed,
+        power_drop=power_drop, binder=binder, rear_draft=rear_draft)
 
 
 def full_bench(*, cabled=True):

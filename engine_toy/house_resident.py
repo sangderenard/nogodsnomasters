@@ -1,0 +1,379 @@
+"""The house's rack, its named network devices, and the projector's body mesh."""
+
+from dataclasses import asdict
+
+import connector_bin as cbin
+import crt_bench
+import lab_instrument as lab
+import lcd_display
+import network
+import netplan
+import pcb
+import print_labels
+import rack_network
+import server_parts
+import synth_rack_parts as rack
+from light_table_parts import _contact, _machine
+from room_parts import _box
+
+
+MAP_EDGE_CAPACITY = 64
+OCCUPANT_CAPACITY = 32
+OCCUPANT_ID_BYTES = 64
+
+
+def _device(identity, label, units, colour):
+    machine, (_, y), face = rack.rack_chassis(identity, label, label, units=units, depth=.14)
+    panel = next(p for p in machine.parts if p.attributes.get("hull") == "front-panel")
+    panel.material = "black_anodize"
+    machine.parts.append(print_labels.decal(f"{identity}.legend", label, (-.118, y, face+.002),
+                                            (1, 0, 0), (0, 0, 1), .004, ink="pad-white"))
+    if units == 4:
+        # A round red lens in a black recess and brushed metal bezel.
+        for name, radius, at, material in (
+            ("bezel", .048, face+.001, "aluminium"),
+            ("recess", .041, face+.004, "black_matte_paint"),
+            ("eye", .028, face+.006, "led-lens-red"),
+        ):
+            machine.parts.append(cbin._lathe(f"{identity}.{name}", (.083, y, at), (0, 0, 1),
+                [(0, 0), (0, radius), (.004, radius), (.007, radius*.81), (.007, 0)], material))
+    else:
+        for k in range(7):
+            x = .065 + .012*k
+            machine.parts.append(_box(f"{identity}.vent_{k}", (x, y-.007, face),
+                (x+.007, y+.007, face+.001), "black_matte_paint"))
+        server_parts._lamp(machine, identity, "status", .17, y, face, colour, True)
+    server_parts.fit_rj45(machine, serves=f"house.{identity}")
+    return machine
+
+
+def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="standard"):
+    from blueprint_machine import FIBER, fiber_port
+    name = machine.identity
+    chip = pcb.Chip("native", "nodus", tuple(pcb.Pin(pin, flow, FIBER) for pin, flow, _ in ports)+tuple(settings),
+                    source=tool, settings={"prototype": True})
+    circuit = pcb.Machine(name, [pcb.Board("main", [chip], rules=rules)], [
+        *[pcb.Connector(pin,f"native.{pin}",f"{name}.{pin}","lc-duplex") for pin, _, _ in ports],
+        *[pcb.Connector(pin,f"native.{pin}",part,"panel-control") for pin, part in panel]])
+    machine.parts.append(_box(f"{name}.main", (-.145,y-.022,back+.027), (.145,y-.019,.055),
+                             "fr4-laminate", role="circuit-board", pcb_machine=asdict(circuit)))
+    for index, (pin, _, endpoint) in enumerate(ports):
+        fiber_port(machine, pin, (-.15+.035*index,y,back), (0,0,-1), endpoint)
+
+
+def map_machine(mesh, *, edge_capacity=MAP_EDGE_CAPACITY):
+    """The map server's circuit, with the native MapState table as its map chip."""
+    machine = server_parts.server_machine(mesh)
+    row = pcb.Signal("i64", 1, 1, 60.0, "map column")
+    edge_column = pcb.Signal("i64", edge_capacity, 1, 60.0, "traversal column")
+    pins = tuple(pcb.Pin(name, "in", row) for name in
+                 ("target", "relationship", "outgoing", "expected_revision", "step_pending"))
+    pins += tuple(pcb.Pin(name, "state", row) for name in ("at", "revision", "edge_count", "node_count", "idle"))
+    pins += tuple(pcb.Pin(name, "state", edge_column) for name in ("sources", "targets", "relationships"))
+    pins += (pcb.Pin("accepted", "out", row),)
+    pins += (pcb.Pin("occupant_count", "state", row),
+             pcb.Pin("occupant_selected", "state", row),
+             pcb.Pin("occupant_seek", "state", row),
+             pcb.Pin("occupant_identity", "state", pcb.Signal(
+                 "i64", OCCUPANT_CAPACITY * OCCUPANT_ID_BYTES, 1, 60., "UTF-8 identity bytes")),
+             pcb.Pin("occupant_room", "state", pcb.Signal("i64", OCCUPANT_CAPACITY, 1, 60., "map place")),
+             pcb.Pin("occupant_flags", "state", pcb.Signal("i64", OCCUPANT_CAPACITY, 1, 60., "occupant controls")),
+             pcb.Pin("occupant_feet", "state", pcb.Signal("f64", OCCUPANT_CAPACITY * 3, 1, 60., "world metres")))
+    pins += tuple(pcb.Pin(name, "state", row) for name in
+                  ("monitor_floor", "monitor_floors", "monitor_follow", "monitor_zoom", "monitor_pan_x",
+                   "monitor_pan_y", "panel_command", "panel_value", "panel_result"))
+    machine.boards[0].chips.append(pcb.Chip(
+        "map_state", "nodus", pins,
+        source="meowdoku.living_data_navigation:map_move_row",
+        settings={"table": "map_state_step", "class": "MapState",
+                  "occupants": {"capacity": OCCUPANT_CAPACITY, "identity_bytes": OCCUPANT_ID_BYTES}},
+    ))
+    manifest = mesh.attributes["rest_manifest"]
+    for endpoint in manifest["endpoints"]:
+        source = endpoint.get("from", "")
+        if source in ("map_state.at", "map_state.revision"):
+            pin = endpoint["path"].strip("/").replace("/", ".")
+            machine.boards[0].traces.append(pcb.Trace(source, (f"rest.{pin}",)))
+    controls = {part.attributes["map_control"]: part.identity for part in mesh.parts
+                if "map_control" in part.attributes}
+    panel = pcb.Chip("panel_io", "nodus", (pcb.Pin("command", "out", row), pcb.Pin("value", "out", row),
+                                         pcb.Pin("result", "in", row),
+                                         *(pcb.Pin(name, "in", row) for name in controls)),
+                     source="nodus.studio.map_console")
+    front_traces = [pcb.Trace("panel_io.command", ("map_state.panel_command",)),
+                    pcb.Trace("panel_io.value", ("map_state.panel_value",)),
+                    pcb.Trace("map_state.panel_result", ("panel_io.result",))]
+    machine.boards.append(pcb.Board("front_panel", [panel], front_traces))
+    inventory = pcb.Chip("inventory", "nodus", (
+        pcb.Pin("command", "in", pcb.Signal("i64", 3, 1, 60., "actor, action, target")),
+        pcb.Pin("result", "out", row),
+    ), source="nodus.studio.inventory", settings={"class": "EntityInventory", "actors": OCCUPANT_CAPACITY})
+    machine.boards.append(pcb.Board("inventory", [inventory]))
+    mesh.parts.append(_box(f"{mesh.identity}.inventory_board", (-.104, .036, -.16), (.045, .038, -.055),
+                           "fr4-laminate", role="circuit-board", board_name="inventory"))
+    machine.ribbons.append(pcb.Ribbon("panel_link", machine.boards[0].name, "front_panel", 10,
+                                      carries={"panel_io.command": 3, "panel_io.value": 5,
+                                               "map_state.panel_result": 7},
+                                      ground=(2, 4, 6, 8, 10), fixed={1: "+5V"},
+                                      part=f"{mesh.identity}.panel_link"))
+    machine.connectors.extend(pcb.Connector(name, f"panel_io.{name}", part, "panel-control")
+                              for name, part in controls.items())
+    return machine
+
+
+def _map_console(server):
+    name = server.identity
+    panel = next(p for p in server.parts if p.attributes.get("hull") == "front-panel")
+    _, y, z = panel.position
+    face = z + panel.half_extent_m[2]
+    parts, lines = lcd_display.lcd_module(
+        name, -.089, y, face, pixels=(1920, 1080), half=(.092, .05175),
+        source="house-blueprint", column="blueprint_rgb", touch=True, layout="tft")
+    server.parts.extend(parts)
+    server.lines.extend([*lines, _contact(f"{name}.case_holds_display", server.parts[0].identity, parts[0].identity)])
+    roster, links = lcd_display.lcd_module(
+        f"{name}.roster", .065, y+.025, face, pixels=(480, 272), half=(.04752, .02693),
+        source="house-occupants", column="occupant_roster_rgb", layout="tft")
+    server.parts.extend(roster)
+    server.lines.extend([*links, _contact(f"{name}.case_holds_roster", server.parts[0].identity, roster[0].identity)])
+    for offset, control, label in ((.044, "floor", "FLOOR"), (.007, "follow", "FOLLOW"), (-.030, "zoom", "ZOOM")):
+        ky = y + offset
+        server.parts.append(cbin._lathe(f"{name}.{control}", (-.210, ky, face), (0, 0, 1),
+            [(0, 0), (0, .0105), (.003, .0115), (.013, .0115), (.015, .010), (.015, 0)],
+            "black_anodize", role="control-knob", map_control=control,
+            panel_half_m=[.013, .013], control_role="encoder", continuous_rotation=True))
+        server.parts.append(server_parts._label(f"{name}.{control}_label", label, -.210, ky-.017,
+                                                face+.0001, .0018))
+    dpad_x, dpad_y = .065, y-.020
+    for dx, dy, control, arrow in ((-.012, 0, "pan_left", "‹"), (.012, 0, "pan_right", "›"),
+                                   (0, .010, "pan_up", "▲"), (0, -.010, "pan_down", "▼")):
+        cap = lab.push_button(name, control, dpad_x+dx, dpad_y+dy, face,
+                              {"map_control": control, "panel_half_m": [.0055, .0045]},
+                              half=(.0055, .0045, .002))
+        cap.material = "black_anodize"
+        server.parts.append(cap)
+        server.parts.append(server_parts._label(f"{name}.{control}_glyph", arrow, dpad_x+dx, dpad_y+dy,
+                                                face+.006, .002))
+    seek_x, seek_y = .164, y+.027
+    server.parts.append(cbin._lathe(f"{name}.seek", (seek_x, seek_y, face), (0, 0, 1),
+        [(0, 0), (0, .033), (.003, .034), (.015, .034), (.019, .031),
+         (.019, .023), (.017, .021), (.017, 0)],
+        "black_anodize", role="control-knob", map_control="seek",
+        panel_control_m=[seek_x, seek_y, face+.019], panel_half_m=[.034, .034],
+        control_role="encoder", continuous_rotation=True, panel_spin=True, segments=52))
+    server.parts.append(cbin._lathe(f"{name}.seek_mark", (seek_x+.024, seek_y, face+.019), (0, 0, 1),
+        [(0, 0), (0, .0025), (.001, .0025), (.001, 0)], "white-enamel", role="control-pointer", panel_spin=True))
+    for x, control, label, material in (
+            (.028, "freeze", "FREEZE", "pvc-grey-light"),
+            (.078, "mute", "MUTE", "pvc-grey-light"),
+            (.127, "ban", "BAN", "cable-band-red"),
+            (.181, "teleport", "HERE", "cable-band-blue")):
+        cap = lab.push_button(name, control, x, y-.043, face,
+                              {"map_control": control, "panel_half_m": [.016, .007]}, half=(.016, .007, .003))
+        cap.material = material
+        server.parts.append(cap)
+        server.parts.append(server_parts._label(f"{name}.{control}_label", label, x, y-.058,
+                                                face+.0001, .0021))
+    server.parts.append(_box(f"{name}.front_io", (.023, y-.052, face-.023), (.198, y+.050, face-.021),
+                             "fr4-laminate", role="circuit-board", board="front_panel"))
+    server.parts.append(_box(f"{name}.panel_io", (.105, y-.013, face-.026), (.123, y+.005, face-.023),
+                             "black_anodize", role="ic-package", chip="panel_io"))
+    server.parts.extend(cbin.ribbon_cable(f"{name}.panel_link", (.102, y-.035, face-.022),
+                                        (.071, y-.035, -.067), (1, 0, 0), pins=10))
+    legend = next(p for p in server.parts if p.identity == f"{name}.name")
+    server.parts.remove(legend)
+    server.parts.append(server_parts._label(f"{name}.name", "MAP / WALK", .107, y+.037, face+.0001, .0034))
+
+    back = next(p for p in server.parts if p.attributes.get("hull") == "back-panel")
+    _, by, bz = back.position
+    rear = bz - back.half_extent_m[2]
+    from blueprint_machine import fiber_port
+    fiber_port(server, "blueprint_input", (.079, by+.039, rear), (0,0,-1), "walk_collide")
+    fiber_port(server, "view_pose", (.115, by+.039, rear), (0,0,-1), "walk_pose")
+    fiber_port(server, "geometry_override", (.148, by+.039, rear), (0,0,-1), "walk_override")
+    # The stock rear fan fits outside the mains bay. Run it as the case intake
+    # and exhaust through the side slots, away from the screens and controls.
+    fan = next(p for p in server.parts if p.attributes.get("fan"))
+    fan.attributes["fan"]["axis"] = [0, 0, 1]
+    fan.attributes["fan"]["flow"] = "in"
+    for part in server.parts:
+        if part.attributes.get("grille") and part.attributes.get("thermal"):
+            part.attributes["thermal"]["flow"] = "in" if ".fan_grille" in part.identity else "out"
+    server.parts.extend(cbin.dsub(f"{name}.vga", (-.075, by+.040, rear), (0, 0, -1), (0, 1, 0),
+                                  shell="E", density="high", gender="female", mount="panel"))
+    server.parts.extend(cbin.dvi_d_panel(f"{name}.dvi", (.014, by+.040, rear), (0, 0, -1), (0, 1, 0)))
+    for label, xpos in (("VGA", -.075), ("DVI-D", .014)):
+        server.parts.append(server_parts._label(f"{name}.{label.lower()}_label", label, xpos, by+.050,
+                                                rear-.001, .0018, u=(-1, 0, 0), n=(0, 0, -1)))
+
+    scalar = pcb.Signal("i64", 1, 1, 120., "navigation command")
+    vector = pcb.Signal("f64", 4, 1, 120., "navigation parameters")
+    firmware = pcb.Chip("walk", "nodus",
+                        (pcb.Pin("operation", "in", scalar), pcb.Pin("parameters", "in", vector),
+                         pcb.Pin("result", "out", scalar)),
+                        source="nodus.studio.walk_collide", settings={"prototype": True})
+    from blueprint_machine import FIBER
+    pose = pcb.Chip("pose", "nodus", (pcb.Pin("view_pose", "out", FIBER), pcb.Pin("override", "in", FIBER)),
+                   source="nodus.studio.geometry.pose")
+    design = pcb.Machine("walk_collide", [pcb.Board("main", [firmware, pose])], [
+        pcb.Connector("view_pose", "pose.view_pose", f"{name}.view_pose", "lc-duplex"),
+        pcb.Connector("geometry_override", "pose.override", f"{name}.geometry_override", "lc-duplex")])
+    server.parts.append(_box(f"{name}.walk_board", (-.12, y-.034, -.079), (.12, y-.031, .075),
+                             "fr4-laminate", role="circuit-board", pcb_machine=asdict(design)))
+
+
+def geometry_filter(*, with_los_selector=False, serviceable=False):
+    geometry, (_, y), face = rack.rack_chassis("geometry-filter", "GEOMETRY FILTER", "View frustum and exposure planner",
+                                           units=2, depth=.22)
+    panel = next(part for part in geometry.parts if part.attributes.get("hull") == "front-panel")
+    geometry.parts.append(print_labels.decal("geometry-filter.legend", "GEOMETRY FILTER", (-.09,y,.002+panel.position[2]),
+                                            (1,0,0),(0,0,1),.004,ink="pad-white"))
+    parts, lines = lab.knob("geometry-filter","detail", .127,y+.005,face+.0006,
+        {"control_pointer":"geometry-filter.pointer_detail",
+         "law_column":"mesh_detail","setting":"mesh_detail","control_role":"switch",
+         "control_label":"Mesh quality","control_positions":["Standard","High"]})
+    detail_control = parts[0].identity
+    geometry.parts.extend(parts)
+    geometry.lines.extend(lines)
+    groups = _box("geometry-filter.groups",(-.075,y-.025,face),(.066,y+.012,face+.004),
+                  "display-screen",role="control-button",control_label="Triangle groups",
+                  panel_mount={"face":"front", "window_half_m":(.0705,.0185)},
+                  law_column="groups",setting="groups",control_role="momentary")
+    geometry.parts.append(groups)
+    geometry.parts.append(server_parts._label("geometry-filter.groups_label","TRIANGLE GROUPS",
+                                              -.069,y-.01,face+.005,.005))
+    wheel, guides = lab.knob("geometry-filter","group_scroll",.090,y-.004,face+.0006,
+        {"control_label":"Triangle group scroll", "law_column":"group_scroll","setting":"group_scroll",
+         "control_role":"encoder","continuous_rotation":True})
+    geometry.parts.extend(wheel)
+    geometry.lines.extend(guides)
+    for text, x, dy in (("MESH QUALITY",.12,-.022),("STD",.103,.021),("HIGH",.153,.021)):
+        geometry.parts.append(server_parts._label(f"geometry-filter.{text.lower().replace(' ','_')}",
+                                                   text,x,y+dy,face+.0001,.0034))
+    if serviceable:
+        from front_panel import fit
+        fit(geometry)
+    inputs = [("mesh_detail", detail_control),("groups",groups.identity),("group_scroll",wheel[0].identity)]
+    descriptions = ["mesh quality detent", "triangle group list", "triangle group scroll"]
+    if with_los_selector:
+        selector, guides = lab.knob("geometry-filter", "sampled_visibility", .175, y-.008, face+.0006,
+            {"control_pointer":"geometry-filter.pointer_sampled_visibility",
+             "law_column":"sampled_visibility", "setting":"sampled_visibility", "control_role":"switch",
+             "control_label":"LOS + 1", "control_positions":["Off","On"]})
+        legend = server_parts._label("geometry-filter.los_label","LOS + 1",.162,y-.026,face+.0001,.0034)
+        for part in (*selector,legend):
+            part.attributes["panel_added_with"] = selector[0].identity
+        geometry.parts.extend((*selector,legend))
+        geometry.lines.extend(guides)
+        inputs.append(("sampled_visibility", selector[0].identity))
+        descriptions.append("direct and one-bounce visibility detent")
+    back = next(part for part in geometry.parts if part.attributes.get("hull") == "back-panel")
+    _view_board(geometry, "nodus.studio.geometry.filter", (("bounds","in","filter_bounds"),
+                ("pose","in","filter_pose"),("view","in","filter_view"),("plan","out","filter_plan"),
+                ("override","out","filter_override")),
+                y, back.position[2]-back.half_extent_m[2], panel=inputs,
+                settings=tuple(pcb.Pin(name,"state",pcb.Signal("i64",1,1,60.,description))
+                               for (name,_),description in zip(inputs,descriptions,strict=True)))
+    return geometry
+
+
+def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
+    devices = (("camera", "PLAYER CAMERA", 3, "green"),
+               ("avatar_projector", "AVATAR PROJECTOR", 2, "blue"),
+               ("resident", "RESIDENT", 4, "red"))
+    terminal = server_parts.console(name="house-terminal", drawer_out=.10,
+                                   lines=["HOUSE MAP", "NODUS CANVAS", "", "RESIDENT TERMINAL", "> _"])
+    monitor = next(p for p in terminal.parts if p.part_role == "monitor")
+    x, y, z = monitor.position
+    terminal_nic = cbin.modular_jack("house-terminal.net", (x+.08, y-.056, z-.021),
+                                   (0, 0, -1), (0, 1, 0))
+    terminal_nic[0].attributes["network_interface"] = {"port": "net", "serves": False}
+    terminal.parts += terminal_nic
+    address = netplan.PortAddress("house-map-server", "eth0", network.mac("house-map-server.eth0"),
+                                  30, mode="static", ip="10.40.2.10", prefix=24)
+    server = server_parts.server(name="house-map-server", address=address, units=3, panel_display=True, services=(
+        {"method": "GET", "path": "/map/state", "type": "i64", "from": "map_state.at"},
+        {"method": "GET", "path": "/map/revision", "type": "i64", "from": "map_state.revision"},
+    ))
+    server.attributes["canvas_service"] = "house"
+    _map_console(server)
+    machine = map_machine(server)
+    eth0_board = next(part for part in server.parts if part.identity == f"{server.identity}.eth0_board")
+    eth0_board.attributes["pcb_machine"] = asdict(machine)
+    plan = [(identity, "net", label) for identity, label, _, _ in devices]
+    plan += [("server", "eth0", "house canvas"), ("terminal", "net", "resident terminal")]
+    frame_switch = network.standard_switch("house-switch", backbone=True)
+    for port, (machine, jack, _) in enumerate(plan, 1):
+        frame_switch.plug(port, f"{machine}.{jack}")
+    switch = server_parts.switch(name=frame_switch.name, profile=frame_switch)
+    rows = [[(identity, _device(identity, label, units, colour))] for identity, label, units, colour in devices]
+    camera = rows[0][0][1]
+    front = next(part for part in camera.parts if part.attributes.get("hull") == "front-panel")
+    front_y, face = front.position[1], front.position[2]+front.half_extent_m[2]
+    camera_settings = {
+        "focal_mm": [28,35,50,85],
+        "focus_m": [.45,1.,2.,4.,8.],
+        "f_numbers": [2.8,4.,5.6,8.,11.],
+        "backs": ["micro_four_thirds","aps_c","full_frame","medium_44x33"],
+    }
+    selectors = []
+    for action, label, x, positions in (
+        ("lens","LENS",-.151,[str(value) for value in camera_settings["focal_mm"]]),
+        ("focus","FOCUS",-.076,[str(value) for value in camera_settings["focus_m"]]),
+        ("iris","IRIS",0.,[str(value) for value in camera_settings["f_numbers"]]),
+        ("back","BACK",.076,["MFT","APS-C","35 MM","44X33"]),
+        ("finder","VIEW",.151,["Walk","Camera"]),
+    ):
+        attrs = {"control_label":label,"control_role":"switch",
+                 "control_positions":positions,"setting":action,"law_column":action,
+                 "control_pointer":f"camera.pointer_{action}"}
+        parts, lines = lab.knob("camera",action,x,front_y-.016,face+.0006,attrs)
+        selectors.append((action,parts[0].identity))
+        camera.parts.extend(parts)
+        camera.lines.extend(lines)
+        camera.parts.append(server_parts._label(f"camera.{action}_label",label,x,front_y-.039,face+.001,.005))
+    # The Camera's controls occupy the full width below the top legend.
+    camera.parts = [part for part in camera.parts if not part.identity.startswith("camera.vent_")]
+    camera.parts = [part for part in camera.parts if part.identity != "camera.legend"]
+    camera.parts.append(server_parts._label("camera.legend","PLAYER CAMERA",-.096,front_y+.035,face+.002,.005))
+    back = next(part for part in camera.parts if part.attributes.get("hull") == "back-panel")
+    _view_board(camera, "nodus.studio.geometry.camera", (("view","out","camera_view"),("plan","in","camera_plan"),
+                ("backup","in","camera_backup"),("phong","out","camera_phong")),
+                back.position[1], back.position[2]-back.half_extent_m[2],
+                rules="fine", panel=selectors,
+                settings=tuple(pcb.Pin(action,"state",pcb.Signal("i64",1,1,60.,"camera selector"))
+                               for action in ("lens","focus","iris","back","finder")))
+    next(part for part in camera.parts if part.identity == "camera.main").attributes["camera_optics"] = camera_settings
+    rows.insert(1, [("geometry_filter", geometry_filter(with_los_selector=geometry_filter_retrofit,serviceable=True))])
+    # Keep the short front jumpers together below the map server's displays.
+    rows.extend(([("switch", switch)],
+                 [("patch", rack_network.patch_panel(labels=rack_network.labels(plan), name="house-patch"))],
+                 [("server", server)],
+                 [("terminal", terminal)]))
+    rows.append(rows.pop(0))
+    return crt_bench.racked_bench("house-resident-rack", "House map and resident rack",
+                                 "The canvas host and resident's body, camera and terminal.", 26, rows, [],
+                                 rack_style="open", keep_order=True, power_drop=power_drop,
+                                 extras=lambda doc: rack_network.cabling(doc, plan=plan))
+
+
+def human_form():
+    body = _machine("resident-avatar", "Resident avatar", "A human form in the walker's metre frame.")
+    material = "clear-glass"
+    def volume(name, x, y, z, profile):
+        body.parts.append(cbin._lathe(f"resident-avatar.{name}", (x, y, z), (0, 1, 0),
+                                     profile, material, role="avatar-body", segments=24))
+
+    volume("pelvis", 0, .77, 0, [(0, .11), (.14, .15), (.23, .14), (.23, 0)])
+    volume("torso", 0, .94, 0, [(0, .12), (.24, .17), (.41, .19), (.44, .10), (.44, 0)])
+    volume("neck", 0, 1.35, 0, [(0, .057), (.12, .059), (.12, 0)])
+    volume("head", 0, 1.44, .015, [(0, .039), (.035, .081), (.117, .098), (.207, .078), (.253, 0)])
+    for side, sign in (("left", -1), ("right", 1)):
+        x = sign*.090
+        volume(f"{side}_leg", x, .071, 0, [(0, .039), (.32, .055), (.67, .074), (.77, .081), (.77, 0)])
+        volume(f"{side}_foot", x, .01, .055, [(0, .063), (.07, .058), (.11, .034), (.11, 0)])
+        body.parts.append(cbin._tube(f"resident-avatar.{side}_arm",
+            [(sign*.176, 1.34, 0), (sign*.228, 1.12, .011), (sign*.237, .93, .043)],
+            .048, material, role="avatar-body", sides=18))
+        volume(f"{side}_hand", sign*.237, .853, .046, [(0, .02), (.035, .034), (.10, .029), (.10, 0)])
+    return body

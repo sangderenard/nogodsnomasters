@@ -27,6 +27,7 @@ ROW_PITCH = 0.0118
 COL_PITCH = 0.0132
 GROUP_GAP = 0.004
 DIVS = {4: 0, 8: 1, 16: 2, 32: 3}
+TRACK_COLOURS = ("red", "red", "amber", "amber", "green", "blue", "blue", "green")
 
 
 def beat_pattern(*, pattern=None, levels=None, probs=None, div=16, length=16, grace=0.0, echo=0.0, decay=0.5,
@@ -99,11 +100,11 @@ def beat_pattern(*, pattern=None, levels=None, probs=None, div=16, length=16, gr
         for k in range(bl.STEPS):
             x = sx + k * COL_PITCH + (k // 4) * GROUP_GAP
             name = f"track_{t}_step_{k + 1}"
-            bp, blines = led_parts.lit_button(identity, name, x, y, face, "red" if t <= 2 else "amber",
+            bp, blines = led_parts.rgb_step_button(identity, name, x, y, face,
                                               {"control_role": name, "control_label": f"{bl.NAMES[t - 1]} {k + 1}",
                                                "law_column": name, "control_positions": ["off", "on"],
                                                "latching": True, "latched": k in pattern.get(t, ())},
-                                              {"column": "step", "threshold": k - 0.5, "below": k + 0.5})
+                                              track=t, step=k, colour=TRACK_COLOURS[t - 1])
             hold(bp, blines, name)
     right = sx + (bl.STEPS - 1) * COL_PITCH + 3 * GROUP_GAP + led_parts.LIT_CAP_HALF[0]
     if right > cx + synth.PANEL_ROOM_HALF_WIDTH - 0.004:

@@ -50,7 +50,45 @@ def _turned(identity, centre, half, axes, **kw):
                        **kw)
 
 
-def rack_cabinet(units, depth=rack.REAR_RAILS, *, door_open_deg=0.0):
+def _binder_parts(name, centre, u, y, n):
+    from print_labels import decal
+
+    axes = (u, y, n)
+    return [
+        _turned(name, centre, (0.111, 0.138, 0.018), axes,
+                mass_kg=0.7, material="black-nylon", part_role="structure",
+                attributes={"rack_binder": True}),
+        _turned(name + "_holder", centre - n * 0.015 - y * 0.099, (0.118, 0.040, 0.024), axes,
+                mass_kg=0.18, material="black_anodize", part_role="structure"),
+        _turned(name + "_label", centre + n * 0.019 + y * 0.017, (0.098, 0.045, 0.001), axes,
+                mass_kg=0.01, material="white-enamel", part_role="structure"),
+        decal(name + "_title", "RACK MANUAL", centre + n * 0.020 + y * 0.026, u, n, .015,
+              ink="pad-black"),
+        decal(name + "_subtitle", "SCHEDULE / SCHEMATICS", centre + n * 0.020 + y * 0.007, u, n, .007,
+              ink="pad-black"),
+    ]
+
+
+def mount_side_binder(frame, units):
+    """Hang the same manual in a pocket supported by the right front post."""
+    name = f"{frame.identity}.side_binder"
+    height = max(.19, min(rack.rack_height(units) - .18, 1.37))
+    centre = np.array((rack.OUTSIDE_HALF + .037, height, -.10))
+    u, y, n = np.array(((0., 0., -1.), (0., 1., 0.), (1., 0., 0.)))
+    frame.parts.extend(_binder_parts(name, centre, u, y, n))
+    bracket = MachinePart(name + "_bracket", "structural-member",
+                          (rack.OUTSIDE_HALF - .001, height - .099, -.054),
+                          (.006, .022, .067), mass_kg=.12,
+                          material="black_anodize", part_role="structure")
+    frame.parts.append(bracket)
+    frame.lines.extend((
+        _contact(name + "_post_mount", f"{frame.identity}.front_post_right", bracket.identity),
+        _contact(name + "_pocket_mount", bracket.identity, name + "_holder"),
+        _contact(name + "_book_in_pocket", name + "_holder", name),
+    ))
+
+
+def rack_cabinet(units, depth=rack.REAR_RAILS, *, door_open_deg=0.0, binder=False):
     """The cabinet round a `units` rack `depth` deep, its door open
     `door_open_deg` degrees."""
     identity = "rack-cabinet"
@@ -108,7 +146,9 @@ def rack_cabinet(units, depth=rack.REAR_RAILS, *, door_open_deg=0.0):
                     mass_kg=_box_mass((width, height, GLASS), 2500.0), material="smoked-glass",
                     part_role="door-glass",
                     # the cabinet is a machine of the bench, as an instrument is: its door is its control
-                    attributes={"door_closed_m": closed, "instrument": True})
+                    attributes={"door_closed_m": closed, "instrument": True,
+                                "cabinet_door": {"initial_deg":door_open_deg, "open_deg":100.,
+                                                 "width_m":width, "height_m":height}})
     pull = _turned(f"{identity}.door_pull", at(width - 0.5 * STILE, bottom + 0.5 * height) + n * 0.022,
                    (0.006, 0.12, 0.006), (u, y, n), mass_kg=0.15, material="aluminium",
                    part_role="door-pull")
@@ -116,6 +156,10 @@ def rack_cabinet(units, depth=rack.REAR_RAILS, *, door_open_deg=0.0):
     for part in (*door[1:], glass, pull):
         m.lines.append(_contact(f"{identity}.door_holds_{part.identity.rsplit('.', 1)[1]}",
                                 door[0].identity, part.identity))
+    if binder:
+        name = f"{identity}.door_binder"
+        centre = at(0.145, min(top_y - 0.18, 1.37)) + n * 0.031
+        m.parts.extend(_binder_parts(name, centre, u, y, n))
     # the hinges: knuckles on the hinge line, one near each end of the door
     for k, h in enumerate((low + HINGE_INSET, high - HINGE_INSET)):
         knuckle = MachinePart(f"{identity}.hinge_{k}", "structural-member", tuple((hinge + (0, h, 0)).tolist()),

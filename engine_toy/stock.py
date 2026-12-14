@@ -35,10 +35,50 @@ PACKAGES = (
     (r"^C_Disc", "capacitor-disc"),
     (r"^CP_Radial", "capacitor-radial"),
     (r"^SW_PUSH_6mm", "switch-tact"),
+    (r"^IDC-Header_2x15_P1\.27mm$", "header-idc-127-30"),
     (r"^IDC-Header", "header-idc"),
     (r"^Crystal_HC49", "crystal"),
     (r"^RJ45", "rj45"),
+    (r"^Potentiometer_Motor_RK16$", "motor-pot-rk16"),
+    (r"^BNC_Vertical_PCB$", "bnc-vertical"),
 )
+
+def purchasable(item: Item):
+    """Catalogue supply is independent of the bench printer's stock."""
+    return (item.held != "drawer:PRINTED"
+            and item.held.startswith(("hopper:", "drawer:", "reel:", "etcher:")))
+
+
+def catalogue_items():
+    return {key: part for key, part in fabricator_stock().items.items() if purchasable(part)}
+
+
+def deliver_order(mail, order_id, lines):
+    """Receive a fulfilled parts catalogue order in the office inventory."""
+    from src.compiler.abstract_ui_tools import InventoryItem
+
+    if not order_id or "/" in order_id or not lines:
+        raise ValueError("A delivery needs an order number and at least one catalogue line")
+    catalogue = catalogue_items()
+    for key, count in lines.items():
+        part = catalogue.get(key)
+        if part is None:
+            raise ValueError(f"{key}: unavailable from the parts catalogue")
+        if type(count) is not int or count <= 0:
+            raise ValueError(f"{key}: order a positive whole quantity")
+        entity = f"{mail.identity}/deliveries/{order_id}/{key}"
+        mail = mail.add(InventoryItem(f"held:{entity}", entity, part.what,
+                                      properties=(("catalogue_key", key),),
+                                      quantity=count, maximum_stack=count))
+    return mail
+
+
+def collect_delivery(mail, carried, identity):
+    """Move a delivered parcel into the player's Living Map inventory."""
+    item = mail.item(identity)
+    if "catalogue_key" not in dict(item.properties):
+        raise ValueError("Select a catalogue parcel from the office mail")
+    return mail.remove(identity), carried.add(item)
 
 
 def key_of(footprint_name):
@@ -56,20 +96,21 @@ class Stock:
     def add(self, item: Item):
         self.items[item.key] = item
 
-    def check(self, design):
+    def check(self, design, *, vias=None):
         """The BOM's needs against what is held: {key: (needed, held)} for every shortfall, and the packages
         nothing holds as {footprint name: None}."""
         need = {}
         short = {}
         for c in design.components:
+            if not c.requires_placement:
+                continue
             key = key_of(c.footprint.name)
             if key is None or key not in self.items:
                 short[c.footprint.name] = None
                 continue
             need[key] = need.get(key, 0) + 1
         need["blank"] = 1
-        if hasattr(design, "vias"):
-            need["rivet"] = design.vias
+        need["rivet"] = getattr(design, "vias", 0) if vias is None else vias
         for key, n in need.items():
             have = self.items[key].count if key in self.items else 0
             if have < n:
@@ -85,6 +126,14 @@ class Stock:
         self.log.append((key, n, item.count))
         return True
 
+    def refill(self, key, n):
+        """Receive stock into that part's assigned bin or magazine."""
+        if not isinstance(n,int) or isinstance(n,bool) or n <= 0:
+            raise ValueError("The refill count must be a positive integer")
+        item = self.items[key]
+        item.count += n
+        return item.count
+
     def table(self):
         return [f"{i.key:<17} {i.count:5d}  {i.held:<15} {i.what}" for i in self.items.values()]
 
@@ -96,6 +145,13 @@ REELS = (("resistor-axial", "resistor, 1/4 W carbon film, axial, on ammo tape", 
          ("led-3mm", "LED, 3 mm through-hole, on tape", 1000, "WP710A10"))
 
 
+ETCHER_SUPPLIES = {
+    "developer": "PCB resist developer reservoir charge",
+    "etchant": "PCB copper etchant reservoir charge",
+    "rinse": "PCB rinse reservoir charge",
+}
+
+
 def fabricator_stock():
     """What the fabricator rack holds as built: its hoppers, its drawers, the assembler's reels, the etcher's
     blanks."""
@@ -103,8 +159,8 @@ def fabricator_stock():
     for label, kind, count, _feeds in fab_support.HOPPERS:
         if kind == "dip":
             s.add(Item("dip", "IC, DIP through-hole (any width it is told)", f"hopper:{label}", count, "MAX7219CNG"))
-        elif kind == "knob":
-            s.add(Item("knob", "knob cap, 6 mm D shaft", f"hopper:{label}", count))
+        elif kind == "programmable-blank":
+            s.add(Item(kind, "blank programmable IC for the chip programmer", f"hopper:{label}", count))
         elif kind == "screw":
             s.add(Item("screw", "screw, M3 x 6 pan head", f"hopper:{label}", count))
     for k, (key, what, count, typical) in enumerate(REELS):
@@ -118,10 +174,24 @@ def fabricator_stock():
                "RIVETS": ("rivet", "via rivet, 0.5 mm bore, tinned", 2000, "EasyContac 0.4"),
                "XTALS": ("crystal", "crystal, HC-49", 50, "ABL-16.000MHZ-B2"),
                "FUSES": ("fuse", "fuse, 5x20 mm glass", 100, "0217001.HXP"),
-               "JACKS": ("rj45", "RJ45 jack with magnetics, through-hole", 30, "HR911105A")}
+               "JACKS": ("rj45", "RJ45 jack with magnetics, through-hole", 30, "HR911105A"),
+               "SERVO": ("motor-pot-rk16", "16 mm motorised potentiometer, through-hole", 20, ""),
+               "BNC": ("bnc-vertical", "vertical BNC jack with four shell connections", 32, ""),
+               "IDC127": ("header-idc-127-30", "30-contact shrouded header, 1.27 mm pitch", 20, "")}
     for label in fab_support.DRAWERS:
         key, what, count, typical = drawers[label]
         s.add(Item(key, what, f"drawer:{label}", count, typical))
     s.add(Item("blank", "copper-clad FR4, double sided, 1.6 mm, 35 um, photoresist coated, 230 x 160 mm",
                "etcher:blanks", 10, "positive presensitised"))
+    for liquid, description in ETCHER_SUPPLIES.items():
+        s.add(Item(liquid, description, f"etcher:{liquid}", 1))
     return s
+
+
+def bench_printer_stock():
+    """The repair bench has its own material spool and printed-parts tray."""
+    stock = Stock()
+    stock.add(Item("filament","Polymer filament, measured in cubic millimetres","printer:spool",250000))
+    stock.add(Item("knob","Printed control knob","drawer:PRINTED",0))
+    stock.add(Item("bracket","Printed mounting bracket","drawer:PRINTED",0))
+    return stock

@@ -1,0 +1,348 @@
+"""Fixtures and room-scale machines for the photography and optics studios."""
+import math
+
+import connector_bin as cbin
+import light_table_parts as optics
+from flash_parts import monolight
+from house_parts import HOUSE_BACK, add_room_wall, laundry_appliance, room_light, shop_light
+from house_program import cold_storage, utility_workbench
+from light_modifiers import hung_head, softbox
+from light_table_scene import Placement, Wire, compose, port_landing, yaw
+
+
+def studio_camera_head():
+    """Tripod camera head with a swappable barrel and back, and a pose output board."""
+    from dataclasses import asdict
+    from blueprint_machine import FIBER, fiber_port
+    import connector_bin as cbin
+    import lab_instrument as lab
+    import pcb
+    import server_parts
+    from room_parts import _box
+
+    name = "studio-camera"
+    camera = optics._machine(name,"Studio camera","Camera body, lens barrel, film back and view selector.")
+    camera.parts += [
+        _box(f"{name}.body",(-.084,-.047,-.040),(.084,.052,.040),"black_anodize"),
+        _box(f"{name}.back",(-.078,-.043,.040),(.078,.047,.054),"black_matte_paint"),
+        _box(f"{name}.handgrip",(.061,-.046,-.059),(.094,.042,.031),"black_matte_paint"),
+        cbin._lathe(f"{name}.lens",(0.,0.,-.039),(0.,0.,-1.),
+                   [(0.,.037),(.012,.037),(.013,.041),(.051,.041),(.053,.038),(.093,.038)],
+                   "black_anodize",role="camera-lens",segments=96),
+        cbin._lathe(f"{name}.focus_ring",(0.,0.,-.068),(0.,0.,-1.),
+                   [(0.,.042),(.020,.042),(.020,.039)],"black_matte_paint",
+                   role="lens-focus-ring",segments=96),
+        cbin._lathe(f"{name}.front_glass",(0.,0.,-.127),(0.,0.,-1.),
+                   [(0.,.033),(.003,.030),(.006,0.)],"clear-glass",role="camera-pupil",segments=96),
+        lab.push_button(name,"finder",.053,.025,.054,
+                        {"setting":"view","law_column":"view","control_role":"button",
+                         "control_label":"Look through Studio Camera"}),
+        server_parts._label(f"{name}.view_label","VIEW",.052,.008,.0545,.004),
+    ]
+    pins = (pcb.Pin("pose","out",FIBER),pcb.Pin("view","in",pcb.Signal("i64",1,1,60.,"view pushbutton")))
+    chip = pcb.Chip("native","nodus",pins,source="nodus.studio.camera.head",settings={"prototype":True})
+    design = pcb.Machine(name,[pcb.Board("head",[chip],rules="fine")],
+                         [pcb.Connector("pose","native.pose",f"{name}.pose","lc-duplex"),
+                          pcb.Connector("view","native.view",f"{name}.button_finder","panel-control")])
+    camera.parts.append(_box(f"{name}.head",(-.069,-.033,-.036),(.069,-.030,.038),"fr4-laminate",
+                             role="circuit-board",pcb_machine=asdict(design),camera_head=f"{name}.front_glass"))
+    fiber_port(camera,"pose",(-.053,-.022,.054),(0.,0.,1.),"studio_camera_pose")
+    return camera
+from modular_assembly import AssembledMachine
+from room_parts import _box, hung_door, stud_wall
+from studio_service_parts import signal_patch
+
+DARK_WIDTH, DARK_BACK, DARK_FRONT = 5.96, HOUSE_BACK, 2.86
+DARK_DEPTH = DARK_FRONT-DARK_BACK
+LANDING_WIDTH = 2.25
+STAIR_Z = 3.67
+STAIR_WIDTH, STAIR_GOING, STAIR_RISERS = 1.12, .292, 17
+LOWER_LANDING = 1.18
+
+
+def floor_opening(machine, name, bounds, aperture, material):
+    """Four solid pieces around a rectangular service penetration."""
+    x0, x1, y0, y1, z0, z1 = bounds
+    a, b, c, d = aperture
+    for sub, left, right, rear, front in (("left",x0,a,z0,z1), ("right",b,x1,z0,z1),
+                                          ("rear",a,b,z0,c), ("front",a,b,d,z1)):
+        machine.parts.append(_box(f"{machine.identity}.{name}_{sub}",
+                                  (left,y0,rear), (right,y1,front), material))
+
+
+def fixture_source(machine, role, *, profile, power, cone):
+    """Attach a photographic source to the existing lens or diffuser."""
+    local = machine.document if isinstance(machine, AssembledMachine) else None
+    if local is None:
+        part = next(p for p in machine.parts if p.part_role == "emitter")
+        axis = part.attributes.get("lathe_axis", [0,0,1])
+        part.attributes["studio_exposure"] = {"role":role, "profile":profile, "power":power,
+                                              "cone":list(cone), "direction":axis}
+    else:
+        node = next(n for n in local["nodes"] if n["identity"].endswith(".front_diffuser"))
+        node["studio_exposure"] = {"role":role, "profile":profile, "power":power,
+                                   "cone":list(cone), "direction":[0,-1,0]}
+    return machine
+
+
+def studio_flash(role, channel, at, rotation, *, size, depth, power, stand=None):
+    """A monolight and gridded speed-ring modifier aimed in one fixture frame."""
+    modifier = softbox(size=size, depth=depth, grid_cell=.075, grid_depth=.060, studio_light=channel)
+    fixture_source(modifier, role, profile="xenon_flash", power=power, cone=(.93,.48))
+    placements = [Placement("head", monolight(studio_light=channel, power_stops=-2), (0,0,0)),
+                  Placement("modifier", modifier, (0,0,0))]
+    graph = compose(placements)
+    graph.update(identity=role, label=role.replace("_"," "), automation=False)
+    machine = AssembledMachine(role, graph["label"], "Gridded photographic flash on its speed ring.", graph)
+    result = [Placement(role, machine, at, rotation)]
+    if stand is not None:
+        result.append(Placement(f"{role}_stand", optics.tripod_light_stand(mast_height_m=stand, unit_m=.21),
+                                (at[0],0,at[2])))
+    return result
+
+
+def product_stage(*, optics_table=False):
+    """The existing eight-by-four-foot Studio stage with its central light path open."""
+    stage = optics._machine("product-stage", "Marble Studio product stage",
+                            "Translucent photography top or the felt-covered optics surface.")
+    stage.parts.append(_box("product-stage.top", (-1.219,1.186,-.610), (1.219,1.219,.610),
+                            "black_felt" if optics_table else "frosted-glass"))
+    for i, x in enumerate((-1.13,1.13)):
+        for j, z in enumerate((-.54,.54)):
+            stage.parts.append(_box(f"product-stage.leg_{i}_{j}", (x-.025,0,z-.025),
+                                    (x+.025,1.186,z+.025), "black_anodize"))
+    stage.parts.append(_box("product-stage.skirt", (-1.20,.045,.544), (1.20,1.185,.554), "black_felt"))
+    if optics_table:
+        stage.parts.extend((
+            _box("product-stage.skirt_back",(-1.20,.045,-.554),(1.20,1.185,-.544),"darkroom-felt"),
+            _box("product-stage.skirt_west",(-1.20,.045,-.544),(-1.19,1.185,.544),"darkroom-felt"),
+            _box("product-stage.skirt_east",(1.19,.045,-.544),(1.20,1.185,.544),"darkroom-felt"),
+        ))
+    return stage
+
+
+def technical_pendant(*, work_mode=False):
+    """A suspended opal task bulb for checking panel work under cool white light."""
+    m = optics._machine("technical-pendant", "Cool-white technical pendant", "Opal LED bulb, hanger and shallow shade.")
+    down = (0,-1,0)
+    m.parts.extend((
+        cbin._lathe("technical-pendant.mount", (0,0,0), down, [(0,0),(0,.060),(.02,.060),(.02,0)], "aluminium"),
+        cbin._tube("technical-pendant.drop", [(0,-.018,0),(0,-.24,0)], .004, "black-nylon"),
+        cbin._lathe("technical-pendant.shroud", (0,-.24,0), down,
+                    [(0,.023),(.025,.044),(.10,.177),(.104,.177),(.104,.172),(.027,.022),(0,.023)],
+                    "white-stucco", role="lamp-shade"),
+        cbin._lathe("technical-pendant.bulb", (0,-.293,0), down,
+                    [(0,.017),(.027,.024),(.046,.037),(.071,.039),(.092,.025),(.10,0)], "technical-opal-emitter",
+                    role="emitter", studio_exposure={"role":"technical_pendant", "profile":"led_cool_white",
+                    "power":1.9 if work_mode else .58, "work_power":1.9,
+                    "cone":[.94,.18], "direction":list(down), "offset_m":.108}),
+    ))
+    return m
+
+
+def party_wall(name, depth, height, door_z, *, dark=False, dark_on_left=False,
+               service_passage=False, open_deg=None, with_door=True, swing=None, finishes=None):
+    """A framed wall and an articulated hung door at the shared room datum."""
+    if finishes is None:
+        finishes = ("black_felt","white-stucco") if dark else ("utility-plaster","white-stucco")
+    if dark_on_left:
+        finishes = finishes[::-1]
+    opening = (.055,.115,2.650,2.720) if service_passage else None
+    frame = stud_wall(depth,height,opening_at=door_z,finish=finishes,service_cut=opening)
+    rotation = yaw(-math.pi/2)
+    placements=[Placement("frame",frame,(0,0,0),rotation)]
+    if with_door:
+        pose=(19 if dark else 73) if open_deg is None else open_deg
+        hand=(-1 if dark and not dark_on_left else 1) if swing is None else swing
+        door=hung_door(open_deg=pose,swing=hand,finish_faces=finishes if dark else None)
+        seat=port_landing(door,"door-frame-seat",(0,0,door_z),rotation)
+        placements.append(Placement("door",door,seat,rotation))
+    graph = compose(placements)
+    graph.update(identity=name,label=name.replace("-"," "),automation=False)
+    return AssembledMachine(name, graph["label"], "Framed through opening and hinged leaf.", graph)
+
+
+def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, lighting="laser"):
+    """A room-local black-felt product bench with a mounted laser, sensor and DC drive."""
+    shell = optics._machine("dark-studio-shell","Dark optics room","Felt-lined room behind the stairwell partition.")
+    floor_opening(shell,"deck",(0,DARK_WIDTH,-.16,0,DARK_BACK-.115,DARK_FRONT),riser_aperture,"studio-oak")
+    floor_opening(shell,"felt",(0,DARK_WIDTH,0,.014,DARK_BACK,DARK_FRONT),
+                  riser_aperture,"darkroom-felt")
+    shell.parts.extend((
+        _box("dark-studio-shell.rear",(0,0,DARK_BACK-.115),(DARK_WIDTH,height,DARK_BACK),"darkroom-felt"),
+        _box("dark-studio-shell.west_rear",(-.11,0,DARK_BACK),(0,height,0 if west_shared else DARK_FRONT),"darkroom-felt"),
+        _box("dark-studio-shell.roof",(0,height,DARK_BACK-.115),
+             (DARK_WIDTH,height+.13,DARK_FRONT-.50),"darkroom-felt"),
+        _box("dark-studio-shell.roof_at_cut",(0,height,DARK_FRONT-.50),
+             (DARK_WIDTH,height+.13,DARK_FRONT),"darkroom-felt",cutaway_hidden=True),
+        _box("dark-studio-shell.stair_partition",(.046,.014,DARK_FRONT-.12),(DARK_WIDTH-.046,height-.042,DARK_FRONT),
+             "darkroom-felt",role="room-wall",separates="stairwell",cutaway_material="cutaway-section-wall"),
+        _box("dark-studio-shell.partition_header",(0,height-.042,DARK_FRONT-.12),(DARK_WIDTH,height,DARK_FRONT),
+             "darkroom-felt",role="partition-frame"),
+        _box("dark-studio-shell.partition_left",(0,0,DARK_FRONT-.12),(.046,height-.042,DARK_FRONT),
+             "darkroom-felt",role="partition-frame"),
+        _box("dark-studio-shell.partition_right",(DARK_WIDTH-.046,0,DARK_FRONT-.12),(DARK_WIDTH,height-.042,DARK_FRONT),
+             "darkroom-felt",role="partition-frame"),
+    ))
+    if east_wall:
+        shell.parts.append(_box("dark-studio-shell.east",(DARK_WIDTH,0,DARK_BACK),
+                                (DARK_WIDTH+.110,height,DARK_FRONT),"darkroom-felt"))
+    bench = [
+        Placement("product_stage", product_stage(optics_table=True), (2.44,0,1.75)),
+        Placement("supply", optics.bench_supply(), (1.56,1.219,1.40)),
+        Placement("laser", optics.laser_module(profile="laser_532nm_green"), (1.88,1.31,1.65),yaw(math.pi/2)),
+        Placement("post", optics.optical_block(.13,.091,.13), (1.88,1.219,1.65)),
+        Placement("sensor", optics.sensor_card(sensor_height_m=.097), (3.02,1.219,1.65),yaw(math.pi/2)),
+    ]
+    wires = [Wire(pole,f"supply/light_table.supply.case.jack_{pole}",f"laser/light_table.laser.back_plate.contact_{pole}",
+                  f"laser_drive_{pole}",lay_y_m=1.23) for pole in ("positive","negative")]
+    optics_bench = compose(bench,wires)
+    optics_bench.update(identity="optics-bench",label="Optics bench",automation=False)
+    stand = optics._machine("patch-stand","Optics patch stand","Floor mount for the signal riser patch panel.")
+    stand.parts.extend((
+        _box("patch-stand.foot",(-.135,0,-.12),(.135,.025,.12),"black_anodize"),
+        _box("patch-stand.upright",(-.022,.025,-.04),(.022,.76,.008),"black_anodize"),
+    ))
+    utility=shop_light(model="4ft-2tube",drop_feet=.13,power=.70)
+    narrow=room_light("darkroom-amber",power=.31)
+    lens=next(p for p in narrow.parts if p.part_role=="emitter")
+    lens.material="led-lens-amber" if lighting=="laser" else "white-stucco"
+    lens.attributes["studio_exposure"].update(
+        profile="laser_594nm_amber",wavelength_nm=594,coherent=False,power=.31 if lighting=="laser" else 0.)
+    if lighting!="utility":
+        for part in utility.parts:
+            if part.part_role=="emitter":
+                part.material="white-stucco"
+                part.attributes["studio_exposure"]["power"]=0.
+    place = [
+        Placement("shell",shell,(0,0,0)),
+        Placement("optics_bench",AssembledMachine("optics-bench","Optics bench","Rotatable product bench.",optics_bench),
+                  (1.07,.014,1.24),yaw(math.pi/2)),
+        Placement("signal_patch",signal_patch(),(1.58,.76,.055)),
+        Placement("patch_stand",stand,(1.58,.014,.055)),
+        Placement("utility_ceiling",utility,(2.93,height,.10)),
+        Placement("amber_ceiling",narrow,(2.36,height,1.35)),
+    ]
+    doc = compose(place)
+    doc.update(identity="laser-product-studio", label="Dark laser and light-table studio", automation=False,
+               dark_studio_lighting={"mode":lighting,"bench_laser_nm":532,"visibility_nm":594,
+                                     "modes":["laser","utility","off"]},
+               room={"size_m":[DARK_WIDTH,height,DARK_DEPTH], "level":"ground",
+                     "contents":[item.name for item in place]}, sensor_signal="Studio optical sensor")
+    return AssembledMachine(doc["identity"],doc["label"],"Felt-lined optics bench with the canonical Studio laser and sensor.",doc)
+
+
+def straight_flight(rise,*,x0=LOWER_LANDING,z_center=STAIR_Z):
+    """Uniform straight stair flight. The upper floor supplies the last tread."""
+    room=optics._machine("straight-flight","Straight stair flight","Uniform treads, stringers and a guarded edge.")
+    tread,steps=STAIR_GOING,STAIR_RISERS
+    z0,z1=z_center-STAIR_WIDTH/2,z_center+STAIR_WIDTH/2
+    end=x0+(steps-1)*tread
+    for i in range(steps-1):
+        y = (i+1)*rise/steps
+        x = x0+i*tread
+        room.parts.append(_box(f"straight-flight.tread_{i}",(x-.022,y-.045,z0),(x+tread,y,z1),"studio-oak"))
+    for i in range(steps):
+        y=(i+1)*rise/steps
+        x=x0+i*tread
+        room.parts.append(_box(f"straight-flight.riser_{i}",(x,y-rise/steps,z0),
+                               (x+.028,y-(.045 if i<steps-1 else 0),z1),"door-panel"))
+    for z in (z0+.035,z1-.035):
+        room.parts.append(cbin._tube(f"straight-flight.stringer_{z:.2f}",
+                                     [(x0,0,z),(end,rise-.12,z)],.043,"door-panel"))
+    rail_z=z1-.052
+    handrail=[(x0-.022,rise/steps+.92,rail_z),(end-.022,rise+.92,rail_z)]
+    room.parts.append(cbin._tube("straight-flight.handrail",handrail,.026,"door-panel"))
+    for i in range((steps-1)*3+1):
+        x=x0+i*tread/3
+        t=(x-x0)/(end-x0)
+        y=(min(i//3+1,steps))*rise/steps
+        top=rise/steps+.92+t*(rise-rise/steps)
+        room.parts.append(_box(f"straight-flight.guard_{i}",(x-.009,y,rail_z-.009),
+                               (x+.009,top,rail_z+.009),"black_anodize"))
+    room.document={"rise_m":rise,"riser_m":rise/steps,"going_m":tread,"width_m":STAIR_WIDTH,
+                   "first_riser_x_m":x0,"upper_riser_x_m":end,"tread_nosing_m":.022}
+    return room
+
+
+def stairs_and_landing(rise, height, basement_depth, *, entry_open_deg=0., west_lower_shared=False,
+                       west_upper_shared=False, east_upper_shared=False,east_lower_shared=False):
+    """Open stair well, deep rear entry gallery, and laundry below the landing."""
+    room=optics._machine("stair-and-landing","Entry and stairwell","Turned basement approach and a clear landing.")
+    flight=straight_flight(rise)
+    end=flight.document["upper_riser_x_m"]
+    z0=STAIR_Z-STAIR_WIDTH/2
+    x1=DARK_WIDTH+LANDING_WIDTH
+    room.parts.extend((
+        _box("stair-and-landing.basement_floor",(0,-.14,0),(x1,0,basement_depth),"reference-gray"),
+        _box("stair-and-landing.basement_rear",(0,0,-.115),(x1,rise,-.01),"utility-plaster"),
+        _box("stair-and-landing.bottom_landing",(0,.001,2.04),(LOWER_LANDING,.009,basement_depth),"studio-oak"),
+        _box("stair-and-landing.upper_deck_rear",(DARK_WIDTH,rise-.16,DARK_BACK-.115),(x1,rise,z0),"studio-oak"),
+        _box("stair-and-landing.upper_deck_entry",(end,rise-.16,z0),(x1,rise,basement_depth),"studio-oak"),
+        _box("stair-and-landing.entry_ceiling",(DARK_WIDTH,rise+height,DARK_BACK-.115),
+             (x1,rise+height+.13,basement_depth),"white-stucco"),
+        _box("stair-and-landing.flight_ceiling",(0,rise+height,DARK_FRONT),
+             (DARK_WIDTH,rise+height+.13,basement_depth),"white-stucco"),
+    ))
+    add_room_wall(room,"front",x1,0,basement_depth,0,rise,"utility-plaster",cutaway_hidden=True)
+    front_x=DARK_WIDTH+.58
+    for name,a,b,y0 in (("left",0,front_x,0),("right",front_x+1.04,x1,0),
+                         ("header",front_x,front_x+1.04,2.18)):
+        room.parts.append(_box(f"stair-and-landing.front_entry_{name}",(a,rise+y0,basement_depth),
+                               (b,rise+height,basement_depth+.13),"house-plaster",cutaway_hidden=True))
+    front_door=hung_door(open_deg=0,finish_faces=("entry-door-blue","white-stucco"))
+    for part in front_door.parts:
+        part.attributes["cutaway_hidden"]=True
+    if not west_lower_shared:
+        add_room_wall(room,"west",x1,0,basement_depth,0,rise,"utility-plaster",name="west_basement")
+    if not west_upper_shared:
+        add_room_wall(room,"west",x1,DARK_FRONT,basement_depth,rise,rise+height,
+                      "house-plaster",name="west_flight")
+    if not east_lower_shared:
+        add_room_wall(room,"east",x1,0,basement_depth,0,rise,"utility-plaster",name="east_basement")
+    if not east_upper_shared:
+        add_room_wall(room,"east",x1,DARK_BACK,basement_depth,rise,rise+height,"house-plaster")
+    # A real back entrance opening into the entry gallery.
+    door_x=DARK_WIDTH+.58
+    for name,x0,x2,y0 in (("left",DARK_WIDTH,door_x,0),("right",door_x+1.04,x1,0),
+                          ("header",door_x,door_x+1.04,2.18)):
+        room.parts.append(_box(f"stair-and-landing.entry_{name}",(x0,rise+y0,DARK_BACK-.115),
+                               (x2,rise+height,DARK_BACK),"house-plaster"))
+    entry=Placement("outside_entry",hung_door(open_deg=entry_open_deg,
+                                             finish_faces=("entry-door-blue","white-stucco")),
+                    (door_x,rise,DARK_BACK))
+    # The upper platform has a short guard on its open edge between the shaft and gallery.
+    guard_x=end+.035
+    z_guard=STAIR_Z+STAIR_WIDTH/2
+    for i,z in enumerate((z_guard,z_guard+.08,z_guard+.16,basement_depth-.022)):
+        room.parts.append(_box(f"stair-and-landing.entry_guard_{i}",(guard_x,rise,z-.008),
+                               (guard_x+.018,rise+.93,z+.008),"black_anodize"))
+    room.parts.append(cbin._tube("stair-and-landing.entry_toprail",
+                                 [(guard_x+.009,rise+.93,z_guard),(guard_x+.009,rise+.93,basement_depth-.022)],
+                                 .020,"door-panel"))
+    light=technical_pendant()
+    next(p for p in light.parts if p.part_role=="emitter").attributes["studio_exposure"].update(
+        role="entry_pendant",power=.46)
+    parts=[Placement("structure",room,(0,0,0)),Placement("flight",flight,(0,0,0)),entry,
+           Placement("front_entry",front_door,(front_x+1.04,rise,basement_depth),yaw(math.pi)),
+           Placement("landing_fixture",light,(DARK_WIDTH+1.14,rise+height,-.85)),
+           Placement("flight_light",room_light("basement_stair",power=.88),
+                     (end-1.05,rise+height,STAIR_Z)),
+           Placement("lower_light",room_light("basement_stair_bottom",power=1.04),
+                     (LOWER_LANDING+.28,rise+height,STAIR_Z)),
+           Placement("laundry_shop",shop_light(model="4ft-2tube",drop_feet=.28,power=.74),(4.22,rise-.15,1.35)),
+           Placement("workbench",utility_workbench(),(2.72,0,1.55)),
+           Placement("fridge_freezer",cold_storage("fridge-freezer"),(7.42,0,.65)),
+           Placement("chest_freezer",cold_storage("chest-freezer"),(1.29,0,1.18))]
+    for kind,x in (("washer",4.33),("dryer",5.17)):
+        machine,y=laundry_appliance(kind)
+        parts.append(Placement(kind,machine,(x,y,.83)))
+    graph=compose(parts)
+    step=flight.document
+    graph.update(identity="stairwell-and-upper-landing",label="Entry gallery and laundry stairwell",automation=False,
+                 room={"size_m":[x1,rise+height,basement_depth-DARK_BACK],"level":"split",
+                       "contents":[p.name for p in parts],
+                       "stairs":{**step,"bottom_landing_depth_m":LOWER_LANDING-.022,
+                                 "top_landing_depth_m":x1-end,"clear_headroom_m":height},
+                       "landing_at_m":[end,rise,z0]})
+    return AssembledMachine(graph["identity"],graph["label"],"Entry, two landings and the laundry below.",graph)

@@ -136,7 +136,8 @@ def push_button(identity, name, x, y, face_z, attributes, *, latched=False, half
     return MachinePart(f"{identity}.button_{name}", "structural-member",
                        (x, y, face_z + half[2] + travel), half,
                        mass_kg=_box_mass(half, 1200.0), material="white-enamel",
-                       part_role="control-button", attributes=dict(attributes))
+                       part_role="control-button",
+                       attributes={"panel_mount":{"face":"front", "window_half_m":half[:2]}, **attributes})
 
 
 def law_board(identity, front_half, depth, law, *, controls=()):
@@ -195,6 +196,7 @@ def hull(identity, front_half, depth, *, opening=None):
         attributes={"hull": "wrapper", "shape": "folded-sheet", "sheet_path_m": [list(q) for q in path],
                     "sheet_thickness_m": SHEET, "sheet_axis": list(AXIS),
                     "sheet_half_length_m": 0.5 * (front_z - back),
+                    "sheet_bends": [[1, 7, r, 90.0], [8, 14, r, 90.0]],
                     "sheet_u": [1.0, 0.0, 0.0], "sheet_v": [0.0, 1.0, 0.0]})
     plate = MachinePart(
         f"{identity}.back_panel", "structural-member", (0.0, base + hy, back + 0.001),
@@ -220,7 +222,8 @@ def hull(identity, front_half, depth, *, opening=None):
     import fasteners
     screws = [fasteners.fastener(f"{identity}.back_screw_{k}", (x, base + y, head_z + 0.001),
                                  (0.0, 0.0, -1.0), thread=CASE_SCREW_THREAD, head="pan",
-                                 material="steel-plate", mass_kg=0.002, attributes={"hull": "wrapper-screw"})
+                                 material="steel-plate", mass_kg=0.002,
+                                 attributes={"hull": "wrapper-screw", "service_fastener": "cover"})
               for k, (x, y) in enumerate(spots)]
     feet = []
     for k, (sx, sz) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
@@ -307,6 +310,7 @@ def knob(identity, name, x, y, face_z, attributes, *, angle_deg=0.0):
                        part_role="control-knob",
                        attributes={"shape": "drum", "drum_axis": list(AXIS),
                                    "drum_radius_m": KNOB_RADIUS, "drum_length_m": KNOB_HEIGHT,
+                                   "panel_mount":{"face":"front", "drill_m":.0062},
                                    "pointer_angle_deg": angle_deg, **attributes})
     inner, outer, thick = SCALE_RING
     ring = MachinePart(f"{identity}.scale_{name}", "structural-member", (x, y, face_z + 0.5 * thick),
@@ -360,7 +364,8 @@ def fader(identity, name, x, y, face_z, attributes, *, travel=FADER_TRAVEL, posi
     half_slot = 0.5 * travel + 0.0015
     slot = MachinePart(f"{identity}.fader_slot_{name}", "structural-member", (x, y, face_z + 0.0002),
                        (FADER_SLOT_HALF_WIDTH, half_slot, 0.0002), mass_kg=0.0005,
-                       material="black_anodize", part_role="fader-slot")
+                       material="black_anodize", part_role="fader-slot",
+                       attributes={"panel_mount":{"face":"front", "window_half_m":(FADER_SLOT_HALF_WIDTH,half_slot)}})
     ticks = []
     for k, at in enumerate(FADER_TICKS):
         long = abs(at - 0.5) < 1e-9
@@ -419,6 +424,8 @@ def bnc_jack(identity, name, x, y, z, normal, *, label, carries, flow, label_reg
     attrs = {"shape": "drum", "drum_axis": n.tolist(), "drum_radius_m": BNC_RADIUS,
              "drum_length_m": BNC_LENGTH, "connector": "BNC", "connector_gender": "female",
              "carries": carries, "connector_flow": flow, "control_label": label}
+    if abs(n[2]) > .999:
+        attrs["panel_mount"] = {"face":"front" if n[2]>0. else "back", "drill_m":2*BNC_RADIUS+.0002}
     if label_region is not None:
         attrs["label_region"] = label_region
     if closure:
@@ -459,6 +466,8 @@ def rca_jack(identity, name, x, y, z, normal, *, label, carries, flow, colour="b
     attrs = {"shape": "drum", "drum_axis": n.tolist(), "drum_radius_m": RCA_RADIUS,
              "drum_length_m": RCA_LENGTH, "connector": "RCA", "connector_gender": "female",
              "carries": carries, "connector_flow": flow, "control_label": label, "rca_colour": colour}
+    if abs(n[2]) > .999:
+        attrs["panel_mount"] = {"face":"front" if n[2]>0. else "back", "drill_m":2*RCA_RADIUS+.0002}
     if label_region is not None:
         attrs["label_region"] = label_region
     if closure:
@@ -952,7 +961,8 @@ def rack_form(m, *, units=None, width=1.0, side=None):
     front.half_extent_m = (half_w, half_h, front.half_extent_m[2])
     front.attributes["loft_half_m"] = [half_w, half_h]
     front.attributes["rack"] = {"units": units, "width": width, "side": side,
-                                "origin_m": [centre_x, bottom, cz]}
+                                "origin_m": [centre_x, bottom, cz],
+                                "case_front_m": [cx, cy, fx, fy], "label": m.label}
     # no feet, and nothing stands on it or under it
     feet = {p.identity for p in m.parts if p.part_role == "foot"}
     m.parts = [p for p in m.parts if p.identity not in feet]
@@ -970,7 +980,8 @@ def rack_form(m, *, units=None, width=1.0, side=None):
         for k, y in enumerate((bottom + RACK_HOLES[0], bottom + (units - 1) * RACK_U + RACK_HOLES[1])):
             screw = fasteners.fastener(f"{m.identity}.rack_screw_{name}_{k}", (x, y, cz + 0.001),
                                        AXIS, thread=RACK_SCREW_THREAD, head="oval",
-                                       washer="cup", material="nickel-plate", mass_kg=0.004)
+                                       washer="cup", material="nickel-plate", mass_kg=0.004,
+                                       attributes={"service_fastener": "rack"})
             m.parts.append(screw)
             m.lines.append(_contact(f"{m.identity}.rack_screw_{name}_{k}_in_ear", front.identity,
                                     screw.identity))
@@ -1028,7 +1039,8 @@ def power_switch(identity, x, y, depth):
     OFF, the instrument has no process and what it outputs is silence."""
     bezel = MachinePart(f"{identity}.power_bezel", "structural-member",
                         (x, y, -depth - ROCKER_HALF[2]), ROCKER_HALF, mass_kg=0.004,
-                        material="black_matte_paint", part_role="structure")
+                        material="black_matte_paint", part_role="structure",
+                        attributes={"panel_mount":{"face":"back", "window_half_m":PADDLE_HALF[:2]}})
     paddle = MachinePart(f"{identity}.power_switch", "structural-member",
                          (x, y, -depth - 2 * ROCKER_HALF[2] - 0.5 * PADDLE_HALF[2]), PADDLE_HALF,
                          mass_kg=0.002, material="white-enamel", part_role="control-button",
@@ -1047,6 +1059,7 @@ def _iec_inlet(identity, x, y, depth, rated_w, winding_volts):
                        INLET_HALF, mass_kg=0.02, material="pvc-insulation", part_role="power-inlet",
                        attributes={"connector": "IEC-60320-C14", "control_label": "MAINS",
                                    "face_normal": [0.0, 0.0, -1.0],
+                                   "panel_mount":{"face":"back", "window_half_m":(.01375,.010)},
                                    "law": {"module": "mains_inlet_law",
                                            "stages": ["inlet", *(["winding"] if winding_volts else [])],
                                            "rows": "sample",
@@ -1229,21 +1242,34 @@ def bezel_back(m, *, fix="sides", thread=CASE_SCREW_THREAD):
                 screws.append(fasteners.fastener(
                     f"{ident}.shell_screw_{name}_{k}", (side * (hx - sink), base + y, behind + 0.5 * RAIL_D),
                     (side, 0.0, 0.0), thread=thread, head="flat", material="steel-plate", mass_kg=0.002,
-                    attributes={"hull": "shell-screw", "into": rail.identity, "tapped_depth_m": depth,
+                    attributes={"hull": "shell-screw", "service_fastener": "cover",
+                                "into": rail.identity, "tapped_depth_m": depth,
                                 "engaged_m": depth - 0.0005, "min_engaged_m": ENGAGE_PER_D * d, "flush": True, "dimple": True}))
         else:
             depth = 2 * rail_hy - 0.002
             screws.append(fasteners.fastener(
                 f"{ident}.shell_screw_{name}", (rx, base - SHEET + sink, behind + 0.5 * RAIL_D),
                 (0.0, -1.0, 0.0), thread=thread, head="flat", material="steel-plate", mass_kg=0.002,
-                attributes={"hull": "shell-screw", "into": rail.identity,
+                attributes={"hull": "shell-screw", "service_fastener": "cover", "into": rail.identity,
                             "tapped_depth_m": min(depth, 0.010), "engaged_m": min(depth, 0.010) - 0.0005,
                             "min_engaged_m": ENGAGE_PER_D * d, "flush": True, "dimple": True}))
     if fix == "bottom":
         wrap = 0.014                                   # the sides' return under the pan
-        path = [list(q) for q in wrapper.attributes["sheet_path_m"]]
-        path = [[hx - wrap, -SHEET], [hx, -SHEET]] + path + [[-hx, -SHEET], [-hx + wrap, -SHEET]]
+        radius = WRAPPER_BEND
+        cy = -SHEET + radius
+        right = [[hx-radius+radius*math.cos(math.radians(a)), cy+radius*math.sin(math.radians(a))]
+                 for a in range(-90, 1, 15)]
+        left = [[-hx+radius+radius*math.cos(math.radians(a)), cy+radius*math.sin(math.radians(a))]
+                for a in range(180, 271, 15)]
+        path = [[hx-wrap,-SHEET], *right, *wrapper.attributes["sheet_path_m"][1:-1],
+                *left, [-hx+wrap,-SHEET]]
         wrapper.attributes["sheet_path_m"] = path
+        wrapper.attributes["sheet_bends"] = [
+            [1, len(right), radius, 90.],
+            *[[first+len(right),last+len(right),r,angle]
+              for first,last,r,angle in wrapper.attributes["sheet_bends"]],
+            [len(path)-1-len(left), len(path)-2, radius, 90.],
+        ]
     _hold(m, rails + screws)
     panel.attributes["back"] = "bezel"
     panel.attributes["shell_fix"] = fix

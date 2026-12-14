@@ -1,0 +1,1133 @@
+"""Export the enclosed Machine Sim property into the Studio geometry and walk lanes."""
+from argparse import ArgumentParser
+from pathlib import Path
+import json
+import zlib
+
+import numpy as np
+
+from building_parts import studio_house
+from engine_mesh import build_engine_mesh_instances
+from house_compute import installed_compute
+from house_blueprint import console_blueprint
+from house_walk import house_walk
+from house_resident import human_form
+from lab_instrument import COVER_HULLS
+from machine_obj import CONTROL_ROLES, control_region
+from netplan import REST_SERVICE_PORT
+from studio_materials import entry
+from vehicle_mesh import _GeometryPool, high_detail_solid
+
+
+def initial_execution_modes(document):
+    """Run modes assigned to the actual placed tables in the saved house assembly."""
+    modes = []
+    if view := document.get("view_rack"):
+        desk = document["blueprint_machine"]["board"].rsplit("/", 1)[0]
+        modes.extend((
+            {"owner": desk, "table": "Blueprint geometry index", "mode": "free"},
+            {"owner": view["geometry-filter"], "table": "", "mode": "free"},
+        ))
+    return modes
+
+
+def rest_routes(graph):
+    """Pair each placed REST chip with its own network board's address."""
+    ports = {node["identity"].removesuffix("_board"): node["net"]
+             for node in graph["nodes"] if "net" in node and node["identity"].endswith("_board")}
+    routes, endpoints = [], set()
+    for node in graph["nodes"]:
+        contract = node.get("chip_contract") or {}
+        if contract.get("kind") != "rest" or not node["identity"].endswith("_rest"):
+            continue
+        port = ports.get(node["identity"].removesuffix("_rest"))
+        if port is None:
+            continue
+        manifest = contract["manifest"]
+        if (port["ip"], port["port"]) != (manifest["address"], manifest["port"]):
+            raise ValueError(f"{node['identity']}: REST chip does not match its network board")
+        if port["loopback"] in endpoints:
+            raise ValueError(f"{node['identity']}: duplicate REST loopback {port['loopback']}")
+        endpoints.add(port["loopback"])
+        routes.append({"chip": node["identity"], "game_port": REST_SERVICE_PORT,
+                       "interface": port, "manifest": manifest})
+    return routes
+
+
+def living_map(graph, walk):
+    """Project the house rooms and named crossings into Living Data's layout layer."""
+    return {"schema": "abstract-ui-div-map-v0",
+            "identity": graph["identity"], "kind": "map", "name": graph["label"],
+            "regions": [{"identity": room, "kind": "room", "name": room.replace("_", " "), "buildings": []}
+                        for room in walk["floor_surfaces"]],
+            "tracks": [{"source": link["from"], "target": link["to"], "relationship": link["id"]}
+                       for link in walk["connections"]]}
+
+
+def _display_pose(node):
+    right, up, normal = np.asarray(node.get("box_axes",np.eye(3)))
+    center = np.asarray(node["reference_position"])
+    half = np.asarray(node["body_half_extent_m"])
+    return {"center": (center + normal*half[2]).tolist(), "right": (right/(2*half[0])).tolist(),
+            "up": (up/(2*half[1])).tolist(), "normal": normal.tolist(), "pixels": node["display"]["pixels"]}
+
+
+def _panel_role(node):
+    role = node.get("part_role")
+    if role in CONTROL_ROLES:
+        return "control"
+    if node.get("media"):
+        return "media"
+    if role in ("door","door-handle") and node.get("setting"):
+        return role
+    if node.get("connector"):
+        return "jack" if role == "signal-jack" else "connector"
+    return None
+
+
+def _face_controls(nodes, meshes, *, board_controls=None):
+    from pcb import placed_panel_controls
+    from src.compiler.abstract_ui_machine_page import machine_region_interaction
+
+    faces = {}
+    if board_controls is None:
+        board_controls = placed_panel_controls(nodes)
+    for node in nodes:
+        display = node.get("display", {}).get("source")
+        owner = node["identity"].rpartition("/")[0]
+        origin = np.asarray(node["reference_position"])
+        if node.get("front_control_face") or display in ("blueprint-projection", "house-blueprint"):
+            explicit = np.asarray(node.get("box_axes", np.eye(3)))
+            _, origin, size = faces.get(owner, (explicit, origin, node["body_half_extent_m"]))
+            faces[owner] = explicit, origin, size
+        elif node.get("hull") == "front-panel":
+            origin = np.asarray(node.get("face_center_m",origin))
+            if "loft_normal" in node:
+                right, normal = np.asarray(node["loft_u"]), np.asarray(node["loft_normal"])
+                axes = np.array((right, np.cross(normal, right), normal))
+            else:
+                axes = np.asarray(node.get("box_axes", np.eye(3)))
+            faces.setdefault(owner, (axes, origin, node.get("loft_half_m", node["body_half_extent_m"])))
+    controls = {owner:[] for owner in faces}
+    for node in nodes:
+        role = _panel_role(node)
+        if not role or node["identity"] not in meshes:
+            continue
+        identity = node["identity"]
+        owner = identity.rpartition("/")[0]
+        face = faces.get(owner)
+        if face:
+            axes, origin, half = face
+        else:
+            axes = np.asarray(node.get("box_axes", np.eye(3)))
+            origin, half = node["reference_position"], node["body_half_extent_m"]
+        rear = bool(face and np.dot(np.asarray(node["reference_position"])-origin, axes[2]) < -.115)
+        if rear:
+            axes = axes * np.array([[-1], [1], [-1]])
+        right, up, normal = axes
+        points = meshes[identity] @ axes.T
+        low, high = points.min(axis=0), points.max(axis=0)
+        corners = np.array([[x, y, z] for x in (low[0], high[0]) for y in (low[1], high[1])
+                            for z in (low[2], high[2])]) @ axes
+        control = control_region(node, corners.tolist())
+        control.update(center=(((low+high)*.5 + [0, 0, (high[2]-low[2])*.5]) @ axes).tolist(),
+                       right=right.tolist(), up=up.tolist(), normal=normal.tolist(),
+                       half=((high-low)*.5)[:2].tolist(), drag=node["part_role"] != "control-button",
+                       rear=rear, face_center=np.asarray(origin).tolist(), face_half=list(half[:2]))
+        control["role"] = role
+        if role == "media":
+            control.update(node["media"])
+        if role == "control":
+            # Momentary and older mechanical controls may identify the actuation
+            # by the part itself, with no separate settings column.
+            control["setting"] = node.get("setting") or node.get("law_column") or identity.rsplit("/",1)[-1]
+        control["interaction"] = machine_region_interaction(control,owner)
+        for key in ("map_control", "blueprint_control", "light_control", "geometry_control", "phong_control",
+                    "hdr_control"):
+            if key in node:
+                control.update(machine=key.removesuffix("_control"), action=node[key])
+        if binding := board_controls.get(identity):
+            control.update(machine=binding["firmware"],action=binding["pin"],board_control=binding)
+        if pointer := node.get("control_pointer"):
+            control["pointer"] = f"{owner}/{pointer}"
+        controls.setdefault(owner, []).append(control)
+    return controls
+
+
+def rack_inspection(rack, nodes, faceplates, bindings, orphaned):
+    """Describe incomplete assemblies from the placed geometry and PCB declarations."""
+    prefix = rack + "/"
+    regions = {region["id"] for owner, regions in faceplates.items() if owner.startswith(prefix)
+               for region in regions}
+    findings = []
+    for node in nodes:
+        identity = node["identity"]
+        if not identity.startswith(prefix):
+            continue
+        owner, _, part = identity[len(prefix):].rpartition("/")
+        role = node.get("part_role")
+        if role in CONTROL_ROLES | {"control-dip", "control-trimmer"} and not node.get("power_switch"):
+            issues = []
+            if identity not in bindings:
+                issues.append("No PCB contact declared")
+            if identity not in regions:
+                issues.append("No 3D hit region")
+            if issues:
+                findings.append({"owner": owner, "part": node.get("control_label") or part,
+                                 "issue": " / ".join(issues)})
+        # The rack's wired mains strip and copper bus also carry circuit laws.
+        elif role == "circuit-board" and node.get("law") and not node.get("pcb_machine") and (
+            node["law"]["module"] not in ("power_strip_law", "ground_law")
+        ):
+            findings.append({"owner": owner, "part": part, "issue": "PCB design missing"})
+    for contact in orphaned:
+        if contact["placement"].startswith(prefix):
+            owner = contact["placement"][len(prefix):].rsplit("/",1)[0]
+            findings.append({"owner": owner, "part": f"{contact['chip']}.{contact['pin']}",
+                             "issue": "PCB contact has no panel part"})
+    return sorted(findings, key=lambda row: (row["owner"],row["part"],row["issue"]))
+
+
+def _printed_geometry(pool, node):
+    from print_labels import bitmap
+
+    mark = node["print"]
+    key = ("print",mark["text"],*mark["half"])
+    if key not in pool.recipes:
+        image = bitmap(mark["text"])
+        half_x, half_y = mark["half"]
+        pitch_x, pitch_y = 2*half_x/image.shape[1], 2*half_y/image.shape[0]
+        row, column = np.nonzero(image)
+        if not row.size:
+            return None
+        x, y = column*pitch_x-half_x, half_y-row*pitch_y
+        corners = np.stack((np.stack((x,y),axis=1), np.stack((x,y-pitch_y),axis=1),
+                            np.stack((x+pitch_x,y),axis=1),np.stack((x+pitch_x,y-pitch_y),axis=1)),axis=1)
+        xy = corners[:,[0,1,2,2,1,3],:].reshape(-1,2)
+        vertices = np.column_stack((xy,np.full(len(xy),.00002)))
+        pool.recipes[key] = pool.intern(vertices,np.broadcast_to([0.,0.,1.],vertices.shape))
+    return pool.recipes[key]
+
+
+def _studio_mesh_detail(pool, node, part):
+    standard = part.geometry
+    if node.get("print"):
+        standard = _printed_geometry(pool,node) or standard
+    detail = high_detail_solid(pool,node,part)
+    if standard is part.geometry and node.get("shape") == "lathe" and node.get("lathe_lobes"):
+        smooth = {**node,"lathe_lobes":None,"lathe_segments":max(6,int(node.get("lathe_segments",48))//2)}
+        standard = pool.node(smooth,part.thermal_group,part.name,part.declared_material).geometry
+        detail = part.geometry
+    return standard,detail
+
+
+def panel_pcb_geometry(board):
+    """The fitted board's Studio surfaces in instrument coordinates."""
+    from light_table_parts import _machine
+
+    machine = _machine(board.identity,board.identity,"")
+    machine.parts.extend(board.parts)
+    return mounted_surfaces(machine.build_graph())
+
+
+def mounted_surfaces(graph):
+    nodes = {"node_"+node["identity"].replace("/","_").replace(".","_"):node for node in graph["nodes"]}
+    pool = _GeometryPool()
+    materials = {}
+    for part in build_engine_mesh_instances(graph):
+        node = nodes[part.name]
+        name = entry(node["material"])["studio"]
+        low,high = _studio_mesh_detail(pool,node,part)
+        variants = materials.setdefault(name,([],[]))
+        for parts,(vertices,normals) in zip(variants,(low,high or low),strict=True):
+            parts.append((vertices @ part.frame + part.translation,normals @ part.frame))
+    return {name:tuple(tuple(np.concatenate(columns) for columns in zip(*parts,strict=True))
+                       for parts in variants) for name,variants in materials.items()}
+
+
+def cable_grip(node):
+    normal = node.get("direction",node.get("drum_axis"))
+    if normal is None:
+        return None
+    connection = node.get("service_connector","signal")
+    radius = {"lc-plug":.008,"rj45-plug":.013}.get(connection,.025)
+    center = np.asarray(node.get("service_point_m",node["reference_position"]))
+    if "service_point_m" not in node and node.get("shape") is None and (half := node.get("body_half_extent_m")):
+        axes = np.asarray(node.get("box_axes",np.eye(3)))
+        center = center+np.asarray(normal)*(np.abs(axes@normal)@half+.002)
+    return {"position":center.tolist(),"normal":normal,"radius":radius}
+
+
+def _inventory_parts(nodes):
+    """Service targets from the rack mounts, fasteners and seated cable ends."""
+    parts = []
+    groups, fronts, cables = {}, {}, {}
+    for name,node in nodes.items():
+        owner = name.rpartition("/")[0]
+        groups.setdefault(owner,[]).append(name)
+        if cable := node.get("service_cable"):
+            cables.setdefault((owner,cable),[]).append(name)
+        if node.get("hull") == "front-panel" and "origin_m" in node.get("rack", {}):
+            fronts[owner] = node
+    rack_release = {owner: [] for owner in fronts}
+    cover_fasteners = {owner: [] for owner in fronts}
+    rack_contacts, rack_members = {}, {owner: [] for owner in fronts}
+    for scope,keys in groups.items():
+        owner = scope
+        while owner and owner not in fronts:
+            owner = owner.rpartition("/")[0]
+        if owner in fronts:
+            rack_members[owner].extend(keys)
+            for key in keys:
+                rack_contacts[key] = owner
+                rack_contacts.update((port["identity"],owner) for port in nodes[key].get("ports", ()))
+    serviced_leads, rear_routes = {}, {}
+    for name, node in nodes.items():
+        scope = name.rpartition("/")[0]
+        owner = rack_contacts.get(name)
+        service = node.get("service_fastener")
+        if owner in fronts and node.get("hull") in {"wrapper-screw", "shell-screw"}:
+            service = "cover"
+        if harness := node.get("rear_harness"):
+            variants = rear_routes.setdefault(harness["lead"],{})
+            variant = variants.setdefault(scope,{"plates":harness["plates"],"revised":harness["revised"],
+                                               "members":[],"grips":[],"model":scope})
+            variant["members"].append(name)
+            if harness["grip"] and (grip := cable_grip(node)):
+                variant["grips"].append(grip)
+        elif node.get("tool_drive") == "phillips" and node.get("pickable"):
+            group = name.rpartition("/")[0] + "/"
+            parts.append({"part": name, "label": "Phillips driver", "tool": True,
+                          "members": [key for key in nodes if key.startswith(group)],
+                          "position": node["reference_position"], "normal": [0, 0, 0], "radius": .036})
+        elif service and node.get("fastener", {}).get("drive") == "phillips":
+            axis = np.asarray(node["drum_axis"])
+            head = np.asarray(node["reference_position"]) + axis*node["drum_length_m"]*.5
+            part = {"part": name, "label": f"{service.title()} screw", "tool": False,
+                          "requires_tool": True,
+                          "members": [name, *(key for key in nodes if key.startswith(name + "."))],
+                          "position": head.tolist(), "normal": node["drum_axis"],
+                          "radius": max(.012, node["drum_radius_m"])}
+            if service == "cover" and owner in cover_fasteners:
+                cover_fasteners[owner].append(part)
+            else:
+                parts.append(part)
+            if service == "rack" and owner in rack_release:
+                rack_release[owner].append(name)
+        elif contact := node.get("connected_to"):
+            rack = scope.rpartition("/")[0]
+            target = rack_contacts.get(contact) or rack_contacts.get(f"{rack}/{contact}")
+            connection = node.get("service_connector", "signal")
+            grip = cable_grip(node)
+            if grip is None:
+                continue
+            cable = node.get("service_cable")
+            lead = f"{scope}/{cable}" if cable else scope
+            record = serviced_leads.get(lead)
+            if record is None:
+                members = cables[scope,cable] if cable else groups[scope]
+                record = {"part": name, "label": {"power": "Power cord", "power-outlet": "Power cord",
+                              "earth": "Earth strap",
+                              "rj45-plug": "Ethernet cable", "lc-plug": "Optical fiber"}.get(connection,"Signal lead"),
+                          "tool": False, "requires_tool": connection == "earth", "lead": True,
+                          "members": members, "grips": [], "targets": set(), **grip}
+                serviced_leads[lead] = record
+            else:
+                record["grips"].append(grip)
+            if target:
+                record["targets"].add(target)
+                if connection == "power":
+                    record["power_target"] = target
+
+    for lead,record in serviced_leads.items():
+        for target in record["targets"]:
+            rack_release[target].append(record["part"])
+        if record.pop("targets"):
+            if routes := rear_routes.get(lead):
+                record["harness_variants"] = list(routes.values())
+            parts.append(record)
+
+    for owner, prerequisites in sorted(rack_release.items()):
+        members = rack_members[owner]
+        front = fronts[owner]
+        pan = next((nodes[key] for key in members if nodes[key].get("hull") == "bottom-pan"), None)
+        center = np.asarray(front["reference_position"])
+        normal = np.asarray(front["loft_normal"])
+        if pan:
+            origin = np.asarray(pan["reference_position"])
+            origin[1] -= pan["body_half_extent_m"][1]
+        else:
+            # A feed-through panel has no bottom pan. Its installed rail seat
+            # is the bottom of the complete face, even if the face has openings.
+            if seat := front.get("face_center_m"):
+                center = np.asarray(seat)
+            origin = center - np.asarray([0.,front["loft_half_m"][1],0.])
+        parts.append({"part": front["identity"], "label": front["rack"].get(
+                          "label", owner.rsplit("/",1)[-1].replace("_"," ").replace("-"," ").title()), "tool": False,
+                      "requires_tool": False, "chassis": True, "members": members,
+                      "release": sorted(set(prerequisites)), "rest_origin": origin.tolist(),
+                      "position": (center+normal*.012).tolist(), "normal": normal.tolist(),
+                      "target_half": front["loft_half_m"], "radius": .16,
+                      "output_bin": bool(front.get("fabricator_output"))})
+        cover_nodes = [key for key in members
+                       if nodes[key].get("hull") in COVER_HULLS
+                       and nodes[key].get("hull") not in {"wrapper-screw","shell-screw"}]
+        wrapper = next((nodes[key] for key in cover_nodes if nodes[key].get("hull") == "wrapper"), None)
+        if wrapper is None:
+            continue
+        fasteners = cover_fasteners[owner]
+        for screw in fasteners:
+            screw["bench_parent"] = front["identity"]
+        parts.extend(fasteners)
+        cover_names = set(cover_nodes)
+        cover_names.update(key for key in members if any(key.startswith(part + ".") for part in cover_nodes))
+        normal = np.asarray(wrapper["sheet_v"])
+        height = max(y for _,y in wrapper["sheet_path_m"])
+        top = np.asarray(wrapper["reference_position"]) + normal*(height+.010)
+        parts.append({"part": wrapper["identity"], "label": "Case cover", "tool": False,
+                      "requires_tool": False, "bench_parent": front["identity"], "cover": True,
+                      "members": sorted(cover_names), "release": [screw["part"] for screw in fasteners],
+                      "position": top.tolist(), "normal": normal.tolist(), "radius": .08})
+        for key in members:
+            board = nodes[key]
+            if socket := board.get("service_chip_socket"):
+                scope = key.rpartition("/")[0]
+                chip = f"{scope}/{socket['chip']}"
+                body = nodes[chip]
+                normal = np.asarray(body["box_axes"][2])
+                grip = np.asarray(body["reference_position"]) + normal*(body["body_half_extent_m"][2]+.009)
+                parts.append({"part":key,"label":"Dimmer firmware socket","tool":False,"requires_tool":False,
+                              "bench_parent":front["identity"],"panel_cover":wrapper["identity"],
+                              "chip_board":f"{scope}/{socket['board']}","machine_owner":owner,
+                              "members":[name for name in members if name == chip or name.startswith(chip+".")],
+                              "position":grip.tolist(),"normal":normal.tolist(),"radius":.024})
+            role = board.get("part_role")
+            if role not in {"panel-board", "back-board"} or not board.get("fabrication_key") or board.get("unrouted"):
+                continue
+            rear = role == "back-board"
+            seat = np.asarray(board["reference_position"])+[0,board["body_half_extent_m"][1]+.012,0]
+            parts.append({"part":key,"label":"Rear PCB" if rear else "Front PCB","tool":False,"requires_tool":False,
+                          "bench_parent":front["identity"],"panel_cover":wrapper["identity"],
+                          "fabrication_key":board["fabrication_key"],"machine_owner":owner,"rear_board":rear,
+                          "members":[name for name in members if name == key or name.startswith(key+".")],
+                          "position":seat.tolist(),"normal":[0,1,0],"radius":.045})
+    return parts
+
+
+def _workpiece_inventory(nodes):
+    """Pickup targets and placed geometry for finished shop workpieces."""
+    bins, pieces = [], []
+    grouped = {}
+    for name,node in nodes.items():
+        if node.get("office_mail"):
+            top = np.asarray(node["reference_position"]) + [0,node["body_half_extent_m"][1]+.002,0]
+            bins.append({"part":name,"label":"Office parts mail","tool":False,"requires_tool":False,
+                         "output_bin":True,"members":[],"position":top.tolist(),"normal":[0,1,0],"radius":.13})
+        if label := node.get("output_pickup"):
+            normal = np.asarray(node["box_axes"][2])
+            front = np.asarray(node["reference_position"]) + normal*(node["body_half_extent_m"][2]+.01)
+            rise = .018 if node.get("stock_location") == "drawer:PRINTED" else .065
+            bins.append({"part":name,"label":label,"tool":False,"requires_tool":False,"output_bin":True,
+                         "members":[],"position":(front+[0,rise,0]).tolist(),"normal":normal.tolist(),"radius":.14})
+        if preset := node.get("print_preset"):
+            owner,separator,_ = name.rpartition("/")
+            scope = owner+separator
+            grouped[name] = [name]
+            pieces.append({"part":name,"label":node["print_label"],"tool":False,"requires_tool":False,
+                           "output_item":True,"pickup_bin":scope+node["print_tray"],
+                           "fabrication_key":node["print_revision"],
+                           "output_producer":scope+"filament-printer.motion_board","output_recipe":preset,
+                           "print_template":True,"position":node["reference_position"],"normal":[0,1,0],"radius":.025})
+        if target := node.get("programmer_target"):
+            owner = name.rpartition("/")[0]
+            socket = f"{owner}/{target['socket']}"
+            normal = np.asarray(node["box_axes"][2])
+            grip = (np.asarray(node["reference_position"]) + normal*.007).tolist()
+            bins.append({"part":socket,"label":f"Programmer target {target['site']}","tool":False,
+                         "requires_tool":False,"output_bin":True,"members":[],"position":grip,
+                         "normal":normal.tolist(),"radius":.018,"programmer_socket":target["site"]})
+            grouped[name] = [key for key,part in nodes.items() if key == name or key.startswith(name+".") or
+                             (key.rpartition("/")[0] == owner and
+                              part.get("programmer_result_mesh") == name.rsplit("/",1)[-1])]
+            pieces.append({"part":name,"label":"Programmed row chip","tool":False,"requires_tool":False,
+                           "output_item":True,"pickup_bin":socket,"fabrication_key":"",
+                           "programmer_socket":target["site"],"position":grip,"normal":normal.tolist(),"radius":.018})
+        if group := node.get("pickup_workpiece"):
+            identity = name.rpartition("/")[0]
+            grouped.setdefault(identity,[]).append(name)
+            if label := node.get("pickup_label"):
+                scope = identity.removesuffix(group)
+                bin_key = scope+node["pickup_node"]
+                tray = nodes[bin_key]
+                origin = np.asarray(tray["reference_position"])+[0,tray["body_half_extent_m"][1],0]
+                pieces.append({"part":identity,"label":label,"tool":False,"requires_tool":False,"workpiece":True,
+                               "output_item":True,"pickup_bin":bin_key,
+                               "fabrication_key":node.get("pickup_fabrication_key",""),
+                               "output_producer":scope+node["pickup_producer"] if node.get("pickup_producer") else "",
+                               "output_recipe":node.get("pickup_recipe", ""),
+                               "rest_origin":origin.tolist(),"position":(origin+[0,node["pickup_height"]+.018,0]).tolist(),
+                               "normal":[0,1,0],"radius":.12})
+                if case_part := node.get("pickup_case_part"):
+                    pieces[-1]["formed_wrapper"] = {"node":name,"case_part":case_part}
+                if capacity := node.get("sheet_mesh_capacity"):
+                    pieces[-1]["sheet_mesh"] = {
+                        "capacity":capacity,
+                        "axes":[node[f"sheet_mesh_{axis}"] for axis in "uvn"],
+                        "part":name,
+                    }
+    for piece in pieces:
+        piece["members"] = grouped[piece["part"]]
+    return [*bins,*pieces]
+
+
+def _cover_inventory(graph,nodes,inventory):
+    """Give matching cases a mounted view of the exact folded output from the brake."""
+    from light_table_scene import _placed
+
+    covers = [part for part in inventory if part.get("cover")]
+    axes = ("sheet_u","sheet_v","sheet_axis")
+    dimensions = ("sheet_path_m","sheet_half_length_m","sheet_thickness_m")
+    for output in inventory:
+        if not (formed := output.get("formed_wrapper")):
+            continue
+        wrapper = nodes[formed["node"]]
+        for seat in covers:
+            if seat["part"].rsplit("/",1)[-1] != formed["case_part"]:
+                continue
+            stock = nodes[seat["part"]]
+            if any(np.shape(wrapper[key]) != np.shape(stock[key]) or
+                   not np.allclose(wrapper[key],stock[key],rtol=0.,atol=1e-8) for key in dimensions):
+                continue
+            rotation = np.column_stack([stock[key] for key in axes]) @ np.asarray([wrapper[key] for key in axes])
+            offset = np.asarray(stock["reference_position"])-rotation @ wrapper["reference_position"]
+            mounted = []
+            for name in output["members"]:
+                source = nodes[name]
+                node = _placed({key:value for key,value in source.items() if not key.startswith("pickup_")},rotation,offset)
+                node["identity"] = f"{seat['part']}/formed/{name.rsplit('/',1)[-1]}"
+                node["placement"] = stock["placement"]
+                node["reference_position"] = (rotation @ source["reference_position"]+offset).tolist()
+                mounted.append(node)
+            graph["nodes"].extend(mounted)
+            seat["mount_variant"] = {"plate":output["part"],"key":output["fabrication_key"],
+                                     "members":[node["identity"] for node in mounted]}
+
+
+def _cover_booklets(graph,nodes,inventory):
+    """Attach the service booklet to the underside of each removable wrapper."""
+    from light_table_parts import _machine
+    from print_labels import decal
+    from rack_cabinet import _turned
+
+    booklets = _machine("case-booklets", "Case booklets", "Table schedules taped inside removable covers.")
+    for cover in inventory:
+        if not cover.get("cover"):
+            continue
+        stock = nodes[cover["part"]]
+        u,v,axis = (np.asarray(stock[key]) for key in ("sheet_u","sheet_v","sheet_axis"))
+        top = np.asarray(stock["reference_position"]) + v*max(y for _,y in stock["sheet_path_m"])
+        pivot = top-axis*stock["sheet_half_length_m"]
+        center = top+axis*(stock["sheet_half_length_m"]*.32)-v*(stock["sheet_thickness_m"]+.0013)
+        base = cover["part"]+".table-booklet"
+        face = center-v*.0013
+        half = (.055,.038,.0012)
+        parts = [
+            _turned(base,center,half,(u,axis,-v),material="white-enamel",mass_kg=.012),
+            decal(base+".title","TABLE MODES",face+axis*.006,u,-v,.008,ink="pad-black"),
+        ]
+        for tag,sign in (("near",-1),("far",1)):
+            parts.append(_turned(f"{base}.tape-{tag}",center+u*(sign*.049)-v*.0014,
+                                 (.009,.031,.0002),(u,axis,-v),material="beige-wrinkle-paint",mass_kg=.001))
+        booklets.parts.extend(parts)
+        cover["booklet"] = {"machine":cover["bench_parent"].rpartition("/")[0],
+                             "members":[part.identity for part in parts],"position":face.tolist(),
+                             "pivot":pivot.tolist(),"right":u.tolist(),"up":axis.tolist(),
+                             "normal":(-v).tolist(),"half":list(half[:2])}
+    added = booklets.build_graph()["nodes"]
+    for node in added:
+        stock = nodes[node["identity"].split(".table-booklet",1)[0]]
+        for key in ("placement","room_id"):
+            if key in stock:
+                node[key] = stock[key]
+    graph["nodes"].extend(added)
+    nodes.update((node["identity"],node) for node in added)
+
+
+def _knob_inventory(graph,nodes,inventory):
+    """Expose a shaft only where the installed PCB layout names that control."""
+    from light_table_parts import _machine
+    from panel_controls import DEFAULT_POT, POTS, knob_frame, pot_shaft
+    from printed_parts import KNOB_SEAT_M, KNOB_SHAFT_DIAMETER, KNOB_SHAFT_KIND, PARTS
+
+    profile = PARTS["knob"]
+    chassis = {item["part"].rpartition("/")[0]:item for item in inventory if item.get("chassis")}
+    boards = {}
+    for item in inventory:
+        if item.get("panel_cover") and not item.get("rear_board") and not item.get("plate_mount"):
+            owner = item["machine_owner"]
+            ribbons = [*nodes[item["part"]].get("ribbons",{}).values(), *item.get("revised_ribbons",{}).values()]
+            for lines in ribbons:
+                for line in lines:
+                    if line.startswith("W_knob_"):
+                        boards[owner,line.removeprefix("W_")] = item
+    knobs = []
+    shaft_machine = _machine("workbench-shafts","Serviceable potentiometer shafts","")
+    for name,node in nodes.items():
+        owner,_,fitting = name.rpartition("/")
+        board = boards.get((owner,fitting.split(".",1)[-1]))
+        if not board or node.get("part_role") != "control-knob" or node.get("shape") != "drum":
+            continue
+        if POTS.get(node.get("pot",DEFAULT_POT),())[:2] != (KNOB_SHAFT_DIAMETER,KNOB_SHAFT_KIND):
+            continue
+        height = float(node["drum_length_m"])
+        if height != profile.height or abs(node["drum_radius_m"]-max(x for x,z in profile.outline)) > 1e-6:
+            continue
+        face,normal,along,pointer = knob_frame(graph,node)
+        axis = -np.cross(normal,along)
+        shaft = pot_shaft(name+".service_shaft",face,normal,axis,height,KNOB_SHAFT_DIAMETER,KNOB_SHAFT_KIND)
+        shaft.attributes["in_view"] = True
+        shaft_machine.parts.append(shaft)
+        cap = name+".fitted_print"
+        knobs.append({"part":name,"label":node.get("control_label",fitting)+" knob","tool":False,
+                      "requires_tool":False,"bench_parent":chassis[owner]["part"],"members":[name],
+                      "position":(face+normal*(height+.003)).tolist(),"normal":normal.tolist(),"radius":.012,
+                      "knob_mount":{"board":board["part"],"plate":board.get("pcb_plate"),
+                                    "shaft":shaft.identity,"print":cap,"pointer":pointer["identity"] if pointer else None,
+                                    "requires_revised_plate":bool(node.get("panel_added_with")),
+                                    "revision":profile.revision,"seat_depth":KNOB_SEAT_M,
+                                    "mesh_frame":[axis.tolist(),normal.tolist(),np.cross(axis,normal).tolist()],
+                                    "mesh_center":(face+normal*(KNOB_SEAT_M+profile.height*.5)).tolist()}})
+    shafts = shaft_machine.build_graph()["nodes"]
+    graph["nodes"].extend(shafts)
+    nodes.update((node["identity"],node) for node in shafts)
+    inventory.extend(knobs)
+    return knobs
+
+
+def _add_fabricator_outputs(parts, manifest):
+    if manifest["schema"] != "machine-sim.fabricator-outputs.v1":
+        raise ValueError("Unsupported Fabricator output manifest")
+    identities = {part["part"] for part in parts}
+    bins = {part["part"] for part in parts if part.get("output_bin") and part.get("chassis")}
+    output_bin = manifest.get("pickup_bin") or (next(iter(bins)) if len(bins) == 1 else None)
+    if output_bin not in bins:
+        raise ValueError("The Fabricator output must identify its installed pickup bin")
+    for item in manifest["items"]:
+        identity,key = item["identity"],item["fabrication_key"]
+        if (not identity.startswith("fabricator/output/") or identity in identities or
+                len(key) != 64 or any(ch not in "0123456789abcdef" for ch in key)):
+            raise ValueError(f"Invalid Fabricator output {identity!r}")
+        identities.add(identity)
+        parts.append({"part":identity,"label":item["name"],"tool":False,"requires_tool":False,
+                      "output_item":True,"pickup_bin":output_bin,"fabrication_key":key,"members":[],
+                      "position":[0,0,0],"normal":[0,0,0],"radius":.01})
+
+
+def _add_revised_panel_seats(graph, nodes, inventory, draft, panel, mounted_boards):
+    """Place the workpiece, its routed PCBs and fitting locations in the chassis frame."""
+    from copy import deepcopy
+    from light_table_parts import _machine
+    from light_table_scene import Placement, compose
+    from sheet_metal import rack_bracket_parts
+    from sheet_metal_parts import panel_mesh_reservation
+    from workbench import MOVABLE_FITTINGS, fitted_panel_boards
+
+    rear = panel.slot == "rear"
+    fitted = fitted_panel_boards(draft,rear=rear)
+    blank = next((part for part in inventory if part.get("output_recipe") == panel.slot),None)
+    if not fitted or blank is None:
+        return
+    face = "back" if rear else "front"
+    side = panel.slot.title()
+    panel_part = next(part for part in draft.machine.parts if part.identity == panel.workpiece.blank.pattern.part)
+    board_parts = [board.identity for board in fitted]
+    board_surfaces = {board.identity:panel_pcb_geometry(board) for board in fitted}
+    board_mesh = _machine("replacement-boards",f"Replacement {side.lower()} PCBs","")
+    board_mesh.parts = [part for board in fitted for part in board.parts]
+    plate_mesh = _machine("replacement-plate",f"Replacement {side.lower()} plate","")
+    plate_mesh.parts = deepcopy(list(panel.workpiece.parts))
+    face_center = np.asarray(panel_part.position).copy()
+    if not rear:
+        rack = panel_part.attributes.get("rack")
+        if not rack or not draft.patterns.rack_brackets:
+            return
+        face_center[:2] = rack["case_front_m"][:2]
+        by_name = {part.identity:part for part in draft.machine.parts}
+        fascias = [by_name[part.identity.removesuffix("_bevel")] for part in draft.machine.parts
+                   if part.attributes.get("hull") == "control-bevel" and part.identity.removesuffix("_bevel") in by_name]
+        if fascias:
+            surface = max(part.position[2]+part.half_extent_m[2] for part in fascias)
+            face_center[2] = surface-panel.workpiece.blank.pattern.thickness_m*.5
+            for part in plate_mesh.parts:
+                part.material = fascias[0].material
+    for part in plate_mesh.parts:
+        part.position = tuple(face_center)
+        part.attributes.update(panel_mesh_reservation(part.attributes,np.eye(3)))
+    if not rear:
+        plate_mesh.parts.extend(rack_bracket_parts(panel_part,draft.patterns))
+
+    owners = {}
+    for pcb in inventory:
+        if pcb.get("panel_cover") and pcb.get("rear_board") is rear:
+            owners.setdefault(pcb["machine_owner"],[]).append(pcb)
+    fitting_roles = {"control-scale","control-pointer","control-fader","fader-stem","fader-slot","fader-index"}
+    for owner,boards in owners.items():
+        named = {pcb["part"].rsplit("/",1)[-1]:pcb for pcb in boards}
+        if named.keys() != set(board_parts):
+            continue
+        stock_id = f"{owner}/{panel_part.identity}"
+        stock = nodes.get(stock_id)
+        if stock is None or not np.allclose(stock["body_half_extent_m"],panel_part.half_extent_m,atol=1e-6):
+            continue
+        if rear:
+            axes = np.asarray(stock.get("box_axes",np.eye(3))).T
+        else:
+            normal,right = np.asarray(stock["loft_normal"]),np.asarray(stock["loft_u"])
+            axes = np.column_stack((right,np.cross(normal,right),normal))
+        center = np.asarray(stock["reference_position"])
+        at = center-axes@np.asarray(panel_part.position)
+        normal = axes[:,2]*(-1 if rear else 1)
+        plate_prefix, board_prefix = f"{owner}/cut-{panel.slot}", f"{owner}/routed-{panel.slot}"
+        rendered = compose([Placement(plate_prefix,plate_mesh,tuple(at),axes),
+                            Placement(board_prefix,board_mesh,tuple(at),axes)])
+        graph["nodes"].extend(rendered["nodes"])
+        rendered_names = [node["identity"] for node in rendered["nodes"]]
+        fittings = []
+        for fitting in draft.machine.parts:
+            if fitting.part_role not in MOVABLE_FITTINGS:
+                continue
+            name = fitting.identity
+            move = draft.moves_mm.get(name,(0.,0.))
+            key = f"{owner}/{name}"
+            if nodes.get(key,{}).get("panel_mount",{}).get("face") != face:
+                continue
+            attached = {key}
+            if not rear:
+                work = [key]
+                while work:
+                    current = work.pop()
+                    for edge in graph["edges"]:
+                        a,b = edge.get("a",""),edge.get("b","")
+                        peer = b if a == current else a if b == current else ""
+                        if (peer.startswith(owner+"/") and peer not in attached and
+                                nodes.get(peer,{}).get("part_role") in fitting_roles):
+                            attached.add(peer)
+                            work.append(peer)
+            members = [member for member in nodes if any(member == fitting or member.startswith(fitting+".")
+                                                         for fitting in attached)]
+            new_fitting = nodes[key].get("panel_added_with") == name
+            if new_fitting:
+                members.extend(member for member in nodes if member.startswith(owner+"/") and member not in members
+                               and nodes[member].get("panel_added_with") == name)
+            fittings.append({"name":name,"members":members,"offset":(axes@np.asarray([*move,0.])*.001).tolist(),
+                             "requires_revised_plate":new_fitting})
+        plate_id = stock_id
+        members = [stock_id]
+        grip = center+normal*(panel_part.half_extent_m[2]+.012)
+        if not rear:
+            plate_id = f"{owner}/front-faceplate"
+            for part in fascias:
+                members.extend(key for key in (f"{owner}/{part.identity}",f"{owner}/{part.identity}_bevel")
+                               if key in nodes)
+            # Grab the plate above the rack screws, away from the populated control row.
+            grip = at+axes@face_center+normal*.010+axes[:,1]*.62*rack["case_front_m"][3]
+        face_node = next(node for node in rendered["nodes"] if node["identity"].startswith(plate_prefix+"/") and
+                         node.get("sheet_mesh_capacity"))
+        inventory.append({"part":plate_id,"label":f"{side} faceplate","tool":False,"requires_tool":False,
+                          "members":members,"bench_parent":boards[0]["bench_parent"],
+                          "panel_cover":boards[0]["panel_cover"],"machine_owner":owner,"fabrication_key":"",
+                          "plate_mount":True,"position":grip.tolist(),"normal":normal.tolist(),
+                          "radius":.11 if rear else .035,"fittings":fittings,
+                          "sheet_mesh":{"part":face_node["identity"],"capacity":face_node["sheet_mesh_capacity"],
+                                        "axes":[face_node[f"sheet_mesh_{axis}"] for axis in "uvn"]},
+                          "mount_variant":{"plate":blank["part"],"key":blank["fabrication_key"],
+                              "members":[name for name in rendered_names if name.startswith(plate_prefix+"/")]}})
+        for board in fitted:
+            pcb = named[board.identity]
+            model = f"{board_prefix}/{board.identity}"
+            pcb["pcb_plate"] = plate_id
+            pcb["revised_ribbons"] = board.parts[0].attributes.get("ribbons",{})
+            pcb["mount_variant"] = {"plate":blank["part"],"key":board.revision,
+                                    "members":[node for node in rendered_names
+                                               if node == model or node.startswith(model+".")]}
+            mounted_boards[model] = (pcb["mount_variant"]["members"],board_surfaces[board.identity],axes,at)
+
+
+def export_property(destination, *, cable_paths=None, native_physics=False, fabricator_outputs=None,
+                    programmer_nodus=None, programmer_turing=None, workbench_draft=None):
+    """Write one topology and instanced scene, retaining Machine Sim part identities."""
+    destination=Path(destination)
+    destination.mkdir(parents=True,exist_ok=True)
+    from sheet_metal_parts import export_motion_boards, panel_cuts, read_panel_order
+    from workbench import load_panel_draft, panel_draft, panel_editor
+    from tone_generator_parts import tone_generator
+
+    if workbench_draft is None:
+        draft = panel_draft(tone_generator({}),k_factor=.4,return_radius_m=.0004)
+        flat_cuts = tuple(panel_cuts(draft.patterns,draft.machine.label))
+    else:
+        from board_layout import fabrication_files, fabrication_key, write
+
+        if workbench_draft.name == "draft.json" and (workbench_draft.parent / "sheet").is_dir():
+            draft,flat_cuts = read_panel_order(workbench_draft.parent)
+        else:
+            label,draft = load_panel_draft(workbench_draft)
+            flat_cuts = tuple(panel_cuts(draft.patterns,f"{label} draft"))
+        board_dir = destination / "workbench"
+        boards = {"front":draft.front_boards,"rear":(draft.rear_board,) if draft.rear_board else ()}
+        for panel in flat_cuts:
+            face_dir = board_dir / panel.slot
+            face_dir.mkdir(parents=True,exist_ok=True)
+            (face_dir / "panel.svg").write_text(panel.workpiece.blank.pattern.svg(),encoding="utf-8")
+            for board in boards[panel.slot]:
+                revision = fabrication_key(fabrication_files(board))
+                write(board,face_dir/revision)
+    graph=studio_house(cable_paths=cable_paths,sheet_panels=flat_cuts,rear_draft=draft).build_graph()
+    walk=house_walk(graph)
+    avatar=human_form().build_graph()
+    poses={name for link in walk["connections"] if (door:=link.get("door"))
+           for name in (door["part"],*door.get("members",()),*(n for panel in door.get("panels",()) for n in panel))}
+    cabinet_doors = []
+    nodes = {node["identity"]:node for node in graph["nodes"]}
+    inventory_parts = _inventory_parts(nodes)+_workpiece_inventory(nodes)
+    _cover_inventory(graph,nodes,inventory_parts)
+    _cover_booklets(graph,nodes,inventory_parts)
+    mounted_boards = {}
+    for panel in flat_cuts:
+        _add_revised_panel_seats(graph,nodes,inventory_parts,draft,panel,mounted_boards)
+    knob_seats = _knob_inventory(graph,nodes,inventory_parts)
+    plates = {part["part"] for part in inventory_parts if part.get("plate_mount")}
+    harnesses = {route["model"]:route["members"] for part in inventory_parts
+                 for route in part.get("harness_variants",())}
+    if any(plate not in plates for part in inventory_parts for route in part.get("harness_variants",())
+           for plate in route["plates"]):
+        raise ValueError("A revised rear harness is missing its installed plate seat")
+    if fabricator_outputs is not None:
+        _add_fabricator_outputs(inventory_parts,fabricator_outputs)
+    for item in inventory_parts:
+        poses.update(item["members"])
+        if booklet := item.get("booklet"):
+            poses.update(booklet["members"])
+        if knob := item.get("knob_mount"):
+            poses.add(knob["shaft"])
+            if knob["pointer"]:
+                poses.add(knob["pointer"])
+        if option := item.get("mount_variant"):
+            poses.update(option["members"])
+        for fitting in item.get("fittings",()):
+            poses.update(fitting["members"])
+        for route in item.get("harness_variants",()):
+            poses.update(route["members"])
+    for glass in graph["nodes"]:
+        if not (door := glass.get("cabinet_door")):
+            continue
+        prefix = glass["identity"].removesuffix("door_glass")
+        members = [name for name in nodes if name.startswith(prefix+"door_")]
+        cabinet_doors.append({**door,"name":glass["identity"],"members":members,
+            "center":glass["reference_position"],"axes":glass["box_axes"],
+            "hinge":nodes[prefix+"hinge_0"]["reference_position"]})
+        poses.update(members)
+    knob_parts = [n["identity"] for n in graph["nodes"] if n.get("panel_spin")]
+    poses.update(knob_parts)
+    tone_segments = [node for node in graph["nodes"] if node.get("tone_segment")]
+    poses.update(node["identity"] for node in tone_segments)
+    poses.update(f"{node['identity'].rpartition('/')[0]}/{node['control_pointer']}"
+                 for node in graph["nodes"] if node.get("control_pointer"))
+    shapes={}
+    detail_pool = _GeometryPool()
+    placements=[]
+    control_meshes={}
+    from mesh_primitives import panel_mesh
+    from printed_parts import PARTS
+
+    knob_mesh = PARTS["knob"].mesh("printed-knob",(0.,0.,0.)).attributes
+    printed_knob = panel_mesh((0.,0.,0.),knob_mesh["panel_corners_m"],knob_mesh["panel_thickness_m"],
+                              knob_mesh["panel_holes_m"])
+    mounted_models = {**mounted_boards,**{
+        model:(members,mounted_surfaces({"nodes":[nodes[name] for name in members],"edges":[]}),np.eye(3),np.zeros(3))
+        for model,members in harnesses.items()}}
+    mounted_members = {name for members,_,_,_ in mounted_models.values() for name in members}
+    offset=0
+    with (destination/"studio-property.f32").open("wb") as geometry:
+        def write_shape(mesh):
+            nonlocal offset
+            key = id(mesh)
+            if key not in shapes:
+                points,normals = mesh
+                count = int(np.size(points))
+                shapes[key] = (offset,count,mesh)
+                geometry.write(np.asarray(points,dtype="<f4").tobytes())
+                geometry.write(np.asarray(normals,dtype="<f4").tobytes())
+                offset += count*2
+            return shapes[key][:2]
+
+        for scene, moving in ((graph, False), (avatar, True)):
+            sources={f"{prefix}_{row['identity'].replace('/', '_').replace('.', '_')}":row
+                     for prefix,rows in (("node",scene["nodes"]),("edge",scene["edges"])) for row in rows}
+            for part in build_engine_mesh_instances(scene):
+                authored=sources[part.name]
+                if authored.get("rest_work"):
+                    continue
+                if not moving and authored["identity"] in mounted_members:
+                    continue
+                if not moving and _panel_role(authored):
+                    control_meshes[authored["identity"]] = (
+                        np.asarray(part.geometry[0]).reshape(-1, 3) @ part.frame + part.translation)
+                standard,detail = (part.geometry,None) if moving else _studio_mesh_detail(detail_pool,authored,part)
+                material=entry(authored.get("material") or "steel-plate")["studio"]
+                owned=authored["identity"] if authored["identity"] in poses else None
+                architecture = (authored.get("room_finish") in {"walls","floor","ceiling"} or
+                                authored.get("part_role") in {"room-wall","exterior-wall","roof-panel",
+                                                             "garden-wall","lab-structural-deck"})
+                # Unshaped architecture uses the same solid cuboid factory as
+                # the rendered mesh. Covers, doors, glazing and curved skins
+                # are outside this set even when they have collision bounds.
+                occluder = (architecture and owned is None and not moving and
+                            authored.get("shape") is None and "body_half_extent_m" in authored and
+                            standard is part.geometry and detail is None)
+                frame = part.frame.tolist()
+                if authored.get("print_preset") == "knob":
+                    u,n = authored["keyed_u"],authored["keyed_axis"]
+                    standard,detail,frame = printed_knob,None,[u,n,np.cross(u,n).tolist()]
+                identity = authored["identity"]
+                scope = identity.rpartition("/")[0]
+                cable = authored.get("service_cable")
+                cable_role = authored.get("part_role") in {
+                    "cable-jacket","cable-band","cable-end","connector-wire","wire-run","wire-end",
+                    "in-wall-signal","in-wall-nm","battery-lead",
+                }
+                group = (f"{scope}/{cable}" if scope and cable else cable or
+                         (identity if cable_role else scope or identity))
+                placements.append([*write_shape(standard),material,"@resident" if moving else owned,
+                                   frame,part.translation.tolist(),authored.get("phong_segment",-1),
+                                   authored.get("light_surface", 0), write_shape(detail) if detail else None,
+                                   scope if not moving else None, occluder,
+                                   "@resident" if moving else group,
+                                   ["cable"] if cable or cable_role else [],
+                                   (authored.get("emitter") or {}).get("profile") or
+                                   (authored.get("studio_exposure") or {}).get("profile") or
+                                   authored.get("material")])
+        for seat in knob_seats:
+            mount = seat["knob_mount"]
+            material = entry("polypropylene-black")["studio"]
+            placements.append([*write_shape(printed_knob),material,mount["print"],mount["mesh_frame"],
+                               mount["mesh_center"],-1,0,None,seat["part"].rpartition("/")[0],False,
+                               seat["part"].rpartition("/")[0] or seat["part"],[]])
+        for model,(_,surfaces,axes,at) in mounted_models.items():
+            for material,(standard,detail) in surfaces.items():
+                placements.append([*write_shape(standard),material,model,axes.T.tolist(),at.tolist(),-1,0,
+                                    write_shape(detail),model,False,model,
+                                    ["cable"] if model in harnesses else []])
+    document={"schema":"machine-sim.studio-property.v1","walk":walk,"placements":placements,
+              "float_count":offset,"sun":graph["outdoor_sun"],
+              "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
+    document["geometry_excluded_labels"] = ["cable"]
+    document["rest_work"] = [edge for edge in graph["edges"] if edge.get("rest_work")]
+    document["cabinet_doors"] = cabinet_doors
+    document["inventory_parts"] = inventory_parts
+    document["mounted_mesh_models"] = list(mounted_models)
+    document["sheet_motion"] = export_motion_boards(graph["nodes"],destination,flat_cuts=flat_cuts)
+    from server_parts import export_panel_order_board
+    if panel_order := export_panel_order_board(graph["nodes"],destination):
+        document["fabricator_panel_order"] = panel_order
+        if catalogue := next((node for node in nodes.values() if node.get("office_parts_catalogue")),None):
+            mail, = (node["identity"] for node in nodes.values() if node.get("office_mail"))
+            prefix = panel_order["board"].rsplit("/",2)[0]+"/"
+            chassis = {part["part"].rpartition("/")[0]:part["part"]
+                       for part in inventory_parts if part.get("chassis")}
+            locations = {node["stock_location"]:chassis[node["identity"].rpartition("/")[0]]
+                         for node in nodes.values() if node["identity"].startswith(prefix)
+                         and node.get("stock_location")}
+            top = np.asarray(catalogue["reference_position"]) + [0,catalogue["body_half_extent_m"][1],0]
+            document["office_stock"] = {"mail":mail,"position":top.tolist(),"entries":[
+                {"key":key,**part,"chassis":locations[part["bin"]]}
+                for key,part in catalogue["office_parts_catalogue"].items()]}
+    if workbench_draft is not None:
+        document["workbench_panels"] = "workbench"
+    if programmer_nodus is not None:
+        from chip_programmer import export_board_notebooks, export_notebook, export_programmer
+        document["chip_programmer"] = export_programmer(graph["nodes"],destination,programmer_nodus.resolve())
+        if programmer_turing is not None:
+            document["chip_programmer"]["notebook"] = export_notebook(destination,programmer_turing.resolve())
+            document["chip_programmer"]["board_notebooks"] = export_board_notebooks(
+                graph["nodes"],destination,programmer_turing.resolve())
+    if top := next((node for node in nodes.values() if node.get("machine_service")), None):
+        mount = np.asarray(top["reference_position"])
+        mount[1] += top["body_half_extent_m"][1]
+        document["inventory_workbench"] = mount.tolist()
+    if notebook := next((node for node in nodes.values() if node.get("workbench_notebook")), None):
+        target = np.asarray(notebook["reference_position"])
+        target[1] += notebook["body_half_extent_m"][1]
+        document["workbench_notebook"] = target.tolist()
+    if sketchbook := next((node for node in nodes.values() if node.get("workbench_panel_sketchbook")),None):
+        target = np.asarray(sketchbook["reference_position"])
+        target[1] += sketchbook["body_half_extent_m"][1]
+        document["workbench_panel_sketchbook"] = {"position":target.tolist(),**panel_editor(draft)}
+    if circuit := next((node for node in nodes.values() if node.get("workbench_circuit")),None):
+        from workbench import circuit_editor
+
+        target = np.asarray(circuit["reference_position"])
+        target[1] += circuit["body_half_extent_m"][1]
+        document["workbench_circuit"] = {"position":target.tolist(),**circuit_editor()}
+    from pcb import placed_panel_controls
+
+    orphaned = []
+    bindings = placed_panel_controls(graph["nodes"], orphaned=orphaned)
+    document["faceplates"] = _face_controls(graph["nodes"], control_meshes, board_controls=bindings)
+    document["rack_binders"] = []
+    for node in graph["nodes"]:
+        if node.get("rack_binder"):
+            rack = node["identity"].rsplit("/", 2)[0]
+            document["rack_binders"].append({
+                "part": node["identity"], "rack": rack, "position": node["reference_position"],
+                "axes": node["box_axes"], "half": node["body_half_extent_m"],
+                "title": node.get("rack_manual_title",rack),
+                "machines": node.get("rack_manual_machines",[]),
+                "inspection": rack_inspection(rack, graph["nodes"], document["faceplates"], bindings, orphaned),
+            })
+    document["tone_generators"] = [
+        {"board": node["identity"], "circuit": node["pcb_machine"]}
+        for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "tone-generator"
+    ]
+    document["tone_segments"] = [
+        {"part": node["identity"], "slot": node.get("digit_slot", -1),
+         "segment": node.get("annunciator") or node["segment"]}
+        for node in tone_segments
+    ]
+    document["machine_actions"] = graph.get("actions", [])
+    map_boards = [node for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "house-map-server"]
+    if map_boards:
+        board, = map_boards
+        document["map_machine"] = {"board": board["identity"], "circuit": board["pcb_machine"]}
+    walk_boards = [node for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "walk_collide"]
+    if walk_boards:
+        board, = walk_boards
+        document["walk_machine"] = {"board": board["identity"], "circuit": board["pcb_machine"]}
+    screens = [node for node in graph["nodes"] if node.get("display", {}).get("source") == "house-blueprint"]
+    if screens:
+        screen, = screens
+        pixels = tuple(screen["display"]["pixels"])
+        frame, levels = console_blueprint(walk, pixels)
+        frame.save(destination/"map-screen.bmp")
+        roster, = (node for node in graph["nodes"] if node.get("display", {}).get("source") == "house-occupants")
+        document["map_display"] = {**_display_pose(screen), "levels": levels, "roster": _display_pose(roster)}
+        document["map_display"]["controls"] = [
+            {"action": node["map_control"], "center": node["reference_position"], "half": node["panel_half_m"]}
+            for node in graph["nodes"] if "map_control" in node]
+        document["map_display"]["knob_parts"] = knob_parts
+    if compute := installed_compute(graph):
+        document["compute_rack"] = compute
+        display = next((node for node in graph["nodes"]
+                        if node.get("display", {}).get("source") == "light-profiles"), None)
+        if display is not None:
+            document["light_profile_display"] = _display_pose(display)
+        document["hdr_monitors"] = {
+            node["display"]["source"].removeprefix("rack-"): _display_pose(node)
+            for node in graph["nodes"] if node.get("display", {}).get("source") in ("rack-linear", "rack-hdr")
+        }
+        if light := compute.get("light"):
+            static_state = [(node["identity"], node["reference_position"]) for node in graph["nodes"]]
+            light["map_seed"] = zlib.crc32(json.dumps(static_state, separators=(",", ":")).encode("utf-8"))
+            if native_physics:
+                from light_thermal import compile_panel_servo, compile_thermal
+
+                thermal = compile_thermal(destination/"native")
+                light["thermal"] = {"library":thermal.library_path.relative_to(destination).as_posix(),
+                                    "entry":thermal.name, "inputs":thermal.input_names,
+                                    "outputs":thermal.output_names}
+                if panel := compute.get("light_panel"):
+                    servo = compile_panel_servo(destination/"native")
+                    panel["servo"] = {"library":servo.library_path.relative_to(destination).as_posix(),
+                                      "entry":servo.name, "inputs":servo.input_names,
+                                      "outputs":servo.output_names}
+        from segment_display import GLYPHS
+        document["phong_glyphs"] = [sum(1 << "abcdefg".index(segment) for segment in GLYPHS[str(i)]) for i in range(10)]
+    eye=walk["camera"]["first_person"]["eye_m"]
+    document["resident"]={"placement":"@resident","spawn_eye_m":[eye[0]+.83,eye[1],eye[2]-.16]}
+    if map_boards:
+        spawn = walk["spawn"]["floor"]
+        document["map_occupants"] = [{"identity": "Player", "eye_m": eye, "room": spawn, "local_player": True},
+                                     {"identity": "Resident", "eye_m": document["resident"]["spawn_eye_m"],
+                                      "room": spawn}]
+    projectors = [n for n in graph["nodes"] if n.get("display", {}).get("source") == "blueprint-projection"]
+    if projectors and map_boards:
+        from blueprint_reference import write_library
+        screen, = projectors
+        source, = (node for node in graph["nodes"]
+                   if node.get("pcb_machine", {}).get("name") == "blueprint-projector")
+        fiber, = (node for node in graph["nodes"] if node["identity"] == "house_fiber/blueprint_strand")
+        frame, _ = console_blueprint(walk, tuple(screen["display"]["pixels"]), fit_floors=True)
+        frame.save(destination/"blueprint-projection.bmp")
+        write_library(graph, destination/"blueprint-library", document["faceplates"])
+        document["blueprint_machine"] = {
+            "board": source["identity"], "circuit": source["pcb_machine"], "fiber": fiber["optical_fiber"],
+            "screen": _display_pose(screen),
+            "controls": [{"action": node["blueprint_control"], "center": node["reference_position"],
+                          "half": node["control_half_m"]} for node in graph["nodes"] if node.get("blueprint_control")],
+        }
+        video, = (n["dvi_video"] for n in graph["nodes"] if n.get("dvi_video"))
+        projector, = (n for n in graph["nodes"] if n.get("pcb_machine", {}).get("name") == "ceiling-projector")
+        lens, = (n for n in graph["nodes"] if n.get("wall_projector"))
+        wall, = (n for n in graph["nodes"] if n.get("wall_projection_surface"))
+        face = np.asarray(wall["reference_position"])-np.asarray(wall["box_axes"][2])*wall["body_half_extent_m"][2]
+        document["blueprint_machine"]["wall_projector"] = {**video, "board": projector["identity"],
+            "lens": lens["reference_position"], "target": face.tolist(), "half": wall["body_half_extent_m"][:2]}
+        document["fiber_backbone"] = [{"jacket": n["identity"], **n["optical_fiber"]}
+                                      for n in graph["nodes"] if n.get("optical_fiber")]
+        view_tools = {"camera", "geometry-filter"}
+        view_boards = {n["pcb_machine"]["name"]: n["identity"] for n in graph["nodes"]
+                       if n.get("pcb_machine", {}).get("name") in view_tools}
+        if view_boards:
+            if view_boards.keys() != view_tools:
+                raise ValueError("The rack needs both camera and geometry filter boards")
+            document["view_rack"] = view_boards
+            camera = next(node for node in graph["nodes"] if node["identity"] == view_boards["camera"])
+            if optics := camera.get("camera_optics"):
+                document["camera_optics"] = optics
+            nodes = {node["identity"]:node for node in graph["nodes"]}
+            document["camera_heads"] = []
+            for board in graph["nodes"]:
+                if not (pupil := board.get("camera_head")):
+                    continue
+                owner = board["identity"].rsplit("/",1)[0]
+                front = nodes[f"{owner}/{pupil}"]
+                document["camera_heads"].append({"owner":owner,"board":board["identity"],
+                    "eye":front["reference_position"],"direction":front["lathe_axis"],
+                    "circuit":board["pcb_machine"]})
+    document["table_run_modes"] = initial_execution_modes(document)
+    if native_physics:
+        from src.compiler.abstract_ui_physics import (compile_symbolic_world_physics_c,
+                                                     symbolic_world_physics_equations)
+
+        native=compile_symbolic_world_physics_c().compile(destination/"native")
+        document["native_physics"]={
+            "abi":"f64-input-output-arrays",
+            "library":native.library_path.relative_to(destination).as_posix(),
+            "entry":native.name,"inputs":native.input_names,"outputs":native.output_names,
+            "defaults":{parameter.name:parameter.default
+                        for parameter in symbolic_world_physics_equations().parameters},
+        }
+    manifest=destination/"studio-property.json"
+    manifest.write_text(json.dumps(document,separators=(",",":")),encoding="utf-8")
+    return manifest
+
+
+def main():
+    parser=ArgumentParser(description=__doc__)
+    parser.add_argument("destination",type=Path)
+    parser.add_argument("--cable-bake",type=Path)
+    parser.add_argument("--native-physics",action="store_true")
+    parser.add_argument("--fabricator-output",type=Path)
+    parser.add_argument("--workbench-draft",type=Path)
+    parser.add_argument("--programmer-nodus",type=Path)
+    parser.add_argument("--programmer-turing",type=Path)
+    args=parser.parse_args()
+    cables=json.loads(args.cable_bake.read_text(encoding="utf-8"))["paths"] if args.cable_bake else None
+    outputs=json.loads(args.fabricator_output.read_text(encoding="utf-8")) if args.fabricator_output else None
+    print(export_property(args.destination,cable_paths=cables,native_physics=args.native_physics,
+                          fabricator_outputs=outputs,programmer_nodus=args.programmer_nodus,
+                          programmer_turing=args.programmer_turing,workbench_draft=args.workbench_draft))
+
+
+if __name__=="__main__":
+    main()

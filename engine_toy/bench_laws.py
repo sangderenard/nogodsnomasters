@@ -66,6 +66,7 @@ KIND_PARAMETERS = {
     "rack-cabinet": lambda: dict(importlib.import_module("rack_cabinet").PARAMS),
     "automator": lambda: dict(importlib.import_module("automator_law").PARAMS),
     "master-clock": lambda: dict(importlib.import_module("clock_law").PARAMS),
+    "midi-interface": lambda: dict(importlib.import_module("midi_law").PARAMS),
     "step-sequencer": lambda: dict(importlib.import_module("sequencer_law").PARAMS),
     "arpeggiator": lambda: dict(importlib.import_module("arp_law").PARAMS),
     "cassette-fourtrack": lambda: dict(importlib.import_module("fourtrack_law").PARAMS),
@@ -194,11 +195,11 @@ def bench_laws(machine) -> dict:
             continue
         placement = _placement(n["identity"], placed)
         if law.get("nodus_row"):
-            # a board whose work is a Nodus row (the FFT analyser's nodus.fftfree), not a SymPy law: it
-            # is placed as that row, with its configuration, and contributes no equations
             nodus_rows.append({"placement": placement, "part": n["identity"], **law["nodus_row"],
                                "parameters": dict(law.get("parameters") or {})})
-            continue
+            # The MIDI board also has a distinct analogue output stage.
+            if not law.get("python_chip"):
+                continue
         module = law["module"]
         if module not in laws_by_module:
             laws_by_module[module] = importlib.import_module(module).stage_laws()
@@ -341,7 +342,7 @@ def bench_laws(machine) -> dict:
         if not law:
             continue
         placement = _placement(n["identity"], placed)
-        if law.get("nodus_row"):
+        if law.get("nodus_row") and not law.get("python_chip"):
             continue                       # its parameters travel with its row (nodus_rows)
         for name, value in getattr(importlib.import_module(law["module"]), "PARAMS", {}).items():
             parameters.setdefault(column(placement, name), value)

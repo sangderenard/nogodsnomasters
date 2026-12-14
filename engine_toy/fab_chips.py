@@ -38,6 +38,97 @@ INT = pcb.Signal("i32", rate_hz=1.0 / PERIOD_S, meaning="control")
 BIT = pcb.Signal("bool", rate_hz=1.0 / PERIOD_S, meaning="control")
 
 
+def panel_order_row(drive, manifest, request, reply):
+    """Prepare orders for packages that expose the preparation card on its own."""
+    machine = request.rstrip(b"\0")
+    if not machine:
+        return request,reply
+
+    import json
+    from pathlib import Path
+    from workbench import put_panel_order
+
+    try:
+        order,count = put_panel_order(Path(drive.rstrip(b"\0").decode()),machine.decode(),
+                                      json.loads(manifest.rstrip(b"\0")))
+        status = f"{count} PCB jobs prepared  {order.name[:12]}   Sheet programs ready"
+    except (OSError,ValueError,KeyError,MemoryError) as error:
+        status = f"Order refused: {error}"
+    return bytes(len(request)),status.encode()[:len(reply)-1].ljust(len(reply),b"\0")
+
+
+_panel_jobs = None  # The interpreter belongs to the mounted Server row.
+
+
+def fabricator_jobs_row(drive, manifest, period_s, request, reply, circuit=False, stock=False):
+    """Queue and clock the installed Fabricator's board orders."""
+    global _panel_jobs
+
+    machine = request.rstrip(b"\0")
+    if not machine and not circuit and not stock and _panel_jobs is None:
+        return bytes(384),0,request,reply
+
+    import json
+    from pathlib import Path
+    from server_os import PanelJobController
+
+    try:
+        if _panel_jobs is None:
+            _panel_jobs = PanelJobController(Path(drive.rstrip(b"\0").decode()),json.loads(manifest.rstrip(b"\0")))
+        if circuit:
+            result = _panel_jobs.check_circuit() if circuit == 2 else _panel_jobs.submit_circuit()
+            reply = result.encode()[:len(reply)-1].ljust(len(reply),b"\0")
+        elif machine:
+            reply = _panel_jobs.submit(machine.decode()).encode()[:len(reply)-1].ljust(len(reply),b"\0")
+        completed = _panel_jobs.advance(period_s)
+        status = _panel_jobs.status()
+    except (OSError,ValueError,KeyError,RuntimeError,MemoryError) as error:
+        status = f"Fabricator: {error}"
+        if machine or circuit:
+            reply = status.encode()[:len(reply)-1].ljust(len(reply),b"\0")
+        completed = 0
+    return status.encode()[:383].ljust(384,b"\0"),completed,bytes(len(request)),reply
+
+
+def fabricator_pickup_row(drive, manifest, period_s, pickup_after, pickup_revision, request, reply, take, circuit_request,
+                          stock_request, stock_reply):
+    """Expose one finished workpiece and acknowledge custody of its exact revision."""
+    stock = stock_request.rstrip(b"\0")
+    status,completed,request,reply = fabricator_jobs_row(drive,manifest,period_s,request,reply,circuit_request,bool(stock))
+    if stock:
+        try:
+            if _panel_jobs is None:
+                raise ValueError("The Fabricator stock controller is unavailable")
+            result = _panel_jobs.stock_command(stock.decode())
+        except (ValueError,KeyError,RuntimeError) as error:
+            result = f"{error}"
+        stock_reply = result.encode()[:len(stock_reply)-1].ljust(len(stock_reply),b"\0")
+    number,record = 0,{}
+    taken = 0
+    if _panel_jobs is not None:
+        if take and _panel_jobs.collect_output(take,pickup_revision.rstrip(b"\0").decode()):
+            taken = take
+            completed = len(_panel_jobs.server.bus.finished_outputs)
+            try:
+                _panel_jobs.advance(0.)
+                status = _panel_jobs.status().encode()[:383].ljust(384,b"\0")
+            except OSError as error:
+                status = f"Fabricator: {error}".encode()[:383].ljust(384,b"\0")
+        number,record = _panel_jobs.next_output(pickup_after)
+
+    def pack(key, size):
+        return record.get(key,"").encode()[:size-1].ljust(size,b"\0")
+
+    order = _panel_jobs.sheet_order if _panel_jobs is not None else ""
+    plan = _panel_jobs.sheet_plan if _panel_jobs is not None else ""
+    pcbs = _panel_jobs.pcb_plan if _panel_jobs is not None else ""
+    harnesses = _panel_jobs.harness_plan if _panel_jobs is not None else ""
+    return (status,completed,number,pack("identity",96),pack("name",128),pack("fabrication_key",65),
+            taken,order.encode().ljust(65,b"\0"),plan.encode().ljust(2048,b"\0"),
+            pcbs.encode().ljust(8192,b"\0"),harnesses.encode().ljust(32768,b"\0"),request,reply,0,0,
+            bytes(len(stock_request)),stock_reply)
+
+
 def _lanes(x):
     """a lane pin as nodus's Python row hands it over (its packed f64 bytes) as numbers."""
     return list(pcb.unpack(x, "f64")) if isinstance(x, (bytes, bytearray)) else list(x)
@@ -79,7 +170,8 @@ E_BORE, E_TAKE, E_PLACE, E_PRESS, E_JOINT, E_HOME = 1, 2, 3, 4, 5, 6
 #: operations the firmware asks its planner for
 ASM_OPS = ("home", "drill", "pick", "solder", "print")
 ETCH_OPS = ("expose", "develop", "etch", "rinse", "drain")
-RESERVOIRS = ("developer", "etchant", "rinse")       # the etcher's tool_id when it pumps
+ETCH_BATHS = {"develop": "developer", "etch": "etchant", "rinse": "rinse"}
+RESERVOIRS = tuple(ETCH_BATHS.values())             # the etcher's tool_id when it pumps
 
 
 # --------------------------------------------------------------------------------------------- reading the files
@@ -322,8 +414,8 @@ def _plan_etcher(edge, op, request, origin, temp, lim):
         t.set_tool(mode=kp.TOOL_OFF, power=0.0)
         t.move({"hx": ETCHER_PARK[0], "hz": ETCHER_PARK[1]}, v_head, a_head)
         open_()
-    elif name in ("develop", "etch", "rinse"):
-        liquid = {"develop": "developer", "etch": "etchant", "rinse": "rinse"}[name]
+    elif name in ETCH_BATHS:
+        liquid = ETCH_BATHS[name]
         soak = (ETCH_S_AT_45C * 2.0 ** ((45.0 - (20.0 + 40.0 * temp)) / 10.0) if name == "etch" else SOAK_S[name])
         shut()
         t.set_tool(mode=kp.TOOL_PUMP, tool_id=RESERVOIRS.index(liquid), power=1.0)
@@ -557,6 +649,7 @@ def _pins(spec):
 
 #: the job memory: a 128 KB SPI SRAM (the board's files are ~30 KB; two jobs fit)
 JOBMEM = dict(medium="sram", capacity_bytes=128 * 1024, part="23LC1024")
+JOB_HANDLE = next(pin.signal for pin in pcb.memory_pins() if pin.name == "handle")
 
 
 def network_board(endpoints=("job",)):
@@ -592,22 +685,175 @@ def network_ribbon():
                       buses=("jobmem",))
 
 
-def assembler_machine() -> pcb.Machine:
-    A = LANES(3)
-    cam = pcb.Chip("cam", "nodus", _pins([
-        ("job", "in", INT), ("op", "in", INT), ("request", "in", INT), ("item", "in", INT),
-        ("origin", "in", A), ("speed", "in", CTRL),
-        ("tape", "out", TAPE), ("steps", "out", INT), ("parts", "out", INT)]),
-        source="kpath.toolpath_planner (kpath_toolpath_solver): drill, rivet, pick-place, solder plans",
-        settings={"v_xy": 0.20, "a_xy": 2.0, "v_down": 2.0, "a_down": 30.0, "feed": 0.20}, bus=("jobmem",))
-    mot = pcb.Chip("motion", "nodus", _pins([
+def motion_chip(axes,homing):
+    A = LANES(axes)
+    return pcb.Chip("motion", "nodus", _pins([
         ("tape", "in", TAPE), ("ack", "in", INT), ("hold", "in", BIT),
         ("pos", "out", A), ("event", "out", INT), ("token", "out", INT), ("tool_mode", "out", INT),
         ("tool_id", "out", INT), ("tool_power", "out", CTRL), ("busy", "out", BIT),
         ("seek", "in", BIT), ("switch", "in", INT), ("homed", "out", BIT),
         ("cursor", "state", INT), ("t_in", "state", CTRL), ("base", "state", A), ("serial", "state", INT),
         ("seeking", "state", BIT), ("backing", "state", INT), ("found", "state", INT), ("fine", "state", INT)]),
-        source="kpath.step_tape_runner + homing cycle", settings={"period_s": PERIOD_S, **ASM_HOMING})
+        source="kpath.step_tape_runner + homing cycle", settings={"period_s": PERIOD_S, **homing})
+
+
+def prepared_motion(tape, ack, hold, period_s, cursor, t_in, base, serial):
+    """The existing Kpath runner at the Python chip's byte ports."""
+    tape = kp.np.frombuffer(tape,dtype="<f8")
+    if tape.size and not tape[0]:  # a zeroed job-memory field has no loaded tape
+        tape = NO_TAPE
+    pos,event,token,mode,tool,power,busy,cursor,t_in,base,serial = run_tape(
+        tape,ack,hold,cursor,t_in,_lanes(base),serial,period_s)
+    # A laser tape moves X and Y on the same four-axis head as the spindle.
+    # The other axes retain their positions during the move.
+    pos = pos+base[len(pos):]
+    return _packed(pos),event,token,mode,tool,power,int(busy),cursor,t_in,_packed(base),serial
+
+
+def sheet_cycle(tape, next_tape, period_s, available, cursor, t_in, base, serial,
+                start, pause, hold, phase, started, completed):
+    """The placed card accepts one workpiece and runs its prepared tapes."""
+    result = 0
+    if start:
+        if phase:
+            result = -2
+        elif started >= available:
+            result = -1
+        else:
+            started += 1
+            phase, serial, hold = 1,-1,0
+            result = 1
+    if pause:
+        if phase:
+            hold = int(not hold)
+            result = 2 if hold else 3
+        else:
+            result = -3
+    pos, event, token, mode, tool, power = base,0,0,0,0,0.
+    if phase:
+        program = tape if phase == 1 else next_tape
+        pos,event,token,mode,tool,power,busy,cursor,t_in,base,serial = prepared_motion(
+            program,0,hold,period_s,cursor,t_in,base,serial)
+        if event == 1:
+            pos,event,token,mode,tool,power,busy,cursor,t_in,base,serial = prepared_motion(
+                program,cursor+1,hold,0.,cursor,t_in,base,serial)
+            if busy:
+                raise RuntimeError("The motion chip did not acknowledge the tape's completion")
+            if phase == 1 and kp.np.frombuffer(next_tape,dtype="<f8",count=1)[0]:
+                phase,serial = 2,-1
+            else:
+                phase = 0
+                completed += 1
+    return (pos,event,token,mode,tool,power,int(bool(phase)),result,
+            cursor,t_in,base,serial,0,0,hold,phase,started,completed)
+
+
+SHEET_JOBS = ("cover","front","rear")
+
+
+def sheet_cutter_cycle(tape,next_tape,period_s,available,cursor,t_in,base,serial,
+                       start,pause,hold,phase,started,completed,select,recipe):
+    """The cutter shares one head between its job slots and keeps stock per slot."""
+    return _slotted_cycle(tape,next_tape,period_s,_lanes(available),cursor,t_in,base,serial,
+                          start,pause,hold,phase,_lanes(started),_lanes(completed),select,recipe)
+
+
+def _slotted_cycle(tape,next_tape,period_s,available,cursor,t_in,base,serial,
+                   start,pause,hold,phase,counts,finished,select,recipe):
+    recipe = int(recipe)
+    selection_result = 0
+    if select:
+        if phase:
+            selection_result = -2
+        else:
+            recipe = (recipe+1) % len(counts)
+            selection_result = 4
+        start = 0
+    cycle = list(sheet_cycle(tape,next_tape,period_s,available[recipe],cursor,t_in,base,serial,
+                             start,pause,hold,phase,counts[recipe],finished[recipe]))
+    counts[recipe],finished[recipe] = cycle[-2:]
+    cycle[-2:] = _packed(counts),_packed(finished)
+    if selection_result:
+        cycle[7] = selection_result
+    return (*cycle,0,recipe)
+
+
+def printer_cycle(tape,next_tape,period_s,consumption,cursor,t_in,base,serial,
+                  start,pause,hold,phase,started,completed,select,recipe,filament):
+    """Share the prepared-tape head while drawing material from one filament spool."""
+    costs,counts = _lanes(consumption),_lanes(started)
+    available = [count+(0 < cost <= filament) for count,cost in zip(counts,costs,strict=True)]
+    cycle = _slotted_cycle(tape,next_tape,period_s,available,cursor,t_in,base,serial,
+                           start,pause,hold,phase,counts,_lanes(completed),select,recipe)
+    return (*cycle,filament-int(costs[cycle[-1]]) if cycle[7] == 1 else filament)
+
+
+def sheet_motion_machine(name, axes, *, panel=False) -> pcb.Machine:
+    """The sheet machines' prepared-tape motion card and job memory."""
+    homing = {"home":(0.,)*axes,"seek_dir":(0,)*axes,"v_seek":(0.,)*axes}
+    motion = motion_chip(axes,homing)
+    motion.kind = "python"
+    motion.source = "fab_chips:prepared_motion"
+    motion.settings = {}
+    motion.bus = ("jobmem",)
+    homing_signals = {"seek","switch","homed","seeking","backing","found","fine"}
+    motion.pins = tuple(pin for pin in motion.pins if pin.name not in homing_signals) + (pcb.Pin("period_s","in",CTRL),)
+    memory = pcb.memory_chip("jobmem",**JOBMEM)
+    machine = pcb.Machine(name,[pcb.Board("motion",[motion,memory])])
+    if panel:
+        cutter = name == "sheet-cutter"
+        motion.source = "fab_chips:sheet_cutter_cycle" if cutter else "fab_chips:sheet_cycle"
+        count = LANES(len(SHEET_JOBS)) if cutter else CTRL
+        motion.pins = tuple(_pins([
+            ("tape","in",TAPE), ("next_tape","in",TAPE), ("period_s","in",CTRL), ("available","in",count),
+            ("pos","out",LANES(axes)), ("event","out",INT), ("token","out",INT), ("tool_mode","out",INT),
+            ("tool_id","out",INT), ("tool_power","out",CTRL), ("busy","out",BIT), ("result","out",INT),
+            ("cursor","state",INT), ("t_in","state",CTRL), ("base","state",LANES(axes)), ("serial","state",INT),
+            ("start","state",BIT), ("pause","state",BIT), ("hold","state",BIT), ("phase","state",INT),
+            ("started","state",count), ("completed","state",count)]))
+        if cutter:
+            motion.pins += (pcb.Pin("select","state",BIT),pcb.Pin("recipe","state",INT))
+        machine.connectors.extend(pcb.Connector(button,f"motion.{button}",f"{name}.button_{button}","panel-control")
+                                  for button in (("start","pause","select") if cutter else ("start","pause")))
+    return machine
+
+
+def printer_machine(*, panel=False) -> pcb.Machine:
+    memory = pcb.memory_chip("jobmem","flash",1024*1024,part="W25Q80BV carrier")
+    if panel:
+        name = "filament-printer"
+        machine = sheet_motion_machine(name,3,panel=True)
+        machine.boards[0].chips[1] = memory
+        motion = machine.chips()["motion"]
+        motion.source = "fab_chips:printer_cycle"
+        motion.pins = tuple(
+            pcb.Pin("consumption","in",LANES(len(PRINT_JOBS))) if pin.name == "available" else
+            pcb.Pin(pin.name,pin.direction,LANES(len(PRINT_JOBS))) if pin.name in {"started","completed"} else pin
+            for pin in motion.pins
+        ) + (pcb.Pin("select","state",BIT),pcb.Pin("recipe","state",INT),pcb.Pin("filament","state",INT))
+        machine.connectors.append(pcb.Connector("select","motion.select",f"{name}.button_select","panel-control"))
+        return machine
+    homing = {"home":(0.,0.,0.),"seek_dir":(0,0,0),"v_seek":(0.,0.,0.)}
+    motion = motion_chip(3,homing)
+    motion.bus = ("jobmem",)
+    return pcb.Machine("filament-printer",[pcb.Board("motion",[motion,memory])])
+
+
+PRINT_VOLUME_M = (.22,.19,.12)  # X, depth and lift in bed-local coordinates.
+PRINT_JOBS = ("knob","bracket")
+PRINT_EXTRUDE = 4             # Tool mode 4 selects the extruder on this controller.
+PRINT_FINISHED = 1            # End of the prepared additive manufacturing tape.
+
+
+def assembler_machine() -> pcb.Machine:
+    A = LANES(3)
+    cam = pcb.Chip("cam", "nodus", _pins([
+        ("job", "in", JOB_HANDLE), ("op", "in", INT), ("request", "in", INT), ("item", "in", INT),
+        ("origin", "in", A), ("speed", "in", CTRL),
+        ("tape", "out", TAPE), ("steps", "out", INT), ("parts", "out", INT)]),
+        source="kpath.toolpath_planner (kpath_toolpath_solver): drill, rivet, pick-place, solder plans",
+        settings={"v_xy": 0.20, "a_xy": 2.0, "v_down": 2.0, "a_down": 30.0, "feed": 0.20}, bus=("jobmem",))
+    mot = motion_chip(3,ASM_HOMING)
     fw = pcb.Chip("firmware", "python", _pins([
         ("home", "in", BIT), ("drill", "in", BIT), ("pick", "in", BIT), ("solder", "in", BIT),
         ("print_", "in", BIT), ("event", "in", INT), ("token", "in", INT), ("at", "in", INT),
@@ -637,7 +883,7 @@ def assembler_machine() -> pcb.Machine:
 def etcher_machine() -> pcb.Machine:
     A = LANES(4)
     cam = pcb.Chip("cam", "nodus", _pins([
-        ("job", "in", INT), ("op", "in", INT), ("request", "in", INT), ("origin", "in", A), ("temp", "in", CTRL),
+        ("job", "in", JOB_HANDLE), ("op", "in", INT), ("request", "in", INT), ("origin", "in", A), ("temp", "in", CTRL),
         ("tape", "out", TAPE), ("steps", "out", INT)]),
         source="kpath.toolpath_planner (kpath_toolpath_solver): UV raster, pump and soak plans",
         settings={"v_door": 40.0, "v_pump": 0.0175, "v_head": 0.10, "a_head": 1.0}, bus=("jobmem",))

@@ -1,0 +1,426 @@
+"""The laboratory's addressed tensor store and native compute worker boards."""
+from dataclasses import asdict
+
+import numpy as np
+
+import board_layout
+import cable_factory
+import connector_bin as cbin
+import crt_bench
+import light_controls
+import pcb
+import print_labels
+import segment_display
+import synth_rack_parts as rack
+from light_table_parts import _machine
+from light_table_scene import Placement
+from room_parts import _box
+
+
+CONNECTOR = "lc-simplex"
+DEPTH = .31
+TENSOR = pcb.Signal("i64", 1, 1, 60.0, "Nodus AbstractTensor handle")
+
+
+def _socket(mesh, pin, at):
+    parts = cbin.lc_adapter(f"{mesh.identity}.{pin}", at, (0, 0, -1), (0, 1, 0), duplex=False, caps=False)
+    parts[1].attributes["compute_fiber_port"] = pin
+    mesh.parts.extend(parts)
+
+
+def _unit(name, label, tool, board_pins, connectors, *, watts, units=2, device=None, banks=()):
+    mesh, (_, y), face = rack.rack_chassis(name, label, label, units=units, depth=DEPTH, rated_w=watts)
+    mesh.parts.append(print_labels.decal(f"{name}.legend", label, (-.15, y, face+.002),
+                                        (1, 0, 0), (0, 0, 1), .004, ink="pad-white"))
+    settings = {"prototype": True, "canvas": "compute"}
+    if device is not None:
+        settings["device"] = device
+    firmware = pcb.Chip("native", "nodus", tuple(pcb.Pin(pin, flow, TENSOR) for pin, flow in board_pins),
+                        source=tool, settings=settings)
+    sockets = [pcb.Connector(pin, f"native.{pin}", f"{name}.{pin}.flange", CONNECTOR)
+               for pin in connectors]
+    design = pcb.Machine(name, [pcb.Board("main", [firmware])], sockets)
+    mesh.parts.append(_box(f"{name}.main", (-.15, y-.025, -.275), (.15, y-.022, .08),
+                           "fr4-laminate", role="circuit-board", pcb_machine=asdict(design)))
+    if banks:
+        for k, (title, pins) in enumerate(banks):
+            row = y+.031*(1-k)
+            for j, pin in enumerate(pins):
+                _socket(mesh,pin,(-.108+.015*j,row,-DEPTH))
+            for j, (x, ink_y, pitch) in enumerate(board_layout.silk_text(title, .163, row, .005)):
+                half = pitch*.5
+                mesh.parts.append(_box(f"{name}.bank_{k}_{j}", (-x-half,ink_y-half,-DEPTH-.00024),
+                                       (-x+half,ink_y+half,-DEPTH-.0002), "print-pad-white", role="panel-ink"))
+    else:
+        for k, pin in enumerate(connectors):
+            _socket(mesh,pin,(-.141+.086*k,y,-DEPTH))
+    return mesh, design
+
+
+PROFILE_FIELDS = (
+    ("frame_ms", "GPU MS", 2), ("shadow_ms", "SHADOW MS", 2), ("triangles_k", "KTRI", None),
+    ("hdr_seconds", "HDR SEC", 2), ("lights", "LIGHTS", None), ("fps", "FPS", 2),
+)
+
+PHONG_UNITS = 5
+LIGHT_UNITS = 6
+
+
+def phong_renderer():
+    from blueprint_machine import fiber_port
+    import lab_instrument as lab
+    name = "phong-renderer"
+    mesh, (_, cy), face = rack.rack_chassis(name, "Marble Studio Phong", "Native Phong drawing and HDR exposure.",
+                                            units=PHONG_UNITS, depth=DEPTH, rated_w=55)
+
+    def panel_print(tag, text, x, y, height):
+        # The native shell draws the Fabricator's silkscreen pixels as ink
+        # patches, so the panel legends need no text atlas at runtime.
+        for index, (px, py, pitch) in enumerate(board_layout.silk_text(text,x,y,height)):
+            half = pitch*.5
+            mesh.parts.append(_box(f"{name}.{tag}_{index}", (px-half,py-half,face+.0002),
+                                   (px+half,py+half,face+.00024), "print-pad-white", role="panel-ink"))
+
+    panel_print("legend","MARBLE STUDIO / PHONG",0,cy+.085,.007)
+    for i, (column, label, dot) in enumerate(PROFILE_FIELDS):
+        x, y = -.157 + (i % 3)*.123, cy + (.056 if i < 3 else .014)
+        digits = segment_display.field(name,column," "*5,x,y,face+.0003,height=.015,colour="blue",column=column)
+        glyph_index = 0
+        for part in digits:
+            if digit := part.attributes.get("seven_segment"):
+                glyph_index = digit["index"]
+            if which := part.attributes.get("segment"):
+                part.attributes["phong_segment"] = (5*i+glyph_index)*8 + ("abcdefg".index(which) if which != "dp" else 7)
+        mesh.parts.extend(digits)
+        mesh.parts.extend(segment_display.window(f"{name}.{column}", (x+.026,y), (.034,.010), face))
+        panel_print(f"{column}_label",label,x+.026,y+.015,.005)
+    controls = []
+    for key, label, x, marks, detents in (
+        ("ev","PREVIEW EV",-.148,("-","+"),()),
+        ("coverage","SHADOWS",-.074,("FAST","FULL"),("Fast","Full")),
+        ("softness","SHADOW FILTER",0.,("HARD","SOFT"),()),
+        ("aa","ANTIALIASING",.074,("OFF","8X"),("Off","2x","4x","8x")),
+        ("renderer","RENDERER",.148,("SDL","LIB"),("SDL","Phong","Library")),
+    ):
+        positions = {"control_positions":list(detents)} if detents else {}
+        attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"law_column":key,
+                 "control_label":label,"control_role":"switch" if positions else "knob",**positions}
+        center = cy-.054
+        parts, lines = lab.knob(name,key,x,center,face+.0006,attrs)
+        controls.append((key,parts[0].identity))
+        mesh.parts.extend(parts)
+        mesh.lines.extend(lines)
+        panel_print(f"{key}_label",label,x,center-.022,.0045)
+        panel_print(f"{key}_left",marks[0],x-.023,center,.0035)
+        panel_print(f"{key}_right",marks[1],x+.023,center,.0035)
+    fiber_port(mesh,"view",(-.068,cy,-DEPTH),(0,0,-1),"phong_view")
+    _socket(mesh,"gpu_work",(.076,cy,-DEPTH))
+    scene = pcb.Chip("scene","nodus",(pcb.Pin("view","in",TENSOR),pcb.Pin("context","out",TENSOR)),
+                     source="nodus.studio.phong.scene")
+    panel_signal = pcb.Signal("f64",1,1,120.,"render control")
+    settings = ("ev","coverage","softness","aa","renderer")
+    shade = pcb.Chip("shade","nodus",(pcb.Pin("context","in",TENSOR),pcb.Pin("linear","out",TENSOR),
+                     pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
+                     source="nodus.studio.phong.raster",settings={"canvas":"phong"})
+    resolve = pcb.Chip("resolve","nodus",(pcb.Pin("linear","in",TENSOR),pcb.Pin("gpu_work","out",TENSOR)),
+                       source="nodus.studio.phong.exposure")
+    panel = pcb.Chip("panel","nodus",(pcb.Pin("sample","in",TENSOR),
+                     *(pcb.Pin(key,"state",panel_signal) for key in settings)),source="nodus.studio.phong.panel")
+    design = pcb.Machine(name,[pcb.Board("main",[scene,shade,resolve,panel],[
+        pcb.Trace("scene.context",("shade.context",)), pcb.Trace("shade.linear",("resolve.linear",)),
+        pcb.Trace("shade.sample",("panel.sample",)),
+        *(pcb.Trace(f"panel.{key}",(f"shade.{key}",)) for key in settings),
+    ])], [pcb.Connector("view","scene.view",f"{name}.view","lc-duplex"),
+          pcb.Connector("gpu_work","resolve.gpu_work",f"{name}.gpu_work.flange",CONNECTOR),
+          *[pcb.Connector(key,f"panel.{key}",part,"panel-control") for key, part in controls]])
+    mesh.parts.append(_box(f"{name}.main",(-.160,cy-.030,-.271),(.160,cy-.027,.095),
+                           "fr4-laminate",role="circuit-board",pcb_machine=asdict(design)))
+    return mesh,design
+
+
+HDR_UNITS = 3
+HDR_MONITOR_UNITS = 3
+HDR_MONITOR_PIXELS = (640, 360)
+
+
+def hdr_processor():
+    import lab_instrument as lab
+
+    name = "hdr"
+    pins = (("linear", "in"), ("accumulator", "out"), ("hdr", "out"))
+    mesh, design = _unit(name, "HDR", "nodus.studio.hdr", pins, tuple(key for key, _ in pins),
+                         watts=30., units=HDR_UNITS)
+    firmware = design.boards[0].chips[0]
+    front = next(part for part in mesh.parts if part.attributes.get("hull") == "front-panel")
+    y, face = front.position[1], DEPTH
+    for key, field, dtype, x, legend, stops in (
+        ("normalization", "manual", "i64", -.06, "NORMALIZE", ("Peak", "Manual")),
+        ("hdr_ev", "trim_ev", "f64", .09, "OUTPUT EV", ()),
+    ):
+        attrs = {"setting": key, "control_label": legend,
+                 "control_role": "switch" if stops else "knob", "control_pointer": f"{name}.pointer_{key}"}
+        if stops:
+            attrs["control_positions"] = list(stops)
+        parts, lines = lab.knob(name, key, x, y+.010, face+.006, attrs)
+        firmware.pins += (pcb.Pin(field, "state", pcb.Signal(dtype, 1, 1, 120., legend)),)
+        design.connectors.append(pcb.Connector(key, f"native.{field}", parts[0].identity, "panel-control"))
+        mesh.parts.extend(parts)
+        mesh.lines.extend(lines)
+        for tag, text, px, py in (("label", legend, x, y-.021),
+                                   ("left", stops[0].upper() if stops else "-", x-.035, y+.009),
+                                   ("right", stops[1].upper() if stops else "+", x+.035, y+.009)):
+            mesh.parts.append(print_labels.decal(f"{name}.{key}_{tag}", text, (px,py,face+.0062),
+                                                (1,0,0), (0,0,1), .0045, ink="pad-white"))
+    capture = lab.push_button(name, "capture", .165, y+.010, face+.006,
+                              {"setting":"capture", "control_label":"Capture still", "control_role":"button"})
+    firmware.pins += (pcb.Pin("capture", "state", pcb.Signal("i64", 1, 1, 120., "Capture one still")),)
+    design.connectors.append(pcb.Connector("capture", "native.capture", capture.identity, "panel-control"))
+    mesh.parts.extend((capture, print_labels.decal(f"{name}.capture_label", "CAPTURE", (.144,y-.021,face+.0062),
+                                                  (1,0,0), (0,0,1), .0045, ink="pad-white")))
+    board = next(part for part in mesh.parts if part.identity == f"{name}.main")
+    board.attributes["pcb_machine"] = asdict(design)
+    return mesh, design
+
+
+def hdr_monitors():
+    import lcd_display
+
+    mesh, (_, cy), face = rack.rack_chassis("hdr-monitors", "Exposure monitors", "Two LC display terminals.",
+                                           units=2*HDR_MONITOR_UNITS, depth=DEPTH, rated_w=30.)
+    boards = []
+    for index, (layer, label) in enumerate((("hdr", "HDR OUTPUT"), ("linear", "LINEAR INPUT"))):
+        name = f"{layer}-monitor"
+        y = cy + (index-.5)*HDR_MONITOR_UNITS*.04445
+        chip = pcb.Chip("native", "nodus", (pcb.Pin("image", "in", TENSOR),),
+                        source=f"nodus.studio.hdr.{layer}_monitor", settings={"prototype": True, "canvas": "compute"})
+        port = f"{mesh.identity}.{layer}_image"
+        board = pcb.Machine(name, [pcb.Board("main", [chip])],
+                            [pcb.Connector("image", "native.image", f"{port}.flange", CONNECTOR)])
+        boards.append(board)
+        _socket(mesh, f"{layer}_image", (-.14,y,-DEPTH))
+        next(part for part in mesh.parts if part.identity == f"{port}.flange").attributes.update(
+            compute_fiber_port="image", compute_fiber_owner=name)
+        mesh.parts.append(_box(f"{name}.main", (-.15,y-.025,-.275), (.15,y-.022,.08),
+                               "fr4-laminate", role="circuit-board", pcb_machine=asdict(board)))
+        mesh.parts.append(print_labels.decal(f"{name}.legend", label, (-.15,y,face+.002),
+                                            (1,0,0), (0,0,1), .0045, ink="pad-white"))
+        parts, lines = lcd_display.lcd_module(name, .058, y, face,
+            pixels=HDR_MONITOR_PIXELS, half=(.096,.054), source=f"rack-{layer}", column="image", layout="tft")
+        mesh.parts.extend(parts)
+        mesh.lines.extend(lines)
+    return mesh, boards
+
+
+def light_machine():
+    import lab_instrument as lab
+    import netplan
+    import network
+    import rest_chip
+    import server_parts
+
+    name = "light"
+    mesh, (_, y), face = rack.rack_chassis(name, "Light", "Optical FIFO and mesh light chamber.",
+                                          units=LIGHT_UNITS, depth=DEPTH, rated_w=35)
+    front, = (part for part in mesh.parts if part.attributes.get("hull") == "front-panel")
+    front.attributes["in_view"] = False
+
+    def panel(part, x, yy, half, material, **attrs):
+        mesh.parts.append(cbin._box(f"{name}.{part}", (x, y+yy, face), half, np.eye(3), material, **attrs))
+
+    panel("hinge", -.182, 0, (.019, .097, .009), "blackened_steel", front_control_face=True)
+    panel("controls", .139, 0, (.062, .097, .009), "black_anodize")
+    panel("top_trim", -.040, .087, (.124, .010, .009), "black_anodize")
+    panel("bottom_trim", -.040, -.087, (.124, .010, .009), "black_anodize")
+    panel("window", -.040, 0, (.124, .077, .003), "clear-glass", role="optical-window", light_surface=2)
+    panel("pull", .062, 0, (.007, .056, .015), "nickel-plate")
+    panel("exposure_controls", .0, -.112, (.200, .016, .009), "black_anodize")
+    budget_controls = []
+    for key, title, x, options in (
+        ("light_limit","LIGHT LIMIT",-.096,["16","32","64","100","500"]),
+        ("exposure_limit","EXPOSURE LIMIT",.058,["1","4","8","16","32","64","100"]),
+    ):
+        attrs = {"control_label":title,"control_role":"switch","setting":key,"law_column":key,
+                 "control_positions":options,"control_pointer":f"{name}.pointer_{key}"}
+        parts, lines = lab.knob(name,key,x,y-.112,face+.009,attrs)
+        budget_controls.append((key,parts[0].identity))
+        mesh.parts.extend(parts)
+        mesh.lines.extend(lines)
+        mesh.parts.append(print_labels.decal(f"{name}.{key}_legend",title,(x+.033,y-.125,face+.0092),
+                                            (1,0,0),(0,0,1),.0038,ink="pad-white"))
+    mesh.parts.append(_box(f"{name}.chamber", (-.162,y-.076,.045), (.082,y+.076,.051),
+                           "black_matte_paint", role="optical-chamber"))
+    mesh.parts.append(_box(f"{name}.drive", (-.141,y-.075,.201), (.010,y-.050,.275),
+                           "aluminium", role="drive-sled", drive={"bay":0, "holds":"chamber-mesh"}))
+    parts, lines = lab.knob(name, "rate", .147, y+.014, face+.009,
+                            {"setting":"rate", "control_label":"Sweep rate",
+                             "control_role":"knob", "control_step":.15})
+    rate = parts[0]
+    mesh.parts.extend(parts)
+    mesh.lines.extend(lines)
+    hold = lab.push_button(name, "hold", .147, y-.041, face+.009,
+                           {"setting":"hold", "control_label":"Hold", "control_role":"button"})
+    link = lab.push_button(name, "link", .147, y-.070, face+.009,
+                           {"setting":"link", "control_label":"Route lookup"},
+                           half=(.006,.004,.002))
+    mesh.parts.extend((hold, link))
+    for key, label, x, yy, size in (("title", "Light", .145, .062, .014),
+                                     ("rate", "RATE", .120, -.013, .004),
+                                     ("hold", "HOLD", .119, -.055, .004),
+                                     ("link", "LINK", .102, -.070, .004),
+                                     ("disk", "MESH DRIVE", -.110, -.087, .004)):
+        for i, (px, py, pitch) in enumerate(board_layout.silk_text(label,x,y+yy,size)):
+            mesh.parts.append(cbin._box(f"{name}.{key}_legend_{i}", (px,py,face+.0092),
+                                       (pitch*.5,pitch*.5,.00002), np.eye(3), "print-pad-white",
+                                       role="panel-ink"))
+    # The installed mesh is a turned calibration optic with a deep central bore.
+    mesh.parts.append(cbin._lathe(f"{name}.calibration_optic", (-.060,y+.012,.218), (.24,.17,1),
+        [(z, radius) for z, radius in ((-.041,.018),(-.040,.030),(-.031,.045),(-.018,.055),
+             (-.008,.052),(.001,.060),(.012,.053),(.025,.036),(.032,.021),(.030,.016),
+             (.003,.012),(-.033,.012),(-.041,.018))],
+        "nickel-plate", role="installed-mesh", light_surface=1, mesh_drive="chamber-mesh", segments=112))
+    _socket(mesh, "ray_in", (-.145,y,-DEPTH))
+    _socket(mesh, "ray_work", (-.100,y,-DEPTH))
+    control_jack = light_controls.control_jack(mesh, (.043,y+.046,-DEPTH))
+    address = netplan.PortAddress(name, "net", network.mac(f"{name}.net"), 10,
+                                 mode="static", ip=netplan.FAB.host(41), prefix=24, gateway=netplan.FAB.gateway)
+    server_parts.fit_rj45(mesh, at=(-.022,y), address=address,
+        services=({"method":"GET", "path":"/phase", "type":"f64", "from":"optical.phase"},))
+
+    optical = pcb.Chip("native", "nodus", (pcb.Pin("ray_in","in",TENSOR), pcb.Pin("ray_work","out",TENSOR),
+        pcb.Pin("route_order","out",rest_chip.ROUTE_ORDER), pcb.Pin("route_reply","in",rest_chip.ROUTE_ORDER),
+        pcb.Pin("hold","in",rest_chip.SIGNALS["bool"]), pcb.Pin("rate","in",rest_chip.SIGNALS["f64"]),
+        pcb.Pin("link","in",rest_chip.SIGNALS["bool"]),
+        pcb.Pin("controls","in",light_controls.SIGNAL),
+        pcb.Pin("source_commands","in",light_controls.PROFILE_COMMAND),
+        *(pcb.Pin(key,"state",rest_chip.SIGNALS["i64"]) for key, _ in budget_controls)),
+        source="nodus.studio.light", bus=("mesh_disk",), settings={"canvas":"compute"})
+    disk = pcb.memory_chip("mesh_disk", "disk", 1 << 30, image="chamber-mesh")
+    network_board = rest_chip.network_board(mesh.attributes["rest_manifest"])
+    phy = network_board.chips[0]
+    phy.pins += (pcb.Pin("optical_order","in",rest_chip.ROUTE_ORDER),
+                 pcb.Pin("optical_reply","state",rest_chip.ROUTE_ORDER))
+    route_traces = [pcb.Trace("native.route_order", ("phy.optical_order",)),
+                    pcb.Trace("phy.optical_reply", ("native.route_reply",))]
+    bus = pcb.Ribbon("nic_link","main",network_board.name,10,
+                     carries={"native.route_order":2,"phy.optical_reply":6}, ground=(1,5,9,10),
+                     part=f"{name}.nic_link")
+    sockets = [
+        pcb.Connector(pin, f"native.{pin}", f"{name}.{pin}.flange", CONNECTOR)
+        for pin in ("ray_in", "ray_work")]
+    sockets.append(pcb.Connector("net","phy.line",f"{name}.net","rj45"))
+    sockets.append(pcb.Connector("controls","native.controls",control_jack.identity,"db25"))
+    sockets.extend(pcb.Connector(key,f"native.{key}",part,"panel-control")
+                   for key, part in (*budget_controls, ("rate",rate.identity), ("hold",hold.identity),
+                                     ("link",link.identity)))
+    design = pcb.Machine(name, [pcb.Board("main", [optical, disk], route_traces),network_board], sockets, ribbons=[bus])
+    mesh.parts.append(_box(bus.part, (-.057,y-.033,-.285), (-.038,y-.008,-.263),
+                           "pvc-grey-light", role="internal-ribbon"))
+    mesh.parts.append(_box(f"{name}.main", (-.173,y-.038,-.265), (.128,y-.035,.035),
+                           "fr4-laminate", role="circuit-board", pcb_machine=asdict(design),
+                           light_ethernet={"card":f"{name}.net", "ip":address.ip, "loopback":address.loopback[1]}))
+    return mesh, design
+
+
+def compute_rack(gpu_count=3, *, power_drop=None):
+    if not 0 <= gpu_count <= 6:
+        raise ValueError("The library panel has six GPU fiber pairs")
+    worker_pins = (("work", "in"), ("completed", "out"))
+    cpu_pins = tuple((f"cpu_{i}_{pin}", flow)
+                     for i in range(6) for pin, flow in (("work", "out"), ("completed", "in")))
+    gpu_pins = tuple((f"gpu_{i}_{pin}", flow)
+                     for i in range(6) for pin, flow in (("work", "out"), ("completed", "in")))
+    order_pins = tuple((f"order_{i}", "in") for i in range(12))
+    banks = tuple((title, tuple(pin for pin, _ in pins)) for title, pins in
+                  (("CPU", cpu_pins), ("GPU", gpu_pins), ("ORDERS", order_pins)))
+    connectors = tuple(pin for _, pins in banks for pin in pins)
+    library, library_board = _unit("tensor_library", "STATE TENSOR LIBRARY", "nodus.volunteer.library",
+        (("control", "in"), ("payload", "in"), ("result", "out"), *cpu_pins, *gpu_pins, *order_pins),
+        connectors, watts=65., units=3, banks=banks)
+    cpu, cpu_board = _unit("cpu_worker", "CPU WORKER", "nodus.volunteer.work.cpu",
+        worker_pins, ("work", "completed"), watts=240.)
+    gpus = [_unit(f"gpu_worker_{i}", f"GPU WORKER {i}", "nodus.volunteer.work",
+                 worker_pins, ("work", "completed"), watts=240., units=4, device=i)
+            for i in range(gpu_count)]
+    phong, phong_board = phong_renderer()
+    light, light_board = light_machine()
+    panel, panel_board = light_controls.panel(DEPTH)
+    hdr, hdr_board = hdr_processor()
+    monitors, monitor_boards = hdr_monitors()
+    workers = [("cpu_0",cpu_board), *((f"gpu_{i}", board) for i, (_, board) in enumerate(gpus))]
+    fibers = [pcb.Cable("phong-renderer.gpu_work", "tensor_library.order_0", slots=4),
+              pcb.Cable("light.ray_work", "tensor_library.order_2", slots=4),
+              pcb.Cable("hdr.accumulator", "linear-monitor.image", slots=2),
+              pcb.Cable("hdr.hdr", "hdr-monitor.image", slots=2)]
+    for tag, board in workers:
+        fibers.extend((pcb.Cable(f"tensor_library.{tag}_work", f"{board.name}.work", slots=4),
+                       pcb.Cable(f"{board.name}.completed", f"tensor_library.{tag}_completed", slots=4)))
+    control_cable = pcb.Cable(f"{light_controls.NAME}.controls", "light.controls", slots=4)
+    bench = pcb.Bench([library_board, *(board for _, board in workers), phong_board, light_board, panel_board,
+                       hdr_board, *monitor_boards],
+                      [*fibers,control_cable])
+    plan = pcb.plan(bench)
+
+    def cords(doc):
+        ends = {(row.get("compute_fiber_owner", row["placement"]), row["compute_fiber_port"]): row
+                for row in doc["nodes"] if row.get("compute_fiber_port")}
+        harness = _machine("compute-links", "Compute optical links", "Dedicated optical fibers for tensor dispatch.")
+        for lane, fifo in enumerate(plan.fifos):
+            if fifo.writer == control_cable.writer:
+                panel_cord = light_controls.harness(doc,fifo)
+                continue
+            writer = ends[tuple(fifo.writer.split("."))]
+            reader = ends[tuple(fifo.reader.split("."))]
+            a, b = (np.asarray(end["reference_position"], dtype=float)
+                    for end in (writer, reader))
+            name = f"link_{lane+1}"
+            for side, at, end in (("a",a,writer),("b",b,reader)):
+                plug = cbin.lc_plug(f"{name}.{side}", at, (0,0,-1), (0,1,0))
+                plug[0].attributes.update(connected_to=end["identity"], direction=[0,0,-1],
+                                          service_connector="lc-plug")
+                for part in plug:
+                    part.attributes["service_cable"] = name
+                harness.parts.extend(plug)
+            reach = .064 + .011*lane
+            route = cable_factory._fillet([
+                a-(0., 0., .027), a-(0., 0., reach), b-(0., 0., reach), b-(0., 0., .027)], .023)
+            harness.parts.append(cbin._tube(name, route, .0023, "fibre-aqua", role="compute-optical-fiber",
+                home_module=CONNECTOR, service_cable=name, compute_fifo={"from": writer["identity"], "to": reader["identity"],
+                    "slots": fifo.slots, "keep": fifo.keep, "medium": "lc-simplex", "wire": "abstract-tensor"}))
+        return [Placement("compute_links", harness, (0., 0., 0.)),
+                Placement("light_controls_link", panel_cord, (0., 0., 0.))]
+
+    return crt_bench.racked_bench(
+        "house-compute-rack", "Laboratory compute rack", "Addressed tensor state and native job workers.",
+        5+LIGHT_UNITS+PHONG_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
+        [[(board.name, gpu)] for gpu, board in gpus] +
+        [[("cpu_worker", cpu)], [("tensor_library", library)], [("phong-renderer",phong)],
+         [("light",light)], [(light_controls.NAME,panel)], [("hdr",hdr)],
+         [("hdr_monitors",monitors)]], [],
+        rack_style="open", keep_order=True, extras=cords, power_drop=power_drop)
+
+
+def installed_compute(graph):
+    """Read the placed boards and cable ends from the assembled house."""
+    boards = {}
+    links = []
+    for node in graph["nodes"]:
+        identity = node["identity"]
+        board = node.get("pcb_machine")
+        if board and any(chip["settings"].get("canvas") in ("compute","phong")
+                         for card in board["boards"] for chip in card["chips"]):
+            boards[identity] = board
+        if fifo := node.get("compute_fifo"):
+            rack = identity.rsplit("/", 2)[0]
+            links.append({**fifo, "cable": identity,
+                          "from": f"{rack}/{fifo['from']}", "to": f"{rack}/{fifo['to']}"})
+    if not boards:
+        return None
+    rack, = {identity.rsplit("/", 2)[0] for identity in boards}
+    light = next((node for node in graph["nodes"] if node.get("light_ethernet")), None)
+    panel = next((node["light_panel_link"] for node in graph["nodes"] if node.get("light_panel_link")), None)
+    if panel:
+        panel = {**panel, **{end:f"{rack}/{panel[end]}" for end in ("from","to")}}
+    return {"identity": rack, "boards": boards, "links": links,
+            "light_panel": panel,
+            "light": {**light["light_ethernet"],
+                      "card": light["identity"].rsplit("/", 1)[0] + "/" + light["light_ethernet"]["card"]} if light else None}

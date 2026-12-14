@@ -2869,19 +2869,20 @@ def _circuit_thermal_capacity(edges: list[dict], node_ids: frozenset[str], node_
     declared = False
     for e in edges:
         material = FLUID_LINE_MATERIALS.get(str(e.get("material", "")))
-        if material is None:
+        if material is None and "wall_thickness_m" not in e:
             continue
         declared = True
         length = _line_length_m(e, node_by_id)
         if length <= 0.0:
             continue
         r = float(e.get("radius", 0.01))
-        wall = float(material.get("wall_thickness_m", 0.0015))
         bore_m3 = math.pi * r * r * length
-        wall_m3 = math.pi * ((r + wall) ** 2 - r * r) * length
         medium = FLUID_MEDIA.get(str(e.get("fluid", default_fluid)), FLUID_MEDIA[default_fluid])
         capacity_j_per_k += bore_m3 * medium["density_kg_m3"] * medium["specific_heat_j_kg_k"]
-        capacity_j_per_k += wall_m3 * material["density_kg_m3"] * material["specific_heat_j_kg_k"]
+        if material is not None:
+            wall = float(e.get("wall_thickness_m",material.get("wall_thickness_m",0.0015)))
+            wall_m3 = math.pi * ((r + wall) ** 2 - r * r) * length
+            capacity_j_per_k += wall_m3 * material["density_kg_m3"] * material["specific_heat_j_kg_k"]
         fluid_m3 += bore_m3
     for nid in node_ids:
         if nid == "powertrain.engine":
@@ -3128,6 +3129,8 @@ def _discover_fluid_circuits(graph: dict[str, Any]) -> list[FluidCircuit]:
             if (volume := _declared_fluid_volume(node_by_id.get(nid, {}))) is not None
         )
         declared_volume_l = sum(volume.volume_m3 for volume in volumes) * 1000.0
+        atmospheric_nodes = [node_by_id[nid] for nid in sorted(node_ids)
+                             if node_by_id.get(nid,{}).get("fluid_boundary")=="atmosphere"]
 
         process_resolved = (
             any(node_by_id.get(nid, {}).get("kind") == "diaphragm-compressor-stage"
@@ -3182,6 +3185,7 @@ def _discover_fluid_circuits(graph: dict[str, Any]) -> list[FluidCircuit]:
             },
             edge_mass_flow_kg_s={str(edge["identity"]): 0.0 for edge in edges},
             process_resolved=process_resolved,
+            supply_pressure_pa=(float(atmospheric_nodes[0]["pressure_pa"]) if atmospheric_nodes else 0.0),
         ))
     return circuits
 

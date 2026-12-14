@@ -99,21 +99,51 @@ class Switch:
     queue: int = 32              # frames a port holds; a full port drops its oldest
     frames: str = "minimal"
     wiring: dict = field(default_factory=dict)    # port number -> "machine.port"
+    fiber_ports: int = 0
+    bridge_copper: int = 0
+    bridge_fiber: int = 0
+    gateway_port: bool = False
+    backbone: bool = False
 
     def __post_init__(self):
         if self.frames not in FRAME_KINDS:
             raise ValueError(f"frames {self.frames!r} not in {FRAME_KINDS}")
 
     def plug(self, port, interface):
-        if not 1 <= port <= self.ports + (1 if self.uplink else 0):
+        if not 1 <= port <= self.port_count:
             raise ValueError(f"{self.name} has no port {port}")
         if port in self.wiring:
             raise ValueError(f"{self.name} port {port} is taken by {self.wiring[port]}")
         self.wiring[port] = interface
 
+    @property
+    def port_count(self):
+        return self.ports+self.fiber_ports+self.bridge_copper+self.bridge_fiber+bool(self.uplink)+self.gateway_port
+
+    def interfaces(self):
+        """Physical interfaces in frame-port order, including the layer-two bridge links."""
+        groups = (("access", "copper", self.ports), ("access", "optical", self.fiber_ports),
+                  ("bridge", "copper", self.bridge_copper), ("bridge", "optical", self.bridge_fiber),
+                  ("uplink", "copper", bool(self.uplink)), ("gateway", "copper", self.gateway_port))
+        number = 0
+        for group, medium, count in groups:
+            for index in range(count):
+                number += 1
+                yield {"number": number, "index": index, "group": group, "medium": medium,
+                       "side": "rear" if group == "gateway" else "front",
+                       "uplink": group in ("uplink", "gateway"),
+                       "backbone_drop": self.backbone and group == "bridge" and medium == "optical" and index == 0,
+                       "wired": self.wiring.get(number, ""), "transport": "nodus-fifo"}
+
     def record(self):
-        return {"name": self.name, "ports": self.ports, "uplink": self.uplink, "queue": self.queue,
-                "frames": self.frames, "wiring": {str(k): v for k, v in sorted(self.wiring.items())}}
+        return {"name": self.name, "ports": self.port_count, "uplink": self.uplink, "queue": self.queue,
+                "frames": self.frames, "wiring": {str(k): v for k, v in sorted(self.wiring.items())},
+                "interfaces": list(self.interfaces())}
+
+
+def standard_switch(name="switch", *, ports=24, backbone=False):
+    return Switch(name, ports=ports, fiber_ports=4, bridge_copper=2, bridge_fiber=4,
+                  gateway_port=True, backbone=backbone)
 
 
 def frame(dst, src, kind, payload: bytes):
@@ -141,13 +171,13 @@ FABRICATOR = (("server", "eth0", 10), ("programmer", "link", 20), ("etcher", "ne
               ("fume", "net", 24), ("pdu", "net", 25))
 
 
-def fabricator_network():
+def fabricator_network(*, disk_image=None, switch_ports=24):
     """(interfaces, switch, server): the fabricator rack's network, each machine on its own switch port."""
     interfaces = [Interface(m, p, f"10.40.0.{host}") for m, p, host in FABRICATOR]
-    switch = Switch("switch", ports=8, uplink=9)
+    switch = standard_switch(ports=switch_ports)
     for k, i in enumerate(interfaces):
         switch.plug(k + 1, f"{i.machine}.{i.port}")
-    server = Server("server", DiskImage("fabricator-os", 8 << 30),
+    server = Server("server", disk_image if disk_image is not None else DiskImage("fabricator-os", 8 << 30),
                     TickPolicy("background", requests_per_tick=8, work_ms_per_tick=4.0),
                     services=("rest", "artefacts", "jobs"))
     return interfaces, switch, server

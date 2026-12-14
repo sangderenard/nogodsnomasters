@@ -93,7 +93,7 @@ def _toggle(identity, name, x, y, face, on, label):
     lean = math.radians(18 if on else -18)
     tip = at + np.array([0.0, math.sin(lean), math.cos(lean)]) * 0.011
     return [cbin._lathe(f"{identity}.{name}", at, AXIS, [[0.0, 0.0], [0.0, 0.0030], [0.0040, 0.0030],
-                                                         [0.0040, 0.0]], "nickel-plate", role="control",
+                                                         [0.0040, 0.0]], "nickel-plate", role="control-button",
                         control_role=name, control_label=label, control_positions=["OFF", "ON"],
                         control_value=int(bool(on)), law_column=name,
                         label_region=synth._label(x, y - 0.0095, face)),

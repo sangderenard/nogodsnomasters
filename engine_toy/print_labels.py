@@ -242,11 +242,12 @@ def _footprint(nodes, part):
     """the fixed panel marks that belong to `part` (its scale ring, a fader's slot and ticks): the legend goes
     below all of them, not just below the part (a knob's skirt sits inside a wider scale; a fader's cap moves)."""
     tail = part["identity"].rsplit(".", 1)[-1]
+    placement = part["identity"].rpartition("/")[0]
     key = tail.split("_", 1)[1] if "_" in tail else tail
     x = part["reference_position"][0]
     out = []
     for n in nodes:
-        if n.get("part_role") not in FOOTPRINT_ROLES:
+        if n.get("part_role") not in FOOTPRINT_ROLES or n["identity"].rpartition("/")[0] != placement:
             continue
         t = n["identity"].rsplit(".", 1)[-1]
         if (t.endswith("_" + key) or ("_" + key + "_") in t) and abs(n["reference_position"][0] - x) < 0.02 \
@@ -264,13 +265,13 @@ def _decals(doc):
     shown = set()
     for n in nodes:
         if n.get("part_role") == "circuit-board" and n.get("board"):
-            boards[n["board"]] = n
+            boards[n["identity"].rpartition("/")[0], n["board"]] = n
     for n in nodes:
         ident, pos, half = n["identity"], np.asarray(n["reference_position"], float), \
             np.asarray(n.get("body_half_extent_m", (0, 0, 0)), float)
         c = n.get("circuit") if isinstance(n.get("circuit"), dict) else None
-        if c and not c.get("member", False) and c.get("board") in boards:
-            board = boards[c["board"]]
+        board = boards.get((ident.rpartition("/")[0], c.get("board"))) if c else None
+        if board is not None and not c.get("member", False):
             top = board["reference_position"][1] + board["body_half_extent_m"][1]
             # the reference designator: on the board, in front of the part (toward +z), reading along x
             at = (pos[0], top, pos[2] + half[2] + 0.0018)

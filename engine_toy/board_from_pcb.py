@@ -37,6 +37,8 @@ PROGRAMMED = ("python", "nodus", "rest", "sympy", "linear")
 #: memory parts: package pins and the pin of each bus line
 MEMORY_PARTS = {
     "23LC1024": (8, {"CS": 1, "MISO": 2, "GND": 4, "MOSI": 5, "SCK": 6, "HOLD": 7, "VCC": 8}),
+    # The printer uses a pin-for-pin DIP-8 carrier for its SOIC-8 serial flash.
+    "W25Q80BV carrier": (8, {"CS": 1, "MISO": 2, "WP": 3, "GND": 4, "MOSI": 5, "SCK": 6, "HOLD": 7, "VCC": 8}),
     "25LC256": (8, {"CS": 1, "MISO": 2, "WP": 3, "GND": 4, "MOSI": 5, "SCK": 6, "HOLD": 7, "VCC": 8}),
 }
 #: the RJ45 jack's contacts for the Ethernet pairs (T568B: 1, 2 transmit, 3, 6 receive)
@@ -102,8 +104,12 @@ def design(machine: pcb.Machine, board_name: str, *, title=""):
     chips = machine.chips()
     here = {c.name for c in board.chips}
     owner = _clock_owner(board)
-    shown = {pcb._split(t.writer) for b in machine.boards for t in b.traces
-             if chips[pcb._split(t.writer)[0]].pin(pcb._split(t.writer)[1]).direction == "state"}
+    # A trace can also drive a state pin, for instance a front-panel ribbon
+    # writing the controls of a stateful Nodus chip.
+    endpoints = {pcb._split(ref) for b in machine.boards for t in b.traces for ref in (t.writer, *t.readers)}
+    panel_controls = {pcb._split(con.pin) for con in machine.connectors if con.kind == "panel-control"}
+    endpoints.update(panel_controls)
+    shown = {(name, pin) for name, pin in endpoints if chips[name].pin(pin).direction == "state"}
     comps, nets = [], {}
 
     def net(name, ref, pad):
@@ -243,22 +249,21 @@ def design(machine: pcb.Machine, board_name: str, *, title=""):
                 net(name, ref, first + k)
                 net(name, cref, cpad)
 
-    # ---- machine connectors on this board: their jacks
+    # ---- board-mounted RJ45 jacks. Panel harnesses terminate at J_IO.
     jacks = 0
     for con in machine.connectors:
         cc, cp = pcb._split(con.pin)
-        if cc not in here:
+        if cc not in here or con.kind != "rj45":
             continue
         jacks += 1
         ref = f"J{sum(board_name in (r.a, r.b) for r in machine.ribbons) + jacks}"
-        if con.kind == "rj45":
-            comps.append(bl.Component(ref, bl.rj45(), f"RJ45 {con.name.upper()}", None, kind="rj45"))
-            for c in conductors(chips[cc].pin(cp)):
-                cref, cpad = pad_of[(cc, c)]
-                net(c, cref, cpad)
-                net(c, ref, RJ45_PINS[c.rsplit("_", 1)[1]])
-            for sh in ("SH1", "SH2"):
-                net("GND", ref, sh)
+        comps.append(bl.Component(ref, bl.rj45(), f"RJ45 {con.name.upper()}", None, kind="rj45"))
+        for c in conductors(chips[cc].pin(cp)):
+            cref, cpad = pad_of[(cc, c)]
+            net(c, cref, cpad)
+            net(c, ref, RJ45_PINS[c.rsplit("_", 1)[1]])
+        for sh in ("SH1", "SH2"):
+            net("GND", ref, sh)
         (written if chips[cc].pin(cp).direction == "in" else read).add((cc, cp))
 
     # ---- what nothing on the board writes or reads: the I/O header (panel, motor drivers)
@@ -267,7 +272,9 @@ def design(machine: pcb.Machine, board_name: str, *, title=""):
         if c.kind == "memory":
             continue
         for p in c.pins:
-            if p.direction == "in" and (c.name, p.name) not in written:
+            if (c.name,p.name) in panel_controls:
+                loose += [(c.name, x) for x in conductors(p)]
+            elif p.direction == "in" and (c.name, p.name) not in written:
                 loose += [(c.name, x) for x in conductors(p)]
             elif p.direction == "out" and (c.name, p.name) not in read:
                 loose += [(c.name, x) for x in conductors(p)]
@@ -295,7 +302,7 @@ def design(machine: pcb.Machine, board_name: str, *, title=""):
     w = 5.0 * math.ceil(1.5 * h / 5.0)
     nets = {k: v for k, v in nets.items() if len(v) > 1}
     return bl.Design(f"{machine.name}-{board_name}", w, h, comps, nets,
-                     title=title or f"{machine.name.upper()} {board_name.upper()}")
+                     title=title or f"{machine.name.upper()} {board_name.upper()}", rules=board.rules)
 
 
 def _size(d, margin):

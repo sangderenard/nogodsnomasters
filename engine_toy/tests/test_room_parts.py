@@ -1,0 +1,387 @@
+import math
+
+import numpy as np
+import pytest
+
+from light_table_scene import Placement, compose, port_landing, yaw
+from part_motion import articulation
+from room_parts import CORE, ROUGH_HEIGHT, ROUGH_WIDTH, hung_door, stud_wall
+
+
+def test_wall_has_a_clear_framed_opening():
+    wall = stud_wall()
+    x0 = wall.document["rough_opening"]["at_m"][0]
+    for part in wall.parts:
+        x, y, z = part.position
+        hw, hh, hd = part.half_extent_m
+        assert not (x+hw > x0+1e-9 and x-hw < x0+ROUGH_WIDTH-1e-9
+                    and y-hh < ROUGH_HEIGHT-1e-9 and abs(z)-hd < CORE/2-1e-9)
+
+
+@pytest.mark.parametrize("swing", (-1, 1))
+def test_placed_door_uses_one_fixed_pin_for_closed_and_open_poses(swing):
+    rotation = yaw(-math.pi/2)
+    seat = (2.43, 0.0, 1.26)
+    pivots = []
+    for angle in (0, 78):
+        door = hung_door(open_deg=angle, swing=swing)
+        at = port_landing(door, "door-frame-seat", seat, rotation)
+        posed = compose([Placement("portal", door, at, rotation)])
+        joints = articulation(posed)["joints"]
+        joint = next(j for j in joints if j["name"] == "portal/hung-door.leaf")
+        assert math.isclose(math.degrees(joint["value"]), angle, abs_tol=1e-9)
+        assert "portal/hung-door.leaf.latch" in joint["parts"]
+        assert "portal/hung-door.strike" not in joint["parts"]
+        pivots.append(joint["origin"])
+        if angle:
+            leaf = next(n for n in posed["nodes"] if n["identity"] == joint["name"])
+            assert swing*(leaf["reference_position"][0]-seat[0]) < -.40
+    assert np.allclose(pivots[0], pivots[1])
+
+
+def test_room_placement_carries_its_contents_and_leaves_other_rooms_out():
+    from building_parts import assemble_rooms, photo_studio
+
+    machine = photo_studio()
+    local = next(n for n in machine.document["nodes"] if n["identity"] == "product_stage/product-stage.top")
+    offset = (5.0, 3.0, 4.0)
+    rotation = yaw(math.pi/2)
+    actual = assemble_rooms([Placement("upper", machine, offset, rotation)]).build_graph()
+    stage = next(n for n in actual["nodes"] if n["identity"] == f"upper/{local['identity']}")
+    assert stage["room_id"] == "upper"
+    assert np.allclose(stage["reference_position"], np.asarray(rotation) @ local["reference_position"] + offset)
+    assert set(actual["rooms"]) == {"upper"}
+    ids = {n["identity"] for n in actual["nodes"]}
+    assert all(edge["a"] in ids and edge["b"] in ids for edge in actual["edges"])
+    barn_doors = [n for n in actual["nodes"] if n.get("part_role") == "barn-door"]
+    assert sum("/key_" in n["identity"] for n in barn_doors) == 8
+    assert sum("/background/" in n["identity"] for n in barn_doors) == 4
+
+
+def test_in_wall_branch_has_a_flat_route_mated_to_both_boxes():
+    from in_wall_parts import CONDUCTORS, in_wall_branch
+    from cable_bake import cable_mesh
+
+    branch = in_wall_branch().build_graph()
+    ports = {p["port_role"]: p for n in branch["nodes"] for p in n.get("ports", ())}
+    assert np.allclose(ports["nm-entry"]["position"], ports["nm-entry-top"]["position"])
+    assert np.allclose(ports["nm-exit"]["position"], ports["nm-entry-bottom"]["position"])
+    assert np.allclose(ports["nm-entry"]["direction"], -np.asarray(ports["nm-entry-top"]["direction"]))
+    assert np.allclose(ports["nm-exit"]["direction"], -np.asarray(ports["nm-entry-bottom"]["direction"]))
+    jacket = next(n for n in branch["nodes"] if n.get("part_role") == "nm-b-jacket")
+    section = jacket["sweep_section_ratio"]
+    radius = jacket["sweep_radius_m"]
+    points = np.asarray(jacket["sweep_points_m"]) + jacket["reference_position"]
+    vertices, normals = cable_mesh(points, radius, 20, section_normal=(0,0,1), section_ratio=section)
+    assert np.isclose(np.ptp(vertices[:, 2]), 2*radius*section)
+    assert np.allclose(np.linalg.norm(normals, axis=1), 1)
+    runs = [e for e in branch["edges"] if e.get("transport_domain") == "electrical"]
+    assert {e["circuit_identity"] for e in runs} == set(CONDUCTORS)
+    assert {e["jacket"] for e in runs} == {jacket["identity"]}
+
+
+def test_expanded_building_mates_every_studio_service_and_owns_its_room_contents():
+    from building_parts import studio_cutaway
+    from studio_service_parts import FLASH_CONTROLS
+
+    doc = studio_cutaway().document
+    nodes = {n["identity"]:n for n in doc["nodes"]}
+    assert set(doc["rooms"]) == {"generator","equipment","photo_studio","dark_studio","stairwell","bathroom","kitchen",
+                                "living_room","bedroom_stairwell","bedroom_west","bedroom_east","master_bedroom",
+                                "garage","rumpus_room","clinical_lab","cellar","office","vestibule","master_bath"}
+    assert {"kicker_left","kicker_right","background","underlight"} <= set(doc["rooms"]["photo_studio"]["contents"])
+    assert "technical_pendant" in doc["rooms"]["equipment"]["contents"]
+    assert {"speaker_left","speaker_right","speaker_shelf"} <= set(doc["rooms"]["equipment"]["contents"])
+    assert all(edge["a"] in nodes and edge["b"] in nodes for edge in doc["edges"])
+    routes = [edge for edge in doc["edges"] if edge.get("raceway")]
+    assert all(nodes[edge["raceway"]]["pipe_run"]["material"]=="PVC" and edge["length_m"]>0 for edge in routes)
+    sync = [edge for edge in routes if edge["circuit_identity"]=="sync"]
+    assert len(sync) == len(FLASH_CONTROLS)
+    power = [edge for edge in routes if edge["circuit_identity"] in ("dimmed_power","flash_power")]
+    assert not ({e["raceway"] for e in sync} & {e["raceway"] for e in power})
+    finishes = {n["material"] for n in doc["nodes"] if n["identity"].startswith("studio_portal/")
+                and n.get("part_role")=="door-finish"}
+    assert finishes == {"white-stucco","black_felt"}
+    stair_door = nodes["stair_portal/door/hung-door.leaf"]
+    assert stair_door["reference_position"][0] < doc["rooms"]["stairwell"]["at_m"][0]
+    assert stair_door["joint"]["value_deg"] == 4
+    stairs=doc["rooms"]["stairwell"]["stairs"]
+    assert stairs["bottom_landing_depth_m"] >= .914
+    assert stairs["top_landing_depth_m"] >= .914
+    assert stairs["width_m"] >= .914 and stairs["clear_headroom_m"] >= 2.032
+    assert stairs["riser_m"] <= .19685 and stairs["going_m"] >= .254
+    assert {"washer","dryer","outside_entry","laundry_shop"} <= set(doc["rooms"]["stairwell"]["contents"])
+    sections = {(n["room_id"],n["separates"]) for n in doc["nodes"] if n.get("part_role")=="section-wall"}
+    assert sections == {("dark_studio","stairwell"),("bathroom","kitchen")}
+    assert len([n for n in doc["nodes"] if n["identity"].startswith("stairwell/laundry_shop/")
+                and n.get("studio_exposure",{}).get("profile")=="fluorescent_cool_white"])==2
+    assert any(n.get("material")=="technical-opal-emitter" for n in doc["nodes"]
+               if n["identity"].startswith("equipment/technical_pendant/"))
+    assert np.isfinite([n["reference_position"] for n in doc["nodes"]]).all()
+    assert {n["room_id"] for n in nodes.values()
+            if n["identity"].startswith(("lab_scope_cabinet/","lab_fabricator_rack/"))}=={"clinical_lab"}
+
+
+def test_pvc_bore_and_atmospheric_vent_use_the_engine_fluid_circuits():
+    from drivetrain_graph import DrivetrainSolver, FluidCircuitInputs
+    from pvc_parts import drain_and_vent
+
+    graph = drain_and_vent().document
+    solver = DrivetrainSolver(graph)
+    circuits = {c.circuit_identity:c for c in solver.fluid_circuits}
+    assert set(circuits) == {"utility-waste","utility-vent"}
+    for circuit in circuits.values():
+        edge, = circuit.edges
+        expected = 1000 * math.pi * edge["radius"]**2 * edge["route_length_m"]
+        assert circuit.pipe_volume_l == pytest.approx(expected)
+    vent = circuits["utility-vent"]
+    assert vent.supply_pressure_pa == 101325
+    vent.pressure_pa = 101825
+    solver.fluid_system.advance(.1, FluidCircuitInputs())
+    assert 101325 < vent.pressure_pa < 101825
+
+
+def test_garage_poses_preserve_panel_lengths_and_move_the_open_door_above_the_aperture():
+    from house_parts import GARAGE_APERTURE, GARAGE_POSES, garage_hinges
+
+    for pose in (*GARAGE_POSES.values(),.33,.61):
+        hinges=np.asarray(garage_hinges(pose))
+        assert np.allclose(np.linalg.norm(np.diff(hinges,axis=0),axis=1),GARAGE_APERTURE/5)
+    assert np.allclose(np.asarray(garage_hinges(0))[:,0],-.055)
+    assert all(y>GARAGE_APERTURE for _,y in garage_hinges(1))
+
+
+def test_house_walk_uses_room_floors_thresholds_and_both_actual_flights():
+    from building_parts import studio_cutaway
+    from house_blueprint import blueprint
+    from house_walk import house_cameras, house_walk
+
+    graph=studio_cutaway().document
+    walk=house_walk(graph)
+    assert walk["spawn"]["floor"]=="rear_path"
+    assert {"bathroom","garage","bedroom_west","bedroom_east"} <= set(walk["floor_surfaces"])
+    assert {entry["id"] for entry in walk["connections"] if entry["kind"]=="stair"} == {
+        "basement_stair","bedroom_stair"}
+    garage=next(entry["door"] for entry in walk["connections"] if entry["id"]=="garage_yard")
+    assert garage["current_pose"]=="open" and set(garage["hinges_xy_m"])=={"closed","vent","open"}
+    assert any("garage_separation/frame/" in box["part"] for box in walk["collision_boxes"])
+    assert any(box["part"]=="bedroom_partition/bedroom-partition.core" for box in walk["collision_boxes"])
+    for stair in ("stairwell","bedroom_stairwell"):
+        assert all(any(n["identity"].startswith(f"{stair}/{fixture}/")
+                       and n.get("studio_exposure",{}).get("power",0)>0 for n in graph["nodes"])
+                   for fixture in ("flight_light","lower_light"))
+    assert np.linalg.norm(walk["outdoor_sun"]["direction"])==pytest.approx(1)
+    plan=blueprint(walk)
+    assert "bedroom_partition/bedroom-partition.core" in plan
+    assert "bedroom-east-shell.floor" in plan and "bathroom-shell.floor" in plan
+    cameras=house_cameras(walk,overhead_azimuth=70,first_person_yaw=90)
+    assert cameras["overhead"]["eye_m"]!=walk["camera"]["overhead"]["eye_m"]
+    player=cameras["first_person"]
+    assert np.subtract(player["target_m"],player["eye_m"])==pytest.approx([1,0,0])
+
+
+def test_house_recipe_builds_a_matching_walk_map_and_site():
+    from building_parts import GRADE, STUDIO_HEIGHT, studio_cutaway
+    from house_blueprint import blueprint
+    from house_config import HousePlan
+    from house_walk import house_walk
+
+    plan=HousePlan(name="Wide house",living_width=6.1,roof_overhang=.62,
+                   windows={"bedroom_west_side":"clerestory","garage_rear":"solid"},
+                   finishes={"living_room":{"floor":"studio-carpet"}},
+                   items={"living_room":[{"name":"shelves","machine":"bookcase","at_m":[1.1,0,-2.1],
+                                          "material":"white-stucco"}]},
+                   omit_beds=["bedroom_east"])
+    graph=studio_cutaway(plan=plan).document
+    nodes={node["identity"]:node for node in graph["nodes"]}
+    for name in ("photo_studio","dark_studio","bathroom","kitchen","living_room","garage"):
+        room=graph["rooms"][name]
+        assert room["size_m"][1]==STUDIO_HEIGHT and room["at_m"][1]==GRADE
+    ground=nodes["living_room/shell/dining-room-shell.floor"]
+    assert ground["material"]=="studio-carpet"
+    assert ground["body_half_extent_m"][0]==pytest.approx(3.05)
+    roof=nodes["bedrooms_roof/gable-roof.rear_deck"]
+    assert roof["body_half_extent_m"][0]==pytest.approx((6.1+plan.stair_width+plan.master_width)/2+.62)
+    glass=[n for n in nodes.values() if n["placement"]=="bedroom_west_exterior"
+           and n.get("part_role")=="window-glazing"]
+    assert len(glass)==2 and all(n["reference_position"][1]>GRADE+STUDIO_HEIGHT+1.72 for n in glass)
+    assert any(n.startswith("garage/shell/garage-shell.rear") for n in nodes)
+    assert not any(n.startswith(("bedroom_east/bed/","garage/shell/garage-shell.rear_glazing")) for n in nodes)
+    assert len([n for n in nodes.values() if n.get("part_role")=="yard-grade"])==11
+    walk=house_walk(graph)
+    assert walk["home_name"]==plan.name and len(walk["site"]["lot_m"])==4
+    lot=walk["site"]["lot_m"]
+    assert lot[2][1]-lot[0][1]==pytest.approx(3*(4.48+plan.setbacks_m[3]+7.30))
+    garden=walk["site"]["garden"]
+    assert lot[1][0]-lot[0][0]>=2*plan.courtyard_width_m+41.
+    courts=garden["courtyards"]
+    assert courts["west_courtyard"]["bounds_xz_m"][1] < graph["rooms"]["generator"]["at_m"][0]
+    assert courts["east_courtyard"]["bounds_xz_m"][0] > (
+        graph["rooms"]["garage"]["at_m"][0]+plan.garage_width)
+    assert all(court["street_wall_height_m"]<1<court["rear_wall_height_m"] for court in courts.values())
+    assert garden["lab_deck_xz_m"][3]-garden["lab_deck_xz_m"][2]==pytest.approx(plan.lab_extension_m)
+    assert sum(n.get("part_role")=="arbor-post" for n in nodes.values())==6
+    assert all(n["material"]=="pine-framing" for n in nodes.values()
+               if n.get("part_role","").startswith("arbor-"))
+    assert {c["id"] for c in walk["connections"] if c["to"]=="private_garden"}=={
+        "west_garden_gate","east_garden_gate"}
+    gates={c["id"]:c["door"] for c in walk["connections"] if c.get("door") and "_court_entry" in c["id"]}
+    assert len(gates)==2 and all(gate["current_deg"]>=90 for gate in gates.values())
+    assert sum(n.get("home_module")=="master-bath-vanity" for n in nodes.values())==2
+    assert any(n.get("home_module")=="walk-in-tub" for n in nodes.values())
+    optics=graph["rooms"]["dark_studio"]
+    assert optics["at_m"][0]+optics["size_m"][0]-graph["rooms"]["master_bath"]["at_m"][0]>1.0
+    assert any(box["item"]=="shelves" and box["material"]=="white-stucco" for box in walk["collision_boxes"])
+    assert "shelves" in blueprint(walk)
+
+
+def test_enclosed_house_keeps_every_cutaway_wall_as_geometry_and_collision():
+    from building_parts import studio_cutaway, studio_house
+    from house_walk import house_walk
+
+    full=studio_house().document
+    section=studio_cutaway().document
+    assert full["view"]=="enclosed" and section["view"]=="cutaway"
+    full_nodes={n["identity"]:n for n in full["nodes"]}
+    section_nodes={n["identity"]:n for n in section["nodes"]}
+    walls=("generator/facade/basement-facade.front","equipment/facade/basement-facade.front",
+           "photo_studio/shell/photo-studio-shell.front","stairwell/structure/stair-and-landing.front",
+           "kitchen/shell/kitchen-shell.front_window","living_room/shell/dining-room-shell.front_window",
+           "garage/shell/garage-shell.front_window")
+    full_walk=house_walk(full)
+    cut_walk=house_walk(section)
+    cut_colliders={box["part"] for box in cut_walk["collision_boxes"]}
+    assert full_walk["floor_surfaces"]==cut_walk["floor_surfaces"]
+    assert {"master_bedroom","master_bath","front_path","vestibule","office",
+            "clinical_lab","rumpus_room","cellar"} <= set(full_walk["room_contracts"])
+    assert full_walk["room_contracts"]["master_bedroom"]["interfaces"]==["master_entry","master_bath"]
+    for wall in walls:
+        assert full_nodes[wall].get("render_primitive") is not False
+        assert section_nodes[wall]["render_primitive"] is False
+        assert section_nodes[wall]["reference_position"]==full_nodes[wall]["reference_position"]
+        assert wall in cut_colliders
+    for prefix in ("bedroom_west/shell/bedroom-west-shell","bedroom_east/shell/bedroom-east-shell"):
+        for suffix in ("front_window_sill","front_window_lintel","front_window_left",
+                       "front_window_right","front_window_glazing_0","ceiling"):
+            part=f"{prefix}.{suffix}"
+            assert full_nodes[part].get("render_primitive") is not False
+            assert part in cut_colliders
+            assert (section_nodes[part].get("render_primitive") is False)==suffix.startswith("front_window")
+    assert "bedroom_stairwell/shell/house-stair-bay.upper_exterior" in cut_colliders
+    assert "bedroom_gallery/bedroom-gallery.ceiling" in cut_colliders
+    assert sum(n.get("part_role")=="gable-wall" for n in full_nodes.values())==12
+    garage=next(link for link in full_walk["connections"] if link["id"]=="garage_yard")
+    assert garage["door"]["current_pose"]=="closed"
+
+
+def test_standalone_room_shell_has_four_walls_and_both_horizontal_faces():
+    from house_parts import domestic_room
+
+    room=domestic_room("standalone",3.8,rear_window="solid").document
+    parts={node["identity"] for node in room["nodes"]}
+    assert {f"shell/standalone-shell.{face}" for face in
+            ("rear","front_window","east","west","floor","ceiling")} <= parts
+
+
+def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_bank():
+    from building_parts import studio_house
+    from crt_law_kit import s
+    from drivetrain_graph import DrivetrainSolver
+    from home_services import available_solar_inputs
+    from house_inventory import house_inventory
+    from house_walk import house_cameras, house_walk
+    from power_chain_law import PARAMS, stage_laws
+
+    doc=studio_house().document
+    nodes={n["identity"]:n for n in doc["nodes"]}
+    edges={e["identity"]:e for e in doc["edges"]}
+    assert not any("/exhaust/exhaust-extractor." in name for name in nodes)
+    assert not any("/wash_drain/" in name for name in nodes)
+    assert nodes["generator/contents/generator/generator.engine"]["reference_position"]==pytest.approx(
+        [-1.02,.21,1.10])
+    assert nodes["outdoor_meter/utility-meter.base"]["reference_position"][1]>3.
+    assert doc["home_utilities"]["power_frame_input"]=="pv_available_a"
+    screen=nodes["yard/garden.generator_screen.core"]
+    assert screen["reference_position"][2]==pytest.approx(.47)
+    assert all(f"yard/utility-court.bin_{i}" in nodes for i in (0,1))
+    walk=house_walk(doc)
+    eye=np.asarray(house_cameras(walk,overhead_azimuth=-16,overhead_elevation=61,
+                                 overhead_distance=108)["overhead"]["eye_m"])
+    center=np.asarray(screen["reference_position"])
+    half=np.asarray(screen["body_half_extent_m"])
+    for terminal in ("engine_exhaust_outlet","floor_extract_outlet"):
+        at=np.asarray(nodes[f"extract/generator-extract.{terminal}"]["reference_position"])
+        for offset in ((-.05,.04,-.05),(.05,.04,-.05),(-.05,.04,.05),(.05,.04,.05)):
+            rim=at+offset
+            hit=rim+(eye-rim)*((center[2]-rim[2])/(eye[2]-rim[2]))
+            assert np.all(np.abs(hit[:2]-center[:2]) < half[:2])
+    assert edges["home-service/battery_charge_positive"]["b"].endswith(".plus")
+    assert edges["home-service/battery_charge_negative"]["b"].endswith(".minus")
+    assert nodes["extract/generator-extract.floor_pickup"]["reference_position"][1]<.02
+    assert nodes["extract/generator-extract.engine_coupling"]["connected_engine"]==(
+        "generator/contents/generator/generator.engine")
+    assert {edges["air/floor_extract"]["a"],edges["air/floor_extract"]["b"]}.isdisjoint(
+        {edges["air/engine_exhaust"]["a"],edges["air/engine_exhaust"]["b"],
+         edges["water/sanitary_vent"]["a"],edges["water/sanitary_vent"]["b"]})
+    assert nodes["water/laundry-sink.body"]["reference_position"][0]>8.65
+    assert edges["water/laundry_waste"]["circuit_identity"]=="floor_waste"
+    trench=doc["trench_contract"]
+    assert trench["covers_installed"]
+    assert {"power","audio","data"}==set(trench["lanes"]["floor"])
+    x0,x1,z0,z1=trench["floor_bounds_xz_m"]
+    bundles=[n for n in nodes.values() if n.get("service_raceway")=="floor-trench.data"]
+    assert any(n["identity"]=="house_fiber/blueprint_strand" for n in bundles)
+    assert any(n["identity"].startswith("house_fiber/trunk_") for n in bundles)
+    for cable in bundles:
+        points=np.asarray(cable["sweep_points_m"])+cable["reference_position"]
+        tray=(np.isclose(points[:,1],-.249) & (points[:,2]>z0) & (points[:,2]<z1))
+        assert np.count_nonzero(tray)>=2
+        assert np.all((points[tray,0]>=x0) & (points[tray,0]<=x1))
+    room_contracts=walk["room_contracts"]
+    for room in ("generator","equipment","laundry","rumpus_room","clinical_lab"):
+        assert any("_trench_cover" in part for part in room_contracts[room]["floor_parts"])
+    sump=edges["water/trench_sump"]
+    assert nodes[sump["b"]]["reference_position"][1]<trench["drain_m"][1]
+    assert all(edges[f"home-service/{edge}"]["circuit_identity"]==medium for edge,medium in (
+        ("den_lab_audio","balanced-audio"),("coax_drop","utility-coax"),
+        ("clinical_lab_data","ethernet"),("lab_backed_bus","isolated-lab-ac")))
+    water=[e for e in edges.values() if e["identity"].startswith("water/")]
+    terminals={node for e in water for node in (e["a"],e["b"])}
+    solver=DrivetrainSolver({"nodes":[nodes[n] for n in terminals],"edges":water})
+    circuits={c.circuit_identity:c for c in solver.fluid_circuits}
+    assert set(circuits)=={"floor_waste","sanitary_vent","potable_supply","rainwater"}
+    assert circuits["sanitary_vent"].supply_pressure_pa==101325.
+    assert len(circuits["rainwater"].edges)==2
+    assert not circuits["potable_supply"].nodes & circuits["rainwater"].nodes
+    daylight=available_solar_inputs(doc,sun_elevation_deg=67,sun_azimuth_deg=155.)
+    night=available_solar_inputs(doc,sun_elevation_deg=-4,sun_azimuth_deg=155.)
+    assert daylight["pv_available_a"]>0 and night["pv_available_a"]==0
+    law=next(eq.rhs for eq in stage_laws()["supply"] if str(eq.lhs)=="bank_a")
+    evaluate=lambda inputs:float(law.xreplace({s(k):v for k,v in (PARAMS|inputs).items()}))
+    assert evaluate(daylight)<evaluate(night)
+    assert evaluate(daylight|{"bank_ocv":PARAMS["cv_v"]})==pytest.approx(0.)
+    assert evaluate({"pv_available_a":1000.})==pytest.approx(-PARAMS["bank_charge_limit_a"])
+    inventory=house_inventory(doc)
+    assert all(not edge["identity"].startswith("home-service/rest/") for edge in inventory["utility_connections"])
+    assert inventory["module_stock"]["roof-pv-panel"]==8
+    panels=[n for n in nodes.values() if n.get("role")=="pv-module" or n.get("part_role")=="pv-module"]
+    assert {p["pv_tracker"]["slope"] for p in panels}=={"front","rear"}
+    assert all(p["reference_position"][1]>9. for p in panels)
+    assert inventory["room_hierarchy"]["laundry"]["water"]["rainwater-cistern"]["part_count"]==1
+    for name,supply in (("photo_studio","studio-panel"),("master_bedroom","house-branch-panel")):
+        assert edges[f"home-service/{name}/line"]["a"]==f"electrical/{supply}.body"
+    assert inventory["module_stock"]["rainwater-cistern"]==1
+    assert inventory["module_stock"]["industrial-laundry-sink"]==1
+
+
+def test_dark_studio_can_switch_ceiling_modes_without_removing_the_laser():
+    from studio_room_parts import dark_studio
+
+    for mode in ("laser","utility"):
+        room=dark_studio(3.14,(1.47,1.69,.035,.24),lighting=mode).document
+        light=[(n["identity"],n["studio_exposure"]) for n in room["nodes"] if n.get("studio_exposure",{}).get("power",0)>0]
+        assert all(name.startswith("amber_ceiling/" if mode=="laser" else "utility_ceiling/") for name,_ in light)
+        assert any(n["identity"].startswith("optics_bench/supply/") for n in room["nodes"])
+        assert any(n.get("emitter",{}).get("coherent") for n in room["nodes"])
+        if mode=="laser":
+            assert light[0][1]["wavelength_nm"]==594

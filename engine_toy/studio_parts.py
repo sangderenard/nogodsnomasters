@@ -100,7 +100,7 @@ DECLARATIONS = ("door_closed_m", "emitter", "optic", "apertures", "context_spher
                 "meter", "indicator",
                 # lit parts (led_parts): an LED's form and colour, a bar meter's scale, the
                 # value a radio button sets on its column
-                "led", "led_ladder", "control_value",
+                "led", "led_ladder", "control_value", "step_drive", "emission_gain",
                 # seven-segment readouts (segment_display): a digit's field and the column it shows, a
                 # segment's letter, a bar's cell
                 "seven_segment", "segment", "bar",
@@ -195,19 +195,18 @@ def studio_part(key: str, machine) -> dict:
             "bodies": bodies, "ports": ports}
 
 
-def studio_part_catalog() -> dict:
+def studio_part_catalog(*, include_instruments: bool = True) -> dict:
     """Every light-table part, and every Studio-chosen variant, as Studio objects."""
     builders = {**{key: build for key, build in ltp.LIGHT_TABLE_PARTS.items()}, **VARIANTS}
-    return {"schema": SCHEMA, "unit": "m", "frame": "Y up, optical axis +Z, origin on the contact face",
+    catalog={"schema": SCHEMA, "unit": "m", "frame": "Y up, optical axis +Z, origin on the contact face",
             "parts": [studio_part(key, build()) for key, build in builders.items()],
             # The programmer is fixed Studio furniture, not a part to take
             # from the optics pile. Its Machine ports are nevertheless the
             # electrical boundary the placed supply and lasers must reach.
-            "programmer": studio_part("stage-programmer", ltp.stage_programmer()),
-            # Bench instruments, like the programmer, are not optics: the
-            # CRT oscilloscope (oscilloscope_parts), its tube drawn from its law.
-            # and the tone generator (tone_generator_parts) that feeds it.
-            "instruments": [studio_part(key, build()) for key, build in instrument_builders().items()]}
+            "programmer": studio_part("stage-programmer", ltp.stage_programmer())}
+    if include_instruments:
+        catalog["instruments"]=[studio_part(key, build()) for key, build in instrument_builders().items()]
+    return catalog
 
 
 def instrument_builders() -> dict:
@@ -230,6 +229,9 @@ def instrument_builders() -> dict:
     import envelope_parts
     import conduit_parts
     import power_room_parts
+    import room_parts
+    import building_parts
+    import in_wall_parts
     import cable_factory
     import midi_parts
     import cv_override
@@ -246,13 +248,17 @@ def instrument_builders() -> dict:
     import server_parts
     import fab_support
     import synth_bench
+    from house_resident import geometry_filter
     found = {**dc_supply_parts.DC_SUPPLY_PARTS, **flash_parts.FLASH_PARTS, **hot_light_parts.HOT_LIGHT_PARTS, **light_modifiers.MODIFIER_PARTS, **photo_cabinet.PHOTO_CABINET_PARTS, **ups_parts.UPS_PARTS, **battery_pack.BATTERY_PACK_PARTS, **car_battery.CAR_BATTERY_PARTS, **chip_programmer.CHIP_PROGRAMMER_PARTS, **fabricator.FABRICATOR_PARTS, **server_parts.SERVER_PARTS, **fab_support.SUPPORT_PARTS, **automator_parts.AUTOMATOR_PARTS, **clock_parts.CLOCK_PARTS, **sequencer_parts.SEQUENCER_PARTS, **beat_parts.BEAT_PARTS, **arp_parts.ARP_PARTS, **fourtrack_parts.FOURTRACK_PARTS, **tape_mixer_parts.TAPE_MIXER_PARTS, **plotter_parts.PLOTTER_PARTS, **modular_parts.MODULAR_PARTS, **envelope_parts.ENVELOPE_PARTS, **conduit_parts.CONDUIT_PARTS, **power_room_parts.POWER_ROOM_PARTS, **cable_factory.CABLE_FACTORY_PARTS, **midi_parts.MIDI_PARTS, **cv_override.CV_PARTS, **synth_bench.SYNTH_BENCH_PARTS, **connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
             **amplifier_parts.AMPLIFIER_PARTS, **lcd_display.LCD_PARTS, **vu_meter_parts.VU_METER_PARTS,
-            **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS}
+            **rack_parts.RACK_PARTS, **crt_bench.BENCH_PARTS, **room_parts.ROOM_PARTS,
+            **building_parts.BUILDING_PARTS, **in_wall_parts.IN_WALL_PARTS}
     # every machine with controls servo'd, its automation port on its back, its back jacks and front controls on
     # boards of their own (routed once, then read back from board_layout.ROUTE_DIR)
-    return {k: (lambda b=b: _with_boards(automation.fit(b()))) for k, b in found.items()}
+    builders = {k: (lambda b=b: _with_boards(automation.fit(b()))) for k, b in found.items()}
+    builders["geometry-filter-los"] = lambda: _with_boards(geometry_filter(with_los_selector=True))
+    return builders
 
 
 def _with_boards(m):

@@ -1,0 +1,314 @@
+"""Reusable residential furniture, room programmes, and yard geometry."""
+import math
+
+import numpy as np
+
+import connector_bin as cbin
+from house_parts import assembled, bookcase, domestic_room, room_light
+from house_lab import glazed_bay, lab_equipment, lab_rack_row, pit_bounds
+from light_table_parts import _machine
+from light_table_scene import Placement, yaw
+from room_parts import _box, hung_door
+
+
+def utility_workbench(*, machine_service=False):
+    m=_machine("utility-bench","Utility workbench","Wood top on a steel frame.")
+    width=.90 if machine_service else .69
+    m.parts.append(_box("utility-bench.top",(-width,.88,-.31),(width,.935,.31),"studio-oak",
+                        machine_service=machine_service))
+    for i,x in enumerate((-.62-(width-.69),.62+(width-.69))):
+        for j,z in enumerate((-.24,.24)):
+            m.parts.append(_box(f"utility-bench.leg_{i}_{j}",(x-.024,0,z-.024),
+                                (x+.024,.88,z+.024),"galvanized-steel"))
+    if machine_service:
+        from print_labels import decal
+
+        m.parts.extend((
+            _box("utility-bench.notebook-cover",(.48,.935,-.129),(.77,.940,.129),"black-nylon"),
+            _box("utility-bench.notebook",(.49,.940,-.123),(.76,.948,.123),"white-enamel",
+                 workbench_notebook=True),
+            _box("utility-bench.notebook-spine",(.48,.940,-.129),(.496,.950,.129),"black-nylon"),
+            decal("utility-bench.notebook-label","CHIP NOTEBOOK",(.625,.948,.063),(1.,0.,0.),(0.,1.,0.),.009,
+                  ink="pad-black"),
+            _box("utility-bench.panel-sketchbook-cover",(.49,.935,.151),(.80,.939,.295),"black-nylon"),
+            _box("utility-bench.panel-sketchbook",(.50,.939,.156),(.79,.948,.289),"white-enamel",
+                 workbench_panel_sketchbook=True),
+            decal("utility-bench.panel-sketchbook-label","PANEL SKETCHBOOK",(.644,.948,.222),
+                  (1.,0.,0.),(0.,1.,0.),.008,ink="pad-black"),
+            _box("utility-bench.circuit-sketchbook",(.18,.936,-.139),(.44,.949,.135),"white-enamel",
+                 workbench_circuit=True),
+            decal("utility-bench.circuit-sketchbook-label","PCB LAYOUT",(.31,.949,.036),
+                  (1.,0.,0.),(0.,1.,0.),.011,ink="pad-black"),
+        ))
+    return m
+
+
+def cold_storage(kind):
+    chest=kind=="chest-freezer"
+    w,h,d=(1.04,.90,.67) if chest else (.79,1.78,.73)
+    m=_machine(kind,kind.replace("-"," ").title(),"Insulated household cold-storage cabinet.")
+    m.parts.append(_box(f"{kind}.body",(-w/2,.033,-d/2),(w/2,h-.056,d/2-.03),
+                        "washer-enamel",role="refrigerated-cabinet",home_module=kind))
+    if chest:
+        m.parts.append(_box(f"{kind}.lid",(-w/2,h-.057,-d/2),(w/2,h,d/2),"white-stucco"))
+        m.parts.append(_box(f"{kind}.handle",(-.13,h-.06,d/2),(.13,h-.028,d/2+.045),"steel-plate"))
+    else:
+        for name,y0,y1 in (("freezer",1.22,h),("fridge",.045,1.21)):
+            m.parts.append(_box(f"{kind}.{name}_door",(-w/2,y0,d/2-.031),(w/2,y1,d/2),
+                                "white-stucco"))
+            m.parts.append(_box(f"{kind}.{name}_handle",(.23,y0+.16,d/2),(.26,y0+.41,d/2+.048),
+                                "galvanized-steel"))
+    return m
+
+
+def sofa():
+    m=_machine("sectional-sofa","Rumpus room sofa","Upholstered three-seat sofa.")
+    for name,lo,hi in (
+        ("base",(-1.20,.08,-.45),(1.20,.37,.45)),("back",(-1.20,.36,-.45),(1.20,.83,-.22)),
+        ("arm_l",(-1.20,.35,-.23),(-.97,.64,.45)),("arm_r",(.97,.35,-.23),(1.20,.64,.45)),
+        ("seat",(-.97,.37,-.22),(.97,.49,.43)),
+    ):
+        m.parts.append(_box(f"sectional-sofa.{name}",lo,hi,"studio-carpet"))
+    return m
+
+
+def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,lab_front,sectioned=False,
+                     sheet_panels=None):
+    left=split_x-entry_x
+    right=right_x-split_x
+    divide=-2.16
+    a,b,c,d=pit_bounds(garage_width)
+    offset=right-garage_width
+    pit=(a+offset,b+offset,c,d)
+    annex=()
+    if lab_front>front:
+        from blueprint_machine import blueprint_machine, ceiling_projector, projection_wall
+        from fabricator import bench_printer
+        from house_compute import compute_rack
+        from house_resident import resident_rack
+        from sheet_metal_parts import brake_station, cutting_station, tone_cover_for_pickup
+        from starter_garage import build_loose_machine
+        from starter_garage_catalogue import INVENTORY
+        rack_row = lab_rack_row(right,front,lab_front)
+        resident_x, resident_z = rack_row["resident_rack"]
+        compute_x, compute_z = rack_row["compute_rack"]
+        wall=_machine("lab-retaining-wall","Front lab retaining wall","Concrete containment past the rumpus room.")
+        wall.parts.append(_box("lab-retaining-wall.west",(-.21,0,front),(0,height,lab_front),
+                               "concrete",role="room-wall",home_module="underground-retaining-wall"))
+        driver = next(entry for entry in INVENTORY if entry.identity == "tool.bit-driver")
+        bench_x, bench_z = right-1.03, lab_front-1.15
+        annex=(Placement("retaining_wall",wall,(0,0,0)),
+               Placement("annex_light",room_light("clinical-annex",power=.80),(right*.53,height,(front+lab_front)/2)),
+               Placement("annex_bench",utility_workbench(machine_service=True),(bench_x,0,bench_z),yaw(math.pi/2)),
+               Placement("bench_printer",bench_printer(),(bench_x,.935,bench_z+.60),yaw(-math.pi/2)),
+               Placement("bit_driver",build_loose_machine(driver,0),(bench_x-.10,.935,bench_z)),
+               Placement("sheet_cutter",cutting_station(sheet_panels),(.68,0,lab_front-.58),yaw(math.pi)),
+               Placement("sheet_brake",brake_station(tone_cover_for_pickup()),(1.72,0,lab_front-.58),yaw(math.pi)),
+               Placement("resident_rack",resident_rack(power_drop=height,geometry_filter_retrofit=any(
+                   cut.workpiece.blank.pattern.part.startswith("geometry-filter.") for cut in sheet_panels or ())),
+                   (resident_x,0,resident_z)),
+               Placement("compute_rack",compute_rack(power_drop=height),(compute_x,0,compute_z)),
+               Placement("blueprint_machine",blueprint_machine(),(right*.52,0,lab_front-.64),yaw(math.pi)),
+               Placement("ceiling_projector",ceiling_projector(),(right*.78,height,lab_front-3.21)),
+               Placement("projection_wall",projection_wall(),(right*.78,1.60,lab_front-.027)))
+    return (
+        Placement("rumpus_room",domestic_room("rumpus-room",left,height=height,back=back,front=front,
+                  interfaces=("west","east"),rear_window="solid",section_front=True,
+                  furnishings=(Placement("sofa",sofa(),(2.12,0,2.42)),)),
+                  (entry_x,0,0)),
+        Placement("clinical_lab",domestic_room("clinical-lab",right,height=height,back=divide,front=lab_front,
+                  interfaces=("west",),rear_window="solid",section_front=True,
+                  ceiling_aperture=pit,
+                  furnishings=(Placement("lab_bench",utility_workbench(),(1.35,0,1.22)),
+                               Placement("lab_freezer",cold_storage("chest-freezer"),(2.28,0,2.97)),
+                               Placement("service_bay",glazed_bay(b-a,d-c,height,sectioned=sectioned),
+                                         (pit[0],0,c)),*lab_equipment(right),*annex)),
+                  (split_x,0,0)),
+        Placement("cellar",domestic_room("cellar",right,height=height,back=back,front=divide,
+                  interfaces=("west","front"),rear_window="solid",
+                  furnishings=(Placement("storage",bookcase(),(right-.79,0,back+.50)),)),
+                  (split_x,0,0)),
+    )
+
+
+def personal_computer():
+    m=_machine("desk-pc","Personal computer","Desktop tower, monitor, keyboard and mouse.")
+    for name,lo,hi,material in (
+        ("tower",(.37,0,-.23),(.58,.39,.09),"black_anodize"),
+        ("monitor",(-.31,.14,-.22),(.25,.47,-.15),"black_matte_paint"),
+        ("screen",(-.29,.16,-.15),(.23,.45,-.147),"display-screen"),
+        ("stand",(-.076,.026,-.195),(.042,.147,-.148),"black_anodize"),
+        ("foot",(-.145,0,-.237),(.12,.026,-.11),"black_anodize"),
+        ("keyboard",(-.26,.001,.018),(.19,.025,.171),"black_matte_paint"),
+        ("mouse",(.247,.001,.056),(.316,.028,.164),"black_anodize"),
+        ("speaker",(-.54,.001,-.197),(-.432,.184,-.077),"black_anodize"),
+        ("drive_dock",(.33,.001,.105),(.55,.041,.164),"galvanized-steel"),
+    ):
+        m.parts.append(_box(f"desk-pc.{name}",lo,hi,material,role="office-computer"))
+    return m
+
+
+def parlor_seat(name,width,*,upholstery="bed-throw"):
+    m=_machine(name,name.replace("-"," ").title(),"Turned feet, upholstered cushions, and a timber frame.")
+    x=width/2
+    for label,lo,hi,finish in (
+        ("frame",(-x,.12,-.35),(x,.35,.35),"door-panel"),
+        ("back",(-x,.34,-.35),(x,.93,-.14),upholstery),
+        ("cushion",(-x+.11,.34,-.13),(x-.11,.48,.335),upholstery),
+        ("left_arm",(-x,.29,-.145),(-x+.105,.65,.31),upholstery),
+        ("right_arm",(x-.105,.29,-.145),(x,.65,.31),upholstery),
+    ):
+        m.parts.append(_box(f"{name}.{label}",lo,hi,finish,role="parlor-seating"))
+    for side in (-1,1):
+        for z in (-.25,.25):
+            m.parts.append(cbin._lathe(f"{name}.foot_{side}_{z}",(side*(x-.09),0,z),(0,1,0),
+                                      [(0,.028),(.036,.036),(.10,.021),(.145,.032)],
+                                      "door-panel",segments=12,role="turned-furniture-foot"))
+    return m
+
+
+def office_furnishings(width,back,front):
+    from print_labels import decal
+    from stock import catalogue_items
+
+    x=width*.52
+    desk_z=back+min(1.21,(front-back)*.36)
+    desk=utility_workbench()
+    catalogue = {key:{"description":part.what,"bin":part.held,"typical":part.typical}
+                 for key,part in catalogue_items().items()}
+    desk.parts.extend((
+        _box("utility-bench.parts-catalogue",(-.60,.935,-.14),(-.34,.950,.10),"entry-door-blue",
+             office_parts_catalogue=catalogue),
+        decal("utility-bench.parts-catalogue-label","PARTS CATALOGUE",(-.47,.951,-.02),
+              (1.,0.,0.),(0.,1.,0.),.010,ink="pad-white"),
+        _box("utility-bench.mail-tray",(.34,.935,-.14),(.65,.942,.14),"black-nylon",office_mail=True),
+        _box("utility-bench.mail-tray-back",(.34,.942,-.14),(.65,.97,-.13),"black-nylon"),
+        _box("utility-bench.mail-tray-left",(.34,.942,-.13),(.35,.96,.14),"black-nylon"),
+        _box("utility-bench.mail-tray-right",(.64,.942,-.13),(.65,.96,.14),"black-nylon"),
+        decal("utility-bench.mail-tray-label","PARTS MAIL",(.495,.943,.105),
+              (1.,0.,0.),(0.,1.,0.),.008,ink="pad-white"),
+    ))
+    chair=parlor_seat("desk-chair",.63,upholstery="studio-carpet")
+    guest=parlor_seat("guest-chair",.54,upholstery="studio-carpet")
+    return (
+        Placement("desk",desk,(x,0,desk_z)),
+        Placement("pc",personal_computer(),(x+.13,.935,desk_z)),
+        Placement("desk_chair",chair,(x,0,desk_z-.69)),
+        Placement("guest_left",guest,(x-.46,0,desk_z+.81),yaw(math.pi)),
+        Placement("guest_right",guest,(x+.46,0,desk_z+.81),yaw(math.pi)),
+        Placement("couch",parlor_seat("office-couch",min(1.63,width-.30)),
+                  (width*.46,0,front-.43),yaw(math.pi)),
+    )
+
+
+def vestibule(width,back,front,height):
+    shell=_machine("vestibule-shell","Vestibule shell","Weather lobby with a street-facing door.")
+    shell.parts.append(_box("vestibule-shell.floor",(0,-.15,back),(width,0,front),"studio-oak"))
+    shell.parts.append(_box("vestibule-shell.ceiling",(0,height,back),(width,height+.13,front),"white-stucco"))
+    shell.parts.append(_box("vestibule-shell.east",(width,0,back),(width+.13,height,front),"house-plaster"))
+    x=(width-1.04)/2
+    for name,a,b,y in (("left",0,x,0),("right",x+1.04,width,0),("head",x,x+1.04,2.18)):
+        shell.parts.append(_box(f"vestibule-shell.front_{name}",(a,y,front),(b,height,front+.13),
+                                "house-plaster",cutaway_hidden=True))
+    door=hung_door(finish_faces=("entry-door-blue","white-stucco"))
+    for part in door.parts:
+        part.attributes["cutaway_hidden"]=True
+        if part.part_role=="door-leaf":
+            part.attributes["door_lock"]={"action":"unlock","locked":False}
+    decoration=_machine("vestibule-decoration","Parlor decorations","Framed art and a waiting room runner.")
+    decoration.parts.extend((
+        _box("vestibule-decoration.runner",(width*.39,.003,back+.34),(width*.61,.011,front-.57),"bed-throw"),
+        _box("vestibule-decoration.picture_frame",(width-.015,1.31,back+.75),(width,1.95,back+1.47),"door-panel"),
+        _box("vestibule-decoration.picture",(width-.02,1.377,back+.807),(width-.014,1.88,back+1.41),"bath-tile"),
+    ))
+    sofa_z=(back+front)/2+.31
+    parts=[Placement("shell",shell,(0,0,0)),Placement("front_door",door,(x+1.04,0,front),yaw(math.pi)),
+           Placement("light",room_light("vestibule"),(width/2,height,(back+front)/2)),
+           Placement("decoration",decoration,(0,0,0)),
+           Placement("east_settee",parlor_seat("parlor-settee",1.44),(width-.40,0,sofa_z),yaw(-math.pi/2))]
+    if width>=2.75:
+        parts.append(Placement("west_settee",parlor_seat("parlor-settee",1.44),(.40,0,sofa_z),yaw(math.pi/2)))
+    return assembled("vestibule","Vestibule",parts,
+                     room={"size_m":[width,height,front-back],"level":"ground","contents":[p.name for p in parts]})
+
+
+def ensuite(width,depth,height):
+    m=_machine("master-bath","Master bath","Two vanities, a stone shower, and a walk-in tub.")
+    sx=width-1.10
+    door_left=(width-1.04)/2
+    m.parts.extend((
+        _box("master-bath.floor",(0,0,0),(width,.009,depth),"bath-tile"),
+        _box("master-bath.east",(width-.043,0,0),(width,height,depth),"house-plaster",role="room-wall"),
+        _box("master-bath.shower_tray",(sx,.011,1.13),(width-.07,.075,2.53),"reference-gray",role="stone-shower"),
+        _box("master-bath.shower_stone",(width-.110,.071,1.11),(width-.047,2.18,2.53),"reference-gray",
+             role="stone-shower",home_module="stone-shower"),
+        _box("master-bath.shower_screen",(sx-.014,.068,1.62),(sx,2.06,2.52),"clear-glass",role="shower-screen"),
+        _box("master-bath.toilet",(width-.70,.014,.19),(width-.19,.41,.76),"bath-porcelain"),
+        _box("master-bath.tub_base",(.11,.034,1.10),(.89,.177,2.59),"bath-porcelain",role="walk-in-tub",
+             home_module="walk-in-tub"),
+        _box("master-bath.tub_far",(.11,.159,1.10),(.20,.64,2.59),"bath-porcelain"),
+        _box("master-bath.tub_foot",(.19,.159,2.48),(.89,.64,2.59),"bath-porcelain"),
+        _box("master-bath.tub_back",(.19,.159,1.10),(.89,.64,1.22),"bath-porcelain"),
+        _box("master-bath.tub_side_front",(.81,.159,1.22),(.89,.64,1.65),"bath-porcelain"),
+        _box("master-bath.tub_side_rear",(.81,.159,2.12),(.89,.64,2.48),"bath-porcelain"),
+        _box("master-bath.tub_door",(.822,.159,1.65),(.89,.632,2.12),"bath-porcelain",
+             role="tub-access-leaf",joint={"type":"revolute","axis":[0,1,0],"limit_deg":[0,92],
+             "action":"open","value_deg":0,"origin_offset":[0,-.20,-.235]}),
+        _box("master-bath.tub_seat",(.20,.33,1.22),(.81,.369,1.58),"bath-porcelain"),
+    ))
+    for i,x in enumerate((.54,1.39)):
+        m.parts.extend((
+            _box(f"master-bath.vanity_{i}",(x-.35,0,.10),(x+.35,.83,.59),"studio-oak",
+                 role="vanity",home_module="master-bath-vanity"),
+            cbin._lathe(f"master-bath.basin_{i}",(x,.829,.355),(0,1,0),
+                        [(0,.053),(0,.20),(.075,.218),(.075,.188),(.031,.052)],"bath-porcelain",
+                        segments=32,role="basin"),
+            _box(f"master-bath.mirror_{i}",(x-.30,1.03,.036),(x+.30,1.84,.055),"aluminum_mirror"),
+            cbin._tube(f"master-bath.tap_{i}",[(x,.83,.14),(x,1.045,.14),(x,1.045,.233)],
+                       .013,"nickel-plate",role="faucet"),
+        ))
+    for label,a,b,y in (("left",0,door_left,0),("right",door_left+1.04,width,0),
+                        ("head",door_left,door_left+1.04,2.18)):
+        m.parts.append(_box(f"master-bath.front_{label}",(a,y,depth),(b,height,depth+.13),
+                            "house-plaster",role="room-wall"))
+    door=hung_door(open_deg=0)
+    parts=[Placement("shell",m,(0,0,0)),Placement("entry",door,(door_left+1.04,0,depth),yaw(math.pi)),
+           Placement("light",room_light("ensuite"),(width/2,height,depth/2))]
+    return assembled(m.identity,m.label,parts,
+                     room={"size_m":[width,height,depth],"level":"upper","contents":[p.name for p in parts]})
+
+
+def front_drive(machine,garage_edge,grade,east_setback,front_z):
+    """Connected driveway slabs along the side exit and a quarter turn toward the lot front."""
+    radius=min(2.08,max(.16,.54*east_setback))
+    half=min(1.43,.39*east_setback)
+    start_x,z=garage_edge+max(.35,half/2),-.525
+    path=[(garage_edge,z)]
+    path.extend((start_x+radius*math.sin(a),z+radius*(1-math.cos(a)))
+                for a in np.linspace(0,math.pi/2,9))
+    path.append((path[-1][0],front_z))
+    for index,(start,end) in enumerate(zip(path,path[1:])):
+        a,b=np.asarray(start),np.asarray(end)
+        t=(b-a)/np.linalg.norm(b-a)
+        center=(a+b)/2
+        along=(t[0],0,t[1])
+        across=(-t[1],0,t[0])
+        m=.0 if index==0 else .085
+        name="driveway" if index==0 else f"driveway_{index:02d}"
+        machine.parts.append(cbin._box(f"{machine.identity}.{name}",(center[0],grade+.014,center[1]),
+                         (np.linalg.norm(b-a)/2+m,.012,half),(along,(0,1,0),across),
+                         "yard-paver",role="driveway-slab"))
+    return path
+
+
+def driveway_wall(x,back,front):
+    m=_machine("driveway-wall","Brick driveway wall","Low masonry screen along the side of the back yard.")
+    m.parts.append(_box("driveway-wall.mortar",(x-.11,0,back),(x+.11,.84,front),"rear-masonry-mortar"))
+    for row in range(7):
+        for i,z in enumerate(np.arange(back-(row%2)*.18,front,.36)):
+            a,b=max(back,z),min(front,z+.35)
+            if b>a:
+                m.parts.append(_box(f"driveway-wall.brick_{row}_{i}",(x-.124,.006+row*.12,a),
+                                     (x+.124,.119+row*.12,b),f"rear-masonry-{(i+row)%3}"))
+    m.parts.append(_box("driveway-wall.coping",(x-.15,.84,back),(x+.15,.895,front),"reference-gray"))
+    return m

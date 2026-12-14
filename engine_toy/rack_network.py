@@ -78,7 +78,7 @@ def _jack(doc, placement, ident_end):
     mouth = np.asarray(nodes[f"{house['identity']}.mouth"]["reference_position"], float)
     out = mouth - centre
     out /= np.linalg.norm(out)
-    return mouth + out * 0.0001, out
+    return mouth + out * 0.0001, out, house["identity"]
 
 
 def cabling(doc, *, plan=network.FABRICATOR, panel="patch", switch="switch"):
@@ -89,8 +89,8 @@ def cabling(doc, *, plan=network.FABRICATOR, panel="patch", switch="switch"):
     lane_z = min(float(n["reference_position"][2]) - float(n.get("body_half_extent_m", (0, 0, 0))[2])
                  for n in doc["nodes"] if n.get("hull") == "back-panel") - 0.06      # behind the deepest back
     for k, (machine, port, _host) in enumerate(plan):
-        at, out = _jack(doc, machine, f".{port}")
-        r_at, r_out = rear[k]
+        at, out, source = _jack(doc, machine, f".{port}")
+        r_at, r_out, destination = rear[k]
         lane_x = 0.170 + 0.008 * k
         z = lane_z - 0.006 * k
         route = [at + out * 0.06, (lane_x, at[1], z), (lane_x, r_at[1] - 0.010, z),
@@ -98,17 +98,17 @@ def cabling(doc, *, plan=network.FABRICATOR, panel="patch", switch="switch"):
         name = f"net_{machine}"
         cables.append(cf.build(cf.CableSpec(
             name, cf.Conductor(name, 24, "blue"),
-            (cf.End("rj45-plug", tuple(at), tuple(out), f"{machine}.{port}"),
-             cf.End("rj45-plug", tuple(r_at), tuple(r_out), f"{panel}.rear_{k + 1}")),
+            (cf.End("rj45-plug", tuple(at), tuple(out), f"{machine}.{port}",service_port=source),
+             cf.End("rj45-plug", tuple(r_at), tuple(r_out), f"{panel}.rear_{k + 1}",service_port=destination)),
             route=route)))
-        f_at, f_out = _jack(doc, panel, f".front_{k + 1}")
-        s_at, s_out = _jack(doc, switch, f".port_{k + 1}")
+        f_at, f_out, panel_port = _jack(doc, panel, f".front_{k + 1}")
+        s_at, s_out, switch_port = _jack(doc, switch, f".port_{k + 1}")
         reach = 0.045 + 0.004 * k
         name = f"patch_{k + 1}"
         cables.append(cf.build(cf.CableSpec(
             name, cf.Conductor(name, 24, "yellow"),
-            (cf.End("rj45-plug", tuple(f_at), tuple(f_out), f"{panel}.front_{k + 1}"),
-             cf.End("rj45-plug", tuple(s_at), tuple(s_out), f"{switch}.port_{k + 1}")),
+            (cf.End("rj45-plug", tuple(f_at), tuple(f_out), f"{panel}.front_{k + 1}",service_port=panel_port),
+             cf.End("rj45-plug", tuple(s_at), tuple(s_out), f"{switch}.port_{k + 1}",service_port=switch_port)),
             route=[f_at + f_out * reach + Y * 0.004, s_at + s_out * reach - Y * 0.004])))
     harness = cf.Harness("network_cables", cables)
     return [Placement("network_cables", harness.machine("Network cables"), (0.0, 0.0, 0.0))]

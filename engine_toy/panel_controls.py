@@ -60,6 +60,7 @@ POT16_CAN, POT16_BASE = (0.008, 0.0072), 0.0013
 FADER_BODY_END, FADER_BODY_HALF_W, FADER_BODY_DEPTH, FADER_SCREW_BEYOND = 0.0088, 0.0045, 0.0074, 0.0062
 #: a D-shaft's flat: how far from the axis (6 mm shaft, 4.5 mm across the flat)
 D_FLAT = 0.0015
+SHAFT_BASE = 0.0052
 KNOB_STYLES = ("skirted", "fluted")
 GRIP_TEETH = 36
 FLUTES = 12
@@ -166,16 +167,32 @@ def _pointer_direction(doc, knob):
     return along / np.linalg.norm(along), pointer
 
 
+def knob_frame(doc, node):
+    """Panel landing, outward axis and the key's orientation for a placed pot."""
+    import numpy as np
+
+    n,u = _frame(node["drum_axis"])
+    face = np.asarray(node["reference_position"],np.float64) - n * float(node["drum_length_m"])*.5
+    along,pointer = _pointer_direction(doc,node)
+    return face,n,u if along is None else along,pointer
+
+
+def pot_shaft(identity, face, axis, key_axis, height, diameter, kind):
+    """The exposed end of the existing panel pot."""
+    top = height-.003
+    radius = diameter*.5
+    options = ({"lathe_flat_m":D_FLAT} if kind == "D" else
+               {"lathe_lobes":[radius-.00025,0.],"lathe_smooth":False})
+    return _lathe(identity,face,axis,key_axis,
+                  [(SHAFT_BASE,0.),(SHAFT_BASE,radius),(top-.0003,radius),
+                   (top,radius-.0003),(top,0.)],"steel-plate",segments=36 if kind == "knurl18" else 32,**options)
+
+
 def _knob_dress(doc, node):
     import numpy as np
-    n, _u = _frame(node["drum_axis"])
+    face,n,u,pointer = knob_frame(doc,node)
     R, H = float(node["drum_radius_m"]), float(node["drum_length_m"])
     centre = np.asarray(node["reference_position"], np.float64)
-    face = centre - n * 0.5 * H
-    along, pointer = _pointer_direction(doc, node)
-    if along is None:
-        along = _u
-    u = along                                   # the knob's frame turns with it: u is its pointer
     v = np.cross(n, u)
     shaft_d, kind, bush_d, nut_af, nut_t, set_thread = POTS[node.get("pot", DEFAULT_POT)]
     style = node.get("knob_style", "skirted")
@@ -197,14 +214,9 @@ def _knob_dress(doc, node):
                          (nut_t, bush_r), (0, bush_r)], "nickel-plate", segments=6, lathe_smooth=False,
                         lathe_phase_deg=30.0))
     shaft_top = H - 0.003
-    shaft_kw = ({"lathe_flat_m": D_FLAT} if kind == "D" else
-                {"lathe_lobes": [sr - 0.00025, 0.0], "lathe_smooth": False})
     # the flat faces the set screw: the knob's -v side, its frame's u turned
     flat_u = -v
-    parts.append(_lathe(f"{ident}.pot_shaft", face, n, flat_u,
-                        [(0.0052, 0), (0.0052, sr), (shaft_top - 0.0003, sr), (shaft_top, sr - 0.0003),
-                         (shaft_top, 0)], "steel-plate",
-                        segments=36 if kind == "knurl18" else 32, **shaft_kw))
+    parts.append(pot_shaft(f"{ident}.pot_shaft",face,n,flat_u,H,shaft_d,kind))
     # ---- the knob: its body (the node itself), keyed bore, skirt, grip
     cb_r, cb_h = corner + 0.0004, nut_t + 0.0012          # the counterbore over the nut
     bore_top = shaft_top + 0.0001

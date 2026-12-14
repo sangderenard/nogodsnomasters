@@ -1,0 +1,630 @@
+"""Room-sized Machine Sim assemblies and their site placement."""
+import math
+
+import connector_bin as cbin
+from flash_parts import monolight
+from home_services import DRAIN_STACK_XZ, FLOOR_DRAIN_XZ, HUB_STACKS, install_home_services
+from house_garden import gardens, lot_bounds, utility_court
+from house_trenches import install_trenches
+from hot_light_parts import fresnel
+from house_config import HousePlan, customize_room
+from house_program import (basement_program, ensuite, front_drive, office_furnishings, vestibule)
+from house_lab import dyno_train, lab_rack_row, pit_bounds
+from house_parts import (
+    FLOOR_DEPTH, HOUSE_BACK, HOUSE_FRONT, add_room_wall, bathroom, bedroom_partition, domestic_room,
+    bookcase, dining_table, exterior_wall, garage, pitched_roof, room_light, service_floor, shop_light,
+)
+from in_wall_parts import BOX_HEIGHT, BOX_WIDTH, in_wall_branch
+from light_modifiers import hung_head, softbox
+from light_table_parts import _machine, tripod_light_stand
+from light_table_scene import Placement, compose, yaw
+from modular_assembly import AssembledMachine
+from power_room_parts import (
+    CUTAWAY_DEPTH, CUTAWAY_DIVIDER, CUTAWAY_HEIGHT, CUTAWAY_LEFT, CUTAWAY_RIGHT,
+    power_room,
+)
+from room_parts import _box
+from studio_room_parts import (
+    DARK_BACK, DARK_DEPTH, DARK_FRONT, DARK_WIDTH, LANDING_WIDTH, dark_studio, fixture_source,
+    floor_opening, party_wall, product_stage, stairs_and_landing, straight_flight, studio_flash,
+    studio_camera_head, technical_pendant,
+)
+
+GRADE = CUTAWAY_HEIGHT + .16
+STUDIO_HEIGHT = 3.14
+PHOTO_SLEEVE = (4.54,4.96,.032,.365)
+SIGNAL_SLEEVE = (1.47,1.69,.035,.24)
+HOUSE_SUN = {"direction":[-.32,-.88,-.35],"color_linear":[1.55,1.42,1.22]}
+EQUIPMENT_SHELL = {"floor_right", "carpet", "rear_right", "return_right",
+                   "studio_ceiling", "cut_base_right"}
+EQUIPMENT_CONTENTS = {"synth_rack", "scope_cabinet", "fabricator_rack", "photo_cabinet",
+                      "lamp_table", "leg_lamp", "tungsten_feed"}
+
+
+def _assembled(identity, label, document, **metadata):
+    document.update(identity=identity, label=label, automation=False, **metadata)
+    return AssembledMachine(identity, label, label, document)
+
+
+def _owner(identity):
+    placement, _, part = identity.partition("/")
+    if placement in {"partition", "portal"} or part.startswith("power-room-conduit.load"):
+        return "basement_services"
+    if (placement in EQUIPMENT_CONTENTS or placement.startswith("baffle_")
+            or part.rpartition(".")[2] in EQUIPMENT_SHELL
+            or part.startswith(("power-room-wall.outlet_", "power-room-conduit.branch_",
+                                "power-room-conduit.cord_"))):
+        return "equipment"
+    return "generator"
+
+
+def _hub_stack_openings(machine,name,width,bottom,top,back,front,material):
+    positions=[(x-CUTAWAY_LEFT,z) for x,z in HUB_STACKS]
+    divisions=[0.,*((a[0]+b[0])/2 for a,b in zip(positions,positions[1:])),width]
+    for i,(x,z) in enumerate(positions):
+        clearance=.054
+        floor_opening(machine,f"{name}_{i}",(divisions[i],divisions[i+1],bottom,top,back,front),
+                      (x-clearance,x+clearance,z-clearance,z+clearance),material)
+
+
+def basement_rooms(*, door_open_deg=78.0, cable_paths=None, stair_access=False, studio_service=False,
+                   technical_work=False,lab_racks=None,rear_draft=None):
+    """Package the existing utility, rack and cable assembly at room-local origins."""
+    source = power_room(cutaway=True, door_open_deg=door_open_deg, cable_paths=cable_paths).document
+    lab_racks=lab_racks or {}
+    relocated=set()
+    for key,(target_x,target_z) in lab_racks.items():
+        selected=[n for n in source["nodes"] if n["identity"].startswith(key+"/")
+                  and not n["identity"].startswith(key+"/speaker_")]
+        if not selected:
+            continue
+        ids={n["identity"] for n in selected}
+        relocated.update(ids)
+        if key == "scope_cabinet":
+            from crt_bench import cabinet_bench
+            rack = cabinet_bench(power_drop=CUTAWAY_HEIGHT,speakers=False,binder=True,live_lcd=True,rear_draft=rear_draft)
+        else:
+            from fabricator import fabricator_rack
+            rack = fabricator_rack(power_drop=CUTAWAY_HEIGHT)
+        contents = compose([Placement(key,rack,(0,0,0))])
+        for node in contents["nodes"]:
+            node["home_room"] = "clinical_lab"
+        yield Placement(f"lab_{key}",_assembled(key,rack.label,contents),(target_x,0,target_z))
+    groups = {"generator": ("Generator room", CUTAWAY_LEFT, CUTAWAY_DIVIDER - CUTAWAY_LEFT),
+              "equipment": ("Equipment room", CUTAWAY_DIVIDER, CUTAWAY_RIGHT - CUTAWAY_DIVIDER),
+              "basement_services": ("Basement party wall and services", CUTAWAY_DIVIDER, None)}
+    ownership = {node["identity"]: _owner(node["identity"]) for node in source["nodes"]}
+    for name, (label, x, width) in groups.items():
+        nodes = [node for node in source["nodes"] if ownership[node["identity"]] == name]
+        removed = {n["identity"] for n in nodes if n["identity"].startswith((
+            "exhaust/","meter/","conduit/power-room-conduit.mast","conduit/power-room-conduit.service"))}
+        removed.update(relocated)
+        if lab_racks:
+            removed.update(n["identity"] for n in nodes if n["identity"].startswith((
+                "conduit/power-room-conduit.cord_1","conduit/power-room-conduit.cord_2")))
+        if name == "equipment":
+            lamp_feed = {key: f"contents/{value}" if key in ("source", "destination") else value
+                         for key, value in source["lamp_feed"].items()}
+            if stair_access:
+                removed.add("shell/cutaway-shell.return_right")
+            if studio_service:
+                removed.add("shell/cutaway-shell.studio_ceiling")
+            for side in ("left","right"):
+                removed.update(n["identity"] for n in nodes
+                               if n["identity"].startswith(f"scope_cabinet/speaker_{side}/"))
+        else:
+            lamp_feed = None
+            if name == "generator":
+                removed.update(n["identity"] for n in nodes
+                               if n["identity"].startswith("shell/cutaway-shell.utility_ceiling_"))
+                removed.add("shell/cutaway-shell.floor_left")
+        inside = {n["identity"] for n in nodes} - removed
+        edges = [edge for edge in source["edges"] if edge["a"] in inside and edge["b"] in inside]
+        nodes = [n for n in nodes if n["identity"] in inside]
+        contents = _assembled(f"{name}-contents", label, {"nodes": nodes, "edges": edges})
+        placements = [Placement("contents", contents, (-x,0,0))]
+        if width is not None:
+            facade=_machine("basement-facade","Basement facade","Exterior wall at the basement perimeter.")
+            finish="utility-plaster" if name=="generator" else "white-stucco"
+            add_room_wall(facade,"front",width,0,CUTAWAY_DEPTH,0,CUTAWAY_HEIGHT,finish,cutaway_hidden=True)
+            placements.append(Placement("facade",facade,(0,0,0)))
+        if name == "generator":
+            roof=_machine("utility-vent-roof","Utility vent roof opening","Sanitary vent penetration in the rear chase.")
+            _hub_stack_openings(roof,"section",width,CUTAWAY_HEIGHT,CUTAWAY_HEIGHT+.15,-.115,
+                                CUTAWAY_DEPTH,"utility-plaster")
+            floor=_machine("generator-floor","Generator hub slab","Slab with a floor-drain opening.")
+            dx,dz=FLOOR_DRAIN_XZ
+            dx-=x
+            floor_opening(floor,"deck",(0,width,-.15,0,0,CUTAWAY_DEPTH),
+                          (dx-.044,dx+.044,dz-.044,dz+.044),"reference-gray")
+            chase=_machine("utility-service-chase","Two-by-six service chase","Framing around the sanitary stack.")
+            vx=DRAIN_STACK_XZ[0]-x
+            for label,q in (("left",vx-.10),("right",vx+.10)):
+                chase.parts.append(_box(f"utility-service-chase.{label}",(q-.019,0,-.06),(q+.019,CUTAWAY_HEIGHT,.08),
+                                        "pine-framing"))
+            placements.extend((Placement("drain_floor",floor,(0,0,0)),Placement("vent_roof",roof,(0,0,0)),
+                               Placement("service_chase",chase,(0,0,0))))
+        if name == "equipment":
+            if stair_access:
+                header=_machine("equipment-portal-head","Equipment portal head","Wall above the basement portal.")
+                add_room_wall(header,"east",width,0,CUTAWAY_DEPTH,CUTAWAY_HEIGHT,GRADE,
+                              "house-plaster",name="portal_head")
+                placements.append(Placement("portal_head",header,(0,0,0)))
+            placements.append(Placement("rack_task_fixture", hung_head(modifier="softbox", studio_light=7,
+                                        power_stops=-3, size=(.85,.34), depth=.16, grid_cell=.075),
+                                        (2.56, CUTAWAY_HEIGHT-.035, 2.74)))
+            placements.append(Placement("technical_pendant",technical_pendant(work_mode=technical_work),
+                                        (3.07,CUTAWAY_HEIGHT,1.48)))
+            if studio_service:
+                ceiling = _machine("equipment-ceiling","Equipment ceiling","Slab with an aligned service sleeve.")
+                floor_opening(ceiling,"section",(0,width,CUTAWAY_HEIGHT,CUTAWAY_HEIGHT+.11,-.115,CUTAWAY_DEPTH),
+                              PHOTO_SLEEVE,"white-stucco")
+                placements.append(Placement("ceiling",ceiling,(0,0,0)))
+            shelf_x,shelf_y = 4.07,1.73
+            shelf = _machine("speaker-shelf","Bookshelf above lighting control","Shelf and wall brackets.")
+            shelf.parts.append(_box("speaker-shelf.deck",(shelf_x-.36,shelf_y-.045,.022),
+                                    (shelf_x+.36,shelf_y,.58),"studio-oak"))
+            for i,dx in enumerate((-.24,.24)):
+                shelf.parts.append(_box(f"speaker-shelf.bracket_{i}",(shelf_x+dx-.02,shelf_y-.19,.019),
+                                        (shelf_x+dx+.02,shelf_y-.045,.28),"black_anodize"))
+            placements.append(Placement("speaker_shelf",shelf,(0,0,0)))
+            for side, dx in (("left",-.174),("right",.174)):
+                prefix = f"scope_cabinet/speaker_{side}/"
+                owned = sorted(n for n in removed if n.startswith(prefix))
+                ids = set(owned)
+                parts = [n for n in source["nodes"] if n["identity"] in ids]
+                lines = [e for e in source["edges"] if e["a"] in ids and e["b"] in ids]
+                baffle = next(n for n in parts if n["identity"].endswith(".baffle"))
+                a = baffle["reference_position"]
+                offset = (shelf_x+dx-a[0],shelf_y,.528-a[2])
+                speaker = _assembled(f"room-speaker-{side}",f"{side.title()} monitor",{"nodes":parts,"edges":lines})
+                placements.append(Placement(f"speaker_{side}",speaker,offset))
+        local = compose(placements)
+        paths = [node["identity"].split("/") for node in local["nodes"]]
+        children = sorted({path[1] if path[0] == "contents" else path[0] for path in paths})
+        room = None if width is None else {"size_m": [width, CUTAWAY_HEIGHT, CUTAWAY_DEPTH],
+                                          "level": "basement", "contents": children}
+        machine = _assembled(f"basement-{name}", label, local, room=room, lamp_feed=lamp_feed)
+        yield Placement(name, machine, (x, 0, 0))
+
+
+def rear_yard():
+    """The screened service court over the utility hub."""
+    m = _machine("rear-yard", "Generator service court", "Brick exhaust screen, service paving and garden storage.")
+    width = CUTAWAY_DIVIDER - CUTAWAY_LEFT
+
+    def slab(name, low, high, material):
+        m.parts.append(_box(f"{m.identity}.{name}", low, high, material))
+
+    for prefix,y0,y1,material in (("soil",-.104,-.025,"yard-subsoil"),("turf",-.025,0,"yard-turf")):
+        _hub_stack_openings(m,prefix,width,y0,y1,-.11,CUTAWAY_DEPTH,material)
+    utility_court(m,width)
+    return m
+
+
+def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False):
+    """Room-local Marble Studio equipment, with room dimensions in metres."""
+    width = CUTAWAY_RIGHT - CUTAWAY_DIVIDER
+    depth, height = CUTAWAY_DEPTH, STUDIO_HEIGHT
+    shell = _machine("photo-studio-shell", "Photo studio shell", "Studio deck and enclosing plaster walls.")
+
+    def slab(name, low, high, material, **attributes):
+        shell.parts.append(_box(f"{shell.identity}.{name}",low,high,material,**attributes))
+
+    if studio_service:
+        floor_opening(shell,"deck",(0,width,-.16,0,-.115,depth),PHOTO_SLEEVE,"studio-oak")
+    else:
+        slab("deck", (0,-.16,-.115), (width,0,depth), "studio-oak")
+    for i in range(21):
+        z = (i + .5)*depth/21
+        if studio_service and PHOTO_SLEEVE[2] < z < PHOTO_SLEEVE[3]:
+            slab(f"deck_seam_left_{i}", (.01,.0003,z), (PHOTO_SLEEVE[0],.0012,z+.003), "door-panel")
+            slab(f"deck_seam_right_{i}", (PHOTO_SLEEVE[1],.0003,z), (width-.01,.0012,z+.003), "door-panel")
+        else:
+            slab(f"deck_seam_{i}", (.01,.0003,z), (width-.01,.0012,z+.003), "door-panel")
+    slab("rear_wall_substrate", (0,0,-.115), (width,height,-.073), "studio-wall")
+    box_x, outlet_height, box_spacing = .62, .45, 1.35
+    left, right = box_x-BOX_WIDTH/2, box_x+BOX_WIDTH/2
+    slab("rear_finish_left", (0,0,-.014), (left,height,0), "studio-wall")
+    slab("rear_finish_right",(right,0,-.014),(width,height,0),"studio-wall")
+    for i, (y0,y1) in enumerate(((0,outlet_height-BOX_HEIGHT/2),
+                                 (outlet_height+BOX_HEIGHT/2,outlet_height+box_spacing-BOX_HEIGHT/2),
+                                 (outlet_height+box_spacing+BOX_HEIGHT/2,height))):
+        slab(f"rear_finish_{i}", (left,y0,-.014), (right,y1,0), "studio-wall")
+    slab("device_stud", (right,0,-.070), (right+.038,height,-.014), "pine-framing")
+    if inset_panel:
+        a,b,c,d=1.625,1.975,1.105,1.615
+        for side,z0,z1,y0,y1 in (("rear",-.115,a,0,height),("front",b,3.76,0,height),
+                                 ("below",a,b,0,c),("above",a,b,d,height)):
+            slab(f"west_return_panel_{side}",(-.092,y0,z0),(0,y1,z1),"studio-wall")
+    else:
+        slab("west_return", (-.092,0,-.115), (0,height,3.76), "studio-wall")
+    slab("west_return_at_cut",(-.092,0,3.76),(0,height,depth+.13),"studio-wall",cutaway_hidden=True)
+    if east_wall:
+        slab("east_return", (width,0,0), (width+.11,height,depth), "studio-wall")
+    else:
+        slab("east_return_at_cut", (width,0,DARK_FRONT), (width+.11,height,depth), "studio-wall")
+    slab("ceiling",(-.092,height,-.115),(width+.11,height+.135,3.50),"white-stucco")
+    slab("ceiling_at_cut",(-.092,height,3.50),(width+.11,height+.135,depth),
+         "white-stucco",cutaway_hidden=True)
+    add_room_wall(shell,"front",width,0,depth,0,height,"studio-wall",cutaway_hidden=True)
+    slab("fascia", (-.092,-.16,depth), (width+.11,-.045,depth+.016), "white-stucco")
+    slab("sweep", (1.70,0,.018), (4.50,2.57,.043), "studio-sweep")
+    slab("sweep_floor", (1.70,.002,.035), (4.50,.004,1.56), "studio-sweep")
+    placements = [
+        Placement("shell", shell, (0,0,0)),
+        Placement("product_stage", product_stage(), (3.12,0,1.60)),
+        Placement("camera_tripod",tripod_light_stand(mast_height_m=1.27,unit_m=.18),(3.12,0,3.29)),
+        Placement("studio_camera",studio_camera_head(),(3.12,1.397,3.29)),
+        Placement("oblique_tripod",tripod_light_stand(mast_height_m=1.46,unit_m=.18),(4.39,0,2.94)),
+        Placement("oblique_camera",studio_camera_head(),(4.39,1.587,2.94),yaw(math.radians(44))),
+        Placement("branch_receptacle", in_wall_branch(separation=box_spacing), (box_x,outlet_height,0)),
+        Placement("ceiling_fixture", hung_head(modifier="softbox", studio_light=6, power_stops=-1.0,
+                                              size=(1.50,.96), grid_cell=.09, depth=.34),
+                  (3.12,height-.068,1.76)),
+    ]
+    for name, x, z, angle in (("key_left", 1.19, 2.26, 109), ("key_right", 5.08, 2.26, -109)):
+        fixture = fresnel(tilt_deg=-13, flood=.57)
+        placements.extend((Placement(f"{name}_stand", tripod_light_stand(mast_height_m=1.77,unit_m=.27),
+                                     (x,0,z)), Placement(name, fixture, (x,1.963,z), yaw(math.radians(angle)))))
+    monolight_at = (4.85,1.62,1.10)
+    rotation = yaw(math.radians(-54))
+    placements.extend((
+        Placement("fill_stand", tripod_light_stand(mast_height_m=1.46,unit_m=.24), (4.85,0,1.10)),
+        Placement("fill_head", monolight(studio_light=8,power_stops=-2), monolight_at, rotation),
+        Placement("fill_modifier", softbox(size=(.75,.52),depth=.24,grid_cell=.095,studio_light=8),
+                  monolight_at, rotation),
+    ))
+    for name, channel, x, angle in (("kicker_left",2,1.61,66),("kicker_right",3,4.60,-66)):
+        placements.extend(studio_flash(name,channel,(x,1.72,.57),yaw(math.radians(angle)),
+                                       size=(.34,.81),depth=.25,power=.22,stand=1.55))
+    spot = fixture_source(fresnel(tilt_deg=11,flood=.32),"background",profile="tungsten_2800k",power=.33,cone=(.99,.82))
+    placements.extend((Placement("background_stand",tripod_light_stand(mast_height_m=.94,unit_m=.21),(1.45,0,1.27)),
+                       Placement("background",spot,(1.45,1.135,1.27),yaw(math.radians(133)))))
+    up = ((1,0,0),(0,0,1),(0,-1,0))
+    placements.extend(studio_flash("underlight",10,(3.12,.34,1.60),up,size=(1.02,1.98),depth=.42,power=.22))
+    pedestal = _machine("underlight-stand","Under-table light cradle","Short support below the glazing.")
+    pedestal.parts.append(_box("underlight-stand.base",(-.17,0,-.16),(.17,.045,.16),"black_anodize"))
+    pedestal.parts.append(_box("underlight-stand.post",(-.024,.045,-.030),(.024,.24,.030),"aluminium"))
+    placements.append(Placement("underlight_support",pedestal,(3.12,0,1.60)))
+    return _assembled("marble-photo-studio", "Marble Studio photo room", compose(placements),
+                      room={"size_m": [width,height,depth], "level": "ground",
+                            "contents": [placement.name for placement in placements]})
+
+
+def assemble_rooms(placements):
+    """Place independent room machines. A missing placement contributes no contents."""
+    placements = tuple(placements)
+    if len({p.name for p in placements}) != len(placements):
+        raise ValueError("Room placement names must be unique")
+    document = compose(placements)
+    rooms = {p.name: {"machine": p.machine.identity, **p.machine.document["room"],
+                      "at_m": list(p.at_m), "rotation": p.matrix().tolist()}
+             for p in placements if (getattr(p.machine, "document", None) or {}).get("room")}
+    for node in document["nodes"]:
+        if node["placement"] in rooms:
+            node["room_id"] = node["placement"]
+        elif node.get("home_room") in rooms:
+            node["room_id"] = node["home_room"]
+    lab=rooms.get("clinical_lab")
+    if lab:
+        lab["contents"]=[*lab["contents"],*(p.name for p in placements
+                         if p.name in {"lab_scope_cabinet","lab_fabricator_rack"})]
+    for p in placements:
+        feed = (getattr(p.machine, "document", None) or {}).get("lamp_feed")
+        if feed is not None:
+            document["lamp_feed"] = {key: f"{p.name}/{value}" if key in ("source", "destination") else value
+                                     for key, value in feed.items()}
+    return _assembled("studio-cutaway-building", "Marble Studio building cutaway", document, rooms=rooms)
+
+
+def yard_ground(bounds, site, lab, pond):
+    """Place grade-height lawns around the footprint and across its rear recesses."""
+    x0,x1,z0,z1=bounds
+    a,b,c,d=site
+    m=_machine("house-site","House site","A continuous surrounding lawn and a cut through the front soil.")
+    frontage=[("front",a,b,z1,d)]
+    if lab:
+        left,right,_,face=lab
+        frontage=[("front_west",a,left,z1,d),("front_east",right,b,z1,d),
+                  ("front_beyond_terrace",left,right,face,d)]
+    px,pz=pond
+    yard_parts=(
+        ("west",a,x0,z0,z1),("east",x1,b,z0,z1),("rear",a,b,c,z0),
+        *frontage,("studio_recess",x0,CUTAWAY_RIGHT,z0,-.115),
+        ("studio_front_recess",CUTAWAY_DIVIDER,CUTAWAY_RIGHT,CUTAWAY_DEPTH,z1),
+    )
+    drained=[]
+    for name,left,right,back,face in yard_parts:
+        xlo,xhi=max(px-2.18,left),min(px+2.18,right)
+        zlo,zhi=max(pz-2.18,back),min(pz+2.18,face)
+        if xlo<xhi and zlo<zhi:
+            drained.extend((f"{name}_{edge}",u,v,p,q) for edge,u,v,p,q in (
+                ("pond_w",left,xlo,back,face),("pond_e",xhi,right,back,face),
+                ("pond_n",xlo,xhi,back,zlo),("pond_s",xlo,xhi,zhi,face)) if u<v and p<q)
+        else:
+            drained.append((name,left,right,back,face))
+    for name,left,right,back,face in drained:
+        m.parts.append(_box(f"house-site.{name}_turf",(left,-.023,back),(right,-.006,face),"yard-turf",
+                            role="yard-grade"))
+        if not name.startswith("front") and name!="studio_front_recess":
+            m.parts.append(_box(f"house-site.{name}_soil",(left,-.18,back),(right,-.023,face),"yard-subsoil",
+                                role="yard-soil"))
+    m.document={"lot_m":[[a,c],[b,c],[b,d],[a,d]],"grade_y_m":GRADE}
+    return m
+
+
+def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet_panels=None):
+    """Kitchen, living room, garage and a paired bedroom floor over the living area."""
+    plan=HousePlan() if plan is None else plan
+    kitchen_width,living_width,bay_width,garage_width=(
+        plan.kitchen_width,plan.living_width,plan.stair_width,plan.garage_width)
+    room_height,upper_height=STUDIO_HEIGHT,2.76
+    upper_y=GRADE+room_height+FLOOR_DEPTH
+    upper_ceiling=upper_y+upper_height
+    wet_wall=-1.28
+    living_x=entry_x+kitchen_width
+    master_x=living_x-plan.master_width
+    bay_x=living_x+living_width
+    garage_x=bay_x+bay_width
+    wall_back=HOUSE_BACK+1.19
+    porch_x=entry_x-plan.vestibule_width
+    office_x=porch_x-plan.office_width
+    facade_z=HOUSE_FRONT+plan.vestibule_depth
+    grounds=(CUTAWAY_LEFT,garage_x+garage_width,HOUSE_BACK-.14,HOUSE_FRONT)
+    lot=lot_bounds(grounds,plan.setbacks_m,plan.lot_depth_scale,plan.courtyard_width_m)
+    lab_face=min(HOUSE_FRONT+plan.lab_extension_m,lot[3]-3.) if plan.finish_basement else HOUSE_FRONT
+    deck=(bay_x,garage_x+garage_width,HOUSE_FRONT,lab_face) if lab_face>HOUSE_FRONT else None
+    street_path_x=porch_x+plan.vestibule_width/2
+    stairs=straight_flight(upper_y-GRADE,z_center=0)
+    end=stairs.document["upper_riser_x_m"]
+    landing_z=HOUSE_FRONT-end
+    stairs_room=_machine("house-stair-bay","Bedroom stairs","Open flight to the upper sleeping floor.")
+    stairs_room.parts.extend((
+        _box("house-stair-bay.floor",(0,-.15,HOUSE_BACK),(bay_width,0,HOUSE_FRONT),"studio-oak"),
+        _box("house-stair-bay.landing",(0,upper_y-GRADE-.15,HOUSE_BACK),
+             (bay_width,upper_y-GRADE,landing_z),"studio-oak"),
+        _box("house-stair-bay.rear",(0,0,HOUSE_BACK-.13),
+             (bay_width,upper_ceiling-GRADE,HOUSE_BACK),"house-plaster"),
+        _box("house-stair-bay.landing_ceiling",(0,upper_ceiling-GRADE,HOUSE_BACK),
+             (bay_width,upper_ceiling-GRADE+.12,landing_z),"house-plaster"),
+        _box("house-stair-bay.flight_ceiling",(0,upper_ceiling-GRADE,landing_z),
+             (bay_width,upper_ceiling-GRADE+.12,HOUSE_FRONT),"house-plaster"),
+    ))
+    add_room_wall(stairs_room,"east",bay_width,HOUSE_BACK,HOUSE_FRONT,room_height,upper_ceiling-GRADE,
+                  "house-plaster",name="upper_exterior")
+    add_room_wall(stairs_room,"front",bay_width,HOUSE_BACK,HOUSE_FRONT,room_height,
+                  upper_ceiling-GRADE,"house-plaster")
+    add_room_wall(stairs_room,"front",bay_width,HOUSE_BACK,HOUSE_FRONT,0,room_height,
+                  "house-plaster",name="front_at_cut",cutaway_hidden=True)
+    stair_bay = _assembled("bedroom-stairwell","Bedroom stairwell",compose([
+        Placement("shell",stairs_room,(0,0,0)),
+        Placement("landing_light",shop_light(model="2ft-2tube",drop_feet=.16,power=.30),
+                  (bay_width/2,upper_ceiling-GRADE,(HOUSE_BACK+landing_z)/2)),
+        Placement("flight_light",room_light("bedroom_stair",power=.80),
+                  (bay_width/2,upper_ceiling-GRADE,landing_z+1.04)),
+        Placement("lower_light",room_light("bedroom_stair_bottom",power=.35),
+                  (bay_width/2,upper_ceiling-GRADE,HOUSE_FRONT-.68)),
+        Placement("flight",stairs,(bay_width/2,0,HOUSE_FRONT),yaw(math.pi/2))]),
+        room={"level":"split","size_m":[bay_width,upper_ceiling-GRADE,HOUSE_FRONT-HOUSE_BACK],
+              "contents":["shell","flight","landing_light","flight_light","lower_light"]})
+    hall=_machine("bedroom-gallery","Bedroom gallery","Rear hall between the stair landing and the bedroom doors.")
+    service_floor(hall,"deck",living_width,HOUSE_BACK-.14,wall_back)
+    hall.parts.extend((
+        _box("bedroom-gallery.rear",(0,0,HOUSE_BACK-.14),(living_width,upper_height,HOUSE_BACK),"house-plaster"),
+        _box("bedroom-gallery.ceiling",(0,upper_height,HOUSE_BACK-.14),
+             (living_width,upper_height+.135,wall_back),"house-plaster",room_finish="ceiling"),
+    ))
+    foundation=_machine("house-foundation","House foundation","Cut earth and the driveway at yard grade.")
+    extent=kitchen_width+living_width+bay_width+garage_width
+    if not plan.finish_basement:
+        foundation.parts.append(_box("house-foundation.concrete",(0,-.03,HOUSE_BACK-.2),
+                                     (extent,GRADE-.15,HOUSE_FRONT),"yard-subsoil"))
+    foundation.parts.extend((
+        _box("house-foundation.entry_path",(-1.94,GRADE-.135,HOUSE_BACK-1.18),
+             (.02,GRADE-.002,HOUSE_BACK),"yard-paver"),
+        _box("house-foundation.front_path",(street_path_x-entry_x-.74,GRADE-.034,facade_z),
+             (street_path_x-entry_x+.74,GRADE+.011,lot[3]),"yard-paver"),
+    ))
+    drive=front_drive(foundation,extent,GRADE,plan.setbacks_m[1],lot[3])
+    drive_outer_x=entry_x+drive[-1][0]+min(1.43,.39*plan.setbacks_m[1])
+    courtyards=gardens(lot,grounds,street_path_x,facade_z,deck,drive_outer_x)
+    site=yard_ground(grounds,lot,deck,courtyards.document["pond_xz_m"])
+    site.document["driveway_centerline_xz_m"]=[[x+entry_x,z] for x,z in drive]
+    site.document["garden"]=courtyards.document
+    white=("house-plaster","house-plaster")
+    basement=()
+    if plan.finish_basement:
+        basement=(
+            *basement_program(entry_x,bay_x,garage_x+garage_width,HOUSE_BACK,HOUSE_FRONT,CUTAWAY_HEIGHT,
+                              garage_width,lab_front=lab_face,sectioned=sectioned,sheet_panels=sheet_panels),
+            Placement("rumpus_entry",party_wall("rumpus-entry",HOUSE_FRONT-HOUSE_BACK,CUTAWAY_HEIGHT,
+                      1.76-HOUSE_BACK,open_deg=30 if sectioned else 0,finishes=white),(entry_x,0,HOUSE_BACK)),
+            Placement("clinical_entry",party_wall("clinical-entry",HOUSE_FRONT+2.16,CUTAWAY_HEIGHT,
+                      2.28,open_deg=24 if sectioned else 0,finishes=white),(bay_x,0,-2.16)),
+            Placement("cellar_entry",party_wall("cellar-entry",-2.16-HOUSE_BACK,CUTAWAY_HEIGHT,
+                      .156,open_deg=0,finishes=white),(bay_x,0,HOUSE_BACK)),
+        )
+    entry_roof=_machine("front-entry-roof","Vestibule and office roof","Low roof over the two front rooms.")
+    entry_roof.parts.append(_box("front-entry-roof.deck",(-.23,0,-.20),
+                                  (plan.office_width+plan.vestibule_width+.22,.16,plan.vestibule_depth+.26),"roof-shingle"))
+    return (
+        *basement,
+        Placement("vestibule",vestibule(plan.vestibule_width,HOUSE_FRONT,facade_z,room_height),(porch_x,GRADE,0)),
+        Placement("office",domestic_room("office",plan.office_width,height=room_height,
+                  back=HOUSE_FRONT,front=facade_z,interfaces=("east",),section_front=True,
+                  furnishings=office_furnishings(plan.office_width,HOUSE_FRONT,facade_z)),
+                  (office_x,GRADE,0)),
+        Placement("office_entry",party_wall("office-entry",plan.vestibule_depth,room_height,.62,
+                  open_deg=40 if sectioned else 0,finishes=white),(porch_x,GRADE,HOUSE_FRONT)),
+        Placement("entry_roof",entry_roof,(office_x,GRADE+room_height+.13,HOUSE_FRONT)),
+        Placement("bathroom",bathroom(kitchen_width,HOUSE_BACK,wet_wall,height=room_height,
+                  window=plan.window("bathroom_rear","clerestory"),interfaces=("west",)),(entry_x,GRADE,0)),
+        Placement("bathroom_entry",party_wall("bathroom-entry",wet_wall-HOUSE_BACK,room_height,.71,
+                  open_deg=56 if sectioned else 0,swing=-1,finishes=white),(entry_x,GRADE,HOUSE_BACK)),
+        Placement("kitchen_entry",party_wall("entry-to-kitchen",HOUSE_FRONT-wet_wall,room_height,2.21,
+                  with_door=False,finishes=white),(entry_x,GRADE,wet_wall)),
+        Placement("kitchen",domestic_room("kitchen",kitchen_width,height=room_height,back=wet_wall,
+                  interfaces=("rear","west","east"),section_front=True),(entry_x,GRADE,0)),
+        Placement("kitchen_living_portal",party_wall("kitchen-to-living",HOUSE_FRONT-wet_wall,room_height,2.48,
+                  with_door=False,finishes=white),(living_x,GRADE,wet_wall)),
+        Placement("living_room",domestic_room("dining-room",living_width,height=room_height,
+                  rear_window=plan.window("living_rear","picture"),interfaces=("east","west"),
+                  section_front=True,furnishings=(Placement("dining_main",dining_table(2.10,1.03),
+                  (living_width*.53,0,2.70)),)),(living_x,GRADE,0)),
+        Placement("living_stairs_portal",party_wall("living-to-bedroom-stairs",HOUSE_FRONT-HOUSE_BACK,
+                  room_height,3.33-HOUSE_BACK,with_door=False,finishes=white),(bay_x,GRADE,HOUSE_BACK)),
+        Placement("bedroom_stairwell",stair_bay,(bay_x,GRADE,0)),
+        Placement("bedroom_gallery",hall,(living_x,upper_y,0)),
+        Placement("bedroom_west",domestic_room("bedroom-west",living_width/2,level="upper",back=wall_back,
+                  height=upper_height,front_window=plan.window("bedroom_west_front"),
+                  interfaces=("west","east"),hide_front_wall=True,entry_open_deg=49 if sectioned else 0),
+                  (living_x,upper_y,0)),
+        Placement("master_bedroom",domestic_room("master-bedroom",plan.master_width,level="upper",
+                  height=upper_height,rear_entry=False,bed_width=1.92,interfaces=("west","east"),
+                  rear_window=plan.window("master_rear","solid"),front_window=plan.window("master_front","twin"),
+                  hide_front_wall=True,furnishings=(Placement("bookcase",bookcase(),(.52,0,2.9)),)),
+                  (master_x,upper_y,0)),
+        Placement("master_bath",ensuite(min(4.15,plan.master_width*.75),3.05,upper_height),
+                  (master_x,upper_y,HOUSE_BACK)),
+        Placement("bedroom_west_exterior",exterior_wall(HOUSE_FRONT-HOUSE_BACK,upper_height,
+                  window=plan.window("bedroom_west_side","single")),(master_x,upper_y,HOUSE_FRONT),yaw(math.pi/2)),
+        Placement("master_entry",party_wall("master-hall-entry",HOUSE_FRONT-HOUSE_BACK,upper_height,
+                  .084,open_deg=34 if sectioned else 0,swing=-1,finishes=white),(living_x,upper_y,HOUSE_BACK)),
+        Placement("bedroom_partition",bedroom_partition(wall_back,HOUSE_FRONT,upper_height),
+                  (living_x+living_width/2,upper_y,0)),
+        Placement("bedroom_east",domestic_room("bedroom-east",living_width/2,level="upper",back=wall_back,
+                  height=upper_height,front_window=plan.window("bedroom_east_front"),
+                  interfaces=("west",),hide_front_wall=True,entry_open_deg=49 if sectioned else 0),
+                  (living_x+living_width/2,upper_y,0)),
+        Placement("garage_separation",party_wall("garage-separation",HOUSE_FRONT-HOUSE_BACK,
+                  room_height,3.33-HOUSE_BACK,open_deg=12 if sectioned else 0,swing=-1,finishes=white),(garage_x,GRADE,HOUSE_BACK)),
+        Placement("garage",garage(garage_width,height=room_height,door_pose=garage_pose,
+                  window=plan.window("garage_rear"),interfaces=("west",),section_front=True,
+                  service_pit=pit_bounds(garage_width) if plan.finish_basement else None,
+                  furnishings=(Placement("dyno",dyno_train(garage_width),(0,0,0)),) if plan.finish_basement else ()),
+                  (garage_x,GRADE,0)),
+        Placement("foundation_and_yard",foundation,(entry_x,0,0)),
+        Placement("site",site,(0,GRADE,0)),
+        Placement("estate_garden",courtyards,(0,GRADE,0)),
+        Placement("studio_wing_roof",pitched_roof(width=master_x-CUTAWAY_DIVIDER,back=HOUSE_BACK,front=HOUSE_FRONT,
+                  rise=1.03,section_front=2.55,overhang=plan.roof_overhang,material=plan.roof_material),
+                  (CUTAWAY_DIVIDER,GRADE+STUDIO_HEIGHT+.13,0)),
+        Placement("bedrooms_roof",pitched_roof(width=plan.master_width+living_width+bay_width,back=HOUSE_BACK,front=HOUSE_FRONT,
+                  rise=1.36,overhang=plan.roof_overhang,material=plan.roof_material),
+                  (master_x,upper_ceiling+.13,0)),
+        Placement("garage_roof",pitched_roof(width=garage_width,back=HOUSE_BACK,front=HOUSE_FRONT,
+                  rise=.92,section_front=2.43,overhang=plan.roof_overhang,material=plan.roof_material),
+                  (garage_x,GRADE+room_height+.13,0)),
+    )
+
+
+def studio_house(*, omit=(), door_open_deg=0., cable_paths=None, technical_work=False, garage_pose="closed",
+                 plan=None,sheet_panels=None,rear_draft=None):
+    """Build the complete Machine Sim house from its room and site recipe."""
+    return _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan,sectioned=False,
+                         sheet_panels=sheet_panels,rear_draft=rear_draft)
+
+
+def studio_cutaway(*, omit=(), door_open_deg=78.0, cable_paths=None, technical_work=False,
+                   garage_pose="open",plan=None):
+    """Opt into the section display of the same physical house."""
+    return _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan,sectioned=True)
+
+
+def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan,*,sectioned,sheet_panels=None,rear_draft=None):
+    omitted = set(omit)
+    plan=HousePlan() if plan is None else plan
+    together = not (omitted & {"equipment","photo_studio"})
+    dark = "dark_studio" not in omitted
+    stair = "stairwell" not in omitted
+    photo = "photo_studio" not in omitted
+    utilities=not ({"generator","studio_wing_roof"} & omitted) and stair and dark
+    lab_x=CUTAWAY_RIGHT+DARK_WIDTH+LANDING_WIDTH+plan.kitchen_width+plan.living_width
+    width=plan.stair_width+plan.garage_width
+    lot=lot_bounds((CUTAWAY_LEFT,lab_x+width,HOUSE_BACK-.14,HOUSE_FRONT),
+                   plan.setbacks_m,plan.lot_depth_scale,plan.courtyard_width_m)
+    lab_front=min(HOUSE_FRONT+plan.lab_extension_m,lot[3]-3.)
+    rack_row=lab_rack_row(width,HOUSE_FRONT,lab_front)
+    racks={key:(lab_x+rack_row[key][0],rack_row[key][1])
+           for key in ("scope_cabinet","fabricator_rack")} if plan.finish_basement else {}
+    if omitted & {"generator", "equipment"}:
+        omitted.add("basement_services")
+    placements = (
+        *basement_rooms(door_open_deg=door_open_deg,cable_paths=cable_paths,stair_access=stair,
+                        studio_service=together,technical_work=technical_work,lab_racks=racks,rear_draft=rear_draft),
+        Placement("yard", rear_yard(), (CUTAWAY_LEFT,GRADE,0)),
+        Placement("photo_studio",photo_studio(east_wall=not dark,studio_service=together,inset_panel=utilities),
+                  (CUTAWAY_DIVIDER,GRADE,0)),
+        Placement("dark_studio",dark_studio(STUDIO_HEIGHT,SIGNAL_SLEEVE,east_wall=not stair,west_shared=photo,
+                                             lighting=plan.dark_lighting),
+                  (CUTAWAY_RIGHT,GRADE,0)),
+        Placement("stairwell",stairs_and_landing(GRADE,STUDIO_HEIGHT,CUTAWAY_DEPTH,entry_open_deg=32 if sectioned else 0,
+                  west_lower_shared="equipment" not in omitted,west_upper_shared=photo,east_upper_shared=dark,
+                  east_lower_shared=dark and plan.finish_basement),
+                  (CUTAWAY_RIGHT,0,0)),
+    )
+    placed = [p for p in placements if p.name not in omitted]
+    if dark and "photo_studio" not in omitted:
+        placed.append(Placement("studio_portal",party_wall("studio-party-wall",DARK_FRONT,STUDIO_HEIGHT,.80,
+                                dark=True,open_deg=None if sectioned else 0),
+                                (CUTAWAY_RIGHT,GRADE,0)))
+    if stair and dark:
+        placed.append(Placement("dark_entry",party_wall("dark-entry-wall",DARK_DEPTH,STUDIO_HEIGHT,
+                              .34-DARK_BACK,dark=True,dark_on_left=True,open_deg=40 if sectioned else 0),
+                                (CUTAWAY_RIGHT+DARK_WIDTH,GRADE,DARK_BACK)))
+        placed.extend(p for p in dwelling_wing(CUTAWAY_RIGHT+DARK_WIDTH+LANDING_WIDTH,garage_pose=garage_pose,
+                                              plan=plan,sectioned=sectioned,sheet_panels=sheet_panels)
+                      if p.name not in omitted)
+    if stair and "equipment" not in omitted:
+        placed.append(Placement("stair_portal",party_wall("stair-party-wall",CUTAWAY_DEPTH,CUTAWAY_HEIGHT,2.04,
+                                                          service_passage=dark,open_deg=4 if sectioned else 0),
+                                (CUTAWAY_RIGHT,0,0)))
+    building = assemble_rooms(customize_room(p,plan) for p in placed)
+    building.document["outdoor_sun"] = {key:list(value) for key,value in HOUSE_SUN.items()}
+    site=next((p for p in placed if p.name=="site"),None)
+    if site is not None:
+        building.document["site"]=site.machine.document
+    building.document["home_name"]=plan.name
+    building.document["architectural_view"]={"clip_depth_m":plan.clip_depth_m if sectioned else None,
+         "plane_z_m":HOUSE_FRONT+plan.vestibule_depth-plan.clip_depth_m
+             if sectioned and plan.clip_depth_m is not None else None,
+         "service_layers":list(plan.service_layers)}
+    from studio_service_parts import install_services
+
+    install_services(building.document, photo=together, signal=dark and "equipment" not in omitted,
+                     lab_signal=bool(racks))
+    from blueprint_machine import install_fiber, install_projection_cable
+    install_projection_cable(building.document)
+    if utilities:
+        install_home_services(building.document,grade=GRADE,solar_travel_deg=plan.solar_travel_deg)
+    if any(node["identity"]=="bedrooms_roof/gable-roof.rear_deck" for node in building.document["nodes"]):
+        install_trenches(building.document,covers=plan.trench_covers)
+    install_fiber(building.document)
+    building.document["view"]="cutaway" if sectioned else "enclosed"
+    if sectioned:
+        for node in building.document["nodes"]:
+            layer={"water":"water","extract":"ventilation","electrical":"electrical","solar":"electrical",
+                   "outdoor_meter":"electrical","branch_wiring":"electrical",
+                   "studio_services":"electrical","network_wiring":"electrical",
+                   "roof_services":"electrical"}.get(node["identity"].partition("/")[0])
+            layer=node.get("service_layer",layer)
+            if layer and layer not in plan.service_layers:
+                node["render_primitive"]=False
+                node["view_hidden"]=True
+            if plan.clip_depth_m is not None:
+                continue
+            if node.get("cutaway_hidden"):
+                node["render_primitive"]=False
+            if material:=node.get("cutaway_material"):
+                node["physical_material"]=node["material"]
+                node["material"]=material
+                node["part_role"]="section-wall"
+    return building
+
+
+BUILDING_PARTS = {"room/marble-photo-studio": photo_studio,
+                  "room/dark-studio": lambda: dark_studio(STUDIO_HEIGHT,SIGNAL_SLEEVE),
+                  "fluorescent-shop-light": shop_light,
+                  "section-gable-roof": lambda: pitched_roof(width=4.5,back=HOUSE_BACK,front=HOUSE_FRONT,
+                                                            rise=1.25,section_front=2.75)}

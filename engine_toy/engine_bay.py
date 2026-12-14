@@ -57,7 +57,12 @@ def bay_mesh(part):
     # where the bay is now: a part's own position, or its node's in an assembly that has moved it
     at = attrs.get("reference_position") or (part.position if hasattr(part, "position") else bay["at"])
     at = np.asarray(at, float)
-    return [(name, v + at, n, m) for name, v, n, m in _engine_mesh(bay["engine"])]
+    axes = attrs.get("box_axes")
+    meshes = _engine_mesh(bay["engine"])
+    if axes is None:
+        return [(name, v + at, n, m) for name, v, n, m in meshes]
+    frame = np.asarray(axes, float)
+    return [(name, v @ frame + at, n @ frame, m) for name, v, n, m in meshes]
 
 
 def bay_obj(parts, first_vertex=1):

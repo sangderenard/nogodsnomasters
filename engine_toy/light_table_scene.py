@@ -29,7 +29,7 @@ import numpy as np
 from light_table_parts import KIT, kit
 
 #: attribute keys holding a point in the part frame
-_POINT_KEYS = ("fixture_centre_m", "face_center_m", "vertex_m", "flat_m", "image_point_m",
+_POINT_KEYS = ("fixture_centre_m", "face_center_m", "service_point_m", "vertex_m", "flat_m", "image_point_m",
                "centre_m", "center_m")
 #: attribute keys holding several points
 _POINTS_KEYS = ("vertices_m",)
@@ -39,7 +39,10 @@ _OFFSETS_KEYS = ("panel_corners_m", "sweep_points_m")
 _VECTOR_KEYS = ("direction", "axis", "annulus_axis", "drum_axis", "optical_axis", "face_normal",
                 "tangent", "joint_axis", "lathe_axis", "lathe_u", "keyed_axis", "keyed_u",
                 "loft_normal", "loft_u", "sheet_axis", "sheet_u", "sheet_v", "ring_axis", "flow_axis",
-                "port_direction")
+                "port_direction", "origin_offset", "sweep_section_normal",
+                "sheet_mesh_u", "sheet_mesh_v", "sheet_mesh_n")
+# These records use an unqualified centre and their own frame directions.
+_PRINT_FRAME_VECTORS = {"label_region": ("normal",), "label_face_m": ("normal", "up"), "print": ("u", "v")}
 
 
 @dataclass(frozen=True)
@@ -92,7 +95,14 @@ def _placed(value, rotation, offset):
         for k, v in value.items():
             vec = isinstance(v, (list, tuple)) and len(v) == 3 and all(
                 isinstance(x, (int, float)) for x in v)
-            if k in _POINT_KEYS and vec:
+            if k in _PRINT_FRAME_VECTORS and isinstance(v, dict):
+                out[k] = _placed(v, rotation, offset)
+                if "centre" in v:
+                    out[k]["centre"] = point(v["centre"])
+                for axis in _PRINT_FRAME_VECTORS[k]:
+                    if axis in v:
+                        out[k][axis] = (rotation @ np.asarray(v[axis], np.float64)).tolist()
+            elif k in _POINT_KEYS and vec:
                 out[k] = point(v)
             elif k in _VECTOR_KEYS and vec:
                 out[k] = (rotation @ np.asarray(v, np.float64)).tolist()
@@ -100,6 +110,8 @@ def _placed(value, rotation, offset):
                 out[k] = [point(q) for q in v]
             elif k in _OFFSETS_KEYS:
                 out[k] = [(rotation @ np.asarray(q, np.float64)).tolist() for q in v]
+            elif k == "panel_holes_m":
+                out[k] = [(np.asarray(loop,np.float64) @ rotation.T).tolist() for loop in v]
             else:
                 out[k] = _placed(v, rotation, offset)
         return out
@@ -111,6 +123,7 @@ def _placed(value, rotation, offset):
 def compose(placements, wires=()) -> dict:
     """One graph for the whole table, in the table frame."""
     nodes, edges, ports = [], [], {}
+    actions = []
     import automation
     for pl in placements:
         automation.fit(pl.machine)            # servo'd controls and the automation port, by default
@@ -119,14 +132,32 @@ def compose(placements, wires=()) -> dict:
         rot = pl.matrix()
         turned = not np.allclose(rot, np.eye(3))
         rename = {n["identity"]: f"{pl.name}/{n['identity']}" for n in g["nodes"]}
+        for action in g.get("actions", ()):
+            identity, destination = action["identity"], action["destination"]
+            owner = action.get("owner")
+            actions.append({**action,"identity":f"{pl.name}/{identity}",
+                            "destination":rename.get(destination,destination),
+                            "owner":f"{pl.name}/{owner}" if owner else pl.name})
         for n in g["nodes"]:
             ports_in = n.pop("ports", None)
+            source_harness = n.get("rear_harness")
+            route_recipe = source_harness.get("recipe") if source_harness else None
             n = _placed(copy.deepcopy(n), rot, off)
             n["identity"] = rename[n["identity"]]
+            if "terminal" in n and isinstance(n["terminal"], str) and n["terminal"] in rename:
+                n["terminal"] = rename[n["terminal"]]
+            if harness := n.get("rear_harness"):
+                harness["lead"] = f"{pl.name}/{harness['lead']}"
+                for key in ("plates","revised"):
+                    harness[key] = [f"{pl.name}/{plate}" for plate in harness[key]]
+                if route_recipe:
+                    harness["recipe"] = {**route_recipe,
+                        "origin":(rot @ route_recipe["origin"]+off).tolist(),
+                        "axes":(np.asarray(route_recipe["axes"]) @ rot.T).tolist()}
             n["reference_position"] = (rot @ np.asarray(n["reference_position"], np.float64)
                                        + off).tolist()
-            if turned and n.get("shape") is None and n.get("drawn_by") is None:
-                # a box: its half extents now run along the turned axes
+            if turned and (n.get("engine_bay") or (n.get("shape") is None and n.get("drawn_by") is None)):
+                # A box or an engine bay carries its local axes into the assembly.
                 axes = np.asarray(n.get("box_axes", np.eye(3)), np.float64)
                 n["box_axes"] = (axes @ rot.T).tolist()
             if ports_in is not None:
@@ -147,10 +178,12 @@ def compose(placements, wires=()) -> dict:
             e = copy.deepcopy(e)
             e["identity"] = f"{pl.name}/{e['identity']}"
             e["a"], e["b"] = rename[e["a"]], rename[e["b"]]
+            if "jacket" in e:
+                e["jacket"] = rename[e["jacket"]]
             edges.append(e)
     doc = {"schema": "engine-toy-drivetrain-graph-v1", "identity": "light-table", "machine": True,
            "label": "light table", "nodes": nodes, "edges": edges, "work_edges": [],
-           "actions": [], "interaction_poses": [], "wires": []}
+           "actions": actions, "interaction_poses": [], "wires": []}
     for w in wires:
         route_wire(doc, ports, w)
     return doc

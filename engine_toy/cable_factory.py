@@ -70,6 +70,7 @@ class End:
     # "bnc-plug": a BNC plug in the jack whose face is at `at`, `toward` out of the panel
     # "breakout-boot": where a multicore splits into tails: a moulded boot at `at`, the wires leaving `toward`
     gender: str = "male"
+    service_port: str | None = None  # Placed socket identity when the net has a local name.
 
 
 @dataclass
@@ -98,6 +99,7 @@ class CableSpec:
     route: list = field(default_factory=list)   # waypoints between the ends
     inlines: list = field(default_factory=list)
     jacket_m: float = 0.0            # a multicore's outer radius (0: the conductor's own, AWG)
+    in_view: bool | None = None      # None keeps the usual part visibility policy
 
 
 @dataclass
@@ -396,6 +398,10 @@ def build(spec: CableSpec) -> Cable:
     radius = spec.jacket_m or AWG[gauge][2]
     a_parts, a_at, a_dir = _end(f"{spec.name}.end_a", spec.ends[0], gauge)
     b_parts, b_at, b_dir = _end(f"{spec.name}.end_b", spec.ends[1], gauge)
+    for end, parts, direction in zip(spec.ends,(a_parts,b_parts),(a_dir,b_dir),strict=True):
+        if end.port and parts:
+            parts[0].attributes.update(connected_to=end.service_port or end.port, direction=list(direction),
+                                       service_connector=end.kind)
     # straight out of each end before it may bend (a short jumper: a quarter of the gap between its ends)
     lead = min(2.5 * BEND_RADII * radius, 0.25 * float(np.linalg.norm(b_at - a_at)) + 0.01)
     route = [a_at, a_at + a_dir * lead, *[np.asarray(p, float) for p in spec.route], b_at + b_dir * lead, b_at]
@@ -442,6 +448,12 @@ def build(spec: CableSpec) -> Cable:
               "ends": [{"kind": e.kind, "port": e.port, "polarity": e.polarity} for e in spec.ends],
               "inlines": [{"kind": i.kind, "rating": i.rating} for i in spec.inlines],
               "elements": elements}
+    if spec.in_view is not None:
+        schema["in_view"] = spec.in_view
+        for part in parts:
+            part.attributes["in_view"] = spec.in_view
+    for part in parts:
+        part.attributes["service_cable"] = spec.name
     return Cable(spec, parts, schema)
 
 

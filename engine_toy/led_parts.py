@@ -103,6 +103,36 @@ def lit_button(identity, name, x, y, face_z, colour, attributes, indicator):
                                 _contact(f"{identity}.cap_lamp_{name}", cap.identity, lamp.identity)]
 
 
+def rgb_step_button(identity, name, x, y, face_z, attributes, *, track, step, colour):
+    """A step switch with three separately driven dies behind one frosted cap."""
+    rgb = {"red": (1.0, 0.0, 0.0), "amber": (1.0, 0.35, 0.0),
+           "green": (0.0, 1.0, 0.0), "blue": (0.0, 0.0, 1.0)}[colour]
+    parts, lines = lit_button(identity, name, x, y, face_z, "red", attributes,
+                              {"column": "step", "threshold": step - 0.5, "below": step + 0.5})
+    cap, package = parts[1:]
+    cap.material = "frosted-glass"
+    cap.attributes["led"].update(form="button", colour="rgb")
+    cx, cy, z = package.position
+    package.position = (cx, cy, z - 0.0022)
+    package.half_extent_m = (0.0021, 0.0018, 0.00025)
+    package.material = "ivory-nylon"
+    package.attributes.pop("indicator")
+    package.attributes["led"] = {"form": "rgb-package", "colour": "rgb"}
+    for channel, gain, (dx, dy) in zip(("red", "green", "blue"), rgb,
+                                      ((-0.0011, -0.0006), (0.0011, -0.0006), (0.0, 0.0007))):
+        die = MachinePart(f"{package.identity}.{channel}", "structural-member",
+                          (cx + dx, cy + dy, z - 0.0017), (0.0004, 0.0004, 0.00015),
+                          mass_kg=1e-6, material=DARK[LENS[channel]], part_role="indicator",
+                          attributes={"led": {"form": "rgb-die", "colour": channel},
+                                      "light_group": cap.attributes["light_group"],
+                                      "step_drive": {"armed": name, "hit": f"hit_{track}", "step": step,
+                                                     "default_armed": attributes["latched"], "channel_gain": gain,
+                                                     "channel_column": f"track_{track}_led_{channel}_gain"}})
+        parts.append(die)
+        lines.append(_contact(f"{die.identity}.package", package.identity, die.identity))
+    return parts, lines
+
+
 # ---------------------------------------------------------------------
 #  THE MACHINES
 # ---------------------------------------------------------------------
@@ -274,10 +304,12 @@ def _button_dress(doc, cap):
                                     (0.0004, 0.00015, 0.00175), mass_kg=1e-6,
                                     material="gold-plate" if k in (1, 2) else "nickel-plate",
                                     part_role="interior"))
-    return interior + [MachinePart(f"{cap['identity']}.gap", "structural-member", (c[0], c[1], c[2] - hz + 0.0001),
+    gap = MachinePart(f"{cap['identity']}.gap", "structural-member", (c[0], c[1], c[2] - hz + 0.0001),
                         (hx + 0.0004, hy + 0.0004, 0.0001), mass_kg=1e-6, material="black_matte_paint",
-                        part_role="led-dress"),
-            MachinePart(f"{cap['identity']}.crown", "structural-member", (c[0], c[1], c[2] + hz - 0.0004),
+                        part_role="led-dress")
+    if cap["led"].get("colour") == "rgb":
+        return [*interior, gap]
+    return [*interior, gap, MachinePart(f"{cap['identity']}.crown", "structural-member", (c[0], c[1], c[2] + hz - 0.0004),
                         (hx, hy, 0.0004), mass_kg=1e-6, material=cap["material"], part_role="led-dress",
                         attributes={k: cap[k] for k in ("light_group",) if cap.get(k)})]
 
@@ -337,7 +369,8 @@ def lit_state(doc, values):
     swapped for its dark glass (DARK). A lamp button's cap and crown follow
     their window (one light group). Columns are named as the machine's own
     (a placed machine's under its placement: "unit/meter_left_db" also
-    matches)."""
+    matches). RGB step switches emit a gain for each die from arm state, the
+    matching track hit, and its optional colour-drive column."""
     import copy
     doc = copy.deepcopy(doc)
 
@@ -348,6 +381,20 @@ def lit_state(doc, values):
 
     lit_groups, dark_groups = set(), set()
     for n in doc["nodes"]:
+        drive = n.get("step_drive")
+        if drive:
+            unit = n["identity"].rsplit("/", 1)[0] + "/" if "/" in n["identity"] else ""
+
+            def column(name, default):
+                return values.get(unit + name, values.get(name, default))
+
+            armed = column(drive["armed"], drive["default_armed"]) >= 0.5
+            hit = column("step", -1) == drive["step"] and column(drive["hit"], 0) >= 0.5
+            colour = min(1.0, max(0.0, column(drive["channel_column"], drive["channel_gain"])))
+            gain = colour * (1.0 if armed and hit else 0.08 if armed else 0.0)
+            material = LENS[n["led"]["colour"]]
+            n["material"] = material if gain else DARK[material]
+            n["emission_gain"] = gain
         if n.get("indicator") and (n.get("material") in DARK or n.get("material") in DARK.values()):
             lit = is_lit(n["indicator"], value_for(n))
             base = n["material"][:-4] if n["material"].endswith("-off") else n["material"]

@@ -80,3 +80,18 @@ def row_request(output_dir, *, batch, turing_root=None, backend="llvm"):
     import hot_light_rows
     return hot_light_rows.write_row_request("sync_row", SYNC_SOURCE, SYNC_INPUTS, SYNC_OUTPUTS, batch, output_dir,
                                             turing_root=turing_root, backend=backend)
+
+
+def write_machine_table(machine, output_dir, product_receipt):
+    """Install the compiled sync chip with the placed circuit's initial settings."""
+    import hot_light_rows
+    import pcb
+
+    chip = machine.chips()["sync"]
+    return hot_light_rows.write_machine_table(
+        machine, chip, "SyncDistributor", output_dir, product_receipt, fields=SYNC_INPUTS,
+        inputs=("sync_in", "radio_sync", "radio_channel", "test", "enabled", "delay_ms", "flashes"),
+        outputs=SYNC_OUTPUTS[:-2], retained={"since_next": "since", "last_next": "last"},
+        values={"dt": pcb.schedule(machine).period_s, "since": IDLE, "last": 0},
+        vectors=lane_values(chip.settings, chip.batch),
+    )

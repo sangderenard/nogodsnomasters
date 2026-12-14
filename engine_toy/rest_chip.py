@@ -37,10 +37,12 @@ import pcb
 #: a control's value type by its role
 CONTROL_TYPES = {"knob": "f64", "fader": "f64", "slider": "f64", "button": "bool", "control-button": "bool",
                  "switch": "bool", "toggle": "bool"}
-TYPES = ("f64", "i32", "bool", "record", "path")
+TYPES = ("f64", "i32", "i64", "bool", "record", "path")
 SIGNALS = {"f64": pcb.Signal("f64", 1, 1, 50.0, "control"), "i32": pcb.Signal("i32", 1, 1, 50.0, "control"),
+           "i64": pcb.Signal("i64", 1, 1, 60.0, "map column"),
            "bool": pcb.Signal("bool", 1, 1, 50.0, "control"), "record": pcb.Signal("f64", 1, 1, 50.0, "state"),
            "path": pcb.Signal("i32", 64, 1, 1.0, "path")}
+ROUTE_ORDER = pcb.Signal("i64", 3, 1, 1000.0, "RestRoute work order")
 
 
 def _nodes(mesh):
@@ -76,9 +78,10 @@ def endpoints(mesh):
     return eps
 
 
-def manifest(mesh, machine, address, port="net"):
+def manifest(mesh, machine, address, port="net", *, services=()):
     """The machine's REST contract as a dict (yaml.safe_dump it for the chip)."""
-    return {"rest": 1, "machine": machine, "address": address, "port": port, "endpoints": endpoints(mesh)}
+    return {"rest": 1, "machine": machine, "address": address, "port": port,
+            "endpoints": endpoints(mesh) + [dict(endpoint) for endpoint in services]}
 
 
 def manifest_yaml(mesh, machine, address, port="net"):
@@ -99,7 +102,9 @@ def network_board(man):
     """The board behind a machine's RJ45: the PHY (magnetics and PHY: frames to and from the nodus link rows)
     and the REST chip, a trace from the PHY's frames into the REST chip."""
     frames = pcb.Signal("i32", 1536 // 4, 1, 1000.0, "frame")
-    phy = pcb.Chip("phy", "nodus", (pcb.Pin("line", "in", frames), pcb.Pin("rx", "out", frames)),
+    phy = pcb.Chip("phy", "nodus", (pcb.Pin("line", "in", frames), pcb.Pin("rx", "out", frames),
+                                   pcb.Pin("route_request", "out", ROUTE_ORDER),
+                                   pcb.Pin("route_reply", "in", ROUTE_ORDER)),
                    source="nodus link rows (<id>.bulk.receive / .send)")
     chip = rest_chip(man)
     chip.pins = chip.pins + (pcb.Pin("rx", "in", frames),)
@@ -155,5 +160,10 @@ def fabricator_manifests(doc_or_meshes):
     out = []
     for machine, port, host in network.FABRICATOR:
         mesh = doc_or_meshes[machine]
-        out.append(manifest(mesh, machine, netplan.address_of(machine), port))
+        installed = next((node["chip_contract"]["manifest"] for node in _nodes(mesh)
+                          if node["identity"].endswith(f"{machine}.{port}_rest")
+                          and node.get("chip_contract",{}).get("kind") == "rest"),None)
+        # A rack placement can assign its own planned address to the same contract.
+        out.append({**installed,"address":netplan.address_of(machine)} if installed else
+                   manifest(mesh, machine, netplan.address_of(machine), port))
     return out

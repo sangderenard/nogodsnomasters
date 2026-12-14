@@ -179,11 +179,16 @@ def machine_box(doc, placement=None):
     return lo.tolist(), hi.tolist()
 
 
-def _through(tails, via, *, slack_fraction, samples, floor_y, boxes):
+def _through(tails, via, *, slack_fraction, samples, floor_y, boxes, length=None):
     """A route from tails[0] to tails[1] passing each of `via` (points, in
     order): the hanging routes between them, joined."""
     stops = [np.asarray(tails[0], np.float64), *(np.asarray(p, np.float64) for p, _d in via),
              np.asarray(tails[1], np.float64)]
+    if length is not None:
+        chord = route_length_m(stops)
+        slack_fraction = length / chord - 1.
+        if not 0. <= slack_fraction <= 1.:
+            raise ValueError(f"The {length:.3f} m patch cable cannot follow the new {chord:.3f} m route")
     route = []
     for p, q in zip(stops, stops[1:]):
         seg = relaxed_cable_route(p, q, slack_fraction=slack_fraction, samples=max(8, samples // len(stops)),
@@ -217,7 +222,8 @@ def bnc_cable(identity, a, b, *, slack_fraction=0.15, floor_y=0.0, samples=48, b
         out = out / np.linalg.norm(out)
         ends.append((name, port, at, out, at + out * (PLUG_LENGTH + RELIEF_LENGTH)))
     tails = [e[4] for e in ends]
-    route = _through(tails, via, slack_fraction=slack_fraction, samples=samples, floor_y=floor_y, boxes=boxes)
+    route = _through(tails, via, slack_fraction=slack_fraction, samples=samples, floor_y=floor_y, boxes=boxes,
+                     length=float(length) if not baked and length not in (None,"stock") else None)
     if band is not None and band not in BAND_COLOURS:
         raise ValueError(f"{identity}: band {band!r}: one of {BAND_COLOURS}")
     if baked:
@@ -444,6 +450,16 @@ def _tube_part(identity, line, radius, material, role="speaker-wire", **attrs):
                        material=material, part_role=role,
                        attributes={"shape": "swept-tube", "sweep_points_m": (line - c).tolist(),
                                    "sweep_radius_m": float(radius), "sweep_sides": 16, "in_view": True, **attrs})
+
+
+def patch_cable_jacket(machine):
+    """Give a routed bench patch an explicit jacket in its own placement frame."""
+    run, = machine.lines
+    if not run.attributes.get("drawn_by"):
+        jacket = _tube_part(f"{machine.identity}.jacket",run.attributes["waypoints"],run.radius,
+                            run.material,role="cable-jacket")
+        run.attributes["drawn_by"] = jacket.identity
+        machine.parts.append(jacket)
 
 
 def speaker_wire(identity, a_plus, a_minus, b_plus, b_minus, *, slack_fraction=0.2, floor_y=0.0, boxes=(),

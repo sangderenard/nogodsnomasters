@@ -168,19 +168,19 @@ def _energy(AT, x, k):
     and the cable passing through itself. `k` holds the constants."""
     c = x[:-2] - 2.0 * x[1:-1] + x[2:]
     kc_ = c * k["kbj"]                                       # each joint's own stiffness (the reliefs)
-    e = 0.5 * (kc_ * c).sum() + k["mg"] * x[:, 1:2].sum()
+    e = 0.5 * (kc_ * c).sum() + (k["mg"] * x[:, 1:2]).sum()
     g = _pad(AT, kc_, 0, 2) - 2.0 * _pad(AT, kc_, 1, 1) + _pad(AT, kc_, 2, 0) + _up(AT, x) * k["mg"]
     d = x[1:] - x[:-1]
     n = ((d * d).sum(dim=1) + 1e-30).sqrt().unsqueeze(1)
     stretch = n - k["rest"]
-    e = e + 0.5 * k["ks"] * (stretch * stretch).sum() + (k["lam"] * stretch).sum()
+    e = e + (0.5 * k["ks"] * stretch * stretch).sum() + (k["lam"] * stretch).sum()
     t = (k["ks"] * stretch + k["lam"]) / n * d
     g = g + _pad(AT, t, 1, 0) - _pad(AT, t, 0, 1)
     kc = k["kc"]
     if k["floor"] is not None:
         pen = (k["floor"] + k["r"] - x[:, 1:2]).clamp(min=0.0)
-        e = e + 0.5 * kc * (pen * pen).sum()
-        g = g - _up(AT, x) * (pen * float(kc))
+        e = e + (0.5 * kc * pen * pen).sum()
+        g = g - _up(AT, x) * (pen * kc)
     if k["lo"] is not None:
         p = x.unsqueeze(1)
         gaps = AT.cat([p - k["lo"], k["hi"] - p], dim=2)        # (n, B, 6)
@@ -199,6 +199,28 @@ def _energy(AT, x, k):
         pen = (2.0 * k["r"] - dist).clamp(min=0.0)
         e = e + 0.5 * kc * (pen * pen).sum()
         g = g - inc.matmul(q / dist * (kc * pen))
+    if k.get("contacts") is not None:
+        from src.common.tensors.abstraction_methods.indexing import scatter
+
+        left, right, diameter, stiffness = k["contacts"]
+        delta = x.index_select(0, left) - x.index_select(0, right)
+        distance = ((delta * delta).sum(dim=1) + 1e-30).sqrt().unsqueeze(1)
+        pen = (diameter - distance).clamp(min=0.0)
+        force = delta * (stiffness * pen / distance)
+        e = e + (0.5 * stiffness * pen * pen).sum()
+        g = scatter(scatter(g, left, -force), right, force)
+    if k.get("box_contacts") is not None:
+        from src.common.tensors.abstraction_methods.indexing import scatter
+
+        points, lo, hi, stiffness = k["box_contacts"]
+        p = x.index_select(0, points)
+        gaps = AT.cat([p - lo, hi - p], dim=1)
+        depth = gaps.min(dim=1).unsqueeze(1)
+        pen = depth.clamp(min=0.0)
+        face = (gaps <= depth).float() * k["face_sign"]
+        direction = face[:, :3] + face[:, 3:]
+        e = e + (0.5 * stiffness * pen * pen).sum()
+        g = scatter(g, points, direction * (stiffness * pen))
     return e, g * k["free"]
 
 
@@ -371,7 +393,7 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
     return pts, report
 
 
-def _exact_links(T, x, rest, free, sweeps=400):
+def _exact_links(T, x, rest, free, sweeps=400, active=None):
     """The links held to exactly `rest`: the even links then the odd ones,
     each set independent so each half-sweep is one tensor step (the springs
     have already brought them within micrometres). The fixed points stay."""
@@ -379,6 +401,8 @@ def _exact_links(T, x, rest, free, sweeps=400):
     count = len(free) - 1
     even = T(((np.arange(count) % 2) == 0).astype(np.float64)[:, None])
     odd = even * -1.0 + 1.0
+    if active is not None:
+        even, odd = even * active, odd * active
     for _ in range(sweeps):
         for on in (even, odd):
             d = x[1:] - x[:-1]
@@ -388,6 +412,136 @@ def _exact_links(T, x, rest, free, sweeps=400):
             z = x[:1] * 0.0
             x = x + _cat0([fix * wa, z]) - _cat0([z, fix * wb])
     return x
+
+
+def _batch_candidates(T, I, points, owner, radii, stiffness, far, reach, boxes):
+    """Spatial broad phase for the same contact law, including other rods."""
+    from scipy.spatial import cKDTree
+
+    broad = cKDTree(points).query_pairs(reach, output_type="ndarray")
+    a, b = broad.T
+    cross = owner[a] != owner[b]
+    a, b = a[cross | (b - a > far[a])], b[cross | (b - a > far[a])]
+    contact = (I(a), I(b), T((radii[a] + radii[b])[:, None]),
+               T(np.minimum(stiffness[a], stiffness[b])[:, None])) if len(a) else None
+    if not len(boxes):
+        return contact, None
+
+    lo, hi = boxes[:, 0], boxes[:, 1]
+    lo, hi = lo[None] - radii[:, None, None], hi[None] + radii[:, None, None]
+    near = np.all((points[:, None] > lo - reach) & (points[:, None] < hi + reach), axis=2)
+    point, box = np.nonzero(near)
+    static = (I(point), T(lo[point, box]), T(hi[point, box]), T(stiffness[point, None])) if len(point) else None
+    return contact, static
+
+
+def relax_together(routes, *, floor_y=0.0, boxes=(), rounds=None, max_iter=None):
+    """Relax flexible routes in one contact solve.
+
+    Each route provides points, a CABLES stock name and optionally its jacket
+    radius and paid-out length. Endpoints and their authored tangent links
+    are clamped. Output centre-lines follow input order at the selected
+    cable_bake quality. The rod energy and minimizer are the single-rod
+    implementation, evaluated over packed cable links.
+    """
+    AT, T = _tensors()
+    from src.common.tensors.numpy_backend import NumPyTensorOperations
+
+    def I(values):
+        return AT.get_tensor(np.asarray(values, dtype=np.int64), cls=NumPyTensorOperations)
+
+    if not routes:
+        return [], {"cables": 0}
+    q = quality()
+    rounds = q["rounds"] if rounds is None else rounds
+    max_iter = q["max_iter"] if max_iter is None else max_iter
+    source = [np.asarray(r["points"], dtype=float) for r in routes]
+    lengths = np.array([r.get("length", np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
+                        for p, r in zip(source, routes)])
+    specs = [CABLES[r["cable"]] for r in routes]
+    radius = np.array([r.get("radius", spec["radius"]) for r, spec in zip(routes, specs)])
+    weight = np.array([s["kg_per_m"] for s in specs])
+    ei = np.array([s["ei"] for s in specs])
+    obstacle = np.asarray(boxes, dtype=float).reshape(-1, 2, 3)
+    if not all(len(p) >= 2 and np.isfinite(p).all() for p in source) or np.any(lengths <= 0):
+        raise ValueError("Cable paths must have finite endpoints and positive lengths")
+    clamp_a = np.array([(p[1]-p[0])/np.linalg.norm(p[1]-p[0]) for p in source])
+    clamp_b = np.array([(p[-2]-p[-1])/np.linalg.norm(p[-2]-p[-1]) for p in source])
+    if not np.isfinite(clamp_a).all() or not np.isfinite(clamp_b).all():
+        raise ValueError("Cable strain relief directions must be nonzero")
+    seeds, total_iterations, report = source, 0, None
+    levels = COARSE_LEVELS + (1 if q["link_m"] < LINK_M else 0)
+    for level in range(levels,-1,-1):
+        step = q["link_m"] * 2**level
+        counts = np.maximum(np.rint(lengths / step).astype(int) + 1, 8)
+        actual = lengths / (counts - 1)
+        ends = np.cumsum(counts)
+        starts = np.r_[0,ends[:-1]]
+        owner = np.repeat(np.arange(len(routes)), counts)
+        p = np.concatenate([_resample(seed,count) for seed,count in zip(seeds,counts)])
+        p[starts], p[ends-1] = [s[0] for s in source], [s[-1] for s in source]
+        p[starts+1] = p[starts]+clamp_a*actual[:,None]
+        p[ends-2] = p[ends-1]+clamp_b*actual[:,None]
+        free = np.ones(len(owner),dtype=bool)
+        free[np.r_[starts,starts+1,ends-1,ends-2]] = False
+        active_edge = owner[:-1] == owner[1:]
+        active_bend = owner[:-2] == owner[2:]
+        reach = float(max(6*radius)+2*max(actual))
+        link_rest = actual[owner[:-1],None]
+        r = radius[owner]
+        kb = ei / actual**3
+        kc = LINK_SPRING_PER_BEND * kb[owner]
+        mass = (weight*actual*GRAVITY)[owner,None]
+        blend = np.minimum(np.arange(len(owner))-starts[owner], ends[owner]-1-np.arange(len(owner)))
+        kbj = kb[owner[1:-1]] * (1+(RELIEF_GAIN-1)*np.clip(1-blend[1:-1]*actual[owner[1:-1]]/RELIEF_M,0,1)**2)
+        far = np.ceil(2.5*r/actual[owner]).astype(int)+1
+        k = {"kbj": T((kbj*active_bend)[:,None]), "mg": T(mass),
+             "ks": T((kc[:-1]*active_edge)[:,None]), "kc": T(kc[:,None]), "rest": T(link_rest),
+             "r": T(r[:,None]), "floor": floor_y, "free": T(free[:,None]), "lo": None,
+             "face_sign": T([1,1,1,-1,-1,-1]), "lam": T(np.zeros_like(link_rest))}
+        x = T(p)
+        # Diagonal scaling keeps a stiff mains cord and a thin wire in the
+        # same line search without changing either rod's physical energy.
+        scale = T((1 / np.sqrt(kc))[:,None])
+        origin = x
+        position = (x - origin) / scale
+
+        def conditioned(v):
+            energy, gradient = _energy(AT, origin + v*scale, k)
+            return energy, gradient*scale
+
+        converged = False
+        for _ in range(rounds):
+            k["contacts"], k["box_contacts"] = _batch_candidates(T,I,x.numpy(),owner,r,kc,far,reach,obstacle)
+            position,n,_ = _lbfgs(AT,conditioned,position,max_iter=max_iter,
+                           gtol=float(q["gtol"]*np.min(mass[:,0]/np.sqrt(kc))),
+                           move_tol=float(q["move_tol"]*np.sqrt(kc.min())),
+                           energy_tol=float(min(weight*lengths)*GRAVITY*q["move_tol"]))
+            x = origin + position*scale
+            total_iterations += n
+            d = x[1:]-x[:-1]
+            stretch = (((d*d).sum(dim=1)+1e-30).sqrt().unsqueeze(1)-k["rest"])*T(active_edge[:,None])
+            k["lam"] = k["lam"]+stretch*k["ks"]
+            if float(stretch.abs().max().item()) < STRETCH_TOL_M:
+                converged = True
+                break
+        pts = _exact_links(T,x,k["rest"],free,active=T(active_edge[:,None])).numpy()
+        seeds = [pts[a:b].copy() for a,b in zip(starts,ends)]
+        from scipy.spatial import cKDTree
+
+        pairs = cKDTree(pts).query_pairs(2*r.max(), output_type="ndarray")
+        pair_a,pair_b = pairs.T
+        different = owner[pair_a] != owner[pair_b]
+        pair_a,pair_b = pair_a[different],pair_b[different]
+        overlap = r[pair_a]+r[pair_b]-np.linalg.norm(pts[pair_a]-pts[pair_b],axis=1)
+        report = {"cables":len(routes),"links":int(active_edge.sum()),"converged":converged,
+                  "iterations":total_iterations,"finest_nominal_link_m":step,"levels":levels+1,
+                  "max_inter_cable_penetration_m":float(max(0,overlap.max(initial=0))),
+                  "max_floor_penetration_m":float(np.maximum(0,floor_y+r[free]-pts[free,1]).max(initial=0))
+                  if floor_y is not None else 0.0,
+                  "max_stretch_m":float(np.max(np.abs((np.linalg.norm(np.diff(pts,axis=0),axis=1)-
+                                                       link_rest[:,0])[active_edge])))}
+    return seeds, report
 
 
 def _cat0(parts):
@@ -469,14 +623,27 @@ def frames(points):
     return t, np.asarray(n)
 
 
-def cable_mesh(points, radius, sides=REFERENCE_SIDES):
+def cable_mesh(points, radius, sides=REFERENCE_SIDES, *, section_normal=None, section_ratio=1.0):
     """The jacket swept round `points`: (vertices, normals) as a triangle
     soup, smooth-shaded, ends open (the boots cover them)."""
     p = np.asarray(points, np.float64)
     t, n = frames(p)
+    if section_normal is not None:
+        normal = np.asarray(section_normal, np.float64)
+        n = normal - (t @ normal)[:, None] * t
+        lengths = np.linalg.norm(n, axis=1)
+        if np.any(lengths < 1e-9) or not np.isfinite(section_ratio) or section_ratio <= 0:
+            raise ValueError("Cable section needs a positive ratio and a normal across the path")
+        n /= lengths[:, None]
     b = np.cross(t, n)
     ang = np.arange(sides) * 2 * math.pi / sides
-    radial = (np.cos(ang)[None, :, None] * n[:, None, :] + np.sin(ang)[None, :, None] * b[:, None, :])
+    thin_axis = np.cos(ang)[None, :, None] * n[:, None, :]
+    wide_axis = np.sin(ang)[None, :, None] * b[:, None, :]
+    radial = thin_axis * section_ratio + wide_axis
+    normals = radial
+    if section_ratio != 1.0:
+        normals = thin_axis / section_ratio + wide_axis
+        normals /= np.linalg.norm(normals, axis=2)[..., None]
     rad = np.asarray(radius, np.float64).reshape(-1)
     rad = rad[:, None, None] if rad.size == len(p) else float(rad[0])
     ring = p[:, None, :] + rad * radial
@@ -485,11 +652,34 @@ def cable_mesh(points, radius, sides=REFERENCE_SIDES):
     j1 = (j + 1) % sides
     quads = [(i, j), (i + 1, j), (i + 1, j1), (i, j1)]
     v = np.stack([ring[a, c] for a, c in quads], axis=2)      # (segments, sides, 4, 3)
-    nn = np.stack([radial[a, c] for a, c in quads], axis=2)
+    nn = np.stack([normals[a, c] for a, c in quads], axis=2)
     # wound counter-clockwise seen from outside
     tri_v = np.concatenate([v[:, :, [0, 2, 1]], v[:, :, [0, 3, 2]]], axis=2).reshape(-1, 3)
     tri_n = np.concatenate([nn[:, :, [0, 2, 1]], nn[:, :, [0, 3, 2]]], axis=2).reshape(-1, 3)
     return tri_v, tri_n
+
+
+def hollow_sweep_mesh(points, outside, inside, sides):
+    """The closed pipe wall following a centreline, with an open bore at both ends."""
+    p = np.asarray(points, float)
+    outer, outer_normal = cable_mesh(p,outside,sides)
+    inner, inner_normal = cable_mesh(p,inside,sides)
+
+    def reverse(soup):
+        return soup.reshape(-1,3,3)[:,::-1].reshape(-1,3)
+
+    tangent, normal = frames(p)
+    angles = np.arange(sides)*2*math.pi/sides
+    vertices, normals = [outer,reverse(inner)],[outer_normal,-reverse(inner_normal)]
+    for i,sign in ((0,-1),(-1,1)):
+        radial = (np.cos(angles)[:,None]*normal[i]
+                  + np.sin(angles)[:,None]*np.cross(tangent[i],normal[i]))
+        a,b = p[i]+outside*radial,p[i]+inside*radial
+        triangles = np.stack((a,np.roll(a,-1,axis=0),np.roll(b,-1,axis=0),
+                              a,np.roll(b,-1,axis=0),b),axis=1).reshape(-1,3)
+        vertices.append(triangles if sign>0 else reverse(triangles))
+        normals.append(np.broadcast_to(sign*tangent[i],triangles.shape))
+    return np.concatenate(vertices),np.concatenate(normals)
 
 
 def reference(points, radius):

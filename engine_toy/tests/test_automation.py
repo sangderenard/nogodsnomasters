@@ -45,9 +45,10 @@ def test_the_automator_is_a_controller_not_controlled():
 
 def test_lane_target_spans_the_travel_and_the_slew_trimmer_limits_its_speed():
     eqs = {str(e.lhs): e.rhs for e in automator_law.stage_laws()["lanes"]}
-    syms = [sp.Symbol(f"lane_1_{x}") for x in ("offset", "depth", "cv", "value", "slew_setting")] + [sp.Symbol("dt")]
+    syms = [sp.Symbol(key, real=True) for key in
+            ("lane_1_offset", "lane_1_depth", "lane_1_cv", "send_1_value", "lane_1_slew_setting", "dt")]
     target = sp.lambdify(syms, eqs["lane_1_target"])
-    nxt = sp.lambdify(syms, eqs["lane_1_value_next"])
+    nxt = sp.lambdify(syms, eqs["send_1_value_next"])
     assert target(0.5, 1.0, 0.0, 0, 0, 0) == 0.5
     assert target(0.5, 1.0, 5.0, 0, 0, 0) == 1.0 and target(0.5, 1.0, -9.0, 0, 0, 0) == 0.0
     # from 0 toward a full-travel target in 10 ms: the trimmer sets how far it gets

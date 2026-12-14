@@ -1,0 +1,371 @@
+"""Export walk surfaces and connections from the placed Machine Sim house.
+
+The footprint of each floor and tread comes from the same parts as the cutaway.
+Port positions, door actions and garage poses are carried in the graph's Y-up
+metre frame. A floor-plan consumer uses the XZ projection of these same records.
+"""
+import argparse
+import json
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+UP=np.array((0.,1.,0.))
+FLOOR_SUFFIXES=("", "_left","_right","_rear","_front")
+FLOORS={
+    "generator":tuple("generator/drain_floor/generator-floor.deck"+suffix for suffix in FLOOR_SUFFIXES),
+    "equipment":("equipment/contents/shell/cutaway-shell.floor_right","equipment/contents/shell/cutaway-shell.carpet"),
+    "laundry":("stairwell/structure/stair-and-landing.basement_floor","stairwell/structure/stair-and-landing.bottom_landing"),
+    "entry_gallery":("stairwell/structure/stair-and-landing.upper_deck_entry",
+                     "stairwell/structure/stair-and-landing.upper_deck_rear"),
+    "bright_studio":tuple("photo_studio/shell/photo-studio-shell.deck"+suffix for suffix in FLOOR_SUFFIXES),
+    "dark_studio":tuple("dark_studio/shell/dark-studio-shell.felt"+suffix for suffix in FLOOR_SUFFIXES),
+    "bathroom":("bathroom/shell/bathroom-shell.floor",),
+    "kitchen":("kitchen/shell/kitchen-shell.floor",),
+    "living_room":("living_room/shell/dining-room-shell.floor",),
+    "bedroom_stairs_bottom":("bedroom_stairwell/shell/house-stair-bay.floor",),
+    "bedroom_stairs_top":("bedroom_stairwell/shell/house-stair-bay.landing",),
+    "bedroom_gallery":("bedroom_gallery/bedroom-gallery.deck",),
+    "bedroom_west":("bedroom_west/shell/bedroom-west-shell.floor",),
+    "bedroom_east":("bedroom_east/shell/bedroom-east-shell.floor",),
+    "master_bedroom":("master_bedroom/shell/master-bedroom-shell.floor",),
+    "master_bath":("master_bath/shell/master-bath.floor",),
+    "office":("office/shell/office-shell.floor",),
+    "vestibule":("vestibule/shell/vestibule-shell.floor",),
+    "garage":tuple("garage/shell/garage-shell.floor"+s for s in FLOOR_SUFFIXES),
+    "driveway":("foundation_and_yard/house-foundation.driveway",),
+    "rear_path":("foundation_and_yard/house-foundation.entry_path",),
+    "front_path":("foundation_and_yard/house-foundation.front_path",),
+}
+BASEMENT_FLOORS={name:(f"{name}/shell/{name.replace('_','-')}-shell.floor",)
+                 for name in ("rumpus_room","clinical_lab","cellar")}
+THRESHOLDS=(
+    ("generator_equipment","generator","equipment","basement_services/contents/partition/",
+     "basement_services/contents/portal/"),
+    ("equipment_laundry","equipment","laundry","stair_portal/frame/","stair_portal/door/"),
+    ("house_entry","rear_path","entry_gallery","stairwell/outside_entry/","stairwell/outside_entry/"),
+    ("front_entry","front_path","vestibule","vestibule/front_door/","vestibule/front_door/"),
+    ("vestibule_entry","vestibule","entry_gallery","stairwell/front_entry/","stairwell/front_entry/"),
+    ("office_entry","vestibule","office","office_entry/frame/","office_entry/door/"),
+    ("optics_entry","entry_gallery","dark_studio","dark_entry/frame/","dark_entry/door/"),
+    ("studio_link","bright_studio","dark_studio","studio_portal/frame/","studio_portal/door/"),
+    ("bathroom_entry","entry_gallery","bathroom","bathroom_entry/frame/","bathroom_entry/door/"),
+    ("kitchen_entry","entry_gallery","kitchen","kitchen_entry/frame/",None),
+    ("kitchen_living","kitchen","living_room","kitchen_living_portal/frame/",None),
+    ("living_stairs","living_room","bedroom_stairs_bottom","living_stairs_portal/frame/",None),
+    ("garage_service_door","bedroom_stairs_bottom","garage","garage_separation/frame/","garage_separation/door/"),
+    ("bedroom_west_entry","bedroom_gallery","bedroom_west","bedroom_west/entry/","bedroom_west/entry/"),
+    ("bedroom_east_entry","bedroom_gallery","bedroom_east","bedroom_east/entry/","bedroom_east/entry/"),
+    ("master_entry","bedroom_gallery","master_bedroom","master_entry/frame/","master_entry/door/"),
+    ("master_bath","master_bedroom","master_bath","master_bath/entry/","master_bath/entry/"),
+)
+BASEMENT_THRESHOLDS=tuple((door,first,second,f"{door}/frame/",f"{door}/door/") for door,first,second in (
+    ("rumpus_entry","laundry","rumpus_room"),("clinical_entry","rumpus_room","clinical_lab"),
+    ("cellar_entry","rumpus_room","cellar"),
+))
+STATIC_PARTS=(
+    "stairwell/structure/","stairwell/flight/","bedroom_stairwell/shell/",
+    "bedroom_stairwell/flight/","bedroom_gallery/","foundation_and_yard/",
+    "photo_studio/shell/","dark_studio/shell/","bathroom/shell/","bathroom/fixtures/",
+    "kitchen/shell/","living_room/shell/","bedroom_west/shell/","bedroom_east/shell/",
+    "bedroom_partition/",
+    "bedroom_west_exterior/","bedroom_hall_exterior/","site/","generator/facade/","equipment/facade/",
+    "generator/drain_floor/","generator/service_chase/","water/water-service.body",
+    "bedroom_west/bed/","bedroom_east/bed/","garage/shell/","studio_portal/frame/",
+    "master_bedroom/","master_bath/","office/","office_entry/","vestibule/","master_entry/frame/",
+    "rumpus_room/","clinical_lab/","cellar/","driveway_wall/","service_trenches/",
+    "rumpus_entry/frame/","clinical_entry/frame/","cellar_entry/frame/","stairwell/workbench/",
+    "stairwell/fridge_freezer/","stairwell/chest_freezer/","water/laundry-sink.",
+    "dark_entry/frame/","stair_portal/frame/","bathroom_entry/frame/","kitchen_entry/frame/",
+    "kitchen_living_portal/frame/","living_stairs_portal/frame/","garage_separation/frame/",
+    "basement_services/contents/partition/","generator/contents/shell/","equipment/contents/shell/",
+)
+
+
+def _surface(node):
+    x,y,z=np.asarray(node["box_axes"],float)
+    if not np.allclose(y,UP,atol=1e-8):
+        raise ValueError(f"{node['identity']}: a walk surface needs a horizontal top")
+    width,height,depth=np.asarray(node["body_half_extent_m"],float)
+    top=np.asarray(node["reference_position"],float)+height*y
+    polygon=[(top+i*width*x+j*depth*z).tolist() for i,j in ((-1,-1),(1,-1),(1,1),(-1,1))]
+    return {"part":node["identity"],"polygon_m":polygon}
+
+
+def _supported(surfaces, point, max_step=.046):
+    candidates=[]
+    for surface in surfaces:
+        polygon=np.asarray(surface["polygon_m"])
+        center=np.mean(polygon,axis=0)
+        if abs(center[1]-point[1])>max_step:
+            continue
+        a=polygon[1]-polygon[0]
+        b=polygon[3]-polygon[0]
+        delta=np.asarray(point)-polygon[0]
+        if all(-1e-6<=delta@axis/(axis@axis)<=1+1e-6 for axis in (a,b)):
+            candidates.append(float(center[1]))
+    return max(candidates) if candidates else None
+
+
+def _door_data(nodes,prefix):
+    if prefix is None:
+        return None
+    leaf, = (n for name,n in nodes.items() if name.startswith(prefix) and n.get("part_role")=="door-leaf")
+    joint=leaf["joint"]
+    origin=np.asarray(leaf["reference_position"])+joint["origin_offset"]
+    data={"part":leaf["identity"],"open_action":joint["action"],"axis":joint["axis"],
+            "hinge_m":origin.tolist(),"current_deg":joint["value_deg"],"limits_deg":joint["limit_deg"]}
+    if "door_lock" in leaf:
+        data["lock"]=leaf["door_lock"]
+    if leaf.get("garden_gate"):
+        data["members"]=[name for name,n in nodes.items() if name.startswith(prefix) and n.get("gate_leaf")]
+    else:
+        data["members"]=[name for name in nodes if name.startswith(leaf["identity"]+".")]
+    return data
+
+
+def _port(nodes,prefix):
+    port, = (p for name,n in nodes.items() if name.startswith(prefix) for p in n.get("ports",())
+             if p.get("port_role") in {"door-rough-opening","door-frame-seat"})
+    return port
+
+
+def _collision_boxes(nodes):
+    # The photographic section walls take the same solid bounds as the room fabric.
+    for name,node in nodes.items():
+        role=node.get("part_role")
+        half=node.get("body_half_extent_m")
+        if (half is None or node.get("shape") is not None
+                or (node.get("render_primitive") is False and not
+                    (node.get("cutaway_hidden") or node.get("view_hidden") or node.get("garden_gate")))
+                or any(float(value)<=0 for value in half)
+                or not (name.startswith(STATIC_PARTS) or role in
+                        {"door-leaf","door-panel","room-wall","exterior-wall","garden-wall","gate-post",
+                         "lab-structural-deck","sculpture-plinth","arbor-post","arbor-girder","arbor-rafter","arbor-lath",
+                         "yard-bin","garden-tool-rack"}
+                        or node.get("house_item"))):
+            continue
+        yield {"part":name,"center_m":node["reference_position"],"half_extent_m":half,
+               "axes":node.get("box_axes",np.eye(3).tolist()),
+               "moves":role in {"door-leaf","door-panel"},"role":role,
+               "material":node.get("physical_material",node.get("material")),"item":node.get("house_item")}
+    # The tripod feet and modifiers stay visible. Walking contact follows
+    # the narrow mast with a reduced player margin so the gaps remain usable.
+    for name,base in nodes.items():
+        if not name.startswith(("photo_studio/","dark_studio/")) or not name.endswith("light_table.tripod.hub"):
+            continue
+        prefix=name.removesuffix("hub")
+        cap=nodes[prefix+"mast_top"]
+        first=np.asarray(base["reference_position"],float)
+        last=np.asarray(cap["reference_position"],float)
+        radius=base["body_half_extent_m"][0]
+        yield {"part":prefix+"mast","center_m":((first+last)*.5).tolist(),
+               "half_extent_m":[radius,(last[1]-first[1])*.5,radius],"axes":np.eye(3).tolist(),
+               "role":"light-stand-mast","walk_radius_scale":.22,"walk_support":False,
+               "moves":False,"material":base.get("material"),"item":None}
+
+
+def house_walk(graph):
+    """Return floor polygons, stairs and openable thresholds for the full house."""
+    nodes={n["identity"]:n for n in graph["nodes"]}
+    finished_basement="rumpus_room" in graph["rooms"]
+    floor_parts={**FLOORS,**BASEMENT_FLOORS} if finished_basement else FLOORS
+    segments=defaultdict(list)
+    for node in nodes.values():
+        if source:=node.get("trench_floor_piece"):
+            segments[source].append(node)
+    floors={room:[_surface(part) for name in names if name in nodes
+                  for part in (nodes[name],*segments[name])] for room,names in floor_parts.items()}
+    floors["driveway"].extend(_surface(node) for node in nodes.values()
+                              if node["identity"].startswith("foundation_and_yard/house-foundation.driveway_"))
+    for node in nodes.values():
+        if zone:=node.get("garden_zone"):
+            floors.setdefault(zone,[]).append(_surface(node))
+    if any(not surfaces for surfaces in floors.values()):
+        missing=[name for name,surfaces in floors.items() if not surfaces]
+        raise ValueError(f"The walk map requires these floors: {', '.join(missing)}")
+    for node in nodes.values():
+        if not node.get("house_item"):
+            continue
+        room=node["room_id"]
+        surfaces=floors["bright_studio" if room=="photo_studio" else room]
+        center=np.asarray(node["reference_position"],float)
+        center[1]=surfaces[0]["polygon_m"][0][1]
+        x,_,z=np.asarray(node.get("box_axes",np.eye(3)))
+        dx,_,dz=node["body_half_extent_m"]
+        if any(_supported(surfaces,center+i*dx*x+j*dz*z) is None for i in (-1,1) for j in (-1,1)):
+            raise ValueError(f'{node["house_item"]} extends beyond its room floor ({room})')
+    links=[]
+
+    def link(name,a,b,threshold,normal,width,height,*,door=None):
+        for sign in (-1,1):
+            p1=np.asarray(threshold)+sign*.22*np.asarray(normal)
+            p2=np.asarray(threshold)-sign*.22*np.asarray(normal)
+            y1,y2=_supported(floors[a],p1),_supported(floors[b],p2)
+            if y1 is not None and y2 is not None:
+                p1[1],p2[1]=y1,y2
+                links.append({"id":name,"kind":"door" if door else "opening","from":a,"to":b,
+                              "threshold_m":list(threshold),"approaches_m":[p1.tolist(),p2.tolist()],
+                              "clear_width_m":width,"clear_height_m":height,"door":door})
+                return
+        raise ValueError(f"{name}: its two approaches need floor support")
+
+    for name,a,b,prefix,leaf in (*THRESHOLDS,*(BASEMENT_THRESHOLDS if finished_basement else ())):
+        port=_port(nodes,prefix)
+        normal=np.asarray(port["direction"])
+        seat=port["port_role"]=="door-frame-seat"
+        across=np.cross(normal,UP) if seat else np.cross(UP,normal)
+        middle=np.asarray(port["position"])+float(port["radius_m"])*across
+        link(name,a,b,middle,normal,2*float(port["radius_m"])-(.058 if leaf else 0.),
+             2.147 if leaf else 2.18,door=_door_data(nodes,leaf))
+    garden=graph.get("site",{}).get("garden",{})
+    for gate in garden.get("gateways",()):
+        x,z=gate["center_xz_m"]
+        y=graph["site"]["grade_y_m"]
+        prefix=f'estate_garden/garden.{gate["id"]}.'
+        link(gate["id"],gate["from_zone"],gate["to_zone"],[x,y,z],[0,0,1],
+             gate["clear_m"],gate["height_m"],door=_door_data(nodes,prefix))
+    for opening in garden.get("side_openings",()):
+        x,z=opening["at_xz_m"]
+        link(opening["id"],"rear_path",opening["zone"],[x,graph["site"]["grade_y_m"],z],
+             [1,0,0],1.38,2.4)
+
+    a,b="bedroom_stairs_top","bedroom_gallery"
+    p1=np.array(floors[a][0]["polygon_m"])
+    p2=np.array(floors[b][0]["polygon_m"])
+    join_z=(max(np.min(p1[:,2]),np.min(p2[:,2]))+min(np.max(p1[:,2]),np.max(p2[:,2])))/2
+    link("upper_hall",a,b,[np.min(p1[:,0]),p1[0,1],join_z],[1,0,0],1.1,2.76)
+
+    gate, = (n for n in nodes.values() if n.get("garage_opening"))
+    g=gate["garage_opening"]
+    garage_floor=np.concatenate([f["polygon_m"] for f in floors["garage"]])
+    gate_x=float(np.max(garage_floor[:,0]))
+    gate_y=float(garage_floor[0,1])
+    z0,z1=g["span_m"]
+    gate_poses={pose:[[gate_x+x,gate_y+y] for x,y in hinges] for pose,hinges in g["poses"].items()}
+    from house_parts import garage_hinges
+    panel_tracks=[[[gate_x+x,gate_y+y] for x,y in garage_hinges(index/48)] for index in range(49)]
+    garage_prefix=gate["identity"].rpartition(".")[0]
+    panel_members=[[name for name in nodes if name==f"{garage_prefix}.panel_{index}"
+                    or name.startswith(f"{garage_prefix}.inset_{index}_")] for index in range(5)]
+    link("garage_yard","garage","driveway",[gate_x,gate_y,(z0+z1)/2],[1,0,0],
+         z1-z0,g["aperture_height_m"],door={"part":gate["identity"],"open_action":"open",
+         "current_pose":g["pose"],"openness":g["openness"],"hinges_xy_m":gate_poses,
+         "track":panel_tracks,"span_z_m":[z0,z1],"panels":panel_members})
+
+    for name,a,b,prefix in (
+        ("basement_stair","laundry","entry_gallery","stairwell/flight/straight-flight.tread_"),
+        ("bedroom_stair","bedroom_stairs_bottom","bedroom_stairs_top",
+         "bedroom_stairwell/flight/straight-flight.tread_"),
+    ):
+        treads=sorted((n for n in nodes.values() if n["identity"].startswith(prefix)),
+                      key=lambda n:int(n["identity"].rpartition("_")[2]))
+        surfaces=[_surface(tread) for tread in treads]
+        if len(surfaces)!=16:
+            raise ValueError(f"{name}: expected 16 treads and an upper landing")
+        centers=np.asarray([np.mean(surface["polygon_m"],axis=0) for surface in surfaces])
+        stride=centers[1]-centers[0]
+        bottom,top=centers[0]-stride,centers[-1]+stride
+        y0,y1=_supported(floors[a],bottom),_supported(floors[b],top)
+        if y0 is None or y1 is None:
+            raise ValueError(f"{name}: the stair needs two accessible landings")
+        bottom[1],top[1]=y0,y1
+        riser_prefix=prefix.replace("tread_","riser_")
+        links.append({"id":name,"kind":"stair","from":a,"to":b,
+                      "path_m":[bottom.tolist(),*centers.tolist(),top.tolist()],"treads":surfaces,
+                      "risers":[identity for identity in nodes if identity.startswith(riser_prefix)]})
+
+    reached={"rear_path"}
+    while True:
+        next_rooms={room for link_info in links for room in (link_info["from"],link_info["to"])
+                    if {link_info["from"],link_info["to"]}&reached}
+        if next_rooms<=reached:
+            break
+        reached.update(next_rooms)
+    if reached!=set(floors):
+        raise ValueError(f"Rooms disconnected from the rear entrance: {sorted(set(floors)-reached)}")
+
+    entry=next(conn for conn in links if conn["id"]=="house_entry")
+    walk={"schema":"engine-toy.house-walk-v1","frame":{"unit":"m","up":"Y","plan_axes":["X","Z"]},
+          "floor_surfaces":floors,"connections":links,"collision_boxes":list(_collision_boxes(nodes)),
+          "spawn":{"floor":"rear_path","position_m":entry["approaches_m"][0]}}
+    walk["room_contracts"]={name:{"floor_parts":[surface["part"] for surface in surfaces],
+          "interfaces":[connection["id"] for connection in links if name in (connection["from"],connection["to"])],
+          "parent":{"laundry":"stairwell","entry_gallery":"stairwell","master_bath":"master_bedroom"}.get(name,"house")}
+          for name,surfaces in floors.items()}
+    walk["camera"] = house_cameras(walk)
+    if "site" in graph:
+        walk["site"]=graph["site"]
+    if "home_name" in graph:
+        walk["home_name"]=graph["home_name"]
+    if "architectural_view" in graph:
+        walk["architectural_view"]=graph["architectural_view"]
+    if "trench_contract" in graph:
+        walk["trench_contract"]=graph["trench_contract"]
+    if "outdoor_sun" in graph:
+        sun=graph["outdoor_sun"]
+        direction=np.asarray(sun["direction"],float)
+        walk["outdoor_sun"]={**sun,"direction":(direction/np.linalg.norm(direction)).tolist()}
+    return walk
+
+
+def house_cameras(walk, *, overhead_azimuth=32., overhead_elevation=52., overhead_distance=None,
+                  first_person_floor=None, first_person_at=None, first_person_yaw=None,
+                  first_person_pitch=0., eye_height=1.64):
+    """Use the same metre frame for freely placed overhead and eye-level cameras."""
+    geometry=np.concatenate([polygon["polygon_m"] for floor in walk["floor_surfaces"].values()
+                             for polygon in floor])
+    low,high=geometry.min(axis=0),geometry.max(axis=0)
+    pivot=(low+high)/2
+    distance=np.linalg.norm(high-low)*1.2 if overhead_distance is None else overhead_distance
+    if distance <= 0 or not 0 < overhead_elevation < 90 or eye_height <= 0:
+        raise ValueError("House cameras need positive distance and eye height, and elevation in (0, 90]")
+    yaw,pitch=np.radians([overhead_azimuth,overhead_elevation])
+    orbit=np.array([np.sin(yaw)*np.cos(pitch),np.sin(pitch),np.cos(yaw)*np.cos(pitch)])
+    entry=next(link for link in walk["connections"] if link["id"]=="house_entry")
+    floor=walk["spawn"]["floor"] if first_person_floor is None else first_person_floor
+    foot=np.array(walk["spawn"]["position_m"] if first_person_at is None else first_person_at)
+    foot_y=_supported(walk["floor_surfaces"][floor],foot)
+    if foot_y is None:
+        raise ValueError(f"First-person camera needs floor support in {floor}")
+    eye=np.array([foot[0],foot_y+eye_height,foot[2]])
+    across=np.subtract(entry["approaches_m"][1],entry["approaches_m"][0])
+    yaw=np.arctan2(across[0],across[2]) if first_person_yaw is None else np.radians(first_person_yaw)
+    pitch=np.radians(first_person_pitch)
+    direction=np.array([np.sin(yaw)*np.cos(pitch),np.sin(pitch),np.cos(yaw)*np.cos(pitch)])
+    return {
+        "overhead":{"eye_m":(pivot+distance*orbit).tolist(),"target_m":pivot.tolist(),
+                    "fov_degrees":36.,"pivot_m":pivot.tolist(),"distance_m":float(distance)},
+        "first_person":{"eye_m":eye.tolist(),"target_m":(eye+direction).tolist(),"fov_degrees":62.,
+                        "floor":floor,"eye_height_m":eye_height},
+    }
+
+
+def main():
+    from building_parts import studio_cutaway, studio_house
+    from house_config import HousePlan
+
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output",type=Path)
+    parser.add_argument("--garage-pose",choices=("closed","vent","open"))
+    parser.add_argument("--cutaway",action="store_true",help="use the cutaway display and door poses")
+    parser.add_argument("--blueprint",type=Path,help="write a vector floor plan from the same house graph")
+    parser.add_argument("--plan",type=Path,help="build the house from a JSON recipe")
+    parser.add_argument("--clip-depth",type=float,help="cutaway depth in metres from the front facade")
+    args=parser.parse_args()
+    plan=HousePlan(**json.loads(args.plan.read_text(encoding="utf-8-sig"))) if args.plan else None
+    if args.clip_depth is not None:
+        from dataclasses import replace
+        plan=replace(plan or HousePlan(),clip_depth_m=args.clip_depth)
+    build=studio_cutaway if args.cutaway or args.clip_depth is not None else studio_house
+    options={} if args.garage_pose is None else {"garage_pose":args.garage_pose}
+    data=house_walk(build(plan=plan,**options).document)
+    args.output.write_text(json.dumps(data,indent=2)+"\n",encoding="utf-8")
+    if args.blueprint:
+        from house_blueprint import blueprint
+        args.blueprint.write_text(blueprint(data),encoding="utf-8")
+
+
+if __name__=="__main__":
+    main()

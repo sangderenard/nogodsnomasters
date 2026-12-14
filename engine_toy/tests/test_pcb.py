@@ -89,6 +89,60 @@ def test_the_studio_set_reads_its_boards_off_its_meshes():
         assert dip.attributes["control_value"] + 1 == chan
 
 
+def test_photo_cabinet_sync_controls_resolve_to_installed_board_pins():
+    from photo_cabinet import photo_cabinet
+
+    graph = photo_cabinet(cabled=False).build_graph()
+    board, = (node for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "sync-distributor-rack")
+    controls = pcb.placed_panel_controls(graph["nodes"])
+    parts = {node["identity"]: node for node in graph["nodes"]}
+    sync_controls = {part: binding for part, binding in controls.items() if binding["placement"] == board["identity"]}
+    assert len(sync_controls) == 25
+    for part, binding in sync_controls.items():
+        assert binding["pin"] == parts[part]["law_column"]
+        assert binding["firmware"] == "sync_rows.row_request(batch=8)"
+
+
+def test_photo_cabinet_dimmer_manual_controls_reach_its_board():
+    from photo_cabinet import photo_cabinet
+
+    nodes = photo_cabinet(cabled=False).build_graph()["nodes"]
+    board, = (node for node in nodes if node.get("pcb_machine", {}).get("name") == "dimmer-pack")
+    machine = pcb.machine_from_record(board["pcb_machine"])
+    chip = machine.chips()["dimmer"]
+    assert chip.batch == 4 and pcb.schedule(machine).period_s == chip.settings["dt"]
+    assert chip.source == "hot_light_rows.row_request('dimmer_row', batch=4)"
+    controls = pcb.placed_panel_controls(nodes)
+    parts = {node["identity"]: node for node in nodes}
+    assert {binding["pin"] for part, binding in controls.items()
+            if binding["placement"] == board["identity"] and binding["pin"] == parts[part]["law_column"]} == {
+                f"ch_{channel}_{setting}" for channel in range(1, 5)
+                for setting in ("level", "mode", "breaker_reset")}
+
+
+def test_rack_inspection_reports_missing_controls_and_orphaned_contacts():
+    from dataclasses import asdict
+    from studio_property import rack_inspection
+
+    signal = pcb.Signal("bool")
+    machine = pcb.Machine("meter", [pcb.Board("main", [pcb.Chip(
+        "meter", "nodus", (pcb.Pin("hold", "in", signal),), source="meter")])],
+        [pcb.Connector("hold", "meter.hold", "hold_button", "panel-control")])
+    nodes = [{"identity": "rack/meter/board", "pcb_machine": asdict(machine)},
+             {"identity": "rack/meter/range", "part_role": "control-knob", "control_label": "Range"},
+             {"identity": "rack/meter/sensitivity", "part_role": "control-dip", "control_label": "Sensitivity"},
+             {"identity": "rack/power/earth_bus", "part_role": "circuit-board", "law": {"module": "ground_law"}},
+             {"identity": "elsewhere/band", "part_role": "control-knob", "control_label": "Band"}]
+    orphaned = []
+    bindings = pcb.placed_panel_controls(nodes, orphaned=orphaned)
+    findings = rack_inspection("rack", nodes, {"rack/meter": [{"id": "rack/meter/range"}]}, bindings, orphaned)
+    assert {(row["part"], row["issue"]) for row in findings} == {
+        ("Range", "No PCB contact declared"),
+        ("Sensitivity", "No PCB contact declared / No 3D hit region"),
+        ("meter.hold", "PCB contact has no panel part"),
+    }
+
+
 def test_the_splitters_coefficients_are_compiled_rows_on_their_boards():
     """Every coefficient the band rows read comes from a compiled coefficient row on the machine's board (a nodus
     chip), not a python chip: the band splitter's edges, the FFT splitter's bin weights, the linear-phase

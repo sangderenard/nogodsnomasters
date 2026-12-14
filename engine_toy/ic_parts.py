@@ -26,6 +26,7 @@ import connector_bin as cbin
 import print_labels
 
 PITCH = 0.00254
+ROW_DIP_PINS = 20
 #: a DIP's body: width for each row spacing (m), its thickness (plastic, ceramic)
 DIP_BODY_W = {0.3: 0.00635, 0.6: 0.0140, 0.9: 0.0216}
 DIP_THICK = {"plastic": 0.0033, "ceramic": 0.0042}

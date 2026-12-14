@@ -65,10 +65,14 @@ p_out = panel_v * panel_v * y_load
 # the charger, on utility or generator: CC until the terminal volts reach CV, then tapering at CV
 on_mains = sp.Eq(src, 0) | sp.Eq(src, 1)
 taper = sp.Max(0, (s("cv_v") - s("bank_ocv")) / sp.Max(s("bank_r"), sp.Rational(1, 100000)))
-charge_a = sp.Piecewise((sp.Min(s("charge_a"), taper), on_mains), (0, True))
 discharge_a = sp.Piecewise((p_out / (s("inverter_eff") * sp.Max(s("bank_ocv"), 1)), sp.Eq(src, 2)), (0, True))
-LAW.let("bank_a", discharge_a - charge_a)
-LAW.let("bank_v", s("bank_ocv") - (discharge_a - charge_a) * s("bank_r"))
+acceptance_a = sp.Min(taper,sp.Max(s("bank_charge_limit_a"),0))
+solar_a = sp.Min(sp.Max(s("pv_available_a"), 0), acceptance_a + discharge_a)
+charge_a = sp.Piecewise((sp.Min(s("charge_a"), sp.Max(0, acceptance_a - solar_a)), on_mains), (0, True))
+net_a = discharge_a - solar_a - charge_a
+LAW.let("pv_charge_a", solar_a)
+LAW.let("bank_a", net_a)
+LAW.let("bank_v", s("bank_ocv") - net_a * s("bank_r"))
 LAW.let("source_w", p_out + sp.Piecewise((s("bank_ocv") * charge_a / s("charge_eff"), on_mains), (0, True)))
 LAW.let("gen_load", sp.Piecewise((p_out / s("gen_rated_w"), sp.Eq(src, 1)), (0, True)))
 for k, name in enumerate(("utility", "generator", "inverter")):
@@ -83,7 +87,7 @@ LAW.let("gen_shaft_nm", sp.Piecewise((p_out / (s("gen_eff") * sp.Max(s("gen_rpm"
 
 STAGES = (("start", ["utility_out_t_next", "ags_latch_next", "ats_start", "gen_start", "gen_run"]),
           ("transfer", ["gen_ok_t_next", "source_next"]),
-          ("supply", ["panel_v", "load_a", "bank_a", "bank_v", "source_w", "gen_load", "gen_shaft_nm",
+          ("supply", ["panel_v", "load_a", "pv_charge_a", "bank_a", "bank_v", "source_w", "gen_load", "gen_shaft_nm",
                       "utility_lamp", "generator_lamp", "inverter_lamp"]),
           ("meter", ["utility_kwh_next"]))
 
@@ -92,6 +96,7 @@ PARAMS = dict(utility_v=120.0, utility_ohm=0.25, gen_mode=2.0, utility_out_t=0.0
               gen_rated_w=5500.0, gen_eff=0.88, gen_dwell_s=10.0, gen_ok_t=0.0, inverter_on=1.0, inverter_v=120.0,
               inverter_ohm=0.05, inverter_eff=0.92, bank_ocv=51.2, bank_r=0.02, bank_cutoff_v=42.0,
               charge_a=20.0, cv_v=56.4, charge_eff=0.90, load_w=300.0, source=0.0,
+              pv_available_a=0.0, pv_charge_a=0.0, bank_charge_limit_a=50.0,
               panel_v=120.0, load_a=0.0, bank_a=0.0, bank_v=51.2, source_w=0.0, gen_load=0.0,
               utility_lamp=1.0, generator_lamp=0.0, inverter_lamp=0.0,
               utility_kwh=0.0, gen_shaft_nm=0.0)

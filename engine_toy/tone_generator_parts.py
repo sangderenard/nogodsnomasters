@@ -88,7 +88,7 @@ def label_region(x, y=None, radius=None, half=LABEL_HALF):
 
 
 def control_row(identity, fascia_id, ox, oy, face_z, *, lcd_glyphs=None, lcd_k=False,
-                labels="below"):
+                labels="below", live_lcd=False):
     """The generator's one control row on a fascia (`fascia_id`) whose face is
     at `face_z`, the row's centre at (ox, oy): the readout under its glass in
     its bezel, the five knobs, the AM and FM inputs, OUTPUT and SYNC, as
@@ -116,7 +116,8 @@ def control_row(identity, fascia_id, ox, oy, face_z, *, lcd_glyphs=None, lcd_k=F
     lcd = MachinePart(
         f"{identity}.readout", "structural-member", (rx, oy, face_z + 0.0005),
         (*READOUT_HALF, 0.0005), mass_kg=0.004, material="lcd-reflector", part_role="readout",
-        attributes={"readout": {"setting": "frequency", "integer_digits": INTEGER_DIGITS,
+        attributes={"panel_mount":{"face":"front", "window_half_m":READOUT_HALF},
+                    "readout": {"setting": "frequency", "integer_digits": INTEGER_DIGITS,
                                 "decimal_digits": DECIMAL_DIGITS, "unit": "Hz",
                                 "prefix_annunciator": {"symbol": "k",
                                                        "threshold_hz": 1000.0,
@@ -132,9 +133,15 @@ def control_row(identity, fascia_id, ox, oy, face_z, *, lcd_glyphs=None, lcd_k=F
         attributes={"shape": "rounded-loft", "loft_normal": list(AXIS), "loft_u": [1.0, 0.0, 0.0],
                     "loft_half_m": rim_half, "loft_radius_m": 0.002,
                     "loft_profile_m": [[0.0, 0.0], [0.001, 0.002], [0.003, 0.002]]})
-    glyphs = lcd_digits.frequency_glyphs(440.0) if lcd_glyphs is None else lcd_glyphs
+    glyphs = ("8" * lcd_digits.SLOT_COUNT if live_lcd else
+              lcd_digits.frequency_glyphs(440.0) if lcd_glyphs is None else lcd_glyphs)
     segments = [*lcd_digits.digit_parts(identity, rx, oy, face_z, glyphs),
-                *lcd_digits.unit_parts(identity, rx, oy, face_z, kilo=lcd_k)]
+                *lcd_digits.unit_parts(identity, rx, oy, face_z, kilo=lcd_k or live_lcd)]
+    if live_lcd:
+        for segment in segments:
+            attrs = segment.attributes
+            if attrs.get("annunciator") == "k" or attrs.get("segment") in tuple("abcdefg"):
+                attrs["tone_segment"] = True
     parts += [lcd, glass, rim, *segments]
     lines += [_contact(f"{identity}.readout_holds_{part.identity.rsplit('.', 1)[1]}",
                        lcd.identity, part.identity) for part in segments]
@@ -176,7 +183,7 @@ def control_row(identity, fascia_id, ox, oy, face_z, *, lcd_glyphs=None, lcd_k=F
     return parts, lines
 
 
-def tone_generator(mount=None, *, lcd_glyphs=None, lcd_k=False):
+def tone_generator(mount=None, *, lcd_glyphs=None, lcd_k=False, live_lcd=False):
     """The one-channel tone generator; in its rack form with `mount`
     (lab_instrument.mounted)."""
     identity = "tone-generator"
@@ -189,9 +196,23 @@ def tone_generator(mount=None, *, lcd_glyphs=None, lcd_k=False):
                lab.law_board(identity, FRONT_HALF, DEPTH, {"module": "crt_tone_source",
                              "stages": ["oscillator"], "rows": "sample"})]
     parts, lines = control_row(identity, fascia.identity, 0.0, ROW_Y, FACE_Z,
-                               lcd_glyphs=lcd_glyphs, lcd_k=lcd_k)
+                               lcd_glyphs=lcd_glyphs, lcd_k=lcd_k, live_lcd=live_lcd)
     m.parts += parts
     m.lines += lines
+    from dataclasses import asdict
+    from crt_tone_source import params
+    from pcb import Board, Chip, Connector, Machine, Pin, Signal
+
+    panel = tuple(part for part in parts if part.part_role == "control-knob")
+    pins = tuple(Pin(part.attributes["control_role"], "in", Signal(
+        element="i32", meaning="selector" if part.attributes.get("control_positions") else "encoder"))
+        for part in panel)
+    oscillator = Chip("oscillator", "sympy", pins, source="crt_tone_source.oscillator", settings=params())
+    design = Machine(identity, [Board("main", [oscillator])], [
+        Connector(pin.name, f"oscillator.{pin.name}", part.identity, "panel-control")
+        for pin, part in zip(pins, panel, strict=True)], klass="realtime")
+    board = next(part for part in m.parts if part.identity == f"{identity}.board")
+    board.attributes["pcb_machine"] = asdict(design)
     # ---- the back: the reference clock in and out, the mains inlet
     hx, hy, _ = lab.case_half(FRONT_HALF, DEPTH)
     back = [lab.bnc_jack(identity, "ref_input", -0.05, FRONT_Y, -DEPTH, (0.0, 0.0, -1.0),

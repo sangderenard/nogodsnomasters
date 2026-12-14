@@ -133,6 +133,9 @@ def _earth_lead(name, a, b, *, slack_fraction, boxes):
                         boxes=boxes)
     for line in lead.lines:
         line.material = "pvc-green"
+    if _role(a) == "ground-chassis":
+        lug_a[0].attributes.update(connected_to=a["identity"], service_connector="earth",
+                                   direction=list(a["direction"]))
     lead.parts += [*lug_a, *lug_b]
     return lead
 

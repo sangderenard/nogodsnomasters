@@ -23,11 +23,14 @@ The command line is built here; it runs only when the server is told it may (liv
 """
 from __future__ import annotations
 
+import copy
+import csv
 import json
 import shlex
 import shutil
 import subprocess
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import yaml
 
@@ -88,6 +91,16 @@ class Store(pcb.Memory):
     def get(self, path):
         return self.cells[path]
 
+    def put_files(self, files):
+        """Commit all files of a product after checking the drive's capacity."""
+        if self.sealed:
+            raise PermissionError(f"{self.name}: drive is read only")
+        replaced = sum(self.size(self.cells[path]) for path in files if path in self.cells)
+        free = self.capacity - self.used() + replaced
+        if self.size(files) > free:
+            raise MemoryError(f"{self.name}: fabrication files exceed {free} free bytes")
+        self.cells.update(files)
+
 
 # ------------------------------------------------------------------------------------------ jobs
 @dataclass
@@ -134,16 +147,22 @@ class Spooler:
         self.next_id = 1
         self.sent_job = {}                                 # machine -> the /job path last sent it
 
-    def submit(self, name, text):
+    def validate(self, text):
         steps = parse_job(text)
         for s in steps:                                   # every step against its machine's contract, now
             method = "PUT" if s.op == "PUT" else "GET"
             self.server.router.route(self.server.address(s.machine), method, s.path,
                                      s.value if method == "PUT" else None)
+        return steps
+
+    def enqueue(self, name, steps):
         job = Job(self.next_id, name, steps)
         self.next_id += 1
         self.jobs.append(job)
         return job
+
+    def submit(self, name, text):
+        return self.enqueue(name,self.validate(text))
 
     def tick(self):
         """One turn: at most `budget` requests across the jobs, oldest first, one job running at a time."""
@@ -366,16 +385,20 @@ class ChipDeploy:
 
 
 class Server:
-    def __init__(self, manifests, bus, *, backend=None, image=None):
+    def __init__(self, manifests, bus, *, backend=None, image=None, workbench_disk=None):
         self.router = rest_chip.Router(manifests)
         self.net = netplan.fabricator()                   # addresses, the switch's tables: who reaches whom
         self.manifests = {m["machine"]: m for m in manifests}
         self.bus = bus                                    # (machine, pin, value or None) -> answer
         self.backend = backend or Backend()
+        if image is None and (disk := self.manifests.get("server",{}).get("disk_image")):
+            image = network.DiskImage(**disk)
         _ifaces, _switch, srv = network.fabricator_network()
         self.store = Store(image or srv.image)
         self.policy = srv.tick
         self.spooler = Spooler(self)
+        self.workbench_disk = Path(workbench_disk) if workbench_disk is not None else None
+        self.panel_orders = {}
         self.watchdog = Watchdog(self)
         self.shell = Shell(self)
         for m in manifests:
@@ -409,10 +432,156 @@ class Server:
         """A request from the server's port: refused (netplan.Unreachable) unless the switch's tables let the
         server reach the machine, then routed to the machine's pin by its manifest."""
         target = self.router.machines.get(address, address)
-        if target in self.net.addresses:
+        if target in self.net.addresses and target != "server":
             self.net.request("server", target)
         machine, pin, v = self.router.route(address, method, path, value)
+        if machine == "server" and pin == "jobs.submit":
+            if not isinstance(v,dict) or set(v) != {"board_order"}:
+                raise ValueError("Submit a Fabricator board order identity")
+            return [job.id for job in self.accept_panel_order(v["board_order"])]
+        if machine == "server" and pin == "jobs.queue":
+            return [{"id":job.id,"name":job.name,"state":job.state,"at":job.at,"total":len(job.steps),
+                     "log":list(job.log)} for job in self.spooler.jobs]
         return self.bus(machine, pin, v if method == "PUT" else None)
+
+    def _fabrication_layout(self, layout):
+        import board_layout
+
+        if isinstance(layout,board_layout.Design):
+            design = copy.deepcopy(layout)
+            board_layout.place_edges(design)
+            board_layout.pack(design)
+            layout = board_layout.route(design)
+        name = layout.design.name
+        if layout.unrouted:
+            raise ValueError(f"{name}: {len(layout.unrouted)} connections are still unrouted")
+        if not any(part.requires_placement for part in layout.design.components):
+            raise ValueError(f"{name}: no components for the assembler to place")
+        return layout
+
+    def fabricate(self, layout):
+        """Route a workbench design or submit its finished layout to the machine job queue."""
+        from fab_process import publish
+
+        layout = self._fabrication_layout(layout)
+        name = layout.design.name
+        stock = self._board_stock(name,layout)
+        path = publish(self,layout,pin_revision=True)
+        return self.spool_board(name,path=path), stock
+
+    def fabricate_circuit(self, design, directory, *, rate, inputs, outputs, receipt=None):
+        """Compile and queue the same routed workbench circuit."""
+        from board_layout import fabrication_files, fabrication_key
+        from workbench import compile_circuit
+
+        layout = self._fabrication_layout(design)
+        self._board_stock(layout.design.name,layout)
+        revision = fabrication_key(fabrication_files(layout))
+        product = {**compile_circuit(layout.design,directory,rate=rate,inputs=inputs,outputs=outputs),
+                   "fabrication_key":revision}
+        if receipt is not None:
+            receipt.write_text(json.dumps(product,indent=2)+"\n",encoding="utf-8")
+        job, stock = self.fabricate(layout)
+        return job,stock,product
+
+    def accept_panel_order(self, identity):
+        """Load the sketchbook's pinned product and queue its machine REST steps as a batch."""
+        from hashlib import sha256
+        import re
+
+        from board_layout import fabrication_files, fabrication_key
+        from workbench import panel_orders_directory, parse_panel_draft
+
+        if not isinstance(identity,str) or not re.fullmatch(r"[a-f0-9]{64}",identity):
+            raise ValueError("Select a Fabricator board order")
+        if identity in self.panel_orders:
+            return self.panel_orders[identity]
+        if self.workbench_disk is None:
+            raise ValueError("The Fabricator drive has no workbench mounted")
+        order = panel_orders_directory(self.workbench_disk) / identity
+        source = (order / "draft.json").read_bytes()
+        _,draft = parse_panel_draft(json.loads(source))
+        layouts = draft.front_boards + ((draft.rear_board,) if draft.rear_board else ())
+        if not layouts:
+            raise ValueError("The saved draft has no panel boards")
+        placed_layouts, validated, board_records = [], [], []
+        incoming = Store(self.store.image)
+        for layout in layouts:
+            self._board_stock(layout.design.name,layout)
+            name = layout.design.name
+            files = fabrication_files(layout)
+            revision = fabrication_key(files)
+            board_path = f"/boards/{revision}/{name}"
+            job_path = f"/jobs/{name}.job"
+            contents = {filename:(order / board_path[1:] / filename).read_bytes().decode("utf-8")
+                        for filename in files}
+            if contents != files:
+                raise ValueError(f"{name}: board files differ from the saved revision")
+            incoming.put_files({f"{board_path}/{filename}":text for filename,text in contents.items()})
+            text = (order / job_path[1:]).read_bytes().decode("utf-8")
+            if text != fab_job(incoming,name,path=board_path):
+                raise ValueError(f"{name}: fabrication steps differ from the saved revision")
+            incoming.put(job_path,text)
+            validated.append((name,self.spooler.validate(text)))
+            placed_layouts.append((board_path,revision,layout))
+            board_records.append({"name":name,"board":board_path,"job":job_path})
+        digest = sha256(source+json.dumps(incoming.files,sort_keys=True).encode()).hexdigest()
+        if identity != digest or json.loads((order / "order.json").read_bytes()) != {
+            "machine":draft.catalogue_key,"boards":board_records,
+        }:
+            raise ValueError("The board order identity differs from its saved draft and jobs")
+        self.store.put_files(incoming.files)
+        for path,revision,layout in placed_layouts:
+            self.bus.fabrication_keys[path] = revision
+            self.bus.revision_layouts[revision] = layout
+        jobs = tuple(self.spooler.enqueue(name,steps) for name,steps in validated)
+        self.panel_orders[identity] = jobs
+        return jobs
+
+    def program(self, machine, board_name, chip_name, directory, *, jobs_dir, nodus_root,
+                contract_id, port=None, wait_s=600.):
+        """Program a chip on the design using the notebook files already on this drive."""
+        import chip_programmer as cp
+
+        board = next((board for board in machine.boards if board.name == board_name),None)
+        chip = next((chip for chip in board.chips if chip.name == chip_name),None) if board else None
+        if chip is None:
+            raise ValueError(f"{machine.name}: {board_name} has no chip {chip_name}")
+        if chip.kind != "python":
+            raise ValueError(f"{machine.name}.{chip_name}: expected a Python chip on the board")
+        self.address("programmer")
+        self.net.request("server","programmer")
+        if not self._up("programmer"):
+            raise RuntimeError("The chip programmer is powered off")
+        directory = directory.rstrip("/")
+        request = json.loads(self.store.get(f"{directory}/request.json"))
+        contract = self.store.get(f"{directory}/extraction-contract.yaml")
+        source = f"{directory}/source.py"
+        request.pop("source_path",None)
+        if source in self.store.files or "source_text" not in request:
+            request["source_text"] = self.store.get(source)
+        programmed = self.bus.programmer.burn(cp.from_chip(chip),request,contract,jobs_dir=jobs_dir,
+                                              nodus_root=nodus_root,contract_id=contract_id,
+                                              port=cp.LINK_PORT if port is None else port,wait_s=wait_s)
+        self.store.put(f"{directory}/{contract_id}.result.json",json.dumps(programmed.record()))
+        return programmed
+
+    def _board_stock(self, name, layout):
+        stock = getattr(self.bus,"stock",None)
+        if stock is None or layout is None:
+            return []
+        short = stock.check(layout.design,vias=len(layout.vias))
+        missing = [key for key, count in short.items() if count is None]
+        if missing:
+            raise ValueError(f"{name}: stock catalogue has no {', '.join(missing)}")
+        return [f"short: {key} needs {need}, holds {have}"
+                for key, (need, have) in short.items()]
+
+    def spool_board(self, name, *, path=None):
+        """Queue the built-in etcher and assembler sequence using files on this drive."""
+        text = fab_job(self.store,name,path=path)
+        self.store.put(f"/jobs/{name}.job",text)
+        return self.spooler.submit(name,text)
 
     def tick(self, dt=1.0):
         """One turn: the spooler's requests, the watchdog's rounds, then the machines' `dt` seconds of work."""
@@ -424,6 +593,197 @@ class Server:
         if hasattr(self.bus, "step"):
             self.bus.step(dt)
         return spent
+
+
+class PanelJobController:
+    """The Fabricator Server's running board orders for one placed rack."""
+
+    def __init__(self, drive, manifests):
+        from uuid import uuid4
+        from fab_process import FabBus
+
+        controllers = {manifest["machine"]:pcb.machine_from_record(manifest["controller"])
+                       for manifest in manifests if "controller" in manifest}
+        if set(controllers) != {"etcher","assembler"}:
+            raise ValueError("The Fabricator needs its placed etcher and assembler controllers")
+        self.drive = drive
+        self.manifests = manifests
+        bus = FabBus(controllers=controllers,output_prefix=f"fabricator/output/{uuid4().hex}")
+        self.server = Server(manifests,bus,workbench_disk=drive)
+        self.address = self.server.address("server")
+        self.elapsed = 0.
+        self.written_outputs = 0
+        self.sheet_order = ""
+        self.sheet_plan = ""
+        self.pcb_plan = ""
+        self.harness_plan = ""
+        self.circuit_orders = {}
+        self.mail = None
+        self.mail_order = 0
+        self.dispatched_parcels = {}
+
+    def stock_command(self, command):
+        """Fulfil office orders and receive dispatched parcels at this rack's placed bins."""
+        from shlex import split
+
+        from src.compiler.abstract_ui_tools import EntityInventory
+        from stock import deliver_order
+
+        placement = next(record for record in self.manifests if record["machine"] == "server")
+        action,*args = split(command)
+        if action == "programmer" and len(args) == 2:
+            return self.programmer_stock(placement,*args)
+        if action == "count" and len(args) == 1:
+            return str(self.server.bus.stock.items[args[0]].count)
+        if not (mail_identity := placement.get("parts_mail")):
+            raise ValueError("The office has no parts mail tray")
+        if self.mail is None:
+            self.mail = EntityInventory(mail_identity,"office")
+        match action,args:
+            case "order",[key,quantity]:
+                part = self.server.bus.stock.items.get(key)
+                if part is None or part.held not in placement["stock_locations"]:
+                    raise ValueError("This rack has no assigned supply point for that part")
+                number = self.mail_order+1
+                self.mail = deliver_order(self.mail,str(number),{key:int(quantity)})
+                self.mail_order = number
+                return f"OK Order {number} delivered to the office mail tray"
+            case "offer",[after]:
+                for parcel in self.mail.items:
+                    number = int(parcel.entity.rsplit("/",2)[-2])
+                    if number > int(after):
+                        key = dict(parcel.properties)["catalogue_key"]
+                        return f"{number} {json.dumps(parcel.entity)} {key} {parcel.quantity}"
+                return "empty"
+            case "take",[identity]:
+                if identity not in self.dispatched_parcels:
+                    parcel = self.mail.item(f"held:{identity}")
+                    self.mail = self.mail.remove(parcel.identity)
+                    self.dispatched_parcels[identity] = parcel
+                return "OK Parcel collected"
+            case "load",[identity,location]:
+                if location not in placement["stock_locations"]:
+                    raise ValueError("That supply point is unavailable on this rack")
+                parcel = self.dispatched_parcels[identity]
+                count = self.server.bus.receive_delivery(parcel,location,replay=True)
+                return f"OK {location} has {count} in stock"
+        raise ValueError("Unrecognized office stock command")
+
+    def programmer_stock(self, placement, operation, identity):
+        from netplan import Unreachable
+
+        if self.server.bus.stock.items["programmable-blank"].held not in placement["stock_locations"]:
+            raise ValueError("The rack has no blank IC hopper")
+        programmer = self.server.bus.programmer
+        match operation:
+            case "reserve":
+                try:
+                    self.server.net.request("server","programmer")
+                except Unreachable as error:
+                    raise RuntimeError(str(error)) from error
+                if not self.server._up("programmer"):
+                    raise RuntimeError("The chip programmer is powered off")
+                programmer.reserve_target(int(identity))
+                return "OK Blank IC seated"
+            case "adopted" | "refused":
+                programmer.settle_target(int(identity),operation == "adopted")
+                return "OK Programmed IC used" if operation == "adopted" else "OK Blank IC returned"
+        raise ValueError("Unrecognized programmer stock operation")
+
+    def submit(self, machine):
+        from workbench import put_panel_order
+        from sheet_metal_parts import panel_order_geometry
+
+        self.sheet_order = self.sheet_plan = self.pcb_plan = self.harness_plan = ""
+        order,_ = put_panel_order(self.drive,machine,self.manifests)
+        routes = next(record for record in self.manifests if record["machine"] == "server").get("rear_harness_routes",{})
+        sheet_plan,pcb_plan,harness_plan = panel_order_geometry(order,routes)
+        jobs = self.server.request(self.address,"PUT","/jobs/submit",{"board_order":order.name})
+        self.sheet_order,self.sheet_plan,self.pcb_plan,self.harness_plan = order.name,sheet_plan,pcb_plan,harness_plan
+        return f"{len(jobs)} PCB jobs queued  {order.name[:12]}   Sheet programs ready"
+
+    def check_circuit(self):
+        """Apply the bench's voltage step to the saved design using Electrofluid."""
+        from math import isfinite
+        from workbench import circuit_model, parse_circuit_draft, panel_orders_directory
+
+        draft = panel_orders_directory(self.drive).parent / "circuit.pcb"
+        design,rate,inputs,outputs = parse_circuit_draft(draft.read_text(encoding="utf-8"))
+        board,sources,measure = circuit_model(design,rate=rate,inputs=inputs,outputs=outputs)
+        sim = board.build_sim(rate)
+        for source in sources.values():
+            source.Vdc = 1.
+        for _ in range(64):
+            solution = sim.step()
+        values = {name:sim.node_voltage(solution,net) for name,net in measure.items()}
+        if not all(isfinite(value) for value in values.values()):
+            raise ValueError("the bench could not measure finite output voltages")
+        return "1 V step at sample 64   " + "   ".join(f"{name} {value:.6g} V" for name,value in values.items())
+
+    def submit_circuit(self):
+        """Compile and fabricate the circuit saved on this server's drive."""
+        from hashlib import sha256
+
+        from workbench import parse_circuit_draft, panel_orders_directory
+
+        workbench = panel_orders_directory(self.drive).parent
+        source = (workbench / "circuit.pcb").read_bytes()
+        identity = sha256(source).hexdigest()
+        if identity in self.circuit_orders:
+            return self.circuit_orders[identity]
+        design,rate,inputs,outputs = parse_circuit_draft(source.decode("utf-8"))
+        destination = workbench / "circuits" / identity
+        destination.mkdir(parents=True,exist_ok=True)
+        (destination / "circuit.pcb").write_bytes(source)
+        _,_,product = self.server.fabricate_circuit(design,destination,rate=rate,inputs=inputs,outputs=outputs,
+                                                     receipt=destination / "result.json")
+        result = f"{design.name} PCB queued  {product['fabrication_key'][:12]}   LLVM law ready"
+        self.circuit_orders[identity] = result
+        return result
+
+    def advance(self, dt):
+        from fab_chips import PERIOD_S
+
+        self.elapsed += dt
+        while self.elapsed >= PERIOD_S-1e-9:
+            self.elapsed -= PERIOD_S
+            if not any(job.state in ("queued","running","waiting") for job in self.server.spooler.jobs):
+                self.elapsed = 0.
+                break
+            self.server.tick(PERIOD_S)
+        count = len(self.server.bus.finished_outputs)
+        if count != self.written_outputs:
+            from workbench import panel_orders_directory
+
+            manifest = panel_orders_directory(self.drive).parent / "fabricator-outputs.json"
+            pending = manifest.with_suffix(".tmp")
+            pending.write_text(json.dumps(self.server.bus.output_manifest(),indent=2)+"\n",encoding="utf-8")
+            pending.replace(manifest)
+            self.written_outputs = count
+        return count
+
+    def status(self):
+        jobs = self.server.spooler.jobs
+        running = next((job for job in jobs if job.state in ("running","waiting","queued")),None)
+        if running:
+            step = running.steps[running.at]
+            unit = self.server.bus.procs().get(step.machine)
+            holding = unit.holding if unit and hasattr(unit,"holding") else ""
+            if holding:
+                return f"{step.machine}: {holding}"
+            return f"{running.name}  {step.machine}  {running.at}/{len(running.steps)}"
+        failure = next((job for job in reversed(jobs) if job.state == "failed"),None)
+        if failure:
+            return f"{failure.name}: {', '.join(failure.log)}"
+        return f"{len(self.server.bus.finished_outputs)} finished PCBs in Fabricator output"
+
+    def next_output(self, after):
+        bus = self.server.bus
+        number = min((number for number in bus.finished_outputs if number > after),default=0)
+        return number,bus.output_record(number,bus.finished_outputs[number]) if number else {}
+
+    def collect_output(self, number, revision):
+        return self.server.bus.collect_output(number,lambda board: board.fabrication_key == revision)
 
 
 # ------------------------------------------------------------------------------------------ the shell
@@ -443,6 +803,7 @@ HELP = [
     "fab <board>              spool a board's job",
     "stock  refill <key> <n>  the parts on hand",
     "board                    the board in work",
+    "output                   completed workpieces still in the rack",
     "wait [turns]             run until the jobs finish",
     "jobs  submit <job>  cancel <id>",
     "watch                    the watchdog: heartbeats, resets",
@@ -577,19 +938,8 @@ class Shell:
             return [f"extractor {args[0]}"]
         if cmd == "fab":
             name = args[0]
-            warn = []
-            st, layouts = getattr(s.bus, "stock", None), getattr(s.bus, "layouts", {})
-            if st is not None and name in layouts:
-                design = layouts[name].design
-                design.vias = len(layouts[name].vias)
-                short = st.check(design)
-                missing = [k for k, v in short.items() if v is None]
-                if missing:
-                    return [f"fab: nothing in stock is a {k}" for k in missing]
-                warn = [f"short: {k} needs {n}, holds {h} (the job will hold there)" for k, (n, h) in short.items()]
-            text = fab_job(s.store, name)
-            s.store.put(f"/jobs/{name}.job", text)
-            job = s.spooler.submit(name, text)
+            warn = s._board_stock(name,getattr(s.bus,"layouts",{}).get(name))
+            job = s.spool_board(name)
             return warn + [f"job {job.id} {name}: {len(job.steps)} steps queued"]
         if cmd == "submit":
             name = args[0]
@@ -612,9 +962,13 @@ class Shell:
             return st.table() if st else ["no stock here (backend sim bus)"]
         if cmd == "refill":
             st = s.bus.stock
-            st.items[args[0]].count += int(args[1])
+            st.refill(args[0],int(args[1]))
             s.bus.assembler.refill()
             return [f"{args[0]}: {st.items[args[0]].count}"]
+        if cmd == "output":
+            pieces = getattr(s.bus,"finished_outputs",{})
+            return [f"{number:3d}  {piece.name}  {len(piece.soldered)} parts soldered"
+                    for number,piece in pieces.items()] or ["No finished workpieces awaiting pickup"]
         if cmd == "board":
             return [f"{m}: {s.request(s.address(m), 'GET', '/state')}" for m in ("etcher", "assembler")]
         if cmd == "wait":
@@ -641,12 +995,12 @@ class Shell:
 
 
 # ------------------------------------------------------------------------------------------ the fab job
-def fab_job(store: Store, board: str):
+def fab_job(store: Store, board: str, *, path=None):
     """A board's job from its files on the disk: vent and extract, expose, develop, etch, rinse and drain the
     board in the etcher, then place and solder each part in the pick-and-place file in the assembler."""
-    base = f"/boards/{board}/"
-    pos = store.get(f"{base}{board}-pos.csv").splitlines()[1:]
-    out = [f"# {board}: from {base}", f"PUT etcher /job {base.rstrip('/')}", f"PUT assembler /job {base.rstrip('/')}",
+    base = path or f"/boards/{board}"
+    pos = csv.DictReader(store.get(f"{base}/{board}-pos.csv").splitlines())
+    out = [f"# {board}: from {base}", f"PUT etcher /job {base}", f"PUT assembler /job {base}",
            "PUT fume /controls/on 1", "PUT etcher /controls/vent 1", "PUT etcher /controls/temp 0.625"]
     for stage in ("expose", "develop", "etch", "rinse", "drain"):
         out += [f"# etcher: {stage}", f"PUT etcher /controls/{stage} 1", f"WAIT etcher /indicators/{stage}_lamp 0"]
@@ -658,8 +1012,7 @@ def fab_job(store: Store, board: str):
             "PUT assembler /controls/print 1", "WAIT assembler /indicators/print_lamp 0",
             "PUT assembler /controls/vent 1"]
     for row in pos:
-        ref, value = row.split(",")[:2]
-        out += [f"# {ref} {value}", "PUT assembler /controls/pick 1", "WAIT assembler /indicators/pick_lamp 0",
+        out += [f"# {row['Ref']} {row['Val']}", "PUT assembler /controls/pick 1", "WAIT assembler /indicators/pick_lamp 0",
                 "PUT assembler /controls/solder 1", "WAIT assembler /indicators/solder_lamp 0"]
     out += ["PUT assembler /controls/vent 0", "PUT fume /controls/on 0"]
     return "\n".join(out) + "\n"

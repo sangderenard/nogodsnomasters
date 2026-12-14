@@ -73,3 +73,37 @@ def test_the_machines_build_and_declare_what_studio_reads():
     box = light_modifiers.softbox()
     front = next(p for p in box.parts if p.part_role == "emitter")
     assert front.attributes["emitter"]["lambertian"] and front.attributes["emitter"]["grid_half_angle_deg"] == 45.0
+
+
+def test_photo_board_notebooks_keep_each_placed_controller_request(tmp_path):
+    import json
+    import yaml
+
+    from chip_programmer import export_board_notebooks
+    from light_table_scene import Placement, compose
+    from photo_cabinet import photo_cabinet
+
+    contracts = tmp_path / "compiler/extraction_contracts"
+    contracts.mkdir(parents=True)
+    (contracts / "program_extraction.yaml").write_text("{}",encoding="utf-8")
+    nodes = compose([Placement("photo",photo_cabinet(),(0.,0.,0.))])["nodes"]
+    books = export_board_notebooks(nodes,tmp_path,contracts.parent)
+    assert {book["board"] for book in books} == {
+        "photo/dimmer/dimmer-pack.board", "photo/sync/sync-distributor-rack.board"}
+    assert len({book["source"] for book in books}) == 2
+    for book in books:
+        request = json.loads((tmp_path/book["request"]).read_text(encoding="utf-8"))
+        contract = yaml.safe_load((tmp_path/book["contract"]).read_text(encoding="utf-8"))
+        entry, lanes = {"Dimmer pack":("dimmer_row",4), "Flash sync distributor":("sync_row",8)}[book["label"]]
+        assert request["row_entry"] == entry and request["backend"] == "llvm"
+        assert "source_text" not in request and "output_dir" not in request
+        assert f"def {entry}(" in (tmp_path/book["source"]).read_text(encoding="utf-8")
+        assert all(column["shape"] == [lanes] for column in request["columns"])
+        assert [value["parameter"] for value in contract["program_abi"]["values"]] == [
+            column["name"] for column in request["columns"] if column["role"] == "input"]
+        if entry == "dimmer_row":
+            table = (tmp_path/book["socket_table"]).read_text(encoding="utf-8").splitlines()
+            fields = (tmp_path/book["socket_class"]).read_text(encoding="utf-8").splitlines()
+            assert "socket dimmer" in table and not any(line.startswith("tool ") for line in table)
+            assert {"bind dimmer heat_next heat", "bind dimmer tripped_next tripped"} <= set(table)
+            assert {"field heat float64 4", "field tripped float64 4", "field output_v float64 4"} <= set(fields)

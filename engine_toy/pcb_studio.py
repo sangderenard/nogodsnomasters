@@ -28,6 +28,8 @@ LIGHT = Signal("f64", 1, 1, STEP_HZ, "radiant-power")
 PACK_STATE = Signal("f64", 5, 1, STEP_HZ, "pack-state")         # v, i, firing, trigger_last, energy
 OUTPUT_STATE = Signal("f64", 2, 1, STEP_HZ, "output-state")     # seconds since the edge, the trigger's last level
 WAVEFORM = Signal("c128", 1, 1, STEP_HZ, "sync-waveform")
+DELAY = Signal("f64", 1, 1, STEP_HZ, "delay in milliseconds")
+FLASHES = Signal("i32", 1, 1, STEP_HZ, "flash count")
 
 
 def _law(mesh):
@@ -53,11 +55,18 @@ def distributor_board(mesh, name="dist"):
     pins = [Pin("sync_in", "in", CONTACT), Pin("radio", "in", CONTACT)]
     chips, connectors = [], [Connector("in_pc", "sync.sync_in", kind="pc-sync"),
                              Connector("rx", "sync.radio", kind="radio", channel=int(prm["in_channel"]))]
+    controls = {"test": CONTACT}
     for n in outputs:
         pins += [Pin(f"out_{n}", "out", CONTACT), Pin(f"state_{n}", "state", OUTPUT_STATE)]
         connectors.append(Connector(f"out_{n}", f"sync.out_{n}", kind="phone-3.5"))
         connectors.append(Connector(f"radio_{n}", f"sync.out_{n}", kind="radio",
                                     channel=int(prm[f"out_{n}_channel"])))
+        controls.update({f"out_{n}_enabled": CONTACT, f"out_{n}_delay_ms": DELAY, f"out_{n}_flashes": FLASHES})
+    parts = {part.attributes.get("law_column"): part.identity for part in mesh.parts
+             if part.part_role in ("control-button", "control-knob")}
+    for key, signal in controls.items():
+        pins.append(Pin(key, "in" if key == "test" else "state", signal))
+        connectors.append(Connector(key, f"sync.{key}", parts[key], "panel-control"))
     if any(p.attributes.get("carries") == "sync_waveform" for p in mesh.parts):
         pins.append(Pin("waveform", "out", WAVEFORM))
         connectors.append(Connector("analysis", "sync.waveform", kind="bnc"))
@@ -80,6 +89,30 @@ def monolight_board(mesh, name=None):
         Connector("radio", "pack.radio", kind="radio", channel=int(prm["channel"])),
         Connector("light", "pack.light", kind="studio-light"),
     ], klass="realtime")
+
+
+def dimmer_board(mesh):
+    """The manual faders, modes and breaker resets on the dimmer pack's RMS controller."""
+    params = _law(mesh)["params"]
+    channels = sum(key.endswith("_level") for key in params)
+    rate = 1.0 / params["dt"]
+    signals = {
+        "level": Signal("f64", rate_hz=rate, meaning="fader travel"),
+        "mode": Signal("i32", rate_hz=rate, meaning="mode detent"),
+        "breaker_reset": Signal("bool", rate_hz=rate, meaning="contact"),
+    }
+    parts = {part.attributes.get("law_column"): part.identity for part in mesh.parts
+             if part.part_role in ("control-fader", "control-knob", "control-button")}
+    pins, connectors = [], []
+    for channel in range(1, channels + 1):
+        for setting, signal in signals.items():
+            key = f"ch_{channel}_{setting}"
+            pins.append(Pin(key, "in", signal))
+            connectors.append(Connector(key, f"dimmer.{key}", parts[key], "panel-control"))
+    chip = Chip("dimmer", "nodus", tuple(pins),
+                source=f"hot_light_rows.row_request('dimmer_row', batch={channels})",
+                batch=channels, settings=dict(params))
+    return Machine(mesh.identity, [Board("main", [chip])], connectors, klass="realtime")
 
 
 def bench():

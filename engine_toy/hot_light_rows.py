@@ -78,6 +78,56 @@ ROWS = {"dimmer_row": (DIMMER_SOURCE, DIMMER_INPUTS, DIMMER_OUTPUTS, dimmer_law.
         "tungsten_row": (TUNGSTEN_SOURCE, TUNGSTEN_INPUTS, TUNGSTEN_OUTPUTS, 1)}
 
 
+def write_dimmer_table(machine, directory, product_receipt):
+    """Install the placed dimmer's program, panel inputs and retained breaker state."""
+    chip = machine.chips()["dimmer"]
+    columns = {"level": "level", "mode": "mode", "curve": "curve", "load_ohm": "load_ohm",
+               "breaker_heat": "heat", "tripped": "tripped", "breaker_reset": "reset"}
+    vectors = {field: [chip.settings[f"ch_{n}_{setting}"] for n in range(1, chip.batch + 1)]
+               for setting, field in columns.items()}
+    constants = {"line_v": "line_v", "rated_a": "breaker_rated_a", "breaker_s": "breaker_s", "dt": "dt"}
+    values = {field: chip.settings[setting] for field, setting in constants.items()}
+    return write_machine_table(
+        machine, chip, "DimmerPack", directory, product_receipt, fields=DIMMER_INPUTS,
+        inputs=("level", "mode", "reset", "line_v", "load_ohm"),
+        outputs=("output_v", "output_a", "firing_angle", "tripped"),
+        retained={"heat_next": "heat", "tripped_next": "tripped"}, values=values, vectors=vectors,
+    )
+
+
+def write_machine_table(machine, chip, class_name, directory, product_receipt, *,
+                        fields, inputs, outputs, retained, values, vectors):
+    """Write the Nodus table and class for one compiled, batched board chip."""
+    import pcb
+
+    schedule = pcb.schedule(machine)
+    directory = Path(directory).resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    class_file = directory / f"{machine.name}.table-class.txt"
+    class_file.write_text("\n".join([
+        "nodus.table-class.v1", f"class {class_name}",
+        *(f"field {key} float64 {chip.batch}" for key in dict.fromkeys((*fields, *outputs))),
+    ]) + "\n", encoding="utf-8")
+    if product_receipt is None:
+        tool = f"socket {chip.name}"
+    else:
+        receipt = Path(product_receipt).resolve()
+        receipt_path = f"./{receipt.relative_to(directory).as_posix()}" if receipt.is_relative_to(directory) else receipt.as_posix()
+        tool = f"tool {chip.name} {receipt_path}"
+    lines = ["nodus.machine-table.v1", f"machine {machine.name}", f"frame {chip.batch}",
+             f"rate {chip.batch / schedule.period_s:.17g}", f"class ./{class_file.name}",
+             f"schedule {schedule.klass} {schedule.period_s:.17g} {schedule.deadline_s:.17g}",
+             tool,
+             *(f"bind {chip.name} {output} {state}" for output, state in retained.items()),
+             *(f"input {key} {key}" for key in inputs),
+             *(f"output {key} {key}" for key in outputs),
+             *(f"value {key} {value:.17g}" for key, value in values.items()),
+             *(f"values {key} " + " ".join(map(str, vector)) for key, vector in vectors.items())]
+    table = directory / f"{machine.name}.machine-table.txt"
+    table.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return table
+
+
 def row_request(entry, output_dir, *, batch=None, turing_root=None, backend="llvm"):
     """Write the Nodus row-tool request for row `entry` -> its path. Compile it
     with nodus/tools/turing_row_tool_compiler.py --request <path>."""

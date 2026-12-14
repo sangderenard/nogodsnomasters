@@ -967,6 +967,35 @@ DSUB_SLANT = math.radians(10.0)          # the D's sides lean in 10 degrees
 DSUB_WALL = 0.0004
 
 
+def dvi_d_panel(identity, at, axis, up):
+    """Panel-mounted DVI-D dual-link receptacle with 24 sockets and the blade slot."""
+    along, vertical, across = _frame(axis, up)
+    at = np.asarray(at)
+    frame = (across, vertical, along)
+    parts = [
+        _box(f"{identity}.flange", at+.0008*along, (.0185, .0067, .0008), frame,
+             "stainless-sheet", role="connector-flange", connector="DVI-D",
+             connector_gender="female", mount="panel"),
+        _box(f"{identity}.housing", at+.0023*along, (.0128, .0045, .0015), frame,
+             "stainless-sheet", role="connector-shell"),
+        _box(f"{identity}.insert", at+.0039*along, (.0119, .0037, .00015), frame,
+             "ivory-nylon", role="connector-insulator"),
+    ]
+    for row in range(3):
+        for col in range(8):
+            centre = at+.0041*along+(col-4.75)*.00175*across+(1-row)*.00175*vertical
+            pin = row*8+col+1
+            parts.append(_box(f"{identity}.socket_{pin}", centre, (.00032, .00032, .00010), frame,
+                              "black_matte_paint", role="connector-contact", pin=pin))
+    parts.append(_box(f"{identity}.blade", at+.0041*along+.0093*across, (.00025, .00205, .00010),
+                     frame, "black_matte_paint", role="connector-contact", pin="blade"))
+    for side, sign in (("left", -1), ("right", 1)):
+        parts.append(_lathe(f"{identity}.jack_{side}", at+sign*.0156*across+.0016*along, along,
+                            [(0, 0), (0, .0023), (.0032, .0023), (.0032, .0011)],
+                            "stainless-sheet", role="connector-jackscrew"))
+    return parts
+
+
 def dsub_name(shell, density="standard"):
     """The usual name: DE-9, DA-15, DB-25, DC-37, DD-50; DE-15 HD and so on."""
     n = sum(DSUB_ROWS[density][shell])

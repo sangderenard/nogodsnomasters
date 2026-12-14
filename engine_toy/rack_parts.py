@@ -385,6 +385,24 @@ def wall_boxes(units, depth=REAR_RAILS, *, style="enclosed"):
 BRUSH_SLOT = (0.4064, 0.0200)          # 16" by 20 mm, the common slot
 
 
+def _service_panel(machine, mount, u, centre, half, face_z):
+    """Give a rail-mounted accessory the same face and removable screws as a case."""
+    import fasteners
+    x,y = centre
+    base = bottom_of_units()+u*lab.RACK_U
+    mount.attributes.update(
+        hull="front-panel", loft_normal=[0.,0.,1.], loft_u=[1.,0.,0.], loft_half_m=list(half),
+        face_center_m=[x,y,face_z],
+        rack={"units":1,"width":1.,"side":None,"origin_m":[x,base,face_z],
+              "case_front_m":[x,y,*half],"label":machine.label},
+    )
+    for i,sign in enumerate((-1,1)):
+        machine.parts.append(fasteners.fastener(
+            f"{machine.identity}.screw_{i}",(x+sign*.5*lab.RACK_HOLE_SPAN,base+lab.RACK_HOLES[0],face_z),
+            (0.,0.,1.),thread=lab.RACK_SCREW_THREAD,head="oval",washer="cup",
+            material="nickel-plate",attributes={"service_fastener":"rack"}))
+
+
 def brush_panel(identity, u):
     """A 1U brush pass-through panel hung in unit `u`: (machine, the slot's
     centre). Its plate on the rails' face like any panel's."""
@@ -406,13 +424,7 @@ def brush_panel(identity, u):
                *(MachinePart(f"{identity}.brush_{row}", "structural-member", (0.0, yc + sy * 0.5 * sh, z - 0.001),
                              (sw, 0.5 * sh, 0.0015), mass_kg=0.01, material="black-nylon", part_role="brush")
                  for row, sy in (("top", 1.0), ("bottom", -1.0)))]
-    for k, sx in enumerate((-1.0, 1.0)):                     # its two ear screws
-        m.parts.append(MachinePart(f"{identity}.screw_{k}", "structural-member",
-                                   (sx * 0.5 * lab.RACK_HOLE_SPAN, y0 + lab.RACK_HOLES[0], z + 0.5 * t + 0.0008),
-                                   (0.0035, 0.0035, 0.0008), mass_kg=0.002, material="steel-plate",
-                                   part_role="fastener",
-                                   attributes={"shape": "drum", "drum_axis": [0.0, 0.0, 1.0],
-                                               "drum_radius_m": 0.0035, "drum_length_m": 0.0016}))
+    _service_panel(m,m.parts[0],u,(0.,yc),(pw,ph),z+.5*t)
     return m, (0.0, yc, 0.0)
 
 
@@ -455,11 +467,5 @@ def bnc_patch_panel(identity, u, couplers=PATCH_COUPLERS):
                                        "drum_length_m": PATCH_COUPLER_DEPTH})
         m.parts += [front, rear, body]
         pairs.append((front.identity, rear.identity, x))
-    for k, sx in enumerate((-1.0, 1.0)):
-        m.parts.append(MachinePart(f"{identity}.screw_{k}", "structural-member",
-                                   (sx * 0.5 * lab.RACK_HOLE_SPAN, y0 + lab.RACK_HOLES[0], z + 0.5 * t + 0.0008),
-                                   (0.0035, 0.0035, 0.0008), mass_kg=0.002, material="steel-plate",
-                                   part_role="fastener",
-                                   attributes={"shape": "drum", "drum_axis": [0.0, 0.0, 1.0],
-                                               "drum_radius_m": 0.0035, "drum_length_m": 0.0016}))
+    _service_panel(m,m.parts[0],u,(0.,yc),m.parts[0].half_extent_m[:2],z+.5*t)
     return m, pairs

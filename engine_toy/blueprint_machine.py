@@ -1,0 +1,289 @@
+"""The house's rear-projection Blueprint machine and its LC fiber plant."""
+from collections import defaultdict
+from dataclasses import asdict
+from math import cos, radians, sin
+
+import numpy as np
+
+import cable_factory
+import connector_bin as cbin
+import pcb
+import print_labels
+from house_trenches import floor_service_route
+from light_table_parts import _contact, _machine
+from light_table_scene import Placement, compose
+from room_parts import _box
+
+
+PIXELS = (3840, 2160)
+FIBER = pcb.Signal("i64", 1, 1, 60, "AbstractTensor")
+VIDEO = pcb.Signal("i64", 1, 1, 60, "AbstractTensor")
+
+
+def fiber_port(machine, name, at, normal, purpose):
+    parts = cbin.lc_adapter(f"{machine.identity}.{name}", at, normal, (0, 1, 0), caps=False)
+    # Use the actual port face, independent of the adapter body's inset.
+    parts[0].attributes.update(blueprint_fiber=purpose)
+    parts[1].attributes.update(fiber_face=purpose, face_normal=list(normal))
+    machine.parts.extend(parts)
+
+
+def video_port(machine, at, normal, direction):
+    parts = cbin.dvi_d_panel(f"{machine.identity}.dvi", at, normal, (0, 1, 0))
+    parts[2].attributes.update(dvi_direction=direction, face_normal=list(normal))
+    machine.parts.extend(parts)
+
+
+def blueprint_machine():
+    name = "blueprint-projector"
+    machine = _machine(name, "Blueprint drafting desk", "Upward rear projection and reference library.")
+
+    def box(part, low, high, material, **attrs):
+        p = _box(f"{name}.{part}", low, high, material, **attrs)
+        machine.parts.append(p)
+        return p
+
+    # Local screen coordinates run across the desk, up the slope, and out of the diffuser.
+    angle = radians(25)
+    right = (1, 0, 0)
+    up = np.array((0, sin(angle), -cos(angle)))
+    normal = np.array((0, cos(angle), sin(angle)))
+    origin = np.array((0, 1.19, 0))
+    axes = (right, up, normal)
+
+    def desk_point(x, y, depth):
+        return origin + x*np.asarray(right) + y*up + depth*normal
+
+    def desk_part(part, x, y, depth, half, material, **attrs):
+        p = cbin._box(f"{name}.{part}", desk_point(x,y,depth), half, axes, material, **attrs)
+        machine.parts.append(p)
+        return p
+
+    box("foot", (-.60,.020,-.38), (.60,.070,.32), "black_anodize", home_module=name)
+    for side in (-1, 1):
+        x = side*.51
+        box(f"pedestal_{side}", (x-.078,.070,-.34), (x+.078,1.09,.01), "black_matte_paint")
+    box("optics_floor", (-.425,.265,-.38), (.425,.285,.075), "black_anodize")
+    box("optics_rear", (-.425,.285,-.38), (.425,1.09,-.36), "black_anodize")
+    box("optics_front", (-.425,.285,.055), (.425,.84,.075), "black_anodize")
+    for side in (-1, 1):
+        x = side*.417
+        box(f"optics_side_{side}", (x-.010,.285,-.36), (x+.010,.97,.055), "black_anodize")
+        desk_part(f"deck_rail_{side}", side*.611, 0, -.064, (.029,.417,.027), "black_matte_paint")
+    for side in (-1, 1):
+        desk_part(f"oak_edge_{side}", side*.614, 0, -.013, (.037,.423,.033), "studio-oak")
+    desk_part("rear_edge", 0, .363, -.013, (.578,.060,.033), "studio-oak")
+    desk_part("control_rail", 0, -.367, -.014, (.578,.056,.026), "black_anodize")
+    desk_part("diffuser", 0, 0, 0, (.578,.325,.005), "display-screen", role="display-screen",
+              display={"source": "blueprint-projection", "pixels": list(PIXELS),
+                       "medium": "upward rear-projection diffuser"})
+
+    # Fold the horizontal light path beneath the rear diffuser.
+    mirror = origin - .44*normal
+    y = mirror[1]
+    box("lamp_house", (-.17,y-.068,-.372), (.17,y+.068,-.303), "blackened_steel", role="lamp-housing")
+    box("slide_carrier", (-.146,y-.071,-.303), (.146,y+.071,-.287), "black_anodize", role="slide-carrier")
+    box("slide", (-.035,y-.023,-.287), (.035,y+.023,-.286), "clear-glass", role="projection-transparency")
+    for part, z, radius, mat in (("lens_tube",-.284,.060,"black_anodize"),
+                                 ("projection_lens",-.250,.053,"clear-glass")):
+        machine.parts.append(cbin._lathe(f"{name}.{part}", (0,y,z), (0,0,1),
+            [(0,0),(0,radius),(.014,radius),(.014,0)], mat, role=part))
+    mirror_normal = np.array((0.,0.,1.)) - normal
+    mirror_normal /= np.linalg.norm(mirror_normal)
+    machine.parts.append(cbin._box(f"{name}.fold_mirror", mirror, (.27,.111,.003),
+        (right,np.cross(mirror_normal, right),mirror_normal), "aluminum_mirror", role="first-surface-mirror"))
+    for action, label, x in (("map","MAP",-.45), ("reference","REFERENCE",-.27), ("previous","PREV",-.09),
+                             ("next","NEXT",.09), ("publish","SYNC",.27), ("wall","WALL",.45)):
+        desk_part(action, x, -.369, .017, (.044,.017,.006), "black_anodize",
+                  role="control-button", blueprint_control=action, control_half_m=[.044,.017])
+        machine.parts.append(print_labels.decal(f"{name}.{action}_label", label,
+            desk_point(x,-.369,.023), right, normal, .008, ink="pad-white"))
+    machine.parts.append(print_labels.decal(f"{name}.legend", "BLUEPRINT  /  REAR PROJECTION",
+        desk_point(0,.374,.020), right, normal, .014, ink="pad-white"))
+    firmware = pcb.Chip("blueprint_state", "nodus",
+        (pcb.Pin("map", "out", FIBER), pcb.Pin("channel", "state", FIBER),
+         pcb.Pin("reference", "state", FIBER)), source="nodus.studio.blueprint.publish")
+    transmitter = pcb.Chip("video_tx", "nodus", (pcb.Pin("frame", "out", VIDEO),),
+                           source="nodus.studio.blueprint.video_tx")
+    geometry = pcb.Chip("geometry_index", "nodus", (pcb.Pin("bounds", "out", FIBER), pcb.Pin("backup", "out", FIBER)),
+                        source="nodus.studio.geometry.bounds")
+    design = pcb.Machine(name, [pcb.Board("main", [firmware, transmitter, geometry])],
+                         [pcb.Connector("fiber", "blueprint_state.map", f"{name}.fiber", "lc-duplex"),
+                          pcb.Connector("dvi", "video_tx.frame", f"{name}.dvi", "dvi-d"),
+                          pcb.Connector("bounds", "geometry_index.bounds", f"{name}.bounds", "lc-duplex"),
+                          pcb.Connector("backup", "geometry_index.backup", f"{name}.backup", "lc-duplex")])
+    board = box("main", (.179,.576,-.310), (.414,.579,-.082), "fr4-laminate",
+                role="circuit-board", pcb_machine=asdict(design))
+    cover = box("card_cage", (.151,.548,-.331), (.422,.575,-.059), "aluminium")
+    machine.lines.append(_contact(f"{name}.card_mount", cover.identity, board.identity))
+    fiber_port(machine, "fiber", (.32,.53,-.38), (0,0,-1), "blueprint")
+    fiber_port(machine, "bounds", (.37,.53,-.38), (0,0,-1), "desk_bounds")
+    fiber_port(machine, "backup", (.41,.53,-.38), (0,0,-1), "desk_backup")
+    video_port(machine, (.22,.54,-.38), (0,0,-1), "out")
+    return machine
+
+
+def ceiling_projector():
+    name = "ceiling-projector"
+    machine = _machine(name, "Ceiling projector", "DVI-D input and a fixed lens for the lab study wall.")
+
+    def box(part, low, high, material, **attrs):
+        machine.parts.append(_box(f"{name}.{part}", low, high, material, **attrs))
+
+    box("ceiling_plate", (-.115,-.019,-.087), (.115,0,.087), "black_anodize")
+    box("hanger", (-.029,-.263,-.029), (.029,-.019,.029), "black_anodize")
+    box("case", (-.195,-.378,-.183), (.195,-.252,.150), "washer-enamel")
+    box("lens_baffle", (-.105,-.365,.150), (.105,-.264,.157), "black_matte_paint")
+    machine.parts.append(cbin._lathe(f"{name}.lens", (0,-.314,.157), (0,0,1),
+        [(0,0),(0,.044),(.034,.044),(.034,0)], "clear-glass", role="projection-lens"))
+    # Start the depth view beyond the housing and the front element.
+    box("exit_pupil", (-.001,-.315,.198), (.001,-.313,.199), "black_matte_paint",
+        render_primitive=False, wall_projector=True)
+    video_port(machine, (.093,-.312,-.183), (0,0,-1), "in")
+    receiver = pcb.Chip("video_rx", "nodus", (pcb.Pin("frame", "in", VIDEO),),
+                        source="nodus.studio.blueprint.video_rx")
+    design = pcb.Machine(name, [pcb.Board("input", [receiver])],
+                         [pcb.Connector("dvi", "video_rx.frame", f"{name}.dvi", "dvi-d")])
+    box("input", (-.135,-.358,-.161), (.135,-.355,.032), "fr4-laminate",
+        role="circuit-board", pcb_machine=asdict(design))
+    return machine
+
+
+def projection_wall():
+    machine = _machine("projection-wall", "Lab study wall", "Matte white wall area for the ceiling projector.")
+    machine.parts.append(_box("projection-wall.face", (-1.18,-.66375,0), (1.18,.66375,.012),
+                              "white-stucco", wall_projection_surface=True))
+    return machine
+
+
+def install_fiber(document):
+    """Use one strand for the Blueprint feed and a passive panel for rack drops."""
+    nodes = document["nodes"]
+    endpoints = {n["fiber_face"]: n for n in nodes if n.get("fiber_face")}
+    if not {"blueprint", "walk_collide"} <= endpoints.keys():
+        return
+    machine = _machine("house-fiber", "House fiber", "Duplex LC backbone and a dedicated Blueprint strand.")
+    a, b = (endpoints[name] for name in ("blueprint", "walk_collide"))
+    trench = "trench_contract" in document
+    trench_runs = 0
+
+    def plug(name, side, at, axis, target):
+        parts = cbin.lc_plug(f"{name}.{side}",at,axis,(0,1,0),duplex=True)
+        parts[0].attributes.update(connected_to=target, direction=list(axis),service_connector="lc-plug")
+        for part in parts:
+            part.attributes["service_cable"] = name
+        machine.parts.extend(parts)
+
+    def cord(name, ends, at, thru, *, in_trench=False):
+        nonlocal trench_runs
+        left, right = [np.asarray(p, dtype=float) for p in at]
+        if in_trench and trench:
+            entry, exit = thru
+            offset = (trench_runs%9-4)*.005
+            trench_runs += 1
+            thru = floor_service_route(document,entry,exit,"data",lane_offset_m=offset)
+        points = cable_factory._fillet([left, *thru, right], .035)
+        machine.parts.append(cbin._tube(name, points, .0023, "fibre-aqua", role="optical-fiber",
+            service_cable=name, service_raceway="floor-trench.data" if in_trench and trench else None,
+            optical_fiber={"from": ends[0], "to": ends[1], "transport": "nodus-fifo", "duplex": True}))
+
+    contact = []
+    for role, n in (("blueprint", a), ("walk", b)):
+        p, axis = np.asarray(n["reference_position"]), np.asarray(n["face_normal"])
+        plug("blueprint_strand",role,p,axis,n["identity"])
+        contact.append((p+.027*axis,p+.106*axis))
+    (p,via_p),(q,via_q) = contact
+    cord("blueprint_strand",(a["identity"],b["identity"]),(p,q),(via_p,via_q),in_trench=True)
+
+    for index, (name, start, end) in enumerate((
+        ("geometry_bounds", "desk_bounds", "filter_bounds"), ("geometry_pose", "walk_pose", "filter_pose"),
+        ("camera_view", "camera_view", "filter_view"), ("camera_plan", "filter_plan", "camera_plan"),
+        ("camera_backup", "desk_backup", "camera_backup"), ("walk_override", "filter_override", "walk_override"),
+        ("phong_view", "camera_phong", "phong_view"),
+    )):
+        if start not in endpoints or end not in endpoints:
+            continue
+        left, right = endpoints[start], endpoints[end]
+        leads = []
+        for suffix, node in (("tx", left), ("rx", right)):
+            seat, axis = np.asarray(node["reference_position"]), np.asarray(node["face_normal"])
+            plug(name,suffix,seat,axis,node["identity"])
+            leads.append((seat + .027*axis, seat + (.105+.024*index)*axis))
+        (p, via_p), (q, via_q) = leads
+        cord(name,(left["identity"],right["identity"]),(p,q),(via_p,via_q),
+             in_trench=start.startswith("desk_"))
+
+    # Mount a patch point behind the laboratory rack. Rack rooms without an
+    # optical switch get passive wall drops.
+    origin = np.asarray(b["reference_position"])
+    patch = origin + np.array((-.18,.38,0.))
+    machine.parts.append(_box("distribution_panel", patch+(-.020,-.14,-.032), patch+(.006,.030,.032),
+                              "black_anodize", role="fiber-patch-panel"))
+    grouped = defaultdict(list)
+    for n in nodes:
+        if n.get("hull") == "front-panel" and n.get("rack"):
+            grouped[n.get("room_id") or n.get("home_room") or n["placement"]].append(n)
+    for index, (room, panels) in enumerate(sorted(grouped.items())):
+        if room not in document.get("rooms", {}) and not room.startswith("lab_"):
+            continue
+        anchor = sorted(panels, key=lambda n: n["identity"])[0]
+        bridges = [n for n in nodes if n.get("switch_port", {}).get("backbone_drop")
+                   and (n.get("room_id") or n.get("home_room") or n["placement"]) == room]
+        out = patch + np.array((.010,-index*.026,0.))
+        if bridges:
+            endpoint = bridges[0]
+            end = np.asarray(endpoint["reference_position"])
+            # Adapter axes are ordered across, up, into the panel.
+            normal = -np.asarray(endpoint["box_axes"][2])
+            end += normal*.008
+            identity = endpoint["identity"]
+        else:
+            end = np.asarray(anchor["reference_position"], dtype=float) + (.30,-.10,.0)
+            normal, identity = (0,0,1), f"house_fiber/{room}_drop"
+            machine.parts.extend(cbin.lc_adapter(f"{room}_drop",end,normal,(0,1,0),caps=False))
+        machine.parts.extend(cbin.lc_adapter(f"trunk_{index}",out,(1,0,0),(0,1,0),caps=False))
+        name = f"trunk_{index}_cord"
+        origin = f"house_fiber/trunk_{index}"
+        plug(name,"a",out,(1,0,0),origin)
+        plug(name,"b",end,normal,identity)
+        lead = end + .028*np.asarray(normal)
+        start = out + (.028,0,0)
+        cord(name,(origin,identity),(start,lead),(out+(.095,0,0),end+.095*np.asarray(normal)),
+             in_trench=True)
+
+    add = compose([Placement("house_fiber", machine, (0,0,0))])
+    nodes.extend(add["nodes"])
+    document["edges"].extend(add["edges"])
+    for n in add["nodes"]:
+        if line := n.get("optical_fiber"):
+            document["edges"].append({"identity": n["identity"]+".link", "a": line["from"], "b": line["to"],
+                "constraint": "flexible-cable", "transport_domain": "optical", "in_view": False,
+                "jacket": n["identity"]})
+
+
+def install_projection_cable(document):
+    endpoints = {n["dvi_direction"]: n for n in document["nodes"] if n.get("dvi_direction")}
+    if endpoints.keys() != {"out", "in"}:
+        return
+    a, b = (endpoints[direction] for direction in ("out", "in"))
+    machine = _machine("projection-cable", "Projector DVI-D cable", "Ceiling raceway run from the Blueprint desk.")
+    leads = []
+    for direction, n in (("desk", a), ("ceiling", b)):
+        center, normal = np.asarray(n["reference_position"]), np.asarray(n["face_normal"])
+        axes = (np.cross((0,1,0), normal), (0,1,0), normal)
+        machine.parts.append(cbin._box(f"{direction}_dvi_shell", center + .013*normal,
+            (.018,.007,.013), axes, "black_matte_paint", role="dvi-plug"))
+        leads.append(center + .026*normal)
+    start, end = leads
+    ceiling = end[1]+.29
+    points = cable_factory._fillet([start, start+.04*np.asarray(a["face_normal"]),
+        (start[0],ceiling,start[2]+.04), (end[0],ceiling,start[2]+.04),
+        (end[0],ceiling,end[2]-.06), (end[0],end[1],end[2]-.06), end], .025)
+    machine.parts.append(cbin._tube("dvi", points, .004, "black_matte_paint", role="dvi-cable",
+        dvi_video={"from": a["identity"], "to": b["identity"], "format": "DVI-D", "pixels": [1920,1080]}))
+    add = compose([Placement("projection_cable", machine, (0,0,0))])
+    document["nodes"].extend(add["nodes"])
+    jacket, = (n for n in add["nodes"] if n.get("dvi_video"))
+    document["edges"].append({"identity": jacket["identity"]+".link", "a": a["identity"], "b": b["identity"],
+        "constraint": "flexible-cable", "transport_domain": "digital-video", "in_view": False,
+        "jacket": jacket["identity"]})

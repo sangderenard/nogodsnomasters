@@ -1,9 +1,7 @@
 """The fabricator rack's support gear: hopper bins, a fume extractor, a switched PDU, blank panels.
 
-HOPPER BINS (3U): four tilt-out hoppers over six small drawers, a rack's stock of the fiddly things the
-assembler fits: knob caps, DIP blanks, LEDs, screws in the hoppers; fuses, crystals, caps, feet, ... in the
-drawers. Each bin declares `hopper` (what it holds as a catalogue kind, how many, which machines draw from
-it): where a finished machine's knobs come from.
+HOPPER BINS (3U): four tilt-out hoppers over the component drawers. The programmer draws blank ICs and the
+assembler draws packaged components. Each bin declares what it holds, its starting count and which machines draw from it.
 
 FUME EXTRACTOR (3U, the height a 4" dryer-vent collar needs): a fan pulling through a carbon filter, a front
 intake grille, a 4" collar on the back (its duct laid by the rack: duct_parts.fume_run): the etcher's vapour and the iron's flux smoke.
@@ -54,12 +52,31 @@ def _rng(seed):
     return np.random.default_rng(seed)
 
 
+OUTPUT_BIN_UNITS = 4
+
+
+def output_bin():
+    """Open rack drawer for finished workpieces waiting for pickup."""
+    name = "fabricator-output"
+    depth = .26
+    m,front,(x,y,z),(hx,hy) = _ears(name,"Fabricator output",
+        "Pickup for completed jobs from this Fabricator rack.",units=OUTPUT_BIN_UNITS,depth=depth)
+    aperture = (hx-.035,hy-.027)
+    front.attributes.update(loft_hole_m=[0.,.007,*aperture,.009],fabricator_output=True)
+    tray_half = aperture[0]+.006
+    floor = y+.007-aperture[1]
+    m.parts.append(_box(f"{name}.tray",(x,floor-.003,z-depth*.5),(tray_half,.003,depth*.5),
+                        "polypropylene-black",role="output-tray"))
+    m.parts.append(_box(f"{name}.back",(x,floor+.026,z-depth),(tray_half,.029,.003),"polypropylene-black"))
+    for sign in (-1,1):
+        side = "left" if sign < 0 else "right"
+        m.parts.append(_box(f"{name}.{side}",(x+sign*(tray_half+.003),floor+.026,z-depth*.5),
+                            (.003,.029,depth*.5),"polypropylene-black"))
+    m.parts.append(_label(f"{name}.legend","FABRICATOR OUTPUT",x-.064,y-hy+.010,z,.0033))
+    return m
+
+
 # --------------------------------------------------------------- what the bins hold
-def _knob_cap(identity, at, material="black-nylon"):
-    return cbin._lathe(identity, at, Y, [(0.0, 0.0), (0.0, 0.0062), (0.010, 0.0058), (0.012, 0.0045),
-                                         (0.013, 0.0)], material, role="stock-knob")
-
-
 def _led(identity, at, colour):
     lens = cbin._lathe(identity, at, Y, [(0.0, 0.0), (0.0, 0.0025), (0.0040, 0.0025), (0.0055, 0.0)],
                        f"led-lens-{colour}", role="stock-led")
@@ -76,11 +93,11 @@ def _screw(identity, at, direction):
 
 
 def _stock(kind, identity, at, rng):
-    if kind == "knob":
-        return [_knob_cap(identity, at, ["black-nylon", "black-nylon", "ivory-nylon"][int(rng.integers(3))])]
-    if kind == "dip":
+    if kind in ("dip", "programmable-blank"):
         u = np.array([np.cos(a := rng.uniform(0, np.pi)), 0.0, np.sin(a)])
-        return ic_parts.dip(identity, at, u, Y, pins=int(rng.choice([8, 14, 16])), blank=True)
+        blank = kind == "programmable-blank"
+        return ic_parts.dip(identity, at, u, Y, pins=16 if blank else int(rng.choice([8, 14, 16])),
+                            blank=blank)
     if kind == "led":
         return _led(identity, at, ["red", "green", "amber"][int(rng.integers(3))])
     if kind == "screw":
@@ -89,14 +106,14 @@ def _stock(kind, identity, at, rng):
 
 
 #: the hoppers: (label, the catalogue kind it holds, its count, the machines that draw from it)
-HOPPERS = (("KNOBS", "knob", 240, ("assembler",)), ("DIP", "dip", 120, ("assembler", "programmer")),
+HOPPERS = (("BLANK IC", "programmable-blank", 120, ("programmer",)), ("DIP", "dip", 120, ("assembler",)),
            ("LEDS", "led", 500, ("assembler",)), ("SCREWS", "screw", 800, ("assembler", "winder")))
 #: the drawers' labels (what each holds)
-DRAWERS = ("DISPLAY", "SWITCH", "HEADER", "RIVETS", "XTALS", "FUSES", "JACKS")
+DRAWERS = ("DISPLAY", "SWITCH", "HEADER", "RIVETS", "XTALS", "FUSES", "JACKS", "SERVO", "BNC", "IDC127")
 
 
 def hopper_bins(*, name="hopper-bins", tilted=(1,), drawer_out=(2,)):
-    """3U: four tilt-out hoppers over six drawers. `tilted`: the hoppers tipped open; `drawer_out`: the drawers
+    """3U: four tilt-out hoppers over the component drawers. `tilted`: the hoppers tipped open; `drawer_out`: the drawers
     pulled out."""
     m, front, (px, py, pz), (hx, hy) = _ears(name, "Hopper bins", "the rack's stock of small parts: "
                                              "hoppers over drawers", units=3, depth=0.16)
@@ -134,6 +151,7 @@ def hopper_bins(*, name="hopper-bins", tilted=(1,), drawer_out=(2,)):
         bottom = np.asarray(at((0.0, 0.0012, -0.5 * bd)))
         m.parts.append(_box(f"{name}.hopper_{k}", tuple(bottom), (0.5 * bw - 0.002, 0.0012, 0.5 * bd),
                             "polypropylene-black", role="hopper", axes=R.T, hopper=bin_,
+                            stock_location=f"hopper:{label}",
                             joint={"type": "revolute", "axis": [1.0, 0.0, 0.0],
                                    "origin_offset": (pivot - bottom).tolist(), "limit_deg": [0.0, 22.0],
                                    "value_deg": tip, "action": "tip"}))
@@ -171,6 +189,7 @@ def hopper_bins(*, name="hopper-bins", tilted=(1,), drawer_out=(2,)):
         fz = pz + out
         m.parts.append(_box(f"{name}.drawer_{k}", (dx, dy, fz), (0.5 * dw - 0.0015, 0.021, 0.0012),
                             "polypropylene-black", role="drawer", slide={"out_m": out},
+                            stock_location=f"drawer:{label}",
                             hopper=dict(bin=len(HOPPERS) + k, label=label, holds=label.lower(), drawer=True)))
         m.parts.append(_box(f"{name}.drawer_{k}_holder", (dx, dy + 0.010, fz + 0.0016), (0.016, 0.0045, 0.0004),
                             "clear-polycarbonate"))

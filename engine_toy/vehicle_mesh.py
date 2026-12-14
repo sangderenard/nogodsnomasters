@@ -510,14 +510,15 @@ class SolidPartInstance:
 
 
 _SHAPE_FIELDS = {
-    "ring": ("ring_axis", "ring_outer_radius_m", "ring_inner_radius_m", "ring_thickness_m"),
+    "ring": ("ring_axis", "ring_outer_radius_m", "ring_inner_radius_m", "ring_thickness_m", "draw_segments"),
     "annulus": ("annulus_axis", "outer_radius_m", "inner_radius_m", "thickness_m", "draw_segments"),
-    "panel": ("panel_corners_m", "panel_thickness_m"),
-    "folded-sheet": ("sheet_path_m", "sheet_thickness_m", "sheet_axis", "sheet_half_length_m", "sheet_u", "sheet_v"),
+    "panel": ("panel_corners_m", "panel_thickness_m", "panel_holes_m"),
+    "folded-sheet": ("sheet_path_m", "sheet_thickness_m", "sheet_axis", "sheet_half_length_m", "sheet_u", "sheet_v",
+                     "sheet_windows_m", "sheet_bores_m"),
     "lathe": ("lathe_axis", "lathe_u", "lathe_profile_m", "lathe_segments", "lathe_phase_deg",
               "lathe_smooth", "lathe_lobes", "lathe_flat_m"),
 }
-_DRUM_FIELDS = ("drum_axis", "drum_radius_m", "drum_length_m", "drum_bevel_m", "drum_end_radius_m")
+_DRUM_FIELDS = ("drum_axis", "drum_radius_m", "drum_length_m", "drum_bevel_m", "drum_end_radius_m", "draw_segments")
 _AXIAL_FIELDS = {"ring": "ring_axis", "annulus": "annulus_axis", "drum": "drum_axis"}
 _IDENTITY_FRAME = np.eye(3)
 _ORIGIN = np.zeros(3)
@@ -618,6 +619,30 @@ class _GeometryPool:
                                  part.name, part.declared_material)
 
 
+def high_detail_solid(pool, node, part):
+    """Tessellate the same authored curved solid more finely in its shared part frame."""
+    shape = node.get("shape")
+    if shape == "lathe":
+        if node.get("lathe_lobes") or not node.get("lathe_smooth", True):
+            return None  # Every angular step belongs to the authored teeth or flats.
+        key, count = "lathe_segments", int(node.get("lathe_segments",48))
+    elif shape in ("drum","annulus","ring"):
+        key = "draw_segments"
+        count = int(node.get(key,{"drum":16,"annulus":48,"ring":48}[shape]))
+    elif shape == "rounded-loft":
+        key, count = "loft_segments", int(node.get("loft_segments",8))
+    else:
+        return None
+    dense = max(count,min(128,2*count))
+    if dense == count:
+        return None
+    detail = pool.node({**node,key:dense},part.thermal_group,part.name,part.declared_material)
+    if np.array_equal(detail.translation,part.translation):
+        return detail.geometry
+    delta = (detail.translation-part.translation) @ part.frame.T
+    return pool.intern(detail.geometry[0]+delta,detail.geometry[1])
+
+
 # Real max butterfly-plate opening -- the SAME real constant engine_
 # cycle_sim.py/throttle_body.py already use for the actual airflow
 # physics (not re-derived independently; this just draws the same
@@ -710,7 +735,7 @@ def _node_solid_geometry(node):
         vertices, normals = ring_mesh(
             center, ax, float(node.get("ring_outer_radius_m", 0.5)),
             float(node.get("ring_inner_radius_m", 0.3)),
-            float(node.get("ring_thickness_m", 0.06)))
+            float(node.get("ring_thickness_m", 0.06)), segments=int(node.get("draw_segments",48)))
         return vertices, normals
     if shape == "annulus":
         # A DISC WITH A BORE, which mesh_primitives has had all
@@ -733,7 +758,7 @@ def _node_solid_geometry(node):
         # a thin planar polygon (a softbox's side, a diffuser): declared corners
         from mesh_primitives import panel_mesh
         vertices, normals = panel_mesh(center, node["panel_corners_m"],
-                                       float(node.get("panel_thickness_m", 0.0008)))
+                                       float(node.get("panel_thickness_m", 0.0008)),node.get("panel_holes_m", ()))
         return vertices, normals
     if shape in ("rounded-loft", "folded-sheet"):
         # a panel's rounded rim swept along its section, or a sheet folded
@@ -742,12 +767,13 @@ def _node_solid_geometry(node):
         if shape == "rounded-loft":
             vertices, normals = rounded_rect_loft_mesh(
                 center, node["loft_normal"], node["loft_u"], *node["loft_half_m"],
-                node["loft_radius_m"], node["loft_profile_m"], cap=bool(node.get("loft_cap")),
+                node["loft_radius_m"], node["loft_profile_m"], int(node.get("loft_segments",8)), cap=bool(node.get("loft_cap")),
                 hole=node.get("loft_hole_m"))
         else:
             vertices, normals = folded_sheet_mesh(
                 node["sheet_path_m"], node["sheet_thickness_m"], center, node["sheet_axis"],
-                node["sheet_half_length_m"], node["sheet_u"], node["sheet_v"])
+                node["sheet_half_length_m"], node["sheet_u"], node["sheet_v"],
+                node.get("sheet_windows_m", ()), node.get("sheet_bores_m", ()))
         return vertices, normals
     if shape == "keyed-loft":
         # a moulded body through keyed outlines (mesh_primitives): a mains
@@ -759,11 +785,16 @@ def _node_solid_geometry(node):
     if shape == "swept-tube":
         # a cable's jacket swept along its rested centreline (cable_bake):
         # the points are offsets from the node's reference position
-        from cable_bake import cable_mesh
+        from cable_bake import cable_mesh, hollow_sweep_mesh
         line = center + np.asarray(node["sweep_points_m"], np.float64)
         radius = node.get("sweep_radii_m") or float(node["sweep_radius_m"])
+        if node.get("sweep_inner_radius_m") is not None:
+            return hollow_sweep_mesh(line,radius,float(node["sweep_inner_radius_m"]),
+                                     int(node.get("sweep_sides",8)))
         vertices, normals = cable_mesh(line, radius,
-                                       int(node.get("sweep_sides", 8)))
+                                       int(node.get("sweep_sides", 8)),
+                                       section_normal=node.get("sweep_section_normal"),
+                                       section_ratio=node.get("sweep_section_ratio", 1.0))
         return vertices, normals
     if shape == "lathe":
         # a turned part: its section revolved about its axis (mesh_primitives.lathe_mesh)
@@ -782,7 +813,8 @@ def _node_solid_geometry(node):
         ax = ax / max(np.linalg.norm(ax), 1e-9)
         half = float(node.get("drum_length_m", 0.10)) / 2.0
         vertices, normals = capped_tube_mesh(center - ax * half, center + ax * half,
-                                             float(node.get("drum_radius_m", 0.05)), sides=16)
+                                             float(node.get("drum_radius_m", 0.05)),
+                                             sides=int(node.get("draw_segments",16)))
         return vertices, normals
     if drum_axis is not None and node.get("body_half_extent_m") is None:
         # a real drum-shaped part (air cleaner, spin-on filter,

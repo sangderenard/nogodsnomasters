@@ -122,6 +122,18 @@ def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
     return "".join(out), mtl
 
 
+CONTROL_ROLES = {"control-knob", "control-button", "control-fader"}
+
+
+def control_region(body, points):
+    return {"id": body["identity"], "role": "control", "control": body.get("control_role"),
+            "label": body.get("control_label") or body["identity"].rsplit(".", 1)[-1].replace("_", " "),
+            "law_column": body.get("law_column"), "points_m": points,
+            **{key: body[key] for key in ("setting", "control_step", "control_carry",
+                "control_multiplicative", "control_positions", "control_sweep_deg", "pointer_angle_deg",
+                "control_travel_m", "control_axis", "control_position", "control_taper") if key in body}}
+
+
 def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
     """The regions a machine page maps onto its photograph, in the coordinates
     `part_obj` writes (the same yaw): each control (a knob: its law column and
@@ -133,6 +145,8 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
     triangles = entry["triangles"]
     vertices, owner = triangles["vertices_m"], triangles["body"]
     import signal_ports
+    from pcb import placed_panel_controls
+    bindings = placed_panel_controls(entry["graph"]["nodes"])
     feeds = {j["jack"]: j["device_input"] for j in signal_ports.signal_jacks(entry["graph"])}
 
     def box(index):
@@ -160,26 +174,16 @@ def part_regions(entry: dict, yaw_deg: float = 0.0) -> list[dict]:
     digits = {n["identity"]: n["seven_segment"] for n in entry["graph"]["nodes"] if "seven_segment" in n}
     for index, body in enumerate(entry["bodies"]):
         ident = body["identity"]
-        if body["role"] in ("control-knob", "control-button"):
-            regions.append({"id": ident, "role": "control", "control": body["control_role"],
-                            "label": body.get("control_label", ""),
-                            "law_column": body.get("law_column"), "points_m": box(index),
-                            **{k: body[k] for k in ("setting", "control_step", "control_carry",
-                                                    "control_multiplicative",
-                                                    "control_positions", "control_sweep_deg",
-                                                    "pointer_angle_deg") if k in body}})
-        elif body["role"] == "control-fader":
-            # a slide fader: the cap is the control; its travel is the slot's
-            regions.append({"id": ident, "role": "control", "control": body["control_role"],
-                            "label": body.get("control_label", ""),
-                            "law_column": body.get("law_column"), "points_m": box(index),
-                            **{k: body[k] for k in ("setting", "control_step", "control_travel_m",
-                                                    "control_axis", "control_position",
-                                                    "control_taper") if k in body}})
-            slot = ident.replace(".fader_", ".fader_slot_", 1)
-            slot_index = next(i for i, b in enumerate(entry["bodies"]) if b["identity"] == slot)
-            regions.append({"id": slot, "role": "fader-travel", "of": ident,
-                            "points_m": box(slot_index)})
+        if body["role"] in CONTROL_ROLES:
+            region = control_region(body,box(index))
+            if binding := bindings.get(ident):
+                region["board_control"] = binding
+            regions.append(region)
+            if body["role"] == "control-fader":
+                slot = ident.replace(".fader_", ".fader_slot_", 1)
+                slot_index = next(i for i, b in enumerate(entry["bodies"]) if b["identity"] == slot)
+                regions.append({"id": slot, "role": "fader-travel", "of": ident,
+                                "points_m": box(slot_index)})
         elif body["role"] == "control-pointer":
             # the pointer on a knob's top: where it points is the control's position
             node = next(n for n in entry["graph"]["nodes"] if n["identity"] == ident)

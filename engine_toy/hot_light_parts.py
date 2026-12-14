@@ -15,6 +15,7 @@ lamphouse, its fresnel lens (rings stepped on a lathe), four barn doors,
 a focus knob, the yoke and its lock knob, a stand spigot and the cord
 with its in-line switch and NEMA 5-15 plug.
 """
+from dataclasses import asdict
 import math
 
 import numpy as np
@@ -24,6 +25,7 @@ import dimmer_law
 import lab_instrument as lab
 import led_parts
 import panel_adjusters
+import pcb_studio
 import synth_rack_parts as srp
 import tungsten_head_law
 from light_table_parts import _contact, _machine
@@ -75,8 +77,12 @@ def dimmer_pack(*, channels=dimmer_law.CHANNELS, levels=None, modes=None, addres
             angle_deg=-45.0 + 45.0 * modes[k - 1])
         m.parts += parts
         m.lines += lines
-        m.parts += cbin.push_breaker(f"{identity}.breaker_{k}", (x + 0.016, cy - 0.022, fz), (0.0, 0.0, 1.0),
-                                     rating_a=int(dimmer_law.BREAKER_A))
+        breaker = cbin.push_breaker(f"{identity}.breaker_{k}", (x + 0.016, cy - 0.022, fz), (0.0, 0.0, 1.0),
+                                    rating_a=int(dimmer_law.BREAKER_A))
+        reset = f"ch_{k}_breaker_reset"
+        breaker[-1].part_role = "control-button"
+        breaker[-1].attributes.update(control_label=f"RESET {k}", control_role=reset, law_column=reset)
+        m.parts += breaker
     # the back: an outlet per channel, DMX in and thru, the address, the feed
     back = -0.30
     out = (0.0, 0.0, -1.0)
@@ -104,6 +110,17 @@ def dimmer_pack(*, channels=dimmer_law.CHANNELS, levels=None, modes=None, addres
                        [[0.0, 0.0], [0.0, 0.0085], [0.060, 0.0085], [0.060, 0.0]], "black_matte_paint",
                        segments=20)
     m.parts += [gland, cord]
+    board = next(part for part in m.parts if part.identity == f"{identity}.board")
+    board.attributes["pcb_machine"] = asdict(pcb_studio.dimmer_board(m))
+    import ic_parts
+    pins = ic_parts.ROW_DIP_PINS
+    position = (board.position[0],board.position[1]+board.half_extent_m[1],board.position[2])
+    axis, normal = (1.,0.,0.), (0.,1.,0.)
+    socket, seat = ic_parts.zif(f"{identity}.dimmer_socket",position,axis,normal,pins=24,locked=False)
+    chip = ic_parts.dip(f"{identity}.dimmer_chip",ic_parts.seat_at(seat,pins),axis,normal,pins=pins,marking="ROW")
+    socket[0].attributes["service_chip_socket"] = {"board":board.identity,"chip":chip[0].identity}
+    m.parts.extend((*socket,*chip))
+    m.lines.append(_contact(f"{identity}.socket_to_board",socket[0].identity,board.identity))
     return m
 
 

@@ -41,6 +41,28 @@ def test_the_skirt_line_runs_under_the_pointer():
     assert np.dot(d1, d2) / np.linalg.norm(d1) / np.linalg.norm(d2) > 0.99
 
 
+def test_printed_knob_mount_uses_the_linked_board_and_shaft_key():
+    from crt_bench import cabinet_bench
+    from printed_parts import KNOB_SEAT_M, PARTS
+    from studio_property import _inventory_parts, _knob_inventory
+
+    cabinet = cabinet_bench(cabled=False,speakers=False,binder=False,live_lcd=True).build_graph()
+    nodes = _by_id(cabinet)
+    inventory = _inventory_parts(nodes)
+    # A keyed D cap cannot be seated on an otherwise identical splined shaft.
+    nodes["tone_ch1/tone-generator.knob_coarse"]["pot"] = "9mm-6K18"
+    seats = {seat["part"]:seat["knob_mount"] for seat in _knob_inventory(cabinet,nodes,inventory)}
+    assert "tone_ch1/tone-generator.knob_coarse" not in seats
+    mount = seats["tone_ch1/tone-generator.knob_fine"]
+    assert mount["board"] == "tone_ch1/tone-generator.front_board_1"
+    assert mount["revision"] == PARTS["knob"].revision
+    np.testing.assert_allclose(max(x for x,z in PARTS["knob"].holes[0]),panel_controls.D_FLAT+.0001,rtol=0.,atol=1e-9)
+    assert panel_controls.SHAFT_BASE < KNOB_SEAT_M < nodes["tone_ch1/tone-generator.knob_fine"]["drum_length_m"]-.003
+    shaft = nodes[mount["shaft"]]
+    np.testing.assert_allclose(mount["mesh_frame"][0],shaft["lathe_u"])
+    np.testing.assert_allclose(mount["mesh_frame"][1],shaft["lathe_axis"])
+
+
 def test_a_fader_cap_rides_its_tab():
     doc = fasteners.detailed(srp.band_split().build_graph())
     nodes = _by_id(doc)

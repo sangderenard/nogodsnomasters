@@ -18,6 +18,7 @@ moving thing names its axis so a nodus row can drive it later; nothing here runs
 """
 from __future__ import annotations
 
+from dataclasses import asdict
 import math
 import pathlib
 import numpy as np
@@ -137,13 +138,53 @@ def _gantry(m, ident, x0, x1, z0, z1, y, at, *, carriage_drop=0.02):
     return gx, y + 0.012 - 0.016 - carriage_drop, gz + 0.016
 
 
-def _bottle(identity, at, height, radius, liquid_frac, liquid, cap):
+def bench_printer():
+    """The repair bench's enclosed filament gantry and its own printed-parts tray."""
+    import board_layout as bl
+    import fab_chips as fc
+    from printed_parts import PARTS
+
+    name = "filament-printer"
+    m,(x,y),face = srp.rack_chassis(name,"Bench filament printer",
+        "Print enclosure for repair and finishing parts.",units=5,depth=.255,rated_w=75.,rack=False)
+    x0,x1,y0,y1,z0,z1 = _interior(m)
+    width,depth,height = fc.PRINT_VOLUME_M
+    z = (z0+z1)*.5
+    bed = y0+.029
+    _window(m,x,y+.013,.187,.081,.006)
+    m.parts.append(_box(f"{name}.glass",(x,y+.013,face+.0012),(.186,.080,.0012),
+                        "clear-polycarbonate",role="printer-window"))
+    m.parts.append(_box(f"{name}.bed",(x,bed-.004,z),(width*.5,.004,depth*.5),
+                        "black_anodize",role="printer-bed",print_volume_m=fc.PRINT_VOLUME_M))
+    tip = _gantry(m,name,x0,x1,z-depth*.5,z+depth*.5,bed+height,(x,z))
+    m.parts.extend((
+        _box(f"{name}.heater",tip,(.012,.005,.008),"aluminium",role="printer-heater"),
+        cbin._lathe(f"{name}.nozzle",np.asarray(tip)-[0,.010,0],Y,
+                    [(0.,.0003),(.002,.002),(.009,.002)],"brass",role="extrusion-nozzle"),
+        _box(f"{name}.tray",(x,y0+.008,face-.012),(.137,.006,.042),"polypropylene-black",
+             role="printed-parts-tray",stock_location="drawer:PRINTED",output_pickup="Printed parts"),
+        _label(f"{name}.tray_legend","PRINTED PARTS",x-.040,y0+.015,face,.0028),
+    ))
+    _controls(m,name,x,y-.078,face,[],[("START",False),("PAUSE",False),("SELECT",False)])
+    for index,part in enumerate(PARTS.values()):
+        m.parts.append(part.mesh(f"{name}.printed_{part.key}",
+            (x+(index-.5)*.080,y0+.014+part.height*.5,face+.010),
+            print_preset=part.key,print_label=part.label,print_tray=f"{name}.tray"))
+    design = fc.printer_machine(panel=True)
+    job = own_job("printer","motion",machine=design)
+    board = bl.board_mesh(job,f"{name}.motion_board",(x0+.019,y0+.005,z0+.011),X,Y)
+    board[0].attributes["pcb_machine"] = asdict(design)
+    m.parts.extend(board)
+    return m
+
+
+def _bottle(identity, at, height, radius, liquid_frac, liquid, cap, *, stock_location):
     """A reservoir: an HDPE bottle (translucent), its liquid inside to `liquid_frac`, its cap."""
     x, y, z = at
     shoulder = height - 0.2 * radius
     parts = [cbin._lathe(identity, (x, y, z), Y, [(0.0, 0.0), (0.0, radius), (shoulder, radius),
                                                    (height, 0.45 * radius), (height, 0.0)], "natural-nylon",
-                         role="reservoir")]
+                         role="reservoir", stock_location=stock_location)]
     parts.append(cbin._lathe(f"{identity}.liquid", (x, y + 0.001, z), Y,
                              [(0.0, 0.0), (0.0, radius - 0.0015), (liquid_frac * shoulder, radius - 0.0015),
                               (liquid_frac * shoulder, 0.0)], liquid, role="liquid-surface",
@@ -212,7 +253,7 @@ def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0), liquid="e
         m.parts.append(_box(f"{ident}.{name}", c, hh, "clear-polycarbonate", role="tank"))
     board_y = ty0 + 0.020
     m.parts.append(_box(f"{ident}.board_rack", (tc[0], board_y - 0.004, tc[2]), (thw - 0.010, 0.002, thd - 0.010),
-                        "ptfe", role="board-holder"))
+                        "ptfe", role="board-holder", stock_location="etcher:blanks"))
     m.parts.append(_box(f"{ident}.board", (tc[0], board_y, tc[2]), (0.085, 0.0008, 0.060), "fr4-laminate",
                         role="workpiece", workpiece={"kind": "pcb-blank", "layers": 2}))
     m.parts.append(_box(f"{ident}.board_copper", (tc[0], board_y + 0.0009, tc[2]), (0.084, 0.0001, 0.059),
@@ -250,7 +291,8 @@ def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0), liquid="e
                                                    ("rinse", "clear-glass", "cable-band-white", 0.85))):
         bz = z1 - 0.030 - k * 0.055
         bx = x0 + 0.040
-        m.parts += _bottle(f"{ident}.reservoir_{name}", (bx, y0 + 0.002, bz), 0.120, 0.022, frac, liquid, cap)
+        m.parts += _bottle(f"{ident}.reservoir_{name}", (bx, y0 + 0.002, bz), 0.120, 0.022, frac, liquid, cap,
+                           stock_location=f"{ident}:{name}")
         m.parts.append(cbin._tube(f"{ident}.line_{name}", [(bx, y0 + 0.134, bz), (bx, y0 + 0.150, bz),
                                                            (tx0 + 0.010, ty1 + 0.012, bz - 0.01),
                                                            (tx0 + 0.010, ty1 - 0.004, bz - 0.01)],
@@ -330,7 +372,7 @@ def assembler(*, head=(0.02, 0.0), tool="pick", down=1.0, spindle=False, reels=N
             m.parts.append(_box(f"{ident}.pocket_{k}", (rx + 0.078, y0 + 0.0298, fz), (0.0015, 0.0008, 0.0012),
                                 "black_matte_paint", role="pocket-part"))
         m.parts.append(_box(f"{ident}.feeder_{k}", (rx + 0.040, y0 + 0.018, fz), (0.042, 0.010, 0.005), "aluminium",
-                            role="feeder"))
+                            role="feeder", stock_location=f"reel:{k + 1}"))
         m.parts.append(_box(f"{ident}.tape_{k}", (rx + 0.040, y0 + 0.0285, fz), (0.042, 0.0005, 0.004),
                             "black_matte_paint"))
 
@@ -472,9 +514,9 @@ def winder(*, spools=SPOOLS, feeding=2, length_mm=150, tray_out=0.10):
 # ---------------------------------------------------------------------
 #  THE RACK
 # ---------------------------------------------------------------------
-def fabricator_rack(*, cabled=True):
-    """The fabricator rack, bottom up: the lithium UPS on the floor (the rack's strip on its battery-backed
-    outlets), the etcher, a vented blank over it, the assembler, the fume extractor over it, the hopper bins,
+def fabricator_rack(*, cabled=True, server_disk_image=None, power_drop=None):
+    """The fabricator rack, bottom up: finished-work pickup, the lithium UPS (the rack's strip on its
+    battery-backed outlets), the etcher, a vented blank over it, the assembler, the fume extractor, the hopper bins,
     the server, the switched PDU, the winder, the chip programmer, the switch, the RJ45 patch panel, the console
     shelf; every networked machine on the switch (network.fabricator_network)."""
     import chip_programmer
@@ -482,9 +524,10 @@ def fabricator_rack(*, cabled=True):
     import ups_parts
     rows = [[("etcher", etcher())], [("vent_blank", fab_support.blank(1, vented=True))],
             [("assembler", assembler())], [("fume", fab_support.fume_extractor())],
-            [("hoppers", fab_support.hopper_bins())], [("server", server_parts.server())],
+            [("hoppers", fab_support.hopper_bins())],
+            [("server", server_parts.server(job_spooler=True, disk_image=server_disk_image))],
             [("pdu", fab_support.switched_pdu())],
-            [("winder", winder())], [("programmer", chip_programmer.chip_programmer())],
+            [("winder", winder())], [("programmer", chip_programmer.chip_programmer(target="row",live=True))],
             [("switch", server_parts.switch())],
             [("patch", rack_network.patch_panel(labels=rack_network.labels()))],
             [("console", server_parts.console())]]
@@ -492,8 +535,11 @@ def fabricator_rack(*, cabled=True):
                                   "the machines that make parts: program chips, etch boards, assemble and "
                                   "solder them, cut and strip wire; their stock in hoppers, their fumes drawn "
                                   "off; a server, a switch, a switched PDU and a console serve them, a lithium "
-                                  "UPS under it all", 33, rows, [], cabled=cabled, rack_style="open",
-                                  keep_order=True, floor_rows=[[("ups", ups_parts.ups("ups-1000-lfp"))]],
+                                  "UPS supplies it and completed jobs go to its pickup drawer",
+                                  33+fab_support.OUTPUT_BIN_UNITS, rows, [], cabled=cabled, rack_style="open",
+                                  keep_order=True, floor_rows=[[("output",fab_support.output_bin())],
+                                                               [("ups",ups_parts.ups("ups-1000-lfp"))]],
+                                  power_drop=power_drop,
                                   extras=lambda doc: rack_network.cabling(doc) + duct_parts.fume_run(doc))
 
 
@@ -516,19 +562,18 @@ _LAID = {}
 LAYOUT_VERSION = 2                          # 2: grounded mounting holes
 
 
-def own_job(kind, board):
+def own_job(kind, board, *, machine=None):
     """A fabricator machine's own board, packed and routed from its pcb.Machine (board_from_pcb.lay_out): the
     same layout the fabricator fabricates for it. Cached by the board's netlist, in memory and on disk."""
     import hashlib
     import pickle
     import board_from_pcb as bp
     import fab_chips as fc
-    machine = {"etcher": fc.etcher_machine, "assembler": fc.assembler_machine}[kind]()
-    key = hashlib.sha1(repr((LAYOUT_VERSION, board, [(b.name, [(c.name, c.kind, [(p.name, p.direction) for p in c.pins],
-                                                 sorted(map(str, c.settings.items())))
-                                                for c in b.chips],
-                                       [(t.writer, t.readers) for t in b.traces]) for b in machine.boards]))
-                       .encode()).hexdigest()[:16]
+    if machine is None:
+        machine = {"etcher": fc.etcher_machine, "assembler": fc.assembler_machine}[kind]()
+    # Panel controls on otherwise unconnected firmware inputs use the same
+    # J_IO conductors as those inputs do in the standalone board.
+    key = hashlib.sha1(repr((LAYOUT_VERSION,kind,board,machine)).encode()).hexdigest()[:16]
     if key in _LAID:
         return _LAID[key]
     path = BOARD_BAKES / f"{kind}-{board}-{key}.pkl"
@@ -542,18 +587,41 @@ def own_job(kind, board):
     return job
 
 
-def own_boards(m, kind):
+def own_boards(m, kind, *, circuit=None):
     """Stand the machine's own controller and network boards inside its back, as a card cage does: the network
     board behind its RJ45, the jack on its component side facing the panel (the panel's jack is that jack's
     face), the controller beside it facing the bay, the 10-way ribbon between their J1 headers. The stand-in
     network card goes."""
     import board_layout as bl
+    import fab_chips as fc
+    import pcb
+    from board_from_pcb import conductors
+
+    if circuit is None:
+        circuit = {"etcher": fc.etcher_machine, "assembler": fc.assembler_machine}[kind]()
+        wired = {reader for card in circuit.boards for trace in card.traces for reader in trace.readers}
+        inputs = {pin.name for pin in circuit.chips()["firmware"].pins
+                  if pin.direction == "in" and f"firmware.{pin.name}" not in wired}
+        for part in m.parts:
+            if part.part_role not in {"control-knob", "control-button"}:
+                continue
+            setting = part.attributes.get("setting", "")
+            pin = "print_" if setting == "print" else setting
+            if pin in inputs:
+                circuit.connectors.append(pcb.Connector(setting,f"firmware.{pin}",part.identity,"panel-control"))
+    pcb.plan(pcb.Bench([circuit]))
     port = next(p for p in m.parts if (p.attributes or {}).get("network_interface"))
     stand_in = f"{m.identity}.{port.attributes['network_interface']['port']}_"
     m.parts = [p for p in m.parts if not (p.identity.startswith(stand_in) and
                                           p.identity[len(stand_in):].split("_")[0] in
                                           ("board", "magnetics", "phy", "rest", "crystal", "cap"))]
-    net, ctl = own_job(kind, "network"), own_job(kind, "controller")
+    net, ctl = (own_job(kind, card, machine=circuit) for card in ("network", "controller"))
+    for contact in circuit.panel_controls().values():
+        chip = contact["chip"]
+        pin = circuit.chips()[chip].pin(contact["pin"])
+        for conductor in conductors(pin):
+            if not any(ref == "J_IO" for ref, _ in ctl.design.nets.get(f"{chip}.{conductor}", ())):
+                raise ValueError(f"{kind}: no controller I/O contact for {conductor}")
     jx, jy, back = port.position
     gap = back + 0.0215                                    # the board behind the jack's 21 mm body
     j2 = next(c for c in net.design.components if c.footprint.name.startswith("RJ45"))
@@ -586,8 +654,10 @@ def own_boards(m, kind):
         if x + ex > cx0 and x - ex < cx1 and y + ey > cy0 and y - ey < cy1 and z - ez < back + 0.06 and z + ez > back - 0.002:
             clear = max(clear, z + ez + 0.012)
     c_origin = (cx0, cy0, clear)
-    m.parts += bl.board_mesh(ctl, f"{m.identity}.controller_board", c_origin, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
-                             silkscreen=True)
+    controller = bl.board_mesh(ctl, f"{m.identity}.controller_board", c_origin, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+                               silkscreen=True)
+    controller[0].attributes["pcb_machine"] = asdict(circuit)
+    m.parts.extend(controller)
 
     def j1(job, origin, u):
         c = next(c for c in job.design.components if c.ref == "J1")

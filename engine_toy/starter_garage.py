@@ -102,11 +102,34 @@ def build_loose_machine(entry: InventoryEntry, index: int) -> Machine:
     """Represent one independently handleable catalogue object as a Machine."""
     suffix = "" if entry.quantity == 1 else f".{index + 1}"
     identity = f"starter-garage.{entry.identity}{suffix}"
+    if entry.identity == "tool.bit-driver":
+        return _bit_driver(entry, index, identity)
     primary = _unresolved_part(f"{identity}.body", _slug(entry.label),
                                _entry_attributes(entry, index))
     return Machine(identity, entry.label, power="passive", medium="solid",
                    parts=[primary, *_constituents(entry.identity, identity)],
                    note="Real Machine; unspecified product mass and dimensions remain unresolved.")
+
+
+def _bit_driver(entry, index, identity):
+    from light_table_parts import _contact
+
+    radius = .016
+    handle = MachinePart(f"{identity}.handle", "tool-handle", (-.054, radius, 0.),
+                         (.054, radius, radius), material="black-nylon", part_role="tool-handle",
+                         attributes={**_entry_attributes(entry, index),
+                                     "geometry_fidelity": "procedural", "dimensions_unresolved": False,
+                                     "tool_drive": "phillips", "shape": "lathe", "lathe_axis": [1., 0., 0.],
+                                     "lathe_profile_m": [[-.054, 0.], [-.054, .010], [-.045, radius],
+                                                         [.026, radius], [.047, .009], [.054, .007], [.054, 0.]]})
+    shank = MachinePart(f"{identity}.shank", "tool-shank", (.056, radius, 0.), (.056, .005, .005),
+                        material="steel-plate", part_role="tool-shank",
+                        attributes={"shape": "lathe", "lathe_axis": [1., 0., 0.],
+                                    "lathe_profile_m": [[-.056, 0.], [-.056, .005], [-.046, .005],
+                                                        [-.045, .003], [.043, .003], [.054, .0015],
+                                                        [.056, .001], [.056, 0.]]})
+    return Machine(identity, entry.label, power="passive", medium="solid", parts=[handle, shank],
+                   lines=[_contact(f"{identity}.handle_holds_shank", handle.identity, shank.identity)])
 
 
 def _machine_from_production(identity: str, label: str, built) -> Machine:

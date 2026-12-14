@@ -68,13 +68,18 @@ def front_parts(machine):
             continue
         name = p.identity.split(".", 1)[1] if "." in p.identity else p.identity
         role = p.part_role
-        if role in HOLES or any(h in role for h in ("display", "screen")):
-            holes.append((p.position[0] - p.half_extent_m[0], p.position[0] + p.half_extent_m[0]))
+        window = a.get("panel_mount", {}).get("window_half_m") if role == "control-button" else None
+        if window or role in HOLES or any(h in role for h in ("display", "screen")):
+            half = window[0] if window else p.half_extent_m[0]
+            holes.append((p.position[0] - half, p.position[0] + half))
         elif role == "control-knob":
             out.append((name, "pot", p.position[0], p.position[1], {}))
         elif role == "control-fader":
-            out.append((name, "fader", p.position[0], p.position[1],
-                        {"travel_mm": 1e3 * float(a.get("control_travel_m", 0.06))}))
+            travel = float(a.get("control_travel_m", .06))
+            offset = (float(a.get("control_position", .5))-.5)*travel
+            axis = a.get("control_axis", (0.,1.,0.))
+            out.append((name, "fader", p.position[0]-axis[0]*offset, p.position[1]-axis[1]*offset,
+                        {"travel_mm": 1e3*travel}))
         elif role == "control-button":
             out.append((name, "button", p.position[0], p.position[1], {}))
         elif role == "indicator" and (a.get("led") or {}).get("form") in ("round", None):
@@ -99,6 +104,15 @@ def clusters(parts, holes):
 
 def design(identity, parts, floor=None, ceiling=None):
     """One board: (Design, origin (x0, y0) m, {header: lines})."""
+    try:
+        return _design(identity, parts, floor, ceiling)
+    except synth_panel.HeaderFitError:
+        if floor is None or ceiling is None:
+            raise
+    return _design(identity, parts, floor, ceiling, use_panel_height=True)
+
+
+def _design(identity, parts, floor, ceiling, *, use_panel_height=False):
     def reach(q):
         if q[1] == "fader":
             return 0.0060, 0.5e-3 * q[4]["travel_mm"] + 0.0075
@@ -107,9 +121,11 @@ def design(identity, parts, floor=None, ceiling=None):
     x_hi = max(q[2] + reach(q)[0] for q in parts) + 1e-3 * MARGIN
     y_lo = min(q[3] - reach(q)[1] for q in parts) - 1e-3 * MARGIN
     y_hi = max(q[3] + reach(q)[1] for q in parts) + 1e-3 * MARGIN
-    if floor is not None:
+    if use_panel_height:
+        y_lo, y_hi = floor, ceiling
+    elif floor is not None:
         y_lo = max(y_lo, floor)
-    if ceiling is not None:
+    if not use_panel_height and ceiling is not None:
         y_hi = min(y_hi, ceiling)
     w, h = round((x_hi - x_lo) * 1e3, 2), round((y_hi - y_lo) * 1e3, 2)
 
@@ -192,12 +208,8 @@ def lay_out(identity, parts, floor=None, ceiling=None):
     return best
 
 
-def fit(machine):
-    """Stand every front board in `machine` (a Machine, in place) with its ribbons to the main board. Returns the
-    boards' routing jobs."""
-    from light_table_parts import _contact
-    if any(p.part_role == "panel-board" for p in machine.parts):
-        return []
+def panel_layouts(machine):
+    """Route front boards from the current panel hardware positions."""
     try:
         panel, parts, holes = front_parts(machine)
     except StopIteration:
@@ -207,19 +219,32 @@ def fit(machine):
     pan = next((p for p in machine.parts if (p.attributes or {}).get("hull") == "bottom-pan"), None)
     floor = None if pan is None else pan.position[1] + pan.half_extent_m[1] + 0.0005
     ceiling = panel.position[1] + panel.half_extent_m[1] - 0.003
+    return [lay_out(f"{machine.identity}-{k + 1}" if k else machine.identity, group, floor, ceiling)
+            for k, group in enumerate(clusters(parts, holes))]
+
+
+def fit(machine):
+    """Stand every front board in `machine` (a Machine, in place) with its ribbons to the main board. Returns the
+    boards' routing jobs."""
+    from light_table_parts import _contact
+    if any(p.part_role == "panel-board" for p in machine.parts):
+        return []
+    layouts = panel_layouts(machine)
+    if not layouts:
+        return []
+    panel = next(p for p in machine.parts if p.attributes.get("hull") == "front-panel")
     z = panel.position[2] - panel.half_extent_m[2] - BOARD_BEHIND_PANEL
     main = next((p for p in machine.parts if p.part_role == "circuit-board" and p.identity.endswith(".board")), None)
     jobs = []
-    for k, group in enumerate(clusters(parts, holes)):
-        tag = f"{machine.identity}-{k + 1}" if k else machine.identity
-        job, (x0, y0), groups = lay_out(tag, group, floor, ceiling)
+    for k, (job, (x0, y0), groups) in enumerate(layouts):
         ident = f"{machine.identity}.front_board_{k + 1}"
         shown = {c.ref for c in job.design.components if c.kind in ("pot", "fader", "header")}
         parts_ = bl.board_mesh(job, ident, (x0, y0, z), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), placed=shown,
                                soldered={c.ref for c in job.design.components}, silkscreen=True)
         parts_[0].part_role = "panel-board"
         parts_[0].attributes.update({"ribbons": {r: list(v) for r, v in groups.items()},
-                                     "layers": job.design.layers, "unrouted": len(job.unrouted)})
+                                     "layers": job.design.layers, "unrouted": len(job.unrouted),
+                                     "fabrication_key": bl.fabrication_key(bl.fabrication_files(job))})
         machine.parts += parts_
         machine.lines.append(_contact(f"{machine.identity}.panel_holds_front_board_{k + 1}", panel.identity,
                                       parts_[0].identity))

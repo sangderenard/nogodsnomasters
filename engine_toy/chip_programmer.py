@@ -28,13 +28,14 @@ THE CONTRACTS (this module's real content; the mesh carries them)
             that stands for it once built. Every chip in the mesh carries its contract's record.
   Programmer.job()  a gang job: one source, N target sites, one contract each.
 
-Nothing here compiles: the programmer's jobs are the plan the compile side runs
-(the tools route() names). A python chip is compiled by the Turing compiler like
-any other source, through its extraction contract's ingest_python route.
+The programmer sends native row jobs on LINK to Nodus's Turing compile host.
+The board supplies the pins, the source and its extraction contract. Nodus
+compiles and adopts the result on the programmer's canvas.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import numpy as np
 
@@ -113,7 +114,9 @@ def route(source, target):
     return tuple(stages)
 
 
-STATUSES = ("blank", "source", "programmed", "verified")
+STATUSES = ("blank", "source", "programmed", "verified", "adopted")
+LINK_PORT = 47711
+PREFIX, HOST_ID, LOAN_TICKS = "chipprog", 1, 36000
 
 
 @dataclass
@@ -184,6 +187,114 @@ class Programmer:
                     "canvas": f"nodus canvas {source.name}.canvas"}[target]
         return [replace(source, kind=target, status="programmed", stages=stages, artefact=artefact,
                         origin=source.origin or source.name) for _ in range(n)]
+
+    def burn(self, source, request, extraction_contract, *, jobs_dir, nodus_root, contract_id,
+             port=LINK_PORT, wait_s=600.):
+        """Submit this chip's existing LLVM request to the powered Nodus programmer."""
+        import json
+
+        if source.kind not in ("python", "abstract-tensor"):
+            raise ValueError(f"{source.name}: the native row job needs Python or AbstractTensor source")
+        _check_request(source, request)
+        if type(contract_id) is not int or not 0 < contract_id < 2**64:
+            raise ValueError("A programmer contract needs a positive uint64 identity")
+        jobs = Path(jobs_dir).resolve()
+        product = jobs / str(contract_id)
+        contract_file = jobs / f"{contract_id}.contract.yaml"
+        request_file = jobs / f"{contract_id}.request.json"
+        if product.exists():
+            raise FileExistsError(product)
+        with contract_file.open("xb") as handle:
+            handle.write(extraction_contract.encode("utf-8"))
+        request = {**request, "output_dir": str(product), "extraction_contract": str(contract_file),
+                   "allow_uncompiled": False}
+        with request_file.open("x", encoding="utf-8") as handle:
+            json.dump(request, handle, indent=2)
+        result = _submit(contract_id, product, Path(nodus_root), port, wait_s)
+        return replace(source, kind="row", status="adopted", stages=route(source.kind,"row"),
+                       artefact=str(product), settings={**source.settings, "burn":result})
+
+
+def _check_request(source, request):
+    from math import prod
+
+    entry = source.origin.rpartition(":")[2]
+    if request.get("row_entry") != entry or request.get("backend") != "llvm":
+        raise ValueError(f"{source.name}: expected an LLVM request for {entry}")
+    if not isinstance(request.get("source_text"),str) or not request["source_text"].strip():
+        raise ValueError(f"{source.name}: the request needs the chip source from the server drive")
+    if "source_path" in request or request.get("global_scope") or request.get("unstable_source_only"):
+        raise ValueError(f"{source.name}: the request must define the board's row entry")
+
+    inputs = [p for p in source.pins if p.direction == "in"]
+    outputs = [p for p in source.pins if p.direction == "out"]
+    state = [p for p in source.pins if p.direction == "state"]
+    columns = request["columns"]
+    input_columns = [c for c in columns if c["role"] in ("input","inout")]
+    output_columns = [c for c in columns if c["role"] in ("output","inout")]
+    settings = list(source.settings)
+    if [c["name"] for c in input_columns] != [p.name for p in inputs+state]+settings:
+        raise ValueError(f"{source.name}: compiler inputs do not match the board's input and state pins")
+    output_names = [p.name for p in outputs] + [p.name if c["role"] == "inout" else f"{p.name}_next"
+                                               for p,c in zip(state,output_columns[len(outputs):])]
+    if len(output_columns) != len(outputs)+len(state) or [c["name"] for c in output_columns] != output_names:
+        raise ValueError(f"{source.name}: compiler outputs do not match the board's output and state pins")
+    for column,pin in (*zip(input_columns,inputs+state),*zip(output_columns,outputs+state)):
+        shape = column.get("shape",[])
+        if column["dtype"] != pcb.STORAGE[pin.signal.element] or shape is None or prod(shape) != pin.signal.stride:
+            raise ValueError(f"{source.name}.{pin.name}: compiler shape or dtype differs from the board pin")
+    for column in input_columns[len(inputs)+len(state):]:
+        shape = column.get("shape",[])
+        if column["dtype"] != "f64" or shape is None or prod(shape) not in (1,source.batch):
+            raise ValueError(f"{source.name}.{column['name']}: compiler column differs from the board setting")
+
+
+def _submit(contract_id, product, nodus_root, port, wait_s):
+    import json
+    import sys
+    import time
+
+    tools = str(nodus_root.resolve() / "tools")
+    sys.path.insert(0,tools)
+    try:
+        from contract_service_peer import EnginePeer, ROLE_ENGINE, connect_loopback
+    finally:
+        sys.path.remove(tools)
+
+    engine_id = 7
+
+    class Producer:
+        receipt = None
+
+        def admitted(self, identifier):
+            pass
+
+        def route(self, result):
+            if result[:2] != (contract_id,engine_id):
+                return -1
+            self.receipt = result
+            return 1
+
+    producer = Producer()
+    engine = EnginePeer(connect_loopback(port,ROLE_ENGINE,engine_id),producer)
+    deadline = time.monotonic()+wait_s
+    try:
+        if not engine.submit((contract_id,engine_id,1,0)):
+            raise RuntimeError(f"LINK refused contract {contract_id}")
+        while producer.receipt is None and engine.error is None and not engine.closed:
+            engine.poll()
+            if producer.receipt is not None or time.monotonic() >= deadline:
+                break
+            time.sleep(.05)
+        if producer.receipt is None:
+            raise RuntimeError(f"LINK contract {contract_id} returned no outcome: {engine.error or 'connection closed or timed out'}")
+    finally:
+        engine.close()
+    result = json.loads((product / "compile-host.result.json").read_text(encoding="utf-8"))
+    if (result.get("contract_id") != contract_id or result.get("status") != 1 or producer.receipt[-1] != 1 or
+            not result.get("adoption",{}).get("plugin_loaded")):
+        raise RuntimeError(f"Programmer contract {contract_id} did not load: {result}")
+    return result
 
 
 # ---------------------------------------------------------------------
@@ -278,26 +389,137 @@ def trial(source: str, turing_root=None) -> dict:
 # ---------------------------------------------------------------------
 #  THE MACHINE
 # ---------------------------------------------------------------------
-_SIG = pcb.Signal
 #: the demo chips in its sockets: what each is, as a contract
+_ENVELOPE = pcb.Signal("f64", 4, 1, 48000., "control")
 DEMO_PYTHON = ChipContract("envelope", "python",
-                           (pcb.Pin("gate", "in", _SIG("f64", 1, 64, 48000.0, "control")),
-                            pcb.Pin("level", "out", _SIG("f64", 1, 64, 48000.0, "control")),
-                            pcb.Pin("phase", "state", _SIG("f64", 1, 64, 48000.0, "state"))),
-                           settings={"attack_s": 0.01, "release_s": 0.3}, origin="envelope.py:step")
+                           tuple(pcb.Pin(name, "in", _ENVELOPE)
+                                 for name in ("gate", "level", "attack_s", "release_s", "dt"))
+                           + (pcb.Pin("level_next", "out", _ENVELOPE),),
+                           origin="chips/envelope_chip.py:envelope_row")
 
 
 def _demo_board():
     """A small two-chip board (an oscillator and its level) as the nested source."""
-    v = _SIG("f64", 1, 64, 48000.0, "voltage")
-    osc = pcb.Chip("osc", "nodus", (pcb.Pin("freq", "in", _SIG("f64", 1, 64, 48000.0, "control")),
+    v = pcb.Signal("f64", 1, 64, 48000.0, "voltage")
+    osc = pcb.Chip("osc", "nodus", (pcb.Pin("freq", "in", pcb.Signal("f64", 1, 64, 48000.0, "control")),
                                     pcb.Pin("out", "out", v)), source="tone_kernel.row_request")
-    vca = pcb.Chip("vca", "sympy", (pcb.Pin("in", "in", v), pcb.Pin("gain", "in", _SIG("f64", 1, 64, 48000.0,
+    vca = pcb.Chip("vca", "sympy", (pcb.Pin("in", "in", v), pcb.Pin("gain", "in", pcb.Signal("f64", 1, 64, 48000.0,
                                                                                          "control")),
                                     pcb.Pin("out", "out", v)), source="vca_law")
     board = pcb.Board("voice", [osc, vca], [pcb.Trace("osc.out", ("vca.in",))])
     return pcb.Machine("voice", [board], [pcb.Connector("FREQ", "osc.freq"), pcb.Connector("GAIN", "vca.gain"),
                                           pcb.Connector("OUT", "vca.out")])
+
+
+def export_notebook(destination, turing_root):
+    """Use the source socket chip's pins for the notebook's compiler request."""
+    import json
+    import yaml
+
+    folder = destination / "workbench"
+    folder.mkdir(exist_ok=True)
+    source, name = DEMO_PYTHON.origin.rsplit(":", 1)
+    authored = (Path(__file__).resolve().parent / source).read_text(encoding="utf-8")
+    columns = [{"name":pin.name, "role":{"in":"input", "out":"output"}[pin.direction],
+                "dtype":pcb.STORAGE[pin.signal.element], "shape":[pin.signal.stride]}
+               for pin in DEMO_PYTHON.pins]
+    request = {"row_entry":name, "columns":columns, "backend":"llvm", "allow_uncompiled":False}
+    _check_request(DEMO_PYTHON, {**request, "source_text":authored})
+    contract = yaml.safe_load((turing_root / "extraction_contracts" / "program_extraction.yaml").read_text(encoding="utf-8"))
+    contract["program_abi"] = {"records":{}, "bindings":[], "values":[
+        {"function":name, "parameter":column["name"], "storage":"span", "dtype":"float64",
+         "rank":1, "shape":column["shape"], "python_type":"src.common.tensors.abstraction.AbstractTensor"}
+        for column in columns if column["role"] == "input"]}
+    (folder / "source.py").write_text(authored, encoding="utf-8")
+    (folder / "request.json").write_text(json.dumps(request, indent=2)+"\n", encoding="utf-8")
+    (folder / "extraction-contract.yaml").write_text(yaml.safe_dump(contract), encoding="utf-8")
+    return {key:f"workbench/{name}" for key,name in (("source","source.py"),
+            ("request","request.json"),("contract","extraction-contract.yaml"))}
+
+
+def export_board_notebooks(nodes, destination, turing_root):
+    """Keep the placed board's existing row factory and compiler ABI with each document."""
+    import json
+    from functools import partial
+    from hot_light_rows import row_request as hot_light_request, write_dimmer_table
+    from sync_rows import row_request as sync_request
+
+    factories = {
+        "dimmer": ("Dimmer pack", "hot_light_rows.row_request('dimmer_row', batch={batch})",
+                   partial(hot_light_request,"dimmer_row")),
+        "sync": ("Flash sync distributor", "sync_rows.row_request(batch={batch})", sync_request),
+    }
+    notebooks = []
+    for node in nodes:
+        if not (record := node.get("pcb_machine")):
+            continue
+        for board in record["boards"]:
+            for chip in board["chips"]:
+                if chip["name"] not in factories:
+                    continue
+                label, declaration, factory = factories[chip["name"]]
+                batch = chip["batch"]
+                if chip["source"] != declaration.format(batch=batch):
+                    continue
+                folder = destination / "workbench" / "chips" / node["identity"] / board["name"] / chip["name"]
+                path = factory(folder,batch=batch,turing_root=turing_root)
+                request = json.loads(path.read_text(encoding="utf-8"))
+                source, contract = folder / "source.py", Path(request.pop("extraction_contract"))
+                source.write_text(request.pop("source_text"),encoding="utf-8")
+                for key in ("output_dir","turing_root"):
+                    request.pop(key,None)
+                path.write_text(json.dumps(request,indent=2)+"\n",encoding="utf-8")
+                book = {"label":label,"board":node["identity"],
+                        **{k:p.relative_to(destination).as_posix() for k,p in
+                           (("source",source),("request",path),("contract",contract))}}
+                if chip["name"] == "dimmer":
+                    machine = pcb.machine_from_record(record)
+                    table = write_dimmer_table(machine,folder,None)
+                    book["socket_table"] = table.relative_to(destination.resolve()).as_posix()
+                    book["socket_class"] = (folder/f"{machine.name}.table-class.txt").relative_to(destination).as_posix()
+                notebooks.append(book)
+    return notebooks
+
+
+def programmer_machine() -> pcb.Machine:
+    """The chip programmer's controller, job memory, and LINK board."""
+    import fab_chips as fc
+
+    pins = [("job", "in", fc.JOB_HANDLE), ("go", "in", fc.BIT),
+            ("state", "out", fc.CTRL), ("result", "out", fc.INT)]
+    pins += [(f"site_{k}", "in", fc.BIT) for k in range(1, 5)]
+    controller = pcb.Chip("controller", "nodus", fc._pins(pins),
+                          source="nodus TuringCompileHost (include/turing_compile_host_tool.h) on chipprog.market",
+                          settings={"part":"40-pin DIP module", "prefix":PREFIX, "host_id":HOST_ID,
+                                    "loan_ticks":LOAN_TICKS, "link_port":LINK_PORT, "adopt":True}, bus=("jobmem",))
+    board = pcb.Board("controller", [controller, fc.nvram(("controller.state",))],
+                      [pcb.Trace("jobmem.handle", ("controller.job",))])
+    connectors = [replace(fc.NET_JACK, name="link"),
+                  pcb.Connector("PROGRAM", "controller.go", "chip-programmer.button_program", "panel-control"),
+                  pcb.Connector("STATE", "controller.state", kind="lamp"),
+                  pcb.Connector("LCD", "controller.result", kind="lcd")]
+    connectors += [pcb.Connector(f"SITE {k}", f"controller.site_{k}", kind="zif-lever") for k in range(1, 5)]
+    return pcb.Machine("chip-programmer", [board, fc.network_board()], connectors, klass="background",
+                       ribbons=[fc.network_ribbon()])
+
+
+def export_programmer(nodes, destination, nodus_root):
+    """Package LINK using the contract port defined by the placed controller."""
+    import subprocess
+    import sys
+
+    [placed] = [node for node in nodes if node.get("pcb_machine", {}).get("name") == "chip-programmer"]
+    controller = pcb.machine_from_record(placed["pcb_machine"]).chips()["controller"]
+    settings = controller.settings
+    capacity = sum(pin.name.startswith("site_") for pin in controller.pins)
+    canvas = destination / "programmer.nodus.txt"
+    subprocess.run([sys.executable, "-B", str(nodus_root / "tools" / "add_contract_port.py"),
+                    "--out", str(canvas.resolve()), "--prefix", settings["prefix"], "--capacity", str(capacity),
+                    "--port", str(settings["link_port"]), "--loan", str(settings["loan_ticks"])],
+                   cwd=destination, check=True)
+    return {"board":placed["identity"], "canvas":canvas.name, "capacity":capacity, "prefix":settings["prefix"],
+            "host_id":settings["host_id"], "loan_ticks":settings["loan_ticks"], "port":settings["link_port"],
+            "adopt":settings["adopt"]}
 
 
 def _label(identity, text, x, y, face, h=0.0026, ink="pad-white"):
@@ -317,7 +539,7 @@ def _character_lcd(identity, x, y, face, lines):
     return parts
 
 
-def chip_programmer(*, rack=True, target="canvas", sites=4):
+def chip_programmer(*, rack=True, target="canvas", sites=4, live=False):
     """The programmer as built: SOURCE bed (a ZIF holding the nested board's DIP module, a breadboard with the
     python prototype chip), `sites` TARGET ZIFs (the gang job's results, the last site a blank waiting), the
     LCD, PROGRAM / VERIFY / BLANK CHECK, the TARGET and GANG knobs; LINK and SERIAL on its back."""
@@ -327,7 +549,7 @@ def chip_programmer(*, rack=True, target="canvas", sites=4):
     down, out = (0.0, -1.0, 0.0), (0.0, 0.0, 1.0)
     prog = Programmer(sites)
     board_src = from_board(_demo_board(), "a voice board (pcb.Machine)")
-    results = prog.job(board_src, target, sites - 1)
+    results = [] if live else prog.job(board_src, target, sites - 1)
     m.attributes = dict(getattr(m, "attributes", {}) or {})
     m.attributes["chip_programmer"] = {"sources": sorted(SOURCES), "targets": dict(TARGETS), "sites": sites,
                                        "target": target, "link": "nodus contract socket / nodus link over RJ45"}
@@ -351,10 +573,17 @@ def chip_programmer(*, rack=True, target="canvas", sites=4):
     m.parts.append(_label(f"{ident}.target_label", "TARGETS", cx - 0.005, cy + 0.052, face, 0.0034))
     for k in range(sites):
         tx = cx - 0.065 + k * 0.040
-        zp, seat = ic_parts.zif(f"{ident}.site_{k + 1}", (tx, cy - 0.012, face), down, out, pins=48)
+        zp, seat = ic_parts.zif(f"{ident}.site_{k + 1}", (tx, cy - 0.012, face), down, out,pins=48,locked=not live)
         zp[0].attributes["socket"]["site"] = k + 1
         m.parts += zp
-        if k < len(results):
+        if live:
+            pins = ic_parts.ROW_DIP_PINS
+            package = ic_parts.dip(f"{ident}.site_{k + 1}.chip", ic_parts.seat_at(seat,pins), down, out,
+                                   pins=pins, marking="ROW")
+            package[0].attributes["programmer_target"] = {"site":k+1,"socket":zp[0].identity}
+            m.parts += package
+            state = "idle"
+        elif k < len(results):
             kind, pins, rows = PACKAGES[results[k].kind]
             m.parts += ic_parts.dip(f"{ident}.site_{k + 1}.chip", ic_parts.seat_at(seat, pins), down, out,
                                     pins=pins, rows=rows, kind=kind, marking=f"{results[k].kind.upper()}\nVOICE",
@@ -368,7 +597,9 @@ def chip_programmer(*, rack=True, target="canvas", sites=4):
         for j, (name, colour) in enumerate((("busy", "amber"), ("pass", "green"), ("fail", "red"))):
             led = led_parts.led(ident, f"site_{k + 1}_{name}", tx - 0.008 + j * 0.008, cy + 0.036, face, colour,
                                 {"column": f"site_{k + 1}_{name}", "threshold": 0.5})
-            if name != state:
+            if live and name == "pass":
+                led.attributes["programmer_result_mesh"] = package[0].identity
+            elif name != state:
                 led.material = led_parts.DARK[led.material]
             m.parts.append(led)
         m.parts.append(_label(f"{ident}.site_{k + 1}_label", str(k + 1), tx, cy + 0.044, face, 0.0028))
@@ -376,9 +607,10 @@ def chip_programmer(*, rack=True, target="canvas", sites=4):
     # --- CONTROL --------------------------------------------------------
     lx = cx + 0.150
     done = len(results)
-    m.parts += _character_lcd(f"{ident}.lcd", lx, cy + 0.030, face,
-                              ["SRC  BOARD  VOICE", f"TGT  {target.upper():6s} x{sites - 1}",
-                               f"PASS {done}/{sites - 1}  BLANK {sites - done}", "LINK UP  10.0.0.40"])
+    lines = ["SOURCE      NOTEBOOK", "TARGET      ROW DIP", "GREEN   PICK UP CHIP", "LINK         47711"] if live else [
+        "SRC  BOARD  VOICE", f"TGT  {target.upper():6s} x{sites - 1}",
+        f"PASS {done}/{sites - 1}  BLANK {sites - done}", "LINK UP  10.0.0.40"]
+    m.parts += _character_lcd(f"{ident}.lcd", lx, cy + 0.030, face, lines)
     for k, name in enumerate(("program", "verify", "blank check")):
         bx = lx - 0.032 + k * 0.032
         m.parts.append(lab.push_button(ident, name.replace(" ", "_"), bx, cy - 0.006, face,
@@ -402,13 +634,12 @@ def chip_programmer(*, rack=True, target="canvas", sites=4):
     # --- BACK -----------------------------------------------------------
     (x0, x1, y0, y1), back = connector_grid.back_region(m)
     yb = 0.5 * (y0 + y1)
-    m.parts += cbin.modular_jack(f"{ident}.link", (x1 - 0.012, yb, back), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0),
-                                 positions=8)
-    m.parts[-1].attributes.update({"control_label": "LINK",
-                                   "link": {"carries": "nodus contract socket / nodus link", "jobs": True},
-                                   "job_files": ["contract", "source"]})
     import server_parts
-    server_parts.fit_network_board(m, "link", (x1 - 0.012, yb, back))
+    import fabricator
+    link = server_parts.fit_rj45(m, "link", "LINK", at=(x1 - 0.012, yb))
+    link.attributes.update({"link": {"carries": "nodus contract socket / nodus link", "jobs": True},
+                            "job_files": ["contract", "source"]})
+    fabricator.own_boards(m, "programmer", circuit=programmer_machine())
     m.parts += cbin.dsub(f"{ident}.serial", (x1 - 0.050, yb, back), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), shell="E",
                          gender="female", mount="panel")
     for name, x in (("LINK", x1 - 0.012), ("SERIAL", x1 - 0.050)):

@@ -77,26 +77,32 @@ def tube(identity, a, b, trade="1/2"):
                        segments=24, conduit={"kind": "EMT", "trade": trade, "length_m": L})
 
 
-def bend(identity, corner, d_in, d_out, trade="1/2"):
-    """A field bend at `corner` turning from direction `d_in` to `d_out` at the bender's radius -> (parts, where it
-    starts, where it ends). The tube is swept along the arc."""
-    od, _wall, r = EMT[trade]
+def rounded_bend(corner, d_in, d_out, radius):
+    """Centreline of a circular bend, including both straight-run tangencies."""
     d_in, d_out = _unit(d_in), _unit(d_out)
     corner = np.asarray(corner, np.float64)
     cos = float(np.clip(d_in @ d_out, -1.0, 1.0))
     theta = math.acos(cos)
-    t = r * math.tan(0.5 * theta)                  # the bend's tangent length from the corner
+    t = radius * math.tan(0.5 * theta)
     start, end = corner - d_in * t, corner + d_out * t
-    centre = start + _unit(d_out - d_in * cos) * r
+    centre = start + _unit(d_out - d_in * cos) * radius
     pts = []
     for k in range(13):
         f = k / 12
         ang = f * theta
-        pts.append(centre + (start - centre) * math.cos(ang) + d_in * r * math.sin(ang))
+        pts.append(centre + (start - centre) * math.cos(ang) + d_in * radius * math.sin(ang))
+    return pts
+
+
+def bend(identity, corner, d_in, d_out, trade="1/2"):
+    """A field bend at the nominal EMT radius and its straight-run tangencies."""
+    od, _wall, r = EMT[trade]
+    pts = rounded_bend(corner,d_in,d_out,r)
+    theta = math.acos(float(np.clip(_unit(d_in) @ _unit(d_out),-1,1)))
     part = cbin._tube(identity, pts, 0.5 * od, ZINC, role="conduit", sides=20,
                       conduit={"kind": "EMT", "trade": trade, "bend_deg": round(math.degrees(theta), 1),
                                "radius_m": r})
-    return [part], start, end
+    return [part], pts[0], pts[-1]
 
 
 def coupling(identity, at, axis, trade="1/2"):

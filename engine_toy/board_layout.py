@@ -235,6 +235,10 @@ class Component:
     edge: str = ""                          # "bottom": held to the board's bottom edge (a card's fingers)
     fixed: tuple | None = None              # (x, y) mm it must stand at, whatever packing does (a stack's holes)
 
+    @property
+    def requires_placement(self):
+        return self.kind != "mount-hole" and not self.edge
+
 
 @dataclass
 class Design:
@@ -372,7 +376,7 @@ ROUTE_VERSION = 1
 def _design_key(design: Design, passes: int) -> str:
     comps = [(c.ref, c.value, c.kind, getattr(c, "side", None), c.at, getattr(c, "fixed", None),
               [(p.number, p.x, p.y, p.size, getattr(p, "h", None), p.drill, getattr(p, "square", None))
-               for p in c.footprint.pads]) for c in design.components]
+               for p in c.footprint.pads], *((c.rot,) if c.rot else ())) for c in design.components]
     blob = repr((ROUTE_VERSION, passes, design.name, design.width, design.height, comps,
                  sorted((k, sorted(map(tuple, v))) for k, v in design.nets.items()),
                  design.keepout, design.rules, sorted(design.planes.items())))
@@ -762,14 +766,16 @@ def centroid(job: Job):
     w = csv.writer(f)
     w.writerow(["Ref", "Val", "Package", "PosX", "PosY", "Rot", "Side"])
     for c in job.design.components:
-        w.writerow([c.ref, c.value, c.footprint.name, f"{c.at[0]:.4f}", f"{c.at[1]:.4f}", f"{c.rot:.1f}", c.side])
+        if c.requires_placement:
+            w.writerow([c.ref, c.value, c.footprint.name, f"{c.at[0]:.4f}", f"{c.at[1]:.4f}", f"{c.rot:.1f}", c.side])
     return f.getvalue()
 
 
 def bom(job: Job):
     groups = {}
     for c in job.design.components:
-        groups.setdefault((c.value, c.footprint.name, c.kind), []).append(c.ref)
+        if c.requires_placement:
+            groups.setdefault((c.value, c.footprint.name, c.kind), []).append(c.ref)
     f = io.StringIO()
     w = csv.writer(f)
     w.writerow(["Refs", "Qty", "Value", "Package", "Stock"])
@@ -778,17 +784,32 @@ def bom(job: Job):
     return f.getvalue()
 
 
-def write(job: Job, directory):
-    """The job's files in `directory`: {file name: role}."""
-    os.makedirs(directory, exist_ok=True)
+def fabrication_files(job: Job):
+    """The Gerber, drill, placement and stock files handed to the Fabricator."""
     n = job.design.name
     files = {f"{n}-F_Cu.gbr": gerber_copper(job, 0), f"{n}-B_Cu.gbr": gerber_copper(job, 1),
              f"{n}-F_SilkS.gbr": gerber_silk(job), f"{n}-Edge_Cuts.gbr": gerber_edge(job),
              f"{n}.drl": excellon(job), f"{n}-pos.csv": centroid(job), f"{n}-bom.csv": bom(job)}
     for net, k in sorted(getattr(job.design, "planes", {}).items(), key=lambda kv: kv[1]):
         files[f"{n}-In{k}_Cu.gbr"] = gerber_plane(job, net)
+    return files
+
+
+def fabrication_key(files):
+    """Identify an exact manufactured revision, independent of disk newline encoding."""
+    digest = hashlib.sha256()
+    for name,text in sorted(files.items()):
+        digest.update(name.encode("utf-8")+b"\0")
+        digest.update(text.replace("\r\n","\n").encode("utf-8")+b"\0")
+    return digest.hexdigest()
+
+
+def write(job: Job, directory):
+    """Write the exact Fabricator input files and return their names."""
+    os.makedirs(directory, exist_ok=True)
+    files = fabrication_files(job)
     for name, text in files.items():
-        with open(os.path.join(directory, name), "w") as fh:
+        with open(os.path.join(directory, name), "w", encoding="utf-8", newline="") as fh:
             fh.write(text)
     return list(files)
 

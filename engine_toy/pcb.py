@@ -34,8 +34,8 @@ from dataclasses import dataclass, field
 from math import ceil
 
 #: storage elements a sample-lane takes, and their storage type: a contact is a byte, c128 is paired f64
-ELEMENTS = {"bool": 1, "i32": 1, "f64": 1, "c128": 2}
-STORAGE = {"bool": "u8", "i32": "i32", "f64": "f64", "c128": "f64"}
+ELEMENTS = {"bool": 1, "i32": 1, "i64": 1, "f64": 1, "c128": 2}
+STORAGE = {"bool": "u8", "i32": "i32", "i64": "i64", "f64": "f64", "c128": "f64"}
 #: a radio trigger's air latency (the receiver's decode), added to its edge
 RADIO_LATENCY_S = 0.0003
 #: sympy: a compiled law; linear: one linear solve; nodus: a nodus row tool, table or canvas; python: a prototype
@@ -52,9 +52,9 @@ MEDIA = {"rom": dict(volatile=False, by="path", read_only=True),
          "flash": dict(volatile=False, by="handle"), "eeprom": dict(volatile=False, by="handle"),
          "disk": dict(volatile=False, by="path")}
 #: a pin's element as a nodus Python row port type; a pin of more than one element is one Bytes port
-PYTHON_PORT = {"f64": "Float64", "i32": "Int32", "bool": "UInt8"}
+PYTHON_PORT = {"f64": "Float64", "i32": "Int32", "i64": "Int64", "bool": "UInt8"}
 #: how a pin's elements pack into a Bytes port (little-endian, STORAGE's widths)
-PACK = {"f64": "<d", "i32": "<i", "bool": "<B"}
+PACK = {"f64": "<d", "i32": "<i", "i64": "<q", "bool": "<B"}
 
 
 def pack(values, element):
@@ -178,6 +178,7 @@ class Board:
     name: str
     chips: list
     traces: list = field(default_factory=list)
+    rules: str = "standard"
 
 
 @dataclass
@@ -196,6 +197,62 @@ class Machine:
                     raise ValueError(f"{self.name}: chip {c.name!r} on two boards")
                 out[c.name] = c
         return out
+
+    def panel_controls(self):
+        """Controls the board explicitly wires to programmable chip inputs."""
+        owners = {chip.name:(board,chip) for board in self.boards for chip in board.chips}
+        controls = {}
+        for connector in self.connectors:
+            if connector.kind != "panel-control":
+                continue
+            name, field = _split(connector.pin)
+            board, chip = owners[name]
+            pin = chip.pin(field)
+            if not connector.part or connector.part in controls or pin.direction not in ("in","state") or not chip.source:
+                raise ValueError(f"{self.name}: invalid panel control {connector.name}")
+            controls[connector.part] = {"board":board.name,"chip":chip.name,"firmware":chip.source,"pin":pin.name}
+        return controls
+
+
+def machine_from_record(record):
+    """Reload a composed machine's serialized PCB declaration."""
+    boards = []
+    for board in record["boards"]:
+        chips = []
+        for chip in board["chips"]:
+            pins = tuple(Pin(p["name"],p["direction"],Signal(**p["signal"])) for p in chip["pins"])
+            chips.append(Chip(**{**chip,"pins":pins}))
+        boards.append(Board(board["name"],chips,[Trace(**trace) for trace in board["traces"]],
+                            rules=board.get("rules","standard")))
+    ribbons = []
+    for ribbon in record.get("ribbons", ()):
+        fixed = {int(conductor):purpose for conductor,purpose in ribbon.get("fixed",{}).items()}
+        ribbons.append(Ribbon(**{**ribbon,"fixed":fixed}))
+    return Machine(record["name"],boards,[Connector(**connector) for connector in record["connectors"]],
+                   record["klass"],ribbons)
+
+
+def placed_panel_controls(nodes, *, orphaned=None):
+    """The same placed PCB-to-control bindings for flat and 3D presentations."""
+    parts = {node["identity"] for node in nodes}
+    controls = {}
+    for node in nodes:
+        if not (record := node.get("pcb_machine")):
+            continue
+        if not any(connector["kind"] == "panel-control" for connector in record["connectors"]):
+            continue
+        owner, separator, _ = node["identity"].rpartition("/")
+        for part, spec in machine_from_record(record).panel_controls().items():
+            source = f"{owner}{separator}{part}"
+            if source not in parts:
+                if orphaned is None:
+                    raise ValueError(f"{node['identity']} has an invalid panel control {source}")
+                orphaned.append({**spec, "placement": node["identity"], "part": source})
+                continue
+            if source in controls:
+                raise ValueError(f"{node['identity']} has an invalid panel control {source}")
+            controls[source] = {**spec,"placement":node["identity"]}
+    return controls
 
 
 @dataclass
@@ -578,8 +635,8 @@ def python_row_descriptor(chip: Chip, machine_name: str, source_path: str) -> st
     lines = ["NODUSPYROW 2", "MODE INTERPRETED", f"TOOL_ID {q(f'chip.{machine_name}.{chip.name}')}",
              f"TOOL_NAME {q(f'{machine_name} {chip.name}')}", f"SOURCE {q(source_path)}",
              f"MODULE {q(module)}", f"CALLABLE {q(name)}"]
-    lines += [f"INPUT {q(n)} {t}" for n, t in ins]
-    lines += [f"OUTPUT {q(n)} {t}" for n, t in outs]
+    lines += [f"INPUT {q(n)} {t.lower()}" for n, t in ins]
+    lines += [f"OUTPUT {q(n)} {t.lower()}" for n, t in outs]
     return "\n".join(lines) + "\n"
 
 
@@ -725,7 +782,7 @@ def _joined(bench: Bench) -> list:
             for b in m.boards:
                 chips = [Chip(f"{n}/{c.name}", c.kind, c.pins, c.source, c.batch, c.settings) for c in b.chips]
                 traces = [Trace(f"{n}/{t.writer}", tuple(f"{n}/{r}" for r in t.readers)) for t in b.traces]
-                boards.append(Board(f"{n}/{b.name}", chips, traces))
+                boards.append(Board(f"{n}/{b.name}", chips, traces, rules=b.rules))
             ribbons += [Ribbon(f"{n}/{r.name}", f"{n}/{r.a}", f"{n}/{r.b}", r.pins,
                                {f"{n}/{w}": k for w, k in r.carries.items()}, r.ground, dict(r.fixed), r.part,
                                r.kind)

@@ -490,11 +490,15 @@ def rounded_rect_loft_mesh(center, normal, u_dir, half_w: float, half_h: float, 
     return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)
 
 
-def folded_sheet_mesh(path_uv, thickness: float, center, axis, half_length: float, u_dir, v_dir):
+def folded_sheet_mesh(path_uv, thickness: float, center, axis, half_length: float, u_dir, v_dir, windows=(), bores=()):
     """A sheet folded along an open path: `path_uv` is its outer surface (2-D
     points in the u/v plane, bends given as arcs of points), the material
     lies to the path's left by `thickness`, and the section runs
-    +-half_length along `axis` -- a case wrapper, a bracket, a channel."""
+    +-half_length along `axis` -- a case wrapper, a bracket, a channel.
+    Windows on flat segments are (segment, along0, along1, axial0, axial1), in metres.
+    A window reaching the axial end opens that edge.
+    Bores are (segment, along, axial, radius, bevel depth), with a 45-degree bevel at the outer face.
+    """
     center = np.asarray(center, dtype=np.float64)
     axis = _normalized3(np.asarray(axis, dtype=np.float64))
     u = _normalized3(np.asarray(u_dir, dtype=np.float64))
@@ -527,14 +531,94 @@ def folded_sheet_mesh(path_uv, thickness: float, center, axis, half_length: floa
                 p1, p2, face = p2, p1, -face
             verts.extend((p0, p1, p2)); norms.extend((face, face, face))
 
+    by_segment = {}
+    for i, a, b, low, high in windows:
+        by_segment.setdefault(i, []).append((a, b, low, high))
+    bored_segments = {}
+    for i,x,z,r,bevel in bores:
+        bored_segments.setdefault(i, []).append((x,z,r,bevel))
     for i in range(count - 1):
         seg = path[i + 1] - path[i]
         right = np.array([seg[1], -seg[0]])
         out3 = u * right[0] + v * right[1]
-        quad(to3(path[i], -1), to3(path[i + 1], -1), to3(path[i + 1], 1), to3(path[i], 1), out3)
-        quad(to3(inner[i], -1), to3(inner[i + 1], -1), to3(inner[i + 1], 1), to3(inner[i], 1), -out3)
-        for s in (-1, 1):
-            quad(to3(path[i], s), to3(path[i + 1], s), to3(inner[i + 1], s), to3(inner[i], s), axis * s)
+        openings = by_segment.get(i, ())
+        holes = bored_segments.get(i, ())
+        if openings or holes:
+            length = float(np.linalg.norm(seg))
+            outside, inside = path[i], inner[i]
+            along, inner_along = seg/length, (inner[i+1]-inside)/length
+            cuts = list(openings)
+            cells = []
+            for x,z,r,bevel in holes:
+                span = r+bevel
+                cell = (x-span,x+span,z-span,z+span)
+                a,b,lo,hi = cell
+                if (not 0 < a < b < length or not -half_length < lo < hi < half_length or
+                        not 0 <= bevel < thickness or r <= 0 or
+                        any(a < right and b > left and lo < high and hi > low for left,right,low,high in cuts)):
+                    raise ValueError("A folded-sheet bore overlaps an edge or opening")
+                cuts.append(cell)
+                cells.append(cell)
+            xs = sorted({0., length, *(a for a,b,lo,hi in cuts), *(b for a,b,lo,hi in cuts)})
+            zs = sorted({-half_length, half_length, *(lo for a,b,lo,hi in cuts), *(hi for a,b,lo,hi in cuts)})
+            for a,b in zip(xs,xs[1:]):
+                for lo,hi in zip(zs,zs[1:]):
+                    x,z = .5*(a+b), .5*(lo+hi)
+                    if any(left < x < right and low < z < high for left,right,low,high in cuts):
+                        continue
+                    for base,delta,normal in ((outside,along,out3),(inside,inner_along,-out3)):
+                        quad(*(to3(base+delta*q,s/half_length) for q,s in ((a,lo),(b,lo),(b,hi),(a,hi))),
+                             normal)
+            across = -(u*along[0]+v*along[1])
+            for a,b,lo,hi in openings:
+                corners = ((a,lo),(b,lo),(b,hi),(a,hi))
+                for edge,normal in enumerate((axis,across,-axis,-across)):
+                    if (edge == 0 and lo == -half_length) or (edge == 2 and hi == half_length):
+                        continue
+                    (q,s),(r,t) = corners[edge],corners[(edge+1)%4]
+                    quad(to3(outside+along*q,s/half_length),to3(outside+along*r,t/half_length),
+                         to3(inside+inner_along*r,t/half_length),to3(inside+inner_along*q,s/half_length),
+                         normal)
+            for s in (-1, 1):
+                end = s * half_length
+                for a,b in zip(xs,xs[1:]):
+                    midpoint = (a+b)*.5
+                    if any(left < midpoint < right and low <= end <= high
+                           for left,right,low,high in cuts):
+                        continue
+                    quad(to3(outside+along*a,s),to3(outside+along*b,s),
+                         to3(inside+inner_along*b,s),to3(inside+inner_along*a,s),axis*s)
+            for (x,z,r,bevel),(a,b,lo,hi) in zip(holes,cells):
+                centre = np.array([x,z])
+                corners = ((a,lo),(b,lo),(b,hi),(a,hi))
+                angles = np.arange(32)*np.pi/16
+                radials = np.stack((np.cos(angles),np.sin(angles)),axis=1)
+                cell = [_ray_hit(centre,angle,corners) for angle in angles]
+
+                def surface(point, depth):
+                    q,s = point
+                    outer_point,inner_point = outside+along*q,inside+inner_along*q
+                    return to3(outer_point+(inner_point-outer_point)*depth,s/half_length)
+
+                outline_outer = [surface(point,0.) for point in cell]
+                outline_inner = [surface(point,1.) for point in cell]
+                rim = [surface(centre+radial*(r+bevel),0.) for radial in radials]
+                throat = [surface(centre+radial*r,bevel/thickness) for radial in radials]
+                bore_exit = [surface(centre+radial*r,1.) for radial in radials]
+                direction = u*along[0]+v*along[1]
+                for j,radial in enumerate(radials):
+                    k = (j+1)%len(radials)
+                    inward = -(direction*radial[0]+axis*radial[1])
+                    quad(outline_outer[j],outline_outer[k],rim[k],rim[j],out3)
+                    quad(outline_inner[j],outline_inner[k],bore_exit[k],bore_exit[j],-out3)
+                    if bevel:
+                        quad(rim[j],rim[k],throat[k],throat[j],inward)
+                    quad(throat[j],throat[k],bore_exit[k],bore_exit[j],inward)
+        else:
+            quad(to3(path[i], -1), to3(path[i + 1], -1), to3(path[i + 1], 1), to3(path[i], 1), out3)
+            quad(to3(inner[i], -1), to3(inner[i + 1], -1), to3(inner[i + 1], 1), to3(inner[i], 1), -out3)
+            for s in (-1, 1):
+                quad(to3(path[i], s), to3(path[i + 1], s), to3(inner[i + 1], s), to3(inner[i], s), axis * s)
     for i, sign in ((0, -1.0), (count - 1, 1.0)):
         t = tangents[i] * sign
         quad(to3(path[i], -1), to3(inner[i], -1), to3(inner[i], 1), to3(path[i], 1), u * t[0] + v * t[1])
@@ -668,11 +752,11 @@ def keyed_loft_mesh(center, axis, u_dir, stations, cap_start: bool = True, cap_e
     return np.asarray(verts, dtype=np.float32), np.asarray(norms, dtype=np.float32)
 
 
-def panel_mesh(center, corners, thickness: float) -> tuple[np.ndarray, np.ndarray]:
+def panel_mesh(center, corners, thickness: float, holes=()) -> tuple[np.ndarray, np.ndarray]:
     """A thin panel through a planar polygon: `corners` (k x 3, about
     `center`, counter-clockwise seen from the face the normal leaves) given
-    `thickness`. Both faces fanned from the corners' mean, the rim's quads
-    closing it: the shape a softbox's fabric side or diffuser is."""
+    `thickness`. Optional cut contours are offsets in the same plane as
+    the corners. Both faces and the walls of each cut use those contours."""
     c = np.asarray(center, dtype=np.float64)
     p = np.asarray(corners, dtype=np.float64) + c
     m = p.mean(axis=0)
@@ -681,6 +765,8 @@ def panel_mesh(center, corners, thickness: float) -> tuple[np.ndarray, np.ndarra
         a, b = p[i], p[(i + 1) % len(p)]
         n += np.array([(a[1] - b[1]) * (a[2] + b[2]), (a[2] - b[2]) * (a[0] + b[0]), (a[0] - b[0]) * (a[1] + b[1])])
     n = _normalized3(n)
+    if len(holes):
+        return _pierced_panel(p,[np.asarray(hole,dtype=np.float64)+c for hole in holes],n,thickness)
     top, bot = p + 0.5 * thickness * n, p - 0.5 * thickness * n
     mt, mb = m + 0.5 * thickness * n, m - 0.5 * thickness * n
     verts, norms = [], []
@@ -695,3 +781,58 @@ def panel_mesh(center, corners, thickness: float) -> tuple[np.ndarray, np.ndarra
         for q in (bot[i], bot[j], top[j], bot[i], top[j], top[i]):
             verts.append(q); norms.append(side)
     return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)
+
+
+def _pierced_panel(outline, holes, normal, thickness):
+    """Tile each face between adjacent contour vertices, leaving the aperture interiors empty."""
+    origin = outline[0]
+    u = _normalized3(outline[1]-origin)
+    v = np.cross(normal,u)
+    frame = np.stack((u,v),axis=1)
+    contours = [(ring-origin) @ frame for ring in (outline,*holes)]
+    limits = sorted({point[0] for ring in contours for point in ring})
+    edges = [(a,b) for ring in contours for a,b in zip(ring,np.roll(ring,-1,axis=0)) if a[0] != b[0]]
+    verts, norms = [], []
+
+    def emit(a,b,c,n):
+        face = np.cross(b-a,c-a)
+        if not np.any(face):
+            return
+        verts.extend((a,b,c) if face @ n > 0 else (a,c,b))
+        norms.extend((n,n,n))
+
+    def quad(a,b,c,d,n):
+        emit(a,b,c,n)
+        emit(a,c,d,n)
+
+    def ordinate(edge,x):
+        a,b = edge
+        return a[1] + (x-a[0])*(b[1]-a[1])/(b[0]-a[0])
+
+    half = normal*(thickness*.5)
+    for left,right in zip(limits,limits[1:]):
+        middle = left + (right-left)*.5
+        if not left < middle < right:
+            continue
+        crossed = [edge for edge in edges if min(edge[0][0],edge[1][0]) < middle < max(edge[0][0],edge[1][0])]
+        crossed.sort(key=lambda edge: ordinate(edge,middle))
+        if len(crossed)%2:
+            raise ValueError("Panel contours must close around each aperture")
+        for lower,upper in zip(crossed[::2],crossed[1::2]):
+            cell = np.array([(left,ordinate(lower,left)),(right,ordinate(lower,right)),
+                             (right,ordinate(upper,right)),(left,ordinate(upper,left))])
+            face = origin + cell @ frame.T
+            quad(*(face+half),normal)
+            quad(*(face-half),-normal)
+
+    for i,(ring,uv) in enumerate(zip((outline,*holes),contours)):
+        nxt = np.roll(uv,-1,axis=0)
+        sign = 1. if (uv[:,0]@nxt[:,1] - uv[:,1]@nxt[:,0]) > 0. else -1.
+        if i:
+            sign = -sign
+        for a,b in zip(ring,np.roll(ring,-1,axis=0)):
+            if np.array_equal(a,b):
+                continue
+            facing = _normalized3(np.cross(b-a,normal))*sign
+            quad(a-half,b-half,b+half,a+half,facing)
+    return np.array(verts,dtype=np.float64), np.array(norms,dtype=np.float64)

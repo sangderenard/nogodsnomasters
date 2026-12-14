@@ -46,6 +46,7 @@ import network
 
 SITE = "10.40.0.0/16"                    # every sim address is under it
 LOOPBACK_HOST, LOOPBACK_BASE = "127.0.0.1", 40000
+REST_SERVICE_PORT = 80
 
 
 def loopback_port(ip, site=SITE):
@@ -498,7 +499,7 @@ class Network:
 
     def loopback(self):
         """The host's loopback map: (host, port) -> (machine, sim ip, 80)."""
-        return {pa.loopback: (m, pa.ip, 80) for m, pa in self.addresses.items() if pa.ip}
+        return {pa.loopback: (m, pa.ip, REST_SERVICE_PORT) for m, pa in self.addresses.items() if pa.ip}
 
     def by_loopback(self, port):
         for (host, p), (m, ip, sp) in self.loopback().items():

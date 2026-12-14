@@ -199,6 +199,10 @@ def _pad_boxes(comps, grow=0.6):
     return out
 
 
+class HeaderFitError(ValueError):
+    """No legal position for a ribbon header within the board outline."""
+
+
 def _header_spot(comps, hdr, lines, nets, knob_at, w, h):
     """Where a ribbon header goes on the board's back: clear of every pad on the board, of every servo's gearbox
     behind it, and of the edge, as near as it can be to the pads its lines serve."""
@@ -229,7 +233,7 @@ def _header_spot(comps, hdr, lines, nets, knob_at, w, h):
             if best is None or d < best[0]:
                 best = (d, x, y)
     if best is None:
-        raise ValueError(f"no room for a {len(hdr.pads)}-way ribbon header on the board's back")
+        raise HeaderFitError(f"no room for a {len(hdr.pads)}-way ribbon header on the board's back")
     return round(best[1], 3), round(best[2], 3)
 
 

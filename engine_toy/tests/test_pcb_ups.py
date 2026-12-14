@@ -51,7 +51,7 @@ def test_each_python_chip_takes_its_pinout(machine):
     chip = machine.chips()["breaker"]
     text = pcb.python_row_descriptor(chip, machine.name, "ups_chips.py")
     assert text.splitlines()[:2] == ["NODUSPYROW 2", "MODE INTERPRETED"]
-    assert 'CALLABLE "breaker"' in text and 'INPUT "line_a" Float64' in text and 'OUTPUT "tripped" UInt8' in text
+    assert 'CALLABLE "breaker"' in text and 'INPUT "line_a" float64' in text and 'OUTPUT "tripped" uint8' in text
 
 
 def test_a_chip_whose_function_drifts_from_its_pins_is_refused(machine):

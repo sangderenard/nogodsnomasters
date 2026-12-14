@@ -194,8 +194,16 @@ def power_cords(doc, boxes=()):
                           _moved(inlet, face + inn * C13_REACH - im), boxes=boxes)
         for line in cord.lines:
             line.material = "pvc-grey-light"          # a light grey PVC jacket
-        cord.parts += cbin.iec_c14_plug(f"{name}.plug_strip", mouth, on)
-        cord.parts += cbin.iec_c13(f"{name}.plug_inlet", face, inn)
+        plug = cbin.iec_c13(f"{name}.plug_inlet", face, inn)
+        plug[0].attributes.update(connected_to=inlet["line"]["identity"],
+                                  service_connector="power", direction=inn.tolist(),
+                                  service_point_m=(face+inn*(C13_REACH-.012)).tolist())
+        cord.parts += plug
+        source = cbin.iec_c14_plug(f"{name}.plug_strip", mouth, on)
+        source[0].attributes.update(connected_to=outlet["line"]["identity"],
+                                    service_connector="power-outlet",direction=on.tolist(),
+                                    service_point_m=(mouth+on*(C14_REACH-.012)).tolist())
+        cord.parts += source
         out.append((name, cord))
     return out
 
@@ -206,7 +214,7 @@ def power_cords(doc, boxes=()):
 STRIP_BREAKER_A, CONTINUOUS_FRACTION = 15.0, 0.8
 
 
-def strip_supply(strip_doc_nodes, *, floor_y=0.0, run_m=0.6, prefix="power-strip"):
+def strip_supply(strip_doc_nodes, *, floor_y=0.0, run_m=0.6, prefix="power-strip", ceiling=None):
     """The strip's breaker and its cord to the wall: [MachinePart]. The
     breaker sits on the strip's face above its outlets; the cord leaves the
     strip's foot, drops to the floor and runs `run_m` back, its NEMA 5-15P
@@ -221,6 +229,8 @@ def strip_supply(strip_doc_nodes, *, floor_y=0.0, run_m=0.6, prefix="power-strip
     parts = cbin.push_breaker(f"{prefix}.breaker", (c[0], c[1] + h[1] - 0.025, face), (0.0, 0.0, -1.0),
                               rating_a=STRIP_BREAKER_A)
     foot = np.array((c[0], c[1] - h[1] - 0.004, c[2]))
+    if ceiling is not None:
+        return parts + overhead_feed(prefix,foot,ceiling,amps=15)
     plug_at = np.array((c[0], floor_y + 0.016, c[2] - run_m))
     tail = plug_at + np.array((0.0, 0.0, 0.0640))        # the plug's relief tip, toward the strip
     points = relaxed_cable_route(tuple(foot), tuple(tail), slack_fraction=0.15, floor_y=floor_y)
@@ -268,6 +278,28 @@ def _route_cord(name, start, plug_tail, *, radius=0.0045, floor_y=0.0, slack=0.1
                                    "sweep_sides": 12, "cable": cable})
 
 
+def overhead_feed(prefix, start, ceiling, *, amps):
+    """A downward-facing receptacle and its cord, kept behind the rack on a ceiling drop."""
+    import numpy as np
+    import connector_bin as cbin
+
+    if amps > 20:
+        raise ValueError("This ceiling-drop receptacle supports the NEMA 5 rack feeds")
+    x, _, z = start
+    down, back = (0.,-1.,0.), (0.,0.,-1.)
+    face = np.array((x,ceiling-.16,z-.11))
+    ceiling_point = (face[0],ceiling,face[2])
+    junction = cbin._box(f"{prefix}.ceiling_box",face+(0.,.032,0.),(.047,.029,.047),np.eye(3),
+                         "galvanized-steel",role="junction-box",service="electrical")
+    conduit = cbin._tube(f"{prefix}.ceiling_conduit",[ceiling_point,face+(0.,.060,0.)],.011,
+                         "galvanized-steel",role="power-conduit",service="electrical")
+    parts = cbin.nema_receptacle(f"{prefix}.ceiling_outlet",face,down,back,amps=amps)
+    plug = cbin.nema_plug(f"{prefix}.ceiling_plug",face,down,back,amps=amps)
+    cord = _route_cord(f"{prefix}.wall_cord",start,face+(0.,-.064,0.),slack=.05)
+    cord.attributes.update({"plug":f"NEMA-5-{amps}P","fed_from":f"{prefix}.ceiling_outlet"})
+    return [junction,conduit,*parts,*plug,cord]
+
+
 def strip_feed(strip_doc_nodes, outlet, *, prefix="power-strip", breaker=True):
     """A strip's breaker and its cord into a UPS `outlet` (a ups_outlets
     entry) instead of the wall: [MachinePart]. The cord leaves the strip's
@@ -293,7 +325,7 @@ def strip_feed(strip_doc_nodes, outlet, *, prefix="power-strip", breaker=True):
     return parts + [cord]
 
 
-def ups_wall_cord(ups_nodes, *, floor_y=0.0, run_m=0.7):
+def ups_wall_cord(ups_nodes, *, floor_y=0.0, run_m=0.7, ceiling=None):
     """A UPS's own cord from its gland to the wall: [MachinePart], its plug
     the one the UPS declares (NEMA 5-15P, or an L5-30P for a 30 A unit)
     lying on the floor behind the rack where a wall receptacle takes it."""
@@ -303,8 +335,10 @@ def ups_wall_cord(ups_nodes, *, floor_y=0.0, run_m=0.7):
     plug, amps = gland["mains_input"]["plug"], gland["mains_input"]["amps"]
     c = np.asarray(gland["reference_position"], float)
     start = c + np.array((0.0, 0.0, -0.022))
-    plug_at = np.array((c[0], floor_y + 0.024, c[2] - run_m))
     prefix = gland["identity"].rsplit(".", 1)[0]
+    if ceiling is not None:
+        return overhead_feed(prefix,start,ceiling,amps=amps)
+    plug_at = np.array((c[0], floor_y + 0.024, c[2] - run_m))
     if plug.startswith("NEMA-L5"):
         parts = cbin.nema_locking_plug(f"{prefix}.wall_plug", plug_at, (0.0, 0.0, 1.0), amps=amps)
         tail = plug_at + np.array((0.0, 0.0, 0.082))

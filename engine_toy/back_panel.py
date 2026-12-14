@@ -160,18 +160,29 @@ def lay_out(identity, jacks, floor=None):
     return best
 
 
+def panel_layout(machine):
+    """Route the rear board from the current jack positions."""
+    try:
+        back, jacks = back_jacks(machine)
+    except StopIteration:
+        return None
+    if not jacks:
+        return None
+    pan = next((p for p in machine.parts if (p.attributes or {}).get("hull") == "bottom-pan"), None)
+    floor = None if pan is None else pan.position[1] + pan.half_extent_m[1] + 0.0005
+    return back, lay_out(machine.identity, jacks, floor)
+
+
 def fit(machine):
     """Stand the back board in `machine` (a Machine, in place): the board, its jacks' bodies through the panel, its
     ribbon to the main board. Returns the board's routing job, or None when the back has no signal jacks."""
     from light_table_parts import _contact
     if any(p.part_role == "back-board" for p in machine.parts):
         return None
-    back, jacks = back_jacks(machine)
-    if not jacks:
+    layout = panel_layout(machine)
+    if layout is None:
         return None
-    pan = next((p for p in machine.parts if (p.attributes or {}).get("hull") == "bottom-pan"), None)
-    floor = None if pan is None else pan.position[1] + pan.half_extent_m[1] + 0.0005
-    job, ox, oy, lines = lay_out(machine.identity, jacks, floor)
+    back, (job, ox, oy, lines) = layout
     inner = back.position[2] + back.half_extent_m[2]
     face = inner + BOARD_GAP                     # the component face, toward the panel
     ident = f"{machine.identity}.back_board"
@@ -180,7 +191,8 @@ def fit(machine):
     parts = bl.board_mesh(job, ident, (ox, oy, face), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), placed=shown,
                           soldered={c.ref for c in job.design.components}, silkscreen=True)
     parts[0].part_role = "back-board"
-    parts[0].attributes.update({"ribbon": list(lines), "layers": job.design.layers, "unrouted": len(job.unrouted)})
+    parts[0].attributes.update({"ribbon": list(lines), "layers": job.design.layers, "unrouted": len(job.unrouted),
+                               "fabrication_key": bl.fabrication_key(bl.fabrication_files(job))})
     machine.parts += parts
     machine.lines.append(_contact(f"{machine.identity}.back_holds_back_board", back.identity, parts[0].identity))
     # the ribbon from P1 on the board's inner face down to the main board's edge

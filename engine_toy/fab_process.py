@@ -22,6 +22,7 @@ state and the machine's.
 """
 from __future__ import annotations
 
+import copy
 import csv
 import io
 import math
@@ -66,6 +67,7 @@ class Workpiece:
     placed: list = field(default_factory=list)
     soldered: list = field(default_factory=list)
     where: str = "etcher"
+    fabrication_key: str = ""
     holes: list = field(default_factory=list)       # (x, y) mm bored so far
     riveted: list = field(default_factory=list)     # (x, y) mm vias with their rivet set
     tinned: dict = field(default_factory=dict)      # ref -> pads soldered so far
@@ -294,10 +296,11 @@ def _edge(disk, path, name):
 class Etcher(Machine):
     ops = fc.ETCH_OPS
 
-    def __init__(self, bus):
-        super().__init__(bus, "etcher", fc.etcher_machine(), ("door", "level", "hx", "hz"))
+    def __init__(self, bus, controller=None):
+        super().__init__(bus, "etcher", controller or fc.etcher_machine(), ("door", "level", "hx", "hz"))
         self.controls.update(temp=0.6, time=0.35, vent=False)
         self.size_mm = (100.0, 100.0)
+        self.waiting_reservoir = ""
 
     def home_axes(self):
         return [fc.DOOR_OPEN, 0.0, fc.ETCHER_PARK[0], fc.ETCHER_PARK[1]]
@@ -313,6 +316,19 @@ class Etcher(Machine):
     def _panel(self):
         super()._panel()
         self.inputs["firmware.temp"] = float(self.controls.get("temp", 0.6))
+        self.waiting_reservoir = ""
+        for operation, liquid in fc.ETCH_BATHS.items():
+            pin = f"firmware.{operation}"
+            supply = self.bus.stock.items.get(liquid)
+            if self.inputs[pin] and (supply is None or supply.count == 0):
+                self.inputs[pin] = 0
+                self.waiting_reservoir = liquid
+
+    @property
+    def holding(self):
+        if self.powered and self.waiting_reservoir:
+            return f"load at etcher:{self.waiting_reservoir}"
+        return super().holding
 
     def load(self, path):
         if self.board is not None and self.board.where == "etcher":
@@ -324,11 +340,10 @@ class Etcher(Machine):
         name = path.rstrip("/").rsplit("/", 1)[-1]
         files = self._take_job(path, fc.ETCH_FILES)
         self.size_mm = fc.edge_size(files["edge"])
-        self.board = Workpiece(name, path)
+        self.board = Workpiece(name,path,fabrication_key=self.bus.fabrication_keys.get(path,""))
         w, h = self.size_mm
         self.board.dose = np.zeros((max(1, int(math.ceil(h / 2))), max(1, int(math.ceil(w / 2)))))
         self._liquid = "etchant"
-        self.bus.boards_in_work[name] = self.board
 
     def physics(self, dt):
         b = self.board
@@ -381,9 +396,9 @@ class Etcher(Machine):
 class Assembler(Machine):
     ops = fc.ASM_OPS
 
-    def __init__(self, bus):
+    def __init__(self, bus, controller=None):
         self.setup = feeder_setup(bus.stock)                # the feeder setup file, as the operator kitted it
-        super().__init__(bus, "assembler", fc.assembler_machine(), ("hx", "hz", "down"), setup=self.setup)
+        super().__init__(bus, "assembler", controller or fc.assembler_machine(), ("hx", "hz", "down"), setup=self.setup)
         self.carrying = None
         self.solder_mm = 0.0
         self.size_mm = (100.0, 100.0)
@@ -550,9 +565,12 @@ class Assembler(Machine):
         sync, token = ev
         down = self.axes["down"] >= 0.98
         if sync == fc.E_HOME:
-            fin = next((w for w in self.bus.boards_in_work.values()
-                        if w.where == "etcher" and w.stage == "etched" and not w.wet), None)
-            if fin is not None and (b is None or b.where != "assembler"):
+            fin = self.bus.etcher.board
+            if fin is not None and fin.path != self.fields.get("rest.job"):
+                self.world_fault = "The board in the etcher does not match the assembler's job"
+                return
+            if (fin is not None and fin.where == "etcher" and fin.stage == "etched" and not fin.wet and
+                    (b is None or b.where != "assembler")):
                 fin.where = "assembler"
                 self.board = fin
                 self.bus.etcher.board = None
@@ -599,7 +617,7 @@ class Assembler(Machine):
                 len(b.riveted) == sum(1 for h in self.hits if abs(h[2] - 0.5) < 1e-6):
             b.stage = "drilled"
         if self.parts and len(b.soldered) == len(self.parts) and b.where == "assembler":
-            b.where = "done"
+            self.bus.finish_board(b)
             self.bus.log.append(f"{b.name}: every part placed and soldered")
 
     def refill(self):
@@ -642,11 +660,53 @@ class Programmer:
     def __init__(self, bus):
         self.bus = bus
         self.powered, self.beat, self.result, self.path, self._clock = True, 0, None, None, 0.0
+        self.targets = {}
 
     def power(self, on):
         if not on:
             self.result = None
         self.powered = bool(on)
+
+    def reserve_target(self, job):
+        """Seat a blank from this programmer's hopper for the named LINK job."""
+        if type(job) is not int or not 0 < job < 2**64:
+            raise ValueError("A programmer target needs a positive contract identity")
+        if job in self.targets:
+            if self.targets[job] is None:
+                return
+            raise ValueError("This programmer job already settled its target")
+        if not self.powered:
+            raise RuntimeError("The chip programmer is powered off")
+        stock = self.bus.stock
+        target = stock.items["programmable-blank"]
+        if not stock.take(target.key):
+            raise RuntimeError(f"No programmable blanks. Load at {target.held}")
+        self.targets[job] = None
+
+    def settle_target(self, job, adopted):
+        """Keep the programmed target or return its blank after a refusal."""
+        previous = self.targets[job]
+        if previous is not None:
+            if previous != adopted:
+                raise ValueError("This programmer target already has a different outcome")
+            return
+        if not adopted:
+            self.bus.stock.refill("programmable-blank",1)
+        self.targets[job] = adopted
+
+    def burn(self, source, request, contract, **options):
+        """Reserve one target IC for the powered programmer's native LINK job."""
+        import chip_programmer as cp
+
+        job = options["contract_id"]
+        self.reserve_target(job)
+        completed = False
+        try:
+            programmed = cp.Programmer().burn(source,request,contract,**options)
+            completed = True
+            return programmed
+        finally:
+            self.settle_target(job,completed)
 
     def put(self, pin, value):
         if not self.powered:
@@ -685,23 +745,173 @@ class Programmer:
             self._clock -= n * fc.PERIOD_S
 
 
+class BenchPrinter(Machine):
+    """A prepared print tape drives the bench machine's existing Kpath motion chip."""
+
+    def __init__(self, *, identity="filament-printer"):
+        super().__init__(None,"filament-printer",fc.printer_machine(),("x","z","lift"))
+        self.identity = identity
+        self.stock = stock_mod.bench_printer_stock()
+        self.job = None
+        self.serial = 0
+        self._next_pickup = 1
+
+    def start(self,key,quantity,filament_mm3,tape):
+        if not self.powered or self.job is not None:
+            return False
+        if self.stock.items[key].held != "drawer:PRINTED" or type(quantity) is not int or quantity <= 0:
+            raise ValueError("A print needs a valid part in the bench's printed-parts tray")
+        clip = np.array(tape,dtype=float,copy=True)
+        if clip.ndim != 1 or not np.isfinite(clip).all():
+            raise ValueError("Expected a finite prepared Kpath tape")
+        loaded = kp.unpack(clip)
+        if (not loaded or loaded[1] != 3 or loaded[2] < 2 or clip[1] != kp.VERSION or
+                len(clip) != kp.HEADER+(3+len(kp.CHANNELS))*loaded[2]):
+            raise ValueError("Expected a three-axis print tape")
+        _,_,_,deltas,channels = loaded
+        past = channels["sync_id"][:-1]
+        mode = channels["tool_mode"]
+        extrude = mode == fc.PRINT_EXTRUDE
+        travel = np.cumsum(deltas,axis=1)
+        width,depth,height = fc.PRINT_VOLUME_M
+        if (np.any(past) or channels["sync_id"][-1] != fc.PRINT_FINISHED or
+                mode[-1] != kp.TOOL_OFF or not np.any(extrude) or
+                np.any((mode != kp.TOOL_OFF) & ~extrude) or np.min(channels["dt"]) < 0 or
+                np.any(np.abs(travel[0]) > width*.5) or np.any(np.abs(travel[1]) > depth*.5) or
+                np.any((travel[2] < -1e-9) | (travel[2] > height))):
+            raise ValueError("Tape must extrude within the bed and finish with the tool off")
+        if type(filament_mm3) is not int or filament_mm3 <= 0:
+            raise ValueError("The prepared print must declare its filament use in cubic millimetres")
+        if self.stock.items["filament"].count < filament_mm3:
+            return False
+        self.serial += 1
+        clip[4] = self.serial
+        handle = self.memory["jobmem"].alloc(clip)
+        self.stock.take("filament",filament_mm3)
+        self.fields["motion.base"] = [0.,0.,0.]
+        self.job = (key,quantity,handle)
+        return True
+
+    def _panel(self):
+        super()._panel()
+        self.inputs["motion.tape"] = self.memory["jobmem"].read(self.job[2]) if self.job else fc.NO_TAPE
+
+    def physics(self,dt):
+        if self.job and self.fields.get("motion.event") == fc.PRINT_FINISHED:
+            key,quantity,handle = self.job
+            self.stock.refill(key,quantity)
+            self.memory["jobmem"].free(handle)
+            self.job = None
+
+    def on_power_loss(self):
+        if self.job:
+            self.memory["jobmem"].free(self.job[2])
+        self.job = None
+
+    def pick_up(self, key, quantity, inventory):
+        """Take a stack from this printer's tray into Living Map inventory."""
+        from src.compiler.abstract_ui_tools import InventoryItem
+
+        item = self.stock.items[key]
+        if item.held != "drawer:PRINTED" or type(quantity) is not int or quantity <= 0:
+            raise ValueError("Pickup needs a positive quantity of a printed part")
+        if item.count < quantity:
+            raise ValueError(f"Only {item.count} {key} in the printed-parts tray")
+        identity = f"{self.identity}/pickup/{self._next_pickup}"
+        carried = inventory.add(InventoryItem(f"held:{identity}",identity,item.what,
+                                              properties=(("stock_key",key),),
+                                              quantity=quantity,maximum_stack=quantity))
+        if not self.stock.take(key,quantity):
+            raise RuntimeError(f"Could not withdraw {key} from the printed-parts tray")
+        self._next_pickup += 1
+        return carried
+
+
 class FabBus:
     """The server's NIC to the machines: the etcher's and the assembler's controllers, and for every other machine
     its controls held as set (a lamp shows its switch)."""
 
-    def __init__(self, stock=None):
+    def __init__(self, stock=None, *, controllers=None, output_prefix="fabricator/output"):
         self.stock = stock or stock_mod.fabricator_stock()
-        self.etcher, self.assembler = Etcher(self), Assembler(self)
+        self._loaded_deliveries = set()
+        controllers = controllers or {}
+        self.etcher = Etcher(self,controllers.get("etcher"))
+        self.assembler = Assembler(self,controllers.get("assembler"))
         self.programmer = Programmer(self)
         self.values = {f"pdu.controls.outlet_{k}": 1 for k in fab_support.PDU_FEEDS}   # the outlets as built
         self.layouts = {}               # board name -> board_layout.Job (the files' source, for the board's mesh)
-        self.boards_in_work = {}
+        self.fabrication_keys = {}      # server disk path -> revision
+        self.revision_layouts = {}      # revision -> the exact layout that supplied the files
+        self.finished_outputs = {}
+        self.output_prefix = output_prefix
+        self._next_output = 1
         self.log = []
         self.clock = 0.0
         self.store = None
 
     def attach(self, server):
         self.store = server.store
+
+    def load_delivery(self, carried, identity, location):
+        """Unload a carried catalogue parcel at this rack's assigned bin."""
+        parcel = carried.item(identity)
+        remaining = carried.remove(identity)
+        self.receive_delivery(parcel,location)
+        return remaining
+
+    def receive_delivery(self, parcel, location, *, replay=False):
+        """Credit stock from a parcel whose carrying inventory authorizes the handoff."""
+        key = dict(parcel.properties).get("catalogue_key")
+        part = self.stock.items.get(key)
+        if part is None or not stock_mod.purchasable(part):
+            raise ValueError("Select a carried catalogue parcel stocked by this rack")
+        if location != part.held:
+            raise ValueError(f"{key}: load at {part.held}")
+        if parcel.entity in self._loaded_deliveries:
+            if replay:
+                return part.count
+            raise ValueError("This parcel was already loaded")
+        self.stock.refill(key,parcel.quantity)
+        self._loaded_deliveries.add(parcel.entity)
+        return part.count
+
+    def layout_for(self, board):
+        return self.revision_layouts.get(board.fabrication_key)
+
+    def finish_board(self, board):
+        """Advance the actual assembly workpiece into pickup custody."""
+        if board.where != "assembler" or self.assembler.board is not board:
+            raise ValueError("Only the board on this rack's assembler can enter pickup")
+        board.where = "done"
+        self.finished_outputs[self._next_output] = board
+        self._next_output += 1
+
+    def collect_output(self, number, receive):
+        """Transfer a completed workpiece if the receiving inventory accepts it."""
+        board = self.finished_outputs.pop(number,None)
+        if board is None:
+            return False
+        accepted = False
+        try:
+            accepted = bool(receive(board))
+        finally:
+            if not accepted:
+                self.finished_outputs[number] = board
+        if not accepted:
+            return False
+        board.where = "collected"
+        return True
+
+    def output_manifest(self, *, pickup_bin=None):
+        """Export finished output entities with their manufactured board revisions."""
+        return {"schema":"machine-sim.fabricator-outputs.v1","pickup_bin":pickup_bin,"items":[
+            self.output_record(number,board)
+            for number,board in sorted(self.finished_outputs.items()) if board.fabrication_key
+        ]}
+
+    def output_record(self, number, board):
+        return {"identity":f"{self.output_prefix}/{number}","name":board.name,
+                "fabrication_key":board.fabrication_key}
 
     def procs(self):
         return {"etcher": self.etcher, "assembler": self.assembler, "programmer": self.programmer}
@@ -734,16 +944,27 @@ class FabBus:
         self.programmer.step(dt)
 
 
-def publish(server, job, files_dir):
-    """A routed board's files onto the server's disk at /boards/<name>/, its layout known to the bus."""
+def publish(server, job, files_dir=None, *, pin_revision=False):
+    """Write a routed board to the server's drive and retain its manufacturing layout."""
     import pathlib
+    from board_layout import fabrication_files, fabrication_key
     name = job.design.name
-    for f in pathlib.Path(files_dir).iterdir():
-        if f.name.startswith(name):
-            server.store.put(f"/boards/{name}/{f.name}", f.read_text())
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*",name):
+        raise ValueError(f"Invalid board name: {name!r}")
+    files = fabrication_files(job)
+    if files_dir is not None:
+        folder = pathlib.Path(files_dir)
+        files = {filename:(folder/filename).read_text(encoding="utf-8") for filename in files}
+    key = fabrication_key(files)
+    path = f"/boards/{key}/{name}" if pin_revision else f"/boards/{name}"
+    server.store.put_files({f"{path}/{filename}":text for filename,text in files.items()})
     if hasattr(server.bus, "layouts"):
-        server.bus.layouts[name] = job
-    return f"/boards/{name}"
+        layout = copy.deepcopy(job)
+        if not pin_revision:
+            server.bus.layouts[name] = layout
+        server.bus.revision_layouts[key] = layout
+        server.bus.fabrication_keys[path] = key
+    return path
 
 
 def workpiece_mesh(job, board: Workpiece, identity, origin, u, v):
@@ -812,12 +1033,13 @@ def assembler_geometry():
 
 
 def kit_pockets(stock):
-    """The kitting tray at the plate's right end: a pocket for every stock item not on a reel, in stock order,
+    """The kitting tray at the plate's right end: a pocket for components kitted from the hoppers or drawers,
     its centre (x, z) in the rack's frame. What the operator kits from the hoppers and drawers for a job."""
     g = assembler_geometry()
     px, _, pz = g["plate"]
     hx, _, hz = g["plate_half"]
-    keys = [i.key for i in stock.items.values() if not i.held.startswith("reel:")]
+    keys = [i.key for i in stock.items.values()
+            if i.held.startswith(("hopper:", "drawer:")) and i.key != "programmable-blank"]
     x = px + hx - 0.012
     return {k: (x, pz + hz - 0.010 - j * KIT_POCKET) for j, k in enumerate(keys)}
 
@@ -836,6 +1058,28 @@ def etcher_pose(et):
             "liquid": getattr(et, "_liquid", "etchant")}
 
 
+def output_scene(bus):
+    """The pickup drawer and a sample of the workpieces it currently holds."""
+    import fab_support
+    drawer = fab_support.output_bin()
+    drawer.attributes = {"outputs":[{"id":number,"part":board.name}
+                                    for number,board in sorted(bus.finished_outputs.items())]}
+    tray = next(part for part in drawer.parts if part.part_role == "output-tray")
+    tx,ty,tz = tray.position
+    height = ty+tray.half_extent_m[1]+.0016
+    for number,board in sorted(bus.finished_outputs.items(),reverse=True)[:3]:
+        if (job := bus.layout_for(board)) is None:
+            continue
+        if (job.design.width*.0005 > tray.half_extent_m[0] or
+                job.design.height*.0005 > tray.half_extent_m[2]):
+            continue
+        origin = (tx-job.design.width*.0005,height,tz+job.design.height*.0005)
+        drawer.parts.extend(workpiece_mesh(job,board,f"fabricator-output.board_{number}",origin,
+                                           (1,0,0),(0,0,-1)))
+        height += .019
+    return drawer
+
+
 def scene(bus):
     """The etcher and the assembler as they stand now: each built at its pose, the board where it is, at its
     stage, the kitting tray beside the assembler's board."""
@@ -844,16 +1088,18 @@ def scene(bus):
     import print_labels
     et, asm = bus.etcher, bus.assembler
     e = fabricator.etcher(**etcher_pose(et))
-    if et.board is not None and et.board.where == "etcher" and et.board.name in bus.layouts:
-        place_on(e, bus.layouts[et.board.name], et.board)
+    if et.board is not None and et.board.where == "etcher" and (job := bus.layout_for(et.board)) is not None:
+        place_on(e, job, et.board)
     a = fabricator.assembler(**assembler_pose(asm))
-    if asm.board is not None and asm.board.where in ("assembler", "done") and asm.board.name in bus.layouts:
-        place_on(a, bus.layouts[asm.board.name], asm.board)
+    if asm.board is not None and asm.board.where == "assembler" and (job := bus.layout_for(asm.board)) is not None:
+        place_on(a, job, asm.board)
+    elif asm.board is None or asm.board.where != "assembler":
+        a.parts = [part for part in a.parts if part.part_role not in {"workpiece","component"}]
     if asm.carrying:                                      # what the nozzle holds, hanging under its tip
         tip = next(p for p in a.parts if p.identity == "assembler.tool_pick")
         reach = 0.012 + 0.018 * asm.axes["down"] if asm.tool == "pick" else 0.012
         tx, ty, tz = tip.position[0], tip.position[1] - reach, tip.position[2]
-        job = bus.layouts.get(asm.board.name) if asm.board else None
+        job = bus.layout_for(asm.board) if asm.board else None
         ref = asm.next_part if asm.carrying != "rivet" else None
         comp = next((c for c in job.design.components if c.ref == ref), None) if job else None
         if comp is None:                                  # a rivet
@@ -885,4 +1131,4 @@ def scene(bus):
         a.parts.append(print_labels.decal(f"assembler.kit_{k}_label", k.split("-")[0][:6].upper(),
                                           (px, y + 0.0046, pz), np.array([1.0, 0, 0]), np.array([0, 1.0, 0]),
                                           0.0016, ink="pad-white"))
-    return {"etcher": e, "assembler": a}
+    return {"etcher": e, "assembler": a, "output": output_scene(bus)}

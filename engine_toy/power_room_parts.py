@@ -273,7 +273,7 @@ def utility_meter():
 
 
 #: the racks along the room's wall: (placement, builder), each fed from its own duplex box
-def _room_racks():
+def _room_racks(*, cutaway=False):
     import crt_bench
     import fabricator
     import photo_cabinet
@@ -281,7 +281,8 @@ def _room_racks():
     return [("synth_rack", synth_rack_parts.synth_rack()),
             ("scope_cabinet", crt_bench.cabinet_bench(cabled=False)),
             ("fabricator_rack", fabricator.fabricator_rack(cabled=False)),
-            ("photo_cabinet", photo_cabinet.photo_cabinet(cabled=False))]
+            ("photo_cabinet", photo_cabinet.photo_cabinet(
+                cabled=False, levels=(0.85, 0.48, 0.30, 1.0) if cutaway else (0.85, 0.60, 0.30, 1.0)))]
 
 
 def _extent(machine):
@@ -291,15 +292,134 @@ def _extent(machine):
     return (P - H).min(axis=0), (P + H).max(axis=0)
 
 
-def power_room(batteries=4):
+def _room_enclosure(front_wall):
+    room = _machine("power-room-enclosure", "Power room enclosure", "Walls, floor, ceiling and a pendant bulb.")
+    left, right, height, depth, wall = -1.6, 5.6, 2.8, 3.8, 0.10
+    width, cx, cz = right - left, (left + right) / 2, depth / 2
+    prefix = room.identity + "."
+    room.parts += [
+        _box(prefix + "floor", (cx, -0.06, cz), (width / 2, 0.06, cz), GREY),
+        _box(prefix + "ceiling", (cx, height + wall / 2, cz), (width / 2, wall / 2, cz), "painted-drywall"),
+        _box(prefix + "left", (left - wall / 2, height / 2, cz), (wall / 2, height / 2, cz), "painted-drywall"),
+        _box(prefix + "right", (right + wall / 2, height / 2, cz), (wall / 2, height / 2, cz), "painted-drywall"),
+    ]
+    if front_wall:
+        door_left, door_right, door_height = -0.85, 0.05, 2.10
+        for side, x0, x1 in (("left", left, door_left), ("right", door_right, right)):
+            room.parts.append(_box(prefix + "front_" + side, ((x0 + x1) / 2, height / 2, depth + wall / 2),
+                                   ((x1 - x0) / 2, height / 2, wall / 2), "painted-drywall"))
+        room.parts.append(_box(prefix + "front_header", ((door_left + door_right) / 2,
+                               (door_height + height) / 2, depth + wall / 2),
+                               ((door_right - door_left) / 2, (height - door_height) / 2, wall / 2), "painted-drywall"))
+
+    room.parts += _pendant(prefix, cx, cz, height)
+    return room
+
+
+def _pendant(prefix, cx, cz, height):
+    down = (0.0, -1.0, 0.0)
+    socket = height - 0.32
+    return [
+        _drum(prefix + "pendant_canopy", (cx, height, cz), down, 0.045, 0.016, "black_matte_paint"),
+        _drum(prefix + "pendant_cord", (cx, height - 0.016, cz), down, 0.003, 0.304, "black-nylon"),
+        _drum(prefix + "pendant_socket", (cx, socket, cz), down, 0.019, 0.045, "black_matte_paint"),
+        cbin._lathe(prefix + "bulb_envelope", (cx, socket - 0.035, cz), down,
+                    [(0.0, 0.013), (0.015, 0.014), (0.028, 0.025), (0.042, 0.030),
+                     (0.054, 0.027), (0.065, 0.017), (0.070, 0.0)], "clear-glass", role="lamp-envelope"),
+        cbin._tube(prefix + "bulb_filament", [(cx - 0.011, socket - 0.070, cz), (cx - 0.006, socket - 0.078, cz),
+                   (cx + 0.006, socket - 0.078, cz), (cx + 0.011, socket - 0.070, cz)], 0.00035,
+                   "tungsten-filament", role="emitter", emitter={"profile": "tungsten_2800k", "light_group": "pendant"}),
+    ]
+
+
+CUTAWAY_LEFT, CUTAWAY_DIVIDER, CUTAWAY_RIGHT = -1.85, 2.43, 8.65
+CUTAWAY_HEIGHT, CUTAWAY_DEPTH = 2.84, 4.48
+CUTAWAY_VENT_XZ = (-1.38, .80)
+
+
+def _cutaway(door_open_deg):
+    from duct_parts import duct_port, flex_duct
+    from light_table_scene import port_landing, yaw
+    from room_parts import egg_crate, hung_door, leg_lamp, stud_wall
+
+    left, divider, right = CUTAWAY_LEFT, CUTAWAY_DIVIDER, CUTAWAY_RIGHT
+    h, depth = CUTAWAY_HEIGHT, CUTAWAY_DEPTH
+    room = _machine("cutaway-shell", "Two-room shell", "Utility room and carpeted equipment studio, open at the cut face.")
+
+    def slab(name, x0, x1, y0, y1, z0, z1, material):
+        room.parts.append(_box(f"cutaway-shell.{name}", ((x0+x1)/2,(y0+y1)/2,(z0+z1)/2),
+                               ((x1-x0)/2,(y1-y0)/2,(z1-z0)/2), material))
+
+    slab("floor_left", left, divider, -.14, 0, 0, depth, "reference-gray")
+    slab("floor_right", divider, right, -.14, -.012, 0, depth, "pine-framing")
+    slab("carpet", divider+.07, right, -.012, 0, .018, depth, "studio-carpet")
+    slab("rear_left", left, divider, 0, h, -.115, 0, "utility-plaster")
+    slab("rear_right", divider, right, 0, h, -.115, 0, "white-stucco")
+    slab("return_left", left-.11, left, 0, h, -.115, depth, "utility-plaster")
+    slab("return_right", right, right+.11, 0, h, -.115, depth, "white-stucco")
+    slab("studio_ceiling", divider, right, h, h+.11, -.115, depth, "white-stucco")
+    # Four roof pieces leave a real opening around the extraction riser.
+    vx, vz = CUTAWAY_VENT_XZ
+    aperture = .094
+    for name, x0, x1, z0, z1 in (("left",left,vx-aperture,-.115,depth),
+                                  ("right",vx+aperture,divider,-.115,depth),
+                                  ("back",vx-aperture,vx+aperture,-.115,vz-aperture),
+                                  ("front",vx-aperture,vx+aperture,vz+aperture,depth)):
+        slab(f"utility_ceiling_{name}", x0,x1,h,h+.11,z0,z1,"utility-plaster")
+    slab("cut_base_left", left-.11, divider, -.175, -.14, -.115, depth+.017, "door-panel")
+    slab("cut_base_right", divider, right+.11, -.175, -.14, -.115, depth+.017, "door-panel")
+    room.parts += _pendant("cutaway-shell.", (left+divider)/2, depth/2, h)
+
+    vent = _machine("exhaust-extractor", "Generator exhaust extractor", "Pickup, riser and roof termination.")
+    vent.parts += flex_duct("exhaust-extractor.hose", [(-1.24,.52,1.10),(-1.48,.71,1.10),
+                                                       (-1.53,.99,.99),(-1.44,1.27,.84),(vx,1.48,vz)],
+                            '6"', clamps=(False, True))
+    vent.parts += duct_port("exhaust-extractor.ceiling", (vx,h,vz),(0,-1,0),'6"', flap_open_deg=78)
+    vent.parts.append(cbin._lathe("exhaust-extractor.riser", (vx,1.47,vz), (0,1,0),
+                                  [(0,.075),(0,.078),(h+.31-1.47,.078),(h+.31-1.47,.075)],
+                                  "galvanized-steel", role="exhaust-vent", segments=48,
+                                  exhaust={"source":"generator","outlet":"yard-above-grade"}))
+    vent.parts.append(cbin._lathe("exhaust-extractor.roof_cowl", (vx,h+.30,vz), (0,1,0),
+                                  [(0,.093),(.034,.126),(.041,.126),(.079,0)],
+                                  "galvanized-steel", role="exhaust-vent", segments=48))
+    vent.parts.append(cbin._lathe("exhaust-extractor.pickup", (-1.24,.52,1.10), (1,0,0),
+                                  [(0,.076),(.075,.105),(.085,.105),(.085,.095)],
+                                  "blackened_steel", role="exhaust-vent", segments=40))
+
+    rotation=yaw(-math.pi/2)
+    frame=stud_wall(depth,h)
+    door=hung_door(open_deg=door_open_deg, swing=-1)
+    rough=frame.document["rough_opening"]["at_m"]
+    door_at=port_landing(door,"door-frame-seat", (divider,0,rough[0]), rotation)
+    lamp=leg_lamp()
+    table=_machine("lamp-table","Lamp table","A small wood side table for the shaded tungsten lamp.")
+    table.parts.append(_box("lamp-table.top",(0,.62,0),(.31,.024,.28),"door-panel"))
+    for k,(x,z) in enumerate(((-.255,-.225),(-.255,.225),(.255,-.225),(.255,.225))):
+        table.parts.append(_box(f"lamp-table.leg_{k}",(x,.297,z),(.022,.297,.022),"door-panel"))
+    lamp_xyz=(8.06,.644,.94)
+    placements=[Placement("shell",room,(0,0,0)),Placement("exhaust",vent,(0,0,0)),
+                Placement("partition",frame,(divider,0,0),rotation),Placement("portal",door,door_at,rotation),
+                Placement("lamp_table",table,(lamp_xyz[0],0,lamp_xyz[2])),
+                Placement("leg_lamp",lamp,lamp_xyz,yaw(math.radians(29)))]
+    for i,(x,y,w,d,finish) in enumerate(((3.12,2.30,.61,.42,"acoustic-felt"),
+                                         (6.50,2.40,.56,.34,"black_felt"),
+                                         (7.69,2.21,.71,.45,"acoustic-felt"))):
+        placements.append(Placement(f"baffle_{i}",egg_crate(w,d,material=finish),(x,y,.012)))
+    return placements
+
+
+def power_room(batteries=4, *, enclosed=False, front_wall=True, cutaway=False, door_open_deg=78.0,
+               cable_paths=None):
     """The power room: on its wall the utility meter and its mast, the generator's inlet box, the transfer switch,
     the inverter/charger over a 48 V string of car batteries on the floor, and a row of racks, each corded into its
     own duplex box; EMT joins the boxes. The generator stands on the floor before its inlet. The wall is the plane
-    z = 0, the floor y = 0."""
+    z = 0, the floor y = 0. The enclosed variant adds the shell and pendant. An open front gives the elevation
+    camera a clear view from outside the room."""
     W = 0.0
     placements = []
     wall = _machine("power-room-wall", "Wall", "A painted wall.")
-    wall.parts.append(_box("power-room-wall.board", (2.0, 1.4, -0.0064), (3.6, 1.4, 0.0064), "painted-drywall"))
+    if not cutaway:
+        wall.parts.append(_box("power-room-wall.board", (2.0, 1.4, -0.0064), (3.6, 1.4, 0.0064), "painted-drywall"))
     inlet, in_holes = emt.square_box("power-room-wall.inlet", (-0.9, 0.6, W), (0.0, 0.0, 1.0), cover="blank",
                                      knockouts=[("top", "3/4")])
     inlet[0].attributes["box"]["inlet"] = "NEMA L14-30P"
@@ -307,6 +427,10 @@ def power_room(batteries=4):
     wall.parts.append(_drum("power-room-wall.inlet_plug", (-0.9, 0.6, emt.BOX_DEPTH + 0.002), (0.0, 0.0, 1.0),
                             0.026, 0.016, "black_matte_paint", role="power-inlet", connector="NEMA L14-30P"))
     placements.append(Placement("wall", wall, (0.0, 0.0, 0.0)))
+    if cutaway:
+        placements.extend(_cutaway(door_open_deg))
+    elif enclosed:
+        placements.append(Placement("enclosure", _room_enclosure(front_wall), (0.0, 0.0, 0.0)))
     meter = utility_meter()
     meter_at = np.array((-0.45, 1.95, W))
     placements.append(Placement("meter", meter, tuple(meter_at)))
@@ -325,8 +449,8 @@ def power_room(batteries=4):
     gen_at = np.array((-0.9, 0.0, 1.1))
     placements.append(Placement("generator", gen, tuple(gen_at)))
     # the racks, backs 15 cm off the wall, 10 cm apart
-    racks, x = [], 2.0
-    for name, rack in _room_racks():
+    racks, x = [], 3.74 if cutaway else 2.0
+    for name, rack in _room_racks(cutaway=cutaway):
         lo, hi = _extent(rack)
         at = np.array((x - lo[0], 0.0, 0.15 - lo[2]))
         placements.append(Placement(name, rack, tuple(at)))
@@ -352,16 +476,20 @@ def power_room(batteries=4):
                       (ts_at[0] - 0.09, ts_bottom - 0.024, 0)], "3/4",
         [(a, into), (np.array((ts_at[0] - 0.09, ts_bottom, off)), up)], [10, 10, 10, 10])
     inv_ko = inv_at + np.array(inv.document["knockout"]) - np.array((0.0, 0.0, 0.08 - off))
-    run("inverter", [inv_ko - np.array((0.0, 0.024, 0.0)), (inv_ko[0], ts_bottom - 0.12, 0),
-                     (ts_at[0] + 0.09, ts_bottom - 0.12, 0), (ts_at[0] + 0.09, ts_bottom - 0.024, 0)], "1/2",
-        [(inv_ko, up), (np.array((ts_at[0] + 0.09, ts_bottom, off)), up)], [10, 10, 10])
+    inv_switch = np.array((ts_at[0] + 0.09, ts_bottom, off))
+    # Leave both bottom knockouts downwards. The power run passes under the
+    # separate start pair, whose endpoints are between the two power legs.
+    ac_height = inv_ko[1] - 0.40
+    run("inverter", [inv_ko - 0.024 * up, (inv_ko[0], ac_height, off),
+                     (inv_switch[0], ac_height, off), inv_switch - 0.024 * up], "1/2",
+        [(inv_ko, up), (inv_switch, up)], [10, 10, 10])
     # the start pair: the switch's contact to the inverter's AGS IN in its own 1/2" EMT (Class 2 wiring kept apart
     # from the power conductors), then a two-wire start cable from the inverter's START OUT down the wall and
     # across the floor to the generator's start terminals
     sw_side = ts_at + np.array((0.15, -0.12, off - ts_at[2]))
     ags_in = inv_at + np.array(inv.document["ags_in"]) * np.array((1, 1, 0)) + np.array((0.0, 0.0, off))
-    run("start_pair", [sw_side + np.array((0.024, 0.0, 0.0)), (sw_side[0] + 0.10, sw_side[1], 0),
-                       (sw_side[0] + 0.10, ags_in[1] - 0.22, 0), (ags_in[0], ags_in[1] - 0.22, 0),
+    run("start_pair", [sw_side + np.array((0.024, 0.0, 0.0)), (sw_side[0] + 0.17, sw_side[1], 0),
+                       (sw_side[0] + 0.17, ags_in[1] - 0.22, 0), (ags_in[0], ags_in[1] - 0.22, 0),
                        ags_in - np.array((0.0, 0.024, 0.0))], "1/2",
         [(sw_side, np.array((-1.0, 0.0, 0.0))), (ags_in, np.array((0.0, 1.0, 0.0)))], [18, 18])
     s_out = inv_at + np.array(inv.document["start_out"])
@@ -420,6 +548,28 @@ def power_room(batteries=4):
                                  0.0075, "cable-band-yellow", sides=14, cable={"kind": "10/4 SOOW", "amps": 30}))
     placements.append(Placement("conduit", runs, (0.0, 0.0, 0.0)))
     doc = compose(placements)
+    if cutaway:
+        lamp_at = next(p for p in placements if p.name == "leg_lamp")
+        outlet = next(n for n in doc["nodes"] if n["identity"] == "photo_cabinet/dimmer/dimmer-pack.out_2")
+        socket = np.asarray(outlet["reference_position"], float)
+        cord = _machine("leg-lamp-feed", "Tungsten dimmer feed", "Channel 2 of the photo rack to the shaded leg lamp.")
+        cord.parts += cbin.nema_plug("leg-lamp-feed.plug", socket - [0,0,.005], (0,0,-1), material="black-nylon")
+        supply = lamp_at.matrix() @ np.array(lamp_at.machine.document["power_at"]) + lamp_at.at_m
+        cord.parts.append(cbin._tube("leg-lamp-feed.cord",
+                                     [supply, supply+[.13,-.05,-.19], supply+[.15,-.55,-.40],
+                                      (supply[0]+.11,.016,.18),(socket[0]+.08,.016,.07),
+                                      socket+[.02,-.12,-.061],socket+[0,0,-.043]],
+                                     .0038,"black-nylon",role="mains-cord",
+                                     cable={"connects":[outlet["identity"],"leg_lamp/leg-lamp.plinth.power"]}))
+        feed = compose([Placement("tungsten_feed",cord,(0,0,0))])
+        doc["nodes"].extend(feed["nodes"])
+        doc["edges"].extend(feed["edges"])
+        doc["lamp_feed"] = {"source": outlet["identity"], "column": "ch_2_output_v",
+                             "destination": "leg_lamp/leg-lamp.filament", "input": "lamp_voltage_v"}
+    if cable_paths is not None:
+        from power_room_cables import apply
+
+        apply(doc, cable_paths)
     doc.update(identity="power-room", label="Power room")
     return AssembledMachine("power-room", "Power room",
                             "Utility through its meter, a portable generator and a 48 V battery bank through an "
@@ -427,4 +577,6 @@ def power_room(batteries=4):
 
 
 POWER_ROOM_PARTS = {"utility-meter": utility_meter, "transfer-switch": transfer_switch, "inverter-charger": inverter_charger,
-                    "generator": generator, "power-room": power_room}
+                    "generator": generator, "power-room": power_room,
+                    "power-room/enclosed": lambda: power_room(enclosed=True),
+                    "power-room/cutaway": lambda: power_room(cutaway=True)}
