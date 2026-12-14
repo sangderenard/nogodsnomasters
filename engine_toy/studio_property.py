@@ -477,6 +477,7 @@ def _property_services(nodes, bays):
         result["generator"] = generator_control(switch)
         if bays:
             bay = bays[0]
+            result["generator"]["bake"] = bay["identity"]
             result["generator"]["shaft_at"] = bay["reference_position"]
             result["generator"]["crank_axis"] = bay.get("box_axes",np.eye(3).tolist())[0]
             result["generator"]["flywheel"] = f"{bay['identity']}/flywheel"
@@ -991,7 +992,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 moving_flywheel = name in {"flywheel","crank_pulley"}
                 key = f"{bay['identity']}/flywheel" if moving_flywheel else None
                 placements.append([*write_shape((points,normals)),entry(material)["studio"],key,
-                                   np.eye(3).tolist(),[0.,0.,0.],-1,0,None,scope,False,scope,[],material])
+                                   np.eye(3).tolist(),[0.,0.,0.],-1,0,None,scope,False,
+                                   bay["identity"],["engine-sim-bake"],material])
         for seat in knob_seats:
             mount = seat["knob_mount"]
             material = entry("polypropylene-black")["studio"]

@@ -20,6 +20,30 @@ TRANSFER_PART = "generator/contents/transfer/transfer-switch.board"
 BRANCH_DEFAULTS = {"garage": 0., "clinical_lab": 0., "photo_studio": 0., "dark_studio": 0.}
 
 
+def install_transformers(machine, panels):
+    """Isolated, separately addressable card supplies beside the two rack feeds."""
+    from connector_bin import _box
+
+    for room,panel,normal,shift in (
+        ("photo_studio","studio-panel",(1,0,0),(0,-.20,.54)),
+        ("clinical_lab","grotto-panel",(0,0,1),(.55,-.06,0)),
+    ):
+        if panel not in panels:
+            continue
+        at=tuple(a+b for a,b in zip(panels[panel],shift))
+        axes=((0,0,-1),(0,1,0),(1,0,0)) if room=="photo_studio" else ((1,0,0),(0,1,0),(0,0,1))
+        key=f"transformer-{room}"
+        machine.parts.append(_box(f"{key}.body",at,(.155,.128,.072),axes,"galvanized-steel",
+                                  role="isolation-transformer",home_room=room,
+                                  electrical_transformer={"room":room,"branch":"studio-lighting" if room=="photo_studio" else f"{room}-receptacles",
+                                    "normal":normal,"rated_v":12.,"rated_a":2.,"efficiency":.86,
+                                    "card":"transformer/winding-model"}))
+        face=tuple(v+.077*n for v,n in zip(at,normal))
+        slot=tuple(v-.057*axis for v,axis in zip(face,axes[1]))
+        machine.parts.append(_box(f"{key}.card_slot",slot,(.078,.012,.008),axes,"fr4-laminate",
+                                  role="pcb-slot",transformer_card_slot=key))
+
+
 def distribution(rooms):
     """Bind each room to one primary breaker, with one dedicated studio light circuit."""
     branches = []
@@ -67,6 +91,13 @@ def register_distribution(document, branches, positions, layouts, rated, load_su
         "controls":devices,"light_branches":load_supply,
         "utility_amps":200.,"inverter_w":3000.,"battery_wh":4800.,
     }
+    document["house_electrical"]["transformers"] = [
+        {"id":key.removesuffix(".body"),"part":key,"position":node["reference_position"],
+         "half":[sum(abs(axis[i])*extent for axis,extent in
+                 zip(node["box_axes"],node["body_half_extent_m"]))+.035 for i in range(3)],
+         **node["electrical_transformer"]}
+        for key,node in nodes.items() if node.get("electrical_transformer")
+    ]
 
 
 def attach_room_loads(document, branches):
@@ -121,13 +152,32 @@ def compile_service(directory, *, solar_a=0.):
                        (0,card), (s("room_meter_w")*v/NOMINAL_V**2,True))
     room = {"room_amps":demand,"room_watts":v*demand,
             "room_trip":Piecewise((1,demand>s("room_limit_a")),(0,True))}
+    # Board load arrives as an addressable contract, not as a high-rate signal.
+    # Timing is occupied wall seconds per elapsed second, and retained fields
+    # are converted to conductance so more live data means less impedance.
+    secondary = s("secondary_nominal_v")
+    effort = Min(1,Max(0,s("work_fraction")))
+    footprint = Min(1,Max(0,s("field_bytes")/67_108_864))
+    requested = Max(0,s("analog_amps"))+.55*effort+.025*secondary*footprint
+    limit = s("secondary_limit_a")
+    unloaded = Piecewise((secondary*Min(1,s("primary_v")/120),s("primary_v")>=85),(0,True))
+    current_limit = Min(1,limit/Max(requested,0.000001))
+    resistance = Piecewise((.82,s("winding_card")>.5),(.11,True))
+    rail = Max(0,unloaded*current_limit-resistance*Min(limit,requested))
+    supply_a = Piecewise((Min(limit,requested),rail>0),(0,True))
+    transformer = {
+        "secondary_v":rail,"secondary_a":supply_a,
+        "secondary_load_ohm":rail/Max(supply_a,.000001),
+        "primary_w":rail*supply_a/Max(s("efficiency"),.01),
+    }
     defaults = {**PARAMS,"pv_available_a":solar_a,"inverter_limit_w":3000.,
                 "battery_wh":4800.,"battery_soc":.75}
     directory=Path(directory)
     existing = stage_laws()
     equations = {name:existing[name] for name in ("start","transfer","supply")}
     equations.update({name:tuple(Eq(s(key),value,evaluate=False) for key,value in expressions.items())
-                      for name,expressions in (("feeder",feeder),("meter",meter),("room",room))})
+                      for name,expressions in (("feeder",feeder),("meter",meter),("room",room),
+                                               ("transformer",transformer))})
     result = {}
     for name, rows in equations.items():
         native = _compile(rows,f"house_power_{name}",directory)

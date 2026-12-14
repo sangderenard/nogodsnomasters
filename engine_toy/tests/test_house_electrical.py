@@ -49,3 +49,19 @@ def test_native_feeder_and_room_card_keep_supply_and_breaker_limits(tmp_path):
     assert call("room",room_v=118.,room_card=1.,room_card_w=2000.,room_limit_a=15.)["room_trip"] == 1.
     only_bypass = call("meter", source=2., source_w=1500.,actual_utility_branch_w=240.,dt=15.)
     assert only_bypass["utility_kwh_next"] == pytest.approx(.001)
+
+    transformer = dict(primary_v=120.,secondary_nominal_v=12.,secondary_limit_a=2.,
+                       efficiency=.86,analog_amps=.12)
+    idle = call("transformer",**transformer)
+    working = call("transformer",**transformer,work_fraction=.5,field_bytes=33_554_432)
+    detailed = call("transformer",**transformer,work_fraction=.5,field_bytes=33_554_432,winding_card=1.)
+    assert 11. < idle["secondary_v"] < 12.
+    assert working["secondary_a"] > idle["secondary_a"]
+    assert working["secondary_load_ohm"] < idle["secondary_load_ohm"]
+    assert detailed["secondary_v"] < working["secondary_v"]
+    assert detailed["primary_w"] >= detailed["secondary_v"]*detailed["secondary_a"]
+    overloaded = call("transformer",**(transformer | {"analog_amps":4.}))
+    assert overloaded["secondary_a"] <= 2.
+    assert overloaded["secondary_v"] < 8.
+    off = call("transformer",**(transformer | {"primary_v":0.}))
+    assert off["secondary_v"] == off["secondary_a"] == off["primary_w"] == 0.
