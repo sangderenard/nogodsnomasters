@@ -30,10 +30,11 @@ THE CONTRACTS (this module's real content; the mesh carries them)
 
 The programmer sends native row jobs on LINK to Nodus's Turing compile host.
 The board supplies the pins, the source and its extraction contract. Nodus
-compiles and adopts the result on the programmer's canvas.
+compiles and adopts the result on the programmer's canvas. See CHIP_PROGRAMMER.md.
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -116,7 +117,6 @@ def route(source, target):
 
 STATUSES = ("blank", "source", "programmed", "verified", "adopted")
 LINK_PORT = 47711
-PREFIX, HOST_ID, LOAN_TICKS = "chipprog", 1, 36000
 
 
 @dataclass
@@ -188,13 +188,23 @@ class Programmer:
         return [replace(source, kind=target, status="programmed", stages=stages, artefact=artefact,
                         origin=source.origin or source.name) for _ in range(n)]
 
-    def burn(self, source, request, extraction_contract, *, jobs_dir, nodus_root, contract_id,
-             port=LINK_PORT, wait_s=600.):
+    def burn(self, source, request=None, extraction_contract=None, *, jobs_dir, nodus_root=None, contract_id,
+             port=LINK_PORT, wait_s=600., source_path=None, entry=None, batch=None, source_text=""):
         """Submit this chip's existing LLVM request to the powered Nodus programmer."""
         import json
 
         if source.kind not in ("python", "abstract-tensor"):
             raise ValueError(f"{source.name}: the native row job needs Python or AbstractTensor source")
+        if request is None:
+            place_job(jobs_dir, contract_id, entry=entry,
+                      inputs=[pin.name for pin in source.pins if pin.direction in ("in", "state")],
+                      outputs=[pin.name for pin in source.pins if pin.direction == "out"],
+                      batch=int(batch or source.batch), source_path=source_path, source_text=source_text)
+            result = submit(contract_id, jobs_dir, port=port or LINK_PORT, wait_s=wait_s)
+            if result["status"] != "adopted":
+                raise RuntimeError(f"burn {source.name}: {result['status']}: {result.get('error')}")
+            return replace(source, kind="row", status="adopted", stages=route(source.kind, "row"),
+                           artefact=str(Path(jobs_dir) / str(contract_id)), settings={**source.settings, "burn": result})
         _check_request(source, request)
         if type(contract_id) is not int or not 0 < contract_id < 2**64:
             raise ValueError("A programmer contract needs a positive uint64 identity")
@@ -210,7 +220,7 @@ class Programmer:
                    "allow_uncompiled": False}
         with request_file.open("x", encoding="utf-8") as handle:
             json.dump(request, handle, indent=2)
-        result = _submit(contract_id, product, Path(nodus_root), port, wait_s)
+        result = _submit(contract_id, product, Path(nodus_root) if nodus_root else NODUS_ROOT, port or LINK_PORT, wait_s)
         return replace(source, kind="row", status="adopted", stages=route(source.kind,"row"),
                        artefact=str(product), settings={**source.settings, "burn":result})
 
@@ -295,6 +305,112 @@ def _submit(contract_id, product, nodus_root, port, wait_s):
             not result.get("adoption",{}).get("plugin_loaded")):
         raise RuntimeError(f"Programmer contract {contract_id} did not load: {result}")
     return result
+
+
+# ---------------------------------------------------------------------
+#  RUNNING THE PROGRAMMER: Nodus's own machinery, nothing of ours in between
+#
+#  The controller chip is Nodus's Turing compile host (nodus/include/turing_compile_host_tool.h) attached to the
+#  machine's contract pair: its `<prefix>.market` row drives it on the canvas lane. The job memory is the host's
+#  job store (`<jobs>/<id>.request.json` in, product `<jobs>/<id>/` out). LINK is the canvas's contract port: a job
+#  is a contract id an engine submits there. The canvas is made by nodus tools/add_contract_port.py and run by
+#  nodus tools/run_canvas.py with the host attached.
+# ---------------------------------------------------------------------
+NODUS_ROOT = Path(__file__).resolve().parents[2] / "nodus"
+TURING_ROOT = Path(__file__).resolve().parents[2] / "Turing"
+PREFIX, HOST_ID, ENGINE_ID = "chipprog", 1, 7
+LOAN_TICKS = 36000          # market turns a compile may hold its loan: 10 minutes at 60 turns/s
+TENSOR_TYPE = "src.common.tensors.abstraction.AbstractTensor"
+#: the compile host's result codes (turing_compile_host_tool.h CompileStatus)
+HOST_STATUS = {1: "adopted", 2: "compiled-not-adopted", 3: "existing-product", 4: "emitted-not-built",
+               16: "request-missing", 17: "compile-failed", 18: "adopt-failed", 19: "cancelled"}
+
+
+def make_canvas(directory, *, prefix=PREFIX, port=LINK_PORT, loan_ticks=LOAN_TICKS) -> Path:
+    """The programmer's canvas, made by nodus tools/add_contract_port.py: its `<prefix> market` and
+    `<prefix> worker` rows and LINK, the contract port on `port`. Its job memory is `<directory>/jobs`."""
+    import subprocess
+    directory = Path(directory)
+    (directory / "jobs").mkdir(parents=True, exist_ok=True)
+    canvas = directory / "programmer.nodus.txt"
+    subprocess.run([sys.executable, str(NODUS_ROOT / "tools" / "add_contract_port.py"), "--out", str(canvas),
+                    "--prefix", prefix, "--capacity", "4", "--port", str(port), "--loan", str(loan_ticks)],
+                   cwd=NODUS_ROOT, check=True, stdout=subprocess.DEVNULL)
+    return canvas
+
+
+def run_argv(canvas, *, prefix=PREFIX, rate=60.0, python=None, ticks=None) -> list:
+    """The command that powers the programmer on: nodus tools/run_canvas.py with the compile host attached to
+    the machine's pair, adopting what it compiles. Its first stdout line names LINK's listen port."""
+    import shutil
+    jobs = Path(canvas).parent / "jobs"
+    python = python or shutil.which("python3") or sys.executable
+    argv = [python, str(NODUS_ROOT / "tools" / "run_canvas.py"), "--canvas", str(canvas), "--rate", str(rate),
+            "--acquire", f"{prefix}:4:{LOAN_TICKS}", "--compile-host", f"{prefix}:{HOST_ID}:{jobs}",
+            "--compile-adopt", "--compile-python", python, "--turing-root", str(TURING_ROOT)]
+    return argv + (["--ticks", str(int(ticks))] if ticks else [])
+
+
+def place_job(jobs_dir, contract_id: int, *, entry, inputs, outputs, batch=1, source_path="", source_text=""):
+    """Write contract `contract_id`'s compile request into the job memory (what LINK's PUT delivers): the row
+    compiler's request for `entry` (Turing AST ingest -> LLVM), each pin a float64 [batch] span, with its
+    extraction contract beside it."""
+    import json
+    import yaml
+    jobs = Path(jobs_dir)
+    jobs.mkdir(parents=True, exist_ok=True)
+    contract = yaml.safe_load((TURING_ROOT / "extraction_contracts" / "program_extraction.yaml").read_text())
+    contract["program_abi"] = {"records": {}, "bindings": [], "values": [
+        {"function": entry, "parameter": n, "storage": "span", "dtype": "float64", "rank": 1, "shape": [batch],
+         "python_type": TENSOR_TYPE} for n in inputs]}
+    contract_path = jobs / f"{contract_id}.contract.yaml"
+    contract_path.write_text(yaml.safe_dump(contract))
+    columns = [{"name": n, "role": "input", "dtype": "f64", "shape": [batch]} for n in inputs]
+    columns += [{"name": n, "role": "output", "dtype": "f64", "shape": [batch]} for n in outputs]
+    request = {"row_entry": entry, "columns": columns, "backend": "llvm", "output_dir": str(jobs / str(contract_id)),
+               "turing_root": str(TURING_ROOT), "extraction_contract": str(contract_path), "allow_uncompiled": False}
+    request.update({"source_text": source_text} if source_text else {"source_path": str(Path(source_path).resolve())})
+    path = jobs / f"{contract_id}.request.json"
+    path.write_text(json.dumps(request, indent=1))
+    return path
+
+
+def submit(contract_id: int, jobs_dir, *, port=LINK_PORT, wait_s=3600.0) -> dict:
+    """Press PROGRAM from the network: submit contract `contract_id` on LINK as an engine (nodus
+    tools/contract_service_peer.py EnginePeer) and wait for the compile host's result; returns its record
+    (`<jobs>/<id>/compile-host.result.json`) with `status` named."""
+    import json
+    import time
+    sys.path[:0] = [str(NODUS_ROOT / "tools"), str(NODUS_ROOT)]
+    from contract_service_peer import ROLE_ENGINE, EnginePeer, connect_loopback
+    got = {}
+
+    class _Producer:
+        def admitted(self, identifier):
+            got["admitted"] = identifier
+
+        def route(self, result):
+            got["result"] = result
+            return 1
+
+    engine = EnginePeer(connect_loopback(port, ROLE_ENGINE, ENGINE_ID), _Producer())
+    try:
+        if not engine.submit((int(contract_id), ENGINE_ID, 1, 0)):
+            raise RuntimeError(f"LINK refused contract {contract_id}")
+        t0 = time.monotonic()
+        while "result" not in got and engine.error is None and time.monotonic() - t0 < wait_s:
+            engine.poll()
+            time.sleep(0.05)
+    finally:
+        engine.close()
+    if engine.error is not None:
+        raise RuntimeError(f"LINK: {engine.error}")
+    if "result" not in got:
+        raise TimeoutError(f"contract {contract_id}: no result in {wait_s:.0f} s")
+    record_path = Path(jobs_dir) / str(contract_id) / "compile-host.result.json"
+    record = json.loads(record_path.read_text()) if record_path.exists() else {"status": got["result"][7]}
+    record["status"] = HOST_STATUS.get(int(record["status"]), str(record["status"]))
+    return record
 
 
 # ---------------------------------------------------------------------

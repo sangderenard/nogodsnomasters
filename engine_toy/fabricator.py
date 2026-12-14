@@ -587,17 +587,18 @@ def own_job(kind, board, *, machine=None):
     return job
 
 
-def own_boards(m, kind, *, circuit=None):
+def own_boards(m, kind, jobs=None, *, circuit=None):
     """Stand the machine's own controller and network boards inside its back, as a card cage does: the network
     board behind its RJ45, the jack on its component side facing the panel (the panel's jack is that jack's
     face), the controller beside it facing the bay, the 10-way ribbon between their J1 headers. The stand-in
-    network card goes."""
+    network card goes. `jobs`: (network, controller) laid out elsewhere, for a machine that isn't a fab machine
+    (the chip programmer)."""
     import board_layout as bl
     import fab_chips as fc
     import pcb
     from board_from_pcb import conductors
 
-    if circuit is None:
+    if circuit is None and jobs is None:
         circuit = {"etcher": fc.etcher_machine, "assembler": fc.assembler_machine}[kind]()
         wired = {reader for card in circuit.boards for trace in card.traces for reader in trace.readers}
         inputs = {pin.name for pin in circuit.chips()["firmware"].pins
@@ -609,14 +610,15 @@ def own_boards(m, kind, *, circuit=None):
             pin = "print_" if setting == "print" else setting
             if pin in inputs:
                 circuit.connectors.append(pcb.Connector(setting,f"firmware.{pin}",part.identity,"panel-control"))
-    pcb.plan(pcb.Bench([circuit]))
+    if circuit is not None:
+        pcb.plan(pcb.Bench([circuit]))
     port = next(p for p in m.parts if (p.attributes or {}).get("network_interface"))
     stand_in = f"{m.identity}.{port.attributes['network_interface']['port']}_"
     m.parts = [p for p in m.parts if not (p.identity.startswith(stand_in) and
                                           p.identity[len(stand_in):].split("_")[0] in
                                           ("board", "magnetics", "phy", "rest", "crystal", "cap"))]
-    net, ctl = (own_job(kind, card, machine=circuit) for card in ("network", "controller"))
-    for contact in circuit.panel_controls().values():
+    net, ctl = jobs if jobs is not None else (own_job(kind, card, machine=circuit) for card in ("network", "controller"))
+    for contact in circuit.panel_controls().values() if circuit is not None else ():
         chip = contact["chip"]
         pin = circuit.chips()[chip].pin(contact["pin"])
         for conductor in conductors(pin):
