@@ -1110,6 +1110,12 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         face = np.asarray(wall["reference_position"])-np.asarray(wall["box_axes"][2])*wall["body_half_extent_m"][2]
         document["blueprint_machine"]["wall_projector"] = {**video, "board": projector["identity"],
             "lens": lens["reference_position"], "target": face.tolist(), "half": wall["body_half_extent_m"][:2]}
+        projector_owner = projector["identity"].rsplit("/", 1)[0]
+        video_buffer, = (node for node in graph["nodes"]
+                         if node["identity"].startswith(projector_owner + "/") and
+                         node.get("pcb_machine", {}).get("name") == "video-buffer")
+        document["blueprint_machine"]["wall_projector"]["buffer"] = {
+            "board": video_buffer["identity"], "circuit": video_buffer["pcb_machine"]}
         document["fiber_backbone"] = [{"jacket": n["identity"], **n["optical_fiber"]}
                                       for n in graph["nodes"] if n.get("optical_fiber")]
         view_tools = {"camera", "geometry-filter"}

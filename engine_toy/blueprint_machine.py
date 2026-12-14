@@ -13,11 +13,11 @@ from house_trenches import floor_service_route
 from light_table_parts import _contact, _machine
 from light_table_scene import Placement, compose
 from room_parts import _box
+from video_buffer import VIDEO, buffer_board
 
 
 PIXELS = (3840, 2160)
 FIBER = pcb.Signal("i64", 1, 1, 60, "AbstractTensor")
-VIDEO = pcb.Signal("i64", 1, 1, 60, "AbstractTensor")
 
 
 def fiber_port(machine, name, at, normal, purpose):
@@ -146,6 +146,9 @@ def ceiling_projector():
                          [pcb.Connector("dvi", "video_rx.frame", f"{name}.dvi", "dvi-d")])
     box("input", (-.135,-.358,-.161), (.135,-.355,.032), "fr4-laminate",
         role="circuit-board", pcb_machine=asdict(design))
+    buffer = buffer_board()
+    box("buffer", (-.135,-.338,-.161), (-.075,-.335,-.101), "fr4-laminate",
+        role="circuit-board", pcb_machine=asdict(buffer))
     return machine
 
 
