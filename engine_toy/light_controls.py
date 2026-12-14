@@ -92,6 +92,13 @@ def panel(depth):
                 "black_anodize", role="control-knob", control_role="encoder", continuous_rotation=True, **attrs)
         else:
             part = lab.push_button(NAME,key,x,yy,face,attrs,half=(.012,.007,.0025))
+            if key == "source_priority":
+                part.material = "black_anodize"
+                part.attributes.update(shape="folded-sheet",sheet_path_m=[
+                    [-.011,-.001],[0.,.0025],[.011,.001]],sheet_thickness_m=.002,
+                    sheet_axis=[0.,1.,0.],sheet_half_length_m=.0065,
+                    sheet_u=[1.,0.,0.],sheet_v=[0.,0.,1.],
+                    control_role="switch",control_positions=["Intensity","Priority"])
         mesh.parts.append(part)
         controls.append(pcb.Connector(key,f"native.{key}",part.identity,"panel-control"))
         legend(key,label,x,yy-.018,.004)

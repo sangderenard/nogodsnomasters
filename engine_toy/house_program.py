@@ -201,6 +201,30 @@ def office_furnishings(width,back,front):
     )
 
 
+def wall_clock():
+    clock = _machine("wall-clock","House clock","Opens the house canvas and its timing controls.")
+    clock.parts.extend((
+        cbin._lathe("wall-clock.case",(0,0,0),(0,0,1),
+                    [(0,0),(0,.166),(.032,.166),(.037,.154),(.037,0)],
+                    "studio-oak",segments=64),
+        cbin._lathe("wall-clock.dial",(0,0,.038),(0,0,1),
+                    [(0,0),(0,.152),(.002,.152),(.002,0)],
+                    "white-enamel",role="control-button",control_role="momentary",
+                    control_label="House canvas",clock_control="open",segments=64),
+    ))
+    for mark in range(12):
+        angle = mark*math.pi/6
+        x,y = .128*math.sin(angle),.128*math.cos(angle)
+        clock.parts.append(cbin._lathe(f"wall-clock.mark_{mark}",(x,y,.040),(0,0,1),
+                            [(0,0),(0,.003),(.001,.003),(.001,0)],"black-nylon",segments=8))
+    for name, angle, length, breadth in (("hour",305,.071,.006),("minute",48,.109,.003)):
+        direction = np.array((math.sin(math.radians(angle)),math.cos(math.radians(angle)),0.))
+        across = np.array((direction[1],-direction[0],0.))
+        clock.parts.append(cbin._box(f"wall-clock.{name}",direction*length/2+(0,0,.043),
+                       (breadth,length/2,.0015),np.asarray((across,direction,(0,0,1))),"black-nylon"))
+    return clock
+
+
 def vestibule(width,back,front,height):
     shell=_machine("vestibule-shell","Vestibule shell","Weather lobby with a street-facing door.")
     shell.parts.append(_box("vestibule-shell.floor",(0,-.15,back),(width,0,front),"studio-oak"))
@@ -225,6 +249,7 @@ def vestibule(width,back,front,height):
     parts=[Placement("shell",shell,(0,0,0)),Placement("front_door",door,(x+1.04,0,front),yaw(math.pi)),
            Placement("light",room_light("vestibule"),(width/2,height,(back+front)/2)),
            Placement("decoration",decoration,(0,0,0)),
+           Placement("clock",wall_clock(),(width,1.83,back+2.04),yaw(-math.pi/2)),
            Placement("east_settee",parlor_seat("parlor-settee",1.44),(width-.40,0,sofa_z),yaw(-math.pi/2))]
     if width>=2.75:
         parts.append(Placement("west_settee",parlor_seat("parlor-settee",1.44),(.40,0,sofa_z),yaw(math.pi/2)))
