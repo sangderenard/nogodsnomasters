@@ -210,7 +210,8 @@ def wall_clock():
         cbin._lathe("wall-clock.dial",(0,0,.038),(0,0,1),
                     [(0,0),(0,.152),(.002,.152),(.002,0)],
                     "white-enamel",role="control-button",control_role="momentary",
-                    control_label="House canvas",clock_control="open",segments=64),
+                    control_label="House canvas",clock_control="open",segments=64,
+                    front_control_face=True,box_axes=np.eye(3).tolist()),
     ))
     for mark in range(12):
         angle = mark*math.pi/6
