@@ -348,26 +348,34 @@ def available_solar_inputs(document, *, sun_elevation_deg, sun_azimuth_deg, ambi
 def _branch_outlets(document,grade,panels,breakers):
     rooms=document["rooms"]
     outlet_rooms=("photo_studio","dark_studio","kitchen","living_room","bedroom_west",
-                  "bedroom_east","master_bedroom","garage","office","vestibule","master_bath","clinical_lab")
+                  "bedroom_east","master_bedroom","garage","office","vestibule","master_bath","clinical_lab",
+                  "exterior")
     upper={"bedroom_west","bedroom_east","master_bedroom","master_bath"}
     ridge,_=ridge_datum(document)
     placements,connections=[],[]
     for index,name in enumerate(outlet_rooms):
-        if name not in rooms:
+        if name not in rooms and name!="exterior":
             continue
-        x,y,_=rooms[name]["at_m"]
-        width=rooms[name]["size_m"][0]
-        if name=="photo_studio":
+        if name=="exterior":
+            x,_,z=panels["studio-panel"]
+            y=grade
+            xyz=np.array((x-.13,grade+.52,z+.71))
+            turn=yaw(-math.pi/2)
+        elif name=="photo_studio":
+            x,y,_=rooms[name]["at_m"]
             xyz=np.array((x,y+.46,.90))
             turn=yaw(math.pi/2)
-        elif name=="vestibule":
-            xyz=np.array((x+width,y+.46,rooms[name]["at_m"][2]+.64))
-            turn=yaw(-math.pi/2)
         else:
+            x,y,z=rooms[name]["at_m"]
+            width=rooms[name]["size_m"][0]
             wall_z={"kitchen":-1.28,"bedroom_east":-2.37,"bedroom_west":-2.37,
                     "office":4.48,"clinical_lab":-2.16}.get(name,-3.56)
-            xyz=np.array((x+width*.76,y+.46,wall_z))
-            turn=np.eye(3)
+            if name=="vestibule":
+                xyz=np.array((x+width,y+.46,z+.64))
+                turn=yaw(-math.pi/2)
+            else:
+                xyz=np.array((x+width*.76,y+.46,wall_z))
+                turn=np.eye(3)
         outlet=recessed_box(entries=("top",))
         for part in outlet.parts:
             part.attributes["home_room"]=name
