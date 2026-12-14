@@ -227,7 +227,7 @@ def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, li
     doc.update(identity="laser-product-studio", label="Dark laser and light-table studio", automation=False,
                dark_studio_lighting={"mode":lighting,"bench_laser_nm":532,"visibility_nm":594,
                                      "modes":["laser","utility","off"]},
-               room={"size_m":[DARK_WIDTH,height,DARK_DEPTH], "level":"ground",
+               room={"size_m":[DARK_WIDTH,height,DARK_DEPTH],"back_m":DARK_BACK, "level":"ground",
                      "contents":[item.name for item in place]}, sensor_signal="Studio optical sensor")
     return AssembledMachine(doc["identity"],doc["label"],"Felt-lined optics bench with the canonical Studio laser and sensor.",doc)
 

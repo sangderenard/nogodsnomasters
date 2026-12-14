@@ -207,7 +207,7 @@ def _lab_arbor(machine,deck):
             machine.lines.append(_contact(f"{lath.identity}.fixed_{row}",lath.identity,rafter.identity))
 
 
-def gardens(site,building,front_x,front_door_z,lab,drive_outer_x):
+def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=None):
     """Enclose two side courtyards between the front approach and the rear garden."""
     a,b,c,d=site
     x0,x1,z0,z1=building
@@ -262,6 +262,18 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x):
     for name,x in (("west",west_gate),("east",east_gate)):
         _path(machine,f"{name}_rear",[(x,divider),(x,rear_cross),(center_x,rear_cross)],1.36,"private_garden")
     _path(machine,"private_lawn_walk",[(center_x,rear_cross),(center_x,c+1.40)],1.34,"private_garden")
+    if shed_xz is not None:
+        from garden_shed import DEPTH, DOOR_HEIGHT, DOOR_WIDTH, DOOR_X
+
+        x, z = shed_xz
+        door_x = x + DOOR_X
+        for name, threshold, outside in (("rear",z,z-.69), ("front",z+DEPTH,z+DEPTH+.69)):
+            _path(machine,f"shed_{name}_approach",[(center_x,outside),(door_x,outside)],
+                  1.40,"private_garden")
+            gates.append({"id":f"garden_shed_{name}", "center_xz_m":[door_x,threshold],
+                          "from_zone":"private_garden", "to_zone":"garden_shed",
+                          "clear_m":DOOR_WIDTH-.05, "height_m":DOOR_HEIGHT,
+                          "door_prefix":f"garden_shed/shell/garden-shed.{name}_door."})
 
     # The two gardens occupy the flanks of the house. The rear is private lawn.
     parterre_left=lo+1.45

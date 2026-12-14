@@ -220,7 +220,7 @@ def domestic_room(name,width,*,height=2.76,back=HOUSE_BACK,front=HOUSE_FRONT,
         parts.append(Placement("bed",bed(width=bed_width),(width*.55,0,1.36)))
     parts.extend(furnishings)
     return assembled(name,name.replace("-"," ").title(),parts,
-                     room={"level":level,"size_m":[width,height,front-back],"contents":[p.name for p in parts]})
+                     room={"level":level,"size_m":[width,height,front-back],"back_m":back,"contents":[p.name for p in parts]})
 
 
 def bed(width=1.43,length=2.05):
@@ -295,7 +295,7 @@ def bathroom(width,back,front,*,height=2.76,window="clerestory",interfaces=()):
     parts=[Placement("shell",shell,(0,0,0)),Placement("fixtures",fixtures,(0,0,0)),
            Placement("ceiling_light",room_light("bathroom"),(width*.48,height,(back+front)/2))]
     return assembled("bathroom","Bathroom",parts,
-                     room={"level":"ground","size_m":[width,height,front-back],"contents":[p.name for p in parts]})
+                     room={"level":"ground","size_m":[width,height,front-back],"back_m":back,"contents":[p.name for p in parts]})
 
 
 def room_light(name, *, power=.56):
@@ -403,7 +403,7 @@ def garage(width,height=2.76,back=HOUSE_BACK,front=HOUSE_FRONT,*,door_pose="clos
     parts=[Placement("shell",shell,(0,0,0)),Placement("yard_door",sectional_garage_door(door_pose),(width,0,0)),
            Placement("shop_light",shop_light(model="8ft-2tube",drop_feet=.19,power=.66),(width*.46,height,.64)),
            *furnishings]
-    return assembled("garage","Garage",parts,room={"level":"ground","size_m":[width,height,front-back],
+    return assembled("garage","Garage",parts,room={"level":"ground","size_m":[width,height,front-back],"back_m":back,
                       "contents":[p.name for p in parts],"yard_exit_direction":[1,0,0]})
 
 

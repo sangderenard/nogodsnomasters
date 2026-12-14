@@ -6,6 +6,7 @@ metre frame. A floor-plan consumer uses the XZ projection of these same records.
 """
 import argparse
 import json
+import math
 from collections import defaultdict
 from pathlib import Path
 
@@ -74,7 +75,7 @@ STATIC_PARTS=(
     "generator/drain_floor/","generator/service_chase/","water/water-service.body",
     "bedroom_west/bed/","bedroom_east/bed/","garage/shell/","studio_portal/frame/",
     "master_bedroom/","master_bath/","office/","office_entry/","vestibule/","master_entry/frame/",
-    "rumpus_room/","clinical_lab/","cellar/","driveway_wall/","service_trenches/",
+    "rumpus_room/","clinical_lab/","cellar/","driveway_wall/","service_trenches/","garden_shed/shell/",
     "rumpus_entry/frame/","clinical_entry/frame/","cellar_entry/frame/","stairwell/workbench/",
     "stairwell/fridge_freezer/","stairwell/chest_freezer/","water/laundry-sink.",
     "dark_entry/frame/","stair_portal/frame/","bathroom_entry/frame/","kitchen_entry/frame/",
@@ -144,7 +145,7 @@ def _collision_boxes(nodes):
                         {"door-leaf","door-panel","room-wall","exterior-wall","garden-wall","gate-post",
                          "lab-structural-deck","sculpture-plinth","arbor-post","arbor-girder","arbor-rafter","arbor-lath",
                          "yard-bin","garden-tool-rack"}
-                        or node.get("house_item"))):
+                        or node.get("house_item") or node.get("edited_terrain"))):
             continue
         yield {"part":name,"center_m":node["reference_position"],"half_extent_m":half,
                "axes":node.get("box_axes",np.eye(3).tolist()),
@@ -223,7 +224,7 @@ def house_walk(graph):
     for gate in garden.get("gateways",()):
         x,z=gate["center_xz_m"]
         y=graph["site"]["grade_y_m"]
-        prefix=f'estate_garden/garden.{gate["id"]}.'
+        prefix=gate.get("door_prefix",f'estate_garden/garden.{gate["id"]}.')
         link(gate["id"],gate["from_zone"],gate["to_zone"],[x,y,z],[0,0,1],
              gate["clear_m"],gate["height_m"],door=_door_data(nodes,prefix))
     for opening in garden.get("side_openings",()):
@@ -290,6 +291,8 @@ def house_walk(graph):
     walk={"schema":"engine-toy.house-walk-v1","frame":{"unit":"m","up":"Y","plan_axes":["X","Z"]},
           "floor_surfaces":floors,"connections":links,"collision_boxes":list(_collision_boxes(nodes)),
           "spawn":{"floor":"rear_path","position_m":entry["approaches_m"][0]}}
+    if terrain := [_surface(node) for node in nodes.values() if node.get("edited_terrain")]:
+        walk["terrain_surfaces"] = terrain
     walk["room_contracts"]={name:{"floor_parts":[surface["part"] for surface in surfaces],
           "interfaces":[connection["id"] for connection in links if name in (connection["from"],connection["to"])],
           "parent":{"laundry":"stairwell","entry_gallery":"stairwell","master_bath":"master_bedroom"}.get(name,"house")}
@@ -343,6 +346,8 @@ def house_cameras(walk, *, overhead_azimuth=32., overhead_elevation=52., overhea
 
 
 def main():
+    from dataclasses import replace
+
     from building_parts import studio_cutaway, studio_house
     from house_config import HousePlan
 
@@ -353,11 +358,54 @@ def main():
     parser.add_argument("--blueprint",type=Path,help="write a vector floor plan from the same house graph")
     parser.add_argument("--plan",type=Path,help="build the house from a JSON recipe")
     parser.add_argument("--clip-depth",type=float,help="cutaway depth in metres from the front facade")
+    parser.add_argument("--move-wall", nargs=3, action="append", default=[],
+                        metavar=("ROOM", "FACE", "METRES"), help="push a supported wall outward by a signed distance")
+    parser.add_argument("--expand-lot", action="store_true", help="extend the front setback if the vestibule needs space")
+    parser.add_argument("--expand-room", action="store_true", help="expand a supported east wall to fit furniture")
+    parser.add_argument("--wall-finish", nargs=2, action="append", default=[],
+                        metavar=("ROOM", "MATERIAL"), help="change a room's wall finish")
+    parser.add_argument("--place", nargs=7, action="append", default=[],
+                        metavar=("ROOM", "NAME", "FURNITURE", "X", "Y", "Z", "YAW"),
+                        help="place or move furniture using room-local metres and yaw in degrees")
+    parser.add_argument("--save-plan", type=Path, help="save the validated recipe after exporting the walk map")
+    parser.add_argument("--grade", nargs=4, type=float, action="append", default=[],
+                        metavar=("X", "Z", "RADIUS", "RISE"), help="raise or lower the lawn in world metres")
+    parser.add_argument("--erode", type=int, help="thermal erosion passes over edited lawn")
+    parser.add_argument("--dig", nargs=3, action="append", default=[], metavar=("X","Z","STEPS"),
+                        help="raise or lower one half-metre lawn cell by signed 12.5 cm steps")
+    parser.add_argument("--garden-programmer",choices=("none","shelf","wall"), help="add the two-door garden shed")
+    parser.add_argument("--garden-slots",type=int, help="number of PCB slots in the shared sprinkler programmer")
+    parser.add_argument("--garden-card",type=int,action="append",help="set the populated slots (repeatable)")
+    card_changes = parser.add_argument_group("Edit the saved programmer")
+    card_changes.add_argument("--install-garden-card",type=int,action="append",default=[],metavar="SLOT")
+    card_changes.add_argument("--remove-garden-card",type=int,action="append",default=[],metavar="SLOT")
     args=parser.parse_args()
-    plan=HousePlan(**json.loads(args.plan.read_text(encoding="utf-8-sig"))) if args.plan else None
+    plan=HousePlan.load(args.plan) if args.plan else HousePlan()
+    for room, face, distance in args.move_wall:
+        plan = plan.move_wall(room, face, float(distance), expand_lot=args.expand_lot)
+    if args.wall_finish:
+        finishes = dict(plan.finishes)
+        for room, material in args.wall_finish:
+            finishes[room] = {**finishes.get(room, {}), "walls": material}
+        plan = replace(plan, finishes=finishes)
+    for room, name, furniture, x, y, z, yaw_deg in args.place:
+        plan = plan.place_furniture(room, name, furniture, [float(x), float(y), float(z)],
+                                    float(yaw_deg), expand_room=args.expand_room)
+    blocks = [((math.floor(float(x)*2)+.5)*.5, (math.floor(float(z)*2)+.5)*.5, .25,
+               int(steps)*.125, "block") for x,z,steps in args.dig]
+    if args.grade or blocks:
+        plan = replace(plan, terrain_brushes=(*plan.terrain_brushes, *args.grade, *blocks))
+    if args.erode is not None:
+        plan = replace(plan, terrain_erosion_passes=args.erode)
+    plan = replace(plan, **{key: value for key, value in
+                   (("garden_programmer",args.garden_programmer),("garden_slots",args.garden_slots),
+                    ("garden_cards",args.garden_card)) if value is not None})
+    for slot in args.remove_garden_card:
+        plan = plan.seat_garden_card(slot,installed=False)
+    for slot in args.install_garden_card:
+        plan = plan.seat_garden_card(slot,installed=True)
     if args.clip_depth is not None:
-        from dataclasses import replace
-        plan=replace(plan or HousePlan(),clip_depth_m=args.clip_depth)
+        plan=replace(plan,clip_depth_m=args.clip_depth)
     build=studio_cutaway if args.cutaway or args.clip_depth is not None else studio_house
     options={} if args.garage_pose is None else {"garage_pose":args.garage_pose}
     data=house_walk(build(plan=plan,**options).document)
@@ -365,6 +413,8 @@ def main():
     if args.blueprint:
         from house_blueprint import blueprint
         args.blueprint.write_text(blueprint(data),encoding="utf-8")
+    if args.save_plan:
+        plan.save(args.save_plan)
 
 
 if __name__=="__main__":

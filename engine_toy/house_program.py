@@ -255,7 +255,7 @@ def vestibule(width,back,front,height):
     if width>=2.75:
         parts.append(Placement("west_settee",parlor_seat("parlor-settee",1.44),(.40,0,sofa_z),yaw(math.pi/2)))
     return assembled("vestibule","Vestibule",parts,
-                     room={"size_m":[width,height,front-back],"level":"ground","contents":[p.name for p in parts]})
+                     room={"size_m":[width,height,front-back],"back_m":back,"level":"ground","contents":[p.name for p in parts]})
 
 
 def ensuite(width,depth,height):
@@ -301,7 +301,7 @@ def ensuite(width,depth,height):
     parts=[Placement("shell",m,(0,0,0)),Placement("entry",door,(door_left+1.04,0,depth),yaw(math.pi)),
            Placement("light",room_light("ensuite"),(width/2,height,depth/2))]
     return assembled(m.identity,m.label,parts,
-                     room={"size_m":[width,height,depth],"level":"upper","contents":[p.name for p in parts]})
+                     room={"size_m":[width,height,depth],"back_m":0.,"level":"upper","contents":[p.name for p in parts]})
 
 
 def front_drive(machine,garage_edge,grade,east_setback,front_z):

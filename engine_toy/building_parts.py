@@ -9,6 +9,8 @@ from house_trenches import install_trenches
 from hot_light_parts import fresnel
 from house_config import HousePlan, customize_room
 from house_program import (basement_program, ensuite, front_drive, office_furnishings, vestibule)
+from house_terrain import graded_heights, yard_tiles
+import numpy as np
 from house_lab import dyno_train, lab_rack_row, pit_bounds
 from house_parts import (
     FLOOR_DEPTH, HOUSE_BACK, HOUSE_FRONT, add_room_wall, bathroom, bedroom_partition, domestic_room,
@@ -288,7 +290,7 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False):
     pedestal.parts.append(_box("underlight-stand.post",(-.024,.045,-.030),(.024,.24,.030),"aluminium"))
     placements.append(Placement("underlight_support",pedestal,(3.12,0,1.60)))
     return _assembled("marble-photo-studio", "Marble Studio photo room", compose(placements),
-                      room={"size_m": [width,height,depth], "level": "ground",
+                      room={"size_m": [width,height,depth], "back_m": 0., "level": "ground",
                             "contents": [placement.name for placement in placements]})
 
 
@@ -318,7 +320,7 @@ def assemble_rooms(placements):
     return _assembled("studio-cutaway-building", "Marble Studio building cutaway", document, rooms=rooms)
 
 
-def yard_ground(bounds, site, lab, pond):
+def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0, irrigation_plot=None):
     """Place grade-height lawns around the footprint and across its rear recesses."""
     x0,x1,z0,z1=bounds
     a,b,c,d=site
@@ -344,12 +346,43 @@ def yard_ground(bounds, site, lab, pond):
                 ("pond_n",xlo,xhi,back,zlo),("pond_s",xlo,xhi,zhi,face)) if u<v and p<q)
         else:
             drained.append((name,left,right,back,face))
+    if irrigation_plot is not None:
+        px0, pz0 = irrigation_plot
+        px1, pz1 = px0 + 7, pz0 + 3
+        grade = graded_heights(px0+.25+np.arange(14)*.5, pz0+.25+np.arange(6)*.5,
+                               terrain_brushes, erosion_passes, .5)
+        lawn = []
+        for name, left, right, back, face in drained:
+            if left <= px0 < px1 <= right and back <= pz0 < pz1 <= face:
+                lawn.extend((f"{name}_{edge}", u, v, p, q) for edge, u, v, p, q in (
+                    ("plot_w", left, px0, back, face), ("plot_e", px1, right, back, face),
+                    ("plot_n", px0, px1, back, pz0), ("plot_s", px0, px1, pz1, face),
+                ) if u < v and p < q)
+                for z in range(6):
+                    for x in range(14):
+                        x0, z0 = px0 + x*.5, pz0 + z*.5
+                        zone = 1 + x//2 + 7*(z//2)
+                        top = float(grade[x,z])-.006
+                        m.parts.append(_box(f"house-site.irrigation_{x}_{z}",
+                                            (x0,top-.54,z0), (x0+.5,top,z0+.5), "yard-subsoil",
+                                            role="yard-grade", edited_terrain=True, irrigation_zone=zone))
+            else:
+                lawn.append((name, left, right, back, face))
+        if not any(part.attributes.get("irrigation_zone") for part in m.parts):
+            raise ValueError("The garden shed needs a clear irrigation plot")
+        drained = lawn
     for name,left,right,back,face in drained:
-        m.parts.append(_box(f"house-site.{name}_turf",(left,-.023,back),(right,-.006,face),"yard-turf",
-                            role="yard-grade"))
-        if not name.startswith("front") and name!="studio_front_recess":
-            m.parts.append(_box(f"house-site.{name}_soil",(left,-.18,back),(right,-.023,face),"yard-subsoil",
-                                role="yard-soil"))
+        tiles = list(yard_tiles(left, right, back, face, terrain_brushes, erosion_passes))
+        for index, (x0, x1, z0, z1, rise) in enumerate(tiles):
+            tile = name if len(tiles) == 1 else f"{name}_{index}"
+            edited = len(tiles) != 1 or rise != 0
+            attributes = {"edited_terrain": True} if edited or irrigation_plot is not None else {}
+            bottom = rise - .023
+            m.parts.append(_box(f"house-site.{tile}_turf",(x0,bottom,z0),(x1,rise-.006,z1),
+                                "yard-turf",role="yard-grade",**attributes))
+            if not name.startswith("front") and name!="studio_front_recess":
+                m.parts.append(_box(f"house-site.{tile}_soil",(x0,min(-.18,bottom-.157),z0),
+                                    (x1,bottom,z1),"yard-subsoil",role="yard-soil"))
     m.document={"lot_m":[[a,c],[b,c],[b,d],[a,d]],"grade_y_m":GRADE}
     return m
 
@@ -428,8 +461,21 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
     ))
     drive=front_drive(foundation,extent,GRADE,plan.setbacks_m[1],lot[3])
     drive_outer_x=entry_x+drive[-1][0]+min(1.43,.39*plan.setbacks_m[1])
-    courtyards=gardens(lot,grounds,street_path_x,facade_z,deck,drive_outer_x)
-    site=yard_ground(grounds,lot,deck,courtyards.document["pond_xz_m"])
+    shed_placement = ()
+    shed_xz = None
+    if plan.garden_programmer != "none":
+        from garden_shed import DEPTH, WIDTH, garden_shed
+
+        shed_xz = ((grounds[0]+grounds[1])/2+2.15, lot[2]+3.15)
+        x, z = shed_xz
+        if x + WIDTH + .7 + 7 > lot[1] - .5 or z + DEPTH + 1.4 >= grounds[2] - 1.62:
+            raise ValueError("The private garden needs clear space around both shed doors")
+        shed_placement = (Placement("garden_shed", garden_shed(wall_programmer=plan.garden_programmer=="wall",
+                            slots=plan.garden_slots,populated=plan.garden_cards), (x,GRADE,z)),)
+    courtyards=gardens(lot,grounds,street_path_x,facade_z,deck,drive_outer_x,shed_xz=shed_xz)
+    site=yard_ground(grounds,lot,deck,courtyards.document["pond_xz_m"],
+                     terrain_brushes=plan.terrain_brushes,erosion_passes=plan.terrain_erosion_passes,
+                     irrigation_plot=(x + WIDTH + .7, z) if shed_xz is not None else None)
     site.document["driveway_centerline_xz_m"]=[[x+entry_x,z] for x,z in drive]
     site.document["garden"]=courtyards.document
     white=("house-plaster","house-plaster")
@@ -507,6 +553,7 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         Placement("foundation_and_yard",foundation,(entry_x,0,0)),
         Placement("site",site,(0,GRADE,0)),
         Placement("estate_garden",courtyards,(0,GRADE,0)),
+        *shed_placement,
         Placement("studio_wing_roof",pitched_roof(width=master_x-CUTAWAY_DIVIDER,back=HOUSE_BACK,front=HOUSE_FRONT,
                   rise=1.03,section_front=2.55,overhang=plan.roof_overhang,material=plan.roof_material),
                   (CUTAWAY_DIVIDER,GRADE+STUDIO_HEIGHT+.13,0)),

@@ -36,7 +36,7 @@ def catalogue(output, plans):
         street_cursor+=width+2
         (output/f"{identity}.svg").write_text(blueprint(walk),encoding="utf-8")
         (output/f"{identity}-walk.json").write_text(json.dumps(walk,indent=2)+"\n",encoding="utf-8")
-        (output/f"{identity}-recipe.json").write_text(json.dumps(asdict(plan),indent=2)+"\n",encoding="utf-8")
+        plan.save(output/f"{identity}-recipe.json")
         (output/f"{identity}-inventory.json").write_text(json.dumps(inventory,indent=2)+"\n",
                                                         encoding="utf-8")
     (output/"lots.json").write_text(json.dumps({"lots":[{k:v for k,v in lot.items()
@@ -177,7 +177,7 @@ def main():
     parser.add_argument("--plan",type=Path,action="append",help="JSON recipe, one per lot")
     args=parser.parse_args()
     if args.plan:
-        plans=[HousePlan(**json.loads(path.read_text(encoding="utf-8-sig"))) for path in args.plan]
+        plans=[HousePlan.load(path) for path in args.plan]
     else:
         plans=[
             HousePlan(),

@@ -1,7 +1,12 @@
 """Serializable dimensions, finishes and furnishings for the studio house."""
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
+import json
 from math import isfinite, radians
+from pathlib import Path
 import re
+from tempfile import NamedTemporaryFile
+
+import numpy as np
 
 from house_parts import WINDOW_STYLES, bed, bookcase, dining_table
 from light_table_scene import Placement, compose, yaw
@@ -16,6 +21,12 @@ ROOM_SHELLS = {"bathroom","kitchen","living_room","bedroom_west","bedroom_east",
                "rumpus_room","clinical_lab","cellar","office","vestibule","master_bath"}
 FURNISHABLE = ROOM_SHELLS|{"photo_studio","dark_studio"}
 LABEL = re.compile(r"[a-z][a-z0-9_-]*\Z")
+MOVABLE_WALLS = {
+    ("kitchen", "east"): "kitchen_width",
+    ("living_room", "east"): "living_width",
+    ("garage", "east"): "garage_width",
+    ("vestibule", "front"): "vestibule_depth",
+}
 
 
 @dataclass(frozen=True)
@@ -45,6 +56,11 @@ class HousePlan:
     finishes: dict = field(default_factory=dict)
     items: dict = field(default_factory=dict)
     omit_beds: tuple = ()
+    terrain_brushes: tuple = ()
+    terrain_erosion_passes: int = 0
+    garden_programmer: str = "none"
+    garden_slots: int = 4
+    garden_cards: tuple = (1,)
 
     def __post_init__(self):
         for key,minimum in (("kitchen_width",3.23),("living_width",4.65),("stair_width",1.32),
@@ -76,6 +92,21 @@ class HousePlan:
             raise ValueError("A customization names a room outside its supported options")
         if set(self.omit_beds)-{"bedroom_west","bedroom_east","master_bedroom"}:
             raise ValueError("Standard beds can only be removed from bedrooms")
+        if type(self.terrain_erosion_passes) is not int or not 0 <= self.terrain_erosion_passes <= 64:
+            raise ValueError("Terrain erosion accepts 0 to 64 passes")
+        if self.garden_programmer not in {"none", "shelf", "wall"}:
+            raise ValueError("The garden programmer mount is none, shelf or wall")
+        if type(self.garden_slots) is not int or not 1 <= self.garden_slots <= 20:
+            raise ValueError("The garden programmer accepts 1 to 20 slots")
+        if any(type(i) is not int or not 1 <= i <= self.garden_slots for i in self.garden_cards):
+            raise ValueError("A garden card needs a slot in the programmer")
+        if len(set(self.garden_cards)) != len(self.garden_cards):
+            raise ValueError("Only one garden card fits in each slot")
+        for x, z, radius, rise, *shape in self.terrain_brushes:
+            if not all(isfinite(value) for value in (x, z, radius, rise)) or radius <= 0:
+                raise ValueError("A terrain brush needs a finite position, positive radius and signed rise")
+            if shape and shape != ["block"]:
+                raise ValueError("Unknown terrain brush shape")
         for finishes in self.finishes.values():
             if finishes.keys()-{"floor","walls","ceiling"} or set(finishes.values())-BRIDGE.keys():
                 raise ValueError("Finishes must name a room surface and a Machine Sim material")
@@ -93,6 +124,78 @@ class HousePlan:
 
     def window(self, slot, default="twin"):
         return self.windows.get(slot,default)
+
+    @classmethod
+    def load(cls, path):
+        return cls(**json.loads(Path(path).read_text(encoding="utf-8-sig")))
+
+    def save(self, path):
+        path = Path(path)
+        payload = json.dumps(asdict(self), indent=2, allow_nan=False) + "\n"
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                delete=False) as temporary:
+            pending = Path(temporary.name)
+            try:
+                temporary.write(payload)
+                temporary.close()
+                pending.replace(path)
+            finally:
+                pending.unlink(missing_ok=True)
+
+    def move_wall(self, room, face, distance_m, *, expand_lot=False):
+        """Move an authored dimension outward by a signed distance."""
+        dimension = MOVABLE_WALLS.get((room, face))
+        if dimension is None:
+            raise ValueError(f"The {room} {face} wall has no movable dimension")
+        value = getattr(self, dimension) + distance_m
+        changes = {dimension: value}
+        if dimension == "vestibule_depth" and expand_lot and isfinite(value):
+            west, east, rear, front = self.setbacks_m
+            changes["setbacks_m"] = (west, east, rear, max(front, value + .30))
+        return replace(self, **changes)
+
+    def seat_garden_card(self, slot, *, installed):
+        if type(slot) is not int or not 1 <= slot <= self.garden_slots:
+            raise ValueError("A garden card needs a slot in the programmer")
+        cards = set(self.garden_cards)
+        if installed:
+            cards.add(slot)
+        else:
+            cards.discard(slot)
+        return replace(self, garden_cards=tuple(sorted(cards)))
+
+    def place_furniture(self, room, name, machine, at_m, yaw_deg, *, expand_room=False):
+        rooms = dict(self.items)
+        items = list(rooms.get(room, ()))
+        furniture = {"name": name, "machine": machine, "at_m": at_m, "yaw_deg": yaw_deg}
+        for index, item in enumerate(items):
+            if item["name"] == name:
+                furniture = {**item, **furniture}
+                items[index] = furniture
+                break
+        else:
+            items.append(furniture)
+        rooms[room] = items
+        plan = replace(self, items=rooms)
+        if not expand_room:
+            return plan
+
+        dimension = MOVABLE_WALLS.get((room, "east"))
+        if dimension is None:
+            return plan
+        width = getattr(plan, dimension)
+        nodes = _placed_furniture(furniture)["nodes"]
+        right = max(node["reference_position"][0] + _box_reach(node)[0] for node in nodes)
+        return plan.move_wall(room, "east", right - width) if right > width else plan
+
+
+def _placed_furniture(item):
+    machine = FURNITURE[item["machine"]]()
+    return compose([Placement(item["name"], machine, item["at_m"], yaw(radians(item.get("yaw_deg", 0))))])
+
+
+def _box_reach(node):
+    return np.asarray(node["body_half_extent_m"]) @ np.abs(node["box_axes"])
 
 
 def customize_room(placement, plan):
@@ -115,9 +218,15 @@ def customize_room(placement, plan):
         identity=item["name"]
         if identity in contents:
             raise ValueError(f"{name} already has an item named {identity}")
-        machine=FURNITURE[item["machine"]]()
-        placed=compose([Placement(identity,machine,item["at_m"],yaw(radians(item.get("yaw_deg",0))))])
+        placed = _placed_furniture(item)
+        width, height, depth = room["size_m"]
+        back = room["back_m"]
+        lower, upper = np.array((0., 0., back)), np.array((width, height, back + depth))
         for node in placed["nodes"]:
+            center = np.asarray(node["reference_position"])
+            reach = _box_reach(node)
+            if np.any(center - reach < lower - 1e-9) or np.any(center + reach > upper + 1e-9):
+                raise ValueError(f"{name}/{identity} crosses a wall, floor or ceiling")
             node["house_item"]=identity
             if "material" in item:
                 node["material"]=item["material"]
