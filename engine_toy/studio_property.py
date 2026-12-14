@@ -97,7 +97,11 @@ def _face_controls(nodes, meshes, *, board_controls=None):
         owner = node["identity"].rpartition("/")[0]
         origin = np.asarray(node["reference_position"])
         if node.get("front_control_face") or display in ("blueprint-projection", "house-blueprint"):
-            explicit = np.asarray(node.get("box_axes", np.eye(3)))
+            if "lathe_axis" in node:
+                normal, up = np.asarray(node["lathe_axis"]), np.asarray(node["lathe_u"])
+                explicit = np.array((np.cross(up, normal), up, normal))
+            else:
+                explicit = np.asarray(node.get("box_axes", np.eye(3)))
             _, origin, size = faces.get(owner, (explicit, origin, node["body_half_extent_m"]))
             faces[owner] = explicit, origin, size
         elif node.get("hull") == "front-panel":

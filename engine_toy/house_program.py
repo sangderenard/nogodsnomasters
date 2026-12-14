@@ -211,7 +211,7 @@ def wall_clock():
                     [(0,0),(0,.152),(.002,.152),(.002,0)],
                     "white-enamel",role="control-button",control_role="momentary",
                     control_label="House canvas",clock_control="open",segments=64,
-                    front_control_face=True,box_axes=np.eye(3).tolist()),
+                    front_control_face=True),
     ))
     for mark in range(12):
         angle = mark*math.pi/6
