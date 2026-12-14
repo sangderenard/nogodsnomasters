@@ -47,12 +47,20 @@ def _device(identity, label, units, colour):
     return machine
 
 
-def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="standard"):
+def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="standard", extensions=()):
     from blueprint_machine import FIBER, fiber_port
     name = machine.identity
     chip = pcb.Chip("native", "nodus", tuple(pcb.Pin(pin, flow, FIBER) for pin, flow, _ in ports)+tuple(settings),
                     source=tool, settings={"prototype": True})
-    circuit = pcb.Machine(name, [pcb.Board("main", [chip], rules=rules)], [
+    traces = []
+    for extension in extensions:
+        for pin in extension.pins:
+            native = f"native.{pin.name}"
+            other = f"{extension.name}.{pin.name}"
+            direction = "out" if pin.direction == "in" else "in"
+            chip.pins += (pcb.Pin(pin.name,direction,pin.signal),)
+            traces.append(pcb.Trace(native,(other,)) if direction == "out" else pcb.Trace(other,(native,)))
+    circuit = pcb.Machine(name, [pcb.Board("main", [chip,*extensions], traces, rules=rules)], [
         *[pcb.Connector(pin,f"native.{pin}",f"{name}.{pin}","lc-duplex") for pin, _, _ in ports],
         *[pcb.Connector(pin,f"native.{pin}",part,"panel-control") for pin, part in panel]])
     machine.parts.append(_box(f"{name}.main", (-.145,y-.022,back+.027), (.145,y-.019,.055),
@@ -223,6 +231,8 @@ def _map_console(server):
 
 
 def geometry_filter(*, with_los_selector=False, serviceable=False):
+    from emissive_importance import chip_design
+
     geometry, (_, y), face = rack.rack_chassis("geometry-filter", "GEOMETRY FILTER", "View frustum and exposure planner",
                                            units=2, depth=.22)
     panel = next(part for part in geometry.parts if part.attributes.get("hull") == "front-panel")
@@ -271,7 +281,7 @@ def geometry_filter(*, with_los_selector=False, serviceable=False):
     _view_board(geometry, "nodus.studio.geometry.filter", (("bounds","in","filter_bounds"),
                 ("pose","in","filter_pose"),("view","in","filter_view"),("plan","out","filter_plan"),
                 ("override","out","filter_override")),
-                y, back.position[2]-back.half_extent_m[2], panel=inputs,
+                y, back.position[2]-back.half_extent_m[2], panel=inputs, extensions=(chip_design(),),
                 settings=tuple(pcb.Pin(name,"state",pcb.Signal("i64",1,1,60.,description))
                                for (name,_),description in zip(inputs,descriptions,strict=True)))
     return geometry

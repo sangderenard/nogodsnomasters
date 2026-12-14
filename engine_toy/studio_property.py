@@ -1099,6 +1099,13 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                     "eye":front["reference_position"],"direction":front["lathe_axis"],
                     "circuit":board["pcb_machine"]})
     document["table_run_modes"] = initial_execution_modes(document)
+    if document.get("view_rack") and programmer_nodus is not None and programmer_turing is not None:
+        from pcb import machine_from_record
+        from emissive_importance import compile_product
+        board = nodes[document["view_rack"]["geometry-filter"]]["pcb_machine"]
+        chip = machine_from_record(board).chips()["emissive_importance"]
+        product = compile_product(destination / "emissive-importance", programmer_nodus, programmer_turing, chip=chip)
+        document["emissive_importance_product"] = product.relative_to(destination).as_posix()
     if native_physics:
         from src.compiler.abstract_ui_physics import (compile_symbolic_world_physics_c,
                                                      symbolic_world_physics_equations)
