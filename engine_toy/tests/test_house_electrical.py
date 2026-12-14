@@ -1,0 +1,51 @@
+import ctypes
+from importlib.util import find_spec
+
+import pytest
+
+from house_electrical import compile_service, distribution
+
+
+def test_each_room_has_its_own_breaker_and_only_studio_lights_get_upstairs_backup():
+    rooms = ["master_bedroom", "photo_studio", "generator", "clinical_lab", "cellar"]
+    branches = distribution(rooms)
+    assert {row["room"] for row in branches if row["card"]} == {*rooms, "exterior"}
+    assert len({row["card"] for row in branches if row["card"]}) == len(rooms)+1
+    by_room = {row["room"]: row for row in branches if row["room"]}
+    assert by_room["master_bedroom"]["feed"] == by_room["photo_studio"]["feed"] == "utility"
+    assert by_room["clinical_lab"]["panel"] == "grotto-panel"
+    assert by_room["clinical_lab"]["feed"] == by_room["exterior"]["feed"] == "utility"
+    assert by_room["generator"]["feed"] == by_room["cellar"]["feed"] == "transfer"
+    assert [row["id"] for row in branches if row["panel"] == "studio-panel" and row["feed"] == "transfer"] == [
+        "studio-lighting",
+    ]
+
+
+@pytest.mark.skipif(find_spec("ziglang") is None, reason="the standalone kernel compiler needs Zig")
+def test_native_feeder_and_room_card_keep_supply_and_breaker_limits(tmp_path):
+    kernels = compile_service(tmp_path)
+
+    def call(role, **values):
+        spec = kernels[role]
+        entry = getattr(ctypes.CDLL(str(tmp_path/spec["library"])), spec["entry"])
+        entry.argtypes = (ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double))
+        entry.restype = None
+        inputs = (ctypes.c_double*len(spec["inputs"]))(
+            *(values.get(key, default) for key,default in spec["inputs"].items())
+        )
+        outputs = (ctypes.c_double*len(spec["outputs"]))()
+        entry(inputs,outputs)
+        return dict(zip(spec["outputs"],outputs))
+
+    normal = call("feeder", source_next=0., utility_load_w=600.,load_w=1200.)
+    assert 110. < normal["mains_v"] < 120.
+    for source, rating in ((1.,5500.),(2.,3000.)):
+        valid = call("feeder",source_next=source,utility_v=0.,utility_load_w=600.,load_w=rating)
+        assert valid["mains_v"] == 0.
+        assert valid["selected_source"] == source
+        assert call("feeder",source_next=source,utility_v=0.,load_w=rating+1)["selected_source"] == 3.
+    assert call("room",room_v=90.,room_meter_w=1200.,room_limit_a=15.)["room_amps"] == pytest.approx(7.5)
+    assert call("room",room_v=90.,room_card=1.,room_card_w=1200.,room_limit_a=15.)["room_amps"] == 0.
+    assert call("room",room_v=118.,room_card=1.,room_card_w=2000.,room_limit_a=15.)["room_trip"] == 1.
+    only_bypass = call("meter", source=2., source_w=1500.,actual_utility_branch_w=240.,dt=15.)
+    assert only_bypass["utility_kwh_next"] == pytest.approx(.001)

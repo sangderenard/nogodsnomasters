@@ -1012,6 +1012,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document["inventory_parts"] = inventory_parts
     if services:
         document["property_services"] = services
+    if electrical := graph.get("house_electrical"):
+        document["house_electrical"] = electrical
+        if native_physics:
+            from house_electrical import compile_service
+            electrical["kernels"] = compile_service(destination/"native",solar_a=electrical["pv_available_a"])
     if garden:
         inactive = {slot["part"] for slot in garden["slots"] if not slot["installed"]}
         garden["unseated_meshes"] = [row for row in placements if row[3] in inactive]
