@@ -144,7 +144,7 @@ def _collision_boxes(nodes):
                 or not (name.startswith(STATIC_PARTS) or role in
                         {"door-leaf","door-panel","room-wall","exterior-wall","garden-wall","gate-post",
                          "lab-structural-deck","sculpture-plinth","arbor-post","arbor-girder","arbor-rafter","arbor-lath",
-                         "yard-bin","garden-tool-rack"}
+                         "yard-bin","garden-tool-rack","pv-service-platform","wheelbarrow-tub"}
                         or node.get("house_item") or node.get("edited_terrain"))):
             continue
         yield {"part":name,"center_m":node["reference_position"],"half_extent_m":half,
@@ -291,7 +291,7 @@ def house_walk(graph):
     walk={"schema":"engine-toy.house-walk-v1","frame":{"unit":"m","up":"Y","plan_axes":["X","Z"]},
           "floor_surfaces":floors,"connections":links,"collision_boxes":list(_collision_boxes(nodes)),
           "spawn":{"floor":"rear_path","position_m":entry["approaches_m"][0]}}
-    if terrain := [_surface(node) for node in nodes.values() if node.get("edited_terrain")]:
+    if terrain := [_surface(node) for node in nodes.values() if node.get("edited_terrain") or node.get("service_platform")]:
         walk["terrain_surfaces"] = terrain
     walk["room_contracts"]={name:{"floor_parts":[surface["part"] for surface in surfaces],
           "interfaces":[connection["id"] for connection in links if name in (connection["from"],connection["to"])],

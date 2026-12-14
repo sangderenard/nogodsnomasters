@@ -424,7 +424,9 @@ def _inventory_parts(nodes):
     return parts
 
 
-def _garden_play(nodes, walk, inventory):
+def _garden_play(nodes, walk, inventory, edges):
+    from garden_services import SOIL_PROFILES, irrigation_page_contract
+
     face = nodes.get("garden_shed/programmer/sprinkler-programmer.face")
     if face is None:
         return None
@@ -434,13 +436,51 @@ def _garden_play(nodes, walk, inventory):
     slots = sorted(
         ({"number": node["irrigation_card_slot"], "part": name, "installed": node["irrigation_installed"]}
          for name, node in nodes.items() if "irrigation_card_slot" in node), key=lambda slot: slot["number"])
+    terrain = {name: node["irrigation_zone"] for name, node in nodes.items() if "irrigation_zone" in node}
+    heads = {node["garden_bed"]:node["identity"] for node in nodes.values() if node.get("garden_bed")}
+    regions = {number: {"identity": f"garden/bed/{number}",
+                        "tiles": [tile for tile,zone in terrain.items() if zone==number],
+                        "sprinkler":heads[number],
+                        "nozzle_l_s_at_100_kpa": .044+.004*((number-1)%5)}
+               for number in sorted(set(terrain.values()))}
+    barrow, = (node for node in nodes.values() if node.get("garden_control")=="soil")
+    load, = (node for node in nodes.values() if node.get("garden_load"))
+    meter, = (node for node in nodes.values() if node.get("garden_control")=="water-meter")
+    pipe, = (edge for edge in edges if edge["b"]==meter["identity"] and edge.get("fluid")=="water")
     return {
         "programmer": face["reference_position"],
         "shovel": shovel,
         "slots": slots,
-        "terrain": {name: node["irrigation_zone"] for name, node in nodes.items() if "irrigation_zone" in node},
+        "terrain": terrain, "regions": regions,
+        "water_meter": irrigation_page_contract(meter, pipe, [row["identity"] for row in regions.values()]),
+        "wheelbarrow": {"part":barrow["identity"],"position":barrow["reference_position"],
+                        "slots":barrow["card_slots"],"capacity_l":barrow["capacity_l"],"initial_l":barrow["initial_l"],
+                        "load":load["identity"],"load_base_y":load["reference_position"][1],
+                        "profiles":SOIL_PROFILES,"regions":[row["identity"] for row in regions.values()]},
         "visit": {"eye": [x, y+1.65, z+.86], "heading": [0, 0, -1]},
     }
+
+
+def _property_services(nodes, bays):
+    from garden_services import WEATHER_CARDS, generator_control
+
+    result = {}
+    if roof := next((node for node in nodes.values() if node.get("garden_control")=="weather"),None):
+        result["weather"] = {
+            "part":roof["identity"],"position":roof["reference_position"],"slots":roof["card_slots"],
+            "region":"property/sky","cards":WEATHER_CARDS,"access": {
+                "bottom":roof["climb_target"],"from":roof["climb_from"],"to":roof["climb_to"],
+                "top":[roof["climb_target"][0],roof["climb_to"][1]-.78,roof["climb_target"][2]],
+            },
+        }
+    if switch := next((node for node in nodes.values() if node.get("control_role")=="gen_mode"),None):
+        result["generator"] = generator_control(switch)
+        if bays:
+            bay = bays[0]
+            result["generator"]["shaft_at"] = bay["reference_position"]
+            result["generator"]["crank_axis"] = bay.get("box_axes",np.eye(3).tolist())[0]
+            result["generator"]["flywheel"] = f"{bay['identity']}/flywheel"
+    return result
 
 
 def _workpiece_inventory(nodes):
@@ -819,10 +859,13 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     cabinet_doors = []
     nodes = {node["identity"]:node for node in graph["nodes"]}
     inventory_parts = _inventory_parts(nodes)+_workpiece_inventory(nodes)
-    garden = _garden_play(nodes, walk, inventory_parts)
+    garden = _garden_play(nodes, walk, inventory_parts, graph["edges"])
+    bays = [node for node in nodes.values() if node.get("engine_bay")]
+    services = _property_services(nodes, bays)
     if garden:
         poses.update(garden["terrain"])
         poses.update(slot["part"] for slot in garden["slots"])
+        poses.add(garden["wheelbarrow"]["load"])
     _cover_inventory(graph,nodes,inventory_parts)
     _cover_booklets(graph,nodes,inventory_parts)
     mounted_boards = {}
@@ -940,6 +983,15 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                                    (authored.get("emitter") or {}).get("profile") or
                                    (authored.get("studio_exposure") or {}).get("profile") or
                                    authored.get("material")])
+        from engine_bay import bay_mesh
+        for bay in bays:
+            scope = bay["identity"].rpartition("/")[0]
+            for name,points,normals,finish in bay_mesh(bay):
+                material = "blackened_steel" if finish.name in {"hose","belt","casting_port","small_engine_kit"} else "cast-iron"
+                moving_flywheel = name in {"flywheel","crank_pulley"}
+                key = f"{bay['identity']}/flywheel" if moving_flywheel else None
+                placements.append([*write_shape((points,normals)),entry(material)["studio"],key,
+                                   np.eye(3).tolist(),[0.,0.,0.],-1,0,None,scope,False,scope,[],material])
         for seat in knob_seats:
             mount = seat["knob_mount"]
             material = entry("polypropylene-black")["studio"]
@@ -958,6 +1010,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document["rest_work"] = [edge for edge in graph["edges"] if edge.get("rest_work")]
     document["cabinet_doors"] = cabinet_doors
     document["inventory_parts"] = inventory_parts
+    if services:
+        document["property_services"] = services
     if garden:
         inactive = {slot["part"] for slot in garden["slots"] if not slot["installed"]}
         garden["unseated_meshes"] = [row for row in placements if row[3] in inactive]

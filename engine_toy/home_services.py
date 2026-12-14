@@ -39,7 +39,7 @@ def _routed_pvc(machine,key,waypoints,diameter,finish):
     return math.fsum(math.dist(a,b) for a,b in zip(path,path[1:]))
 
 
-def _waterwork(grade,eave,eave_z,bath_origin):
+def _waterwork(grade,eave,eave_z,bath_origin,garden_meter=None,beds=()):
     """Keep wastewater, atmospheric vent, rainwater and the city supply independent."""
     key="water-service"
     machine=_machine(key,"House water services","Floor drain, sanitary vent and separate rain and supply networks.")
@@ -148,15 +148,53 @@ def _waterwork(grade,eave,eave_z,bath_origin):
               (waste[0],-.51,bz-.06),(sewer[0],-.56,bz-.06),sewer],
              .044,"blackwater","condensate-line","water"),
         )
+    garden_circuit="garden-irrigation"
+    outlets=[]
+    if garden_meter is not None:
+        inlet, outlet = (p["position"] for p in garden_meter["ports"])
+        buried = grade-.24
+        routes += (("irrigation_meter_feed",f"{key}.house_supply",garden_meter["identity"],
+                    [supply,(supply[0],buried,supply[2]),(inlet[0],buried,supply[2]),
+                     (inlet[0],buried,inlet[2]),inlet],
+                    .016,"white","pressure-rated-hydraulic-line","water"),)
+        outlet_end = (outlet[0]+.16, outlet[1], outlet[2])
+        manifold=(outlet_end[0],grade-.46,outlet_end[2])
+        header=_box_module("irrigation-header","Irrigation manifold",manifold,(.09,.04,.06),
+                           "galvanized-steel","irrigation-manifold",fluid="water",fluid_volume_l=.29)
+        machine.parts.append(header)
+        trunk=[outlet,outlet_end,manifold]
+        distance=_routed_pvc(machine,"irrigation_meter_outlet",trunk,.016,"white")
+        outlets.append((garden_meter["identity"],f"water/{header.identity}","trunk",distance,.008))
+        for number in sorted({node["irrigation_zone"] for node in beds}):
+            mean=np.mean([node["reference_position"] for node in beds if node["irrigation_zone"]==number],axis=0)
+            point=(float(mean[0]+.37),grade+.015,float(mean[2]-.37))
+            head=cbin._lathe(f"irrigation-header.sprinkler_{number}",point,(0,1,0),
+                            [(0,0),(0,.024),(.034,.024),(.044,.014),(.044,0)],
+                            "black-nylon",role="garden-sprinkler", garden_bed=number,fluid="water",
+                            fluid_volume_l=.01)
+            _port(head,"jet","water",point,(0,1,0),.002,role="sprinkler-discharge")
+            machine.parts.append(head)
+            distance=abs(point[0]-manifold[0])+abs(point[2]-manifold[2])+point[1]-manifold[1]
+            outlets.append((f"water/{header.identity}",f"water/{head.identity}",f"bed_{number}",distance,.004))
     links=[]
     for name,a,b,route,bore,finish,kind,fluid in routes:
         distance=_routed_pvc(machine,name,route,bore,finish)
         circuit={"roof_rain":"rainwater","rain_overflow":"rainwater","laundry_waste":"floor_waste",
                  "laundry_feed":"potable_supply","bath_feed":"potable_supply","bath_waste":"floor_waste"}.get(name,name)
-        links.append({"identity":f"water/{name}","a":f"water/{a}","b":f"water/{b}",
+        if name=="irrigation_meter_feed":
+            target=b
+            circuit=garden_circuit
+        else:
+            target=f"water/{b}"
+        links.append({"identity":f"water/{name}","a":f"water/{a}","b":target,
                       "constraint":kind,"circuit_identity":circuit,"radius":bore/2,"in_view":False,
                       "fluid_route_class":"rigid-orthogonal","route_length_m":distance,
                       "wall_thickness_m":.003,"fluid":fluid,"material":"pvc-pipe-white"})
+    links.extend({"identity":f"water/irrigation_{name}","a":a,"b":b,"constraint":"pressure-rated-hydraulic-line",
+                  "circuit_identity":garden_circuit,"radius":radius,"in_view":False,
+                  "fluid_route_class":"rigid-orthogonal","route_length_m":distance,"wall_thickness_m":.002,
+                  "fluid":"water","material":"pvc-pipe-white"}
+                 for a,b,name,distance,radius in outlets)
     return machine,links
 
 
@@ -235,6 +273,8 @@ def _solar_angles(normal):
 
 
 def _solar_roof(document,stage):
+    from garden_services import roof_weather_station
+
     roofs={n["identity"]:n for n in document["nodes"] if n["identity"].startswith("bedrooms_roof/")}
     sun=-np.asarray(document["outdoor_sun"]["direction"],float)
     width,depth=PV_SIZE
@@ -280,6 +320,8 @@ def _solar_roof(document,stage):
         machine.parts.append(cbin._tube(f"roof-solar.string_{i}",
                              [at+[0,-.025,0],at+[0,-.06,.22],box_at+[0,0,.22],box_at],
                              .006,"black-nylon",role="pv-string-lead"))
+    station=roof_weather_station(roofs["bedrooms_roof/gable-roof.rear_deck"],stage["grade_m"])
+    machine.parts.extend(station.parts)
     return machine,box_at
 
 
@@ -470,9 +512,11 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     roof_axis=np.asarray(roof["box_axes"])[2]
     rear=roof_center-np.sign(roof_axis[2])*roof_axis*roof["body_half_extent_m"][2]
     bath=document["rooms"].get("master_bath")
-    water,links=_waterwork(grade,rear[1]-.09,rear[2]-.052,bath["at_m"] if bath else None)
+    garden_meter=next((node for node in document["nodes"] if node.get("garden_control")=="water-meter"),None)
+    beds=[node for node in document["nodes"] if node.get("irrigation_zone")]
+    water,links=_waterwork(grade,rear[1]-.09,rear[2]-.052,bath["at_m"] if bath else None,garden_meter,beds)
     extracts,air_links=_generator_extracts(document,grade)
-    stage={"nominal_bank_v":48.,"pv_controller":{"kind":"mppt","maximum_input_w":3000.},
+    stage={"nominal_bank_v":48.,"grade_m":grade,"pv_controller":{"kind":"mppt","maximum_input_w":3000.},
            "power_frame_input":"pv_available_a","meter_siting":"outside utility-facing model location",
            "solar_travel_deg":solar_travel_deg}
     panels,pv_start=_solar_roof(document,stage)
