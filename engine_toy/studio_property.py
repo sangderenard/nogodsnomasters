@@ -1236,6 +1236,10 @@ def main():
     parser.add_argument("--programmer-turing",type=Path)
     parser.add_argument("--plan",type=Path,help="load a saved house plan")
     args=parser.parse_args()
+    if args.native_physics:
+        workspace = Path(__file__).resolve().parents[1]
+        args.programmer_nodus = args.programmer_nodus or workspace / "nodus"
+        args.programmer_turing = args.programmer_turing or workspace / "turing"
     from house_config import HousePlan
     plan=HousePlan.load(args.plan) if args.plan else None
     cables=json.loads(args.cable_bake.read_text(encoding="utf-8"))["paths"] if args.cable_bake else None
