@@ -11,7 +11,7 @@ import ic_parts
 import pcb
 import print_labels
 import structural_rows
-from house_trenches import FLOOR_LANES, floor_service_route
+from house_trenches import FLOOR_LANES, floor_service_route, rack_route, fit_data_drops
 from geometry_feed import REGION_BYTES, REGION_PAYLOAD, SERVICES, placed_ports
 from light_table_parts import _contact, _machine
 from light_table_scene import Placement, compose
@@ -245,12 +245,19 @@ def install_fiber(document):
     def cord(name, ends, at, thru, *, in_trench=False, updates=None):
         nonlocal trench_runs
         left, right = [np.asarray(p, dtype=float) for p in at]
-        if in_trench and trench:
+        raceway=None
+        if trench and not updates:
+            # Keep patches inside one chassis or rack off the house trunks.
+            if in_trench or ends[0].split("/")[:2]!=ends[1].split("/")[:2]:
+                raceway,routed=rack_route(document,*thru,level="floor" if in_trench else None)
+                if raceway:
+                    thru=routed
+        if in_trench and trench and not raceway:
             entry, exit = thru
             offset = (trench_runs%9-4)*.005
             trench_runs += 1
             thru = floor_service_route(document,entry,exit,"data",lane_offset_m=offset)
-        raceway="floor-trench.data" if in_trench and trench else None
+            raceway="floor-trench.data"
         if updates and trench and (lab := document["rooms"].get("clinical_lab")) and document.get("site"):
             start,end=thru
             lane=SERVICES.index(updates["service"])
@@ -266,6 +273,8 @@ def install_fiber(document):
             machine.parts.append(cbin._tube(f"{name}.yard_duct",duct_pts,.011,"pvc-pipe-blue",
                                            role="optical-fiber-conduit",service_layer="data"))
             raceway="yard-geometry-data"
+        if raceway and ("floor" in raceway or updates):
+            fit_data_drops(document,machine,name,thru)
         points = cable_factory._fillet([left, *thru, right], .035)
         optical={"from":ends[0],"to":ends[1],"transport":"nodus-fifo","duplex":True,"fifo":policy(name)}
         if updates: optical["updates"]=updates
@@ -400,11 +409,20 @@ def _install_dvi(document,direction_key,placement,record,title,*,rack_run=False,
         machine.parts.append(plug)
         leads.append(center + .026*normal)
     start, end = leads
-    if rack_run:
+    raceway=None
+    if not rack_run or a["identity"].split("/")[:2]!=b["identity"].split("/")[:2]:
+        entry=start+.065*np.asarray(a["face_normal"])
+        exit=end+.065*np.asarray(b["face_normal"])
+        raceway,routed=rack_route(document,entry,exit,level="ceiling" if not rack_run else None)
+    if raceway:
+        if raceway.endswith("/floor.data"):
+            fit_data_drops(document,machine,"dvi",routed)
+        path=[start,*routed,end]
+    elif rack_run:
         rear = min(start[2],end[2])-.145
-        raceway = max(start[1],end[1])+.10
-        path = [start,(start[0],start[1],rear),(start[0],raceway,rear),
-                (end[0],raceway,rear),(end[0],end[1],rear),end]
+        height = max(start[1],end[1])+.10
+        path = [start,(start[0],start[1],rear),(start[0],height,rear),
+                (end[0],height,rear),(end[0],end[1],rear),end]
     else:
         ceiling = end[1]+.29
         path = [start, start+.04*np.asarray(a["face_normal"]),
@@ -412,7 +430,7 @@ def _install_dvi(document,direction_key,placement,record,title,*,rack_run=False,
                 (end[0],ceiling,end[2]-.06), (end[0],end[1],end[2]-.06), end]
     points = cable_factory._fillet(path,.025)
     machine.parts.append(cbin._tube("dvi", points, .004, "black_matte_paint", role="dvi-cable",
-        service_cable="dvi" if rack_run else None,
+        service_cable="dvi" if rack_run else None,service_raceway=raceway,
         **{record:{"from": a["identity"], "to": b["identity"], "format": "DVI-D", "pixels": list(pixels)}}))
     add = compose([Placement(placement, machine, (0,0,0))])
     document["nodes"].extend(add["nodes"])

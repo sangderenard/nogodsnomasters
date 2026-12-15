@@ -126,6 +126,17 @@ def blueprint(walk):
                 polygon([(x,level,z) for x,z in ((a,c),(b,c),(b,d),(a,d))],"trench","Covered basement service trench")
                 x,y=point(trench["drain_m"])
                 elements.append(f'<circle class="sump" cx="{x:.2f}" cy="{y:.2f}" r="3.4"><title>Trench low-point drain</title></circle>')
+            for run in trench.get("rack_paths",()):
+                if run["room"] not in rooms:
+                    continue
+                x0=run["spine_x_m"]
+                lo,hi=run["span_z_m"]
+                title=escape(f'{run["level"].title()} {run["medium"]} · {run["room"].replace("_"," ")}')
+                for a,b,c,d in [(x0,lo,x0,hi),*((a,z,b,z) for a,b,z in run["rows_xxz_m"])]:
+                    x,y=point((a,level,b))
+                    u,v=point((c,level,d))
+                    elements.append(f'<path class="service" d="M{x:.2f} {y:.2f}L{u:.2f} {v:.2f}">'
+                                    f'<title>{title}</title></path>')
             if "master_bedroom" in rooms:
                 a,b=trench["ridge_span_x_m"]
                 _,_,z=trench["roof_ridge_m"]

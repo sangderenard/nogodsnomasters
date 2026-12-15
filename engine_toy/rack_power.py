@@ -249,7 +249,7 @@ def strip_supply(strip_doc_nodes, *, floor_y=0.0, run_m=0.6, prefix="power-strip
         return parts
     foot = np.array((c[0], c[1] - h[1] - 0.004, c[2]))
     if ceiling is not None:
-        return parts + overhead_feed(prefix,foot,ceiling,amps=15)
+        return parts + overhead_feed(prefix,foot,ceiling,amps=15,inlet=body["identity"])
     plug_at = np.array((c[0], floor_y + 0.016, c[2] - run_m))
     tail = plug_at + np.array((0.0, 0.0, 0.0640))        # the plug's relief tip, toward the strip
     points = relaxed_cable_route(tuple(foot), tuple(tail), slack_fraction=0.15, floor_y=floor_y)
@@ -297,7 +297,7 @@ def _route_cord(name, start, plug_tail, *, radius=0.0045, floor_y=0.0, slack=0.1
                                    "sweep_sides": 12, "cable": cable})
 
 
-def overhead_feed(prefix, start, ceiling, *, amps):
+def overhead_feed(prefix, start, ceiling, *, amps, inlet):
     """A downward-facing receptacle and its cord, kept behind the rack on a ceiling drop."""
     import numpy as np
     import connector_bin as cbin
@@ -316,6 +316,8 @@ def overhead_feed(prefix, start, ceiling, *, amps):
     plug = cbin.nema_plug(f"{prefix}.ceiling_plug",face,down,back,amps=amps)
     cord = _route_cord(f"{prefix}.wall_cord",start,face+(0.,-.064,0.),slack=.05)
     cord.attributes.update({"plug":f"NEMA-5-{amps}P","fed_from":f"{prefix}.ceiling_outlet"})
+    conduit.attributes["rack_ceiling_feed"] = {"outlet":parts[0].identity, "inlet":inlet,
+                                                 "cord":cord.identity, "conduit":conduit.identity}
     return [junction,conduit,*parts,*plug,cord]
 
 
@@ -356,7 +358,7 @@ def ups_wall_cord(ups_nodes, *, floor_y=0.0, run_m=0.7, ceiling=None):
     start = c + np.array((0.0, 0.0, -0.022))
     prefix = gland["identity"].rsplit(".", 1)[0]
     if ceiling is not None:
-        return overhead_feed(prefix,start,ceiling,amps=amps)
+        return overhead_feed(prefix,start,ceiling,amps=amps,inlet=gland["identity"])
     plug_at = np.array((c[0], floor_y + 0.024, c[2] - run_m))
     if plug.startswith("NEMA-L5"):
         parts = cbin.nema_locking_plug(f"{prefix}.wall_plug", plug_at, (0.0, 0.0, 1.0), amps=amps)

@@ -750,11 +750,11 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
     install_services(building.document, photo=together, signal=dark and "equipment" not in omitted,
                      lab_signal=bool(racks))
     from blueprint_machine import install_fiber, install_projection_cable
-    install_projection_cable(building.document)
     if utilities:
         install_home_services(building.document,grade=GRADE,solar_travel_deg=plan.solar_travel_deg)
     if any(node["identity"]=="bedrooms_roof/gable-roof.rear_deck" for node in building.document["nodes"]):
         install_trenches(building.document,covers=plan.trench_covers)
+    install_projection_cable(building.document)
     install_fiber(building.document)
     building.document["view"]="cutaway" if sectioned else "enclosed"
     if sectioned:

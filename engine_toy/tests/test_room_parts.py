@@ -304,6 +304,25 @@ def test_standalone_room_shell_has_four_walls_and_both_horizontal_faces():
             ("rear","front_window","east","west","floor","ceiling")} <= parts
 
 
+def test_rack_routes_choose_the_nearest_lane_and_share_the_spine_only_between_rows():
+    from house_trenches import rack_route
+
+    def lane(name,level,medium,height):
+        return {"id":name,"level":level,"medium":medium,"height_m":height,
+                "bounds_xz_m":[0,8,0,10],"spine_x_m":1,"span_z_m":[1,8],
+                "rows_xxz_m":[(1,7,3),(1,5,8)]}
+    doc={"trench_contract":{"rack_paths":[lane("power","ceiling","power",2.7),
+          lane("top","ceiling","data",2.8),lane("low","floor","data",-.25)]}}
+    name,path=rack_route(doc,(2,.2,3.1),(6,.1,2.7))
+    assert name=="low"
+    np.testing.assert_allclose(path,[(2,.2,3.1),(2,-.25,3.1),(2,-.25,3),(6,-.25,3),(6,-.25,2.7),(6,.1,2.7)])
+    name,path=rack_route(doc,(2,2.7,3.1),(6,2.7,8))
+    assert name=="top"
+    np.testing.assert_allclose(path[2:-2],[(2,2.8,3),(1,2.8,3),(1,2.8,8),(5,2.8,8)])
+    assert rack_route(doc,(1,.1,2),(8.5,.1,2))==(None,None)
+    assert rack_route(doc,(1,.1,2),(2,.1,2),medium="power",level="floor")==(None,None)
+
+
 def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_bank():
     from building_parts import studio_house
     from crt_law_kit import s
@@ -351,7 +370,29 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
     assert {"power","audio","data"}==set(trench["lanes"]["floor"])
     x0,x1,z0,z1=trench["floor_bounds_xz_m"]
     bundles=[n for n in nodes.values() if n.get("service_raceway")=="floor-trench.data"]
-    assert any(n["identity"]=="house_fiber/blueprint_strand" for n in bundles)
+    paths={p["id"]:p for p in trench["rack_paths"]}
+    assert {p["level"]+"."+p["medium"] for p in paths.values()}=={"floor.data","ceiling.data","ceiling.power"}
+    assert len(trench["rack_drops"])==7
+    assert sum("/aux_strip_" in d["inlet"] for d in trench["rack_drops"])==2
+    for drop in trench["rack_drops"]:
+        assert drop["circuit"]=="clinical_lab-receptacles"
+        assert paths[drop["path"]]["medium"]=="power"
+        assert nodes[drop["jacket"]]["service_raceway"]==drop["path"]
+        legs=[edge for edge in edges.values() if drop["outlet"] in (edge["a"],edge["b"])]
+        assert len(legs)==6
+        assert {edge["conductor"] for edge in legs}=={"line","neutral","protective-earth"}
+        assert {edge["b"] for edge in legs}=={drop["outlet"],drop["inlet"]}
+        assert all(edge["jacket"] in nodes for edge in legs)
+    for name in ("house_fiber/blueprint_strand","house_fiber/phong_view","house_fiber/phong_importance",
+                 "map_console_dvi/dvi","projection_cable/dvi","live_projection_cable/dvi"):
+        part=nodes[name]
+        path=paths[part["service_raceway"]]
+        assert path["medium"]=="data"
+        points=np.asarray(part["sweep_points_m"])+part["reference_position"]
+        assert np.isclose(points[:,1],path["height_m"]).any()
+        assert points[:,2].min()>z1
+    assert not nodes["lab_vcr_dvi/dvi"].get("service_raceway")
+    assert not nodes["house_fiber/camera_plan"].get("service_raceway")
     assert any(n["identity"].startswith("house_fiber/trunk_") for n in bundles)
     for cable in bundles:
         points=np.asarray(cable["sweep_points_m"])+cable["reference_position"]

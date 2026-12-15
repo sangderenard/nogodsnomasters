@@ -1,5 +1,25 @@
 # Local to cloud handoff
 
+## Rack drops and room paths, December 15
+
+Rack cord endpoints used to move with the rack while their intermediate
+waypoints stayed in the original assembly frame. `light_table_scene.compose`
+now places the entire route, including nested rotations. Keep the bend
+points local at the factory. The geometry export preserves each lead's
+identity and includes it in the shared cable group.
+
+`rack_power.overhead_feed` records its actual inlet and outlet. The house
+assembles these drops after room placement and panel assignment. Inspect
+`trench_contract.rack_paths` and `rack_drops` in the walk model for the
+ceiling trays, floor conduits, tap coordinates and circuit ownership.
+The new floor branches join the basement data lane. A rack patch stays
+local. Inter-rack fibers and DVI can follow the room lanes. The Blueprint
+Desk data feed uses the floor and the projector connections use the ceiling.
+The branch edges use the existing room assignment and preserve separate
+line, neutral and protective earth. The panel ratings and transfer switches
+are unchanged. Rebuild the property after moving racks in the house recipe.
+These routes are generated at assembly time.
+
 ## Camera and Geometry Filter optical links, December 15
 
 Re-export the property and build the matching Turing shell together. Each
