@@ -1355,6 +1355,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             if screen := nodes.get("office/pc/desk-pc.screen"):
                 face = np.asarray(screen["reference_position"])+[0,0,screen["body_half_extent_m"][2]+.006]
                 document["office_stock"]["computer"] = face.tolist()
+    if tower := nodes.get("office/pc/desk-pc.tower"):
+        face = np.asarray(tower["reference_position"]) + [0, 0, tower["body_half_extent_m"][2] + .006]
+        document["office_tower"] = face.tolist()
     if workbench_draft is not None:
         document["workbench_panels"] = "workbench"
     if programmer_nodus is not None:
