@@ -830,7 +830,8 @@ def _add_revised_panel_seats(graph, nodes, inventory, draft, panel, mounted_boar
 
 
 def export_property(destination, *, cable_paths=None, native_physics=False, fabricator_outputs=None,
-                    programmer_nodus=None, programmer_turing=None, workbench_draft=None, plan=None, authoring_inputs=None):
+                    programmer_nodus=None, programmer_turing=None, workbench_draft=None, plan=None, authoring_inputs=None,
+                    existing_programmer_canvas=None):
     """Write one topology and instanced scene, retaining Machine Sim part identities."""
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
@@ -1083,7 +1084,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         document["workbench_panels"] = "workbench"
     if programmer_nodus is not None:
         from chip_programmer import export_board_notebooks, export_notebook, export_programmer
-        document["chip_programmer"] = export_programmer(graph["nodes"],destination,programmer_nodus.resolve())
+        document["chip_programmer"] = export_programmer(graph["nodes"],destination,programmer_nodus.resolve(),
+                                                        existing_canvas=existing_programmer_canvas)
         if programmer_turing is not None:
             document["chip_programmer"]["notebook"] = export_notebook(destination,programmer_turing.resolve())
             document["chip_programmer"]["board_notebooks"] = export_board_notebooks(
@@ -1271,6 +1273,7 @@ def main():
     parser.add_argument("--workbench-draft",type=Path)
     parser.add_argument("--programmer-nodus",type=Path)
     parser.add_argument("--programmer-turing",type=Path)
+    parser.add_argument("--existing-programmer-canvas",type=Path)
     parser.add_argument("--plan",type=Path,help="load a saved house plan")
     args=parser.parse_args()
     if args.native_physics:
@@ -1284,6 +1287,7 @@ def main():
     print(export_property(args.destination,cable_paths=cables,native_physics=args.native_physics,
                           fabricator_outputs=outputs,programmer_nodus=args.programmer_nodus,
                           programmer_turing=args.programmer_turing,workbench_draft=args.workbench_draft,
+                          existing_programmer_canvas=args.existing_programmer_canvas,
                           plan=plan,authoring_inputs={key:str(path.resolve()) for key in
                             ("cable_bake","fabricator_output","workbench_draft") if (path:=getattr(args,key)) is not None}))
 

@@ -123,6 +123,11 @@ def build_edition(plan, root, current, assets, engine, turing, nodus, spec):
         draft = current/"workbench"/"draft.json"
         if draft.is_file():
             commands[0].extend(("--workbench-draft",os.fspath(draft)))
+        programmer = current/"programmer.nodus.txt"
+        if programmer.is_file():
+            # The live LINK listener already owns the port. Its canvas does not
+            # depend on room layout, and the exporter revalidates the board.
+            commands[0].extend(("--existing-programmer-canvas",os.fspath(programmer)))
         # Preserve explicit source inputs and the build's compiler environment.
         for key,flag in (("cable_bake","--cable-bake"),("fabricator_output","--fabricator-output"),
                          ("workbench_draft","--workbench-draft")):
