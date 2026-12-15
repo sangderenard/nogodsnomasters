@@ -469,6 +469,16 @@ class Server:
         path = publish(self,layout,pin_revision=True)
         return self.spool_board(name,path=path), stock
 
+    def fabricate_simulation_card(self, machine, carrier, card, bindings, socket, implementation,
+                                   *, library_row=None):
+        """Pass a contracted Workbench card through the standard board order."""
+        from workbench import design_simulation_card
+
+        interface,_,layout = design_simulation_card(machine,carrier,card,bindings,socket,implementation,
+                                                     library_row=library_row)
+        job,stock = self.fabricate(layout)
+        return job,stock,interface
+
     def fabricate_circuit(self, design, directory, *, rate, inputs, outputs, receipt=None):
         """Compile and queue the same routed workbench circuit."""
         from board_layout import fabrication_files, fabrication_key
@@ -618,6 +628,9 @@ class PanelJobController:
         self.pcb_plan = ""
         self.harness_plan = ""
         self.circuit_orders = {}
+        self.math_orders = {}
+        self.console = Shell(self.server)
+        self.print_library = None
         self.mail = None
         self.mail_order = 0
         self.dispatched_parcels = {}
@@ -631,6 +644,20 @@ class PanelJobController:
 
         placement = next(record for record in self.manifests if record["machine"] == "server")
         action,*args = split(command)
+        if action == "math" and len(args) == 2:
+            return self.math_command(*args)
+        if action == "console" and len(args) == 1:
+            return self.console_command(args[0])
+        if action == "printer":
+            return self.printer_command(*args)
+        if action == "fabrication" and len(args) == 2:
+            operation, name = args
+            if operation == "state" and name in {"etcher","assembler"}:
+                return str(self.server.request(self.server.address(name),"GET","/state"))
+            if operation == "queue" and name and all(c.isascii() and (c.isalnum() or c in "_-") for c in name):
+                job = self.server.spool_board(name)
+                return f"OK Board order {job.id} queued for etching and assembly"
+            raise ValueError("Use an existing board job name from the Fabricator disk")
         if action == "programmer" and len(args) == 2:
             return self.programmer_stock(placement,*args)
         if action == "count" and len(args) == 1:
@@ -669,6 +696,105 @@ class PanelJobController:
                 return f"OK {location} has {count} in stock"
         raise ValueError("Unrecognized office stock command")
 
+    def printer_command(self, operation, *args):
+        from printed_parts import PrintLibrary
+
+        if operation == "attach" and len(args) == 1:
+            self.print_library = PrintLibrary(self.drive,args[0])
+            return "OK Print library attached"
+        if self.print_library is None:
+            raise ValueError("The printer library is unavailable")
+        if operation == "list" and len(args) == 3:
+            source, page, query = args
+            entries = self.print_library.entries(source,query)
+            start = min(max(0,int(page))*4,max(0,((len(entries)-1)//4)*4))
+            return "\n".join([f"{start//4} {(max(0,len(entries)-1))//4}",
+                              *(f"{json.dumps(key)} {label[-54:]}" for key,label in entries[start:start+4])])
+        if operation == "preview" and len(args) == 2:
+            return self.print_library.preview(*args)
+        if operation == "prepare" and len(args) == 2:
+            revision,vertices,cost,duration,label = self.print_library.prepare(*args)
+            return f"OK {revision} {vertices} {cost} {duration:.17g} {label}"[:375]
+        raise ValueError("Unknown printer command")
+
+    def math_command(self, operation, identity):
+        """Prepare the normal LINK job, then bind and order the resulting board."""
+        from dataclasses import asdict
+        from hashlib import sha256
+        from pathlib import Path
+        import os
+        import yaml
+
+        from board_from_pcb import lay_out
+        from chip_programmer import _check_request, bind_compiled_row, from_chip
+        from workbench import math_chip, math_expansion
+
+        if not identity.isascii() or not identity.isdecimal() or str(int(identity)) != identity or not 0 < int(identity) < 2**64:
+            raise ValueError("Invalid Programmer job number")
+        jobs = self.drive / "jobs"
+        snapshot = jobs / f"{identity}.source.py"
+        source = snapshot.read_text(encoding="utf-8")
+        try:
+            chip,request,values = math_chip(source)
+        except SyntaxError as error:
+            raise ValueError(f"Line {error.lineno}: {error.msg}") from error
+        contract = from_chip(chip)
+        _check_request(contract,{**request,"source_text":source})
+        if operation == "prepare":
+            base = Path(os.environ["NODUS_PROGRAMMER_TURING"]) / "extraction_contracts" / "program_extraction.yaml"
+            extraction = yaml.safe_load(base.read_text(encoding="utf-8"))
+            extraction["program_abi"] = {"records":{}, "bindings":[], "values":values}
+            extraction_file = jobs / f"{identity}.contract.yaml"
+            with extraction_file.open("x",encoding="utf-8") as stream:
+                yaml.safe_dump(extraction,stream)
+            with (jobs / f"{identity}.request.json").open("x",encoding="utf-8") as stream:
+                json.dump({**request,"source_path":str(snapshot.resolve()),
+                           "extraction_contract":str(extraction_file.resolve())},stream)
+            return f"OK {chip.name} request ready"
+
+        product = jobs / identity
+        binding = bind_compiled_row(contract,request,product)
+        revision = sha256(source.encode()).hexdigest()[:12]
+        name = f"{chip.name}-{revision}"
+        machine,interface = math_expansion(name,request,binding)
+        if operation == "map":
+            rows = [f"LLVM {binding['symbol']}     extents {binding['extent_dtype']}"]
+            for column in request["columns"]:
+                role,name = column["role"],column["name"]
+                shape = "x".join(str(extent) for extent in column["shape"])
+                slot = binding[role][name]
+                contact = interface["connector"]["ports"][name]
+                rows.append(f"{role.upper():6} {name:20} {column['dtype']} [{shape}] -> buffer {slot}   Edge {contact}")
+            (product / "workbench.mapping.txt").write_text("\n".join(rows)+"\n",encoding="utf-8")
+            return "OK LLVM buffers matched the board pins"
+        if operation != "fabricate":
+            raise ValueError("Unrecognized math chip operation")
+        if identity in self.math_orders:
+            return self.math_orders[identity]
+        layout = lay_out(machine,name)
+        job,stock = self.server.fabricate(layout)
+        (product / "fabrication.json").write_text(json.dumps({"job":job.id,"machine":asdict(machine),
+            "interface":interface,"program":binding,"receipt":"nodus-row-tool-product.receipt"},indent=2)+"\n",encoding="utf-8")
+        result = f"OK {name} queued for etching and assembly" + (f". {'; '.join(stock)}" if stock else "")
+        self.math_orders[identity] = result
+        return result
+
+    def console_command(self, line):
+        from shlex import split
+
+        command = split(line)
+        if not command:
+            return ""
+        if command[0] not in {"help","clear","ls","df","machines","ping","route","jobs","stock","output","board","watch"}:
+            raise ValueError("Use a Fabricator console command")
+        if command == ["help"]:
+            return "ls, df, machines, ping NAME, route NAME, jobs, stock, output, board, watch, clear"
+        if command[0] in {"jobs","stock"} and len(command) > 1:
+            raise ValueError("Use the Fabricator job controls to change orders and stock")
+        if command[0] in {"ping","route"} and len(command) != 2:
+            raise ValueError(f"Use {command[0]} MACHINE")
+        return "\n".join(self.console.type(line))
+
     def programmer_stock(self, placement, operation, identity):
         from netplan import Unreachable
 
@@ -692,12 +818,14 @@ class PanelJobController:
 
     def submit(self, machine):
         from workbench import put_panel_order
+        from printed_parts import save_panel_notebook_meshes
         from sheet_metal_parts import panel_order_geometry
 
         self.sheet_order = self.sheet_plan = self.pcb_plan = self.harness_plan = ""
         order,_ = put_panel_order(self.drive,machine,self.manifests)
         routes = next(record for record in self.manifests if record["machine"] == "server").get("rear_harness_routes",{})
         sheet_plan,pcb_plan,harness_plan = panel_order_geometry(order,routes)
+        save_panel_notebook_meshes(self.drive,order,sheet_plan,machine)
         jobs = self.server.request(self.address,"PUT","/jobs/submit",{"board_order":order.name})
         self.sheet_order,self.sheet_plan,self.pcb_plan,self.harness_plan = order.name,sheet_plan,pcb_plan,harness_plan
         return f"{len(jobs)} PCB jobs queued  {order.name[:12]}   Sheet programs ready"
@@ -756,11 +884,32 @@ class PanelJobController:
             from workbench import panel_orders_directory
 
             manifest = panel_orders_directory(self.drive).parent / "fabricator-outputs.json"
+            manifest.parent.mkdir(parents=True,exist_ok=True)
+            for board in self.server.bus.finished_outputs.values():
+                if board.fabrication_key:
+                    preview = manifest.parent/"inventory"/(board.fabrication_key+".pim")
+                    if not preview.is_file():
+                        self.preview_board(board,preview)
             pending = manifest.with_suffix(".tmp")
             pending.write_text(json.dumps(self.server.bus.output_manifest(),indent=2)+"\n",encoding="utf-8")
             pending.replace(manifest)
             self.written_outputs = count
         return count
+
+    def preview_board(self, board, destination):
+        from engine_mesh import build_engine_mesh_instances
+        from fab_process import workpiece_mesh
+        from inventory_preview import preview_instances
+        from light_table_parts import _machine
+
+        layout = self.server.bus.layout_for(board)
+        if layout is None:
+            return
+        model = _machine("inventory-board",board.name,"")
+        model.parts.extend(workpiece_mesh(layout,board,"inventory-board",(0,0,0),(1,0,0),(0,0,-1)))
+        graph = model.build_graph()
+        nodes = {"node_"+node["identity"].replace("/","_").replace(".","_"):node for node in graph["nodes"]}
+        preview_instances(build_engine_mesh_instances(graph),nodes,destination)
 
     def status(self):
         jobs = self.server.spooler.jobs

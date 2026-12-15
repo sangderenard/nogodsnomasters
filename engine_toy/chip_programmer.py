@@ -203,8 +203,11 @@ class Programmer:
             result = submit(contract_id, jobs_dir, port=port or LINK_PORT, wait_s=wait_s)
             if result["status"] != "adopted":
                 raise RuntimeError(f"burn {source.name}: {result['status']}: {result.get('error')}")
+            product = Path(jobs_dir) / str(contract_id)
+            request = json.loads((Path(jobs_dir) / f"{contract_id}.request.json").read_text(encoding="utf-8"))
+            binding = bind_compiled_row(source,request,product)
             return replace(source, kind="row", status="adopted", stages=route(source.kind, "row"),
-                           artefact=str(Path(jobs_dir) / str(contract_id)), settings={**source.settings, "burn": result})
+                           artefact=str(product), settings={**source.settings,"burn":result,"llvm_binding":binding})
         _check_request(source, request)
         if type(contract_id) is not int or not 0 < contract_id < 2**64:
             raise ValueError("A programmer contract needs a positive uint64 identity")
@@ -221,8 +224,32 @@ class Programmer:
         with request_file.open("x", encoding="utf-8") as handle:
             json.dump(request, handle, indent=2)
         result = _submit(contract_id, product, Path(nodus_root) if nodus_root else NODUS_ROOT, port or LINK_PORT, wait_s)
+        binding = bind_compiled_row(source,request,product)
         return replace(source, kind="row", status="adopted", stages=route(source.kind,"row"),
-                       artefact=str(product), settings={**source.settings, "burn":result})
+                       artefact=str(product), settings={**source.settings,"burn":result,"llvm_binding":binding})
+
+
+def bind_compiled_row(source, request, product):
+    """Check the emitted named boundary and expose the importer's LLVM buffer positions."""
+    import json
+
+    manifest = json.loads((product / "nodus-row-tool-product.json").read_text(encoding="utf-8"))
+    abi = manifest.get("buffer_abi") or {}
+    entry = request["row_entry"]
+    if (not manifest.get("loadable") or abi.get("backend")!="llvm" or abi.get("row_entry")!=entry or
+        abi.get("extent_dtype")!="i32"):
+        raise ValueError(f"{source.name}: no loadable LLVM buffer ABI for {entry}")
+    native = {buffer["ssa_value_id"]:buffer for buffer in abi["buffers"]}
+    bindings = {}
+    for role,order in (("input","arguments"),("output","outputs")):
+        columns = [column for column in request["columns"] if column["role"] in (role,"inout")]
+        actual = [native[index] for index in abi[order]]
+        expected = [(column["name"],column["dtype"],column["shape"]) for column in columns]
+        if ([(buffer["column"],buffer["dtype"],buffer["shape"]) for buffer in actual]!=expected or
+            any(buffer["role"] not in (role,"inout") for buffer in actual)):
+            raise ValueError(f"{source.name}: compiled LLVM {role} names, types or shapes differ from the chip request")
+        bindings[role] = {buffer["column"]:buffer["position"] for buffer in actual}
+    return {"symbol":abi["symbol"],"tool":abi["tool_id"],"extent_dtype":abi["extent_dtype"],**bindings}
 
 
 def _check_request(source, request):

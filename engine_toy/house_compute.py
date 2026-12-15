@@ -19,7 +19,7 @@ from room_parts import _box
 
 CONNECTOR = "lc-simplex"
 DEPTH = .31
-TENSOR = pcb.Signal("i64", 1, 1, 60.0, "Nodus AbstractTensor handle")
+TENSOR = pcb.TENSOR_HANDLE
 
 
 def _socket(mesh, pin, at):
@@ -69,6 +69,10 @@ LIGHT_UNITS = 6
 def phong_renderer():
     from blueprint_machine import fiber_port
     import lab_instrument as lab
+    import netplan
+    import network
+    import rest_chip
+    import server_parts
     name = "phong-renderer"
     mesh, (_, cy), face = rack.rack_chassis(name, "Marble Studio Phong", "Native Phong drawing and HDR exposure.",
                                             units=PHONG_UNITS, depth=DEPTH, rated_w=55)
@@ -115,6 +119,15 @@ def phong_renderer():
         panel_print(f"{key}_right",marks[1],x+.023,center,.0035)
     fiber_port(mesh,"view",(-.068,cy,-DEPTH),(0,0,-1),"phong_view")
     _socket(mesh,"gpu_work",(.076,cy,-DEPTH))
+    _socket(mesh,"image_2",(-.123,cy,-DEPTH))
+    address = netplan.PortAddress(name, "net", network.mac(f"{name}.net"), 10,
+                                 mode="static", ip=netplan.FAB.host(43), prefix=24, gateway=netplan.FAB.gateway)
+    server_parts.fit_rj45(mesh, at=(.134,cy), address=address, services=({
+        "method":"PUT", "path":"/images/spool", "type":"i64", "to":"resolve.image_3",
+        "contract":"Inventory image identity. Queued background work. Input 3 has lowest priority.",
+    },))
+    nic = rest_chip.network_board(mesh.attributes["rest_manifest"])
+    image_order = rest_chip.SIGNALS["i64"]
     scene = pcb.Chip("scene","nodus",(pcb.Pin("view","in",TENSOR),pcb.Pin("context","out",TENSOR)),
                      source="nodus.studio.phong.scene")
     panel_signal = pcb.Signal("f64",1,1,120.,"render control")
@@ -122,17 +135,28 @@ def phong_renderer():
     shade = pcb.Chip("shade","nodus",(pcb.Pin("context","in",TENSOR),pcb.Pin("linear","out",TENSOR),
                      pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
-    resolve = pcb.Chip("resolve","nodus",(pcb.Pin("linear","in",TENSOR),pcb.Pin("gpu_work","out",TENSOR)),
-                       source="nodus.studio.phong.exposure")
+    resolve = pcb.Chip("resolve","nodus",(pcb.Pin("linear","in",TENSOR),pcb.Pin("gpu_work","out",TENSOR),
+                       pcb.Pin("image_2","in",image_order),pcb.Pin("image_3","in",image_order)),
+                       source="nodus.studio.phong.exposure", settings={"image_inputs":{
+                           "image_2":{"contract":"background inventory images","priority":2},
+                           "image_3":{"contract":"background Ethernet image spool","priority":3},
+                       }})
     panel = pcb.Chip("panel","nodus",(pcb.Pin("sample","in",TENSOR),
                      *(pcb.Pin(key,"state",panel_signal) for key in settings)),source="nodus.studio.phong.panel")
     design = pcb.Machine(name,[pcb.Board("main",[scene,shade,resolve,panel],[
         pcb.Trace("scene.context",("shade.context",)), pcb.Trace("shade.linear",("resolve.linear",)),
         pcb.Trace("shade.sample",("panel.sample",)),
+        pcb.Trace("rest.images.spool",("resolve.image_3",)),
         *(pcb.Trace(f"panel.{key}",(f"shade.{key}",)) for key in settings),
-    ])], [pcb.Connector("view","scene.view",f"{name}.view","lc-duplex"),
+    ]), nic], [pcb.Connector("view","scene.view",f"{name}.view","lc-duplex"),
+          pcb.Connector("image_2","resolve.image_2",f"{name}.image_2.flange",CONNECTOR),
+          pcb.Connector("net","phy.line",f"{name}.net","rj45"),
           pcb.Connector("gpu_work","resolve.gpu_work",f"{name}.gpu_work.flange",CONNECTOR),
-          *[pcb.Connector(key,f"panel.{key}",part,"panel-control") for key, part in controls]])
+          *[pcb.Connector(key,f"panel.{key}",part,"panel-control") for key, part in controls]],
+          ribbons=[pcb.Ribbon("nic_link","network","main",4,carries={"rest.images.spool":2},ground=(1,4),
+                              part=f"{name}.nic_link")])
+    mesh.parts.append(_box(f"{name}.nic_link",(.102,cy-.032,-.285),(.122,cy-.008,-.263),
+                           "pvc-grey-light",role="internal-ribbon"))
     mesh.parts.append(_box(f"{name}.main",(-.160,cy-.030,-.271),(.160,cy-.027,.095),
                            "fr4-laminate",role="circuit-board",pcb_machine=asdict(design)))
     return mesh,design

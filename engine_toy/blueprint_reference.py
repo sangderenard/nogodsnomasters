@@ -11,6 +11,26 @@ import pcb
 import schematic_sheets
 
 
+def _construction_sheet(destination):
+    from room_parts import stud_wall_sheet
+
+    construction = stud_wall_sheet()
+    scale = 176
+    body = []
+    for part in construction["parts"]:
+        x,y,_ = part["at_m"]
+        width,height,_ = part["half_m"]
+        style = 'fill="#c8aa80"' if part["framing"] else 'fill="none" stroke-dasharray="6 4"'
+        body.append(f'<rect x="{24+(x-width)*scale:.1f}" y="{42+(2.84-y-height)*scale:.1f}" '
+                    f'width="{2*width*scale:.1f}" height="{2*height*scale:.1f}" {style} stroke="#494031"/>')
+    body.extend(f'<text x="24" y="{575+21*i}" font-size="13">{count} × {material}</text>'
+                for i,(material,count) in enumerate(construction["materials"].items()))
+    label = "Stud wall with door opening"
+    sheet = "stud-wall-construction.svg"
+    (destination/sheet).write_text(schematic_sheets._svg(660,665,body,label),encoding="utf-8")
+    return {"label":label,"document":sheet,"construction":construction}
+
+
 def _board_image(job, path):
     image = Image.new("RGB", (1100, 750), "#132537")
     draw = ImageDraw.Draw(image)
@@ -80,4 +100,8 @@ def write_library(graph, destination, faceplates=None):
             card["circuits"].append(circuit)
         cards.append(card)
     (destination/"catalog.json").write_text(json.dumps(cards, indent=2), encoding="utf-8")
+    printable = [{"label":f"{card['title']} · {circuit['machine']}","document":circuit["schematic"]}
+                 for card in cards for circuit in card["circuits"]]
+    printable.append(_construction_sheet(destination))
+    (destination/"paper-catalogue.json").write_text(json.dumps(printable,indent=2),encoding="utf-8")
     return cards

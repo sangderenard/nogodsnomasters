@@ -12,12 +12,14 @@ from house_parts import WINDOW_STYLES, bed, bookcase, dining_table
 from house_terrain import BASEMENT_SOIL_REGIONS, PRESS_SPEED, excavate, rectangle_area
 from light_table_scene import Placement, compose, yaw
 from modular_assembly import AssembledMachine
+from room_parts import stud_wall
 from studio_materials import BRIDGE
 
 
 WINDOW_SLOTS = {"bathroom_rear","living_rear","garage_rear","bedroom_west_front",
                 "bedroom_east_front","bedroom_west_side","master_front","master_rear"}
 FURNITURE = {"bed":bed,"bookcase":bookcase,"dining-table":dining_table}
+CONSTRUCTION = {"stud-wall":stud_wall}
 ROOM_SHELLS = {"bathroom","kitchen","living_room","bedroom_west","bedroom_east","master_bedroom","garage",
                "rumpus_room","clinical_lab","cellar","office","vestibule","master_bath"}
 FURNISHABLE = ROOM_SHELLS|{"photo_studio","dark_studio"}
@@ -143,8 +145,8 @@ class HousePlan:
             if len({item["name"] for item in items})!=len(items):
                 raise ValueError("Item names must be distinct within the room")
             for item in items:
-                if not LABEL.fullmatch(item["name"]) or item["machine"] not in FURNITURE:
-                    raise ValueError("An item needs a placement name and a furniture machine")
+                if not LABEL.fullmatch(item["name"]) or item["machine"] not in (FURNITURE.keys()|CONSTRUCTION.keys()):
+                    raise ValueError("An item needs a placement name and a declared machine")
                 x,y,z=item["at_m"]
                 if not all(isfinite(value) for value in (x,y,z,item.get("yaw_deg",0))):
                     raise ValueError("An item needs a finite room-local position and yaw")
@@ -303,7 +305,8 @@ class HousePlan:
 
 
 def _placed_furniture(item):
-    machine = FURNITURE[item["machine"]]()
+    factory = FURNITURE.get(item["machine"]) or CONSTRUCTION[item["machine"]]
+    machine = factory()
     return compose([Placement(item["name"], machine, item["at_m"], yaw(radians(item.get("yaw_deg", 0))))])
 
 

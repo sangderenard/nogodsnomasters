@@ -207,7 +207,15 @@ def test_house_recipe_builds_a_matching_walk_map_and_site():
     assert len(glass)==2 and all(n["reference_position"][1]>GRADE+STUDIO_HEIGHT+1.72 for n in glass)
     assert any(n.startswith("garage/shell/garage-shell.rear") for n in nodes)
     assert not any(n.startswith(("bedroom_east/bed/","garage/shell/garage-shell.rear_glazing")) for n in nodes)
-    assert len([n for n in nodes.values() if n.get("part_role")=="yard-grade"])==11
+    extension=nodes["photo_studio/shell/photo-studio-shell.deck_extension"]
+    center=np.asarray(extension["reference_position"])[[0,2]]
+    radius=np.asarray(extension["body_half_extent_m"])[[0,2]]
+    turf=[n for n in nodes.values() if n.get("part_role")=="yard-grade"]
+    assert turf
+    for tile in turf:
+        offset=np.abs(np.asarray(tile["reference_position"])[[0,2]]-center)
+        extent=np.asarray(tile["body_half_extent_m"])[[0,2]]
+        assert np.any(offset+1e-6>=radius+extent)
     walk=house_walk(graph)
     assert walk["home_name"]==plan.name and len(walk["site"]["lot_m"])==4
     lot=walk["site"]["lot_m"]
@@ -245,7 +253,7 @@ def test_enclosed_house_keeps_every_cutaway_wall_as_geometry_and_collision():
     full_nodes={n["identity"]:n for n in full["nodes"]}
     section_nodes={n["identity"]:n for n in section["nodes"]}
     walls=("generator/facade/basement-facade.front","equipment/facade/basement-facade.front",
-           "photo_studio/shell/photo-studio-shell.front","stairwell/structure/stair-and-landing.front",
+           "photo_studio/shell/photo-studio-shell.front_sill_wall","stairwell/structure/stair-and-landing.front",
            "kitchen/shell/kitchen-shell.front_window","living_room/shell/dining-room-shell.front_window",
            "garage/shell/garage-shell.front_window")
     full_walk=house_walk(full)
@@ -254,6 +262,12 @@ def test_enclosed_house_keeps_every_cutaway_wall_as_geometry_and_collision():
     assert full_walk["floor_surfaces"]==cut_walk["floor_surfaces"]
     assert {"master_bedroom","master_bath","front_path","vestibule","office",
             "clinical_lab","rumpus_room","cellar"} <= set(full_walk["room_contracts"])
+    office_studio=next(link for link in full_walk["connections"] if link["id"]=="office_studio_entry")
+    assert (office_studio["from"],office_studio["to"])==("office","bright_studio")
+    assert office_studio["door"]["current_deg"]==0
+    bay_glass={name for name,node in full_nodes.items() if name.startswith(
+               "photo_studio/shell/photo-studio-shell.front_") and node.get("part_role")=="window-glazing"}
+    assert len(bay_glass)==5 and bay_glass <= cut_colliders
     assert full_walk["room_contracts"]["master_bedroom"]["interfaces"]==["master_entry","master_bath"]
     for wall in walls:
         assert full_nodes[wall].get("render_primitive") is not False
@@ -349,7 +363,7 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
     terminals={node for e in water for node in (e["a"],e["b"])}
     solver=DrivetrainSolver({"nodes":[nodes[n] for n in terminals],"edges":water})
     circuits={c.circuit_identity:c for c in solver.fluid_circuits}
-    assert set(circuits)=={"floor_waste","sanitary_vent","potable_supply","rainwater"}
+    assert set(circuits)=={"floor_waste","sanitary_vent","potable_supply","rainwater","garden-irrigation"}
     assert circuits["sanitary_vent"].supply_pressure_pa==101325.
     assert len(circuits["rainwater"].edges)==2
     assert not circuits["potable_supply"].nodes & circuits["rainwater"].nodes
@@ -368,8 +382,15 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
     assert {p["pv_tracker"]["slope"] for p in panels}=={"front","rear"}
     assert all(p["reference_position"][1]>9. for p in panels)
     assert inventory["room_hierarchy"]["laundry"]["water"]["rainwater-cistern"]["part_count"]==1
-    for name,supply in (("photo_studio","studio-panel"),("master_bedroom","house-branch-panel")):
-        assert edges[f"home-service/{name}/line"]["a"]==f"electrical/{supply}.body"
+    room_branches={row["room"]:row for row in doc["house_electrical"]["branches"] if row["room"]}
+    for name,supply in (("photo_studio","studio-panel"),("master_bedroom","studio-panel")):
+        branch=room_branches[name]
+        feed=edges[f"home-service/breaker/{branch['id']}"]
+        assert feed["a"]==f"electrical/{supply}.body"
+        assert feed["b"]==branch["part"]==edges[f"home-service/{name}/line"]["a"]
+    equipment=room_branches["equipment"]
+    equipment_feed=edges[f"home-service/breaker/{equipment['id']}"]
+    assert (equipment_feed["a"],equipment_feed["b"])==("electrical/house-branch-panel.body",equipment["part"])
     assert inventory["module_stock"]["rainwater-cistern"]==1
     assert inventory["module_stock"]["industrial-laundry-sink"]==1
 

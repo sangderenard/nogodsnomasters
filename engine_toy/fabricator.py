@@ -170,12 +170,83 @@ def bench_printer():
         m.parts.append(part.mesh(f"{name}.printed_{part.key}",
             (x+(index-.5)*.080,y0+.014+part.height*.5,face+.010),
             print_preset=part.key,print_label=part.label,print_tray=f"{name}.tray"))
-    design = fc.printer_machine(panel=True)
+    m.parts.append(PARTS["bracket"].mesh(f"{name}.printed_custom",(x,y0+.014,face+.04),
+        print_preset="custom",print_label="Custom mesh",print_tray=f"{name}.tray"))
+    design = fc.printer_machine(panel=True,networked=True)
     job = own_job("printer","motion",machine=design)
     board = bl.board_mesh(job,f"{name}.motion_board",(x0+.019,y0+.005,z0+.011),X,Y)
     board[0].attributes["pcb_machine"] = asdict(design)
     m.parts.extend(board)
+    radio = own_job("printer","network",machine=design)
+    m.parts.extend(bl.board_mesh(radio,f"{name}.wifi_board",(x0+.016,y0+.005,z0+.081),X,Y))
+    a = (x1-.024,y1+.002,z0+.026)
+    m.parts.append(_box(f"{name}.antenna_base",a,(.008,.004,.008),"black-nylon",role="antenna-base"))
+    m.parts.append(cbin._lathe(f"{name}.antenna",a,Y,[(0.,.003),(.078,.002),(.084,.0)],
+                             "black-nylon",role="antenna",printer_wifi_antenna={"travel_m":.081}))
+    m.parts[-2].attributes.update(printer_wifi_peer=True,network_interface={"port":"radio","serves":False})
     return m
+
+
+def printer_wifi_router():
+    """A compact peer bridge for the vertical half-width terminal slots."""
+    import board_layout as bl
+    import fab_chips as fc
+    import pcb
+    from light_table_parts import _machine
+
+    name = "printer-wifi"
+    machine = _machine(name,"Printer Wi-Fi bridge","Layer-two Ethernet and radio peer for the bench printer.")
+    machine.parts.append(_box(f"{name}.case",(0.,.093,-.048),(.026,.093,.068),"black_anodize",role="router"))
+    jack = cbin.modular_jack(f"{name}.peer",(0.,.071,.021),Z,Y,positions=8)
+    jack[0].attributes.update(router_peer=True,network_interface={"port":"peer","serves":False})
+    machine.parts.extend(jack)
+    machine.parts.append(_label(f"{name}.legend","WI-FI",-.020,.108,.021,.004))
+    antenna = cbin._lathe(f"{name}.antenna",(0.,.182,-.075),Y,[(0.,.003),(.077,.002),(.082,.0)],
+                         "black-nylon",role="antenna",router_wifi_peer=True)
+    machine.parts.append(antenna)
+    design = pcb.Machine(name,[fc.wifi_network_board(access_point=True)],[
+        pcb.Connector("peer","phy.line",f"{name}.peer","rj45"),
+        pcb.Connector("radio","phy.radio_rx",antenna.identity,"wifi")])
+    board = bl.board_mesh(own_job("printer-wifi","network",machine=design),f"{name}.board",(-.021,.030,-.094),Y,X)
+    board[0].attributes["pcb_machine"] = asdict(design)
+    machine.parts.extend(board)
+    return machine
+
+
+def export_printer_wifi(graph, destination, inventory, *, peer="wifi_peer"):
+    """Package the real radio rows and the plug identities of their wired peer."""
+    from dataclasses import replace
+    import pcb
+
+    link = next((edge for edge in graph["edges"] if edge.get(peer)),None)
+    if not link:
+        return None
+    endpoints = (link["a"].rpartition("/")[0],link["b"].rpartition("/")[0])
+    paper_peer = peer=="paper_wifi_peer"
+    directory = destination/"printer-wifi"
+    if paper_peer:
+        directory /= "paper"
+    result = {"plugs":[part["part"] for part in inventory if part.get("lead") and "/printer_wifi_peer/" in part["part"]],
+              "slots":link["slots"],"boards":[]}
+    for owner in endpoints:
+        node = next(node for node in graph["nodes"] if node["identity"].rpartition("/")[0] == owner
+                    and node.get("pcb_machine",{}).get("name") in {"filament-printer","printer-wifi","office-laser"})
+        machine = pcb.machine_from_record(node["pcb_machine"])
+        board = next(board for board in machine.boards if board.name == "network")
+        chip = "paper_radio" if paper_peer and machine.name=="printer-wifi" else "radio"
+        firmware = machine.chips()[chip]
+        if paper_peer:
+            firmware = replace(firmware,name="radio")
+        radio = pcb.Machine("office-paper-wifi" if paper_peer else machine.name,[pcb.Board(board.name,[firmware])])
+        [descriptor] = pcb.write_python_rows(radio,directory)
+        result["boards"].append({"owner":node["identity"],"descriptor":descriptor.relative_to(destination).as_posix()})
+        if machine.name == "office-laser":
+            laser_board = next(board for board in machine.boards if board.name == "laser-engine")
+            laser = pcb.Machine(machine.name,[pcb.Board(laser_board.name,laser_board.chips)])
+            [paper] = pcb.write_python_rows(laser,directory)
+            result["laser"] = {"owner":node["identity"],"descriptor":paper.relative_to(destination).as_posix(),
+                               "separator_pad":True}
+    return result
 
 
 def _bottle(identity, at, height, radius, liquid_frac, liquid, cap, *, stock_location):
@@ -521,14 +592,38 @@ def fabricator_rack(*, cabled=True, server_disk_image=None, power_drop=None):
     shelf; every networked machine on the switch (network.fabricator_network)."""
     import chip_programmer
     import fab_support
+    import network
     import ups_parts
+    from light_table_scene import Placement, compose
+    from light_table_parts import _machine
+
+    peer_port = len(network.FABRICATOR)+1
+    switch = network.fabricator_network()[1]
+    switch.plug(peer_port,"printer_wifi.peer")
+
+    def accessories(doc):
+        screen = next(n for n in doc["nodes"] if n["identity"].startswith("console/") and n.get("part_role") == "monitor")
+        x,y,z = screen["reference_position"]
+        slots = _machine("terminal-mounts","Vertical terminal mounts","Paired half-width accessory slots.")
+        for side in (-1,1):
+            for edge in (-1,1):
+                slots.parts.append(_box(f"terminal-mounts.{side}.{edge}",(x+side*.174+edge*.028,y,z-.05),
+                                         (.003,.103,.060),"black_anodize",role="half-width-mount"))
+        router = Placement("printer_wifi",printer_wifi_router(),(x+.174,y-.088,z))
+        mounted = [Placement("terminal_mounts",slots,(0.,0.,0.)),router]
+        if not cabled:
+            return mounted
+        wired = {**doc,"nodes":[*doc["nodes"],*compose([router])["nodes"]]}
+        return [*mounted,*rack_network.cabling(doc),*duct_parts.fume_run(doc),
+                rack_network.peer_cable(wired,"printer_wifi_peer","printer_wifi",peer_port)]
+
     rows = [[("etcher", etcher())], [("vent_blank", fab_support.blank(1, vented=True))],
             [("assembler", assembler())], [("fume", fab_support.fume_extractor())],
             [("hoppers", fab_support.hopper_bins())],
             [("server", server_parts.server(job_spooler=True, disk_image=server_disk_image))],
             [("pdu", fab_support.switched_pdu())],
             [("winder", winder())], [("programmer", chip_programmer.chip_programmer(target="row",live=True))],
-            [("switch", server_parts.switch())],
+            [("switch", server_parts.switch(profile=switch))],
             [("patch", rack_network.patch_panel(labels=rack_network.labels()))],
             [("console", server_parts.console())]]
     return crt_bench.racked_bench("fabricator-rack", "Fabricator rack",
@@ -540,7 +635,7 @@ def fabricator_rack(*, cabled=True, server_disk_image=None, power_drop=None):
                                   keep_order=True, floor_rows=[[("output",fab_support.output_bin())],
                                                                [("ups",ups_parts.ups("ups-1000-lfp"))]],
                                   power_drop=power_drop,
-                                  extras=lambda doc: rack_network.cabling(doc) + duct_parts.fume_run(doc))
+                                  extras=accessories)
 
 
 FABRICATOR_PARTS = {

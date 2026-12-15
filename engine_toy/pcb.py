@@ -98,6 +98,9 @@ class Signal:
         return f"{self.meaning} {self.element}x{self.lanes} /{self.frame} @{self.rate_hz:g}"
 
 
+TENSOR_HANDLE = Signal("i64", rate_hz=60., meaning="Nodus AbstractTensor handle")
+
+
 @dataclass(frozen=True)
 class Pin:
     name: str

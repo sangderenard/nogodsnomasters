@@ -40,7 +40,7 @@ _VECTOR_KEYS = ("direction", "axis", "annulus_axis", "drum_axis", "optical_axis"
                 "tangent", "joint_axis", "lathe_axis", "lathe_u", "keyed_axis", "keyed_u",
                 "loft_normal", "loft_u", "sheet_axis", "sheet_u", "sheet_v", "ring_axis", "flow_axis",
                 "port_direction", "origin_offset", "sweep_section_normal",
-                "sheet_mesh_u", "sheet_mesh_v", "sheet_mesh_n")
+                "sheet_mesh_u", "sheet_mesh_v", "sheet_mesh_n", "card_offset_m")
 # These records use an unqualified centre and their own frame directions.
 _PRINT_FRAME_VECTORS = {"label_region": ("normal",), "label_face_m": ("normal", "up"), "print": ("u", "v")}
 

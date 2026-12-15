@@ -114,5 +114,16 @@ def cabling(doc, *, plan=network.FABRICATOR, panel="patch", switch="switch"):
     return [Placement("network_cables", harness.machine("Network cables"), (0.0, 0.0, 0.0))]
 
 
+def peer_cable(doc, name, peer, port):
+    """A local peer goes straight to a switch access jack."""
+    a,an,source = _jack(doc,peer,".peer")
+    b,bn,destination = _jack(doc,"switch",f".port_{port}")
+    cable = cf.build(cf.CableSpec(name,cf.Conductor(name,24,"blue"),(
+        cf.End("rj45-plug",tuple(a),tuple(an),f"{peer}.peer",service_port=source),
+        cf.End("rj45-plug",tuple(b),tuple(bn),f"switch.port_{port}",service_port=destination)),
+        route=[a+an*.052,b+bn*.050]))
+    return Placement(name,cf.Harness(name,[cable]).machine("Printer Wi-Fi Ethernet peer"),(0.,0.,0.))
+
+
 def labels(plan=network.FABRICATOR):
     return [m for m, _p, _h in plan]

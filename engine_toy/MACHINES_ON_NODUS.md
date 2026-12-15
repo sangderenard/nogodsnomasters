@@ -95,3 +95,33 @@ each table's rows (writer before reader; a loop must pass through a state pin or
 linear chip), and derives each table's period, class and deadline. A realtime writer never waits: its
 edge into a slower table holds that table's whole deadline, and a background reader must keep the newest.
 `pcb_synth.py` is the synth bench in this form.
+
+## Simulation override cards
+
+An object declares the operations it offers, the direction of each port and the
+dtype, shape and opcode of each tensor message in that port. The
+`machine-sim.simulation-override.v1` record carries those declarations, the
+compatible Nodus row providers and the contact assignments. The PCB transports
+Nodus tensor handles. Consumers use the underlying tensor descriptor when
+checking a message. `SimulationOverride.connect()` binds the declared ports
+to chip pins on the host board, validates the traces and derives a card-edge
+socket and its mating fingers through the ordinary PCB layout.
+The Fabricator negotiates against that same Workbench design before it queues
+the board. The fabrication revision identifies the physical product.
+The socket compares the interface identity, so a revised board can fit when
+its API, tensor ABI and contact assignments still match.
+
+For a pure math Python chip, the Programmer pins name the inputs, outputs and
+carried state. The LLVM reduction checks the emitted dtype and shape against
+the request. The Programmer checks the public buffer descriptors and records
+which LLVM buffer position supplies each pin. The Nodus importer handles
+workspace buffers and runtime extents.
+
+The spring-fabric card sends configuration, elapsed seconds and supported
+control commands on its input. On its output, it publishes the existing
+`f64[8,256,3]` position tensor. A local card uses `spring.network.batched`.
+A library-backed card uses the row its `KernelLibrarySession` registers through
+`register_fabric_spring`. Both use the same card edge. The latter keeps the
+spring state in addressed library tensors and uses the library's native CPU
+or Vulkan pipeline. The row provider's allocation and tick ownership stay
+with its Nodus table or library session.

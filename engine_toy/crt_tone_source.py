@@ -55,7 +55,7 @@ def waveform(index, phase):
                         (triangle, sp.Eq(index, 2)), (saw, sp.Eq(index, 3)), (harmonic, True))
 
 
-def tone_law(prefix=None):
+def tone_law(prefix=None, *, waveform_socket=False):
     """The generator's law, its columns bare or named `<prefix>_<column>`:
     (LawSystem, STAGES)."""
     law = LawSystem()
@@ -65,8 +65,9 @@ def tone_law(prefix=None):
     cv = c("cv_frequency")
     setting = sp.Piecewise((C0_HZ*2**sp.Min(sp.Max(cv, 0), 10), cv >= CV_SENSE_V), (c("frequency"), True))
     f = sp.Max(setting + c("fm_deviation")*c("fm_input"), 0)
+    sample = c("wave_sample") if waveform_socket else waveform(c("waveform"),phase)
     law.let(f"{pre}output_next",
-            c("amplitude")*(1 + c("am_depth")*c("am_input"))*waveform(c("waveform"), phase))
+            c("amplitude")*(1 + c("am_depth")*c("am_input"))*sample)
     law.let(f"{pre}sync_next", sp.Piecewise((c("sync_level"), phase < sp.Rational(1, 2)), (0, True)))
     law.let(f"{pre}phase_next", _wrap(phase + f*s("dt")))
     stages = ((f"{pre}oscillator", [f"{pre}output_next", f"{pre}sync_next", f"{pre}phase_next"]),)
@@ -82,8 +83,8 @@ def params(prefix=None):
         am_input=0.0, am_depth=1.0, fm_input=0.0, fm_deviation=100.0, cv_frequency=-12.0).items()}
 
 
-def stage_laws(prefix=None):
-    law, stages = tone_law(prefix)
+def stage_laws(prefix=None, *, waveform_socket=False):
+    law, stages = tone_law(prefix,waveform_socket=waveform_socket)
     return law.stage_laws(stages)
 
 

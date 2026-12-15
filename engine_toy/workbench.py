@@ -110,7 +110,11 @@ def parse_panel_draft(source):
     if not isinstance(source,dict) or not isinstance(source.get("machine"),str):
         raise ValueError("Select the source machine for the panel draft")
     key = source["machine"]
-    if key == "tone-generator":
+    if key == "tone-generator-waveform":
+        from tone_waveform_board import waveform_generator
+
+        machine = waveform_generator()
+    elif key == "tone-generator":
         machine = tone_generator({})
     else:
         builder = instrument_builders().get(key)
@@ -138,6 +142,97 @@ def panel_orders_directory(disk: Path):
             else:
                 root = Path("\\\\?\\"+absolute)
     return root / "workbench" / "board-orders"
+
+
+def design_simulation_card(machine, host, name, bindings, socket, implementation, *, library_row=None):
+    """Negotiate the object interface, then lay out both halves of the card edge."""
+    from board_from_pcb import lay_out
+
+    interface = socket.negotiate(implementation)
+    fitted = socket.connect(machine,host,name,bindings,library_row=library_row)
+    carrier,card = (lay_out(fitted,board) for board in (host,name))
+    if carrier.unrouted or card.unrouted:
+        raise ValueError("The simulation card and carrier need a complete PCB layout")
+    return interface,carrier,card
+
+
+MATH_NOTEBOOK = """# chip: gain
+# input: samples f64 4
+# input: gain_factor f64 4
+# output: scaled f64 4
+
+def gain(samples, gain_factor):
+    return samples * gain_factor
+"""
+
+
+def math_expansion(name, request, binding):
+    """Build a card and mating footprint from one declared tensor pinout."""
+    import pcb
+    from simulation_override import OverridePort, SimulationOverride, TensorMessage
+
+    ports = tuple(OverridePort(column["name"],"in" if column["role"] == "input" else "out",
+                  (TensorMessage(column["name"],column["dtype"],tuple(column["shape"])),))
+                  for column in request["columns"])
+    socket = SimulationOverride("math-expansion",ports,binding["tool"],connector_profile="expansion-20")
+    host = [pcb.Chip(f"host_{direction}","nodus",tuple(pcb.Pin(port.name,other,pcb.TENSOR_HANDLE)
+            for port in ports if port.direction == direction),source="Nodus canvas tensor ports")
+            for direction,other in (("in","out"),("out","in"))]
+    carrier = pcb.Machine(name,[pcb.Board("carrier",host)])
+    pins = {port.name:f"host_{port.direction}.{port.name}" for port in ports}
+    contract = socket.contract()
+    fitted = socket.connect(carrier,"carrier",name,pins)
+    chip = fitted.chips()[name]
+    chip.settings.update(part=name,simulation_override=contract,llvm_binding=binding)
+    return fitted,contract
+
+
+def math_chip(source):
+    """Translate the editable notebook header to the existing Python-chip contract."""
+    import ast
+    from math import prod
+    import re
+    import shlex
+
+    import pcb
+
+    lines = source.splitlines()
+    header = re.fullmatch(r"# chip: ([a-zA-Z_][a-zA-Z_0-9]{0,31})",lines[0] if lines else "")
+    if not header:
+        raise ValueError("Start the notebook with '# chip: name'")
+    name = header[1]
+    native_types = {"f64":"float64", "i32":"int32", "i64":"int64", "u8":"uint8"}
+    elements = {storage:element for element,storage in pcb.STORAGE.items() if element != "c128"}
+    columns, pins = [], []
+    for line in lines[1:]:
+        if not line.startswith(("# input:","# output:")):
+            break
+        role, declaration = line[2:].split(":",1)
+        fields = shlex.split(declaration)
+        if len(fields) != 3 or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]{0,31}",fields[0]):
+            raise ValueError("Use '# input: name f64 4' or '# output: name f64 4'")
+        pin, dtype, shape_text = fields
+        if dtype not in native_types or not re.fullmatch(r"[1-9][0-9]*(x[1-9][0-9]*){0,3}",shape_text):
+            raise ValueError("Use f64, i32, i64 or u8 and a shape such as 4 or 2x3")
+        shape = [int(extent) for extent in shape_text.split("x")]
+        if prod(shape) > 65536 or len(columns) == 16:
+            raise ValueError("A chip supports up to 16 ports of at most 65536 elements")
+        columns.append({"name":pin,"role":role,"dtype":dtype,"shape":shape})
+        pins.append(pcb.Pin(pin,"in" if role == "input" else "out",pcb.Signal(elements[dtype],prod(shape))))
+    inputs = [column for column in columns if column["role"] == "input"]
+    outputs = [column for column in columns if column["role"] == "output"]
+    if not inputs or not outputs or inputs+outputs != columns or max(len(inputs),len(outputs)) > 8:
+        raise ValueError("Declare one to eight inputs first, then one to eight outputs")
+    module = ast.parse(source)
+    entry = next((node for node in module.body if isinstance(node,ast.FunctionDef) and node.name == name),None)
+    if entry is None or [arg.arg for arg in entry.args.posonlyargs+entry.args.args] != [c["name"] for c in inputs]:
+        raise ValueError("The chip function's arguments must match the input declarations in order")
+    chip = pcb.Chip(name,"python",tuple(pins),source=f"source.py:{name}")
+    request = {"row_entry":name,"columns":columns,"backend":"llvm","allow_uncompiled":False}
+    values = [{"function":name,"parameter":c["name"],"storage":"span","dtype":native_types[c["dtype"]],
+               "rank":len(c["shape"]),"shape":c["shape"],"python_type":"src.common.tensors.abstraction.AbstractTensor"}
+              for c in inputs]
+    return chip,request,values
 
 
 def put_panel_order(disk, machine, manifests):

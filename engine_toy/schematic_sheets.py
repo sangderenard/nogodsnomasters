@@ -167,7 +167,7 @@ def pinout_sheet(board_machine):
         by_pin.update(r.fixed)
         chips = board_machine.chips()
         for writer, first in r.carries.items():
-            c, p = writer.split(".")
+            c, p = writer.split(".", 1)
             lanes = chips[c].pin(p).signal.lanes
             for k in range(lanes):
                 by_pin[first + k] = writer + (f"[{k}]" if lanes > 1 else "")

@@ -1,5 +1,6 @@
 """Framed openings and fixtures for a Machine Sim room."""
 import math
+from collections import Counter
 
 import numpy as np
 
@@ -72,6 +73,17 @@ def stud_wall(length=3.36, height=2.84, *, opening_at=1.26, opening_width=ROUGH_
     m.document = {"rough_opening": {"width_m": opening_width, "height_m": opening_height,
                                      "depth_m": CORE + 2 * SKIN, "at_m": [opening_at, 0, 0]}}
     return m
+
+
+def stud_wall_sheet():
+    """The build sheet and placement preview use the parts emitted by the wall factory."""
+    wall = stud_wall()
+    opening = wall.document["rough_opening"]
+    parts = [{"part":part["identity"],"at_m":part["reference_position"],"half_m":part["body_half_extent_m"],
+              "material":part["material"],"framing":part.get("part_role")=="framing"}
+             for part in wall.build_graph()["nodes"]]
+    return {"machine":"stud-wall","parts":parts,"materials":dict(Counter(part["material"] for part in parts)),
+            "required_tool":"screwdriver","rough_opening":opening}
 
 
 def hung_door(*, width=ROUGH_WIDTH, height=ROUGH_HEIGHT, open_deg=0.0, swing=1, finish_faces=None):

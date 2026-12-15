@@ -249,6 +249,7 @@ def instrument_builders() -> dict:
     import fab_support
     import synth_bench
     from house_resident import geometry_filter
+    from tone_waveform_board import wavetable_card, waveform_generator
     found = {**dc_supply_parts.DC_SUPPLY_PARTS, **flash_parts.FLASH_PARTS, **hot_light_parts.HOT_LIGHT_PARTS, **light_modifiers.MODIFIER_PARTS, **photo_cabinet.PHOTO_CABINET_PARTS, **ups_parts.UPS_PARTS, **battery_pack.BATTERY_PACK_PARTS, **car_battery.CAR_BATTERY_PARTS, **chip_programmer.CHIP_PROGRAMMER_PARTS, **fabricator.FABRICATOR_PARTS, **server_parts.SERVER_PARTS, **fab_support.SUPPORT_PARTS, **automator_parts.AUTOMATOR_PARTS, **clock_parts.CLOCK_PARTS, **sequencer_parts.SEQUENCER_PARTS, **beat_parts.BEAT_PARTS, **arp_parts.ARP_PARTS, **fourtrack_parts.FOURTRACK_PARTS, **tape_mixer_parts.TAPE_MIXER_PARTS, **plotter_parts.PLOTTER_PARTS, **modular_parts.MODULAR_PARTS, **envelope_parts.ENVELOPE_PARTS, **conduit_parts.CONDUIT_PARTS, **power_room_parts.POWER_ROOM_PARTS, **cable_factory.CABLE_FACTORY_PARTS, **midi_parts.MIDI_PARTS, **cv_override.CV_PARTS, **synth_bench.SYNTH_BENCH_PARTS, **connector_bin.CONNECTOR_PARTS, **connectors.CONNECTOR_PARTS, **synth_rack_parts.SYNTH_RACK_PARTS, **led_parts.LED_PARTS,**oscilloscope_parts.OSCILLOSCOPE_PARTS, **tone_generator_parts.TONE_GENERATOR_PARTS,
             **raster_source_parts.RASTER_SOURCE_PARTS, **half_width_parts.HALF_WIDTH_PARTS,
             **amplifier_parts.AMPLIFIER_PARTS, **lcd_display.LCD_PARTS, **vu_meter_parts.VU_METER_PARTS,
@@ -258,6 +259,8 @@ def instrument_builders() -> dict:
     # boards of their own (routed once, then read back from board_layout.ROUTE_DIR)
     builders = {k: (lambda b=b: _with_boards(automation.fit(b()))) for k, b in found.items()}
     builders["geometry-filter-los"] = lambda: _with_boards(geometry_filter(with_los_selector=True))
+    builders["tone-generator-waveform"] = lambda: _with_boards(waveform_generator())
+    builders["wavetable-sd-card"] = wavetable_card
     return builders
 
 

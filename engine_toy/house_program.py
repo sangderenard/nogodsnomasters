@@ -168,6 +168,7 @@ def parlor_seat(name,width,*,upholstery="bed-throw"):
 
 
 def office_furnishings(width,back,front):
+    from office_printer import paper_printer
     from print_labels import decal
     from stock import catalogue_items
 
@@ -196,6 +197,7 @@ def office_furnishings(width,back,front):
         Placement("desk_chair",chair,(x,0,desk_z-.69)),
         Placement("guest_left",guest,(x-.46,0,desk_z+.81),yaw(math.pi)),
         Placement("guest_right",guest,(x+.46,0,desk_z+.81),yaw(math.pi)),
+        Placement("paper_printer",paper_printer(),(width-.47,0,desk_z+.88),yaw(-math.pi/2)),
         Placement("couch",parlor_seat("office-couch",min(1.63,width-.30)),
                   (width*.46,0,front-.43),yaw(math.pi)),
     )

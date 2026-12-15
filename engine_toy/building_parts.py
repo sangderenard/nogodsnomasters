@@ -13,7 +13,7 @@ from house_terrain import TOPSOIL_DEPTH_M, graded_heights, raise_tiles, surface_
 import numpy as np
 from house_lab import dyno_train, lab_rack_row, pit_bounds
 from house_parts import (
-    FLOOR_DEPTH, HOUSE_BACK, HOUSE_FRONT, add_room_wall, bathroom, bedroom_partition, domestic_room,
+    FLOOR_DEPTH, HOUSE_BACK, HOUSE_FRONT, add_bay_window, add_room_wall, bathroom, bedroom_partition, domestic_room,
     bookcase, dining_table, exterior_wall, garage, pitched_roof, room_light, service_floor, shop_light,
 )
 from in_wall_parts import BOX_HEIGHT, BOX_WIDTH, in_wall_branch
@@ -35,6 +35,7 @@ from studio_room_parts import (
 GRADE = CUTAWAY_HEIGHT + .16
 STUDIO_HEIGHT = 3.14
 DWELLING_X = CUTAWAY_RIGHT+DARK_WIDTH+LANDING_WIDTH
+STUDIO_FRONT_EXTENSION = 2.35
 PHOTO_SLEEVE = (4.54,4.96,.032,.365)
 SIGNAL_SLEEVE = (1.47,1.69,.035,.24)
 HOUSE_SUN = {"direction":[-.32,-.88,-.35],"color_linear":[1.55,1.42,1.22]}
@@ -205,7 +206,7 @@ def rear_yard():
     return m
 
 
-def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False):
+def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, front_extension=None):
     """Room-local Marble Studio equipment, with room dimensions in metres."""
     width = CUTAWAY_RIGHT - CUTAWAY_DIVIDER
     depth, height = CUTAWAY_DEPTH, STUDIO_HEIGHT
@@ -250,8 +251,27 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False):
     slab("ceiling",(-.092,height,-.115),(width+.11,height+.135,3.50),"white-stucco")
     slab("ceiling_at_cut",(-.092,height,3.50),(width+.11,height+.135,depth),
          "white-stucco",cutaway_hidden=True)
-    add_room_wall(shell,"front",width,0,depth,0,height,"studio-wall",cutaway_hidden=True)
-    slab("fascia", (-.092,-.16,depth), (width+.11,-.045,depth+.016), "white-stucco")
+    room_width, room_depth = width, depth
+    if front_extension is None:
+        add_room_wall(shell,"front",width,0,depth,0,height,"studio-wall",cutaway_hidden=True)
+        slab("fascia", (-.092,-.16,depth), (width+.11,-.045,depth+.016), "white-stucco")
+    else:
+        extension_width, extension_front = front_extension
+        room_width, room_depth = max(width, extension_width), extension_front
+        slab("deck_extension", (0,-.16,depth), (extension_width,0,extension_front), "studio-oak")
+        slab("west_extension", (-.092,0,depth+.13), (0,height,extension_front+.11), "studio-wall")
+        if extension_width > width:
+            slab("extension_rear_return", (width,0,depth-.115), (extension_width,height,depth), "studio-wall")
+        elif extension_width < width:
+            slab("extension_front_return", (extension_width,0,depth), (width+.11,height,depth+.115),
+                 "studio-wall", cutaway_hidden=True)
+        slab("extension_ceiling", (-.092,height,depth), (extension_width,height+.135,extension_front),
+             "white-stucco", cutaway_hidden=True)
+        slab("extension_roof", (-.30,height+.135,depth),
+             (extension_width+.083,height+.27,extension_front+.37), "roof-shingle", cutaway_hidden=True)
+        slab("extension_fascia", (-.092,-.16,extension_front),
+             (extension_width,-.045,extension_front+.016), "white-stucco", cutaway_hidden=True)
+        add_bay_window(shell,"front",extension_width,extension_front,height,cutaway_hidden=True)
     slab("sweep", (1.70,0,.018), (4.50,2.57,.043), "studio-sweep")
     slab("sweep_floor", (1.70,.002,.035), (4.50,.004,1.56), "studio-sweep")
     placements = [
@@ -266,6 +286,12 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False):
                                               size=(1.50,.96), grid_cell=.09, depth=.34),
                   (3.12,height-.068,1.76)),
     ]
+    if front_extension is not None:
+        from curtain_parts import curtain
+
+        extension_width, extension_front = front_extension
+        placements.append(Placement("bay_curtain",curtain(extension_width-.78,height-.74),
+                                    (extension_width/2,height-.23,extension_front-.43)))
     for name, x, z, angle in (("key_left", 1.19, 2.26, 109), ("key_right", 5.08, 2.26, -109)):
         fixture = fresnel(tilt_deg=-13, flood=.57)
         placements.extend((Placement(f"{name}_stand", tripod_light_stand(mast_height_m=1.77,unit_m=.27),
@@ -291,7 +317,7 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False):
     pedestal.parts.append(_box("underlight-stand.post",(-.024,.045,-.030),(.024,.24,.030),"aluminium"))
     placements.append(Placement("underlight_support",pedestal,(3.12,0,1.60)))
     return _assembled("marble-photo-studio", "Marble Studio photo room", compose(placements),
-                      room={"size_m": [width,height,depth], "back_m": 0., "level": "ground",
+                      room={"size_m": [room_width,height,room_depth], "back_m": 0., "level": "ground",
                             "contents": [placement.name for placement in placements]})
 
 
@@ -322,7 +348,7 @@ def assemble_rooms(placements):
 
 
 def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0, irrigation_plot=None,
-                basement_cuts=(), heave_receivers=None):
+                basement_cuts=(), heave_receivers=None, studio_extension=None):
     """Place grade-height lawns around the footprint and across its rear recesses."""
     x0,x1,z0,z1=bounds
     a,b,c,d=site
@@ -332,6 +358,21 @@ def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0
         left,right,_,face=lab
         frontage=[("front_west",a,left,z1,d),("front_east",right,b,z1,d),
                   ("front_beyond_terrace",left,right,face,d)]
+    if studio_extension is not None:
+        left,right,face=studio_extension
+        trimmed = []
+        for part in frontage:
+            name,l,r,back,front=part
+            if l>=right or r<=left or back>=face:
+                trimmed.append(part)
+                continue
+            trimmed.extend((name+suffix,x0,x1,z0,front)
+                           for suffix,x0,x1,z0 in (
+                               ("_west",l,max(l,left),back),
+                               ("_east",min(r,right),r,back),
+                               ("",max(l,left),min(r,right),face),
+                           ) if x0<x1 and z0<front)
+        frontage = trimmed
     px,pz=pond
     yard_parts=(
         ("west",a,x0,z0,z1),("east",x1,b,z0,z1),("rear",a,b,c,z0),
@@ -410,7 +451,7 @@ def basement_footprints(plan):
     return tuple(footprints)
 
 
-def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet_panels=None):
+def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet_panels=None,studio_front=None):
     """Kitchen, living room, garage and a paired bedroom floor over the living area."""
     from garage_engine_shop import garage_engine_shop
     plan=HousePlan() if plan is None else plan
@@ -430,6 +471,21 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
     facade_z=HOUSE_FRONT+plan.vestibule_depth
     grounds,lot,basement_x,lab_face=dwelling_footprint(plan,entry_x)
     deck=(basement_x,garage_x+garage_width,HOUSE_FRONT,lab_face) if lab_face>HOUSE_FRONT else None
+    office_interfaces = ("east",)
+    studio_join = ()
+    if studio_front is not None:
+        office_interfaces += ("west",)
+        studio_join = (Placement(
+            "office_studio_entry",
+            party_wall("office-studio-entry",studio_front-HOUSE_FRONT,room_height,.28,
+                       open_deg=34 if sectioned else 0,finishes=("house-plaster","white-stucco")),
+            (office_x,GRADE,HOUSE_FRONT),
+        ),)
+        west_return = _machine("office-west-return","Office exterior wall","Exterior wall beyond the studio door.")
+        # The first .022 m closes the exposed end of the stud wall's cutaway skin.
+        add_room_wall(west_return,"west",0,studio_front-.022,facade_z,0,room_height,
+                      "house-plaster")
+        studio_join += (Placement("office_west_return",west_return,(office_x,GRADE,0)),)
     street_path_x=porch_x+plan.vestibule_width/2
     stairs=straight_flight(upper_y-GRADE,z_center=0)
     end=stairs.document["upper_riser_x_m"]
@@ -503,7 +559,8 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
     site=yard_ground(grounds,lot,deck,courtyards.document["pond_xz_m"],
                      terrain_brushes=plan.terrain_brushes,erosion_passes=plan.terrain_erosion_passes,
                      irrigation_plot=(x + WIDTH + .7, z) if shed_xz is not None else None,
-                     basement_cuts=plan.basement_cuts,heave_receivers=receivers)
+                     basement_cuts=plan.basement_cuts,heave_receivers=receivers,
+                     studio_extension=(CUTAWAY_DIVIDER,office_x,studio_front) if studio_front else None)
     if plan.finish_basement:
         regions = plan.subsurface_map(receivers)
         regions["lab-front"]["underground_bounds_m"] = (basement_x,grounds[1],lab_face,lot[3])
@@ -534,11 +591,12 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         *basement,
         Placement("vestibule",vestibule(plan.vestibule_width,HOUSE_FRONT,facade_z,room_height),(porch_x,GRADE,0)),
         Placement("office",domestic_room("office",plan.office_width,height=room_height,
-                  back=HOUSE_FRONT,front=facade_z,interfaces=("east",),section_front=True,
+                  back=HOUSE_FRONT,front=facade_z,interfaces=office_interfaces,section_front=True,
                   furnishings=office_furnishings(plan.office_width,HOUSE_FRONT,facade_z)),
                   (office_x,GRADE,0)),
         Placement("office_entry",party_wall("office-entry",plan.vestibule_depth,room_height,.62,
                   open_deg=40 if sectioned else 0,finishes=white),(porch_x,GRADE,HOUSE_FRONT)),
+        *studio_join,
         Placement("entry_roof",entry_roof,(office_x,GRADE+room_height+.13,HOUSE_FRONT)),
         Placement("bathroom",bathroom(kitchen_width,HOUSE_BACK,wet_wall,height=room_height,
                   window=plan.window("bathroom_rear","clerestory"),interfaces=("west",)),(entry_x,GRADE,0)),
@@ -623,6 +681,11 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
     dark = "dark_studio" not in omitted
     stair = "stairwell" not in omitted
     photo = "photo_studio" not in omitted
+    entry_x=CUTAWAY_RIGHT+DARK_WIDTH+LANDING_WIDTH
+    studio_front = (HOUSE_FRONT + min(STUDIO_FRONT_EXTENSION,plan.vestibule_depth)
+                    if photo and dark and stair and "office" not in omitted else None)
+    front_extension = ((entry_x-plan.vestibule_width-plan.office_width-CUTAWAY_DIVIDER,studio_front)
+                       if studio_front is not None else None)
     utilities=not ({"generator","studio_wing_roof"} & omitted) and stair and dark
     (_,right,_,_),_,lab_x,lab_front=dwelling_footprint(plan)
     width=right-lab_x
@@ -635,7 +698,8 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
         *basement_rooms(door_open_deg=door_open_deg,cable_paths=cable_paths,stair_access=stair,
                         studio_service=together,technical_work=technical_work,lab_racks=racks,rear_draft=rear_draft),
         Placement("yard", rear_yard(), (CUTAWAY_LEFT,GRADE,0)),
-        Placement("photo_studio",photo_studio(east_wall=not dark,studio_service=together,inset_panel=utilities),
+        Placement("photo_studio",photo_studio(east_wall=not dark,studio_service=together,inset_panel=utilities,
+                                             front_extension=front_extension),
                   (CUTAWAY_DIVIDER,GRADE,0)),
         Placement("dark_studio",dark_studio(STUDIO_HEIGHT,SIGNAL_SLEEVE,east_wall=not stair,west_shared=photo,
                                              lighting=plan.dark_lighting),
@@ -655,7 +719,8 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
                               .34-DARK_BACK,dark=True,dark_on_left=True,open_deg=40 if sectioned else 0),
                                 (CUTAWAY_RIGHT+DARK_WIDTH,GRADE,DARK_BACK)))
         placed.extend(p for p in dwelling_wing(DWELLING_X,garage_pose=garage_pose,
-                                              plan=plan,sectioned=sectioned,sheet_panels=sheet_panels)
+                                              plan=plan,sectioned=sectioned,sheet_panels=sheet_panels,
+                                              studio_front=studio_front)
                       if p.name not in omitted)
     if stair and "equipment" not in omitted:
         placed.append(Placement("stair_portal",party_wall("stair-party-wall",CUTAWAY_DEPTH,CUTAWAY_HEIGHT,2.04,
