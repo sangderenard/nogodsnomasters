@@ -329,6 +329,19 @@ def _inventory_parts(nodes):
                           "position":node["reference_position"],"normal":[0,0,-1],"radius":.050,
                           "fabrication_key":card["revision"],"override_interface":card["interface"],
                           "override_card":True})
+        elif stock := node.get("construction_stock"):
+            material, count = stock["material"],stock["count"]
+            at = node["reference_position"]
+            label = stock["fastener"]["label"] if "fastener" in stock else f"{count} × {material.replace('-', ' ')}"
+            parts.append({"part":name,"label":label,
+                          "tool":False,"requires_tool":False,"workpiece":True,
+                          "members":[name],"position":at,"rest_origin":at,"normal":[0,0,0],
+                          "radius":.24,"construction_stock":stock})
+        elif tool := node.get("construction_tool"):
+            parts.append({"part":name,"label":tool["label"],"tool":True,"requires_tool":False,
+                          "members":[f"{scope}/{part}" for part in node["tool_members"]],
+                          "position":node["reference_position"],"normal":[0,0,0],"radius":.13,
+                          "tool_profile":tool})
         elif label := node.get("portable_label"):
             rest, = (port["position"] for key in groups[scope] for port in nodes[key].get("ports", ())
                      if port["port_role"] == "portable-rest")
@@ -339,7 +352,8 @@ def _inventory_parts(nodes):
             group = name.rpartition("/")[0] + "/"
             parts.append({"part": name, "label": "Phillips driver", "tool": True,
                           "members": [key for key in nodes if key.startswith(group)],
-                          "position": node["reference_position"], "normal": [0, 0, 0], "radius": .036})
+                          "position": node["reference_position"], "normal": [0, 0, 0], "radius": .036,
+                          "tool_profile":{"kind":"phillips","head_standout_mm":0.}})
         elif service and node.get("fastener", {}).get("drive") == "phillips":
             axis = np.asarray(node["drum_axis"])
             head = np.asarray(node["reference_position"]) + axis*node["drum_length_m"]*.5
@@ -1083,7 +1097,13 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document["house_plan"] = "house-plan.json"
     if press_controls:
         document["wall_press"] = {"controls":press_controls,"tile":press_tile,
-                                  "authoring_inputs":authoring_inputs or {}}
+                                  "authoring_inputs":{**(authoring_inputs or {}),
+                                      "construction_rooms":{
+                                          name: {**{key:room[key] for key in ("at_m","rotation","size_m","back_m")},
+                                                 "floors":walk["floor_surfaces"].get(
+                                                     "bright_studio" if name=="photo_studio" else name,())}
+                                          for name,room in graph["rooms"].items()
+                                          if all(key in room for key in ("at_m","rotation","size_m","back_m"))}}}
     from curtain_parts import export_curtain_poses
     if curtain_poses := export_curtain_poses(graph["nodes"],destination):
         document["curtain_poses"] = curtain_poses
@@ -1279,6 +1299,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     projectors = [n for n in graph["nodes"] if n.get("display", {}).get("source") == "blueprint-projection"]
     if projectors and map_boards:
         from blueprint_reference import write_library
+        from blueprint_structure import catalogue
         screen, = projectors
         source, = (node for node in graph["nodes"]
                    if node.get("pcb_machine", {}).get("name") == "blueprint-projector")
@@ -1286,6 +1307,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         frame, _ = console_blueprint(walk, tuple(screen["display"]["pixels"]), fit_floors=True)
         frame.save(destination/"blueprint-projection.bmp")
         write_library(graph, destination/"blueprint-library", document["faceplates"])
+        (destination/"blueprint-library"/"structure.json").write_text(
+            json.dumps(catalogue(graph["nodes"]),indent=2),encoding="utf-8")
         document["blueprint_machine"] = {
             "board": source["identity"], "circuit": source["pcb_machine"], "fiber": fiber["optical_fiber"],
             "screen": _display_pose(screen),

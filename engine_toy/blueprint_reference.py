@@ -25,6 +25,7 @@ def _construction_sheet(destination):
                     f'width="{2*width*scale:.1f}" height="{2*height*scale:.1f}" {style} stroke="#494031"/>')
     body.extend(f'<text x="24" y="{575+21*i}" font-size="13">{count} × {material}</text>'
                 for i,(material,count) in enumerate(construction["materials"].items()))
+    body.append(f'<text x="24" y="641" font-size="13">{construction["framing_fasteners"]} framing fasteners</text>')
     label = "Stud wall with door opening"
     sheet = "stud-wall-construction.svg"
     (destination/sheet).write_text(schematic_sheets._svg(660,665,body,label),encoding="utf-8")

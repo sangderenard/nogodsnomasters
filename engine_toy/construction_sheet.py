@@ -2,8 +2,14 @@
 from collections import Counter
 from dataclasses import dataclass, replace
 
-from src.compiler.abstract_ui_tools import EntityInventory
-from room_parts import stud_wall_sheet
+import numpy as np
+
+from src.compiler.abstract_ui_tools import EntityInventory, InventoryItem
+from house_walk import _supported
+from light_table_scene import yaw
+from room_parts import STUD, stud_wall_sheet
+from construction_work import DEFAULT_FRAMING, FRAMING, Fastener, JointTreatment
+from dataclasses import asdict
 
 
 @dataclass(frozen=True)
@@ -52,15 +58,70 @@ class WallSite:
                                                maximum_stack=capacity,stack_key=material,slot=None))
         return replace(self,materials=stock),remaining
 
-    def assemble(self, plan, actor, name):
+    def assemble(self, plan, actor, name, *, fastener=None, head_standout_mm=0., treatment=None):
         if self.assembled:
             raise ValueError("This sheet has already been used")
         if self.needed():
             raise ValueError("The construction site needs its remaining materials")
         tool = actor.item(actor.active_tool.item) if actor.active_tool else None
-        if not tool or dict(tool.properties).get("tool_kind") != stud_wall_sheet()["required_tool"]:
-            raise ValueError("Equip a screwdriver to assemble the wall")
+        tool_kind = dict(tool.properties).get("tool_kind") if tool else None
+        if not tool_kind:
+            raise ValueError("Equip a fastening tool to assemble the wall")
         if any(item["name"] == name for item in plan.items.get(self.room,())):
             raise ValueError("A construction site needs a new placement identity")
-        finished = plan.place_furniture(self.room,name,"stud-wall",self.at_m,self.yaw_deg)
+        recipe = stud_wall_sheet()
+        selected = fastener or FRAMING[DEFAULT_FRAMING]
+        work = selected.estimate(tool_kind,recipe["framing_fasteners"],STUD*1000,head_standout_mm)
+        work["framing_members"] = recipe["framing_members"]
+        work["joint_treatment"] = asdict(treatment or JointTreatment())
+        finished = plan.place_furniture(self.room,name,"stud-wall",self.at_m,self.yaw_deg,construction=work)
         return finished,replace(self,materials=replace(self.materials,items=()),assembled=True)
+
+
+def assemble_at(plan, rooms, origin, heading, materials, *, tool="hammer",
+                fastener=None, head_standout_mm=0., joint=None):
+    """Resolve the live ghost's world pose to a room and use the same site and stock rules."""
+    recipe = stud_wall_sheet()
+    if materials != recipe["materials"]:
+        raise ValueError("The site needs the entire sheet's materials")
+    origin = np.asarray(origin, dtype=float)
+    heading = float(heading)
+    if origin.shape != (3,) or not np.all(np.isfinite(origin)) or not np.isfinite(heading):
+        raise ValueError("Invalid placed construction sheet pose")
+    rotation = np.asarray(yaw(np.radians(heading)))
+    parts = recipe["parts"]
+    corners = np.asarray([np.asarray(part["at_m"])+np.asarray(part["half_m"])*[x,y,z]
+                          for part in parts for x in (-1,1) for y in (-1,1) for z in (-1,1)])
+    occupied = {item["name"] for items in plan.items.values() for item in items}
+    serial = 1
+    while f"built-wall-{serial}" in occupied:
+        serial += 1
+    identity = f"built-wall-{serial}"
+    for name, room in rooms.items():
+        floor_points = origin + (corners*[1,0,1]) @ rotation.T
+        if any(_supported(room["floors"],point) is None for point in floor_points):
+            continue
+        basis = np.asarray(room["rotation"])
+        relative = (origin-np.asarray(room["at_m"])) @ basis
+        local_basis = basis.T @ rotation
+        world_corners = relative + corners @ local_basis.T
+        back = room["back_m"]
+        width,height,depth = room["size_m"]
+        if np.any(world_corners.min(axis=0)<np.array([0.,0.,back])-1e-7) or np.any(
+                world_corners.max(axis=0)>np.array([width,height,back+depth])+1e-7):
+            continue
+        angle = float(np.degrees(np.arctan2(local_basis[0,2],local_basis[0,0])))
+        site = WallSite.place_sheet(identity,name,tuple(map(float,relative)),angle)
+        actor = EntityInventory("wall-builder","Player")
+        for material,count in materials.items():
+            item = InventoryItem(material,material,material,quantity=count,maximum_stack=count,
+                                 properties=(("material",material),))
+            actor = actor.add(item)
+            site,actor = site.deposit(actor,material,count)
+        installed = InventoryItem("tool","tool",tool,is_tool=True,properties=(("tool_kind",tool),))
+        finished,_ = site.assemble(plan,actor.add(installed).equip(installed.identity),identity,
+                                   fastener=Fastener(**fastener) if fastener else None,
+                                   head_standout_mm=head_standout_mm,
+                                   treatment=JointTreatment(**joint) if joint else None)
+        return finished
+    raise ValueError("Choose a level indoor floor with space for the whole wall")

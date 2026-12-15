@@ -274,10 +274,12 @@ class HousePlan:
             cards.discard(slot)
         return replace(self, garden_cards=tuple(sorted(cards)))
 
-    def place_furniture(self, room, name, machine, at_m, yaw_deg, *, expand_room=False):
+    def place_furniture(self, room, name, machine, at_m, yaw_deg, *, expand_room=False, construction=None):
         rooms = dict(self.items)
         items = list(rooms.get(room, ()))
         furniture = {"name": name, "machine": machine, "at_m": at_m, "yaw_deg": yaw_deg}
+        if construction is not None:
+            furniture["construction"] = construction
         for index, item in enumerate(items):
             if item["name"] == name:
                 furniture = {**item, **furniture}
@@ -307,7 +309,23 @@ class HousePlan:
 def _placed_furniture(item):
     factory = FURNITURE.get(item["machine"]) or CONSTRUCTION[item["machine"]]
     machine = factory()
-    return compose([Placement(item["name"], machine, item["at_m"], yaw(radians(item.get("yaw_deg", 0))))])
+    placed = compose([Placement(item["name"], machine, item["at_m"], yaw(radians(item.get("yaw_deg", 0))))])
+    if construction := item.get("construction"):
+        framing = set(construction["framing_members"])
+        for node in placed["nodes"]:
+            if node["identity"].rpartition("/")[2] in framing:
+                node["framing_connection"] = {
+                    **construction["fastening"],
+                    "count":4,
+                    "entry_thickness_mm":construction["entry_thickness_mm"],
+                    "engagement_mm":construction["engagement_mm"],
+                    "profile_engagement_mm":construction["profile_engagement_mm"],
+                    "profile_depth_mm":construction["profile_depth_mm"],
+                    "head_standout_mm":construction["head_standout_mm"],
+                    "tool":construction["tool"],
+                    "treatment":construction["joint_treatment"],
+                }
+    return placed
 
 
 def _box_reach(node):

@@ -2,11 +2,100 @@
 
 ## Studio integration, December 14
 
+### Learning rack and native NN chip
+
+The laboratory's new rack row has an AbstractTensor assembler, Adam-izer,
+Dataset machine, small-graph evolution station, and NN Chip Assembly carrier.
+`learning_rack.py` defines the casework, power hookup, rear sockets, recessed
+controls, and routed carrier. The forward, backward, optimizer and removable
+loss cards have their own 20-contact pinouts. `adamize` verifies and pairs
+the reverse chip before it submits the carrier through the Fabricator's
+normal etcher and assembler queue. `burn_nn_chip` publishes the compiled
+machine table from the seated products.
+
+`learning_chips.py` retains the authored Python function and checks its LLVM
+forward result against eager AbstractTensor execution before accepting the
+chip. Adam-izer emits Turing's ProcessGraph VJP with an explicit seed and checks
+the gradient against eager directional derivatives. The loss card goes through
+its own native compile and parity check. NN assembly checks the seated
+products and uses Turing's native Adam loop for accumulation and clipping.
+The existing Nodus table compiler joins inference and training into one
+adoptable LLVM row. The machine table exposes an F64 learning level and sends
+the current committed parameter tensors through named `weight_updates.*`
+outputs. Accumulation and clipping are fabrication-time settings for this
+LLVM product. The default loss is MSE. The small-graph evolution station can
+toggle one synapse of a mask with up to 64 synapses. The Dataset machine
+accepts named float64 NPZ minibatches in a folder or ZIP.
+
+The proof uses a two-output linear network and two minibatches. The native
+machine received cold and hot learning levels through its input FIFO. Cold
+inference matched the reference and held the weights. Hot accumulated two
+minibatches into one clipped Adam update and delivered changed weights
+through the output FIFO. The carrier and all four daughterboards routed
+with zero unrouted nets. The Fabricator queue check reached the revision-pinned
+etcher and assembler steps. The full house mesh includes all five rack units.
+
+The in-game installation flow still needs to bind the rack's physical chip
+sockets and panel controls to the certified products, connect the Dataset
+drive to the feed rows, and hand the authored job ports to the Workbench and
+Fabricator. The native NN product and the machine table can already be loaded
+and tested headlessly. Play currently runs the previously installed build.
+
+### Wall placement and structural card contracts
+
+Equip the printed wall sheet, aim at a level indoor floor and press **E**. The
+ghost stays in place while the site holds the sheet. Bring the three stock
+bundles and a fastener pack from the garden shed and use each one on the ghost.
+Use the claw hammer, pneumatic nailer with compatible collated stock, or a
+Phillips driver with a compatible screw pack. The edition records simulated
+work time, installed penetration and the wear charged to that tool.
+**Backspace** while aiming at the ghost returns the sheet
+and deposited bundles. An invalid floor or failed edition build leaves the site
+available for recovery. The existing house authoring worker builds the edition.
+The reload matches inventory identities, restores dynamic pickups and rebinds
+their item references before restoring the hotbar.
+
+The Blueprint Desk carrier has separate unpopulated Rigid Body and Breakage
+expansion sockets. The build publishes the current edition's structural member
+keys and original component identities in the Blueprint library's
+`structure.json`. The rigid-body load is inward soil pressure in pascals,
+world-space unit normal, contact area in square metres, downward load in
+newtons, and elapsed simulation seconds for a particular edition and member.
+Its response is world-space force, moment, and deflection. The breakage output
+identifies an edition, member, and authored component to release. The socket
+contracts fit a compiled provider and its breakout schedule. A live provider
+still needs to source the loads, choose when to advance, and publish releases to
+the geometry and collision owners. Reuse the existing symbolic structural law
+and author the support and material constraints with the actual machines.
+
+### Fastener and adhesive test inputs
+
+- Use the IRC fastening schedule as the reference configuration for each joint.
+  Keep the player's installed configuration separate. Use ASTM F1667/F1667M
+  to identify driven fastener geometry and profile. [2024 IRC R602.3(1)](https://codes-conv.iccsafe.org/content/IRC2024V1.1/chapter-6-wall-construction), [ASTM F1667/F1667M](https://store.astm.org/f1667_f1667m-21a.html)
+- Keep withdrawal, lateral resistance, head pull-through, and splitting as
+  separate modes. Apply 2024 NDS values within their connection scope, or use
+  the specific fastener's ICC-ES evaluation report for its tested configuration.
+  ASTM D1761 supplies a repeatable withdrawal and lateral test method.
+  ASTM F1575/F1575M measures the fastener's bending yield moment.
+  [2024 NDS](https://awc.org/product/2024-nds/), [AC233 example, ESR-3046](https://cdn-v2.icc-es.org/wp-content/uploads/report-directory/ESR-3046.pdf), [ASTM D1761](https://store.astm.org/standards/d1761), [ASTM F1575/F1575M](https://store.astm.org/f1575_f1575m-24.html)
+- A joint carries separate clamp and glue properties, with pad pressure,
+  adhesive identity and cure time. Use measured bond data to rate a glued
+  load path. ASTM D905 gives a comparative bond shear test. D2559 is an
+  exterior structural wood adhesive qualification. [ASTM D905](https://store.astm.org/standards/d905), [ASTM D2559](https://store.astm.org/d2559-12ar24.html)
+
+The Fabricator terminal's `fastener DRIVE PROFILE LENGTH DIA ROOT HEAD
+PROFILED PITCH POINT "COLLATION"` command assigns measured dimensions in
+millimetres to the equipped fastener pack. The site's `joint CLAMPED GLUED
+"ADHESIVE" PRESSURE_PA CURE_SECONDS` command uses 0 or 1 flags. Game-time
+estimates and wear are authored shop metrics. Failure-mode checks consume
+separate rated forces. A mode without a rating stays unrated.
+
 The local branches are `codex/power-room-scene-followup` in `nogodsnomasters`, `codex/studio-property-walk` in Turing, and `codex/studio-fabric-card-support` in Nodus. Integrate them with the cloud changes. The last cloud revisions reviewed here were `2013f39` and `9da6d34b0`. The main overlap is the Resident rack and Walk / Collide ports, plus the house exporter and the SDL view, inventory and input handling. Keep the cloud Game Events camera and popup path, the local Resident's separate occupant and Avatar Projector, and the Map Console DVI feed.
 
 - **Controller routing.** Send the AI feed through the controller board in the Game I/O rack unit. The authored receiver plugs should select which controller action reaches the Resident slot and which reaches the player slot. Default the AI receiver to the Resident. Swapping the physical wireless receiver plugs should swap the targets. The cloud prototype currently applies its AI frame to the player. Verify the default leaves the player's position and heading unchanged, the Resident's receipt and avatar update, and the swapped configuration changes the receiver's target. Keep save-card storage on the memory board in the same unit.
 - **Printer on Play.** The Fabricator terminal's `sheets` and `sheet NUMBER` use the existing Wi-Fi peer and office laser board. The separator pad reaches its rated life at 300 feeds. A jam blocks printing until the player opens the hatch and uses the paper path. Play verified printing, one pickup into Living Map, the visible wall ghost, the closed-door interlock, recovery through the open hatch, and resumed printing. Rerun with `NODUS_VERIFY_PAPER_PRINTER=1` after merging the house exporter and SDL host changes.
-- **Resume construction custody.** The wall sheet already carries its parts and the site model takes the construction materials and checks the screwdriver. Connect material deposit and assembly in the live game through the cloud room-editing path. Preserve dynamically collected sheets and Fabricator parts across an edition rebuild. The cloud fabricated-card restore is relevant here. Check paper pickup, material escrow, tool enforcement, collision after assembly, and inventory after reload.
+- **Construction custody.** Preserve the identity-based inventory and construction-site behavior above when merging the cloud room-editing and fabricated-card restore paths. Use `NODUS_VERIFY_WALL_SHEET=1` to check paper pickup, material custody, tool enforcement, collision after assembly, and inventory after reload.
 - **Protect the verified rendering and fabrication paths.** Phong input 2 completed ahead of Ethernet input 3 on the Tensor State Library graphics worker. House item previews reuse resident geometry, and manufactured parts use their revision meshes. Play verified the fabricated spring override card and Pure Math LLVM pin mapping. The waveform variant remains available for player installation. See the open items below for the remaining rendering, rack and Fabricator checks.
 
 ## December 11 handoff

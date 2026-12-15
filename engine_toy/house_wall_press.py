@@ -140,7 +140,12 @@ def build_edition(plan, root, current, assets, engine, turing, nodus, spec):
             try:
                 subprocess.run(command,cwd=turing,check=True,stdout=log,stderr=subprocess.STDOUT)
             except subprocess.CalledProcessError as error:
-                raise RuntimeError(f"Property rebuild failed. See {edition/'build.log'}") from error
+                log.flush()
+                path = edition/"build.log"
+                lines = path.read_text(encoding="utf-8",errors="replace").splitlines()
+                fatal = next((line.strip() for line in reversed(lines)
+                              if "Error:" in line or "fatal error" in line),"")
+                raise RuntimeError(f"Property rebuild failed. {fatal[-350:]} See {path}") from error
     target = product/"studio-property.sdl.txt"
     if not target.is_file():
         raise RuntimeError("Property rebuild failed to produce a playable edition")
@@ -181,10 +186,23 @@ def main():
                 else:
                     target = build_edition(work,args.editions,args.current,args.assets,engine,args.turing,args.nodus,spec)
                     print("ready "+json.dumps(os.fspath(target),ensure_ascii=False),flush=True)
+            elif command=="assemble":
+                from construction_sheet import assemble_at
+
+                order = json.loads(line.partition(" ")[2])
+                work = assemble_at(original,spec.get("construction_rooms",{}),
+                                   order["origin"],order["yaw_deg"],order["materials"],
+                                   tool=order["tool"],fastener=order["fastener"],
+                                   head_standout_mm=order["head_standout_mm"],joint=order["joint"])
+                report, = [item["construction"] for room,items in work.items.items() for item in items
+                           if item["name"] not in {entry["name"] for entry in original.items.get(room,())}]
+                target = build_edition(work,args.editions,args.current,args.assets,engine,args.turing,args.nodus,spec)
+                print("ready "+json.dumps(os.fspath(target),ensure_ascii=False)+
+                      f' {report["work_seconds"]} {report["tool_wear"]}',flush=True)
             elif command=="cancel":
                 work = original
                 print("cancelled",flush=True)
-        except (ValueError,RuntimeError,OSError,StopIteration) as error:
+        except (TypeError,KeyError,ValueError,RuntimeError,OSError,StopIteration) as error:
             work = original
             print("error "+json.dumps(str(error)),flush=True)
 

@@ -198,6 +198,31 @@ def garden_shed(*, wall_programmer=False, slots=4, populated=(1,)):
     rail = _box("garden-shed.wall_rail", (2.58,1.17,.042), (3.07,1.32,.065),
                 "galvanized-steel", role="wall-mount")
     shell.parts.append(rail)
+    from room_parts import stud_wall_sheet
+    from construction_work import FRAMING
+    recipe = stud_wall_sheet()
+    for index, (material, count) in enumerate(recipe["materials"].items()):
+        z = .55 + index*.44
+        shell.parts.append(_box(
+            f"garden-shed.wall_stock_{index}", (2.38,.08,z), (2.93,.28,z+.32), material,
+            construction_stock={"material":material,"count":count}))
+    for index, fastener in enumerate(FRAMING.values()):
+        z = .57+index*.32
+        shell.parts.append(_box(
+            f"garden-shed.fastener_stock_{index}", (2.44,.29,z), (2.63,.40,z+.21), "reference-gray",
+            construction_stock={"material":"","count":recipe["framing_fasteners"],
+                                "fastener":asdict(fastener)}))
+    shell.parts.extend((
+        _box("garden-shed.claw-hammer.handle",(2.72,.72,.42),(2.76,1.04,.46),"studio-oak"),
+        _box("garden-shed.claw-hammer.head",(2.65,1.01,.413),(2.83,1.066,.467),"steel-plate",
+             construction_tool={"kind":"hammer","label":"Claw hammer","head_standout_mm":1.5},
+             tool_members=["garden-shed.claw-hammer.head","garden-shed.claw-hammer.handle"]),
+        _box("garden-shed.nailer.body",(2.88,.97,.44),(3.08,1.07,.54),"reference-gray",
+             construction_tool={"kind":"pneumatic","label":"Pneumatic framing nailer","head_standout_mm":0.},
+             tool_members=["garden-shed.nailer.body","garden-shed.nailer.grip","garden-shed.nailer.magazine"]),
+        _box("garden-shed.nailer.grip",(2.97,.81,.46),(3.049,1.0,.521),"black-nylon"),
+        _box("garden-shed.nailer.magazine",(2.86,.86,.46),(3.067,.90,.517),"steel-plate"),
+    ))
     _port(rail,"support","machine-support",(2.82,1.245,.065),(0,0,1),.014,mating=False,role="machine-wall")
     programmer = sprinkler_programmer(slots, populated=populated)
     mounted = (place_supported("programmer",programmer,rail.ports[0],"wall-mount") if wall_programmer else

@@ -112,10 +112,33 @@ def blueprint_machine():
                           pcb.Connector("dvi", "video_tx.frame", f"{name}.dvi", "dvi-d"),
                           pcb.Connector("bounds", "geometry_index.bounds", f"{name}.bounds", "lc-duplex"),
                           pcb.Connector("backup", "geometry_index.backup", f"{name}.backup", "lc-duplex")])
+    from blueprint_structure import SLOTS, expansion_design
+    from board_layout import SLOT_SEAT, edge_slot
+
+    design = expansion_design(design)
     board = box("main", (.179,.576,-.310), (.414,.579,-.082), "fr4-laminate",
                 role="circuit-board", pcb_machine=asdict(design))
     cover = box("card_cage", (.151,.548,-.331), (.422,.575,-.059), "aluminium")
     machine.lines.append(_contact(f"{name}.card_mount", cover.identity, board.identity))
+    for (slot, label, contract), x in zip(SLOTS,(.24,.355),strict=True):
+        footprint = edge_slot(contract.contacts)
+        half_x,half_z = (value*.001 for value in footprint.body)
+        y,z = .579,-.18
+        gap = .0009
+        for side,low,high in (("front",gap,half_z),("rear",-half_z,-gap)):
+            body = box(f"{slot}_{side}", (x-half_x,y,z+low),
+                       (x+half_x,y+.001*footprint.height,z+high),"black-nylon",role="pcb-slot")
+            machine.lines.append(_contact(f"{body.identity}.fixed",board.identity,body.identity))
+        box(slot,(x-half_x,y,z-gap),(x+half_x,y+.001*SLOT_SEAT,z+gap),"black-nylon",role="pcb-slot",
+            expansion_slot={"board":board.identity,"accepts":contract.identity,"installed":False,
+                            "footprint":footprint.name,"contacts":len(footprint.pads),
+                            "contract":contract.contract()})
+        for pad in footprint.pads:
+            px,pz = x+.001*pad.x,z+(-gap if pad.y<0 else gap)
+            box(f"{slot}.contact_{pad.number}",(px-.00034,y+.003,pz-.00016),
+                (px+.00034,y+.008,pz+.00016),"gold-plate")
+        machine.parts.append(print_labels.decal(f"{name}.{slot}_label",label,
+            (x-.025,y+.0002,z+.017),(1,0,0),(0,1,0),.003,ink="pad-white"))
     fiber_port(machine, "fiber", (.32,.53,-.38), (0,0,-1), "blueprint")
     fiber_port(machine, "bounds", (.37,.53,-.38), (0,0,-1), "desk_bounds")
     fiber_port(machine, "backup", (.41,.53,-.38), (0,0,-1), "desk_backup")

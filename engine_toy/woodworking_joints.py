@@ -63,10 +63,17 @@ class WoodworkingJoint:
     max_pad_pressure_pa: float
     max_spacing_m: float = 0.30
     deployments: list[ClampDeployment] = field(default_factory=list)
+    glued: bool = False
+    adhesive: str = ""
+    cure_seconds: float = 0.
 
     @property
     def deployed(self) -> bool:
         return bool(self.deployments)
+
+    @property
+    def clamped(self) -> bool:
+        return self.deployed
 
 
 @dataclass

@@ -86,6 +86,7 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
         from fabricator import bench_printer
         from house_compute import compute_rack
         from house_resident import resident_rack
+        from learning_rack import learning_rack
         from sheet_metal_parts import brake_station, cutting_station, tone_cover_for_pickup
         from starter_garage import build_loose_machine
         from starter_garage_catalogue import INVENTORY
@@ -108,6 +109,8 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
                    cut.workpiece.blank.pattern.part.startswith("geometry-filter.") for cut in sheet_panels or ())),
                    (resident_x,0,resident_z)),
                Placement("compute_rack",compute_rack(power_drop=height),(compute_x,0,compute_z)),
+               Placement("learning_rack",learning_rack(power_drop=height),
+                         (right*.36,0,lab_front-1.68)),
                Placement("blueprint_machine",blueprint_machine(),(right*.52,0,lab_front-.64),yaw(math.pi)),
                Placement("ceiling_projector",ceiling_projector(),(right*.78,height,lab_front-3.21)),
                Placement("projection_wall",projection_wall(),(right*.78,1.60,lab_front-.027)))
