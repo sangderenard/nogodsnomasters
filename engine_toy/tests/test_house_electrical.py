@@ -3,22 +3,44 @@ from importlib.util import find_spec
 
 import pytest
 
-from house_electrical import compile_service, distribution, rack_connections
+from house_electrical import compile_service, distribution, panel_feeders, rack_connections
 
 
-def test_each_room_has_its_own_breaker_and_only_studio_lights_get_upstairs_backup():
+def test_each_room_has_its_own_breaker_but_supply_selection_is_per_panel():
     rooms = ["master_bedroom", "photo_studio", "generator", "clinical_lab", "cellar"]
     branches = distribution(rooms)
     assert {row["room"] for row in branches if row["card"]} == {*rooms, "exterior"}
     assert len({row["card"] for row in branches if row["card"]}) == len(rooms)+1
     by_room = {row["room"]: row for row in branches if row["room"]}
-    assert by_room["master_bedroom"]["feed"] == by_room["photo_studio"]["feed"] == "utility"
+    assert by_room["master_bedroom"]["panel"] == by_room["photo_studio"]["panel"] == "studio-panel"
     assert by_room["clinical_lab"]["panel"] == "grotto-panel"
-    assert by_room["clinical_lab"]["feed"] == by_room["exterior"]["feed"] == "utility"
-    assert by_room["generator"]["feed"] == by_room["cellar"]["feed"] == "transfer"
-    assert [row["id"] for row in branches if row["panel"] == "studio-panel" and row["feed"] == "transfer"] == [
-        "studio-lighting",
-    ]
+    assert by_room["generator"]["panel"] == by_room["cellar"]["panel"] == "house-branch-panel"
+    assert next(b for b in branches if b["id"]=="studio-lighting")["panel"]=="studio-panel"
+    assert all("feed" not in b for b in branches)
+    assert {f["id"]:f["panel"] for f in panel_feeders(distribution(rooms+["barn","woodshop"]))} == {
+        "barn":"barn-panel", "woodshop":"woodshop-panel", "downstairs":"house-branch-panel",
+        "upstairs":"studio-panel", "secret-lab":"grotto-panel"}
+
+
+def test_meter_board_routes_all_pins():
+    from board_from_pcb import lay_out
+    from gaussian_current import detector
+    board=detector()
+    job=lay_out(board,"sensor")
+    assert not job.unrouted
+    assert {c.pin for c in board.connectors}=={"pickup."+p.name for p in board.chips()["pickup"].pins}
+
+
+def test_wet_feeder_rating_and_copper_loop():
+    from underground_feeder import underground_run
+    route=[(0.,1.,0.),(0.,-1.,0.),(5.,-1.,0.),(5.,1.,0.)]
+    parts, spec = underground_run("test",route,175.)
+    assert spec["ampacity_a"] == 175 and spec["wet_location"] and spec["gauge"]=="2/0"
+    assert spec["insulation"] == "THWN-2" and spec["conduit"] == parts[0].identity
+    assert {c["service_role"] for c in spec["conductors"]}=={"line","neutral","protective-earth"}
+    assert all(c["resistance_ohm"]>0 for c in spec["conductors"])
+    with pytest.raises(ValueError,match="ampacity"):
+        underground_run("test",route,176.)
 
 
 def test_equipment_synth_cords_reach_all_inlets_across_two_strips():
@@ -52,6 +74,15 @@ def test_native_feeder_and_room_card_keep_supply_and_breaker_limits(tmp_path):
         entry(inputs,outputs)
         return dict(zip(spec["outputs"],outputs))
 
+    def measure(**options):
+        return call("gaussian-current-detector",sense_v=120.,active_a=3.,quadrature_a=4.,**options)
+    sample=measure(line_a=1.,return_a=.996)
+    assert sample["detected_a"]==5. and sample["detected_w"]==360.
+    assert sample["inductive_var"]==480. and sample["resistive_ohm"]==40.
+    assert sample["ground_trip"]==0.
+    assert measure(line_a=1.,return_a=.994)["ground_trip"]==1.
+    assert measure(offset_sigma=1.)["detected_a"]==pytest.approx(3.03265329856)
+    assert measure(offset_sigma=-1.)==measure(offset_sigma=1.)
     normal = call("feeder", source_next=0., utility_load_w=600.,load_w=1200.)
     assert 110. < normal["mains_v"] < 120.
     for source, rating in ((1.,5500.),(2.,3000.)):

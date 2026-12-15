@@ -388,7 +388,21 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
     assert {p["pv_tracker"]["slope"] for p in panels}=={"front","rear"}
     assert all(p["reference_position"][1]>9. for p in panels)
     assert inventory["room_hierarchy"]["laundry"]["water"]["rainwater-cistern"]["part_count"]==1
-    room_branches={row["room"]:row for row in doc["house_electrical"]["branches"] if row["room"]}
+    service=doc["house_electrical"]
+    room_branches={row["room"]:row for row in service["branches"] if row["room"]}
+    assert {panel["id"] for panel in service["panels"]}=={f["panel"] for f in service["feeders"]}
+    assert len(service["feeders"])==5
+    for f in service["feeders"]:
+        line=edges["home-service/feeder/"+f["id"]]
+        assert (line["a"],line["b"])==(f["selector"],"electrical/"+f["panel"]+".body")
+        if f["id"] in ("barn","woodshop"):
+            assert line["rating_a"]==line["ampacity_a"]==175 and line["gauge"]=="2/0"
+            assert line["in_conduit"] and line["wet_location"]
+    assert room_branches["kitchen"]["gfci"]=="outlet"
+    assert room_branches["garage"]["gfci"]=="breaker"
+    for control in service["controls"]:
+        assert control["part"] in nodes
+
     for name,supply in (("photo_studio","studio-panel"),("master_bedroom","studio-panel")):
         branch=room_branches[name]
         feed=edges[f"home-service/breaker/{branch['id']}"]

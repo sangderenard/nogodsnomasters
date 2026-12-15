@@ -235,6 +235,7 @@ def garden_shed(*, wall_programmer=False, slots=4, populated=(1,)):
         cbin._tube("garden-shovel.handle", [(0,.22,0),(0,1.14,0)],.018,"studio-oak",sides=12,
                    role="garden-tool-handle",portable_label="Garden shovel"),
     ))
+    from gaussian_current import multimeter
     from house_edit_tools import edit_tool, garden_junction_case, movable_stool
     document = compose([Placement("shell",shell,(0,0,0)),
                         mounted,
@@ -242,6 +243,7 @@ def garden_shed(*, wall_programmer=False, slots=4, populated=(1,)):
                         Placement("wheelbarrow",soil_wheelbarrow(),(4.05,0,DEPTH+1.08)),
                         Placement("room_editor",edit_tool("room"),(.28,.94,.73)),
                         Placement("placement_tool",edit_tool("placement"),(.48,.94,.83)),
+                        Placement("multimeter",multimeter(),(.35,.94,1.09)),
                         Placement("junction_case",garden_junction_case(),(.38,.94,1.67)),
                         Placement("stool",movable_stool(),(1.16,.022,1.15)),
                         Placement("shovel",shovel,(2.7,.20,DEPTH-.12))])

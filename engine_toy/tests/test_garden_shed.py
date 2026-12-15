@@ -39,6 +39,11 @@ def test_one_case_holds_twenty_slots_and_shovel_is_a_portable_item(wall):
     assert len(docks) == (1 if wall else 4)
     assert sum(node.get("part_role") == "machine-foot" for node in nodes.values()) == 4
     shovel, = [part for part in _inventory_parts(nodes) if part["label"] == "Garden shovel"]
+    meter, = [part for part in _inventory_parts(nodes) if part.get("interaction_tool")=="multimeter"]
+    assert meter["workpiece"]
+    sensor, = [pcb.machine_from_record(nodes[key]["pcb_machine"]) for key in meter["members"]
+               if "pcb_machine" in nodes[key]]
+    assert sensor.chips()["pickup"].source=="gaussian_current.law"
     assert shovel["workpiece"]
     assert len(shovel["members"]) == 2
     assert shovel["rest_origin"][1] == pytest.approx(.20)

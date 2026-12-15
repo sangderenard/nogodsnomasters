@@ -437,7 +437,10 @@ def _branch_outlets(document,grade,panels,breakers):
             else:
                 xyz=np.array((x+width*.76,y+.46,wall_z))
                 turn=np.eye(3)
-        outlet=recessed_box(entries=("top",))
+        circuit=breakers[name]
+        outlet=recessed_box(cover="gfci" if circuit.get("gfci")=="outlet" else "duplex",entries=("top",))
+        circuit.update(outlet_at=xyz.tolist(),outlet_normal=np.asarray(turn)[:,2].tolist(),
+                       outlet_part=f"branch_wiring/{name}_receptacle/recessed-box.back")
         for part in outlet.parts:
             part.attributes["home_room"]=name
         key=f"{name}_receptacle"
@@ -577,7 +580,7 @@ def _rest_work_edges(document):
 
 def install_home_services(document,*,grade,solar_travel_deg=14.):
     from house_electrical import (PANEL_LABELS, SERVICE_PART, TRANSFER_PART, attach_room_loads,
-                                  connect_equipment_rack_feeds, distribution, install_transformers,
+                                  connect_equipment_rack_feeds, distribution, panel_feeders, install_transformers,
                                   register_distribution)
 
     roof=next(n for n in document["nodes"] if n["identity"]=="studio_wing_roof/gable-roof.rear_deck")
@@ -618,11 +621,19 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
           "utility-junction":(.27,.34,.11)}
     rated={"studio-panel":100.,"house-branch-panel":60.,"utility-junction":150.}
     outside={n["outbuilding_service"]:n for n in document["nodes"] if n.get("outbuilding_service")}
+    # The existing service blocks are the mounting locations in the two sheds.
+    yard_panels={key+"-panel":key for key in outside}
+    for panel,key in yard_panels.items():
+        x,y,z=outside[key]["reference_position"]
+        panel_at[panel]=(x+.125,y,z)
+        half[panel]=(.19,.27,.045)
+        rated[panel]=175.
     assignments=distribution([*document["rooms"],*outside])
+    feeders=panel_feeders(assignments)
     cabinet=(1.79,1.55,.22)
     panel_at["branch-transfer"]=cabinet
     half["branch-transfer"]=(.50,.49,.09)
-    rated["branch-transfer"]=200.
+    ports={}
     if lab:=document["rooms"].get("clinical_lab"):
         panel_at["grotto-panel"]=(lab["at_m"][0]+.85,lab["at_m"][1]+1.42,-2.05)
         half["grotto-panel"]=(.20,.27,.065)
@@ -633,47 +644,69 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
                        "galvanized-steel","service-disconnect",home_module="service-disconnect")
     panel_bodies={}
     for key,at in panel_at.items():
-        axes=((0,0,-1),(0,1,0),(1,0,0)) if key=="studio-panel" else ((1,0,0),(0,1,0),(0,0,1))
-        room={"studio-panel":"photo_studio","grotto-panel":"clinical_lab"}.get(key,"generator")
-        face=cbin._box(f"{key}.body",at,half[key],axes,"galvanized-steel",role="branch-panel",
-                       home_module="inset-studio-panel" if key=="studio-panel" else key,home_room=room,
-                       power_panel_label=PANEL_LABELS[key],breaker_rating_a=rated[key])
+        axes=((0,0,-1),(0,1,0),(1,0,0)) if key=="studio-panel" or key in yard_panels else ((1,0,0),(0,1,0),(0,0,1))
+        room={"studio-panel":"photo_studio","grotto-panel":"clinical_lab",**yard_panels}.get(key,"generator")
+        if key=="branch-transfer":
+            face=cbin._box(f"{key}.body",at,half[key],axes,"galvanized-steel",role="transfer-switch",
+                home_module=key,home_room=room,inputs=["service","battery"],outputs=[f["id"] for f in feeders])
+            for lane,offset in (("service",-.12),("battery",.12)):
+                _port(face,lane,"branch-ac",np.asarray(at)+[offset,half[key][1],0],(0,1,0),.022,role=lane)
+        elif key=="utility-junction":
+            face=cbin._box(f"{key}.body",at,half[key],axes,"galvanized-steel",role="junction-box",
+                           home_module=key,home_room=room)
+        else:
+            face=cbin._box(f"{key}.body",at,half[key],axes,"galvanized-steel",role="branch-panel",
+                           home_module="inset-studio-panel" if key=="studio-panel" else key,home_room=room,
+                           power_panel_label=PANEL_LABELS[key],breaker_rating_a=rated[key])
         panel_bodies[key]=face
         power.parts.append(face)
         right,up,normal=np.asarray(axes)
         surface=np.asarray(at)+normal*(half[key][2]+.008)
+        if key=="utility-junction":
+            continue
         power.parts.append(cbin._box(f"{key}.main",surface+up*.232,(.073,.022,.016),axes,
-                                    "black-nylon",role="breaker-main"))
+            "black-nylon",role="main-disconnect" if key=="branch-transfer" else "breaker-main"))
         if key=="studio-panel":
             power.parts.append(cbin._box("studio-lighting-section.bus",surface+up*.271,(.14,.008,.011),axes,
                                          "black-nylon",role="isolated-lighting-bus"))
         if key=="branch-transfer":
             import print_labels
-            for index,record in enumerate(assignments):
-                blade=f"branch-transfer.output_{index}"
-                record["selector"]="electrical/"+blade
-                center=surface+right*((index%4-1.5)*.238)+up*(.357-(index//4)*.136)
+            for index,record in enumerate(feeders):
+                blade=record["selector"].removeprefix("electrical/")
+                center=surface+right*((index-(len(feeders)-1)/2)*.195)
+                ports[record["id"]]=np.asarray(at)+right*((index-(len(feeders)-1)/2)*.195)-up*half[key][1]
+                _port(face,record["id"],"branch-ac",ports[record["id"]],(0,-1,0),.023,role="panel-supply")
                 power.parts.append(cbin._box(blade,center,(.095,.052,.009),axes,"black-nylon",
-                    role="transfer-carrier",source_branch=record["id"],gang=["L","N"],break_before_make=True))
+                    role="transfer-carrier",destination=record["panel"],supply_zone=record["id"],gang=["L","N"],break_before_make=True))
                 for blade_side in (-1,1):
                     for throw in (-1,1):
                         power.parts.append(cbin._box(f"{blade}.contact_{blade_side}_{throw}",
                             center+right*.04*blade_side+up*.032*throw+normal*.016,(.01,.009,.008),axes,"brass",
                             role="transfer-contact"))
                     power.parts.append(cbin._box(f"{blade}.blade_{blade_side}",
-                        center+right*.04*blade_side+normal*.031,(.006,.035,.006),axes,"brass",role="switch-blade"))
+                        center+right*.04*blade_side+normal*.031,(.006,.018,.006),axes,"brass",role="switch-blade"))
                 power.parts.append(cbin._box(blade+".grip",center+normal*.043,(.064,.012,.012),axes,
                     "cable-band-red",role="transfer-handle",transfer_handle=record["id"]))
                 power.parts.append(print_labels.decal(blade+".label",record["label"].upper(),
-                    center+(-.092,-.061,.013),right,normal,.008,ink="pad-white"))
+                    center+(-.089,-.088,.013),right,normal,.006,ink="pad-white"))
+            for legend,offset in (("BATTERY",.131),("OFF",.082),("UTILITY",-.18)):
+                power.parts.append(print_labels.decal("transfer."+legend,legend,
+                    surface+up*offset+normal*.012-right*.04,right,normal,.013,ink="pad-white"))
             continue
+        from gaussian_current import detector
+        power.parts.extend((
+            cbin._box(key+".detector",surface-up*.176,(.076,.028,.003),axes,"fr4-laminate",
+                      role="circuit-board",pcb_machine=asdict(detector())),
+            cbin._box(key+".meter",surface-up*.176+normal*.006,(.065,.021,.004),axes,"black-nylon",
+                      role="panel-meter",power_panel_meter=key),
+        ))
         rows=[record for record in assignments if record["panel"]==key]
         for index,record in enumerate(rows):
             record["part"]=f"electrical/{key}.breaker_{index}"
             cell=surface+right*((index%2)*.20-.10)+up*(.18-(index//2)*.046)
             power.parts.extend((
                 cbin._box(f"{key}.breaker_{index}",cell,(.043,.016,.009),axes,"black-nylon",
-                          role="room-breaker",breaker_branch=record["id"]),
+                          role="room-breaker",breaker_branch=record["id"],gfci=record.get("gfci")=="breaker"),
                 cbin._box(f"{key}.card_slot_{index}",cell+right*.057,(.007,.014,.010),axes,"fr4-laminate",
                           role="pcb-slot",breaker_branch=record["id"],permitted_card=record["card"]),
             ))
@@ -699,7 +732,7 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     for node,name,medium,at,axis in ((mppt,"pv","photovoltaic-dc",pv_hub,(0,1,0)),
                                     (mppt,"bank","battery-dc",pv_hub,(0,-1,0)),
                                     (service,"in","utility-ac",service_box,(0,1,0)),
-                                    *((panel_bodies[key],"feed","branch-ac",at,(0,-1,0)) for key,at in panel_at.items())):
+                                    *((panel_bodies[key],"feed","branch-ac",at,(0,-1,0)) for key,at in panel_at.items() if key!="branch-transfer")):
         _port(node,name,medium,at,axis,.012,role=medium)
     overhead=([pole[0],grade+5.66,pole[2]],[-1.5,grade+4.48,-2.2],weather)
     head=[weather,(2.36,weather[1],weather[2]),(2.38,weather[1]-.17,weather[2]),
@@ -717,23 +750,33 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
         ("mast",head,.029,"galvanized-steel"),
         ("meter_to_disconnect",[from_meter,(from_meter[0],2.12,from_meter[2]),
                                  (from_meter[0],2.12,.27),service_box],.024,"galvanized-steel"),
-        ("studio_feed",[service_box,(.60,service_box[1],.27),(.60,grade-.08,.27),
-                        (studio_box[0],grade-.08,.27),(studio_box[0],grade-.08,1.80),studio_box],
-         .018,"galvanized-steel"),
-        ("utility_junction_feed",[service_box,(.45,service_box[1],.27),panel_at["utility-junction"]],
-         .037,"galvanized-steel"),
-        ("backed_studio_lighting",[transfer_origin,(transfer_origin[0],grade-.13,.22),
-            (studio_box[0]-.12,grade-.13,.22),(studio_box[0]-.12,grade-.13,1.80),studio_box],
-         .014,"galvanized-steel"),
+        ("service_input",[service_box,(.35,2.22,.27),(1.67,2.22,.27),(1.67,2.04,.22)],.024,"galvanized-steel"),
+        ("battery_input",[transfer_origin,(transfer_origin[0],2.32,.22),(1.91,2.32,.22),(1.91,2.04,.22)],.024,"galvanized-steel"),
+        ("downstairs_feed",[ports["downstairs"],(.95,1.06,.22),main_box],.022,"galvanized-steel"),
+        ("studio_feed",[ports["upstairs"],(2.33,1.06,.22),(2.33,grade-.08,.22),
+                        (2.33,grade-.08,1.80),studio_box],.022,"galvanized-steel"),
         ("pv_riser",pv_route,.016,"galvanized-steel"),
     )
     if "grotto-panel" in panel_at:
-        routes+=(("grotto_utility_feed",floor_service_route(document,panel_at["utility-junction"],
+        routes+=(("grotto_feed",floor_service_route(document,ports["secret-lab"],
                   panel_at["grotto-panel"],"power",lane_offset_m=.04),.023,"galvanized-steel"),)
-    for key,endpoint in outside.items():
-        x,y,z=endpoint["reference_position"]
-        routes+=((key+"_buried_feed",[main_box,(main_box[0],grade-.35,.22),
-            (main_box[0],grade-.35,z),(x,grade-.35,z),(x,y,z)],.019,"galvanized-steel"),)
+    from underground_feeder import underground_run
+    for feed in feeders:
+        key=feed["id"]
+        panel=feed["panel"]
+        feed["rating_a"]=rated[panel]
+        if panel not in yard_panels:
+            continue
+        x,y,z=panel_at[panel]
+        start=ports[key]
+        # Separate trenches and risers terminate at the switch and destination.
+        level=grade-.35
+        lane=z+(.54 if key=="barn" else 1.04)
+        route=[start,(start[0],.77,.22),(start[0],.77,-.28),(start[0],level,-.28),
+               (start[0],level,lane),(x,level,lane),(x,level,z),(x,y-half[panel][1],z)]
+        parts,spec=underground_run(key+"-supply",route,rated[panel])
+        power.parts.extend(parts)
+        feed["cable"]=spec
     for name,points,radius,material in routes:
         power.parts.append(cbin._tube(f"house-power-service.{name}",points,radius,material,role="service-route"))
     for pole_id,(node,terminal),offset,material in (("positive",pos,.044,"cable-band-red"),
@@ -781,8 +824,6 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
          "generator/contents/wall/power-room-wall.inlet_plug","generator-ac"),
         ("generator_transfer","generator/contents/wall/power-room-wall.inlet_plug",transfer,"generator-ac"),
     ]
-    if "grotto-panel" in panel_at:
-        planned.append(("grotto_feed","electrical/utility-junction.body","electrical/grotto-panel.body","utility-ac"))
     planned.extend((f"pv_module_{i}",f"solar/roof-solar.module_{i}","solar/pv-combiner.body","photovoltaic-dc")
                    for i in range(1,len([n for n in document["nodes"] if "pv_panel" in n])+1))
     if "clinical_lab" in document["rooms"]:
@@ -795,9 +836,12 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
                      n.get("ups_outlet",{}).get("index")==0 and n["ups_outlet"]["backed"])
         planned.extend((("lab_battery",battery,inlet,"isolated-lab-dc"),
             ("lab_backed_bus",backed,"clinical_lab/isolated_power/isolated-lab-power.bus","isolated-lab-ac")))
+    for feeder in feeders:
+        planned.append(("selector/"+feeder["id"],"electrical/branch-transfer.body",
+                        feeder["selector"],"selectable-ac"))
+        planned.append(("feeder/"+feeder["id"],feeder["selector"],
+                        "electrical/"+feeder["panel"]+".body","selectable-ac"))
     for record in assignments:
-        planned.append(("selector/"+record["id"],"electrical/branch-transfer.body",
-                        record["selector"],"selectable-ac"))
         if record["room"] in outside:
             planned.append(("yard/"+record["room"],record["part"],
                             outside[record["room"]]["identity"],"branch-ac"))
@@ -806,15 +850,19 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
             raise ValueError(f"House service {name} has an unplaced endpoint")
         document["edges"].append({"identity":f"home-service/{name}","a":a,"b":b,"in_view":False,
             "constraint":"electrical-service","transport_domain":"electrical","circuit_identity":medium})
+    edges={e["identity"]:e for e in document["edges"]}
+    for feeder in feeders:
+        line=edges["home-service/feeder/"+feeder["id"]]
+        line.update(feeder.get("cable",{}),rating_a=feeder["rating_a"],switch_output=feeder["id"])
     for record in assignments:
-        a=record["selector"]
+        a="electrical/"+record["panel"]+".body"
         switch=record["part"]
         document["edges"].append({"identity":f"home-service/breaker/{record['id']}","a":a,"b":switch,
                                   "in_view":False,"constraint":"electrical-service","transport_domain":"electrical",
-                                  "circuit_identity":record["id"],"rating_a":record["amps"],"feed":record["feed"]})
+                                  "circuit_identity":record["id"],"rating_a":record["amps"]})
     light_supply=attach_room_loads(document,assignments)
     connect_equipment_rack_feeds(document,assignments)
-    register_distribution(document,assignments,panel_at,half,rated,light_supply)
+    register_distribution(document,assignments,panel_at,half,rated,light_supply,feeders)
     circuits={row["id"]:row for row in assignments}
     for transformer in document["house_electrical"]["transformers"]:
         circuit=circuits[transformer["branch"]]

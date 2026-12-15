@@ -8,7 +8,9 @@ UTILITY_ROOMS = {
 }
 STUDIO_ROOMS = {"photo_studio", "dark_studio"}
 PANEL_LABELS = {
-    "branch-transfer": "Generator room source selector",
+    "branch-transfer": "Generator room transfer switch",
+    "barn-panel": "Barn breaker box",
+    "woodshop-panel": "Woodshop breaker box",
     "studio-panel": "Studio inset breaker panel",
     "house-branch-panel": "Generator room breaker panel",
     "utility-junction": "Generator room utility junction",
@@ -46,39 +48,71 @@ def install_transformers(machine, panels, rooms):
                                   role="pcb-slot",transformer_card_slot=key))
 
 
+# One ganged transfer output per destination box, in faceplate order.
+FEEDERS = (
+    ("barn","Barn","barn-panel","transfer"),
+    ("woodshop","Woodshop","woodshop-panel","transfer"),
+    ("downstairs","Downstairs","house-branch-panel","transfer"),
+    ("upstairs","Upstairs","studio-panel","utility"),
+    ("secret-lab","Secret lab under the grotto","grotto-panel","utility"),
+)
+
+
+def panel_feeders(branches):
+    used={b["panel"] for b in branches}
+    return [{"id":key,"label":label,"panel":panel,"feed":feed,
+             "selector":"electrical/branch-transfer."+key}
+            for key,label,panel,feed in FEEDERS if panel in used]
+
+
 def distribution(rooms):
-    """Bind each room to one primary breaker, with one dedicated studio light circuit."""
+    """Breakers are downstream of the destination panel's single supply line."""
     branches = []
     for key in rooms:
-        if key == "clinical_lab":
+        if key in ("barn","woodshop"):
+            panel = key+"-panel"
+        elif key == "clinical_lab":
             panel = "grotto-panel"
         else:
-            panel = "studio-panel" if key in UTILITY_ROOMS else "house-branch-panel"
+            panel = "studio-panel" if key in UTILITY_ROOMS or key=="bedroom_stairwell" else "house-branch-panel"
         branches.append({
             "id": f"{key}-receptacles", "room": key, "label": key.replace("_", " ").title(),
-            "panel": panel, "feed": "transfer" if panel=="house-branch-panel" else "utility",
+            "panel":panel,
             "amps": 20. if key in {"garage","kitchen","clinical_lab","laundry","equipment"} else 15.,
             "meter_w": BRANCH_DEFAULTS.get(key, 60.), "card": f"room-power/{key}",
         })
     branches.extend((
         {"id":"exterior-receptacles","room":"exterior","label":"Outside","panel":"studio-panel",
-         "feed":"utility","amps":20.,"meter_w":0.,"card":"room-power/exterior"},
+         "amps":20.,"meter_w":0.,"card":"room-power/exterior"},
         {"id":"studio-lighting","room":"","label":"Studio supplied lights","panel":"studio-panel",
-         "feed":"transfer","amps":15.,"meter_w":180.,"card":""},
+         "amps":15.,"meter_w":180.,"card":""},
     ))
+    for b in branches:
+        if b["room"] in {"bathroom","laundry","garage","barn","woodshop"}:
+            b["gfci"]="breaker"
+        elif b["room"] in {"kitchen","master_bath","exterior"}:
+            b["gfci"]="outlet"
     return branches
 
 
-def register_distribution(document, branches, positions, layouts, rated, load_supply):
+def register_distribution(document, branches, positions, layouts, rated, load_supply, feeders):
     """Service ownership and source ratings shared by the model and the game."""
     nodes = {node["identity"]:node for node in document["nodes"]}
     panel_rows = []
+    switch_controls=[]
     for panel, at in positions.items():
         part = f"electrical/{panel}.body"
         node = nodes[part]
-        node["power_panel"] = panel
+        if panel=="utility-junction":
+            continue
+        if panel!="branch-transfer":
+            node["power_panel"] = panel
         half = [sum(abs(axis[i])*extent for axis,extent in zip(node["box_axes"],layouts[panel]))+.035
                 for i in range(3)]
+        if panel=="branch-transfer":
+            switch_controls.append({"id":panel,"part":part,"label":PANEL_LABELS[panel],
+                "position":list(at),"half":half,"normal":node["box_axes"][2]})
+            continue
         panel_rows.append({"id":panel,"part":part,"label":PANEL_LABELS[panel],"position":list(at),
                            "half":half,"normal":node["box_axes"][2],"amps":rated[panel]})
     controls = {"meter":(METER_PART,"Utility meter",(-1,0,0)),
@@ -88,9 +122,14 @@ def register_distribution(document, branches, positions, layouts, rated, load_su
                for id,(part,label,normal) in controls.items() if part in nodes]
     if len(devices)!=len(controls):
         raise ValueError("The house power service needs its placed meter and generator switch")
+    for branch in branches:
+        if "outlet_at" in branch:
+            devices.append({"id":"outlet/"+branch["id"],"label":branch["label"]+" outlet",
+                            "part":branch["outlet_part"],"normal":branch["outlet_normal"],
+                            "position":branch["outlet_at"],"half":[.045,.065,.045]})
     document["house_electrical"] = {
-        "schema":"house-electrical-v1","panels":panel_rows,"branches":branches,
-        "controls":devices,"light_branches":load_supply,
+        "schema":"house-electrical-v1","panels":panel_rows,"branches":branches,"feeders":feeders,
+        "controls":devices+switch_controls,"light_branches":load_supply,
         "utility_amps":200.,"inverter_w":3000.,"battery_wh":4800.,
     }
     document["house_electrical"]["transformers"] = [
@@ -221,7 +260,7 @@ def compile_rack_strip(directory):
             "outputs": artifact.output_names}
 
 
-def compile_service(directory, *, solar_a=0.):
+def compile_service(directory, *, solar_a=0., detector_board=None):
     """Compile the transfer, feeder and endpoint equations as scalar-array kernels."""
     from sympy import Eq, Max, Min, Piecewise
     from crt_law_kit import s
@@ -274,9 +313,20 @@ def compile_service(directory, *, solar_a=0.):
     equations.update({name:tuple(Eq(s(key),value,evaluate=False) for key,value in expressions.items())
                       for name,expressions in (("feeder",feeder),("meter",meter),("room",room),
                                                ("transformer",transformer))})
+    from gaussian_current import detector, law
+    board=detector() if detector_board is None else detector_board
+    pickup=board.chips()["pickup"]
+    if pickup.kind!="sympy" or pickup.source!="gaussian_current.law":
+        raise ValueError("Unexpected program on the current detector board")
+    equations[board.name]=law()
     result = {}
     for name, rows in equations.items():
-        native = _compile(rows,f"house_power_{name}",directory)
+        native = _compile(rows,"house_power_"+name.replace("-","_"),directory)
+        if name==board.name:
+            pins=pickup.pins
+            for direction,columns in (("in",native.input_names),("out",native.output_names)):
+                if {p.name for p in pins if p.direction==direction}!=set(columns):
+                    raise ValueError(f"Detector {direction} pins disagree with compiled law")
         result[name] = {"library":native.library_path.name,"entry":native.name,
                         "inputs":{field:defaults.get(field,0.) for field in native.input_names},
                         "outputs":native.output_names}

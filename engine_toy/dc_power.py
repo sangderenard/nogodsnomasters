@@ -33,10 +33,11 @@ COPPER_RESISTIVITY_OHM_M = 1.724e-8          # at 20 C
 COPPER_TEMPCO_PER_C = 0.00393
 
 #: AWG to cross-sectional area in square millimetres, and a conservative
-#: continuous ampacity in free air. Real table, not interpolated.
-AWG_MM2 = {0: 53.5, 2: 33.6, 4: 21.2, 6: 13.3, 8: 8.37, 10: 5.26,
+#: continuous ampacity in free air. AWG -1 denotes 2/0, rated here at
+#: 75 C (Table 310.17). BuildingCable applies the installed raceway rating.
+AWG_MM2 = {-1: 67.4, 0: 53.5, 2: 33.6, 4: 21.2, 6: 13.3, 8: 8.37, 10: 5.26,
            12: 3.31, 14: 2.08, 16: 1.31, 18: 0.82, 20: 0.52}
-AWG_AMPACITY_A = {0: 245, 2: 190, 4: 135, 6: 101, 8: 73, 10: 55,
+AWG_AMPACITY_A = {-1: 265, 0: 245, 2: 190, 4: 135, 6: 101, 8: 73, 10: 55,
                   12: 41, 14: 32, 16: 22, 18: 16, 20: 11}
 
 

@@ -16,7 +16,7 @@ STOCK = {14: (.0044, .00215, "cable-band-white"),
 
 def recessed_box(*, cover="duplex", entries=("top", "bottom"), stud_side=1):
     """A single-gang stud box. Origin is the finished wall plane at the opening."""
-    if cover not in (None, "blank", "duplex") or stud_side not in (-1, 1):
+    if cover not in (None, "blank", "duplex", "gfci") or stud_side not in (-1, 1):
         raise ValueError("Invalid box cover or stud side")
     if len(set(entries)) != len(entries) or set(entries) - {"top", "bottom"}:
         raise ValueError("Box entries must be distinct top or bottom clamps")
@@ -51,7 +51,7 @@ def recessed_box(*, cover="duplex", entries=("top", "bottom"), stud_side=1):
         slab(f"nail_ear_{sign}", (a,y-.007,-.051), (b,y+.007,-.040))
     if cover == "blank":
         slab("blank", (-.035,-.058,.001), (.035,.058,.006), "ivory-nylon", role="box-cover")
-    if cover == "duplex":
+    if cover in ("duplex","gfci"):
         for side in (-1, 1):
             m.parts += cbin.nema_receptacle(f"{m.identity}.socket_{side}", (0,side*.020,.002),
                                             (0,0,1), (1,0,0), amps=15)
@@ -61,6 +61,9 @@ def recessed_box(*, cover="duplex", entries=("top", "bottom"), stud_side=1):
             slab(f"plate_side_{side}", (x0,-.040,0), (x1,.040,.004), "ivory-nylon")
             slab(f"plate_end_{side}", (-.035,y0,0), (.035,y1,.004), "ivory-nylon")
         slab("plate_bridge", (-.023,-.003,0), (.023,.003,.004), "ivory-nylon")
+        if cover=="gfci":
+            for label,dx,colour in (("test",-.011,"black-nylon"),("reset",.011,"cable-band-red")):
+                slab(label,(dx-.009,-.003,.004),(dx+.009,.003,.009),colour,role="gfci-"+label)
     for i, conductor in enumerate(CONDUCTORS):
         x = (i-1)*.013
         lug = slab(f"terminal_{conductor}", (x-.003,-.006,-.032), (x+.003,.006,-.025),

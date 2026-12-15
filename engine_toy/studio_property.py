@@ -1253,7 +1253,19 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         document["house_electrical"] = electrical
         if native_physics:
             from house_electrical import compile_rack_strip, compile_service, rack_connections
-            electrical["kernels"] = compile_service(destination/"native",solar_a=electrical["pv_available_a"])
+            import pcb
+            sensors = {n["identity"]: n["pcb_machine"] for n in graph["nodes"]
+                       if n.get("pcb_machine",{}).get("name")=="gaussian-current-detector"}
+            for panel in electrical["panels"]:
+                panel["detector"]=panel["part"].removesuffix(".body")+".detector"
+                if panel["detector"] not in sensors:
+                    raise ValueError("Missing panel detector on "+panel["id"])
+            board=next(iter(sensors.values()))
+            if any(sensor!=board for sensor in sensors.values()):
+                raise ValueError("Incompatible meter boards sharing a power kernel")
+            electrical["detectors"]=list(sensors)
+            electrical["kernels"] = compile_service(destination/"native",solar_a=electrical["pv_available_a"],
+                                                    detector_board=pcb.machine_from_record(board))
             if racks := rack_connections(graph):
                 electrical["racks"] = racks
                 electrical["kernels"]["rack_strip"] = compile_rack_strip(destination/"native")

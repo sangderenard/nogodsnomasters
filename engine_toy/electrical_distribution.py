@@ -22,9 +22,9 @@ from dc_power import AWG_MM2, Conductor, PowerPort
 # ampacity and its permitted branch-circuit overcurrent protection are not the
 # same rule.
 NEC_COPPER_AMPACITY_A = {
-    60: {0: 125, 2: 95, 4: 70, 6: 55, 8: 40, 10: 30,
+    60: {-1: 145, 0: 125, 2: 95, 4: 70, 6: 55, 8: 40, 10: 30,
          12: 20, 14: 15, 16: 10, 18: 7, 20: 5},
-    75: {0: 150, 2: 115, 4: 85, 6: 65, 8: 50, 10: 35,
+    75: {-1: 175, 0: 150, 2: 115, 4: 85, 6: 65, 8: 50, 10: 35,
          12: 25, 14: 20, 16: 10, 18: 7, 20: 5},
 }
 SMALL_CONDUCTOR_OCPD_CAP_A = {10: 30.0, 12: 20.0, 14: 15.0}

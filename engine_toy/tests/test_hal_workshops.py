@@ -40,5 +40,5 @@ def test_detached_buildings_have_real_hinges_and_dedicated_feeds():
         if key=="woodshop":
             assert {n["shop_action"] for n in nodes if "shop_action" in n}=={"frame","clamp","glue","bake"}
     circuits=distribution(["woodshop","barn"])
-    assert {r["id"] for r in circuits if r["feed"]=="transfer" and r["panel"]=="house-branch-panel"}=={
-        "barn-receptacles","woodshop-receptacles"}
+    assert {(r["id"],r["panel"],r["amps"]) for r in circuits if r["room"] in ("barn","woodshop")}=={
+        ("barn-receptacles","barn-panel",15),("woodshop-receptacles","woodshop-panel",15)}

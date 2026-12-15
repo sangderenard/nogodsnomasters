@@ -31,9 +31,28 @@ again to resume. The destination follows the Game I/O controller plugs.
 * NODUS_VERIFY_HAL_PANEL=1 selects the standalone exercise. Run in a scratch
   edition because it switches feeds and exercises inventory contacts.
 
-The barn and woodshop open to the private garden. Both start on the backed
-supply. Open the generator room transfer cabinet, choose a branch with Up/Down,
-and use Left for utility or Right for backed service. B operates the master.
+The generator room transfer panel has five ganged switches for Barn, Woodshop,
+Downstairs, Upstairs and Secret lab under the grotto. Up/Down selects a feeder.
+Left selects utility, Space opens both poles, Right selects the backed supply
+and B operates the master. Each breaker keeps its own position. W opens the
+wire guide. Barn and Woodshop each have a 175 A destination main and a 15 A
+branch. Their 2/0 copper runs contribute line and neutral resistance and losses.
+The modeled service remains 200 A and the inverter is limited to 3000 W.
+
+In a breaker box select a circuit with Up/Down. M cycles W, A, V, inductive var
+and equivalent parallel ohms. C installs the load card, +/- changes real power
+and the bracket keys change reactive demand. The detector also drives the
+portable multimeter on the garden shed shelf. Equip it and open a wall outlet or
+panel. Comma and period move the probe across its Gaussian sensitivity curve.
+A receptacle measures the addressable load card, leaving fixed lights upstream.
+The open-load display is four dashes.
+
+Use T and R at the protected device for GFCI test and reset. Kitchen, master
+bath and exterior have GFCI outlets. The garage, bathroom, woodshop and barn
+have GFCI breakers. A separate laundry branch gets one when present. The model compares RMS line and return current with a
+5 mA threshold on the service step. It does not simulate a certification trip
+curve. A load fault must clear and supply must return before reset succeeds.
+
 On the woodshop bench, FRAME cycles the two facing arrangements and projector
 off. CLAMP and GLUE set joint properties. BAKE writes them and the facing order
 to an already placed wall sheet. It still consumes the normal stock and uses
