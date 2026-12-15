@@ -694,6 +694,14 @@ class Programmer:
             self.bus.stock.refill("programmable-blank",1)
         self.targets[job] = adopted
 
+    def compile_wasm(self, source, equations, directory):
+        """Export a digital chip product from the powered programmer."""
+        from chip_programmer import Programmer
+
+        if not self.powered:
+            raise ValueError("The chip programmer is powered off")
+        return Programmer().compile_wasm(source, equations, directory)
+
     def burn(self, source, request, contract, **options):
         """Reserve one target IC for the powered programmer's native LINK job."""
         import chip_programmer as cp

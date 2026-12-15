@@ -22,18 +22,18 @@ def buffer_board(*, slots=2, keep=0, signal=VIDEO):
 
 
 def matrix_board(owner):
-    """Independent shell and projector selectors on the live video output card."""
+    """Independent Screen, Projector, and TV selectors on the live video output card."""
     control = pcb.Signal("i64", 1, 1, 60, "Video source selector")
-    ports = (("player_video", "in"), ("studio_video", "in"), ("map_video", "in"),
-             ("shell_video", "out"), ("projector_video", "out"))
-    selectors = ("shell_source", "projector_source")
+    ports = (("player_video", "in"), ("studio_video", "in"), ("map_video", "in"), ("slime_video", "in"),
+             ("shell_video", "out"), ("projector_video", "out"), ("tv_video", "out"))
+    selectors = ("shell_source", "projector_source", "tv_source")
     chip = pcb.Chip("switch", "nodus",
                     tuple(pcb.Pin(name, mode, FRAME_DESCRIPTOR) for name, mode in ports)
                     + tuple(pcb.Pin(name, "state", control) for name in selectors),
                     source="nodus.studio.video.matrix")
     return pcb.Machine("video-matrix", [pcb.Board("output", [chip])], [
         *[pcb.Connector(name, f"switch.{name}", f"{owner}.{name}",
-                        "dvi-d" if name in ("map_video","projector_video") else "idc")
+                        "dvi-d" if name in ("map_video","slime_video","projector_video","tv_video") else "idc")
           for name, _ in ports],
         *[pcb.Connector(name, f"switch.{name}", f"{owner}.knob_{name}", "panel-control") for name in selectors],
     ])
