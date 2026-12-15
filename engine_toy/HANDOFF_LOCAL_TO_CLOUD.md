@@ -14,10 +14,16 @@ The local branches are `codex/power-room-scene-followup` in `nogodsnomasters`, `
 - Game I/O delivered AI commands to the Resident and Avatar Projector while the Player's pose stayed fixed. Swapping both receiver plugs reversed the actor assignments. The camera and popup checks passed through Game Events.
 - The office laser printed over Wi-Fi, released one copy to Living Map inventory, drew the equipped wall preview, and resumed printing after the player cleared the jam through the open service hatch.
 - A memory-card reload retained the construction sheet, distinct filament prints, and a PCB produced by the Turing-compiled Fabricator circuit. The reopened edition resolved the original paper and preview assets.
+- The printed-wall check deposited real framing and finish bundles and required the Phillips driver to start assembly. The reopened property kept the carried sheet and Fabricator parts. Walk / Collide stopped at the panel and let the player pass through its doorway.
 - The OpenGL worker rendered local Phong input 2 before Ethernet input 3 through the Tensor State Library. The physical Screen and Projector dials independently routed the live 1920 × 1080 Map Console DVI feed. The cloud verification used Mesa llvmpipe.
 - The rack check tracked the scope cords at the utility meter, cut both feeds and their 12 V analog supply at the equipment breaker, and restored them on reconnection.
 - The irrigation check ran twenty cards against the meter's pressure limit. It also fabricated a wheelbarrow card, applied soil coefficients only to its assigned bed, and restored the saved profiles.
 - The pond's direct city branch, fill coil and float FIFO, fabricated valve card, and saved Clock In patch passed in standalone. The fountain continued to run when high water closed the fill valve.
+- The placement tool picked up an object into Living Map inventory, tested clearances, and saved a rotated pose. The outdoor case returned to its shelf on its feet and mounted on its rear bracket.
+- The basement check removed an authored wall, dug three soil columns, and walked through the excavation. It observed falling and compacting soil and saved the spoil mound.
+- The held wall press stopped at an obstruction and raised walkable ground during a below-grade move.
+- The garage shop ran both Engine Sim recipes with separate work orders, rejected assembly with missing parts, and displayed the selected engine. The installed generator's baked worker survived startup, drove the crank pose under alternator load, and handed power back to the inverter after shutdown.
+- Four Fabricator cards mounted at the rooftop controls drove rain, sunlight, season, and moonlight in the live property.
 
 The earlier house work includes general room editing, supported floor and wall placement with a gimbal, basement excavation through authored terrain, the pond controls, and the garden simulation cards. Remaining work includes multiple independent openings on one face, broader underground terrain and material editing, placement coverage for more machines, and connecting the remaining analog and backup power models. The older work lists below retain the individual machine and rendering tasks.
 
