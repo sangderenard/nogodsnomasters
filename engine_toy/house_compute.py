@@ -127,6 +127,9 @@ def phong_renderer():
     slime_out = cbin.dvi_d_panel(f"{name}.slime_video",(-.016,cy+.052,-DEPTH),(0,0,-1),(0,1,0))
     slime_out[2].attributes.update(slime_dvi="out",face_normal=[0,0,-1])
     mesh.parts.extend(slime_out)
+    recorder_out = cbin.dvi_d_panel(f"{name}.vcr_video",(.051,cy+.052,-DEPTH),(0,0,-1),(0,1,0))
+    recorder_out[2].attributes.update(lab_vcr_dvi="out",face_normal=[0,0,-1])
+    mesh.parts.extend(recorder_out)
     address = netplan.PortAddress(name, "net", network.mac(f"{name}.net"), 10,
                                  mode="static", ip=netplan.FAB.host(43), prefix=24, gateway=netplan.FAB.gateway)
     server_parts.fit_rj45(mesh, at=(.134,cy), address=address, services=({
@@ -146,7 +149,7 @@ def phong_renderer():
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
     resolve = pcb.Chip("resolve","nodus",(pcb.Pin("linear","in",TENSOR),pcb.Pin("gpu_work","out",TENSOR),
                        pcb.Pin("image_2","in",image_order),pcb.Pin("image_3","in",image_order),
-                       pcb.Pin("slime_video","out",FRAME_DESCRIPTOR)),
+                       pcb.Pin("slime_video","out",FRAME_DESCRIPTOR), pcb.Pin("vcr_video","out",FRAME_DESCRIPTOR)),
                        source="nodus.studio.phong.exposure", settings={"image_inputs":{
                            "image_2":{"contract":"background inventory images","priority":2},
                            "image_3":{"contract":"background Ethernet image spool","priority":3},
@@ -163,6 +166,7 @@ def phong_renderer():
           pcb.Connector("image_2","resolve.image_2",f"{name}.image_2.flange",CONNECTOR),
           pcb.Connector("slime_scene","scene.slime_scene",slime_in,CONNECTOR),
           pcb.Connector("slime_video","resolve.slime_video",slime_out[2].identity,"dvi-d"),
+          pcb.Connector("vcr_video","resolve.vcr_video",recorder_out[2].identity,"dvi-d"),
           pcb.Connector("net","phy.line",f"{name}.net","rj45"),
           pcb.Connector("gpu_work","resolve.gpu_work",f"{name}.gpu_work.flange",CONNECTOR),
           *[pcb.Connector(key,f"panel.{key}",part,"panel-control") for key, part in controls]],
@@ -177,6 +181,7 @@ def phong_renderer():
 
 VIDEO_MIXER_UNITS = 2
 LAB_TV_UNITS = 6
+LAB_VCR_UNITS = 2
 LAB_TV_PIXELS = (640, 360)
 
 
@@ -246,6 +251,43 @@ def lab_tv():
                         source="nodus.canvas_row")
     design = pcb.Machine(name,[pcb.Board("main",[receiver])],
                          [pcb.Connector("video","receiver.video",f"{name}.video","dvi-d")])
+    mesh.parts.append(_box(f"{name}.main",(-.145,y-.018,-.20),(.145,y-.015,-.105),
+                           "fr4-laminate",role="circuit-board",pcb_machine=asdict(design)))
+    return mesh
+
+
+def lab_vcr():
+    import lab_instrument as lab
+    import server_parts
+
+    name = "lab-vcr"
+    mesh, (_, y), face = rack.rack_chassis(name, "Lab VCR", "DVI-D video recorder.",
+                                          units=LAB_VCR_UNITS, depth=DEPTH, rated_w=18)
+    label = server_parts._label
+    mesh.parts.append(label(f"{name}.legend","LAB VCR",-.157,y+.025,face+.001,.005))
+    dvi = cbin.dvi_d_panel(f"{name}.video",(.051,y,-DEPTH),(0,0,-1),(0,1,0))
+    dvi[2].attributes.update(lab_vcr_dvi="in",face_normal=[0,0,-1])
+    mesh.parts.extend(dvi)
+    parts, lines = lab.knob(name,"codec",-.127,y,face+.0006,
+        {"control_pointer":f"{name}.pointer_codec","setting":"codec","control_label":"FORMAT",
+         "control_role":"switch","control_positions":["APNG","MJPEG"]})
+    mesh.parts.extend(parts)
+    mesh.lines.extend(lines)
+    mesh.parts.append(label(f"{name}.codec_label","APNG / MJPEG",-.105,y,face+.001,.0038))
+    controls = [pcb.Connector("codec","recorder.codec",parts[0].identity,"panel-control")]
+    for key, legend, x in (("record","REC",.072),("stop","STOP",.133)):
+        button = _box(f"{name}.{key}",(x-.012,y-.007,face),(x+.012,y+.007,face+.005),
+                      "black-nylon",role="control-button",setting=key,control_label=legend)
+        mesh.parts.append(button)
+        mesh.parts.append(label(f"{name}.{key}_label",legend,x-.011,y-.019,face+.001,.004))
+        controls.append(pcb.Connector(key,f"recorder.{key}",button.identity,"panel-control"))
+    setting = pcb.Signal("i64",1,1,60,"Recorder control")
+    recorder = pcb.Chip("recorder","nodus",
+                        (pcb.Pin("video","in",FRAME_DESCRIPTOR),pcb.Pin("codec","state",setting),
+                         pcb.Pin("record","in",setting),pcb.Pin("stop","in",setting)),
+                        source="nodus.studio.vcr")
+    design = pcb.Machine(name,[pcb.Board("main",[recorder])],
+                         [pcb.Connector("video","recorder.video",dvi[2].identity,"dvi-d"),*controls])
     mesh.parts.append(_box(f"{name}.main",(-.145,y-.018,-.20),(.145,y-.015,-.105),
                            "fr4-laminate",role="circuit-board",pcb_machine=asdict(design)))
     return mesh
@@ -457,6 +499,7 @@ def compute_rack(gpu_count=3, *, power_drop=None):
     phong, phong_board = phong_renderer()
     mixer = video_mixer()
     tv = lab_tv()
+    vcr = lab_vcr()
     slime, slime_board = slime_machine.core(DEPTH)
     slime_geo, slime_geo_board = slime_machine.geometry(DEPTH)
     light, light_board = light_machine()
@@ -511,14 +554,14 @@ def compute_rack(gpu_count=3, *, power_drop=None):
 
     return crt_bench.racked_bench(
         "house-compute-rack", "Laboratory compute rack", "Addressed tensor state and native job workers.",
-        5+LAB_TV_UNITS+slime_machine.CORE_UNITS+slime_machine.GEOMETRY_UNITS+LIGHT_UNITS+PHONG_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
+        5+LAB_TV_UNITS+LAB_VCR_UNITS+slime_machine.CORE_UNITS+slime_machine.GEOMETRY_UNITS+LIGHT_UNITS+PHONG_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
         [[(board.name, gpu)] for gpu, board in gpus] +
         [[("cpu_worker", cpu)], [("tensor_library", library)], [("phong-renderer",phong)], [("video-mixer",mixer)],
-         [("slime-core",slime)], [("slime-geometry",slime_geo)], [("lab-tv",tv)],
+         [("slime-core",slime)], [("slime-geometry",slime_geo)], [("lab-tv",tv)], [("lab-vcr",vcr)],
          [("light",light)], [(light_controls.NAME,panel)], [("hdr",hdr)],
          [("hdr_monitors",monitors)]], [],
         rack_style="open", keep_order=True, extras=cords, power_drop=power_drop, aux_strips=("wall",),
-        aux_loads={"video-mixer":0,"slime-core":0,"slime-geometry":0,"lab-tv":0})
+        aux_loads={"video-mixer":0,"slime-core":0,"slime-geometry":0,"lab-tv":0,"lab-vcr":0})
 
 
 def installed_compute(graph):
@@ -561,8 +604,13 @@ def installed_compute(graph):
     if tv_video:
         tv_video["board"], = (node["identity"] for node in graph["nodes"]
                               if node.get("pcb_machine", {}).get("name") == "lab-tv")
+    vcr_video = next(({"jacket":node["identity"],**node["lab_vcr_video"]}
+                      for node in graph["nodes"] if node.get("lab_vcr_video")), None)
+    if vcr_video:
+        vcr_video["board"], = (node["identity"] for node in graph["nodes"]
+                               if node.get("pcb_machine", {}).get("name") == "lab-vcr")
     return {"identity": rack, "boards": boards, "links": links, "slime":slime,
-            "video_matrix": {"board":matrix,"buffers":video_buffers,"map_video":map_video,"slime_video":slime_video,"tv_video":tv_video} if matrix else None,
+            "video_matrix": {"board":matrix,"buffers":video_buffers,"map_video":map_video,"slime_video":slime_video,"tv_video":tv_video,"vcr_video":vcr_video} if matrix else None,
             "light_panel": panel,
             "light": {**light["light_ethernet"],
                       "card": light["identity"].rsplit("/", 1)[0] + "/" + light["light_ethernet"]["card"]} if light else None}

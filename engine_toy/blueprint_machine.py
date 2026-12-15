@@ -378,6 +378,8 @@ def install_projection_cable(document):
                  pixels=(640,360))
     _install_dvi(document,"lab_tv_dvi","lab_tv_dvi","lab_tv_video","Lab TV DVI-D cable", rack_run=True,
                  pixels=(640,360))
+    _install_dvi(document,"lab_vcr_dvi","lab_vcr_dvi","lab_vcr_video","Lab VCR DVI-D cable", rack_run=True,
+                 pixels=(640,360))
 
 
 def _install_dvi(document,direction_key,placement,record,title,*,rack_run=False,pixels=(1920,1080)):
