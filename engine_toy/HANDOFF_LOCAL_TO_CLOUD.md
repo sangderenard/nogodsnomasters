@@ -1,5 +1,27 @@
 # Local to cloud handoff
 
+## Camera and Geometry Filter optical links, December 15
+
+Re-export the property and build the matching Turing shell together. Each
+`map_view_fiber` record names the inventory lead and gives the FIFO slots and
+keep count for both machine ports and the house edge. One violet ring per LC
+boot means a complete snapshot with one replaceable slot. The two unmarked
+geometry feeds preserve ordered layout and pose changes. White remains reserved
+for the existing power markings.
+
+The Camera has independent view, group mask and shadow view outputs. It takes
+visibility plans, shadow masks and emissive importance on independent returns.
+Phong receives view and importance separately. The live Camera uses the last
+compatible visibility result with the current pose. The Blueprint backup covers
+a disconnected plan or a missing or incompatible shadow mask. An explicit
+offline still may wait for exact masks. The Geometry Filter remains Free.
+
+Run the shell with `NODUS_VERIFY_VIEW_FIBERS=1` and the usual `--verify`
+receipt. The local December 15 test removed and restored the shadow and plan
+leads through inventory, rendered four moving frames without the shadow return,
+and compared six point-light depth faces against the full scene. All six
+matched. One face used 30,055 of 81,342 opaque instances. Frame rate remains unmeasured.
+
 ## Studio integration, December 14
 
 ### Resident frame panel, yard workshops and transfer cabinet

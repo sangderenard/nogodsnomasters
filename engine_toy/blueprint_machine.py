@@ -225,8 +225,18 @@ def install_fiber(document):
     geometry_links={f"geometry_{service}":service for service in SERVICES}
     geometry_ports=placed_ports(nodes)
 
+    # Only complete, independent snapshots can supersede a pending packet.
+    # Layout, pose deltas and commands must remain ordered.
+    latest = {"camera_view", "camera_plan", "camera_backup", "walk_override", "camera_groups",
+              "shadow_views", "shadow_masks", "emissive_importance", "phong_view", "phong_importance",
+              *geometry_links}
+    policies = {name: cable_factory.optical_fifo(latest=True) for name in latest}
+
+    def policy(name):
+        return policies.setdefault(name, cable_factory.optical_fifo())
+
     def plug(name, side, at, axis, target):
-        parts = cbin.lc_plug(f"{name}.{side}",at,axis,(0,1,0),duplex=True)
+        parts = cable_factory.optical_plug(f"{name}.{side}",at,axis,(0,1,0),policy(name))
         parts[0].attributes.update(connected_to=target, direction=list(axis),service_connector="lc-plug")
         for part in parts:
             part.attributes["service_cable"] = name
@@ -257,7 +267,7 @@ def install_fiber(document):
                                            role="optical-fiber-conduit",service_layer="data"))
             raceway="yard-geometry-data"
         points = cable_factory._fillet([left, *thru, right], .035)
-        optical={"from":ends[0],"to":ends[1],"transport":"nodus-fifo","duplex":True}
+        optical={"from":ends[0],"to":ends[1],"transport":"nodus-fifo","duplex":True,"fifo":policy(name)}
         if updates: optical["updates"]=updates
         machine.parts.append(cbin._tube(name, points, .0023, "fibre-aqua", role="optical-fiber",
             service_cable=name, service_raceway=raceway, optical_fiber=optical))
@@ -282,6 +292,11 @@ def install_fiber(document):
         ("resident_service_response", "bridge_response", "resident_service_response"),
         ("ai_control", "ai_walk", "game_io_ai_in"),
         ("ai_receiver", "game_io_ai_out", "walk_ai"),
+        ("camera_groups", "camera_groups", "filter_groups"),
+        ("shadow_views", "camera_shadow_views", "filter_shadow_views"),
+        ("shadow_masks", "filter_shadow_masks", "camera_shadow_masks"),
+        ("emissive_importance", "filter_importance", "camera_importance"),
+        ("phong_importance", "camera_phong_importance", "phong_importance"),
         *((f"geometry_{service}",f"geometry_{service}_out",f"geometry_{service}_in") for service in SERVICES),
     )):
         if start not in endpoints or end not in endpoints:
@@ -291,7 +306,7 @@ def install_fiber(document):
         for suffix, node in (("tx", left), ("rx", right)):
             seat, axis = np.asarray(node["reference_position"]), np.asarray(node["face_normal"])
             plug(name,suffix,seat,axis,node["identity"])
-            reach=.118 if name in geometry_links else {"ai_control":.118,"ai_receiver":.145}.get(name,.105+.024*index)
+            reach=.118 if name in geometry_links or index >= 14 else {"ai_control":.118,"ai_receiver":.145}.get(name,.105+.024*index)
             leads.append((seat + .027*axis, seat + reach*axis))
         (p, via_p), (q, via_q) = leads
         updates=None
@@ -300,7 +315,7 @@ def install_fiber(document):
             receiver,inp=geometry_ports.get(right["identity"],(None,None))
             if out!="out" or inp!="in":
                 raise ValueError(f"{name}: expected a wired geometry snapshot publisher and receiver")
-            updates={"service":geometry_links[name],"slots":1,"keep":1,"bytes":REGION_BYTES,
+            updates={"service":geometry_links[name],**policy(name),"bytes":REGION_BYTES,
                      "payload":REGION_PAYLOAD,"publisher":publisher,"receiver":receiver}
         cord(name,(left["identity"],right["identity"]),(p,q),(via_p,via_q),
              in_trench=start.startswith("desk_"),updates=updates)

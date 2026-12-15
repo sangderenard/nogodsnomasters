@@ -70,8 +70,9 @@ def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="
         *[pcb.Connector(pin,f"native.{pin}",part,"panel-control") for pin, part in panel]])
     machine.parts.append(_box(f"{name}.main", (-.145,y-.022,back+.027), (.145,y-.019,.055),
                              "fr4-laminate", role="circuit-board", pcb_machine=asdict(circuit)))
+    pitch = min(.035, .30/max(1, len(ports)-1))
     for index, (pin, _, endpoint) in enumerate(ports):
-        fiber_port(machine, pin, (-.15+.035*index,y,back), (0,0,-1), endpoint)
+        fiber_port(machine, pin, (-.15+pitch*index,y,back), (0,0,-1), endpoint)
 
 
 def _resident_board(machine, tool, ports, *, kind="nodus", state=()):
@@ -348,6 +349,8 @@ def geometry_filter(*, with_los_selector=False, serviceable=False):
     _view_board(geometry, "nodus.studio.geometry.filter", (("bounds","in","filter_bounds"),
                 ("pose","in","filter_pose"),("view","in","filter_view"),("plan","out","filter_plan"),
                 ("override","out","filter_override"),
+                ("group_mask","in","filter_groups"),("shadow_views","in","filter_shadow_views"),
+                ("shadow_masks","out","filter_shadow_masks"),("importance","out","filter_importance"),
                 *((f"{service}_updates","out",f"geometry_{service}_out") for service in SERVICES)),
                 y, back.position[2]-back.half_extent_m[2], panel=inputs, extensions=(chip_design(),),
                 signals={f"{service}_updates":REGION_SNAPSHOT for service in SERVICES},
@@ -441,7 +444,10 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
     camera.parts.append(server_parts._label("camera.legend","PLAYER CAMERA",-.096,front_y+.035,face+.002,.005))
     back = next(part for part in camera.parts if part.attributes.get("hull") == "back-panel")
     _view_board(camera, "nodus.studio.geometry.camera", (("view","out","camera_view"),("plan","in","camera_plan"),
-                ("backup","in","camera_backup"),("phong","out","camera_phong")),
+                ("backup","in","camera_backup"),("phong","out","camera_phong"),
+                ("groups","out","camera_groups"),("shadow_views","out","camera_shadow_views"),
+                ("shadow_masks","in","camera_shadow_masks"),("importance","in","camera_importance"),
+                ("phong_importance","out","camera_phong_importance")),
                 back.position[1], back.position[2]-back.half_extent_m[2],
                 rules="fine", panel=selectors,
                 settings=tuple(pcb.Pin(action,"state",pcb.Signal("i64",1,1,60.,"camera selector"))

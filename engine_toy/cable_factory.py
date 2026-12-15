@@ -26,6 +26,23 @@ import numpy as np
 import connector_bin as cbin
 from light_table_parts import _machine
 
+def optical_fifo(*, latest=False):
+    """A snapshot occupies one replaceable Nodus slot. Ordered traffic keeps every delta."""
+    return {"slots": 1, "keep": 1} if latest else {"slots": 4, "keep": 0}
+
+
+def optical_plug(identity, at, axis, up, fifo):
+    """A violet cuff on both LC boots identifies a latest-only fiber at either end."""
+    parts = cbin.lc_plug(identity, at, axis, up, duplex=True)
+    if fifo == optical_fifo(latest=True):
+        a, _, v = cbin._frame(axis, up)
+        for suffix, offset in (("", -.003125), (".b", .003125)):
+            parts.append(cbin._lathe(f"{identity}{suffix}.fifo_band", np.asarray(at) + v * offset, a,
+                [[.018, .0018], [.018, .00222], [.021, .00207], [.021, .00164]],
+                "cable-band-violet", segments=16))
+    return parts
+
+
 #: AWG: conductor diameter (m), copper resistance (ohm/m at 20 C), the
 #: outer radius over its insulation (m) of a battery or hookup cable
 AWG = {0: (0.008252, 0.0003224, 0.0068), 2: (0.006544, 0.0005127, 0.0058), 4: (0.005189, 0.0008152, 0.0050),

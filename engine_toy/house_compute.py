@@ -120,6 +120,7 @@ def phong_renderer():
         panel_print(f"{key}_left",marks[0],x-.023,center,.0035)
         panel_print(f"{key}_right",marks[1],x+.023,center,.0035)
     fiber_port(mesh,"view",(-.068,cy,-DEPTH),(0,0,-1),"phong_view")
+    fiber_port(mesh,"importance",(-.036,cy,-DEPTH),(0,0,-1),"phong_importance")
     _socket(mesh,"gpu_work",(.076,cy,-DEPTH))
     _socket(mesh,"image_2",(-.123,cy,-DEPTH))
     slime_in = slime_machine._fiber(mesh,"slime_scene",.024,cy-.037,DEPTH)
@@ -134,7 +135,8 @@ def phong_renderer():
     },))
     nic = rest_chip.network_board(mesh.attributes["rest_manifest"])
     image_order = rest_chip.SIGNALS["i64"]
-    scene = pcb.Chip("scene","nodus",(pcb.Pin("view","in",TENSOR),pcb.Pin("context","out",TENSOR),
+    scene = pcb.Chip("scene","nodus",(pcb.Pin("view","in",TENSOR),pcb.Pin("importance","in",TENSOR),
+                     pcb.Pin("context","out",TENSOR),
                      pcb.Pin("slime_scene","in",slime_machine.GEOMETRY)),
                      source="nodus.studio.phong.scene")
     panel_signal = pcb.Signal("f64",1,1,120.,"render control")
@@ -157,6 +159,7 @@ def phong_renderer():
         pcb.Trace("rest.images.spool",("resolve.image_3",)),
         *(pcb.Trace(f"panel.{key}",(f"shade.{key}",)) for key in settings),
     ]), nic], [pcb.Connector("view","scene.view",f"{name}.view","lc-duplex"),
+          pcb.Connector("importance","scene.importance",f"{name}.importance","lc-duplex"),
           pcb.Connector("image_2","resolve.image_2",f"{name}.image_2.flange",CONNECTOR),
           pcb.Connector("slime_scene","scene.slime_scene",slime_in,CONNECTOR),
           pcb.Connector("slime_video","resolve.slime_video",slime_out[2].identity,"dvi-d"),
