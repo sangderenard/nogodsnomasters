@@ -830,7 +830,7 @@ def _add_revised_panel_seats(graph, nodes, inventory, draft, panel, mounted_boar
 
 
 def export_property(destination, *, cable_paths=None, native_physics=False, fabricator_outputs=None,
-                    programmer_nodus=None, programmer_turing=None, workbench_draft=None, plan=None):
+                    programmer_nodus=None, programmer_turing=None, workbench_draft=None, plan=None, authoring_inputs=None):
     """Write one topology and instanced scene, retaining Machine Sim part identities."""
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
@@ -867,6 +867,10 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
            for name in (door["part"],*door.get("members",()),*(n for panel in door.get("panels",()) for n in panel))}
     cabinet_doors = []
     nodes = {node["identity"]:node for node in graph["nodes"]}
+    from house_wall_press import controls
+    press_controls = controls(plan,nodes)
+    for control in press_controls:
+        poses.update((*control["members"],*control["slabs"],*control["terrain"]))
     inventory_parts = _inventory_parts(nodes)+_workpiece_inventory(nodes)
     garden = _garden_play(nodes, walk, inventory_parts, graph["edges"])
     bays = [node for node in nodes.values() if node.get("engine_bay")]
@@ -992,6 +996,16 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                                    (authored.get("emitter") or {}).get("profile") or
                                    (authored.get("studio_exposure") or {}).get("profile") or
                                    authored.get("material")])
+        if press_controls:
+            from light_table_parts import _machine
+            from room_parts import _box
+
+            preview = _machine("press-soil","Displaced earth","A tile of the wall press surface.")
+            preview.parts.append(_box("press-soil.tile",(-.5,-.5,-.5),(.5,.5,.5),"yard-turf"))
+            tile, = build_engine_mesh_instances(preview.build_graph())
+            press_tile = [*write_shape(tile.geometry),entry("yard-turf")["studio"],None,
+                          tile.frame.tolist(),tile.translation.tolist(),-1,0,None,
+                          "site/press-soil",False,"site/press-soil",[],"yard-turf"]
         from engine_bay import bay_mesh
         for bay in bays:
             scope = bay["identity"].rpartition("/")[0]
@@ -1019,6 +1033,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
     plan.save(destination / "house-plan.json")
     document["house_plan"] = "house-plan.json"
+    if press_controls:
+        document["wall_press"] = {"controls":press_controls,"tile":press_tile,
+                                  "authoring_inputs":authoring_inputs or {}}
     document["geometry_excluded_labels"] = ["cable"]
     document["rest_work"] = [edge for edge in graph["edges"] if edge.get("rest_work")]
     document["cabinet_doors"] = cabinet_doors
@@ -1267,7 +1284,8 @@ def main():
     print(export_property(args.destination,cable_paths=cables,native_physics=args.native_physics,
                           fabricator_outputs=outputs,programmer_nodus=args.programmer_nodus,
                           programmer_turing=args.programmer_turing,workbench_draft=args.workbench_draft,
-                          plan=plan))
+                          plan=plan,authoring_inputs={key:str(path.resolve()) for key in
+                            ("cable_bake","fabricator_output","workbench_draft") if (path:=getattr(args,key)) is not None}))
 
 
 if __name__=="__main__":
