@@ -69,3 +69,24 @@ def compile_chip(destination):
     product = compile_artifact(artifact, directory=Path(destination))
     return {"library": product.library_path.name, "entry": product.name,
             "ports": [names[value] for value in product.buffer_order], "llvm": f"{product.name}.ll"}
+
+
+def compile_particle_chip(destination):
+    """Bake the same symbolic law with one AbstractTensor lane per particle."""
+    from src.compiler.native_package import pieces_from_equations
+
+    destination = Path(destination).resolve()
+    count = 2**16
+    name = f"{NAME}_{count}"
+    piece = pieces_from_equations({name: equations()}, count, directory=destination)[name]
+    artifact = piece.artifact
+    names = {value: pin for pin, value in piece.output_ids.items()}
+    names.update(zip(piece.argument_ids, piece.argument_names, strict=True))
+    if (artifact.extent_order or set(artifact.buffer_order) != set(names)
+            or any(shape != (() if names[value] == "reset_vx" else (count,))
+                   for value, shape in zip(artifact.buffer_order, artifact.buffer_shapes, strict=True))
+            or set(artifact.buffer_dtypes) != {"double"}):
+        raise ValueError("Slime particle card does not have its fixed float64 column ABI")
+    return {"library": artifact.library_path.relative_to(destination).as_posix(), "entry": artifact.name,
+            "ports": [names[value] for value in artifact.buffer_order],
+            "llvm": f"{name}/{artifact.name}.ll", "batch": count}

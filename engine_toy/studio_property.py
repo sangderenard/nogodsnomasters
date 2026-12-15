@@ -343,11 +343,11 @@ def _inventory_parts(nodes):
                 item.update(override_card=True, fabrication_key=node["nn_revision"])
             parts.append(item)
         elif socket := node.get("override_socket"):
-            parts.append({"part":name,"label":"Fabric card socket","tool":False,"requires_tool":False,
+            parts.append({"part":name,"label":socket.get("label","Fabric card socket"),"tool":False,"requires_tool":False,
                           "members":[name],"position":socket["center_m"],"normal":[0,0,-1],"radius":.067,
                           "override_socket":socket,"override_interface":socket["interface"]})
         elif card := node.get("override_card"):
-            parts.append({"part":name,"label":"Spring fabric card","tool":False,"requires_tool":False,
+            parts.append({"part":name,"label":card.get("label","Spring fabric card"),"tool":False,"requires_tool":False,
                           "members":[key for key in groups[scope] if key==name or key.startswith(name+".")],
                           "position":node["reference_position"],"normal":[0,0,-1],"radius":.050,
                           "fabrication_key":card["revision"],"override_interface":card["interface"],
@@ -1407,10 +1407,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         document["map_display"]["knob_parts"] = knob_parts
     if compute := installed_compute(graph):
         if native_physics and compute["slime"]:
-            from slime_chip import compile_chip
+            from slime_chip import compile_chip, compile_particle_chip
             from slime_machine import CONTROLS
 
             compute["slime"]["law"] = compile_chip(destination/"slime")
+            compute["slime"]["particles"] = compile_particle_chip(destination/"slime")
             compute["slime"]["controls"] = CONTROLS
         document["compute_rack"] = compute
         if tv := compute["video_matrix"].get("tv_video"):

@@ -38,7 +38,7 @@ EVENT_CONTROLS = (
     ("reset_kick", "RESET VY", -500., -1200., 1200., 50.),
     ("refill_after_break", "RESET FILL", 0., 0., 1., .05),
 )
-CONTROLS = STRAND_CONTROLS + EVENT_CONTROLS
+CONTROLS = STRAND_CONTROLS + EVENT_CONTROLS + (("particle_scene", "SCENE", 0., 0., 3., 1.),)
 BUTTONS = (("hold", "HOLD"), ("reset", "RESET"), ("run", "RUN"), ("step", "STEP"))
 
 
@@ -79,7 +79,9 @@ def core(depth):
                      source=CONTROL_TOOL)
     ports = [pcb.Connector("state", "controller.state", _fiber(mesh, "state", -.114, y, depth), "lc-simplex")]
     for i, (key, label, *_limits) in enumerate(CONTROLS):
-        if i < len(STRAND_CONTROLS):
+        if key == "particle_scene":
+            x, cy = .171, y+.040
+        elif i < len(STRAND_CONTROLS):
             x, cy = -.156 + .071*(i % 5), y+.040-.044*(i//5)
         else:
             x, cy = -.159 + .053*(i - len(STRAND_CONTROLS)), y-.048
@@ -98,6 +100,19 @@ def core(depth):
         ports.append(pcb.Connector(key, f"controller.{key}", part.identity, "panel-control"))
         _legend(mesh, key+"_label", label, x-.009, cy-.018, face)
     _legend(mesh, "legend", "SLIME CORE", -.164, y+.068, face, .006)
+    _legend(mesh, "socket_label", "LAW CARD", -.037, y+.060, face)
+    _legend(mesh, "spare_label", "SPARE", .102, y+.060, face)
+    mesh.parts.extend((
+        _box(f"{name}.law_socket", (-.042,y+.070,face), (.038,y+.084,face+.005),
+             "black-nylon", override_socket={"interface":"slime.core","center_m":[-.002,y+.077,face+.010],
+                                             "label":"Slime law card slot"}),
+        _box(f"{name}.spare_bin", (.092,y+.069,face), (.151,y+.085,face+.019),
+             "black-nylon", role="slime-card-bin"),
+        _box(f"{name}.scalar", (-.034,y+.073,face+.006), (.030,y+.081,face+.014),
+             "fr4-laminate", override_card={"interface":"slime.core","revision":"slime-scalar","label":"Slime scalar LLVM card"}),
+        _box(f"{name}.batch", (.099,y+.073,face+.020), (.144,y+.081,face+.028),
+             "pvc-green", override_card={"interface":"slime.core","revision":"slime-batch","label":"Slime 65,536-lane LLVM card"}),
+    ))
     # The sequencer writes the sample fields and clocks the LLVM law. The
     # returned derivatives and event parameters feed its integrator inputs.
     clock.pins += tuple(pcb.Pin("law_"+pin, direction, signal) for direction, pins in
