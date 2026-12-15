@@ -176,6 +176,11 @@ def compose(placements, wires=()) -> dict:
             nodes.append(n)
         for e in g["edges"]:
             e = copy.deepcopy(e)
+            # Edge endpoints are placed nodes. The intermediate route is in
+            # the very same local frame, including a rack nested in a room.
+            if "waypoints" in e:
+                e["waypoints"] = [(rot @ np.asarray(q, np.float64) + off).tolist()
+                                  for q in e["waypoints"]]
             e["identity"] = f"{pl.name}/{e['identity']}"
             e["a"], e["b"] = rename[e["a"]], rename[e["b"]]
             if "jacket" in e:

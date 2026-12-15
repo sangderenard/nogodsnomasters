@@ -50,6 +50,14 @@ def test_a_generator_stacked_on_the_scope_patches_into_ch1():
     visible, _ = build_engine_mesh(doc)
     assert visible.n_triangles > 0
 
+    from light_table_scene import Placement, compose, yaw
+    rack = Placement("rack", cable, (29., 1., 12.), yaw(math.pi/2))
+    placed = compose([rack])
+    mounted = next(e for e in placed["edges"] if e["identity"] == "rack/"+run["identity"])
+    expected = np.asarray(run["waypoints"]) @ rack.matrix().T + rack.at_m
+    np.testing.assert_allclose(mounted["waypoints"], expected)
+    assert route_length_m(mounted["waypoints"]) == pytest.approx(run["cable_length_m"])
+
 
 def test_a_cable_only_plugs_into_bnc_sockets():
     gen = _ports(tone.tone_generator().build_graph())

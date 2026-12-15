@@ -1108,10 +1108,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                     standard,detail,frame = printed_knob,None,[u,n,np.cross(u,n).tolist()]
                 scope = identity.rpartition("/")[0]
                 cable = authored.get("service_cable")
-                cable_role = authored.get("part_role") in {
+                cable_role = (authored.get("constraint") == "flexible-cable" or
+                              "cable_length_m" in authored or authored.get("part_role") in {
                     "cable-jacket","cable-band","cable-end","connector-wire","wire-run","wire-end",
                     "in-wall-signal","in-wall-nm","battery-lead",
-                }
+                })
                 group = (f"{scope}/{cable}" if scope and cable else cable or
                          (identity if cable_role else scope or identity))
                 placement = [*write_shape(standard),material,"@resident" if moving else owned,
