@@ -427,7 +427,8 @@ def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0
             if not name.startswith("front") and name!="studio_front_recess":
                 m.parts.append(_box(f"house-site.{tile}_soil",(x0,min(-.18,bottom-.157),z0),
                                     (x1,bottom,z1),"yard-subsoil",role="yard-soil"))
-    m.document={"lot_m":[[a,c],[b,c],[b,d],[a,d]],"grade_y_m":GRADE}
+    m.document={"lot_m":[[a,c],[b,c],[b,d],[a,d]],"grade_y_m":GRADE,
+                "lawn_bounds_m":[part[1:] for part in drained]}
     return m
 
 
@@ -731,6 +732,12 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
     site=next((p for p in placed if p.name=="site"),None)
     if site is not None:
         building.document["site"]=site.machine.document
+    from house_wall_geometry import apply_wall_edits
+    apply_wall_edits(building.document,plan)
+    if plan.door_openings:
+        from house_openings import apply_openings
+
+        apply_openings(building.document,plan)
     building.document["home_name"]=plan.name
     building.document["architectural_view"]={"clip_depth_m":plan.clip_depth_m if sectioned else None,
          "plane_z_m":HOUSE_FRONT+plan.vestibule_depth-plan.clip_depth_m

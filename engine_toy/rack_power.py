@@ -141,17 +141,21 @@ def cord_patches(doc, aux_loads=None):
     on the free outlet nearest its height. [(cord name, outlet contacts,
     inlet contacts)]."""
     aux_loads = aux_loads or {}
-    primary = sorted((c for _k, c in outlets(doc)), key=lambda o: o["line"]["position"][1])
+    banks = {bank: f"aux_strip_{bank}" for bank in set(aux_loads.values())}
+    auxiliary_parts = {node["identity"] for node in doc["nodes"] if node["placement"] in banks.values()}
+    primary = sorted((c for _k, c in outlets(doc) if c["line"]["part"] not in auxiliary_parts),
+                     key=lambda o: o["line"]["position"][1])
     found = inlets(doc)
     if aux_loads.keys()-found.keys():
         raise ValueError("An auxiliary strip load has no placed mains inlet")
     primary_loads = len(found)-len(aux_loads)
     if primary_loads > len(primary):
         raise ValueError(f"{primary_loads} inlets for {len(primary)} outlets")
-    auxiliary = {bank:list(_ends([port for node in doc["nodes"]
-                                 if node["placement"] == f"aux_strip_{bank}"
-                                 for port in node.get("ports",())], "aux-output").values())
-                 for bank in set(aux_loads.values())}
+    auxiliary = {}
+    for bank, placement in banks.items():
+        ports = [port for node in doc["nodes"] if node["placement"] == placement
+                 for port in node.get("ports", ())]
+        auxiliary[bank] = list({**_ends(ports, "aux-output"), **_ends(ports, "output")}.values())
     patches = []
     for placement, contacts in sorted(found.items(), key=lambda kv: kv[1]["line"]["position"][1]):
         bank = aux_loads.get(placement)
@@ -226,7 +230,8 @@ def power_cords(doc, boxes=(), *, aux_loads=None):
 STRIP_BREAKER_A, CONTINUOUS_FRACTION = 15.0, 0.8
 
 
-def strip_supply(strip_doc_nodes, *, floor_y=0.0, run_m=0.6, prefix="power-strip", ceiling=None):
+def strip_supply(strip_doc_nodes, *, floor_y=0.0, run_m=0.6, prefix="power-strip", ceiling=None,
+                 remote_wall=False):
     """The strip's breaker and its cord to the wall: [MachinePart]. The
     breaker sits on the strip's face above its outlets; the cord leaves the
     strip's foot, drops to the floor and runs `run_m` back, its NEMA 5-15P
@@ -240,6 +245,8 @@ def strip_supply(strip_doc_nodes, *, floor_y=0.0, run_m=0.6, prefix="power-strip
     face = c[2] - h[2]
     parts = cbin.push_breaker(f"{prefix}.breaker", (c[0], c[1] + h[1] - 0.025, face), (0.0, 0.0, -1.0),
                               rating_a=STRIP_BREAKER_A)
+    if remote_wall:
+        return parts
     foot = np.array((c[0], c[1] - h[1] - 0.004, c[2]))
     if ceiling is not None:
         return parts + overhead_feed(prefix,foot,ceiling,amps=15)
@@ -377,12 +384,13 @@ def power_budget(doc):
             "load_fraction": amps / (STRIP_BREAKER_A * CONTINUOUS_FRACTION)}
 
 
-def plugged(doc):
+def plugged(doc, *, strip=None):
     """{placement: (outlet index, the cord's electrical run)}: the outlet
     each instrument's cord is plugged into, from the cords' terminal
     connections."""
     inlet_part = {c["line"]["part"]: p for p, c in inlets(doc).items()}
-    outlet_of = {c["line"]["part"]: k for k, c in outlets(doc)}
+    outlet_of = {c["line"]["part"]: k for k, c in outlets(doc)
+                 if strip is None or c["line"]["part"].rsplit("/",1)[0]==strip}
     contact_part = {q["identity"]: q["part"] for n in doc["nodes"] for q in n.get("ports", ())}
     end_parts = {}
     for n in doc["nodes"]:
@@ -409,12 +417,13 @@ def _copper(run, core):
 def wire_strip(doc):
     """Write each plugged cord's line and neutral copper into the strip
     law's parameters for its outlet (in place); returns the strip node."""
-    strip = next(n for n in doc["nodes"] if (n.get("law") or {}).get("module") == "power_strip_law")
-    params = strip["law"].setdefault("parameters", {})
-    for _placement, (k, run) in plugged(doc).items():
-        params[f"outlet_{k}_line_ohm"] = _copper(run, "line")
-        params[f"outlet_{k}_neutral_ohm"] = _copper(run, "neutral")
-    return strip
+    strips = [n for n in doc["nodes"] if (n.get("law") or {}).get("module") == "power_strip_law"]
+    for strip in strips:
+        params = strip["law"].setdefault("parameters", {})
+        for _placement, (k, run) in plugged(doc,strip=strip["identity"].rsplit("/",1)[0]).items():
+            params[f"outlet_{k}_line_ohm"] = _copper(run, "line")
+            params[f"outlet_{k}_neutral_ohm"] = _copper(run, "neutral")
+    return strips[0]
 
 
 def _law_value(module, stage, column, values):

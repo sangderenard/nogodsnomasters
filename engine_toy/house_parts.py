@@ -110,10 +110,10 @@ def _window_wall(machine,name,x0,x1,y0,y1,z,*,style="twin",outside=-1,cutaway_hi
     z0,z1=wall_depth(.015,.06)
     for k,x in enumerate(bars):
         machine.parts.append(_box(f"{machine.identity}.{name}_mullion_{k}",(x-bar/2,sill,z0),
-                                  (x+bar/2,head,z1),"white-stucco"))
+                                  (x+bar/2,head,z1),"white-stucco",role="window-frame"))
     for k,y in enumerate((sill,head)):
         machine.parts.append(_box(f"{machine.identity}.{name}_frame_{k}",(a-bar/2,y-bar/2,z0),
-                                  (b+bar/2,y+bar/2,z1),"white-stucco"))
+                                  (b+bar/2,y+bar/2,z1),"white-stucco",role="window-frame"))
     z0,z1=wall_depth(.031,.037)
     for k,(l,r) in enumerate(zip(bars,bars[1:])):
         machine.parts.append(_box(f"{machine.identity}.{name}_glazing_{k}",
@@ -424,6 +424,8 @@ def sectional_garage_door(pose="open"):
 
 def garage(width,height=2.76,back=HOUSE_BACK,front=HOUSE_FRONT,*,door_pose="closed",window="twin",
            interfaces=(),section_front=False,service_pit=None,furnishings=()):
+    from construction_sheet import stock_rack
+
     shell=_shell("garage",width,height,back,front,floor="reference-gray",rear_window=window,
                  interfaces=(*interfaces,"east"),section_front=section_front,floor_aperture=service_pit)
     z0,z1=GARAGE_SPAN
@@ -433,6 +435,7 @@ def garage(width,height=2.76,back=HOUSE_BACK,front=HOUSE_FRONT,*,door_pose="clos
     shell.parts.append(_box("garage-shell.header",(width,2.28,z0),(width+post,height,z1),"house-plaster"))
     parts=[Placement("shell",shell,(0,0,0)),Placement("yard_door",sectional_garage_door(door_pose),(width,0,0)),
            Placement("shop_light",shop_light(model="8ft-2tube",drop_feet=.19,power=.66),(width*.46,height,.64)),
+           Placement("construction_stock",stock_rack(),(.31,0,-.85)),
            *furnishings]
     return assembled("garage","Garage",parts,room={"level":"ground","size_m":[width,height,front-back],"back_m":back,
                       "contents":[p.name for p in parts],"yard_exit_direction":[1,0,0]})

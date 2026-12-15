@@ -75,9 +75,14 @@ def stud_wall(length=3.36, height=2.84, *, opening_at=1.26, opening_width=ROUGH_
     return m
 
 
+def construction_wall():
+    """The build-sheet wall fits the house's standard occupied rooms."""
+    return stud_wall(height=2.64)
+
+
 def stud_wall_sheet():
     """The build sheet and placement preview use the parts emitted by the wall factory."""
-    wall = stud_wall()
+    wall = construction_wall()
     opening = wall.document["rough_opening"]
     parts = [{"part":part["identity"],"at_m":part["reference_position"],"half_m":part["body_half_extent_m"],
               "material":part["material"],"framing":part.get("part_role")=="framing"}
@@ -88,7 +93,7 @@ def stud_wall_sheet():
     return {"machine":"stud-wall","parts":parts,"materials":dict(Counter(part["material"] for part in parts)),
             "framing_members":[part["part"] for part in framing],
             "framing_fasteners":4*len(framing),
-            "required_tool":"hammer","rough_opening":opening}
+            "required_tool":"screwdriver","rough_opening":opening}
 
 
 def hung_door(*, width=ROUGH_WIDTH, height=ROUGH_HEIGHT, open_deg=0.0, swing=1, finish_faces=None):

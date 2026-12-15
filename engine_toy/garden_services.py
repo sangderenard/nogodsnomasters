@@ -27,7 +27,27 @@ WEATHER_CARDS = {
 }
 
 
+def timing_button(machine, identity, kind, position, *, ink):
+    """A labeled momentary control for a simulation's timing schedule."""
+    from lab_instrument import push_button
+    from print_labels import decal
+    from room_parts import AXES
+
+    x,y,face=position
+    cap=push_button(identity,f"{kind}_dt",x,y,face,
+                    {"pond_timing_control":kind,"box_axes":AXES},half=(.017,.012,.004))
+    cap.material="cable-band-yellow"
+    machine.parts.extend((cap,decal(f"{identity}.{kind}_dt_label",f"{kind.upper()} DT",
+                                   (x,y-.027,face),(1,0,0),(0,0,1),.006,ink=ink)))
+
+
 def soil_wheelbarrow():
+    from dataclasses import asdict
+    from blueprint_machine import fiber_port
+    from geometry_feed import receiver_part
+    import ic_parts
+    from soil_profile_rows import board
+
     machine = _machine("soil-wheelbarrow", "Soil wheelbarrow", "A 150 litre soil cart with four region card slots.")
     tray = _box("soil-wheelbarrow.tray", (-.35,.46,-.40), (.35,.50,.42), "garden-leaf-light", role="wheelbarrow-tub",
                 garden_control="soil", card_slots=4, capacity_l=150., initial_l=75.)
@@ -53,16 +73,31 @@ def soil_wheelbarrow():
     machine.parts.append(cbin._lathe("soil-wheelbarrow.load",(0,.50,0),(0,1,0),
                           [(0,.35),(.10,.31),(.20,.19),(.25,.075),(.25,0)],
                           "yard-subsoil",role="loose-soil",garden_load=True))
-    machine.parts.append(_box("soil-wheelbarrow.card_panel",(-.16,.62,.435),(.16,.76,.49),
+    machine.parts.append(_box("soil-wheelbarrow.card_panel",(-.16,.62,.435),(.26,.76,.49),
                               "black-nylon",role="wheelbarrow-card-panel"))
+    timing_button(machine,machine.identity,"soil",(.221,.680,.491),ink="pad-white")
+    machine.parts.append(receiver_part("soil-wheelbarrow.geometry-board","soil-wheelbarrow.geometry_updates",
+                                       "soil",(.063,.641,.446),(.142,.714,.451)))
+    fiber_port(machine,"geometry_updates",(.112,.675,.435),(0,0,-1),"geometry_soil_in")
     for slot in range(4):
-        x = -.13+slot*.071
-        machine.parts.append(_box(f"soil-wheelbarrow.slot_{slot+1}",(x,.663,.488),(x+.051,.683,.499),
-                                  "fr4-laminate",role="pcb-slot"))
+        x = -.111+slot*.074
+        identity = f"soil-wheelbarrow.slot_{slot+1}"
+        circuit = _box(identity+".board", (x-.034,.638,.488), (x+.034,.727,.498),
+                       "fr4-laminate", pcb_machine=asdict(board()), soil_profile_slot=slot)
+        socket, seat = ic_parts.zif(identity+".socket", (x,.678,.498), (1.,0.,0.), (0.,0.,1.),
+                                    pins=24, locked=False)
+        card = ic_parts.dip(identity+".card", ic_parts.seat_at(seat,ic_parts.ROW_DIP_PINS),
+                            (1.,0.,0.), (0.,0.,1.), pins=ic_parts.ROW_DIP_PINS, marking=f"SOIL {slot+1}")
+        socket[0].attributes["exposed_chip_socket"] = {
+            "board": circuit.identity, "chip": card[0].identity, "label": f"Soil card slot {slot+1}"}
+        machine.parts.extend((circuit,*socket,*card))
     return machine
 
 
 def irrigation_meter():
+    from blueprint_machine import fiber_port
+    from geometry_feed import receiver_part
+
     machine = _machine("irrigation-meter", "Irrigation water meter", "Inline regulator, pulse meter and isolation valve.")
     body = _box("irrigation-meter.body", (-.18,-.08,-.048), (.18,.08,.048), "galvanized-steel", role="water-meter",
                 garden_control="water-meter", rated_l_s=.19, regulated_kpa=120., fluid="water", fluid_volume_l=.12)
@@ -73,7 +108,10 @@ def irrigation_meter():
         _box("irrigation-meter.register", (-.066,-.014,.057), (.089,.023,.061), "black-nylon", role="water-meter-register"),
         cbin._tube("irrigation-meter.valve", [(-.11,.065,.076),(-.11,.16,.076)], .018,
                    "cable-band-red",role="isolation-valve"),
+        receiver_part("irrigation-meter.geometry-board","irrigation-meter.geometry_updates",
+                      "irrigation",(-.125,-.045,-.035),(-.051,.027,-.031)),
     ))
+    fiber_port(machine,"geometry_updates",(-.086,0,-.048),(0,0,-1),"geometry_irrigation_in")
     return machine
 
 
@@ -93,6 +131,11 @@ def irrigation_page_contract(meter, pipe, regions):
 
 def roof_weather_station(roof, grade):
     """Service landing outside the rear eave with a fixed access ladder."""
+    from dataclasses import asdict
+
+    import ic_parts
+    from weather_rows import STAGES, board
+
     machine = _machine("roof-weather-station", "PV weather station", "Service landing with four environmental card bays.")
     center = np.asarray(roof["reference_position"])
     across, _, slope = np.asarray(roof["box_axes"])
@@ -120,10 +163,18 @@ def roof_weather_station(roof, grade):
                    climb_from=[x,grade+1.65,ladder_z-.33],climb_to=[x,floor+1.65,z-.61],
                    climb_target=[x,grade+1.30,ladder_z])
     machine.parts.append(cabinet)
-    for slot in range(4):
-        xx=x-.202+slot*.108
-        machine.parts.append(_box(f"roof-weather-station.slot_{slot+1}",(xx,floor+.92,z-.055),
-                                 (xx+.074,floor+.945,z-.039),"fr4-laminate",role="pcb-slot"))
+    for slot, stage in enumerate(STAGES):
+        xx=x+(slot-1.5)*.112
+        name=f"roof-weather-station.{stage}"
+        circuit=_box(name+".board",(xx-.049,floor+.83,z-.045),(xx+.049,floor+1.13,z-.039),
+                     "fr4-laminate",role="pcb-slot",pcb_machine=asdict(board(stage)),weather_socket=stage)
+        socket,seat=ic_parts.zif(name+".socket",(xx,floor+1.02,z-.045),(-1.,0.,0.),(0.,0.,-1.),
+                                 pins=24,locked=False)
+        card=ic_parts.dip(name+".insert",ic_parts.seat_at(seat,ic_parts.ROW_DIP_PINS),
+                          (-1.,0.,0.),(0.,0.,-1.),pins=ic_parts.ROW_DIP_PINS,marking=stage.upper())
+        socket[0].attributes["exposed_chip_socket"]={"board":circuit.identity,"chip":card[0].identity,
+                                                    "label":f"Roof {stage} slot"}
+        machine.parts.extend((circuit,*socket,*card))
     return machine
 
 

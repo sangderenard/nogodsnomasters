@@ -16,16 +16,17 @@ def _construction_sheet(destination):
 
     construction = stud_wall_sheet()
     scale = 176
+    upper=max(part["at_m"][1]+part["half_m"][1] for part in construction["parts"])
     body = []
     for part in construction["parts"]:
         x,y,_ = part["at_m"]
         width,height,_ = part["half_m"]
         style = 'fill="#c8aa80"' if part["framing"] else 'fill="none" stroke-dasharray="6 4"'
-        body.append(f'<rect x="{24+(x-width)*scale:.1f}" y="{42+(2.84-y-height)*scale:.1f}" '
+        body.append(f'<rect x="{24+(x-width)*scale:.1f}" y="{42+(upper-y-height)*scale:.1f}" '
                     f'width="{2*width*scale:.1f}" height="{2*height*scale:.1f}" {style} stroke="#494031"/>')
     body.extend(f'<text x="24" y="{575+21*i}" font-size="13">{count} × {material}</text>'
                 for i,(material,count) in enumerate(construction["materials"].items()))
-    body.append(f'<text x="24" y="641" font-size="13">{construction["framing_fasteners"]} framing fasteners</text>')
+    body.append(f'<text x="24" y="646" font-size="13">{construction["framing_fasteners"]} framing fasteners · {construction["required_tool"]} or matching nail tool</text>')
     label = "Stud wall with door opening"
     sheet = "stud-wall-construction.svg"
     (destination/sheet).write_text(schematic_sheets._svg(660,665,body,label),encoding="utf-8")

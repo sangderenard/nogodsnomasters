@@ -528,3 +528,48 @@ def _write_machine_table(product, table, fields, training, inference):
     product["table_class"] = str(class_path)
 
 
+
+def linear(x, weight, bias):
+    from src.common.tensors.abstract_nn import Linear
+    layer = Linear(3, 2, like=x, init="xavier")
+    layer.W, layer.b = weight, bias
+    return layer.forward(x)
+
+
+def reference_product(directory, nodus_root, turing_root):
+    """Certify and burn the four products supplied loose with the lab rack."""
+    ports = (Port("x", (2, 3)), Port("weight", (3, 2), True), Port("bias", (1, 2), True))
+    rng = np.random.default_rng(29)
+    cases = [{port.name: rng.normal(size=port.shape) for port in ports} for _ in range(2)]
+    chip = assemble_forward(Network("linear", linear, ports), cases, directory)
+    reverse = invert_forward(chip, directory)
+    loss = compile_loss_card(MSE, (
+        {"prediction": _eager(linear, case), "target": rng.normal(size=chip.output.shape)}
+        for case in cases), directory)
+    from learning_rack import burn_nn_chip
+    return burn_nn_chip(chip, reverse, loss, AdamCard(accumulation=2, clipping=.25), directory,
+                        nodus_root=nodus_root, turing_root=turing_root)
+
+
+def drive_batches(drive):
+    """Read pairs of minibatches from the server drive. A supplied archive takes precedence."""
+    from itertools import islice
+    root = Path(drive) / "datasets"
+    archive = root / "learning.zip"
+    folder = root / "learning"
+    if not archive.exists() and not folder.exists():
+        folder.mkdir(parents=True)
+        for i in range(2):
+            x = np.arange(6, dtype=np.float64).reshape(2, 3) / 6 + i
+            with (folder / f"example-{i}.npz").open("xb") as stream:
+                np.savez(stream, x=x, target=x[:, :2].copy())
+    batches = dataset(archive if archive.is_file() else folder,
+                      (Port("x", (2, 3)), Port("target", (2, 2))))
+    while pair := list(islice(batches, 2)):
+        if len(pair) != 2:
+            raise ValueError("Learning needs pairs of minibatches")
+        values = [float(v) for key in ("x", "target") for batch in pair for v in batch[key].flat]
+        if not np.isfinite(values).all():
+            raise ValueError("Nonfinite learning batch")
+        # Twenty doubles fit the 384-byte stock reply without decimal truncation.
+        yield "OK " + np.asarray(values, dtype=">f8").tobytes().hex()

@@ -278,11 +278,11 @@ def _room_racks(*, cutaway=False):
     import fabricator
     import photo_cabinet
     import synth_rack_parts
-    return [("synth_rack", synth_rack_parts.synth_rack()),
+    return [("synth_rack", synth_rack_parts.synth_rack(cabled=True, remote_wall=True)),
             ("scope_cabinet", crt_bench.cabinet_bench(cabled=False)),
             ("fabricator_rack", fabricator.fabricator_rack(cabled=False)),
             ("photo_cabinet", photo_cabinet.photo_cabinet(
-                cabled=False, levels=(0.85, 0.48, 0.30, 1.0) if cutaway else (0.85, 0.60, 0.30, 1.0)))]
+                remote_wall=True, levels=(0.85, 0.48, 0.30, 1.0) if cutaway else (0.85, 0.60, 0.30, 1.0)))]
 
 
 def _extent(machine):
@@ -450,11 +450,22 @@ def power_room(batteries=4, *, enclosed=False, front_wall=True, cutaway=False, d
     placements.append(Placement("generator", gen, tuple(gen_at)))
     # the racks, backs 15 cm off the wall, 10 cm apart
     racks, x = [], 3.74 if cutaway else 2.0
+    rack_feeds = {}
     for name, rack in _room_racks(cutaway=cutaway):
         lo, hi = _extent(rack)
         at = np.array((x - lo[0], 0.0, 0.15 - lo[2]))
         placements.append(Placement(name, rack, tuple(at)))
         racks.append((name, at, lo, hi))
+        if name in {"synth_rack", "photo_cabinet"}:
+            nodes = rack.build_graph()["nodes"]
+            gland = next((n for n in nodes if n.get("mains_input")), None)
+            strips = [n for n in nodes if (n.get("law") or {}).get("module") == "power_strip_law"]
+            rack_feeds[name] = []
+            for endpoint in ([gland] if gland else strips):
+                cord_end = at + np.asarray(endpoint["reference_position"])
+                if gland is None:
+                    cord_end[1] -= endpoint["body_half_extent_m"][1] + .004
+                rack_feeds[name].append((endpoint["identity"],cord_end))
         x += (hi[0] - lo[0]) + 0.10
     runs = _machine("power-room-conduit", "Conduit", "EMT between the power room's boxes, and the cords.")
     off = 0.5 * emt.BOX_DEPTH
@@ -523,14 +534,19 @@ def power_room(batteries=4, *, enclosed=False, front_wall=True, cutaway=False, d
     # each rack's cord: from under its back to a plug in the lower receptacle of its box
     face = emt.BOX_DEPTH + 0.0127 + 0.0012
     for k, ((name, at, lo, hi), (bx, _h)) in enumerate(zip(racks, boxes)):
-        plug_at = np.array((bx, 0.45 - 0.0195, face + 0.003))
-        runs.parts += cbin.nema_plug(f"power-room-conduit.cord_{k}_plug", plug_at, (0.0, 0.0, 1.0))
         leave = np.array((at[0] + hi[0] - 0.05, 0.05, at[2] + lo[2] + 0.02))
-        runs.parts.append(cbin._tube(f"power-room-conduit.cord_{k}",
-                                     [plug_at + np.array((0.0, 0.0, 0.03)), plug_at + np.array((0.0, -0.08, 0.06)),
-                                      (plug_at[0], 0.015, 0.09), (leave[0], 0.015, 0.09), leave],
-                                     0.0042, "pvc-grey-light", sides=12,
-                                     cable={"kind": "SJT 14/3", "feeds": name}))
+        for index,(inlet,end) in enumerate(rack_feeds.get(name, [(None,leave)])):
+            suffix = f"{k}_upper" if index else str(k)
+            plug_at = np.array((bx,.45+(.0195 if index else -.0195),face+(.006 if inlet else .003)))
+            runs.parts += cbin.nema_plug(f"power-room-conduit.cord_{suffix}_plug",plug_at,(0.,0.,1.))
+            target = {"rack_wall_feed":{"outlet":f"wall/power-room-wall.outlet_{k}.receptacle_{2-index}",
+                                       "inlet":f"{name}/{inlet}"}} if inlet else {}
+            z = .09 + .02*index
+            runs.parts.append(cbin._tube(f"power-room-conduit.cord_{suffix}",
+                                         [plug_at+[0.,0.,.03],plug_at+[0.,-.08,.06],
+                                          (plug_at[0],.015,z),(end[0],.015,z),end],
+                                         .0042,"pvc-grey-light",sides=12,
+                                         cable={"kind":"SJT 14/3","feeds":name},**target))
     # the bank's cables up to the inverter's lugs, and the generator's cord to the inlet
     first, last = bank_at + bats[0][2], bank_at + bats[-1][2]
     for pol, bat, mat in (("+", first, "cable-band-red"), ("-", last, "cable-band-black")):

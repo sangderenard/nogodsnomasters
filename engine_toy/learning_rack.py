@@ -117,7 +117,7 @@ def _logic_board(name, function, connections):
 
 
 def _unit(design, title, detail, *, tall=False):
-    mesh, (_, y), face = rack.rack_chassis(design.name, title, detail, units=3 if tall else 1,
+    mesh, (_, y), face = rack.rack_chassis(design.name, title, detail, units=7 if tall else 1,
                                           depth=DEPTH, rated_w=18 if tall else 7)
     _legend(mesh, "title", title, (-.171, y + (.034 if tall else .005), face+.001), .006)
     _legend(mesh, "description", detail, (-.171, y - (.034 if tall else .006), face+.001))
@@ -133,6 +133,30 @@ def _unit(design, title, detail, *, tall=False):
                                 y, DEPTH, left=.073, host=mesh)[0]
             port.part = jack.identity
             mesh.parts.append(jack)
+    if tall:
+        import board_from_pcb
+        import board_layout
+        for i, (name, label, _, _) in enumerate(SLOTS):
+            x = -.147 + .098*i
+            layout = board_from_pcb.lay_out(design, name)
+            revision = board_layout.fabrication_key(board_layout.fabrication_files(layout))
+            w, h = layout.design.width*.001, layout.design.height*.001
+            if w>.09 or h>.067:
+                raise ValueError(f"{name} card exceeds its tray: {w} by {h}")
+            mesh.parts.append(_box(f"{mesh.identity}.seat_{name}",
+                (x-.037, y+.063, face), (x+.037, y+.117, face+.004),
+                "black-nylon", nn_slot=name, nn_label=label+" socket"))
+            _legend(mesh, name+"_label", label, (x-.031, y+.128, face+.001))
+            parts = board_layout.board_mesh(layout, f"{mesh.identity}.card_{name}",
+                (x-w/2, y-.092-h/2, face+.006), (1,0,0), (0,1,0))
+            parts[0].attributes.update(nn_card=name, nn_label=label, nn_revision=revision)
+            mesh.parts.extend(parts)
+            _legend(mesh, name+"_tray", label, (x-.031, y-.137, face+.001))
+    if tall or design.name=="nn-dataset":
+        action = "learn" if tall else "load"
+        mesh.parts.append(_box(f"{mesh.identity}.{action}", (.142,y-.012,face),
+            (.187,y+.012,face+.012), "fr4-laminate", nn_action=action))
+        _legend(mesh, action+"_label", action.upper(), (.148,y,face+.013))
     if tall:
         control_ports = {item.name: item for item in design.connectors if item.kind == "panel-control"}
         for k, (key, title, default, low, high) in enumerate(CONTROLS):
@@ -175,6 +199,6 @@ def learning_rack(*, power_drop=None):
     units.append((board.name, _unit(board, "NN CHIP ASSEMBLY", "FORWARD / BACKWARD / LOSS / OPTIMIZER", tall=True)))
     return crt_bench.racked_bench("machine-learning-rack", "Learning rack",
                                   "Certified AbstractTensor chips and native training cards.",
-                                  10, [[item] for item in units], [], rack_style="open",
+                                  14, [[item] for item in units], [], rack_style="open",
                                   keep_order=True, power_drop=power_drop)
 

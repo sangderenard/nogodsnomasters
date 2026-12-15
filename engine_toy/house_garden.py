@@ -143,18 +143,156 @@ def _broadleaf(machine, x, z):
             "yard-paver",role="garden-path",garden_zone="front_path"))
 
 
+def _pond_float(machine,x,z):
+    """Float, limit switch and sealed plugs at the ends of the buried loop."""
+    from light_table_parts import _port
+    from pvc_parts import pipe_route
+
+    name="garden.pond.float"
+    x,z=x-1.54,z+.38
+    float_world=(x,-.078,z)
+    head=(x,.12,z)
+    coil=(x-.39,-.09,z+.66)
+    float_socket=(x,.083,z+.08)
+    coil_socket=(coil[0],.040,coil[2])
+    machine.parts.extend((
+        cbin._lathe(f"{name}.ball",float_world,(0,1,0),
+                    [(-.061,0),(-.038,.056),(0,.073),(.045,.050),(.061,0)],
+                    "cable-band-yellow",role="pond-float-ball"),
+        cbin._tube(f"{name}.guide",[(x,-.28,z),(x,.08,z)],.011,"nickel-plate",role="float-guide"),
+    ))
+    switch=_box(f"{name}.switch",(x-.061,.074,z-.04),(x+.061,.155,z+.047),
+                "black-nylon",role="pond-float-switch",pond_float=head)
+    valve=_box("garden.pond.fill_valve",(coil[0]-.075,coil[1]-.059,coil[2]-.066),
+               (coil[0]+.075,coil[1]+.064,coil[2]+.066),"galvanized-steel",
+               role="pond-fill-solenoid",pond_fill=True,fluid="water",normally_closed=True)
+    fill=(x+.09,.038,z-.16)
+    outlet=cbin._lathe("garden.pond.fill_outlet",fill,(0,1,0),
+                       [(0,.017),(.055,.017),(.062,.009)],"nickel-plate",role="pond-fill-outlet",
+                       fluid="water",air_gap=True)
+    from dataclasses import asdict
+    import pcb
+
+    circuit=pcb.Signal("i64",1,1,8.,"sealed low-voltage pond level contact")
+    for part,key,direction,port in ((switch,"pond-float-switch","out","contact"),
+                                    (valve,"pond-fill-valve","in","coil")):
+        chip=pcb.Chip(key,"nodus",(pcb.Pin(port,direction,circuit),),source="Pond float level circuit")
+        part.attributes["pcb_machine"]=asdict(pcb.Machine(key,[pcb.Board("control",[chip])],
+                                                 [pcb.Connector(port,f"{key}.{port}",kind="MX150-sealed")]))
+    machine.parts.extend((switch,valve,outlet))
+    _port(switch,"switched_24v","pond-float-24v",float_socket,(0,0,1),.006,role="float-contact-out")
+    _port(valve,"coil_24v","pond-float-24v",coil_socket,(0,0,1),.006,role="fill-coil-in")
+    pins=[{"label":"24 V switched","wire":"red"},{"label":"24 V return","wire":"black"}]
+    for key,point in (("float",float_socket),("fill",coil_socket)):
+        for gender,axis in (("male",(0,0,-1)),("female",(0,0,1))):
+            machine.parts.extend(cbin.molex(f"{name}.{key}_{gender}",point,axis,(0,1,0),
+                                            family="MX150-sealed",rows=1,cols=2,gender=gender,
+                                            material="black-nylon",pinout=pins,wire_lead=0.))
+    depth=-.45
+    xy=[float_socket,(x,depth,float_socket[2]),(coil_socket[0],depth,float_socket[2]),
+        (coil_socket[0],depth,coil_socket[2]),coil_socket]
+    conduit,path=pipe_route(f"{name}.outdoor_conduit",xy,bore_m=.025,wall_m=.003,
+                            bend_radius_m=.08,finish="greywater",circuit="pond-float-24v")
+    machine.parts.extend(conduit)
+    for label,offset,material in (("switched",-.003,"cable-band-red"),("return",.003,"black-nylon")):
+        points=[(a+offset,b,c) for a,b,c in path]
+        machine.parts.append(cbin._tube(f"{name}.{label}_wire",points,.0015,material,
+                                       role="pond-float-conductor",circuit="pond-float-24v"))
+    from light_table_parts import MachineLine
+    machine.lines.append(MachineLine(f"{name}.fill_coil",switch.identity,valve.identity,
+                         constraint="flexible-cable",radius=.003,circuit_identity="pond-float-24v",
+                         material="black-nylon",attributes={"in_view":False,"transport_domain":"electrical",
+                         "outdoor_rated":True,"buried_conduit":True,"connector_family":"MX150-sealed"}))
+
+
+def _pond_irrigation(machine,x,z):
+    from light_table_parts import _port
+
+    prefix="garden.pond.irrigation"
+    intake=(x-1.32,-.20,z-.55)
+    base=(x-2.55,.105,z-.83)
+    suction=(base[0]+.16,base[1],base[2])
+    discharge=(base[0]-.18,base[1],base[2])
+    screen=cbin._lathe(f"{prefix}.pickup",intake,(0,1,0),
+                       [(0,.034),(.018,.064),(.09,.064),(.101,.043)],
+                       "stainless-sheet",role="pond-irrigation-pickup",fluid="water")
+    _port(screen,"out","water",intake,(0,-1,0),.0254,role="pump-suction")
+    pump=cbin._lathe(f"{prefix}.pump",base,(-1,0,0),
+                     [(-.16,.036),(-.12,.092),(.04,.092),(.08,.065),(.18,.044)],
+                     "galvanized-steel",role="pond-irrigation-pump",fluid="water",initial_power=False)
+    _port(pump,"in","water",suction,(1,0,0),.0254,role="pump-suction")
+    _port(pump,"out","water",discharge,(-1,0,0),.0254,role="pump-discharge")
+    px,_,pz=base
+    machine.parts.extend((screen,pump,_box(f"{prefix}.pad",(px-.23,-.025,pz-.14),
+                          (px+.25,.027,pz+.14),"yard-paver",role="pump-pad")))
+
+
 def _pond(machine,x,z):
     center=(x,-.367,z)
     axis=(0,1,0)
     machine.parts.extend((
-        cbin._lathe("garden.pond.basin",center,axis,[(0,0),(0,1.94),(.26,2.10),(.35,2.16),
-                    (.35,1.88),(.24,1.81),(.07,1.64),(.07,0)],"reference-gray",
+        cbin._lathe("garden.pond.basin",center,axis,[(0,1.64),(0,1.94),(.26,2.10),(.35,2.16),
+                    (.35,1.88),(.24,1.81),(.07,1.64),(0,1.64)],"reference-gray",
                     segments=56,role="pond-basin",home_module="garden-pond"),
         cbin._lathe("garden.pond.floor",(x,-.285,z),axis,[(0,0),(0,1.69),(.028,1.69),(.028,0)],
                     "bath-tile",segments=52,role="pond-floor"),
         cbin._lathe("garden.pond.water",(x,-.073,z),axis,[(0,0),(0,1.86),(.022,1.86),(.022,0)],
                     "garden-water",segments=56,role="pond-water",fluid="water",fluid_volume_l=2100.),
     ))
+    from dataclasses import asdict
+    from blueprint_machine import fiber_port
+    from garden_services import timing_button
+    from geometry_feed import add_receiver
+    import ic_parts
+    import print_labels
+    from pond_rows import board
+
+    # The valve and controller stay above grade and clear of the apron.
+    at=(x-1.85,.63,z+1.95)
+    machine.parts.extend((
+        _box("garden.pond.control",(at[0]-.24,.40,at[2]-.11),
+             (at[0]+.24,.82,at[2]+.11),"galvanized-steel",pond_control="program"),
+        _box("garden.pond.stop",(at[0]-.27,.78,at[2]+.11),(at[0]-.18,.87,at[2]+.17),
+             "cable-band-red",pond_control="shutoff"),
+        cbin._lathe("garden.pond.nozzle",(x,-.025,z),axis,[(0,.04),(.11,.02),(.13,.012)],
+                    "nickel-plate",role="pond-nozzle",fluid="water",fluid_volume_l=.08),
+        cbin._lathe("garden.pond.jet",(x,.105,z),axis,[(0,.012),(.17,.013),(.34,.008),(.49,.004)],
+                    "garden-water",role="pond-jet",segments=20),
+    ))
+    clock_at=(at[0]+.15,.79,at[2]+.111)
+    clock=cbin.modular_jack("garden.pond.clock_in",clock_at,(0,0,1),(0,1,0))
+    clock[0].attributes["pond_clock_input"]=True
+    machine.parts.extend(clock)
+    machine.parts.append(print_labels.decal("garden.pond.clock_label","CLOCK IN",
+                        (clock_at[0]-.028,clock_at[1]-.021,clock_at[2]),(1,0,0),(0,0,1),.005))
+    spill_at=(at[0]-.02,.786,at[2]+.111)
+    machine.parts.append(cbin._lathe("garden.pond.spill_selector",spill_at,(0,0,1),
+                         [(0,0),(0,.018),(.006,.018),(.012,.014),(.018,.014),(.018,0)],
+                         "cable-band-blue",role="pond-spill-selector",pond_spill_control=True))
+    machine.parts.append(print_labels.decal("garden.pond.spill_label","SPILL",
+                        (spill_at[0],spill_at[1]-.029,spill_at[2]),(1,0,0),(0,0,1),.006,ink="pad-black"))
+    timing_button(machine,"garden.pond","water",(at[0],.465,at[2]+.111),ink="pad-black")
+    for index,stage in enumerate(("water","pipe","valve")):
+        identity=f"garden.pond.{stage}"
+        sx=at[0]+(index-1)*.13
+        design=board(stage)
+        controls={"pond_socket":stage}
+        if stage=="water":
+            add_receiver(design,"garden.pond.geometry_updates","pond")
+            fiber_port(machine,"geometry_updates",(at[0]-.14,.75,at[2]-.11),(0,0,-1),"geometry_pond_in",
+                       identity="garden.pond.geometry_updates")
+            controls["geometry_receiver"]="pond"
+        circuit=_box(identity+".board",(sx-.054,.50,at[2]+.109),(sx+.054,.74,at[2]+.116),
+                     "fr4-laminate",pcb_machine=asdict(design),**controls)
+        socket,seat=ic_parts.zif(identity+".socket",(sx,.61,at[2]+.116),(1.,0.,0.),(0.,0.,1.),
+                                 pins=24,locked=False)
+        card=ic_parts.dip(identity+".insert",ic_parts.seat_at(seat,ic_parts.ROW_DIP_PINS),
+                          (1.,0.,0.),(0.,0.,1.),pins=ic_parts.ROW_DIP_PINS,marking=stage.upper())
+        socket[0].attributes["exposed_chip_socket"]={"board":circuit.identity,"chip":card[0].identity,
+                                                    "label":f"Pond {stage} slot"}
+        machine.parts.extend((circuit,*socket,*card))
+    _pond_float(machine,x,z)
+    _pond_irrigation(machine,x,z)
     directions=[(math.cos(t),math.sin(t)) for t in np.linspace(0,2*math.pi,57)]
     inner=[(x+2.09*u,-.016,z+2.09*v) for u,v in directions]
     outer=[(x+2.18*u/max(abs(u),abs(v)),-.017,z+2.18*v/max(abs(u),abs(v))) for u,v in directions]

@@ -423,6 +423,9 @@ def spring_terminal(identity, at, axis, up, *, colour="red"):
 # ---------------------------------------------------------------------
 #: each family's pitch, cavity, wall and latch, from the makers' drawings
 MOLEX_FAMILIES = {
+    "MX150-sealed": {"pitch": .0035, "cavity": .0021, "wall": .0014, "depth": .025,
+                     "latch": "hook", "rows": (1,2), "pin_r": .00055, "square_pins": False,
+                     "sealed": True},
     "KK-254": {"pitch": 0.00254, "cavity": 0.0016, "wall": 0.0006, "depth": 0.0145, "latch": "ramp",
                "rows": (1,), "pin_r": 0.00032, "square_pins": True},
     "Micro-Fit-3.0": {"pitch": 0.0030, "cavity": 0.0021, "wall": 0.0006, "depth": 0.0100, "latch": "hook",
@@ -464,6 +467,13 @@ def molex(identity, at, axis, up, *, family="Mini-Fit-Jr", rows=2, cols=4, gende
     parts = [_box(f"{identity}", at + a * (0.5 * depth), (0.5 * W, 0.5 * H, 0.5 * depth), [v, u, a], material,
                   role="pin-housing", connector=f"{family} {rows}x{cols}", connector_gender=gender,
                   pinout=[dict(q) if q else None for q in pinout])]
+    if fam.get("sealed"):
+        parts[0].attributes.update(outdoor_rated=True,gasket="silicone",sealed_mated_pair=True)
+        for direction,size in ((u,H),(v,W)):
+            for sign in (-1,1):
+                transverse=([W*.5,.00065,.0016] if direction is u else [.00065,H*.5,.0016])
+                parts.append(_box(f"{identity}.seal_{len(parts)}",at+a*.002+direction*(sign*size*.49),
+                                  transverse,[v,u,a],"black-nylon",role="connector-perimeter-seal"))
     if fam.get("chamfer"):
         for side in (-1, 1):
             corner = _unit(u + v * side)

@@ -145,7 +145,7 @@ def _collision_boxes(nodes):
                     (node.get("cutaway_hidden") or node.get("view_hidden") or node.get("garden_gate")))
                 or any(float(value)<=0 for value in half)
                 or not (name.startswith(STATIC_PARTS) or role in
-                        {"door-leaf","door-panel","room-wall","exterior-wall","garden-wall","gate-post",
+                        {"door-leaf","door-panel","opening-frame","room-wall","exterior-wall","garden-wall","gate-post",
                          "lab-structural-deck","sculpture-plinth","arbor-post","arbor-girder","arbor-rafter","arbor-lath",
                          "yard-bin","garden-tool-rack","pv-service-platform","wheelbarrow-tub"}
                         or node.get("house_item") or node.get("edited_terrain"))):
@@ -186,6 +186,8 @@ def house_walk(graph):
     for node in nodes.values():
         if zone:=node.get("garden_zone"):
             floors.setdefault(zone,[]).append(_surface(node))
+        if room:=node.get("opening_floor"):
+            floors.setdefault("bright_studio" if room=="photo_studio" else room,[]).append(_surface(node))
     if any(not surfaces for surfaces in floors.values()):
         missing=[name for name,surfaces in floors.items() if not surfaces]
         raise ValueError(f"The walk map requires these floors: {', '.join(missing)}")
@@ -223,6 +225,36 @@ def house_walk(graph):
         middle=np.asarray(port["position"])+float(port["radius_m"])*across
         link(name,a,b,middle,normal,2*float(port["radius_m"])-(.058 if leaf else 0.),
              2.147 if leaf else 2.18,door=_door_data(nodes,leaf))
+    collisions=list(_collision_boxes(nodes))
+    for opening in graph.get("room_openings",()):
+        name=opening["id"]
+        normal=np.asarray(opening["normal"])
+        threshold=np.asarray(opening["threshold"])
+        p1,p2=(threshold+sign*opening["reach"]*normal for sign in (-1,1))
+        source={"photo_studio":"bright_studio"}.get(opening["room"],opening["room"])
+        from_room=source if source in floors and _supported(floors[source],p1,.08) is not None else None
+        if from_room is None:
+            from_room=next((room for room,surfaces in floors.items() if _supported(surfaces,p1,.08) is not None),None)
+        to_room=next((room for room,surfaces in floors.items() if room!=from_room
+                      and _supported(surfaces,p2,.08) is not None),None)
+        if from_room is None or to_room is None:
+            raise ValueError("The opening needs supported approaches on both sides")
+        p1[1]=_supported(floors[from_room],p1,.08)
+        p2[1]=_supported(floors[to_room],p2,.08)
+        cross=np.abs(np.cross(UP,normal))
+        low=np.minimum(p1,p2)-.18*cross+[0.,.08,0.]
+        high=np.maximum(p1,p2)+.18*cross+[0.,1.93,0.]
+        for body in collisions:
+            if body["part"].startswith(name+"/"):
+                continue
+            center=np.asarray(body["center_m"])
+            half=np.asarray(body["half_extent_m"])@np.abs(body["axes"])
+            if np.all(np.minimum(high,center+half)-np.maximum(low,center-half)>.005):
+                raise ValueError("A fixed object obstructs the opening approach")
+        door=_door_data(nodes,opening["leaf"])
+        links.append({"id":name,"kind":"door" if door else "opening","from":from_room,"to":to_room,
+                      "threshold_m":threshold.tolist(),"approaches_m":[p1.tolist(),p2.tolist()],
+                      "clear_width_m":opening["width"],"clear_height_m":opening["height"],"door":door})
     garden=graph.get("site",{}).get("garden",{})
     for gate in garden.get("gateways",()):
         x,z=gate["center_xz_m"]
@@ -292,7 +324,7 @@ def house_walk(graph):
 
     entry=next(conn for conn in links if conn["id"]=="house_entry")
     walk={"schema":"engine-toy.house-walk-v1","frame":{"unit":"m","up":"Y","plan_axes":["X","Z"]},
-          "floor_surfaces":floors,"connections":links,"collision_boxes":list(_collision_boxes(nodes)),
+          "floor_surfaces":floors,"connections":links,"collision_boxes":collisions,
           "spawn":{"floor":"rear_path","position_m":entry["approaches_m"][0]}}
     if terrain := [_surface(node) for node in nodes.values() if node.get("edited_terrain") or node.get("service_platform")]:
         walk["terrain_surfaces"] = terrain

@@ -25,7 +25,7 @@ UNITS = 12
 
 
 def photo_cabinet(*, door_open_deg=0.0, cabled=True, levels=(0.85, 0.6, 0.3, 1.0), ups="ups-1500-vrla",
-                  display="blue", batteries=0, packs=()):
+                  display="blue", batteries=0, packs=(), remote_wall=False):
     """The cabinet, its door open `door_open_deg` degrees; `ups` the UPS
     model at its bottom (ups_parts.MODELS), or None. `batteries`: a string
     of that many car batteries on a tray beside it, wired in series to the
@@ -59,7 +59,7 @@ def photo_cabinet(*, door_open_deg=0.0, cabled=True, levels=(0.85, 0.6, 0.3, 1.0
         "battery-backed outlets, an added strip on its pass-through outlet for what needs no battery.",
         UNITS, rows, [], cabled=cabled, cabinet=door_open_deg,
         floor_rows=floor,
-        aux_strips=("ups-bypass",) if ups else (), extras=extras)
+        aux_strips=("ups-bypass",) if ups else (), extras=extras, remote_wall=remote_wall)
 
 
 PHOTO_CABINET_PARTS = {

@@ -294,7 +294,8 @@ def route_rear_patch(recipe, moves):
 
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
                  cabinet=None, dressed=False, rack_style="enclosed", passage="patch-panel", floor_rows=(),
-                 aux_strips=(), aux_loads=None, extras=None, keep_order=False, power_drop=None, binder=True,rear_draft=None):
+                 aux_strips=(), aux_loads=None, extras=None, keep_order=False, power_drop=None, binder=True,rear_draft=None,
+                 remote_wall=False):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -350,8 +351,10 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     the UPS takes over the rack's supply. `aux_strips` adds strips on the
     rear left rail, each fed as named: "ups-backed" (the UPS's next backed
     outlet), "ups-bypass" (its pass-through, surge-only outlet: loads that
-    need no battery) or "wall" (its own cord to the wall). Named `aux_loads`
-    patch instrument inlets to outlets on a specified zero-based auxiliary strip."""
+    need no battery) or "wall" (a separately solved strip with its own cord).
+    Named `aux_loads` patch instrument inlets to outlets on a specified
+    zero-based auxiliary strip.
+    With `remote_wall`, the containing room supplies the wall cords."""
     def depth(row):
         return max(float(np.subtract(*machine_box(machine.build_graph())[::-1])[2]) for _name, machine in row)
 
@@ -421,10 +424,11 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     strip = rack_power.power_strip(units * lab.RACK_U, x=0.5 * lab.RACK_OPENING + 0.5 * rack.RAIL_FACE, z=strip_z,
                                    bottom=rack.bottom_of_units())
     placements.append(Placement("power_strip", strip, (0.0, 0.0, 0.0)))
-    for k, _feed in enumerate(aux_strips):            # added strips down the rear left rail
+    for k, feed in enumerate(aux_strips):            # added strips down the rear left rail
+        live = feed == "wall"
         extra = rack_power.power_strip(units * lab.RACK_U, x=-(0.5 * lab.RACK_OPENING + 0.5 * rack.RAIL_FACE) + 0.05 * k,
                                        z=strip_z - 0.05 * k, bottom=rack.bottom_of_units(),
-                                       identity=f"aux-strip-{k}", law=False, side="aux-output")
+                                       identity=f"aux-strip-{k}", law=live, side="output" if live else "aux-output")
         placements.append(Placement(f"aux_strip_{k}", extra, (0.0, 0.0, 0.0)))
     installed = [{"identity": name, "label": machine.label} for row, _floor in order for name,machine in row]
     installed.extend({"identity": placement.name, "label": placement.machine.label}
@@ -542,12 +546,13 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         supply = _machine("strip_supply", "Strip supply", "The strip's breaker and its cord.")
         if backed:
             supply.parts = rack_power.strip_feed(strip_nodes, backed.pop(0))
-            ups_nodes = [n for n in doc["nodes"] if n.get("mains_input")]
-            wall = _machine("ups_supply", "UPS supply", "The UPS's own cord to the wall.")
-            wall.parts = rack_power.ups_wall_cord(ups_nodes,ceiling=power_drop)
-            feeds.append(Placement("ups_supply", wall, (0.0, 0.0, 0.0)))
+            if not remote_wall:
+                ups_nodes = [n for n in doc["nodes"] if n.get("mains_input")]
+                wall = _machine("ups_supply", "UPS supply", "The UPS's own cord to the wall.")
+                wall.parts = rack_power.ups_wall_cord(ups_nodes,ceiling=power_drop)
+                feeds.append(Placement("ups_supply", wall, (0.0, 0.0, 0.0)))
         else:
-            supply.parts = rack_power.strip_supply(strip_nodes,ceiling=power_drop)
+            supply.parts = rack_power.strip_supply(strip_nodes,ceiling=power_drop,remote_wall=remote_wall)
         feeds.append(Placement("strip_supply", supply, (0.0, 0.0, 0.0)))
         for k, feed in enumerate(aux_strips):
             nodes_k = [n for n in doc["nodes"] if n["identity"].startswith(f"aux_strip_{k}/")]
@@ -558,7 +563,8 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
             else:
                 if feed != "wall":
                     raise ValueError(f"{identity}: no free {feed} outlet for added strip {k + 1}")
-                m_k.parts = rack_power.strip_supply(nodes_k, run_m=0.7 + 0.1 * k, prefix=f"aux-strip-{k}")
+                m_k.parts = rack_power.strip_supply(nodes_k,run_m=0.7+0.1*k,prefix=f"aux-strip-{k}",
+                                                    remote_wall=remote_wall)
             feeds.append(Placement(f"aux_strip_{k}_supply", m_k, (0.0, 0.0, 0.0)))
         final += feeds
         doc = compose(final)

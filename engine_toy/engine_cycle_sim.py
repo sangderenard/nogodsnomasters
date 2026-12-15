@@ -246,6 +246,11 @@ def _interp_table(x: float, table: tuple[tuple[float, float], ...]) -> float:
     return table[-1][1]
 
 
+def butterfly_open_fraction(angle_rad, maximum_angle_rad, cos=math.cos):
+    """Projected open area of a butterfly plate, normalized to its stop."""
+    return (1-cos(angle_rad))/(1-cos(maximum_angle_rad))
+
+
 def throttle_plate_open_frac(throttle: float) -> float:
     """Real butterfly-valve flow area as a fraction of the bore's full
     open area, given pedal position -- two real, distinct nonlinear
@@ -264,7 +269,7 @@ def throttle_plate_open_frac(throttle: float) -> float:
     linkage_frac = travel_m / THROTTLE_LINKAGE_TRAVEL_TABLE[-1][1]
     angle_rad = math.radians(linkage_frac * BUTTERFLY_MAX_ANGLE_DEG)
     max_angle_rad = math.radians(BUTTERFLY_MAX_ANGLE_DEG)
-    return (1.0 - math.cos(angle_rad)) / max(1.0 - math.cos(max_angle_rad), 1e-6)
+    return butterfly_open_fraction(angle_rad,max_angle_rad)
 
 
 def throttle_plate_angle_deg(throttle: float) -> float:

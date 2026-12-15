@@ -13,6 +13,7 @@ import print_labels
 import rack_network
 import server_parts
 import synth_rack_parts as rack
+from game_io_parts import AI_CONTROL, AI_ROUTED_CONTROL, game_io
 from light_table_parts import _contact, _machine
 from room_parts import _box
 
@@ -49,10 +50,12 @@ def _device(identity, label, units, colour, **network_options):
     return machine
 
 
-def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="standard", extensions=()):
+def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="standard", extensions=(),
+                signals=None):
     from blueprint_machine import FIBER, fiber_port
     name = machine.identity
-    chip = pcb.Chip("native", "nodus", tuple(pcb.Pin(pin, flow, FIBER) for pin, flow, _ in ports)+tuple(settings),
+    chip = pcb.Chip("native", "nodus", tuple(pcb.Pin(pin, flow, (signals or {}).get(pin,FIBER))
+                                             for pin, flow, _ in ports)+tuple(settings),
                     source=tool, settings={"prototype": True})
     traces = []
     for extension in extensions:
@@ -218,6 +221,7 @@ def _map_console(server):
     fiber_port(server, "blueprint_input", (.079, by+.039, rear), (0,0,-1), "walk_collide")
     fiber_port(server, "view_pose", (.115, by+.039, rear), (0,0,-1), "walk_pose")
     fiber_port(server, "geometry_override", (.148, by+.039, rear), (0,0,-1), "walk_override")
+    fiber_port(server, "ai_input", (.177, by+.039, rear), (0,0,-1), "walk_ai")
     for index, (pin, role) in enumerate((("resident_order", "walk_resident_order"),
                                         ("resident_receipt", "walk_resident_receipt"),
                                         ("avatar_pose", "walk_avatar_pose"))):
@@ -243,6 +247,7 @@ def _map_console(server):
     vector = pcb.Signal("f64", 4, 1, 120., "navigation parameters")
     firmware = pcb.Chip("walk", "nodus",
                         (pcb.Pin("operation", "in", scalar), pcb.Pin("parameters", "in", vector),
+                         pcb.Pin("ai", "in", AI_ROUTED_CONTROL),
                          pcb.Pin("result", "out", scalar),
                          pcb.Pin("resident_order", "in", RESIDENT_ORDER),
                          pcb.Pin("resident_receipt", "out", RESIDENT_RECEIPT),
@@ -255,6 +260,7 @@ def _map_console(server):
     display = pcb.Chip("console_video", "nodus", (pcb.Pin("dvi", "out", FRAME_DESCRIPTOR),),
                        source="nodus.studio.map_console")
     design = pcb.Machine("walk_collide", [pcb.Board("main", [firmware, pose, display])], [
+        pcb.Connector("ai", "walk.ai", f"{name}.ai_input", "lc-duplex"),
         pcb.Connector("dvi", "console_video.dvi", f"{name}.dvi", "dvi-d"),
         pcb.Connector("view_pose", "pose.view_pose", f"{name}.view_pose", "lc-duplex"),
         pcb.Connector("geometry_override", "pose.override", f"{name}.geometry_override", "lc-duplex"),
@@ -292,6 +298,7 @@ def _map_console(server):
 
 def geometry_filter(*, with_los_selector=False, serviceable=False):
     from emissive_importance import chip_design
+    from geometry_feed import REGION_SNAPSHOT, SERVICES
 
     geometry, (_, y), face = rack.rack_chassis("geometry-filter", "GEOMETRY FILTER", "View frustum and exposure planner",
                                            units=2, depth=.22)
@@ -340,8 +347,10 @@ def geometry_filter(*, with_los_selector=False, serviceable=False):
     back = next(part for part in geometry.parts if part.attributes.get("hull") == "back-panel")
     _view_board(geometry, "nodus.studio.geometry.filter", (("bounds","in","filter_bounds"),
                 ("pose","in","filter_pose"),("view","in","filter_view"),("plan","out","filter_plan"),
-                ("override","out","filter_override")),
+                ("override","out","filter_override"),
+                *((f"{service}_updates","out",f"geometry_{service}_out") for service in SERVICES)),
                 y, back.position[2]-back.half_extent_m[2], panel=inputs, extensions=(chip_design(),),
+                signals={f"{service}_updates":REGION_SNAPSHOT for service in SERVICES},
                 settings=tuple(pcb.Pin(name,"state",pcb.Signal("i64",1,1,60.,description))
                                for (name,_),description in zip(inputs,descriptions,strict=True)))
     return geometry
@@ -436,15 +445,52 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
                                for action in ("lens","focus","iris","back","finder")))
     next(part for part in camera.parts if part.identity == "camera.main").attributes["camera_optics"] = camera_settings
     rows.insert(1, [("geometry_filter", geometry_filter(with_los_selector=geometry_filter_retrofit,serviceable=True))])
+    edit_filter, (_,y), face = rack.rack_chassis("edit-clearance","EDIT CLEARANCE",
+                                               "Property clearance for walls and portable objects",units=1,depth=.16,cooling="passive")
+    edit_filter.parts.append(print_labels.decal("edit-clearance.legend","EDIT CLEARANCE",(-.10,y,face+.001),
+                                               (1,0,0),(0,0,1),.004,ink="pad-white"))
+    from room_edit_rows import machine as edit_machine
+    import ic_parts
+
+    edit_board=_box("edit-clearance.clearance",(-.13,y-.012,-.09),(.04,y-.009,.035),"fr4-laminate",
+                    role="circuit-board",pcb_machine=asdict(edit_machine()),edit_clearance=True)
+    socket,seat=ic_parts.zif("edit-clearance.socket",(-.045,y-.009,-.025),(1.,0.,0.),(0.,1.,0.),
+                             pins=24,locked=False)
+    chip=ic_parts.dip("edit-clearance.program",ic_parts.seat_at(seat,ic_parts.ROW_DIP_PINS),(1.,0.,0.),
+                      (0.,1.,0.),pins=ic_parts.ROW_DIP_PINS,marking="ROOM EDIT")
+    socket[0].attributes["service_chip_socket"]={"board":edit_board.identity,"chip":chip[0].identity,
+                                                 "label":"Room edit card socket"}
+    edit_filter.parts.extend((edit_board,*socket,*chip,
+        _box("edit-clearance.tool-link",(.05,y-.012,-.08),(.13,y-.009,.035),"fr4-laminate",
+             role="circuit-board",wireless="bluetooth"),
+    ))
+    rows.insert(2,[("edit_clearance",edit_filter)])
+    rows.insert(3,[("game_io",game_io())])
+    ai, (_,ai_y), ai_face = rack.rack_chassis("resident-ai","AI CONTROL","Resident movement control",
+                                               units=1,depth=.16,cooling="passive")
+    from blueprint_machine import fiber_port
+
+    ai_back=next(part for part in ai.parts if part.attributes.get("hull")=="back-panel")
+    fiber_port(ai,"control_out",(.13,ai_y,ai_back.position[2]-ai_back.half_extent_m[2]),
+               (0,0,-1),"ai_walk")
+    ai.parts.append(print_labels.decal("resident-ai.legend","AI CONTROL",(-.079,ai_y,ai_face+.001),
+                                       (1,0,0),(0,0,1),.005,ink="pad-white"))
+    drive=pcb.Chip("drive","nodus",(pcb.Pin("control","out",AI_CONTROL),),
+                   source="nodus.studio.ai.control")
+    board=pcb.Machine("resident-ai",[pcb.Board("main",[drive])],[
+        pcb.Connector("control","drive.control","resident-ai.control_out","lc-duplex")])
+    ai.parts.append(_box("resident-ai.main",(-.13,ai_y-.012,-.082),(.14,ai_y-.009,.033),
+                         "fr4-laminate",role="circuit-board",pcb_machine=asdict(board)))
     rows.append([("speaktome-bridge", bridge)])
     # Keep the short front jumpers together below the map server's displays.
     rows.extend(([("switch", switch)],
                  [("patch", rack_network.patch_panel(labels=rack_network.labels(plan), name="house-patch"))],
+                 [("resident_ai", ai)],
                  [("server", server)],
                  [("terminal", terminal)]))
     rows.append(rows.pop(0))
     return crt_bench.racked_bench("house-resident-rack", "House map and resident rack",
-                                 "The canvas host and resident's body, camera and terminal.", 26, rows, [],
+                                 "The canvas host and resident's body, camera and terminal.", 31, rows, [],
                                  rack_style="open", keep_order=True, power_drop=power_drop,
                                  extras=lambda doc: rack_network.cabling(doc, plan=plan))
 

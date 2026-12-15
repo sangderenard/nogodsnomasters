@@ -35,28 +35,53 @@ through the output FIFO. The carrier and all four daughterboards routed
 with zero unrouted nets. The Fabricator queue check reached the revision-pinned
 etcher and assembler steps. The full house mesh includes all five rack units.
 
-The in-game installation flow still needs to bind the rack's physical chip
-sockets and panel controls to the certified products, connect the Dataset
-drive to the feed rows, and hand the authored job ports to the Workbench and
-Fabricator. The native NN product and the machine table can already be loaded
-and tested headlessly. Play currently runs the previously installed build.
+The installed Windows Play build now has a loose set of four populated
+daughterboards on the front of the carrier in the clinical lab. Crouch at
+the short rack. Press E or click a card, select it on the hotbar, then
+use its matching upper socket. LOAD is on the Dataset unit at the bottom.
+LEARN toggles at the right edge of the assembly panel. Removing the loss
+card inhibits training. All four seats are required.
+
+The drive is the existing Fabricator server drive. Supply
+`datasets/learning/*.npz` or `datasets/learning.zip` there. ZIP takes
+precedence. Each file holds float64 arrays `x` of shape (2,3) and `target`
+of shape (2,2). Supply an even number of files. The drive seeds two
+examples on first load only when neither location exists. The server stock
+row reads them in sorted pairs. The house feeds TensorHandle packets for
+`learning`, `inference_x`, `training_x`, and `training_target` to the
+compiled table on the rack canvas. The three output FIFOs carry prediction,
+weight and bias. This version uses the precompiled reference set. Swapping in
+arbitrary notebook products, changing the compiled optimizer settings from
+the panel, and resuming optimizer state across process restarts remain open.
+
+Run `NODUS_VERIFY_LEARNING=1` with Play's `-Verify` on an isolated drive.
+The installed build seated all four cards via aimed interactions, produced
+a cold prediction of -1.6955, and changed the first weight from 0.296923
+to 0.298923 in two updates. Switching off held the weights. The test then
+removed the loss card and confirmed that the switch could no longer start
+training. Windows uses the existing certified table in
+`studio-game/inputs/learning`. To build the reference set from source,
+omit `--learning-table` in the Turing package command. House editions reuse
+the installed product. This check uses the SDL verifier's camera positioning
+and inventory selection, not manual keyboard navigation from spawn.
 
 ### Wall placement and structural card contracts
 
 Equip the printed wall sheet, aim at a level indoor floor and press **E**. The
-ghost stays in place while the site holds the sheet. Bring the three stock
-bundles and a fastener pack from the garden shed and use each one on the ghost.
+ghost stays in place while the player retains the sheet. Bring the three stock
+bundles from the garage or shed and use each on the ghost. A Phillips driver
+can use the default 50 mm screws. Other tools require a matching fastener pack.
 Use the claw hammer, pneumatic nailer with compatible collated stock, or a
 Phillips driver with a compatible screw pack. The edition records simulated
 work time, installed penetration and the wear charged to that tool.
-**Backspace** while aiming at the ghost returns the sheet
-and deposited bundles. An invalid floor or failed edition build leaves the site
+**Delete** while aiming at the ghost returns deposited bundles. An invalid floor or failed edition build leaves the site
 available for recovery. The existing house authoring worker builds the edition.
 The reload matches inventory identities, restores dynamic pickups and rebinds
 their item references before restoring the hotbar.
 
-The Blueprint Desk carrier has separate unpopulated Rigid Body and Breakage
-expansion sockets. The build publishes the current edition's structural member
+The cloud front panel uses socketed scalar Structural Integrity and Breakage
+rows for the aquarium. The local internal Rigid Body and Breakage expansion
+contracts carry richer member-level data and remain unpopulated. The build publishes the current edition's structural member
 keys and original component identities in the Blueprint library's
 `structure.json`. The rigid-body load is inward soil pressure in pascals,
 world-space unit normal, contact area in square metres, downward load in
@@ -91,12 +116,40 @@ millimetres to the equipped fastener pack. The site's `joint CLAMPED GLUED
 estimates and wear are authored shop metrics. Failure-mode checks consume
 separate rated forces. A mode without a rating stays unrated.
 
-The local branches are `codex/power-room-scene-followup` in `nogodsnomasters`, `codex/studio-property-walk` in Turing, and `codex/studio-fabric-card-support` in Nodus. Integrate them with the cloud changes. The last cloud revisions reviewed here were `2013f39` and `9da6d34b0`. The main overlap is the Resident rack and Walk / Collide ports, plus the house exporter and the SDL view, inventory and input handling. Keep the cloud Game Events camera and popup path, the local Resident's separate occupant and Avatar Projector, and the Map Console DVI feed.
+Merged the cloud house at `638b0b408` and Turing at `709f37f0c` into
+the local integration branches. Nodus fast-forwarded to `39ee586e`.
+The earlier walkthroughs below retain their original scope. Cloud already
+verified the controller receiver swap and separate Resident avatar.
 
-- **Controller routing.** Send the AI feed through the controller board in the Game I/O rack unit. The authored receiver plugs should select which controller action reaches the Resident slot and which reaches the player slot. Default the AI receiver to the Resident. Swapping the physical wireless receiver plugs should swap the targets. The cloud prototype currently applies its AI frame to the player. Verify the default leaves the player's position and heading unchanged, the Resident's receipt and avatar update, and the swapped configuration changes the receiver's target. Keep save-card storage on the memory board in the same unit.
 - **Printer on Play.** The Fabricator terminal's `sheets` and `sheet NUMBER` use the existing Wi-Fi peer and office laser board. The separator pad reaches its rated life at 300 feeds. A jam blocks printing until the player opens the hatch and uses the paper path. Play verified printing, one pickup into Living Map, the visible wall ghost, the closed-door interlock, recovery through the open hatch, and resumed printing. Rerun with `NODUS_VERIFY_PAPER_PRINTER=1` after merging the house exporter and SDL host changes.
-- **Construction custody.** Preserve the identity-based inventory and construction-site behavior above when merging the cloud room-editing and fabricated-card restore paths. Use `NODUS_VERIFY_WALL_SHEET=1` to check paper pickup, material custody, tool enforcement, collision after assembly, and inventory after reload.
+- **Construction custody.** Preserve the identity-based inventory and construction-site behavior above when merging the cloud room-editing and fabricated-card restore paths. Use `NODUS_VERIFY_CONSTRUCTION=1` to check paper pickup, material custody, tool enforcement, collision after assembly, and inventory after reload.
 - **Protect the verified rendering and fabrication paths.** Phong input 2 completed ahead of Ethernet input 3 on the Tensor State Library graphics worker. House item previews reuse resident geometry, and manufactured parts use their revision meshes. Play verified the fabricated spring override card and Pure Math LLVM pin mapping. The waveform variant remains available for player installation. See the open items below for the remaining rendering, rack and Fabricator checks.
+
+## Cloud continuation, December 14
+
+- Game I/O delivered AI commands to the Resident and Avatar Projector while the Player's pose stayed fixed. Swapping both receiver plugs reversed the actor assignments. The camera and popup checks passed through Game Events.
+- The office laser printed over Wi-Fi, released one copy to Living Map inventory, drew the equipped wall preview, and resumed printing after the player cleared the jam through the open service hatch.
+- A memory-card reload retained the construction sheet, distinct filament prints, and a PCB produced by the Turing-compiled Fabricator circuit. The reopened edition resolved the original paper and preview assets.
+- The printed-wall check deposited real framing and finish bundles and required the Phillips driver to start assembly. The reopened property kept the carried sheet and Fabricator parts. Walk / Collide stopped at the panel and let the player pass through its doorway.
+- The OpenGL worker rendered local Phong input 2 before Ethernet input 3 through the Tensor State Library. The physical Screen and Projector dials independently routed the live 1920 × 1080 Map Console DVI feed. The cloud verification used Mesa llvmpipe.
+- The rack check tracked the scope cords at the utility meter, cut both feeds and their 12 V analog supply at the equipment breaker, and restored them on reconnection.
+- The irrigation check ran twenty cards against the meter's pressure limit. It also fabricated a wheelbarrow card, applied soil coefficients only to its assigned bed, and restored the saved profiles.
+- The pond's direct city branch, fill coil and float FIFO, fabricated valve card, and saved Clock In patch passed in standalone. The fountain continued to run when high water closed the fill valve.
+- The placement tool picked up an object into Living Map inventory, tested clearances, and saved a rotated pose. The outdoor case returned to its shelf on its feet and mounted on its rear bracket.
+- The basement check removed an authored wall, dug three soil columns, and walked through the excavation. It observed falling and compacting soil and saved the spoil mound.
+- The held wall press stopped at an obstruction and raised walkable ground during a below-grade move.
+- The garage shop ran both Engine Sim recipes with separate work orders, rejected assembly with missing parts, and displayed the selected engine. The installed generator's baked worker survived startup, drove the crank pose under alternator load, and handed power back to the inverter after shutdown.
+- Four Fabricator cards mounted at the rooftop controls drove rain, sunlight, season, and moonlight in the live property.
+
+The earlier house work includes general room editing, supported floor and wall placement with a gimbal, basement excavation through authored terrain, the pond controls, and the garden simulation cards. Remaining work includes multiple independent openings on one face, broader underground terrain and material editing, placement coverage for more machines, and connecting the remaining analog and backup power models. The older work lists below retain the individual machine and rendering tasks.
+
+## Pond terrain and aquarium
+
+- Geometry sends complete region snapshots over separate optical links to the pond water controller, irrigation meter, and soil wheelbarrow. Each one-slot FIFO evicts its oldest packet when full and each native receiver takes the newest delivery. The standalone check exercised all three paths.
+- The pond liner opens to the equipped shovel. Water travels to neighboring cells as space opens, wets the soil, and can bring material down into the excavation. The test observed 27 wet cells and one cell of slumped soil while conserving water and dry soil plus dug spoil. A cold reopen retained the liner opening, spoil, and moisture. The pond's SPILL selector offers Hold, Limited, and Open settings.
+- WATER DT on the pond controller and SOIL DT on the wheelbarrow cycle independent clock presets. Each policy specifies the time between updates and the simulated seconds advanced per update. The standalone check operated both selectors, set different cadence and step values, and reopened the property with both policies and the limited spill setting intact.
+- The Blueprint Desk has physical Structural Integrity and Breakage sockets. Both cards compiled through Turing and ran in the Nodus scheduler. The aquarium installation checks excavated clearances and measured load through the installed cards. The first section is a cylindrical viewing chamber with a movable porthole hatch, dry stairs to the courtyard, and an attachment plane for a later section. The standalone walk-through used a pre-excavated save with the section already installed. It descended the stairs, opened the hatch, and entered a chamber that stayed dry.
+- The Fountain 3D parametric SDF ran as a callable native product and in a small Vulkan dispatch. A separate particle-to-volume probe conserved the deposited volume on a 64-cell grid. The planned wheelbarrow dust card can use a paced clock for temporary motion along surfaces once the live Fountain state feeds the particle projection.
 
 ## December 11 handoff
 

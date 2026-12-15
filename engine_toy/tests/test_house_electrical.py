@@ -3,7 +3,7 @@ from importlib.util import find_spec
 
 import pytest
 
-from house_electrical import compile_service, distribution
+from house_electrical import compile_service, distribution, rack_connections
 
 
 def test_each_room_has_its_own_breaker_and_only_studio_lights_get_upstairs_backup():
@@ -19,6 +19,21 @@ def test_each_room_has_its_own_breaker_and_only_studio_lights_get_upstairs_backu
     assert [row["id"] for row in branches if row["panel"] == "studio-panel" and row["feed"] == "transfer"] == [
         "studio-lighting",
     ]
+
+
+def test_equipment_synth_cords_reach_all_inlets_across_two_strips():
+    from light_table_scene import Placement, compose
+    from synth_rack_parts import synth_rack
+
+    graph = compose([Placement("synth_rack",synth_rack(cabled=True,remote_wall=True),(0.,0.,0.))])
+    for node in graph["nodes"]:
+        node["room_id"] = "equipment"
+    strips = rack_connections(graph)
+    inlets = {node["identity"].rsplit("/",1)[0] for node in graph["nodes"]
+              if (node.get("law") or {}).get("module")=="mains_inlet_law"}
+    owners = [outlet["owner"] for strip in strips for outlet in strip["outlets"]]
+    assert len(strips)==2 and {strip["branch"] for strip in strips}=={"equipment-receptacles"}
+    assert set(owners)==inlets and len(owners)==len(inlets)==11
 
 
 @pytest.mark.skipif(find_spec("ziglang") is None, reason="the standalone kernel compiler needs Zig")

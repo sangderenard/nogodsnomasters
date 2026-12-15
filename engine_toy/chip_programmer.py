@@ -586,8 +586,21 @@ def export_board_notebooks(nodes, destination, turing_root):
     from functools import partial
     from hot_light_rows import row_request as hot_light_request, write_dimmer_table
     from sync_rows import row_request as sync_request
+    import room_edit_rows
+    import pond_rows
+    import soil_profile_rows
+    import structural_rows
+    import weather_rows
 
     factories = {
+        **{f"structure-{stage}": (structural_rows.LABELS[stage], structural_rows.origin(stage),
+                                  partial(structural_rows.row_request, stage)) for stage in structural_rows.STAGES},
+        **{f"weather-{stage}":(f"Roof {stage} card",weather_rows.origin(stage),partial(weather_rows.row_request,stage))
+           for stage in weather_rows.STAGES},
+        **{f"pond-{stage}":(f"Pond {stage} card",pond_rows.origin(stage),partial(pond_rows.row_request,stage))
+           for stage in pond_rows.STAGES},
+        room_edit_rows.NAME: ("Room edit card",room_edit_rows.ORIGIN,room_edit_rows.row_request),
+        soil_profile_rows.NAME: ("Soil profile card",soil_profile_rows.ORIGIN,soil_profile_rows.row_request),
         "dimmer": ("Dimmer pack", "hot_light_rows.row_request('dimmer_row', batch={batch})",
                    partial(hot_light_request,"dimmer_row")),
         "sync": ("Flash sync distributor", "sync_rows.row_request(batch={batch})", sync_request),
@@ -615,9 +628,18 @@ def export_board_notebooks(nodes, destination, turing_root):
                 book = {"label":label,"board":node["identity"],
                         **{k:p.relative_to(destination).as_posix() for k,p in
                            (("source",source),("request",path),("contract",contract))}}
-                if chip["name"] == "dimmer":
+                if chip["name"]==soil_profile_rows.NAME:
+                    book["label"] += f" {node['soil_profile_slot']+1}"
+                if chip["name"] in ("dimmer",room_edit_rows.NAME,soil_profile_rows.NAME) or chip["name"].startswith(("pond-","weather-","structure-")):
                     machine = pcb.machine_from_record(record)
-                    table = write_dimmer_table(machine,folder,None)
+                    table=(write_dimmer_table(machine,folder,None) if chip["name"]=="dimmer"
+                           else room_edit_rows.socket_table(machine,folder) if chip["name"]==room_edit_rows.NAME
+                           else soil_profile_rows.socket_table(machine,folder) if chip["name"]==soil_profile_rows.NAME
+                           else weather_rows.socket_table(chip["name"].removeprefix("weather-"),machine,folder)
+                           if chip["name"].startswith("weather-")
+                           else structural_rows.socket_table(chip["name"].removeprefix("structure-"),machine,folder)
+                           if chip["name"].startswith("structure-")
+                           else pond_rows.socket_table(chip["name"].removeprefix("pond-"),machine,folder))
                     book["socket_table"] = table.relative_to(destination.resolve()).as_posix()
                     book["socket_class"] = (folder/f"{machine.name}.table-class.txt").relative_to(destination).as_posix()
                 notebooks.append(book)

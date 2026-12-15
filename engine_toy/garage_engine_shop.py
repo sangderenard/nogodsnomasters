@@ -1,10 +1,18 @@
-"""The garage stations for machining and assembling the Engine Sim single."""
+"""The garage stations and work orders for machining Engine Sim engines."""
 
 import connector_bin as cbin
 from engine_bay import bay_part
 from light_table_parts import _machine
 from power_room_parts import GENERATOR_ENGINE
+from print_labels import decal
 from room_parts import _box
+
+TRIMMER_ENGINE = "25cc-two-stroke-trimmer"
+
+ENGINE_SHOP_RECIPES = {
+    GENERATOR_ENGINE: ("420 cc OHV generator engine", "Assembled engine"),
+    TRIMMER_ENGINE: ("25.4 cc two-stroke trimmer engine", "Assembled two-stroke engine"),
+}
 
 
 def garage_engine_shop(width):
@@ -17,7 +25,7 @@ def garage_engine_shop(width):
         high = tuple(value + extent for value, extent in zip(center, half))
         shop.parts.append(_box(f"engine-shop.{name}", low, high, material, **attributes))
 
-    def station(key, title, z, half_z, requires, produces, *, bench_x=None):
+    def station(key, title, z, half_z, generator_work, trimmer_work, *, bench_x=None):
         center = x if bench_x is None else bench_x
         half_x = .34 if bench_x is None else .43 if key == "mill" else .61
         box(f"{key}.cabinet", (center, .43, z), (half_x, .43, half_z), "aluminium")
@@ -27,18 +35,36 @@ def garage_engine_shop(width):
         half = (.014, .10, .17) if bench_x is None else (.17, .10, .014)
         box(f"{key}.controls", at, half, "blackened_steel", engine_shop_station={
             "id": key, "label": title, "normal": normal, "half": half,
-            "requires": requires, "produces": produces, "engine": GENERATOR_ENGINE,
+            "work": {engine: {"requires": requires, "produces": produces}
+                     for engine, (requires, produces) in zip(ENGINE_SHOP_RECIPES, (generator_work, trimmer_work), strict=True)},
         })
 
-    station("lathe", "Engine lathe", -2.90, .53, (), ("Turned crankshaft", "Finished pistons"))
-    station("mill", "Block and head mill", mill_z, .37, (), ("Decked block and head",), bench_x=mill_x)
+    station("lathe", "Engine lathe", -2.90, .53,
+            ((), ("Turned crankshaft", "Finished pistons")),
+            ((), ("Turned trimmer crank", "Finished trimmer piston")))
+    station("mill", "Block and head mill", mill_z, .37,
+            ((), ("Decked block and head",)),
+            ((), ("Decked trimmer cylinder and crankcase",)), bench_x=mill_x)
     station("hone", "Cylinder boring and honing machine", 1.88, .37,
-            ("Decked block and head",), ("Finished cylinder block and head",))
+            (("Decked block and head",), ("Finished cylinder block and head",)),
+            (("Decked trimmer cylinder and crankcase",), ("Finished trimmer cylinder",)))
     station("grinder", "Crankshaft grinder and balancer", 3.01, .55,
-            ("Turned crankshaft",), ("Finished crankshaft",))
+            (("Turned crankshaft",), ("Finished crankshaft",)),
+            (("Turned trimmer crank",), ("Balanced trimmer crank",)))
     station("assembly", "Engine assembly stand", -2.86, .32,
-            ("Finished cylinder block and head", "Finished crankshaft", "Finished pistons"),
-            ("Assembled engine",), bench_x=1.10)
+            (("Finished cylinder block and head", "Finished crankshaft", "Finished pistons"),
+             (ENGINE_SHOP_RECIPES[GENERATOR_ENGINE][1],)),
+            (("Finished trimmer cylinder", "Balanced trimmer crank", "Finished trimmer piston"),
+             (ENGINE_SHOP_RECIPES[TRIMMER_ENGINE][1],)), bench_x=1.10)
+    selector = (1.42, .72, -2.522)
+    selector_half = (.105, .047, .014)
+    box("assembly.recipe", selector, selector_half, "blackened_steel", engine_shop_station={
+        "id": "recipe", "label": "Select engine recipe", "normal": (0., 0., 1.), "half": selector_half,
+        "work": {},
+    })
+    shop.parts.append(decal("engine-shop.assembly.recipe.legend", "RECIPE",
+                            (selector[0], selector[1], selector[2]+selector_half[2]), (1, 0, 0), (0, 0, 1),
+                            .021, "pad-white"))
 
     box("lathe.headstock", (x, 1.10, -3.21), (.25, .18, .18), "blackened_steel")
     box("lathe.tailstock", (x, 1.05, -2.53), (.16, .10, .12), "steel-plate")
@@ -57,7 +83,8 @@ def garage_engine_shop(width):
                                  [(0., .115), (.05, .115)], "steel-plate", role="grinding-wheel"))
     for side in (-1, 1):
         box(f"assembly.stand_{side}", (1.10+side*.18, 1., -2.86), (.04, .11, .11), "steel-plate")
-    bay = bay_part("engine-shop.assembled_engine", GENERATOR_ENGINE, (1.10, 1.13, -2.86))
-    bay.attributes["engine_shop_output"] = "Assembled engine"
-    shop.parts.append(bay)
+    for order, (engine, (label, output)) in enumerate(ENGINE_SHOP_RECIPES.items()):
+        bay = bay_part(f"engine-shop.assembled.{engine}", engine, (1.10, 1.13, -2.86))
+        bay.attributes.update(engine_shop_output=output, engine_shop_recipe=label, engine_shop_order=order)
+        shop.parts.append(bay)
     return shop

@@ -363,10 +363,16 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
     terminals={node for e in water for node in (e["a"],e["b"])}
     solver=DrivetrainSolver({"nodes":[nodes[n] for n in terminals],"edges":water})
     circuits={c.circuit_identity:c for c in solver.fluid_circuits}
-    assert set(circuits)=={"floor_waste","sanitary_vent","potable_supply","rainwater","garden-irrigation"}
+    assert set(circuits)=={"floor_waste","sanitary_vent","potable_supply","rainwater","garden-irrigation",
+                           "pond-city-water","pond-irrigation-reuse"}
     assert circuits["sanitary_vent"].supply_pressure_pa==101325.
     assert len(circuits["rainwater"].edges)==2
     assert not circuits["potable_supply"].nodes & circuits["rainwater"].nodes
+    assert not circuits["pond-city-water"].nodes & circuits["garden-irrigation"].nodes
+    reuse=circuits["pond-irrigation-reuse"].edges
+    assert {edge["identity"] for edge in reuse}=={"water/pond_reuse_pickup","water/pond_reuse_riser"}
+    assert all(edge["radius"]==pytest.approx(.0254) for edge in reuse)
+    assert nodes[edges["water/pond_reuse_riser"]["b"]]["capped"]
     daylight=available_solar_inputs(doc,sun_elevation_deg=67,sun_azimuth_deg=155.)
     night=available_solar_inputs(doc,sun_elevation_deg=-4,sun_azimuth_deg=155.)
     assert daylight["pv_available_a"]>0 and night["pv_available_a"]==0

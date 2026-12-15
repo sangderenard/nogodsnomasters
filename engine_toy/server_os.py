@@ -644,6 +644,17 @@ class PanelJobController:
 
         placement = next(record for record in self.manifests if record["machine"] == "server")
         action,*args = split(command)
+        if action == "dataset" and args in (["load"], ["next"]):
+            from zipfile import BadZipFile
+            from learning_chips import drive_batches
+            if args == ["load"]:
+                self.learning_batches = drive_batches(self.drive)
+            if not hasattr(self,"learning_batches"):
+                raise ValueError("Load a dataset first")
+            try:
+                return next(self.learning_batches, "END")
+            except (EOFError, TypeError, BadZipFile) as error:
+                raise ValueError("Invalid learning archive") from error
         if action == "math" and len(args) == 2:
             return self.math_command(*args)
         if action == "console" and len(args) == 1:
