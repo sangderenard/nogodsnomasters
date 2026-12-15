@@ -39,7 +39,7 @@ def _routed_pvc(machine,key,waypoints,diameter,finish):
     return math.fsum(math.dist(a,b) for a,b in zip(path,path[1:]))
 
 
-def _waterwork(grade,eave,eave_z,bath_origin,garden_meter=None,beds=()):
+def _waterwork(grade,eave,eave_z,bath_origin,garden_meter=None,beds=(),pond=None,reuse=None):
     """Keep wastewater, atmospheric vent, rainwater and the city supply independent."""
     key="water-service"
     machine=_machine(key,"House water services","Floor drain, sanitary vent and separate rain and supply networks.")
@@ -176,6 +176,58 @@ def _waterwork(grade,eave,eave_z,bath_origin,garden_meter=None,beds=()):
             machine.parts.append(head)
             distance=abs(point[0]-manifold[0])+abs(point[2]-manifold[2])+point[1]-manifold[1]
             outlets.append((f"water/{header.identity}",f"water/{head.identity}",f"bed_{number}",distance,.004))
+    if pond is not None:
+        valve,nozzle,fill,outlet=pond
+        a=valve["reference_position"]
+        b=nozzle["reference_position"]
+        buried=grade-.59
+        routes+=(
+            ("pond_city_feed",f"{key}.city_water",valve["identity"],
+             [utility,(utility[0],buried,utility[2]),(a[0],buried,utility[2]),(a[0],buried,a[2]),a],
+             .016,"white","pressure-rated-hydraulic-line","water"),
+            ("pond_nozzle_feed",valve["identity"],nozzle["identity"],
+             [a,(a[0],buried,a[2]),(b[0],buried,a[2]),(b[0],buried,b[2]),b],
+             .016,"white","pressure-rated-hydraulic-line","water"),
+        )
+        if fill and outlet:
+            u=fill["reference_position"]
+            v=outlet["reference_position"]
+            branch=grade-.38
+            routes+=(
+                ("pond_fill_feed",valve["identity"],fill["identity"],
+                 [a,(a[0],branch,a[2]),(a[0]-.28,branch,a[2]),
+                  (a[0]-.28,branch,u[2]),(u[0],branch,u[2]),u],
+                 .012,"white","pressure-rated-hydraulic-line","water"),
+                ("pond_fill_outlet",fill["identity"],outlet["identity"],
+                 [u,(u[0],u[1],v[2]),(v[0],u[1],v[2]),v],
+                 .010,"white","pressure-rated-hydraulic-line","water"),
+            )
+    if garden_meter and reuse:
+        pickup,pump=reuse
+        intake=pickup["ports"][0]["position"]
+        pump_in=next(port["position"] for port in pump["ports"] if port["port_role"]=="pump-suction")
+        pump_out=next(port["position"] for port in pump["ports"] if port["port_role"]=="pump-discharge")
+        meter_at=garden_meter["reference_position"]
+        riser=(meter_at[0]-.63,grade+.44,meter_at[2]+.62)
+        cap=cbin._lathe(f"{key}.pond_irrigation_stub",riser,(0,1,0),
+                        [(-.042,.031),(-.042,.040),(.030,.040),(.035,.030),(.035,0)],
+                        "pvc-pipe-blue",role="pond-irrigation-stub",fluid="water",capped=True,bore_m=.0508)
+        _port(cap,"stub","water",riser,(0,1,0),.0254,role="capped-discharge")
+        machine.parts.append(cap)
+        suction_depth=grade-.66
+        discharge_depth=grade-.78
+        inlet_drop=pump_in[0]-.20
+        outlet_drop=pump_out[0]+.20
+        routes+=(
+            ("pond_reuse_pickup",pickup["identity"],pump["identity"],
+             [intake,(intake[0],suction_depth,intake[2]),(inlet_drop,suction_depth,intake[2]),
+              (inlet_drop,suction_depth,pump_in[2]),(inlet_drop,pump_in[1],pump_in[2]),pump_in],
+             .0508,"greywater","pressure-rated-hydraulic-line","water"),
+            ("pond_reuse_riser",pump["identity"],cap.identity,
+             [pump_out,(outlet_drop,pump_out[1],pump_out[2]),(outlet_drop,discharge_depth,pump_out[2]),
+              (outlet_drop,discharge_depth,riser[2]),(riser[0],discharge_depth,riser[2]),riser],
+             .0508,"greywater","pressure-rated-hydraulic-line","water"),
+        )
     links=[]
     for name,a,b,route,bore,finish,kind,fluid in routes:
         distance=_routed_pvc(machine,name,route,bore,finish)
@@ -184,9 +236,17 @@ def _waterwork(grade,eave,eave_z,bath_origin,garden_meter=None,beds=()):
         if name=="irrigation_meter_feed":
             target=b
             circuit=garden_circuit
+        elif name.startswith("pond_reuse_"):
+            target=b if name=="pond_reuse_pickup" else f"water/{b}"
+            circuit="pond-irrigation-reuse"
+        elif name.startswith("pond_"):
+            target=b
+            circuit="pond-city-water"
         else:
             target=f"water/{b}"
-        links.append({"identity":f"water/{name}","a":f"water/{a}","b":target,
+        source=a if name in {"pond_nozzle_feed","pond_fill_feed","pond_fill_outlet",
+                             "pond_reuse_pickup","pond_reuse_riser"} else f"water/{a}"
+        links.append({"identity":f"water/{name}","a":source,"b":target,
                       "constraint":kind,"circuit_identity":circuit,"radius":bore/2,"in_view":False,
                       "fluid_route_class":"rigid-orthogonal","route_length_m":distance,
                       "wall_thickness_m":.003,"fluid":fluid,"material":"pvc-pipe-white"})
@@ -525,7 +585,15 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     bath=document["rooms"].get("master_bath")
     garden_meter=next((node for node in document["nodes"] if node.get("garden_control")=="water-meter"),None)
     beds=[node for node in document["nodes"] if node.get("irrigation_zone")]
-    water,links=_waterwork(grade,rear[1]-.09,rear[2]-.052,bath["at_m"] if bath else None,garden_meter,beds)
+    valve=next((node for node in document["nodes"] if node.get("pond_control")=="shutoff"),None)
+    nozzle=next((node for node in document["nodes"] if node.get("part_role")=="pond-nozzle"),None)
+    fill=next((node for node in document["nodes"] if node.get("pond_fill")),None)
+    outlet=next((node for node in document["nodes"] if node.get("part_role")=="pond-fill-outlet"),None)
+    pickup=next((node for node in document["nodes"] if node.get("part_role")=="pond-irrigation-pickup"),None)
+    pump=next((node for node in document["nodes"] if node.get("part_role")=="pond-irrigation-pump"),None)
+    water,links=_waterwork(grade,rear[1]-.09,rear[2]-.052,bath["at_m"] if bath else None,garden_meter,beds,
+                          (valve,nozzle,fill,outlet) if valve and nozzle else None,
+                          (pickup,pump) if pickup and pump else None)
     extracts,air_links=_generator_extracts(document,grade)
     stage={"nominal_bank_v":48.,"grade_m":grade,"pv_controller":{"kind":"mppt","maximum_input_w":3000.},
            "power_frame_input":"pv_available_a","meter_siting":"outside utility-facing model location",

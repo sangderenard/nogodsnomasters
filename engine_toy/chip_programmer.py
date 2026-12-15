@@ -560,8 +560,11 @@ def export_board_notebooks(nodes, destination, turing_root):
     from hot_light_rows import row_request as hot_light_request, write_dimmer_table
     from sync_rows import row_request as sync_request
     import room_edit_rows
+    import pond_rows
 
     factories = {
+        **{f"pond-{stage}":(f"Pond {stage} card",pond_rows.origin(stage),partial(pond_rows.row_request,stage))
+           for stage in pond_rows.STAGES},
         room_edit_rows.NAME: ("Room edit card",room_edit_rows.ORIGIN,room_edit_rows.row_request),
         "dimmer": ("Dimmer pack", "hot_light_rows.row_request('dimmer_row', batch={batch})",
                    partial(hot_light_request,"dimmer_row")),
@@ -590,10 +593,11 @@ def export_board_notebooks(nodes, destination, turing_root):
                 book = {"label":label,"board":node["identity"],
                         **{k:p.relative_to(destination).as_posix() for k,p in
                            (("source",source),("request",path),("contract",contract))}}
-                if chip["name"] in ("dimmer",room_edit_rows.NAME):
+                if chip["name"] in ("dimmer",room_edit_rows.NAME) or chip["name"].startswith("pond-"):
                     machine = pcb.machine_from_record(record)
                     table=(write_dimmer_table(machine,folder,None) if chip["name"]=="dimmer"
-                           else room_edit_rows.socket_table(machine,folder))
+                           else room_edit_rows.socket_table(machine,folder) if chip["name"]==room_edit_rows.NAME
+                           else pond_rows.socket_table(chip["name"].removeprefix("pond-"),machine,folder))
                     book["socket_table"] = table.relative_to(destination.resolve()).as_posix()
                     book["socket_class"] = (folder/f"{machine.name}.table-class.txt").relative_to(destination).as_posix()
                 notebooks.append(book)

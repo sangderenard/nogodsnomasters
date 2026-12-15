@@ -208,6 +208,7 @@ def install_fiber(document):
         ("camera_view", "camera_view", "filter_view"), ("camera_plan", "filter_plan", "camera_plan"),
         ("camera_backup", "desk_backup", "camera_backup"), ("walk_override", "filter_override", "walk_override"),
         ("phong_view", "camera_phong", "phong_view"),
+        ("ai_control", "ai_walk", "walk_ai"),
     )):
         if start not in endpoints or end not in endpoints:
             continue
@@ -216,7 +217,8 @@ def install_fiber(document):
         for suffix, node in (("tx", left), ("rx", right)):
             seat, axis = np.asarray(node["reference_position"]), np.asarray(node["face_normal"])
             plug(name,suffix,seat,axis,node["identity"])
-            leads.append((seat + .027*axis, seat + (.105+.024*index)*axis))
+            reach=.118 if name=="ai_control" else .105+.024*index
+            leads.append((seat + .027*axis, seat + reach*axis))
         (p, via_p), (q, via_q) = leads
         cord(name,(left["identity"],right["identity"]),(p,q),(via_p,via_q),
              in_trench=start.startswith("desk_"))

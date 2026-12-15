@@ -289,6 +289,16 @@ def _inventory_parts(nodes):
     for name, node in nodes.items():
         scope = name.rpartition("/")[0]
         owner = rack_contacts.get(name)
+        if socket := node.get("exposed_chip_socket"):
+            chip=f"{scope}/{socket['chip']}"
+            body=nodes[chip]
+            normal=np.asarray(body["box_axes"][2])
+            grip=np.asarray(body["reference_position"])+normal*(body["body_half_extent_m"][2]+.014)
+            parts.append({"part":name,"label":socket["label"],"tool":False,"requires_tool":False,
+                          "chip_board":f"{scope}/{socket['board']}","machine_owner":scope,
+                          "members":[key for key in groups[scope] if key==chip or key.startswith(chip+".")],
+                          "position":grip.tolist(),"normal":normal.tolist(),"radius":.045})
+            continue
         service = node.get("service_fastener")
         if owner in fronts and node.get("hull") in {"wrapper-screw", "shell-screw"}:
             service = "cover"
@@ -872,6 +882,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     avatar=human_form().build_graph()
     poses={name for link in walk["connections"] if (door:=link.get("door"))
            for name in (door["part"],*door.get("members",()),*(n for panel in door.get("panels",()) for n in panel))}
+    poses.update(node["identity"] for node in graph["nodes"]
+                 if node.get("part_role") in {"pond-water","pond-jet","pond-float-ball"})
+    poses.update(node["identity"] for node in graph["nodes"] if node.get("memory_bay"))
     cabinet_doors = []
     nodes = {node["identity"]:node for node in graph["nodes"]}
     from house_wall_geometry import runtime_press, wall_controls
@@ -879,6 +892,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     for control in press_controls:
         control["runtime"]=runtime_press(plan,control)
         poses.update((*control["members"],*control["slabs"],*control["terrain"]))
+    from house_excavation import excavation_sites
+
+    excavations=excavation_sites(press_controls,walk)
     inventory_parts = _inventory_parts(nodes)+_workpiece_inventory(nodes)
     garden = _garden_play(nodes, walk, inventory_parts, graph["edges"])
     bays = [node for node in nodes.values() if node.get("engine_bay")]
@@ -1014,6 +1030,10 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             press_tile = [*write_shape(tile.geometry),entry("yard-turf")["studio"],None,
                           tile.frame.tolist(),tile.translation.tolist(),-1,0,None,
                           "site/press-soil",False,"site/press-soil",[],"yard-turf"]
+            earth=entry("yard-subsoil")["studio"]
+            excavation_tile=[*press_tile]
+            excavation_tile[2]=earth
+            excavation_tile[-1]="yard-subsoil"
         from engine_bay import bay_mesh
         for bay in bays:
             scope = bay["identity"].rpartition("/")[0]
@@ -1043,7 +1063,14 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document["house_plan"] = "house-plan.json"
     if press_controls:
         document["wall_press"] = {"controls":press_controls,"tile":press_tile,
-                                  "authoring_inputs":authoring_inputs or {}}
+                                  "authoring_inputs":authoring_inputs or {},
+                                  "excavations":excavations,"excavation_tile":excavation_tile}
+    if control := next((node for node in nodes.values() if node.get("game_io")),None):
+        scope=control["identity"].rpartition("/")[0]
+        document["game_io"]={"part":control["identity"],"at":control["reference_position"],
+                             "cards":[node["identity"] for node in nodes.values()
+                                      if node.get("memory_bay") and node["placement"]==control["placement"]
+                                      and node["identity"].startswith(scope+"/")]}
     if clearance := next((node["identity"] for node in nodes.values() if node.get("edit_clearance")),None):
         document["edit_clearance"] = clearance
     document["geometry_excluded_labels"] = ["cable"]
@@ -1055,6 +1082,31 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         if shop := services.get("engine_shop"):
             shop["output_mesh"] = [row for row in placements if row[3] == shop["bay"]]
             document["placements"] = [row for row in placements if row[3] != shop["bay"]]
+    pond_controls={node["pond_control"]:node["reference_position"] for node in nodes.values() if "pond_control" in node}
+    if native_physics and pond_controls:
+        from pond_rows import factory_kernels
+        from engine_cycle_sim import BUTTERFLY_MAX_ANGLE_DEG
+
+        water=next(node for node in nodes.values() if node.get("part_role")=="pond-water")
+        jet=next(node for node in nodes.values() if node.get("part_role")=="pond-jet")
+        routes=[edge for edge in graph["edges"] if edge.get("circuit_identity")=="pond-city-water"]
+        if routes:
+            nozzle_length=sum(edge["route_length_m"] for edge in routes if
+                              edge["identity"].endswith(("pond_city_feed","pond_nozzle_feed")))
+            document["pond"]={"water":water["identity"],"jet":jet["identity"],"origin":jet["reference_position"],
+                              "controls":pond_controls,"length":nozzle_length,
+                              "initial":2100.,"capacity":2440.,"area":np.pi*1.86**2,
+                              "angle":np.radians(BUTTERFLY_MAX_ANGLE_DEG),
+                              "boards":{node["pond_socket"]:node["identity"]
+                                        for node in nodes.values() if "pond_socket" in node},
+                              "kernels":factory_kernels(destination/"native")}
+            ball=next((node for node in nodes.values() if node.get("part_role")=="pond-float-ball"),None)
+            contact=next((edge for edge in graph["edges"] if edge.get("circuit_identity")=="pond-float-24v"),None)
+            if ball and contact:
+                document["pond"]["float"]={"ball":ball["identity"],"low":2120.,"high":2300.,
+                                          "source":contact["a"],"coil":contact["b"],
+                                          "length":sum(edge["route_length_m"] for edge in routes if
+                                                       not edge["identity"].endswith("pond_nozzle_feed"))}
     if electrical := graph.get("house_electrical"):
         document["house_electrical"] = electrical
         if native_physics:
@@ -1151,6 +1203,12 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if walk_boards:
         board, = walk_boards
         document["walk_machine"] = {"board": board["identity"], "circuit": board["pcb_machine"]}
+        controller=next((node for node in graph["nodes"]
+                         if node.get("pcb_machine",{}).get("name")=="resident-ai"),None)
+        strand=next((node["optical_fiber"] for node in graph["nodes"]
+                      if node["identity"]=="house_fiber/ai_control"),None)
+        if controller and strand:
+            document["walk_machine"]["ai"]={"board":controller["identity"],"fiber":strand}
     screens = [node for node in graph["nodes"] if node.get("display", {}).get("source") == "house-blueprint"]
     if screens:
         screen, = screens

@@ -199,6 +199,7 @@ def _map_console(server):
     fiber_port(server, "blueprint_input", (.079, by+.039, rear), (0,0,-1), "walk_collide")
     fiber_port(server, "view_pose", (.115, by+.039, rear), (0,0,-1), "walk_pose")
     fiber_port(server, "geometry_override", (.148, by+.039, rear), (0,0,-1), "walk_override")
+    fiber_port(server, "ai_input", (.177, by+.039, rear), (0,0,-1), "walk_ai")
     # The stock rear fan fits outside the mains bay. Run it as the case intake
     # and exhaust through the side slots, away from the screens and controls.
     fan = next(p for p in server.parts if p.attributes.get("fan"))
@@ -216,14 +217,17 @@ def _map_console(server):
 
     scalar = pcb.Signal("i64", 1, 1, 120., "navigation command")
     vector = pcb.Signal("f64", 4, 1, 120., "navigation parameters")
+    ai_command = pcb.Signal("i64", 5, 1, 120., "Walk / Collide control frame")
     firmware = pcb.Chip("walk", "nodus",
                         (pcb.Pin("operation", "in", scalar), pcb.Pin("parameters", "in", vector),
+                         pcb.Pin("ai", "in", ai_command),
                          pcb.Pin("result", "out", scalar)),
                         source="nodus.studio.walk_collide", settings={"prototype": True})
     from blueprint_machine import FIBER
     pose = pcb.Chip("pose", "nodus", (pcb.Pin("view_pose", "out", FIBER), pcb.Pin("override", "in", FIBER)),
                    source="nodus.studio.geometry.pose")
     design = pcb.Machine("walk_collide", [pcb.Board("main", [firmware, pose])], [
+        pcb.Connector("ai", "walk.ai", f"{name}.ai_input", "lc-duplex"),
         pcb.Connector("view_pose", "pose.view_pose", f"{name}.view_pose", "lc-duplex"),
         pcb.Connector("geometry_override", "pose.override", f"{name}.geometry_override", "lc-duplex")])
     server.parts.append(_box(f"{name}.walk_board", (-.12, y-.034, -.079), (.12, y-.031, .075),
@@ -375,14 +379,34 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
              role="circuit-board",wireless="bluetooth"),
     ))
     rows.insert(2,[("edit_clearance",edit_filter)])
+    from game_io_parts import game_io
+
+    rows.insert(3,[("game_io",game_io())])
+    ai, (_,ai_y), ai_face = rack.rack_chassis("resident-ai","AI CONTROL","Resident movement control",
+                                               units=1,depth=.16,cooling="passive")
+    from blueprint_machine import fiber_port
+
+    ai_back=next(part for part in ai.parts if part.attributes.get("hull")=="back-panel")
+    fiber_port(ai,"control_out",(.13,ai_y,ai_back.position[2]-ai_back.half_extent_m[2]),
+               (0,0,-1),"ai_walk")
+    ai.parts.append(print_labels.decal("resident-ai.legend","AI CONTROL",(-.079,ai_y,ai_face+.001),
+                                       (1,0,0),(0,0,1),.005,ink="pad-white"))
+    drive=pcb.Chip("drive","nodus",(pcb.Pin("control","out",
+                   pcb.Signal("i64",5,1,120.,"Walk / Collide control frame")),),
+                   source="nodus.studio.ai.control")
+    board=pcb.Machine("resident-ai",[pcb.Board("main",[drive])],[
+        pcb.Connector("control","drive.control","resident-ai.control_out","lc-duplex")])
+    ai.parts.append(_box("resident-ai.main",(-.13,ai_y-.012,-.082),(.14,ai_y-.009,.033),
+                         "fr4-laminate",role="circuit-board",pcb_machine=asdict(board)))
     # Keep the short front jumpers together below the map server's displays.
     rows.extend(([("switch", switch)],
                  [("patch", rack_network.patch_panel(labels=rack_network.labels(plan), name="house-patch"))],
+                 [("resident_ai", ai)],
                  [("server", server)],
                  [("terminal", terminal)]))
     rows.append(rows.pop(0))
     return crt_bench.racked_bench("house-resident-rack", "House map and resident rack",
-                                 "The canvas host and resident's body, camera and terminal.", 27, rows, [],
+                                 "The canvas host and resident's body, camera and terminal.", 30, rows, [],
                                  rack_style="open", keep_order=True, power_drop=power_drop,
                                  extras=lambda doc: rack_network.cabling(doc, plan=plan))
 
