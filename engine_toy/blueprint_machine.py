@@ -147,10 +147,14 @@ def blueprint_machine():
     fiber_port(machine, "backup", (.41,.53,-.38), (0,0,-1), "desk_backup")
     video_port(machine, (.22,.54,-.38), (0,0,-1), "out")
     # Front-access sockets fit below the control rail and clear the projection beam.
-    panel = box("structural_panel", (-.233,.842,.294), (.233,1.008,.317), "black_anodize",
+    desk_part("room_plans",.425,.368,.018,(.123,.033,.008),"black_anodize",
+              role="control-button",room_planning_key=True)
+    machine.parts.append(print_labels.decal(f"{name}.plans_label","ROOM PLANS",
+        desk_point(.425,.369,.027),right,normal,.014,ink="pad-white"))
+    panel = box("structural_panel", (-.32,.842,.294), (.32,1.008,.317), "black_anodize",
                 role="expansion-panel")
     machine.lines.append(_contact(f"{name}.structural_panel_mount", panel.identity, f"{name}.control_rail"))
-    for stage, x in zip(structural_rows.STAGES, (-.12,.12), strict=True):
+    for stage, x in zip(structural_rows.STAGES, (-.21,0.,.21), strict=True):
         prefix = f"{name}.structure_{stage}"
         carrier = box(f"structure_{stage}.board", (x-.084,.869,.317), (x+.084,.968,.320),
                       "fr4-laminate", role="circuit-board", pcb_machine=asdict(structural_rows.board(stage)),

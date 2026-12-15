@@ -11,17 +11,29 @@ member is overloaded. The host applies any resulting geometry change.
 import pcb
 from hot_light_rows import write_machine_table, write_row_request
 
-STAGES = ("integrity", "breakage")
-LABELS = {"integrity": "Structural integrity card", "breakage": "Breakage card"}
+STAGES = ("integrity", "breakage", "planner")
+LABELS = {"planner": "Room planner card", "integrity": "Structural integrity card", "breakage": "Breakage card"}
 INPUTS = {
+    "planner": ("published","soil_cells","frame_missing","lining_missing","finish_missing"),
     "integrity": ("dead_load_pa", "fluid_load_pa", "soil_load_pa", "allowable_pa", "remaining_fraction"),
     "breakage": ("utilization", "damage", "elapsed_s", "failure_time_s"),
 }
 OUTPUTS = {
+    "planner": ("dig_cells","frame_ready","lining_ready","finish_ready"),
     "integrity": ("demand_pa", "capacity_pa", "utilization"),
     "breakage": ("damage_next", "remaining_fraction"),
 }
 SOURCES = {
+    "planner": """\
+def structure_planner_row(published, soil_cells, frame_missing, lining_missing, finish_missing):
+    active = published.clamp(min=0.0, max=1.0)
+    blocked = soil_cells.clamp(min=0.0, max=1.0)
+    clear = active * (1.0 - blocked)
+    frame = clear * (1.0 - frame_missing.clamp(min=0.0, max=1.0))
+    lining = frame * (1.0 - lining_missing.clamp(min=0.0, max=1.0))
+    finish = lining * (1.0 - finish_missing.clamp(min=0.0, max=1.0))
+    return active * soil_cells, frame, lining, finish
+""",
     "integrity": """\
 def structure_integrity_row(dead_load_pa, fluid_load_pa, soil_load_pa, allowable_pa, remaining_fraction):
     demand = dead_load_pa.abs() + fluid_load_pa.abs() + soil_load_pa.abs()

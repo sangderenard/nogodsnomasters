@@ -248,6 +248,18 @@ verified the controller receiver swap and separate Resident avatar.
 
 The earlier house work includes general room editing, supported floor and wall placement with a gimbal, basement excavation through authored terrain, the pond controls, and the garden simulation cards. Remaining work includes multiple independent openings on one face, broader underground terrain and material editing, placement coverage for more machines, and connecting the remaining analog and backup power models. The older work lists below retain the individual machine and rendering tasks.
 
+## Room planning and the pond extension · 2026-12-15
+
+The Room Plans key is on the Blueprint Desk beside the projection. Use E or click it. The third structural socket takes the Room planner card from the Workbench and Fabricator. Tab switches between the turquoise grotto and amber chip lab. Arrows move the footprint by one 600 mm cell. Enter publishes or withdraws a plan. Aim at a published projection and use E with the matching garage kit, or use Space at the desk. Delete at the desk returns reserved kits. The saved construction ledger owns the same item IDs as the Living Map inventory.
+
+The native planner chip runs on demand. It reports the remaining excavation from the survey input and gates frame, lining and finish orders in sequence. These are orders with reserved kits. Completing whole-room construction and installing process equipment are still open. Placement retains soil and produces no collision. The garage footing is why the default plans sit north of the pond.
+
+The survey uses 16 Morton-addressed leaves, each 4 by 4 columns and 12 layers deep. A v2 Geometry frame holds both solid and sealed masks in 832 bytes. The 512-cell save migration offsets old indices by (6,4,8). Outside the active water and soil lattice the shovel splits exposed ground into mesh patches and exposes the next layer. The 384 spare pairs of turf and soil poses are shared by the lot. The irrigation beds retain their own editing and erosion path.
+
+The extended aquarium uses the existing room-tool commission. Older installed single-section saves keep their existing design. The dry arrival hatch, pond lid and lower lid use their live angles. A fully opened port has permeability 1. The grate has independent open area computed from its bars. The piston displaces water from below and stops against a full, closed system. Use the brass and dark controls inside the lock to extend and retract it by one metre. Eight 3 m sections form the lower column. The lower ring meshes still need a walk route and connections between floors. The existing Phong preview does not calculate absorption along the whole nested path.
+
+Run the C++ shell with NODUS_VERIFY_ROOM_PLANS=1 on an isolated fresh property and repeat with the same save to verify return of materials. NODUS_VERIFY_AQUARIUM_STACK=1 requires a separate installed, excavated stack with an empty lock and a retracted piston. Both checks mutate their test saves.
+
 ## Pond terrain and aquarium
 
 - Geometry sends complete region snapshots over separate optical links to the pond water controller, irrigation meter, and soil wheelbarrow. Each one-slot FIFO evicts its oldest packet when full and each native receiver takes the newest delivery. The standalone check exercised all three paths.

@@ -84,11 +84,67 @@ def utility_court(machine,width):
                                        (x-.148,.055,z)],.006,"galvanized-steel",sides=8,role="garden-rake"))
 
 
-def _gate(machine,name,center,z,width,*,height=1.93,open_deg=0.):
+def _pickets(machine,prefix,left,right,z,leaf=None,*,along_depth=False):
+    length=right-left
+    if length<=.03:
+        return
+    attrs={"gate_leaf":leaf} if leaf else {}
+    def local(x,y,depth):
+        return (z-(depth-z),y,x) if along_depth else (x,y,depth)
+    def board(name,a,b,material,**meta):
+        if not along_depth:
+            return _box(name,a,b,material,**meta)
+        return _box(name,local(a[0],a[1],b[2]),local(b[0],b[1],a[2]),material,**meta)
+    def axis(u,v,w):
+        return (-w,v,u) if along_depth else (u,v,w)
+    count=max(1,math.ceil(length/.143))
+    for i in range(count):
+        x=left+(i+.5)*length/count
+        machine.parts.append(board(f"{prefix}.slat_{i}",(x-.044,.077,z-.016),(x+.044,.962,z+.016),
+                                  "white-enamel",role="picket",**attrs))
+        machine.parts.append(cbin._box(f"{prefix}.tip_{i}",local(x,.962,z),(.031,.031,.015),
+            (axis(.70710678,.70710678,0),axis(-.70710678,.70710678,0),axis(0,0,1)),
+            "white-enamel",role="picket-tip",**attrs))
+    for i,y in enumerate((.285,.764)):
+        machine.parts.append(board(f"{prefix}.cross_{i}",(left,y-.037,z-.061),(right,y+.037,z-.016),
+            "white-enamel",role="gate-rail" if leaf else "garden-wall",**attrs))
+    if not leaf:
+        for i,x in enumerate(np.linspace(left,right,math.ceil(length/2.3)+1)[1:-1]):
+            machine.parts.append(board(f"{prefix}.upright_{i}",(x-.045,0,z-.112),(x+.045,1.06,z-.022),
+                                      "white-enamel",role="gate-post"))
+
+
+def _street_front(machine,lo,hi,z,path,drive,drive_width):
+    gates=[]
+    cursor=lo
+    for name,center,width,style,zone in (("mail_entry",path,1.50,"picket","front_path"),
+                                          ("vehicle_entry",drive,drive_width,"pipe","driveway")):
+        _pickets(machine,"garden.fence_"+name,cursor,center-width/2-.045,z)
+        gate=_gate(machine,name,center,z,width,height=1.04,style=style)
+        gate.update(from_zone=zone,to_zone="street_verge")
+        gates.append(gate)
+        cursor=center+width/2+.045
+    _pickets(machine,"garden.fence_end",cursor,hi,z)
+    machine.parts.append(_box("garden.verge",(lo,-.055,z+.04),(hi,.006,z+1.32),
+                              "yard-paver",role="garden-path",garden_zone="street_verge"))
+    x=path+1.06
+    for name,low,high,mat in (
+        ("post",(-.05,0,.22),(.05,1.15,.32),"white-enamel"),
+        ("box",(-.137,1.08,.08),(.137,1.29,.565),"black_anodize"),
+        ("door",(-.135,1.081,.565),(.135,1.29,.581),"galvanized-steel"),
+        ("flag_staff",(.138,1.17,.36),(.151,1.55,.38),"cable-band-red"),
+        ("flag",(.138,1.48,.38),(.151,1.55,.49),"cable-band-red")):
+        machine.parts.append(_box("garden.mailbox."+name,np.array(low)+(x,0,z),np.array(high)+(x,0,z),mat,
+                                  role="gate-post" if name=="post" else "mailbox",home_module="mailbox"))
+    return gates
+
+
+def _gate(machine,name,center,z,width,*,height=1.93,open_deg=0.,style="iron"):
     left=center-width/2
     for side,x in (("left",left),("right",left+width)):
         machine.parts.append(_box(f"garden.{name}.post_{side}",(x-.045,0,z-.052),
-                                  (x+.045,height+.15,z+.052),"blackened_steel",role="gate-post"))
+                                  (x+.045,height+.15,z+.052),"white-enamel" if style=="picket" else "blackened_steel",
+                                  role="gate-post"))
     angle=math.radians(open_deg)
     along=np.array((math.cos(angle),0.,-math.sin(angle)))
     across=np.array((math.sin(angle),0.,math.cos(angle)))
@@ -101,15 +157,29 @@ def _gate(machine,name,center,z,width,*,height=1.93,open_deg=0.):
                   joint={"type":"revolute","axis":[0,1,0],"limit_deg":[0,100],"value_deg":open_deg,
                          "action":"open","origin_offset":(hinge-leaf_at).tolist()})
     machine.parts.append(leaf)
-    for i,u in enumerate(np.linspace(.01,span-.01,12)):
-        peak=height+.10*math.sin(math.pi*u/span)
-        machine.parts.append(cbin._lathe(f"garden.{name}.picket_{i}",hinge+along*u+up*.073,up,
-                              [(0,.012),(peak-.12,.012),(peak-.09,.025),(peak-.066,0)],
-                              "blackened_steel",segments=8,role="iron-gate-picket",gate_leaf=leaf.identity))
-    for index,y in enumerate((.14,height*.51,height-.11)):
-        machine.parts.append(cbin._box(f"garden.{name}.rail_{index}",hinge+along*span/2+up*y,
-                                       (span/2,.014,.015),(along,up,across),"blackened_steel",
-                                       role="iron-gate-rail",gate_leaf=leaf.identity))
+    if style=="pipe":
+        # Welded horizontal boom with a diagonal tube returning to the hinge upright.
+        for label,p,q,radius in (("boom",(0,.94),(span,.94),.037),
+                                ("brace",(0,.21),(span*.89,.94),.024),
+                                ("upright",(0,.15),(0,1.05),.036)):
+            machine.parts.append(cbin._tube(f"garden.{name}.{label}",
+                [hinge+along*u+up*v for u,v in (p,q)],radius,"galvanized-steel",
+                role="welded-gate-tube",gate_leaf=leaf.identity))
+        for i,y in enumerate((.23,.88)):
+            machine.parts.append(cbin._lathe(f"garden.{name}.sleeve_{i}",hinge+up*y,up,
+                [(0,.036),(0,.048),(.08,.048),(.08,.036)],"blackened_steel",gate_leaf=leaf.identity))
+    elif style=="picket":
+        _pickets(machine,"garden."+name,hinge[0],hinge[0]+span,z,leaf.identity)
+    else:
+        for i,u in enumerate(np.linspace(.01,span-.01,12)):
+            peak=height+.10*math.sin(math.pi*u/span)
+            machine.parts.append(cbin._lathe(f"garden.{name}.picket_{i}",hinge+along*u+up*.073,up,
+                                  [(0,.012),(peak-.12,.012),(peak-.09,.025),(peak-.066,0)],
+                                  "blackened_steel",segments=8,role="iron-gate-picket",gate_leaf=leaf.identity))
+        for index,y in enumerate((.14,height*.51,height-.11)):
+            machine.parts.append(cbin._box(f"garden.{name}.rail_{index}",hinge+along*span/2+up*y,
+                                           (span/2,.014,.015),(along,up,across),"blackened_steel",
+                                           role="iron-gate-rail",gate_leaf=leaf.identity))
     for part in machine.parts:
         if part.attributes.get("gate_leaf")==leaf.identity:
             machine.lines.append(_contact(f"{part.identity}.fastened",leaf.identity,part.identity))
@@ -360,7 +430,12 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=Non
     west_gate,east_gate=west_inner-1.20,east_inner+1.20
     court_specs=(("west",lo,west_inner,west_inner,west_gate),
                  ("east",east_inner,hi,east_inner,east_gate))
-    gates=[]
+    drive_half=min(1.43,.39*(b-x1))
+    gates=_street_front(machine,lo,hi,d-1.32,front_x,drive_outer_x-drive_half,2*drive_half+.26)
+    for side,x in (("west",lo),("east",hi)):
+        _pickets(machine,f"garden.fence_{side}",court_front,d-1.32,x,along_depth=True)
+        machine.parts.append(_box(f"garden.fence_{side}.corner",(x-.052,0,d-1.372),(x+.052,1.09,d-1.268),
+                                  "white-enamel",role="gate-post"))
     openings=[]
     courts={}
     for name,left,right,inner,x in court_specs:

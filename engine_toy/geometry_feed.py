@@ -3,8 +3,10 @@
 import pcb
 
 
-REGION_PAYLOAD = "terrain-region-v1"
-REGION_BYTES = 192
+from blueprint_rooms import CAPACITY
+
+REGION_PAYLOAD = "terrain-region-v2"
+REGION_BYTES = 64 + 2 * (CAPACITY // 8)
 REGION_SNAPSHOT = pcb.Signal("bool", REGION_BYTES, 1, 8., REGION_PAYLOAD)
 SERVICES = ("pond", "irrigation", "soil")
 

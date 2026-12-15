@@ -50,10 +50,26 @@ def wet_collapse():
     return tuple(sp.Eq(sp.Symbol(name), value) for name, value in zip(COLLAPSE_OUTPUTS, values, strict=True))
 
 
+# A door and its backing material are two separate hydraulic restrictions.
+# Opening the leaf uncovers a fraction of the orifice, even for a perfect seal.
+PORT_INPUTS = ("source_l", "room_l", "head_m", "area_m2", "dt_s", "open_fraction",
+               "closed_permeability", "backing_permeability")
+PORT_OUTPUTS = ("transfer_l", "port_permeability")
+
+
+def permeable_port():
+    source, room, head, area, dt, opened, seal, backing = sp.symbols(PORT_INPUTS, nonnegative=True)
+    seal = sp.Min(1, seal)
+    passage = seal + (1-seal)*sp.Min(1, opened)
+    flow = 1000*dt*area*passage*sp.Min(1, backing)*sp.sqrt(sp.Rational(981, 50)*head)
+    return (sp.Eq(sp.Symbol("transfer_l"), sp.Min(source, room, flow)),
+            sp.Eq(sp.Symbol("port_permeability"), passage))
+
+
 def compile_excavation_water(destination):
-    """Build the pair of AOT products used by the standalone property."""
+    """Build the AOT products used by the standalone property."""
     result = {}
-    for name, law in (("balance", water_balance), ("collapse", wet_collapse)):
+    for name, law in (("balance", water_balance), ("collapse", wet_collapse), ("port", permeable_port)):
         row = _compile(law(), f"excavation_water_{name}", destination)
         result[name] = {"library": row.library_path.name, "entry": row.name,
                         "inputs": row.input_names, "outputs": row.output_names}
