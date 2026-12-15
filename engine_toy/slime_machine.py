@@ -38,7 +38,11 @@ EVENT_CONTROLS = (
     ("reset_kick", "RESET VY", -500., -1200., 1200., 50.),
     ("refill_after_break", "RESET FILL", 0., 0., 1., .05),
 )
-CONTROLS = STRAND_CONTROLS + EVENT_CONTROLS + (("particle_scene", "SCENE", 0., 0., 3., 1.),)
+TIMING_CONTROLS = (
+    ("dt_window", "WINDOW", .004, .001, .008, .001),
+    ("dt_max_step", "MAX STEP", .004, .001, .008, .001),
+)
+CONTROLS = STRAND_CONTROLS + EVENT_CONTROLS + (("particle_scene", "SCENE", 0., 0., 3., 1.),) + TIMING_CONTROLS
 BUTTONS = (("hold", "HOLD"), ("reset", "RESET"), ("run", "RUN"), ("step", "STEP"))
 
 
@@ -72,15 +76,20 @@ def core(depth):
                                           units=CORE_UNITS, depth=depth, rated_w=12)
     signal = pcb.Signal("f64", 1, 1, 250, "Slime law scalar")
     math = slime_chip.chip()
-    panel_keys = (*[key for key, *_ in CONTROLS], *[key for key, _ in BUTTONS])
+    panel_knobs = (*CONTROLS, ("dt_delay", "DELAY"))
+    panel_keys = (*[key for key, *_ in panel_knobs], *[key for key, _ in BUTTONS])
     panel_pins = [pcb.Pin(key, "state", signal) for key in panel_keys]
     clock = pcb.Chip("controller", "nodus",
                      (*panel_pins, pcb.Pin("state", "out", STATE)),
                      source=CONTROL_TOOL)
     ports = [pcb.Connector("state", "controller.state", _fiber(mesh, "state", -.114, y, depth), "lc-simplex")]
-    for i, (key, label, *_limits) in enumerate(CONTROLS):
+    for i, (key, label, *_limits) in enumerate(panel_knobs):
         if key == "particle_scene":
             x, cy = .171, y+.040
+        elif key == "dt_delay":
+            x, cy = -.194, y+.036
+        elif key in ("dt_window", "dt_max_step"):
+            x, cy = (-.194 if key == "dt_window" else .194), y-.013
         elif i < len(STRAND_CONTROLS):
             x, cy = -.156 + .071*(i % 5), y+.040-.044*(i//5)
         else:
