@@ -597,6 +597,8 @@ def installed_compute(graph):
                         for node in graph["nodes"] if node.get("slime_video")), None)
     slime = {node["slime_board"]: node["identity"] for node in graph["nodes"] if node.get("slime_board")}
     if slime:
+        if core := slime.get("slime-core"):
+            slime["circuit"] = next(node["pcb_machine"] for node in graph["nodes"] if node["identity"] == core)
         slime["links"] = [{"jacket":node["identity"], **node["slime_fifo"]}
                           for node in graph["nodes"] if node.get("slime_fifo")]
     tv_video = next(({"jacket":node["identity"],**node["lab_tv_video"]}
