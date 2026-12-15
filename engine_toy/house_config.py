@@ -1,7 +1,7 @@
 """Serializable dimensions, finishes and furnishings for the studio house."""
 from dataclasses import asdict, dataclass, field, replace
 import json
-from math import isfinite, radians
+from math import copysign, fsum, isfinite, radians
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
@@ -9,6 +9,7 @@ from tempfile import NamedTemporaryFile
 import numpy as np
 
 from house_parts import WINDOW_STYLES, bed, bookcase, dining_table
+from house_terrain import BASEMENT_SOIL_REGIONS, PRESS_SPEED, excavate, rectangle_area
 from light_table_scene import Placement, compose, yaw
 from modular_assembly import AssembledMachine
 from studio_materials import BRIDGE
@@ -26,7 +27,12 @@ MOVABLE_WALLS = {
     ("living_room", "east"): "living_width",
     ("garage", "east"): "garage_width",
     ("vestibule", "front"): "vestibule_depth",
+    ("clinical_lab", "front"): "lab_extension_m",
 }
+SHARED_WALLS = {"kitchen_width":"living_width", "living_width":"stair_width"}
+PRESS_REGION = {"garage_width":"garage-east","lab_extension_m":"lab-front"}
+WALL_MINIMUMS = {"kitchen_width":3.23,"living_width":4.65,"garage_width":3.8,"vestibule_depth":2.20,
+                 "lab_extension_m":4.}
 
 
 @dataclass(frozen=True)
@@ -58,6 +64,10 @@ class HousePlan:
     omit_beds: tuple = ()
     terrain_brushes: tuple = ()
     terrain_erosion_passes: int = 0
+    basement_split_m: float | None = None
+    subsurface_regions: dict = field(default_factory=dict)
+    basement_cuts: tuple = ()
+    basement_voids: tuple = ()
     garden_programmer: str = "wall"
     garden_slots: int = 20
     garden_cards: tuple = (1,)
@@ -94,6 +104,25 @@ class HousePlan:
             raise ValueError("Standard beds can only be removed from bedrooms")
         if type(self.terrain_erosion_passes) is not int or not 0 <= self.terrain_erosion_passes <= 64:
             raise ValueError("Terrain erosion accepts 0 to 64 passes")
+        if self.basement_split_m is not None and not isfinite(self.basement_split_m):
+            raise ValueError("Basement partition needs a finite position")
+        for region, soil in self.subsurface_regions.items():
+            capacity = soil.get("cavity_m3",0.)
+            if region not in BASEMENT_SOIL_REGIONS or soil.get("profile","loam") not in PRESS_SPEED or not (
+                isfinite(capacity) and capacity>=0
+            ):
+                raise ValueError("An underground region needs a soil profile and nonnegative cavity volume")
+        for cut in self.basement_cuts:
+            rect = cut["footprint_m"]
+            soil, stone, cavity = (cut[key] for key in ("soil_m3","stone_m3","cavity_m3"))
+            if cut["region"] not in BASEMENT_SOIL_REGIONS or not all(isfinite(x) for x in (*rect,soil,stone,cavity)) or not (
+                rect[0]<rect[1] and rect[2]<rect[3] and rectangle_area(rect)>0 and soil>=0 and stone>=0
+                and 0<=cavity<=soil+stone
+            ):
+                raise ValueError("Invalid saved basement excavation")
+        for left,right,back,front in self.basement_voids:
+            if not (all(isfinite(x) for x in (left,right,back,front)) and left<right and back<front):
+                raise ValueError("Invalid saved basement void")
         if self.garden_programmer not in {"none", "shelf", "wall"}:
             raise ValueError("The garden programmer mount is none, shelf or wall")
         if type(self.garden_slots) is not int or not 1 <= self.garden_slots <= 20:
@@ -142,17 +171,96 @@ class HousePlan:
             finally:
                 pending.unlink(missing_ok=True)
 
-    def move_wall(self, room, face, distance_m, *, expand_lot=False):
-        """Move an authored dimension outward by a signed distance."""
+    def move_wall(self, room, face, distance_m, *, expand_lot=True, elapsed_s=None):
+        """Apply a signed wall press, optionally advancing its regional speed limit."""
         dimension = MOVABLE_WALLS.get((room, face))
         if dimension is None:
             raise ValueError(f"The {room} {face} wall has no movable dimension")
-        value = getattr(self, dimension) + distance_m
+        if not isfinite(distance_m) or (elapsed_s is not None and (not isfinite(elapsed_s) or elapsed_s<0)):
+            raise ValueError("A wall press requires a finite distance and nonnegative elapsed time")
+        if dimension=="lab_extension_m" and not self.finish_basement:
+            raise ValueError("The clinical lab needs a finished basement")
+        if dimension in SHARED_WALLS and distance_m>0:
+            # The two room interiors meet at their shared partition.
+            return self
+
+        from building_parts import GRADE, basement_footprints, dwelling_footprint
+        from house_parts import HOUSE_FRONT
+
+        region = PRESS_REGION.get(dimension) if self.finish_basement else None
+        if elapsed_s is not None:
+            profile = self.subsurface_regions.get(region,{}).get("profile","loam")
+            distance_m = copysign(min(abs(distance_m),PRESS_SPEED[profile]*elapsed_s),distance_m)
+        if not distance_m:
+            return self
+        old_grounds,old_lot,basement_split,old_lab_face = dwelling_footprint(self)
+        previous = old_lab_face-HOUSE_FRONT if dimension=="lab_extension_m" else getattr(self,dimension)
+        if dimension=="lab_extension_m" and previous<4.:
+            raise ValueError("The clinical lab front press needs the annex service aisle")
+        minimum = min(previous,WALL_MINIMUMS[dimension])
+        if face=="east":
+            for item in self.items.get(room,()):
+                minimum = max(minimum,max(node["reference_position"][0]+_box_reach(node)[0]
+                              for node in _placed_furniture(item)["nodes"]))
+        value = max(min(minimum,previous),previous+distance_m)
         changes = {dimension: value}
-        if dimension == "vestibule_depth" and expand_lot and isfinite(value):
-            west, east, rear, front = self.setbacks_m
-            changes["setbacks_m"] = (west, east, rear, max(front, value + .30))
-        return replace(self, **changes)
+        if adjacent := SHARED_WALLS.get(dimension):
+            changes[adjacent] = getattr(self,adjacent)+previous-value
+            if dimension=="living_width":
+                changes["basement_split_m"] = basement_split
+
+        west,east,rear,front = self.setbacks_m
+        if dimension=="vestibule_depth" and value+.30>front:
+            if expand_lot:
+                front = value+.30
+            else:
+                changes[dimension] = front-.30
+        if dimension=="garage_width" and value>previous:
+            needed = value-previous
+            if not expand_lot:
+                needed = min(needed,east-.22)
+                changes[dimension] = previous+needed
+            east = max(.22,east-needed)
+        if dimension=="lab_extension_m" and HOUSE_FRONT+value+3.>old_lot[3]:
+            if expand_lot:
+                front += (HOUSE_FRONT+value+3.-old_lot[3])/(1.+.54*(self.lot_depth_scale-1.))
+            else:
+                changes[dimension] = old_lot[3]-3.-HOUSE_FRONT
+        changes["setbacks_m"] = (west,east,rear,front)
+        plan = replace(self,**changes)
+        if region is None or changes[dimension]==previous:
+            return plan
+        old_footprint = basement_footprints(self)
+        if changes[dimension]<previous:
+            voids = tuple(dict.fromkeys((*map(tuple,self.basement_voids),*old_footprint)))
+            return replace(plan,basement_voids=voids)
+
+        (_,right,_,_),_,left,new_lab_face = dwelling_footprint(plan)
+        if region=="lab-front":
+            sweeps = [(left,right,old_lab_face,new_lab_face)]
+        else:
+            sweeps = [(old_grounds[1],right,back,front) for _,_,back,front in old_footprint]
+        cuts = self.basement_cuts
+        capacity = self.subsurface_regions.get(region,{}).get("cavity_m3",0.)
+        for sweep in sweeps:
+            cuts = excavate(cuts,region,sweep,(*old_footprint,*self.basement_voids),GRADE,capacity)
+        return replace(plan,basement_cuts=cuts)
+
+    def subsurface_map(self, receivers):
+        regions = {}
+        for region, bounds in receivers.items():
+            settings = self.subsurface_regions.get(region,{})
+            profile = settings.get("profile","loam")
+            cuts = [cut for cut in self.basement_cuts if cut["region"]==region]
+            displaced = {material:fsum(cut[f"{material}_m3"] for cut in cuts) for material in ("soil","stone")}
+            filled = fsum(cut["cavity_m3"] for cut in cuts)
+            regions[region] = {
+                "surface_bounds_m":bounds,"profile":profile,"press_speed_m_s":PRESS_SPEED[profile],
+                "cavity_capacity_m3":settings.get("cavity_m3",0.),"cavity_filled_m3":filled,
+                "surface_heave_m3":max(0.,fsum(displaced.values())-filled),"displaced_m3":displaced,
+                "excavated_footprints_m":[cut["footprint_m"] for cut in cuts],
+            }
+        return regions
 
     def seat_garden_card(self, slot, *, installed):
         if type(slot) is not int or not 1 <= slot <= self.garden_slots:
@@ -186,7 +294,12 @@ class HousePlan:
         width = getattr(plan, dimension)
         nodes = _placed_furniture(furniture)["nodes"]
         right = max(node["reference_position"][0] + _box_reach(node)[0] for node in nodes)
-        return plan.move_wall(room, "east", right - width) if right > width else plan
+        if right <= width:
+            return plan
+        expanded = plan.move_wall(room,"east",right-width)
+        if getattr(expanded,dimension)+1e-9<right:
+            raise ValueError(f"The {room} east wall meets another room; {name} does not fit there")
+        return expanded
 
 
 def _placed_furniture(item):

@@ -360,7 +360,12 @@ def main():
     parser.add_argument("--clip-depth",type=float,help="cutaway depth in metres from the front facade")
     parser.add_argument("--move-wall", nargs=3, action="append", default=[],
                         metavar=("ROOM", "FACE", "METRES"), help="push a supported wall outward by a signed distance")
-    parser.add_argument("--expand-lot", action="store_true", help="extend the front setback if the vestibule needs space")
+    parser.add_argument("--press-wall", nargs=4, action="append", default=[],
+                        metavar=("ROOM", "FACE", "METRES", "SECONDS"), help="advance a wall at its soil region's press speed")
+    parser.add_argument("--soil-region", nargs=3, action="append", default=[],
+                        metavar=("REGION", "PROFILE", "CAVITY_M3"), help="configure an underground region")
+    parser.add_argument("--expand-lot", action=argparse.BooleanOptionalAction, default=True,
+                        help="extend the lot where a free exterior wall needs space")
     parser.add_argument("--expand-room", action="store_true", help="expand a supported east wall to fit furniture")
     parser.add_argument("--wall-finish", nargs=2, action="append", default=[],
                         metavar=("ROOM", "MATERIAL"), help="change a room's wall finish")
@@ -381,8 +386,15 @@ def main():
     card_changes.add_argument("--remove-garden-card",type=int,action="append",default=[],metavar="SLOT")
     args=parser.parse_args()
     plan=HousePlan.load(args.plan) if args.plan else HousePlan()
+    if args.soil_region:
+        regions = dict(plan.subsurface_regions)
+        for region, profile, cavity in args.soil_region:
+            regions[region] = {"profile":profile,"cavity_m3":float(cavity)}
+        plan = replace(plan,subsurface_regions=regions)
     for room, face, distance in args.move_wall:
         plan = plan.move_wall(room, face, float(distance), expand_lot=args.expand_lot)
+    for room, face, distance, elapsed in args.press_wall:
+        plan = plan.move_wall(room,face,float(distance),expand_lot=args.expand_lot,elapsed_s=float(elapsed))
     if args.wall_finish:
         finishes = dict(plan.finishes)
         for room, material in args.wall_finish:

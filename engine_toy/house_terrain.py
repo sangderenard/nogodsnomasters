@@ -1,11 +1,95 @@
 """Grading brushes and conservative thermal erosion for the authored yard."""
 
-from math import ceil, sqrt
+from math import ceil, fsum, sqrt
 
 import numpy as np
 
 REPOSE_RISE_PER_METRE = 1 / sqrt(3)
 THERMAL_TRANSFER = 1 / 8
+
+# The same loam, sand and clay addresses as the wheelbarrow's soil cards.
+# These are wall press limits in metres per second.
+PRESS_SPEED = {"loam": .035, "sand": .05, "clay": .018}
+BASEMENT_SOIL_REGIONS = ("lab-front", "garage-east")
+
+
+def rectangle_overlap(a, b):
+    left, right = max(a[0], b[0]), min(a[1], b[1])
+    back, front = max(a[2], b[2]), min(a[3], b[3])
+    return (left, right, back, front) if left < right and back < front else None
+
+
+def rectangle_area(rect):
+    left, right, back, front = rect
+    return (right-left)*(front-back)
+
+
+def subtract_rectangle(rect, cut):
+    """Partition a rectangle into the area outside an occupied footprint."""
+    overlap = rectangle_overlap(rect, cut)
+    if overlap is None:
+        return [rect]
+    left, right, back, front = rect
+    a, b, c, d = overlap
+    return [piece for piece in ((left,a,back,front),(b,right,back,front),(a,b,back,c),(a,b,d,front))
+            if rectangle_area(piece)>0]
+
+
+def excavate(cuts, region, footprint, occupied, floor_to_grade, cavity_m3):
+    """Squeeze virgin material from the wall sweep into the region above it."""
+    fresh = [footprint]
+    for bound in (*occupied, *(cut["footprint_m"] for cut in cuts)):
+        fresh = [piece for rect in fresh for piece in subtract_rectangle(rect,bound)]
+    free_void = max(0.,cavity_m3 - fsum(cut["cavity_m3"] for cut in cuts if cut["region"]==region))
+    topsoil = min(.60,floor_to_grade)
+    result = list(cuts)
+    for rect in fresh:
+        area = rectangle_area(rect)
+        if area<=1e-10:
+            continue
+        soil, stone = area*topsoil, area*(floor_to_grade-topsoil)
+        absorbed = min(free_void,soil+stone)
+        result.append({"region":region,"footprint_m":rect,"soil_m3":soil,"stone_m3":stone,"cavity_m3":absorbed})
+        free_void -= absorbed
+    return tuple(result)
+
+
+def surface_heave(cuts, receivers, lawn):
+    """Spread the region's displaced material over exposed lawn with a raised crown."""
+    for region, (left,right,back,front) in receivers.items():
+        volume = fsum(cut["soil_m3"]+cut["stone_m3"]-cut["cavity_m3"] for cut in cuts if cut["region"]==region)
+        if volume <= 0:
+            continue
+        weights = []
+        gx, gz = np.linspace(left,right,9), np.linspace(back,front,7)
+        for i, (a,b) in enumerate(zip(gx,gx[1:])):
+            for j, (c,d) in enumerate(zip(gz,gz[1:])):
+                # Rise increases toward the middle of the receiving strip.
+                weight = float(min(i+1,8-i)*min(j+1,6-j))
+                for bounds in lawn:
+                    if overlap := rectangle_overlap((a,b,c,d),bounds):
+                        weights.append((overlap,weight))
+        scale = fsum(rectangle_area(rect)*weight for rect,weight in weights)
+        if not scale:
+            raise ValueError(f"The {region} soil region has no exposed ground for displaced material")
+        for rect, weight in weights:
+            yield rect, volume*weight/scale
+
+
+def raise_tiles(tiles, heave):
+    for left,right,back,front,height in tiles:
+        rest = [(left,right,back,front)]
+        for bounds, rise in heave:
+            remaining = []
+            for rect in rest:
+                if overlap := rectangle_overlap(rect,bounds):
+                    yield *overlap,height+rise
+                    remaining.extend(subtract_rectangle(rect,overlap))
+                else:
+                    remaining.append(rect)
+            rest = remaining
+        for rect in rest:
+            yield *rect,height
 
 
 def thermal_erosion(height, passes, cell_size):
