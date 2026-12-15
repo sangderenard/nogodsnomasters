@@ -126,3 +126,13 @@ def test_garage_wall_pushes_earth_where_its_basement_grows():
     displaced = sum(cut["soil_m3"]+cut["stone_m3"] for cut in edited.basement_cuts)
     assert displaced == pytest.approx(.5*footprint_depth*GRADE)
     assert {cut["region"] for cut in edited.basement_cuts} == {"garage-east"}
+
+
+def test_basement_press_stops_at_fixed_lot_or_extends_open_ground():
+    base = HousePlan()
+    lot_limit = dwelling_footprint(base)[1][3]
+    stopped = base.move_wall("clinical_lab","front",30.,expand_lot=False)
+    expanded = base.move_wall("clinical_lab","front",30.)
+    assert dwelling_footprint(stopped)[3] == pytest.approx(lot_limit-3.)
+    assert dwelling_footprint(expanded)[3] == pytest.approx(dwelling_footprint(base)[3]+30.)
+    assert dwelling_footprint(expanded)[1][3] > lot_limit

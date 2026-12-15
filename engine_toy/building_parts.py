@@ -9,7 +9,7 @@ from house_trenches import install_trenches
 from hot_light_parts import fresnel
 from house_config import HousePlan, customize_room
 from house_program import (basement_program, ensuite, front_drive, office_furnishings, vestibule)
-from house_terrain import graded_heights, raise_tiles, surface_heave, yard_tiles
+from house_terrain import TOPSOIL_DEPTH_M, graded_heights, raise_tiles, surface_heave, yard_tiles
 import numpy as np
 from house_lab import dyno_train, lab_rack_row, pit_bounds
 from house_parts import (
@@ -505,7 +505,13 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
                      irrigation_plot=(x + WIDTH + .7, z) if shed_xz is not None else None,
                      basement_cuts=plan.basement_cuts,heave_receivers=receivers)
     if plan.finish_basement:
-        site.document["subsurface"] = plan.subsurface_map(receivers)
+        regions = plan.subsurface_map(receivers)
+        regions["lab-front"]["underground_bounds_m"] = (basement_x,grounds[1],lab_face,lot[3])
+        regions["garage-east"]["underground_bounds_m"] = (grounds[1],lot[1],HOUSE_BACK,lab_face)
+        for region in regions.values():
+            region["layers"] = [{"material":"soil","depth_m":[0.,TOPSOIL_DEPTH_M]},
+                                {"material":"stone","depth_m":[TOPSOIL_DEPTH_M,GRADE]}]
+        site.document["subsurface"] = regions
     site.document["driveway_centerline_xz_m"]=[[x+entry_x,z] for x,z in drive]
     site.document["garden"]=courtyards.document
     white=("house-plaster","house-plaster")

@@ -11,6 +11,7 @@ THERMAL_TRANSFER = 1 / 8
 # These are wall press limits in metres per second.
 PRESS_SPEED = {"loam": .035, "sand": .05, "clay": .018}
 BASEMENT_SOIL_REGIONS = ("lab-front", "garage-east")
+TOPSOIL_DEPTH_M = .60
 
 
 def rectangle_overlap(a, b):
@@ -41,7 +42,7 @@ def excavate(cuts, region, footprint, occupied, floor_to_grade, cavity_m3):
     for bound in (*occupied, *(cut["footprint_m"] for cut in cuts)):
         fresh = [piece for rect in fresh for piece in subtract_rectangle(rect,bound)]
     free_void = max(0.,cavity_m3 - fsum(cut["cavity_m3"] for cut in cuts if cut["region"]==region))
-    topsoil = min(.60,floor_to_grade)
+    topsoil = min(TOPSOIL_DEPTH_M,floor_to_grade)
     result = list(cuts)
     for rect in fresh:
         area = rectangle_area(rect)
