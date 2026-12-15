@@ -1107,6 +1107,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                                           "source":contact["a"],"coil":contact["b"],
                                           "length":sum(edge["route_length_m"] for edge in routes if
                                                        not edge["identity"].endswith("pond_nozzle_feed"))}
+            irrigation=[edge for edge in graph["edges"] if edge.get("circuit_identity")=="pond-irrigation-reuse"]
+            if irrigation:
+                document["pond"]["irrigation"]=[{"source":edge["a"],"target":edge["b"],
+                                                  "bore_m":edge["radius"]*2,
+                                                  "length_m":edge["route_length_m"]} for edge in irrigation]
     if electrical := graph.get("house_electrical"):
         document["house_electrical"] = electrical
         if native_physics:

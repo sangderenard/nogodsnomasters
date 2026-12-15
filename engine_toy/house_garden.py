@@ -209,19 +209,19 @@ def _pond_irrigation(machine,x,z):
     from light_table_parts import _port
 
     prefix="garden.pond.irrigation"
-    intake=(x+1.34,-.20,z)
-    base=(x+2.55,.105,z-.55)
-    suction=(base[0]-.16,base[1],base[2])
-    discharge=(base[0]+.18,base[1],base[2])
+    intake=(x-1.32,-.20,z-.55)
+    base=(x-2.55,.105,z-.83)
+    suction=(base[0]+.16,base[1],base[2])
+    discharge=(base[0]-.18,base[1],base[2])
     screen=cbin._lathe(f"{prefix}.pickup",intake,(0,1,0),
                        [(0,.034),(.018,.064),(.09,.064),(.101,.043)],
                        "stainless-sheet",role="pond-irrigation-pickup",fluid="water")
     _port(screen,"out","water",intake,(0,-1,0),.0254,role="pump-suction")
-    pump=cbin._lathe(f"{prefix}.pump",base,(1,0,0),
+    pump=cbin._lathe(f"{prefix}.pump",base,(-1,0,0),
                      [(-.16,.036),(-.12,.092),(.04,.092),(.08,.065),(.18,.044)],
                      "galvanized-steel",role="pond-irrigation-pump",fluid="water",initial_power=False)
-    _port(pump,"in","water",suction,(-1,0,0),.0254,role="pump-suction")
-    _port(pump,"out","water",discharge,(1,0,0),.0254,role="pump-discharge")
+    _port(pump,"in","water",suction,(1,0,0),.0254,role="pump-suction")
+    _port(pump,"out","water",discharge,(-1,0,0),.0254,role="pump-discharge")
     px,_,pz=base
     machine.parts.extend((screen,pump,_box(f"{prefix}.pad",(px-.23,-.025,pz-.14),
                           (px+.25,.027,pz+.14),"yard-paver",role="pump-pad")))

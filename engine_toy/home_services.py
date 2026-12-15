@@ -205,8 +205,9 @@ def _waterwork(grade,eave,eave_z,bath_origin,garden_meter=None,beds=(),pond=None
     if garden_meter and reuse:
         pickup,pump=reuse
         intake=pickup["ports"][0]["position"]
-        pump_in=next(port["position"] for port in pump["ports"] if port["port_role"]=="pump-suction")
-        pump_out=next(port["position"] for port in pump["ports"] if port["port_role"]=="pump-discharge")
+        inlet,outlet=(next(port for port in pump["ports"] if port["port_role"]==role)
+                      for role in ("pump-suction","pump-discharge"))
+        pump_in,pump_out=inlet["position"],outlet["position"]
         meter_at=garden_meter["reference_position"]
         riser=(meter_at[0]-.63,grade+.44,meter_at[2]+.62)
         cap=cbin._lathe(f"{key}.pond_irrigation_stub",riser,(0,1,0),
@@ -216,8 +217,8 @@ def _waterwork(grade,eave,eave_z,bath_origin,garden_meter=None,beds=(),pond=None
         machine.parts.append(cap)
         suction_depth=grade-.66
         discharge_depth=grade-.78
-        inlet_drop=pump_in[0]-.20
-        outlet_drop=pump_out[0]+.20
+        inlet_drop=pump_in[0]+.20*inlet["direction"][0]
+        outlet_drop=pump_out[0]+.20*outlet["direction"][0]
         routes+=(
             ("pond_reuse_pickup",pickup["identity"],pump["identity"],
              [intake,(intake[0],suction_depth,intake[2]),(inlet_drop,suction_depth,intake[2]),
