@@ -399,6 +399,9 @@ class Server:
         self.spooler = Spooler(self)
         self.workbench_disk = Path(workbench_disk) if workbench_disk is not None else None
         self.panel_orders = {}
+        from slime_chip import chip as slime_chip, equations as slime_equations
+
+        self.wasm_chips = {"slime-core": (slime_chip, slime_equations)}
         self.watchdog = Watchdog(self)
         self.shell = Shell(self)
         for m in manifests:
@@ -575,6 +578,22 @@ class Server:
                                               port=cp.LINK_PORT if port is None else port,wait_s=wait_s)
         self.store.put(f"{directory}/{contract_id}.result.json",json.dumps(programmed.record()))
         return programmed
+
+    def export_wasm(self, key):
+        """Compile a chip from the Fabricator's catalogue to its workbench drive."""
+        from chip_programmer import from_chip
+
+        if key not in self.wasm_chips:
+            raise ValueError("Choose a chip from wasm list")
+        if self.workbench_disk is None:
+            raise ValueError("Attach a Fabricator workbench drive")
+        self.address("programmer")
+        self.net.request("server", "programmer")
+        if not self._up("programmer"):
+            raise ValueError("The chip programmer is powered off")
+        design, equations = self.wasm_chips[key]
+        return self.bus.programmer.compile_wasm(from_chip(design()), equations(),
+                                                self.workbench_disk / "workbench" / "wasm")
 
     def _board_stock(self, name, layout):
         stock = getattr(self.bus,"stock",None)
@@ -796,10 +815,10 @@ class PanelJobController:
         command = split(line)
         if not command:
             return ""
-        if command[0] not in {"help","clear","ls","df","machines","ping","route","jobs","stock","output","board","watch"}:
+        if command[0] not in {"help","clear","ls","df","machines","ping","route","jobs","stock","output","board","watch","wasm"}:
             raise ValueError("Use a Fabricator console command")
         if command == ["help"]:
-            return "ls, df, machines, ping NAME, route NAME, jobs, stock, output, board, watch, clear"
+            return "ls, df, machines, ping NAME, route NAME, jobs, stock, output, board, watch, wasm list, wasm export CHIP, clear"
         if command[0] in {"jobs","stock"} and len(command) > 1:
             raise ValueError("Use the Fabricator job controls to change orders and stock")
         if command[0] in {"ping","route"} and len(command) != 2:
@@ -968,6 +987,7 @@ HELP = [
     "jobs  submit <job>  cancel <id>",
     "watch                    the watchdog: heartbeats, resets",
     "chips                    python chips tried in the programmer",
+    "wasm list | export CHIP  WebAssembly exports on the workbench drive",
     "tick [n]                 run the spooler",
     "backend [sim|wsl D|docker C]",
     "sh <cmd>                 on the backend",
@@ -1015,6 +1035,13 @@ class Shell:
         s = self.server
         if cmd == "help":
             return HELP
+        if cmd == "wasm":
+            if args == ["list"]:
+                return sorted(s.wasm_chips)
+            if len(args) == 2 and args[0] == "export":
+                product = s.export_wasm(args[1])
+                return [f"WebAssembly ready: {product.relative_to(s.workbench_disk).as_posix()}"]
+            raise ValueError("Use wasm list or wasm export CHIP")
         if cmd == "clear":
             return ["\f"]
         if cmd == "history":

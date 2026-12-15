@@ -188,6 +188,64 @@ class Programmer:
         return [replace(source, kind=target, status="programmed", stages=stages, artefact=artefact,
                         origin=source.origin or source.name) for _ in range(n)]
 
+    def compile_wasm(self, source: ChipContract, equations, destination):
+        """Export a scalar SymPy chip with its Turing-generated WebAssembly pinout."""
+        import json
+        from tempfile import TemporaryDirectory
+        from zipfile import ZIP_DEFLATED, ZipFile
+
+        from src.compiler.ssa_wasm_backend import emit_ssa_function_to_wasm
+        from src.compiler.symbolic_equation_compiler import compile_sympy_equations
+
+        if source.kind != "sympy" or source.batch != 1 or any(
+                pin.direction not in ("in", "out") or pin.signal.element != "f64" or
+                pin.signal.lanes != 1 or pin.signal.frame != 1 for pin in source.pins):
+            raise ValueError("WebAssembly export requires a scalar f64 SymPy chip")
+        name = source.settings.get("entry", source.name.replace("-", "_"))
+        if not name.isascii() or not name.isidentifier():
+            raise ValueError("WebAssembly entry must be an ASCII identifier")
+        compiled = compile_sympy_equations(equations, name=name)
+        artifact = emit_ssa_function_to_wasm(compiled.module, compiled.function.name)
+        if not artifact.complete:
+            reason = ", ".join(f"{fault.operation} ({fault.reason})" for fault in artifact.shortfalls)
+            raise ValueError(f"{source.name}: Turing cannot emit WebAssembly for {reason}")
+        inputs, outputs = ({pin.name for pin in source.pins if pin.direction == direction}
+                           for direction in ("in", "out"))
+        if inputs != set(artifact.input_names) or outputs != set(artifact.output_names):
+            raise ValueError(f"{source.name}: WebAssembly ports differ from the board pinout")
+        contract = {
+            "schema": "turing.wasm-scalar-chip.v1",
+            "chip": source.name, "source": source.origin, "entry": artifact.name,
+            "module": f"{name}.wasm", "memory": "memory", "io_base": 0,
+            "encoding": "little-endian f64",
+            "inputs": dict(zip(artifact.input_names, artifact.input_offsets, strict=True)),
+            "outputs": dict(zip(artifact.output_names, artifact.output_offsets, strict=True)),
+            "imports": [{"module": item.module, "name": item.field, "kind": item.kind,
+                         "parameters": item.parameter_types, "results": item.result_types}
+                        for item in artifact.imports],
+        }
+        destination = Path(destination)
+        destination.mkdir(parents=True, exist_ok=True)
+        bundle = destination / f"{name}.zip"
+        with TemporaryDirectory(dir=destination) as work:
+            wat, wasm = artifact.write(work)
+            archive_path = Path(work) / bundle.name
+            with ZipFile(archive_path, "w", compression=ZIP_DEFLATED) as archive:
+                for product in (wasm, wat):
+                    archive.write(product, arcname=product.name)
+                archive.writestr("pinout.json", json.dumps(contract, indent=2) + "\n")
+                archive.writestr("README.txt", (
+                    f"{name}\n\n"
+                    f"Instantiate {wasm.name} with the imports in pinout.json. If the module imports\n"
+                    "turing.turing_validation_error, supply an (i32) -> () function that reports\n"
+                    "the error and aborts the call. Write inputs to the exported memory at the\n"
+                    f"listed byte offsets, call {name}(0), and read the outputs at their offsets.\n"
+                    "All slots hold little-endian IEEE 754 double-precision values.\n"
+                    "The host owns clocks and any state carried from call to call.\n"
+                ) + ("\n" + source.settings["wasm_notes"] if source.settings.get("wasm_notes") else ""))
+            archive_path.replace(bundle)
+        return bundle
+
     def burn(self, source, request=None, extraction_contract=None, *, jobs_dir, nodus_root=None, contract_id,
              port=LINK_PORT, wait_s=600., source_path=None, entry=None, batch=None, source_text=""):
         """Submit this chip's existing LLVM request to the powered Nodus programmer."""
