@@ -1413,6 +1413,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             compute["slime"]["law"] = compile_chip(destination/"slime")
             compute["slime"]["controls"] = CONTROLS
         document["compute_rack"] = compute
+        if tv := compute["video_matrix"].get("tv_video"):
+            display, = (node for node in graph["nodes"]
+                        if node["identity"].rpartition("/")[0] == tv["board"].rpartition("/")[0]
+                        and node.get("display", {}).get("source") == "lab-tv")
+            document["lab_tv"] = _display_pose(display)
         display = next((node for node in graph["nodes"]
                         if node.get("display", {}).get("source") == "light-profiles"), None)
         if display is not None:

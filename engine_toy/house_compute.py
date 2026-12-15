@@ -173,6 +173,8 @@ def phong_renderer():
 
 
 VIDEO_MIXER_UNITS = 2
+LAB_TV_UNITS = 6
+LAB_TV_PIXELS = (640, 360)
 
 
 def video_mixer():
@@ -181,12 +183,13 @@ def video_mixer():
     from video_buffer import FRAME_DESCRIPTOR, buffer_board, matrix_board
 
     name = "video-mixer"
-    mesh, (_, cy), face = rack.rack_chassis(name, "Video Mixer", "Independent Screen and Projector routing.",
+    mesh, (_, cy), face = rack.rack_chassis(name, "Video Mixer", "Independent Screen, Projector and TV routing.",
                                             units=VIDEO_MIXER_UNITS, depth=DEPTH, rated_w=18)
     mesh.parts.append(server_parts._label(f"{name}.legend","VIDEO MIXER",-.065,cy+.029,face+.001,.005))
     for key, label, x, positions in (
-        ("shell_source", "SCREEN", -.122, ("Player","Studio","Map","Slime")),
-        ("projector_source", "PROJECTOR", .101, ("Player","Studio","Map","Slime","Blueprint")),
+        ("shell_source", "SCREEN", -.157, ("Player","Studio","Map","Slime")),
+        ("projector_source", "PROJECTOR", -.030, ("Player","Studio","Map","Slime","Blueprint")),
+        ("tv_source", "TV", .103, ("Player","Studio","Map","Slime","Off")),
     ):
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"control_label":label,
                  "control_role":"switch","control_positions":list(positions)}
@@ -199,6 +202,9 @@ def video_mixer():
             mesh.parts.append(server_parts._label(f"{name}.{key}_{i}",position.upper(),at,cy-.009*(i//2),
                                                  face+.001,.0019))
     matrix = matrix_board(name)
+    tv_dvi = cbin.dvi_d_panel(f"{name}.tv_video",(.069,cy,-DEPTH),(0,0,-1),(0,1,0))
+    tv_dvi[2].attributes.update(lab_tv_dvi="out",face_normal=[0,0,-1])
+    mesh.parts.extend(tv_dvi)
     dvi_parts = cbin.dvi_d_panel(f"{name}.projector_video",(.13,cy,-DEPTH),(0,0,-1),(0,1,0))
     dvi_parts[2].attributes.update(live_video_direction="out",face_normal=[0,0,-1])
     mesh.parts.extend(dvi_parts)
@@ -215,6 +221,30 @@ def video_mixer():
         x = -.144+.064*index
         mesh.parts.append(_box(f"{name}.buffer_{feed}",(x,cy-.005,-.17),(x+.054,cy-.002,-.105),
                                "fr4-laminate", role="circuit-board",pcb_machine=asdict(buffer),video_feed=feed))
+    return mesh
+
+
+def lab_tv():
+    import lcd_display
+    import server_parts
+
+    name = "lab-tv"
+    mesh, (_, y), face = rack.rack_chassis(name, "Lab TV", "DVI-D display for the Video Mixer.",
+                                          units=LAB_TV_UNITS, depth=DEPTH, rated_w=28)
+    parts, lines = lcd_display.lcd_module(name, 0., y+.006, face, pixels=LAB_TV_PIXELS,
+        half=(.176,.099), source="lab-tv", column="video", layout="tft")
+    mesh.parts.extend(parts)
+    mesh.lines.extend(lines)
+    mesh.parts.append(server_parts._label(f"{name}.legend","LAB TV  /  DVI",-.039,y-.116,face+.001,.005))
+    dvi = cbin.dvi_d_panel(f"{name}.video",(.069,y,-DEPTH),(0,0,-1),(0,1,0))
+    dvi[2].attributes.update(lab_tv_dvi="in",face_normal=[0,0,-1])
+    mesh.parts.extend(dvi)
+    receiver = pcb.Chip("receiver", "nodus", (pcb.Pin("video","in",FRAME_DESCRIPTOR),),
+                        source="nodus.canvas_row")
+    design = pcb.Machine(name,[pcb.Board("main",[receiver])],
+                         [pcb.Connector("video","receiver.video",f"{name}.video","dvi-d")])
+    mesh.parts.append(_box(f"{name}.main",(-.145,y-.018,-.20),(.145,y-.015,-.105),
+                           "fr4-laminate",role="circuit-board",pcb_machine=asdict(design)))
     return mesh
 
 
@@ -423,6 +453,7 @@ def compute_rack(gpu_count=3, *, power_drop=None):
             for i in range(gpu_count)]
     phong, phong_board = phong_renderer()
     mixer = video_mixer()
+    tv = lab_tv()
     slime, slime_board = slime_machine.core(DEPTH)
     slime_geo, slime_geo_board = slime_machine.geometry(DEPTH)
     light, light_board = light_machine()
@@ -477,14 +508,14 @@ def compute_rack(gpu_count=3, *, power_drop=None):
 
     return crt_bench.racked_bench(
         "house-compute-rack", "Laboratory compute rack", "Addressed tensor state and native job workers.",
-        5+slime_machine.CORE_UNITS+slime_machine.GEOMETRY_UNITS+LIGHT_UNITS+PHONG_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
+        5+LAB_TV_UNITS+slime_machine.CORE_UNITS+slime_machine.GEOMETRY_UNITS+LIGHT_UNITS+PHONG_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
         [[(board.name, gpu)] for gpu, board in gpus] +
         [[("cpu_worker", cpu)], [("tensor_library", library)], [("phong-renderer",phong)], [("video-mixer",mixer)],
-         [("slime-core",slime)], [("slime-geometry",slime_geo)],
+         [("slime-core",slime)], [("slime-geometry",slime_geo)], [("lab-tv",tv)],
          [("light",light)], [(light_controls.NAME,panel)], [("hdr",hdr)],
          [("hdr_monitors",monitors)]], [],
         rack_style="open", keep_order=True, extras=cords, power_drop=power_drop, aux_strips=("wall",),
-        aux_loads={"video-mixer":0,"slime-core":0,"slime-geometry":0})
+        aux_loads={"video-mixer":0,"slime-core":0,"slime-geometry":0,"lab-tv":0})
 
 
 def installed_compute(graph):
@@ -522,8 +553,13 @@ def installed_compute(graph):
     if slime:
         slime["links"] = [{"jacket":node["identity"], **node["slime_fifo"]}
                           for node in graph["nodes"] if node.get("slime_fifo")]
+    tv_video = next(({"jacket":node["identity"],**node["lab_tv_video"]}
+                     for node in graph["nodes"] if node.get("lab_tv_video")), None)
+    if tv_video:
+        tv_video["board"], = (node["identity"] for node in graph["nodes"]
+                              if node.get("pcb_machine", {}).get("name") == "lab-tv")
     return {"identity": rack, "boards": boards, "links": links, "slime":slime,
-            "video_matrix": {"board":matrix,"buffers":video_buffers,"map_video":map_video,"slime_video":slime_video} if matrix else None,
+            "video_matrix": {"board":matrix,"buffers":video_buffers,"map_video":map_video,"slime_video":slime_video,"tv_video":tv_video} if matrix else None,
             "light_panel": panel,
             "light": {**light["light_ethernet"],
                       "card": light["identity"].rsplit("/", 1)[0] + "/" + light["light_ethernet"]["card"]} if light else None}
