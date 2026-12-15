@@ -355,6 +355,26 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
                                for action in ("lens","focus","iris","back","finder")))
     next(part for part in camera.parts if part.identity == "camera.main").attributes["camera_optics"] = camera_settings
     rows.insert(1, [("geometry_filter", geometry_filter(with_los_selector=geometry_filter_retrofit,serviceable=True))])
+    edit_filter, (_,y), face = rack.rack_chassis("edit-clearance","EDIT CLEARANCE",
+                                               "Property clearance for walls and portable objects",units=1,depth=.16,cooling="passive")
+    edit_filter.parts.append(print_labels.decal("edit-clearance.legend","EDIT CLEARANCE",(-.10,y,face+.001),
+                                               (1,0,0),(0,0,1),.004,ink="pad-white"))
+    from room_edit_rows import machine as edit_machine
+    import ic_parts
+
+    edit_board=_box("edit-clearance.clearance",(-.13,y-.012,-.09),(.04,y-.009,.035),"fr4-laminate",
+                    role="circuit-board",pcb_machine=asdict(edit_machine()),edit_clearance=True)
+    socket,seat=ic_parts.zif("edit-clearance.socket",(-.045,y-.009,-.025),(1.,0.,0.),(0.,1.,0.),
+                             pins=24,locked=False)
+    chip=ic_parts.dip("edit-clearance.program",ic_parts.seat_at(seat,ic_parts.ROW_DIP_PINS),(1.,0.,0.),
+                      (0.,1.,0.),pins=ic_parts.ROW_DIP_PINS,marking="ROOM EDIT")
+    socket[0].attributes["service_chip_socket"]={"board":edit_board.identity,"chip":chip[0].identity,
+                                                 "label":"Room edit card socket"}
+    edit_filter.parts.extend((edit_board,*socket,*chip,
+        _box("edit-clearance.tool-link",(.05,y-.012,-.08),(.13,y-.009,.035),"fr4-laminate",
+             role="circuit-board",wireless="bluetooth"),
+    ))
+    rows.insert(2,[("edit_clearance",edit_filter)])
     # Keep the short front jumpers together below the map server's displays.
     rows.extend(([("switch", switch)],
                  [("patch", rack_network.patch_panel(labels=rack_network.labels(plan), name="house-patch"))],
@@ -362,7 +382,7 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
                  [("terminal", terminal)]))
     rows.append(rows.pop(0))
     return crt_bench.racked_bench("house-resident-rack", "House map and resident rack",
-                                 "The canvas host and resident's body, camera and terminal.", 26, rows, [],
+                                 "The canvas host and resident's body, camera and terminal.", 27, rows, [],
                                  rack_style="open", keep_order=True, power_drop=power_drop,
                                  extras=lambda doc: rack_network.cabling(doc, plan=plan))
 

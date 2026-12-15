@@ -302,9 +302,15 @@ def _inventory_parts(nodes):
         elif label := node.get("portable_label"):
             rest, = (port["position"] for key in groups[scope] for port in nodes[key].get("ports", ())
                      if port["port_role"] == "portable-rest")
+            extent = [(np.asarray(nodes[key]["reference_position"]),
+                       np.asarray(nodes[key]["body_half_extent_m"]) @ np.abs(nodes[key].get("box_axes",np.eye(3))))
+                      for key in groups[scope] if "body_half_extent_m" in nodes[key]]
+            lower = np.min([center-half for center,half in extent],axis=0)
+            upper = np.max([center+half for center,half in extent],axis=0)
             parts.append({"part":name,"label":label,"tool":False,"requires_tool":False,"workpiece":True,
                           "members":groups[scope],"position":node["reference_position"],"normal":[0,0,0],
-                          "rest_origin":rest,"radius":.16})
+                          "rest_origin":rest,"radius":.16,"portable_bounds":[lower.tolist(),upper.tolist()],
+                          "interaction_tool":node.get("interaction_tool","")})
         elif node.get("tool_drive") == "phillips" and node.get("pickable"):
             group = name.rpartition("/")[0] + "/"
             parts.append({"part": name, "label": "Phillips driver", "tool": True,
@@ -406,7 +412,7 @@ def _inventory_parts(nodes):
                 body = nodes[chip]
                 normal = np.asarray(body["box_axes"][2])
                 grip = np.asarray(body["reference_position"]) + normal*(body["body_half_extent_m"][2]+.009)
-                parts.append({"part":key,"label":"Dimmer firmware socket","tool":False,"requires_tool":False,
+                parts.append({"part":key,"label":socket.get("label","Dimmer firmware socket"),"tool":False,"requires_tool":False,
                               "bench_parent":front["identity"],"panel_cover":wrapper["identity"],
                               "chip_board":f"{scope}/{socket['board']}","machine_owner":owner,
                               "members":[name for name in members if name == chip or name.startswith(chip+".")],
@@ -868,9 +874,10 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
            for name in (door["part"],*door.get("members",()),*(n for panel in door.get("panels",()) for n in panel))}
     cabinet_doors = []
     nodes = {node["identity"]:node for node in graph["nodes"]}
-    from house_wall_press import controls
-    press_controls = controls(plan,nodes)
+    from house_wall_geometry import runtime_press, wall_controls
+    press_controls = wall_controls(graph,plan)
     for control in press_controls:
+        control["runtime"]=runtime_press(plan,control)
         poses.update((*control["members"],*control["slabs"],*control["terrain"]))
     inventory_parts = _inventory_parts(nodes)+_workpiece_inventory(nodes)
     garden = _garden_play(nodes, walk, inventory_parts, graph["edges"])
@@ -1037,6 +1044,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if press_controls:
         document["wall_press"] = {"controls":press_controls,"tile":press_tile,
                                   "authoring_inputs":authoring_inputs or {}}
+    if clearance := next((node["identity"] for node in nodes.values() if node.get("edit_clearance")),None):
+        document["edit_clearance"] = clearance
     document["geometry_excluded_labels"] = ["cable"]
     document["rest_work"] = [edge for edge in graph["edges"] if edge.get("rest_work")]
     document["cabinet_doors"] = cabinet_doors

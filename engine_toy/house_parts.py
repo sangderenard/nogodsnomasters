@@ -110,10 +110,10 @@ def _window_wall(machine,name,x0,x1,y0,y1,z,*,style="twin",outside=-1,cutaway_hi
     z0,z1=wall_depth(.015,.06)
     for k,x in enumerate(bars):
         machine.parts.append(_box(f"{machine.identity}.{name}_mullion_{k}",(x-bar/2,sill,z0),
-                                  (x+bar/2,head,z1),"white-stucco"))
+                                  (x+bar/2,head,z1),"white-stucco",role="window-frame"))
     for k,y in enumerate((sill,head)):
         machine.parts.append(_box(f"{machine.identity}.{name}_frame_{k}",(a-bar/2,y-bar/2,z0),
-                                  (b+bar/2,y+bar/2,z1),"white-stucco"))
+                                  (b+bar/2,y+bar/2,z1),"white-stucco",role="window-frame"))
     z0,z1=wall_depth(.031,.037)
     for k,(l,r) in enumerate(zip(bars,bars[1:])):
         machine.parts.append(_box(f"{machine.identity}.{name}_glazing_{k}",

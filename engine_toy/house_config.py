@@ -1,7 +1,7 @@
 """Serializable dimensions, finishes and furnishings for the studio house."""
 from dataclasses import asdict, dataclass, field, replace
 import json
-from math import copysign, fsum, isfinite, radians
+from math import fsum, isfinite, radians
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
@@ -9,7 +9,7 @@ from tempfile import NamedTemporaryFile
 import numpy as np
 
 from house_parts import WINDOW_STYLES, bed, bookcase, dining_table
-from house_terrain import BASEMENT_SOIL_REGIONS, PRESS_SPEED, excavate, rectangle_area
+from house_terrain import BASEMENT_SOIL_REGIONS, PRESS_SPEED, rectangle_area
 from light_table_scene import Placement, compose, yaw
 from modular_assembly import AssembledMachine
 from studio_materials import BRIDGE
@@ -22,17 +22,6 @@ ROOM_SHELLS = {"bathroom","kitchen","living_room","bedroom_west","bedroom_east",
                "rumpus_room","clinical_lab","cellar","office","vestibule","master_bath"}
 FURNISHABLE = ROOM_SHELLS|{"photo_studio","dark_studio"}
 LABEL = re.compile(r"[a-z][a-z0-9_-]*\Z")
-MOVABLE_WALLS = {
-    ("kitchen", "east"): "kitchen_width",
-    ("living_room", "east"): "living_width",
-    ("garage", "east"): "garage_width",
-    ("vestibule", "front"): "vestibule_depth",
-    ("clinical_lab", "front"): "lab_extension_m",
-}
-SHARED_WALLS = {"kitchen_width":"living_width", "living_width":"stair_width"}
-PRESS_REGION = {"garage_width":"garage-east","lab_extension_m":"lab-front"}
-WALL_MINIMUMS = {"kitchen_width":3.23,"living_width":4.65,"garage_width":3.8,"vestibule_depth":2.20,
-                 "lab_extension_m":4.}
 
 
 @dataclass(frozen=True)
@@ -68,6 +57,8 @@ class HousePlan:
     subsurface_regions: dict = field(default_factory=dict)
     basement_cuts: tuple = ()
     basement_voids: tuple = ()
+    wall_edits: tuple = ()
+    wall_excavation: dict = field(default_factory=dict)
     garden_programmer: str = "wall"
     garden_slots: int = 20
     garden_cards: tuple = (1,)
@@ -123,6 +114,11 @@ class HousePlan:
         for left,right,back,front in self.basement_voids:
             if not (all(isfinite(x) for x in (left,right,back,front)) and left<right and back<front):
                 raise ValueError("Invalid saved basement void")
+        for edit in self.wall_edits:
+            room,sep,face=edit["wall"].partition("/")
+            if not (sep and LABEL.fullmatch(room) and face in {"west","east","rear","front"}
+                    and isfinite(edit["distance_m"])):
+                raise ValueError("A saved wall edit needs a room face and finite distance")
         if self.garden_programmer not in {"none", "shelf", "wall"}:
             raise ValueError("The garden programmer mount is none, shelf or wall")
         if type(self.garden_slots) is not int or not 1 <= self.garden_slots <= 20:
@@ -172,79 +168,14 @@ class HousePlan:
                 pending.unlink(missing_ok=True)
 
     def move_wall(self, room, face, distance_m, *, expand_lot=True, elapsed_s=None):
-        """Apply a signed wall press, optionally advancing its regional speed limit."""
-        dimension = MOVABLE_WALLS.get((room, face))
-        if dimension is None:
-            raise ValueError(f"The {room} {face} wall has no movable dimension")
-        if not isfinite(distance_m) or (elapsed_s is not None and (not isfinite(elapsed_s) or elapsed_s<0)):
-            raise ValueError("A wall press requires a finite distance and nonnegative elapsed time")
-        if dimension=="lab_extension_m" and not self.finish_basement:
-            raise ValueError("The clinical lab needs a finished basement")
-        if dimension in SHARED_WALLS and distance_m>0:
-            # The two room interiors meet at their shared partition.
-            return self
+        from building_parts import studio_house
+        from house_wall_geometry import press_wall, wall_controls
 
-        from building_parts import GRADE, basement_footprints, dwelling_footprint
-        from house_parts import HOUSE_FRONT
-
-        region = PRESS_REGION.get(dimension) if self.finish_basement else None
-        if elapsed_s is not None:
-            profile = self.subsurface_regions.get(region,{}).get("profile","loam")
-            distance_m = copysign(min(abs(distance_m),PRESS_SPEED[profile]*elapsed_s),distance_m)
-        if not distance_m:
-            return self
-        old_grounds,old_lot,basement_split,old_lab_face = dwelling_footprint(self)
-        previous = old_lab_face-HOUSE_FRONT if dimension=="lab_extension_m" else getattr(self,dimension)
-        if dimension=="lab_extension_m" and previous<4.:
-            raise ValueError("The clinical lab front press needs the annex service aisle")
-        minimum = min(previous,WALL_MINIMUMS[dimension])
-        if face=="east":
-            for item in self.items.get(room,()):
-                minimum = max(minimum,max(node["reference_position"][0]+_box_reach(node)[0]
-                              for node in _placed_furniture(item)["nodes"]))
-        value = max(min(minimum,previous),previous+distance_m)
-        changes = {dimension: value}
-        if adjacent := SHARED_WALLS.get(dimension):
-            changes[adjacent] = getattr(self,adjacent)+previous-value
-            if dimension=="living_width":
-                changes["basement_split_m"] = basement_split
-
-        west,east,rear,front = self.setbacks_m
-        if dimension=="vestibule_depth" and value+.30>front:
-            if expand_lot:
-                front = value+.30
-            else:
-                changes[dimension] = front-.30
-        if dimension=="garage_width" and value>previous:
-            needed = value-previous
-            if not expand_lot:
-                needed = min(needed,east-.22)
-                changes[dimension] = previous+needed
-            east = max(.22,east-needed)
-        if dimension=="lab_extension_m" and HOUSE_FRONT+value+3.>old_lot[3]:
-            if expand_lot:
-                front += (HOUSE_FRONT+value+3.-old_lot[3])/(1.+.54*(self.lot_depth_scale-1.))
-            else:
-                changes[dimension] = old_lot[3]-3.-HOUSE_FRONT
-        changes["setbacks_m"] = (west,east,rear,front)
-        plan = replace(self,**changes)
-        if region is None or changes[dimension]==previous:
-            return plan
-        old_footprint = basement_footprints(self)
-        if changes[dimension]<previous:
-            voids = tuple(dict.fromkeys((*map(tuple,self.basement_voids),*old_footprint)))
-            return replace(plan,basement_voids=voids)
-
-        (_,right,_,_),_,left,new_lab_face = dwelling_footprint(plan)
-        if region=="lab-front":
-            sweeps = [(left,right,old_lab_face,new_lab_face)]
-        else:
-            sweeps = [(old_grounds[1],right,back,front) for _,_,back,front in old_footprint]
-        cuts = self.basement_cuts
-        capacity = self.subsurface_regions.get(region,{}).get("cavity_m3",0.)
-        for sweep in sweeps:
-            cuts = excavate(cuts,region,sweep,(*old_footprint,*self.basement_voids),GRADE,capacity)
-        return replace(plan,basement_cuts=cuts)
+        target = next((wall for wall in wall_controls(studio_house(plan=self).document,self)
+                       if wall["key"]==f"{room}/{face}"),None)
+        if target is None:
+            raise ValueError(f"No editable {face} wall on {room}")
+        return press_wall(self,target,distance_m,elapsed_s=elapsed_s)[0]
 
     def subsurface_map(self, receivers):
         regions = {}
@@ -288,16 +219,21 @@ class HousePlan:
         if not expand_room:
             return plan
 
-        dimension = MOVABLE_WALLS.get((room, "east"))
-        if dimension is None:
-            return plan
-        width = getattr(plan, dimension)
+        from building_parts import studio_house
+        from house_wall_geometry import press_wall, wall_controls
+
+        target = next((wall for wall in wall_controls(studio_house(plan=self).document,self)
+                       if wall["key"]==f"{room}/east"),None)
+        if target is None:
+            raise ValueError(f"No adjustable east boundary for {room}")
+        bounds = target["footprint"]
+        width = bounds[1]-bounds[0]
         nodes = _placed_furniture(furniture)["nodes"]
-        right = max(node["reference_position"][0] + _box_reach(node)[0] for node in nodes)
+        right = max(node["reference_position"][0]+_box_reach(node)[0] for node in nodes)
         if right <= width:
             return plan
-        expanded = plan.move_wall(room,"east",right-width)
-        if getattr(expanded,dimension)+1e-9<right:
+        expanded, distance = press_wall(plan,target,right-width)
+        if width+distance+1e-9<right:
             raise ValueError(f"The {room} east wall meets another room; {name} does not fit there")
         return expanded
 
@@ -334,7 +270,10 @@ def customize_room(placement, plan):
         placed = _placed_furniture(item)
         width, height, depth = room["size_m"]
         back = room["back_m"]
-        lower, upper = np.array((0., 0., back)), np.array((width, height, back + depth))
+        delta = {face:sum(edit["distance_m"] for edit in plan.wall_edits if edit["wall"]==f"{name}/{face}")
+                 for face in ("west","east","rear","front")}
+        lower = np.array((-delta["west"],0.,back-delta["rear"]))
+        upper = np.array((width+delta["east"],height,back+depth+delta["front"]))
         for node in placed["nodes"]:
             center = np.asarray(node["reference_position"])
             reach = _box_reach(node)
