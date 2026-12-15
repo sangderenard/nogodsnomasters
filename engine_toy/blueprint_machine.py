@@ -7,9 +7,12 @@ import numpy as np
 
 import cable_factory
 import connector_bin as cbin
+import ic_parts
 import pcb
 import print_labels
-from house_trenches import floor_service_route
+import structural_rows
+from house_trenches import FLOOR_LANES, floor_service_route
+from geometry_feed import REGION_BYTES, REGION_PAYLOAD, SERVICES, placed_ports
 from light_table_parts import _contact, _machine
 from light_table_scene import Placement, compose
 from room_parts import _box
@@ -20,8 +23,8 @@ PIXELS = (3840, 2160)
 FIBER = pcb.Signal("i64", 1, 1, 60, "AbstractTensor")
 
 
-def fiber_port(machine, name, at, normal, purpose):
-    parts = cbin.lc_adapter(f"{machine.identity}.{name}", at, normal, (0, 1, 0), caps=False)
+def fiber_port(machine, name, at, normal, purpose, *, identity=None):
+    parts = cbin.lc_adapter(identity or f"{machine.identity}.{name}", at, normal, (0, 1, 0), caps=False)
     # Use the actual port face, independent of the adapter body's inset.
     parts[0].attributes.update(blueprint_fiber=purpose)
     parts[1].attributes.update(fiber_face=purpose, face_normal=list(normal))
@@ -120,6 +123,24 @@ def blueprint_machine():
     fiber_port(machine, "bounds", (.37,.53,-.38), (0,0,-1), "desk_bounds")
     fiber_port(machine, "backup", (.41,.53,-.38), (0,0,-1), "desk_backup")
     video_port(machine, (.22,.54,-.38), (0,0,-1), "out")
+    # Front-access sockets fit below the control rail and clear the projection beam.
+    panel = box("structural_panel", (-.233,.842,.294), (.233,1.008,.317), "black_anodize",
+                role="expansion-panel")
+    machine.lines.append(_contact(f"{name}.structural_panel_mount", panel.identity, f"{name}.control_rail"))
+    for stage, x in zip(structural_rows.STAGES, (-.12,.12), strict=True):
+        prefix = f"{name}.structure_{stage}"
+        carrier = box(f"structure_{stage}.board", (x-.084,.869,.317), (x+.084,.968,.320),
+                      "fr4-laminate", role="circuit-board", pcb_machine=asdict(structural_rows.board(stage)),
+                      blueprint_structural_socket=stage)
+        socket, seat = ic_parts.zif(f"{prefix}.socket", (x,.912,.320), pins=24, locked=False)
+        card = ic_parts.dip(f"{prefix}.insert", ic_parts.seat_at(seat, ic_parts.ROW_DIP_PINS),
+                            pins=ic_parts.ROW_DIP_PINS, marking=stage.upper())
+        socket[0].attributes["exposed_chip_socket"] = {
+            "board": carrier.identity, "chip": card[0].identity, "label": f"Blueprint {stage} socket",
+        }
+        machine.parts.extend((*socket, *card, print_labels.decal(
+            f"{prefix}.label", stage.upper(), (x,.983,.317), (1,0,0), (0,0,1), .009, ink="pad-white")))
+        machine.lines.append(_contact(f"{prefix}.carrier_mount", panel.identity, carrier.identity))
     return machine
 
 
@@ -174,6 +195,8 @@ def install_fiber(document):
     a, b = (endpoints[name] for name in ("blueprint", "walk_collide"))
     trench = "trench_contract" in document
     trench_runs = 0
+    geometry_links={f"geometry_{service}":service for service in SERVICES}
+    geometry_ports=placed_ports(nodes)
 
     def plug(name, side, at, axis, target):
         parts = cbin.lc_plug(f"{name}.{side}",at,axis,(0,1,0),duplex=True)
@@ -182,7 +205,7 @@ def install_fiber(document):
             part.attributes["service_cable"] = name
         machine.parts.extend(parts)
 
-    def cord(name, ends, at, thru, *, in_trench=False):
+    def cord(name, ends, at, thru, *, in_trench=False, updates=None):
         nonlocal trench_runs
         left, right = [np.asarray(p, dtype=float) for p in at]
         if in_trench and trench:
@@ -190,10 +213,27 @@ def install_fiber(document):
             offset = (trench_runs%9-4)*.005
             trench_runs += 1
             thru = floor_service_route(document,entry,exit,"data",lane_offset_m=offset)
+        raceway="floor-trench.data" if in_trench and trench else None
+        if updates and trench and (lab := document["rooms"].get("clinical_lab")) and document.get("site"):
+            start,end=thru
+            lane=SERVICES.index(updates["service"])
+            trench_z,trench_y,*_=FLOOR_LANES["data"]
+            offset=(lane-1)*.007
+            exterior_x=lab["at_m"][0]+lab["size_m"][0]+.36+lane*.035
+            exit=(exterior_x,trench_y,trench_z+offset)
+            burial=document["site"]["grade_y_m"]-.42-lane*.035
+            yard=[exit,(exterior_x,burial,exit[2]),(exterior_x,burial,end[2]),
+                  (end[0],burial,end[2]),end]
+            thru=[*floor_service_route(document,start,exit,"data",lane_offset_m=offset),*yard[1:]]
+            duct_pts=cable_factory._fillet(yard[:-1]+[np.asarray(end)-[0,.075,0]],.035)
+            machine.parts.append(cbin._tube(f"{name}.yard_duct",duct_pts,.011,"pvc-pipe-blue",
+                                           role="optical-fiber-conduit",service_layer="data"))
+            raceway="yard-geometry-data"
         points = cable_factory._fillet([left, *thru, right], .035)
+        optical={"from":ends[0],"to":ends[1],"transport":"nodus-fifo","duplex":True}
+        if updates: optical["updates"]=updates
         machine.parts.append(cbin._tube(name, points, .0023, "fibre-aqua", role="optical-fiber",
-            service_cable=name, service_raceway="floor-trench.data" if in_trench and trench else None,
-            optical_fiber={"from": ends[0], "to": ends[1], "transport": "nodus-fifo", "duplex": True}))
+            service_cable=name, service_raceway=raceway, optical_fiber=optical))
 
     contact = []
     for role, n in (("blueprint", a), ("walk", b)):
@@ -215,6 +255,7 @@ def install_fiber(document):
         ("resident_service_response", "bridge_response", "resident_service_response"),
         ("ai_control", "ai_walk", "game_io_ai_in"),
         ("ai_receiver", "game_io_ai_out", "walk_ai"),
+        *((f"geometry_{service}",f"geometry_{service}_out",f"geometry_{service}_in") for service in SERVICES),
     )):
         if start not in endpoints or end not in endpoints:
             continue
@@ -223,11 +264,19 @@ def install_fiber(document):
         for suffix, node in (("tx", left), ("rx", right)):
             seat, axis = np.asarray(node["reference_position"]), np.asarray(node["face_normal"])
             plug(name,suffix,seat,axis,node["identity"])
-            reach={"ai_control":.118,"ai_receiver":.145}.get(name,.105+.024*index)
+            reach=.118 if name in geometry_links else {"ai_control":.118,"ai_receiver":.145}.get(name,.105+.024*index)
             leads.append((seat + .027*axis, seat + reach*axis))
         (p, via_p), (q, via_q) = leads
+        updates=None
+        if name in geometry_links:
+            publisher,out=geometry_ports.get(left["identity"],(None,None))
+            receiver,inp=geometry_ports.get(right["identity"],(None,None))
+            if out!="out" or inp!="in":
+                raise ValueError(f"{name}: expected a wired geometry snapshot publisher and receiver")
+            updates={"service":geometry_links[name],"slots":1,"keep":1,"bytes":REGION_BYTES,
+                     "payload":REGION_PAYLOAD,"publisher":publisher,"receiver":receiver}
         cord(name,(left["identity"],right["identity"]),(p,q),(via_p,via_q),
-             in_trench=start.startswith("desk_"))
+             in_trench=start.startswith("desk_"),updates=updates)
 
     # Mount a patch point behind the laboratory rack. Rack rooms without an
     # optical switch get passive wall drops.
@@ -272,9 +321,10 @@ def install_fiber(document):
     document["edges"].extend(add["edges"])
     for n in add["nodes"]:
         if line := n.get("optical_fiber"):
+            updates=line.get("updates",{})
             document["edges"].append({"identity": n["identity"]+".link", "a": line["from"], "b": line["to"],
                 "constraint": "flexible-cable", "transport_domain": "optical", "in_view": False,
-                "jacket": n["identity"]})
+                "jacket": n["identity"], **updates})
 
 
 def install_projection_cable(document):

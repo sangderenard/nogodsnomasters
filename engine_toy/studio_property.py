@@ -920,12 +920,21 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 write(board,face_dir/revision)
     plan = plan or HousePlan()
     graph=studio_house(cable_paths=cable_paths,sheet_panels=flat_cuts,rear_draft=draft,plan=plan).build_graph()
+    from aquarium_parts import POND_SECTION_ID, append_aquarium_walk, install_pond_aquarium, pond_aquarium_survey
+
+    aquarium_layout=None
+    if any(node.get("part_role")=="pond-floor" for node in graph["nodes"]):
+        aquarium_layout=pond_aquarium_survey(graph)
+    if plan.pond_aquarium:
+        aquarium_layout=install_pond_aquarium(graph,plan.pond_aquarium)
     walk=house_walk(graph)
+    if plan.pond_aquarium:
+        append_aquarium_walk(graph,walk,POND_SECTION_ID,approach_zone="east_courtyard")
     avatar=human_form().build_graph()
     poses={name for link in walk["connections"] if (door:=link.get("door"))
            for name in (door["part"],*door.get("members",()),*(n for panel in door.get("panels",()) for n in panel))}
     poses.update(node["identity"] for node in graph["nodes"]
-                 if node.get("part_role") in {"pond-water","pond-jet","pond-float-ball"})
+                 if node.get("part_role") in {"pond-water","pond-jet","pond-float-ball","pond-floor"})
     poses.update(node["identity"] for node in graph["nodes"] if node.get("memory_bay") or node.get("ai_receiver"))
     cabinet_doors = []
     nodes = {node["identity"]:node for node in graph["nodes"]}
@@ -1119,6 +1128,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
     plan.save(destination / "house-plan.json")
     document["house_plan"] = "house-plan.json"
+    if aquarium_layout:
+        document["pond_aquarium_layout"]={**aquarium_layout,"installed":bool(plan.pond_aquarium)}
     if press_controls:
         document["wall_press"] = {"controls":press_controls,"tile":press_tile,
                                   "authoring_inputs":authoring_inputs or {},
@@ -1150,6 +1161,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             document["placements"] = [row for row in placements if row[3] not in shop_bays]
     pond_controls={node["pond_control"]:node["reference_position"] for node in nodes.values() if "pond_control" in node}
     if native_physics and pond_controls:
+        from excavation_water import compile_excavation_water
         from pond_rows import factory_kernels
         from engine_cycle_sim import BUTTERFLY_MAX_ANGLE_DEG
 
@@ -1166,6 +1178,23 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                               "boards":{node["pond_socket"]:node["identity"]
                                         for node in nodes.values() if "pond_socket" in node},
                               "kernels":factory_kernels(destination/"native")}
+            floor=next(node for node in nodes.values() if node.get("part_role")=="pond-floor")
+            center=np.asarray(floor["reference_position"],float)
+            center[1]+=max(axial*floor["lathe_axis"][1] for axial,_ in floor["lathe_profile_m"])
+            dimensions=(8,8,8)
+            spacing=.60
+            origin=center-spacing*np.asarray((dimensions[0]/2,dimensions[1],dimensions[2]/2))
+            document["pond_excavation"]={
+                "site":1, "floor_part":floor["identity"], "origin":origin.tolist(), "dimensions":dimensions,
+                "spacing":spacing, "center":center.tolist(), "intake_radius":1.65, "pore_fraction":.46,
+                "spill_steps":16, "terrain_strength_pa":18000.,
+                "laws":compile_excavation_water(destination/"native"),
+            }
+            spill=next((node for node in nodes.values() if node.get("pond_spill_control")),None)
+            if spill:
+                face=np.asarray(spill["reference_position"])+np.asarray(spill["lathe_axis"])*max(
+                    axial for axial,_ in spill["lathe_profile_m"])
+                document["pond_excavation"]["spill_control"]={"part":spill["identity"],"position":face.tolist()}
             clock=next((node for node in nodes.values() if node.get("pond_clock_input")),None)
             if clock:
                 face=np.asarray(clock["reference_position"])+np.asarray(clock["box_axes"][2])*clock["body_half_extent_m"][2]
@@ -1401,6 +1430,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             "controls": [{"action": node["blueprint_control"], "center": node["reference_position"],
                           "half": node["control_half_m"]} for node in graph["nodes"] if node.get("blueprint_control")],
         }
+        desk_scope = source["identity"].rpartition("/")[0]
+        structural_cards = {node["blueprint_structural_socket"]: node["identity"] for node in graph["nodes"]
+                            if node.get("blueprint_structural_socket") and node["identity"].rpartition("/")[0] == desk_scope}
+        if structural_cards:
+            document["blueprint_machine"]["structural_cards"] = structural_cards
         video, = (n["dvi_video"] for n in graph["nodes"] if n.get("dvi_video"))
         projector, = (n for n in graph["nodes"] if n.get("pcb_machine", {}).get("name") == "ceiling-projector")
         lens, = (n for n in graph["nodes"] if n.get("wall_projector"))

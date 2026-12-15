@@ -27,6 +27,13 @@ The local branches are `codex/power-room-scene-followup` in `nogodsnomasters`, `
 
 The earlier house work includes general room editing, supported floor and wall placement with a gimbal, basement excavation through authored terrain, the pond controls, and the garden simulation cards. Remaining work includes multiple independent openings on one face, broader underground terrain and material editing, placement coverage for more machines, and connecting the remaining analog and backup power models. The older work lists below retain the individual machine and rendering tasks.
 
+## Pond terrain and aquarium
+
+- Geometry sends complete region snapshots over separate optical links to the pond water controller, irrigation meter, and soil wheelbarrow. Each one-slot FIFO evicts its oldest packet when full and each native receiver takes the newest delivery. The standalone check exercised all three paths.
+- The pond liner opens to the equipped shovel. Water travels to neighboring cells as space opens, wets the soil, and can bring material down into the excavation. The test observed 27 wet cells and one cell of slumped soil while conserving water and dry soil plus dug spoil. A cold reopen retained the liner opening, spoil, and moisture. The pond's SPILL selector offers Hold, Limited, and Open settings.
+- The Blueprint Desk has physical Structural Integrity and Breakage sockets. Both cards compiled through Turing and ran in the Nodus scheduler. The aquarium installation checks excavated clearances and measured load through the installed cards. The first section is a cylindrical viewing chamber with a movable porthole hatch, dry stairs to the courtyard, and an attachment plane for a later section. The standalone walk-through used a pre-excavated save with the section already installed. It descended the stairs, opened the hatch, and entered a chamber that stayed dry.
+- The Fountain 3D parametric SDF ran as a callable native product and in a small Vulkan dispatch. A separate particle-to-volume probe conserved the deposited volume on a 64-cell grid. Measure the combined cost in the pond before adding an optional wheelbarrow dust card for temporary motion effects along surfaces.
+
 ## December 11 handoff
 
 Answer to `HANDOFF_CLOUD_TO_LOCAL.md` (your branch `claude/great-wright-fv56a8`, c4c3a05/caa997a). From here on

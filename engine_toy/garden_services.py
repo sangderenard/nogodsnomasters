@@ -29,6 +29,8 @@ WEATHER_CARDS = {
 
 def soil_wheelbarrow():
     from dataclasses import asdict
+    from blueprint_machine import fiber_port
+    from geometry_feed import receiver_part
     import ic_parts
     from soil_profile_rows import board
 
@@ -59,6 +61,9 @@ def soil_wheelbarrow():
                           "yard-subsoil",role="loose-soil",garden_load=True))
     machine.parts.append(_box("soil-wheelbarrow.card_panel",(-.16,.62,.435),(.16,.76,.49),
                               "black-nylon",role="wheelbarrow-card-panel"))
+    machine.parts.append(receiver_part("soil-wheelbarrow.geometry-board","soil-wheelbarrow.geometry_updates",
+                                       "soil",(.063,.641,.446),(.142,.714,.451)))
+    fiber_port(machine,"geometry_updates",(.112,.675,.435),(0,0,-1),"geometry_soil_in")
     for slot in range(4):
         x = -.111+slot*.074
         identity = f"soil-wheelbarrow.slot_{slot+1}"
@@ -75,6 +80,9 @@ def soil_wheelbarrow():
 
 
 def irrigation_meter():
+    from blueprint_machine import fiber_port
+    from geometry_feed import receiver_part
+
     machine = _machine("irrigation-meter", "Irrigation water meter", "Inline regulator, pulse meter and isolation valve.")
     body = _box("irrigation-meter.body", (-.18,-.08,-.048), (.18,.08,.048), "galvanized-steel", role="water-meter",
                 garden_control="water-meter", rated_l_s=.19, regulated_kpa=120., fluid="water", fluid_volume_l=.12)
@@ -85,7 +93,10 @@ def irrigation_meter():
         _box("irrigation-meter.register", (-.066,-.014,.057), (.089,.023,.061), "black-nylon", role="water-meter-register"),
         cbin._tube("irrigation-meter.valve", [(-.11,.065,.076),(-.11,.16,.076)], .018,
                    "cable-band-red",role="isolation-valve"),
+        receiver_part("irrigation-meter.geometry-board","irrigation-meter.geometry_updates",
+                      "irrigation",(-.125,-.045,-.035),(-.051,.027,-.031)),
     ))
+    fiber_port(machine,"geometry_updates",(-.086,0,-.048),(0,0,-1),"geometry_irrigation_in")
     return machine
 
 

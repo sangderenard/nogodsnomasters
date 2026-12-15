@@ -103,6 +103,9 @@ def main():
                     raise ValueError("Expected a wall construction work order")
                 work=project_wall(original,walls.values(),request)
                 accepted=True
+            elif command=="aquarium":
+                work=original.install_pond_aquarium(json.loads(line.partition(" ")[2]))
+                accepted=True
             else:
                 raise ValueError("Expected a released wall press")
             if accepted:

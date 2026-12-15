@@ -50,10 +50,12 @@ def _device(identity, label, units, colour, **network_options):
     return machine
 
 
-def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="standard", extensions=()):
+def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="standard", extensions=(),
+                signals=None):
     from blueprint_machine import FIBER, fiber_port
     name = machine.identity
-    chip = pcb.Chip("native", "nodus", tuple(pcb.Pin(pin, flow, FIBER) for pin, flow, _ in ports)+tuple(settings),
+    chip = pcb.Chip("native", "nodus", tuple(pcb.Pin(pin, flow, (signals or {}).get(pin,FIBER))
+                                             for pin, flow, _ in ports)+tuple(settings),
                     source=tool, settings={"prototype": True})
     traces = []
     for extension in extensions:
@@ -296,6 +298,7 @@ def _map_console(server):
 
 def geometry_filter(*, with_los_selector=False, serviceable=False):
     from emissive_importance import chip_design
+    from geometry_feed import REGION_SNAPSHOT, SERVICES
 
     geometry, (_, y), face = rack.rack_chassis("geometry-filter", "GEOMETRY FILTER", "View frustum and exposure planner",
                                            units=2, depth=.22)
@@ -344,8 +347,10 @@ def geometry_filter(*, with_los_selector=False, serviceable=False):
     back = next(part for part in geometry.parts if part.attributes.get("hull") == "back-panel")
     _view_board(geometry, "nodus.studio.geometry.filter", (("bounds","in","filter_bounds"),
                 ("pose","in","filter_pose"),("view","in","filter_view"),("plan","out","filter_plan"),
-                ("override","out","filter_override")),
+                ("override","out","filter_override"),
+                *((f"{service}_updates","out",f"geometry_{service}_out") for service in SERVICES)),
                 y, back.position[2]-back.half_extent_m[2], panel=inputs, extensions=(chip_design(),),
+                signals={f"{service}_updates":REGION_SNAPSHOT for service in SERVICES},
                 settings=tuple(pcb.Pin(name,"state",pcb.Signal("i64",1,1,60.,description))
                                for (name,_),description in zip(inputs,descriptions,strict=True)))
     return geometry

@@ -62,6 +62,7 @@ class HousePlan:
     wall_edits: tuple = ()
     wall_excavation: dict = field(default_factory=dict)
     door_openings: dict = field(default_factory=dict)
+    pond_aquarium: dict = field(default_factory=dict)
     garden_programmer: str = "wall"
     garden_slots: int = 20
     garden_cards: tuple = (1,)
@@ -127,6 +128,10 @@ class HousePlan:
 
             for wall, opening in self.door_openings.items():
                 validate_opening(wall, opening)
+        if self.pond_aquarium:
+            from aquarium_parts import pond_aquarium_options
+
+            pond_aquarium_options(self.pond_aquarium)
         if self.garden_programmer not in {"none", "shelf", "wall"}:
             raise ValueError("The garden programmer mount is none, shelf or wall")
         if type(self.garden_slots) is not int or not 1 <= self.garden_slots <= 20:
@@ -212,6 +217,13 @@ class HousePlan:
         else:
             cards.discard(slot)
         return replace(self, garden_cards=tuple(sorted(cards)))
+
+    def install_pond_aquarium(self, request):
+        from aquarium_parts import pond_aquarium_options
+
+        if self.pond_aquarium:
+            raise ValueError("The surveyed pond chamber is already installed")
+        return replace(self,pond_aquarium=pond_aquarium_options(request))
 
     def place_furniture(self, room, name, machine, at_m, yaw_deg, *, expand_room=False, world_space=False):
         if world_space and expand_room:

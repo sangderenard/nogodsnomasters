@@ -231,8 +231,8 @@ def _pond(machine,x,z):
     center=(x,-.367,z)
     axis=(0,1,0)
     machine.parts.extend((
-        cbin._lathe("garden.pond.basin",center,axis,[(0,0),(0,1.94),(.26,2.10),(.35,2.16),
-                    (.35,1.88),(.24,1.81),(.07,1.64),(.07,0)],"reference-gray",
+        cbin._lathe("garden.pond.basin",center,axis,[(0,1.64),(0,1.94),(.26,2.10),(.35,2.16),
+                    (.35,1.88),(.24,1.81),(.07,1.64),(0,1.64)],"reference-gray",
                     segments=56,role="pond-basin",home_module="garden-pond"),
         cbin._lathe("garden.pond.floor",(x,-.285,z),axis,[(0,0),(0,1.69),(.028,1.69),(.028,0)],
                     "bath-tile",segments=52,role="pond-floor"),
@@ -240,6 +240,8 @@ def _pond(machine,x,z):
                     "garden-water",segments=56,role="pond-water",fluid="water",fluid_volume_l=2100.),
     ))
     from dataclasses import asdict
+    from blueprint_machine import fiber_port
+    from geometry_feed import add_receiver
     import ic_parts
     import print_labels
     from pond_rows import board
@@ -262,11 +264,24 @@ def _pond(machine,x,z):
     machine.parts.extend(clock)
     machine.parts.append(print_labels.decal("garden.pond.clock_label","CLOCK IN",
                         (clock_at[0]-.028,clock_at[1]-.021,clock_at[2]),(1,0,0),(0,0,1),.005))
+    spill_at=(at[0]-.02,.786,at[2]+.111)
+    machine.parts.append(cbin._lathe("garden.pond.spill_selector",spill_at,(0,0,1),
+                         [(0,0),(0,.018),(.006,.018),(.012,.014),(.018,.014),(.018,0)],
+                         "cable-band-blue",role="pond-spill-selector",pond_spill_control=True))
+    machine.parts.append(print_labels.decal("garden.pond.spill_label","SPILL",
+                        (spill_at[0],spill_at[1]-.029,spill_at[2]),(1,0,0),(0,0,1),.006,ink="pad-black"))
     for index,stage in enumerate(("water","pipe","valve")):
         identity=f"garden.pond.{stage}"
         sx=at[0]+(index-1)*.13
+        design=board(stage)
+        controls={"pond_socket":stage}
+        if stage=="water":
+            add_receiver(design,"garden.pond.geometry_updates","pond")
+            fiber_port(machine,"geometry_updates",(at[0]-.14,.75,at[2]-.11),(0,0,-1),"geometry_pond_in",
+                       identity="garden.pond.geometry_updates")
+            controls["geometry_receiver"]="pond"
         circuit=_box(identity+".board",(sx-.054,.50,at[2]+.109),(sx+.054,.74,at[2]+.116),
-                     "fr4-laminate",pcb_machine=asdict(board(stage)),pond_socket=stage)
+                     "fr4-laminate",pcb_machine=asdict(design),**controls)
         socket,seat=ic_parts.zif(identity+".socket",(sx,.61,at[2]+.116),(1.,0.,0.),(0.,0.,1.),
                                  pins=24,locked=False)
         card=ic_parts.dip(identity+".insert",ic_parts.seat_at(seat,ic_parts.ROW_DIP_PINS),
