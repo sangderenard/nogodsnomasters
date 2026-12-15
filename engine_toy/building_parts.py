@@ -669,6 +669,10 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
         building.document["site"]=site.machine.document
     from house_wall_geometry import apply_wall_edits
     apply_wall_edits(building.document,plan)
+    if plan.door_openings:
+        from house_openings import apply_openings
+
+        apply_openings(building.document,plan)
     building.document["home_name"]=plan.name
     building.document["architectural_view"]={"clip_depth_m":plan.clip_depth_m if sectioned else None,
          "plane_z_m":HOUSE_FRONT+plan.vestibule_depth-plan.clip_depth_m

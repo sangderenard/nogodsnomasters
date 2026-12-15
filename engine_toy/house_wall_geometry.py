@@ -141,10 +141,16 @@ def wall_controls(graph,plan=None):
                 else:
                     edge=lawn[(0 if axis==0 else 2)+(sign>0)]
                     forward=min(forward,max(0.,(edge-plane)*sign-.30))
+            has_opening=any(
+                abs(opening["normal"][axis])>.99 and _same_span(box,opening["cut_bounds"],axis)
+                and opening["cut_bounds"][0][axis]-EPSILON<=plane<=opening["cut_bounds"][1][axis]+EPSILON
+                for opening in graph.get("room_openings",())
+            )
             result.append({
                 "key":f"{room}/{face}","label":f"{room.replace('_',' ').title()} · {face} wall",
                 "axis":axis,"sign":sign,"plane":plane,"low":low.tolist(),"high":high.tolist(),
                 "room":room,"forward":float(forward),"inward":float(inward),"members":members,"slabs":slabs,
+                "has_opening":has_opening,
                 "terrain":[name for name in boxes if name.startswith(f"wall_berms/{room}-{face}/")],
                 "floor_to_grade":float(soil_depth),"lawn":lawn,
                 "footprint":[float(box[0][0]),float(box[1][0]),float(box[0][2]),float(box[1][2])],

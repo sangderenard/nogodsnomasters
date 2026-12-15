@@ -241,6 +241,7 @@ def _pond(machine,x,z):
     ))
     from dataclasses import asdict
     import ic_parts
+    import print_labels
     from pond_rows import board
 
     # The valve and controller stay above grade and clear of the apron.
@@ -255,6 +256,12 @@ def _pond(machine,x,z):
         cbin._lathe("garden.pond.jet",(x,.105,z),axis,[(0,.012),(.17,.013),(.34,.008),(.49,.004)],
                     "garden-water",role="pond-jet",segments=20),
     ))
+    clock_at=(at[0]+.15,.79,at[2]+.111)
+    clock=cbin.modular_jack("garden.pond.clock_in",clock_at,(0,0,1),(0,1,0))
+    clock[0].attributes["pond_clock_input"]=True
+    machine.parts.extend(clock)
+    machine.parts.append(print_labels.decal("garden.pond.clock_label","CLOCK IN",
+                        (clock_at[0]-.028,clock_at[1]-.021,clock_at[2]),(1,0,0),(0,0,1),.005))
     for index,stage in enumerate(("water","pipe","valve")):
         identity=f"garden.pond.{stage}"
         sx=at[0]+(index-1)*.13

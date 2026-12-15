@@ -20,15 +20,16 @@ TRANSFER_PART = "generator/contents/transfer/transfer-switch.board"
 BRANCH_DEFAULTS = {"garage": 0., "clinical_lab": 0., "photo_studio": 0., "dark_studio": 0.}
 
 
-def install_transformers(machine, panels):
-    """Isolated, separately addressable card supplies beside the two rack feeds."""
+def install_transformers(machine, panels, rooms):
+    """Isolated, separately addressable card supplies beside their rack feeds."""
     from connector_bin import _box
 
     for room,panel,normal,shift in (
         ("photo_studio","studio-panel",(1,0,0),(0,-.20,.54)),
         ("clinical_lab","grotto-panel",(0,0,1),(.55,-.06,0)),
+        ("equipment","house-branch-panel",(0,0,1),(3.08,-1.27,-.13)),
     ):
-        if panel not in panels:
+        if panel not in panels or room not in rooms:
             continue
         at=tuple(a+b for a,b in zip(panels[panel],shift))
         axes=((0,0,-1),(0,1,0),(1,0,0)) if room=="photo_studio" else ((1,0,0),(0,1,0),(0,0,1))
@@ -55,7 +56,7 @@ def distribution(rooms):
         branches.append({
             "id": f"{key}-receptacles", "room": key, "label": key.replace("_", " ").title(),
             "panel": panel, "feed": "transfer" if panel=="house-branch-panel" else "utility",
-            "amps": 20. if key in {"garage","kitchen","clinical_lab","laundry"} else 15.,
+            "amps": 20. if key in {"garage","kitchen","clinical_lab","laundry","equipment"} else 15.,
             "meter_w": BRANCH_DEFAULTS.get(key, 60.), "card": f"room-power/{key}",
         })
     branches.extend((
@@ -123,6 +124,48 @@ def attach_room_loads(document, branches):
         if nominal[row["id"]]:
             row["meter_w"] = nominal[row["id"]]
     return lights
+
+
+def connect_equipment_rack_feeds(document, branches):
+    """Connect the room breaker, existing duplexes, and rack inlet cords."""
+    branch = next((row for row in branches if row["room"]=="equipment"),None)
+    if branch is None:
+        return
+    nodes = {node["identity"]:node for node in document["nodes"]}
+    feeds = [node for node in nodes.values() if node.get("rack_wall_feed")]
+    if not feeds:
+        return
+
+    def connect(name,source,target,jacket=None):
+        if source not in nodes or target not in nodes:
+            raise ValueError(f"Equipment rack feed {name} has an unplaced endpoint")
+        for conductor in ("line","neutral","protective-earth"):
+            document["edges"].append({
+                "identity":f"home-service/equipment/{name}/{conductor}",
+                "a":source,"b":target,"in_view":False,"constraint":"electrical-service",
+                "transport_domain":"electrical","circuit_identity":branch["id"],
+                "conductor":conductor,**({"jacket":jacket} if jacket else {}),
+            })
+
+    for cord in feeds:
+        feed = cord["rack_wall_feed"]
+        prefix = cord["identity"].rsplit("/",2)[0]
+        outlet,inlet = (f"{prefix}/{feed[key]}" for key in ("outlet","inlet"))
+        rack = inlet.rsplit("/",2)[0]
+        port = outlet.rsplit(".",1)[-1]
+        connect(f"{rack}/{port}/branch",branch["part"],outlet)
+        connect(f"{rack}/{port}/inlet",outlet,inlet,cord["identity"])
+        for subcord in nodes.values():
+            if not (subcord["identity"].startswith(rack+"/") and
+                    subcord["identity"].endswith(".ups_cord")):
+                continue
+            part = subcord["identity"].rsplit("/",1)[-1]
+            strip = "power_strip" if part.startswith("power-strip.") else part.split(".",1)[0].replace("-","_")
+            strip_part = part.removesuffix(".ups_cord") + ".body"
+            ups_outlet = f"{rack}/{subcord['fed_from']}"
+            connect(f"{rack}/ups/{strip}",inlet,ups_outlet)
+            connect(f"{rack}/{strip}",ups_outlet,f"{rack}/{strip}/{strip_part}",
+                    subcord["identity"])
 
 
 def rack_connections(document):

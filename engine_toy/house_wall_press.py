@@ -11,6 +11,7 @@ from tempfile import mkdtemp
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT","1")
 
 from house_config import HousePlan
+from house_openings import edit_opening
 from house_wall_geometry import press_wall
 
 
@@ -37,6 +38,9 @@ def build_edition(plan, root, current, assets, engine, turing, nodus, spec):
             # The live LINK listener already owns the port. Its canvas does not
             # depend on room layout, and the exporter revalidates the board.
             commands[0].extend(("--existing-programmer-canvas",os.fspath(programmer)))
+        tone_table=current/"tone-generator"/"tone-generator.machine-table.txt"
+        if tone_table.is_file():
+            commands[0].extend(("--existing-tone-table",os.fspath(tone_table)))
         # Preserve explicit source inputs and the build's compiler environment.
         for key,flag in (("cable_bake","--cable-bake"),("fabricator_output","--fabricator-output"),
                          ("workbench_draft","--workbench-draft")):
@@ -81,10 +85,18 @@ def main():
     for line in sys.stdin:
         try:
             command,*fields = line.split()
-            if command!="commit":
+            if command=="commit":
+                key,distance=fields
+                work,accepted=press_wall(original,walls[key],float(distance))
+            elif command=="opening":
+                key,center,style,material,stud_width,stud_depth=fields
+                if key not in walls:
+                    raise ValueError("No editable room face")
+                work=edit_opening(original,key,center=None if style=="remove" else float(center),
+                                  style=style,material=material,stud=(float(stud_width),float(stud_depth)))
+                accepted=work!=original
+            else:
                 raise ValueError("Expected a released wall press")
-            key,distance=fields
-            work,accepted=press_wall(original,walls[key],float(distance))
             if accepted:
                 target=build_edition(work,args.editions,args.current,args.assets,engine,args.turing,args.nodus,spec)
                 print("ready "+json.dumps(os.fspath(target),ensure_ascii=False),flush=True)

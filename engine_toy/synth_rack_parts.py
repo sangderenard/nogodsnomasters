@@ -626,8 +626,8 @@ SYNTH_RACK_PARTS = {
 }
 
 
-def synth_rack(*, units=24):
-    """The new machines hung together in an open rack, uncabled: the master
+def synth_rack(*, units=24, cabled=False, remote_wall=False):
+    """The new machines hung together in an open rack: the master
     clock, the step sequencer, the beat pattern machine, the MIDI interface, the arpeggiator, the triple oscillator, a graphic equaliser (the band splitter over the band
     combiner, the faders in a smile), the FFT pair, and the matrix mixer."""
     import crt_bench
@@ -650,7 +650,8 @@ def synth_rack(*, units=24):
     return crt_bench.racked_bench(
         "synth-rack", "Synth rack",
         "The master clock, the step sequencer, the beat pattern machine, the MIDI interface, the arpeggiator, the triple oscillator, the band and FFT splitters and combiners and a matrix mixer "
-        f"in a {units}U rack.", units, rows, (), cabled=False)
+        f"in a {units}U rack.", units, rows, (), cabled=cabled, remote_wall=remote_wall,
+        aux_strips=("wall",) if cabled else ())
 
 
 SYNTH_RACK_PARTS["synth-rack"] = synth_rack

@@ -210,13 +210,14 @@ def garden_shed(*, wall_programmer=False, slots=4, populated=(1,)):
         cbin._tube("garden-shovel.handle", [(0,.22,0),(0,1.14,0)],.018,"studio-oak",sides=12,
                    role="garden-tool-handle",portable_label="Garden shovel"),
     ))
-    from house_edit_tools import edit_tool, movable_stool
+    from house_edit_tools import edit_tool, garden_junction_case, movable_stool
     document = compose([Placement("shell",shell,(0,0,0)),
                         mounted,
                         Placement("meter",irrigation_meter(),(2.84,1.13,DEPTH+.10)),
                         Placement("wheelbarrow",soil_wheelbarrow(),(4.05,0,DEPTH+1.08)),
                         Placement("room_editor",edit_tool("room"),(.28,.94,.73)),
                         Placement("placement_tool",edit_tool("placement"),(.48,.94,.83)),
+                        Placement("junction_case",garden_junction_case(),(.38,.94,1.67)),
                         Placement("stool",movable_stool(),(1.16,.022,1.15)),
                         Placement("shovel",shovel,(2.7,.20,DEPTH-.12))])
     support_node = "shell/" + (rail.identity if wall_programmer else shelf.identity)

@@ -5,8 +5,9 @@ import pytest
 
 from chip_programmer import export_programmer, programmer_machine
 from house_config import HousePlan
+from house_openings import apply_openings, edit_opening
 from house_terrain import rectangle_area
-from house_wall_geometry import apply_wall_edits, press_wall, preview_tiles, wall_controls
+from house_wall_geometry import apply_wall_edits, bounds, press_wall, preview_tiles, wall_controls
 
 
 def room_graph(*, neighbor=None):
@@ -65,6 +66,36 @@ def test_pulled_wall_and_open_floor_follow_the_saved_geometry_without_double_exc
     returned,distance=press_wall(contracted,reloaded,.2)
     assert distance==pytest.approx(.2)
     assert not returned.wall_excavation[face["key"]]
+
+
+def test_door_cut_movement_and_removal_preserve_native_geometry_inputs(tmp_path):
+    key="workshop/east"
+    plan=edit_opening(HousePlan(),key,center=1.5,style="cavity")
+    graph=room_graph(neighbor=3.6)
+    graph["edges"]=[]
+    apply_openings(graph,plan)
+    opening,=graph["room_openings"]
+    assert opening["leaf"] is None
+    assert opening["threshold"]==[3.3,0.,1.5]
+    assert sum(node.get("room_finish")=="walls" for node in graph["nodes"])==3
+    sill,=tuple(node for node in graph["nodes"] if node.get("opening_floor"))
+    assert bounds(sill)[1][0]==pytest.approx(3.6)
+    moved=edit_opening(plan,key,center=2.6,style="door",material="aluminium",stud=(.051,.102))
+    path=tmp_path/"rooms.json"
+    moved.save(path)
+    graph=room_graph(neighbor=3.6)
+    graph["edges"]=[]
+    apply_openings(graph,HousePlan.load(path))
+    assert graph["room_openings"][0]["threshold"][2]==pytest.approx(2.6)
+    assert any(node.get("part_role")=="door-leaf" for node in graph["nodes"])
+    assert sum(node["material"]=="aluminium" for node in graph["nodes"] if "material" in node)==3
+    assert not edit_opening(moved,key).door_openings
+
+    shared=room_graph(neighbor=3.)
+    shared["edges"]=[]
+    apply_openings(shared,plan)
+    faces={wall["key"] for wall in wall_controls(shared) if wall["has_opening"]}
+    assert {key,"store/west"}<=faces
 
 
 def test_rebuilding_a_live_property_reuses_only_its_matching_programmer_canvas(tmp_path, monkeypatch):

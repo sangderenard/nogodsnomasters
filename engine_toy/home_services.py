@@ -577,7 +577,8 @@ def _rest_work_edges(document):
 
 def install_home_services(document,*,grade,solar_travel_deg=14.):
     from house_electrical import (PANEL_LABELS, SERVICE_PART, TRANSFER_PART, attach_room_loads,
-                                  distribution, install_transformers, register_distribution)
+                                  connect_equipment_rack_feeds, distribution, install_transformers,
+                                  register_distribution)
 
     roof=next(n for n in document["nodes"] if n["identity"]=="studio_wing_roof/gable-roof.rear_deck")
     roof_center=np.asarray(roof["reference_position"])
@@ -651,7 +652,7 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
                 cbin._box(f"{key}.card_slot_{index}",cell+right*.057,(.007,.014,.010),axes,"fr4-laminate",
                           role="pcb-slot",breaker_branch=record["id"],permitted_card=record["card"]),
             ))
-    install_transformers(power,panel_at)
+    install_transformers(power,panel_at,document["rooms"])
     power.parts.extend((mppt,service,
         _box_module("meter-bracket","Exterior meter bracket",(2.313,meter_pos[1],meter_pos[2]),
                     (.026,.19,.135),"galvanized-steel","meter-mount"),
@@ -768,6 +769,7 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
                                   "in_view":False,"constraint":"electrical-service","transport_domain":"electrical",
                                   "circuit_identity":record["id"],"rating_a":record["amps"],"feed":record["feed"]})
     light_supply=attach_room_loads(document,assignments)
+    connect_equipment_rack_feeds(document,assignments)
     register_distribution(document,assignments,panel_at,half,rated,light_supply)
     circuits={row["id"]:row for row in assignments}
     for transformer in document["house_electrical"]["transformers"]:

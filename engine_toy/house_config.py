@@ -59,6 +59,7 @@ class HousePlan:
     basement_voids: tuple = ()
     wall_edits: tuple = ()
     wall_excavation: dict = field(default_factory=dict)
+    door_openings: dict = field(default_factory=dict)
     garden_programmer: str = "wall"
     garden_slots: int = 20
     garden_cards: tuple = (1,)
@@ -119,6 +120,11 @@ class HousePlan:
             if not (sep and LABEL.fullmatch(room) and face in {"west","east","rear","front"}
                     and isfinite(edit["distance_m"])):
                 raise ValueError("A saved wall edit needs a room face and finite distance")
+        if self.door_openings:
+            from house_openings import validate_opening
+
+            for wall, opening in self.door_openings.items():
+                validate_opening(wall, opening)
         if self.garden_programmer not in {"none", "shelf", "wall"}:
             raise ValueError("The garden programmer mount is none, shelf or wall")
         if type(self.garden_slots) is not int or not 1 <= self.garden_slots <= 20:

@@ -312,6 +312,8 @@ def _inventory_parts(nodes):
         elif label := node.get("portable_label"):
             rest, = (port["position"] for key in groups[scope] for port in nodes[key].get("ports", ())
                      if port["port_role"] == "portable-rest")
+            wall=next((port["direction"] for key in groups[scope] for port in nodes[key].get("ports", ())
+                       if port["port_role"]=="portable-wall"),None)
             extent = [(np.asarray(nodes[key]["reference_position"]),
                        np.asarray(nodes[key]["body_half_extent_m"]) @ np.abs(nodes[key].get("box_axes",np.eye(3))))
                       for key in groups[scope] if "body_half_extent_m" in nodes[key]]
@@ -320,7 +322,8 @@ def _inventory_parts(nodes):
             parts.append({"part":name,"label":label,"tool":False,"requires_tool":False,"workpiece":True,
                           "members":groups[scope],"position":node["reference_position"],"normal":[0,0,0],
                           "rest_origin":rest,"radius":.16,"portable_bounds":[lower.tolist(),upper.tolist()],
-                          "interaction_tool":node.get("interaction_tool","")})
+                          "interaction_tool":node.get("interaction_tool",""),
+                          **({"portable_wall":wall} if wall is not None else {})})
         elif node.get("tool_drive") == "phillips" and node.get("pickable"):
             group = name.rpartition("/")[0] + "/"
             parts.append({"part": name, "label": "Phillips driver", "tool": True,
@@ -472,6 +475,8 @@ def _garden_play(nodes, walk, inventory, edges):
         "wheelbarrow": {"part":barrow["identity"],"position":barrow["reference_position"],
                         "slots":barrow["card_slots"],"capacity_l":barrow["capacity_l"],"initial_l":barrow["initial_l"],
                         "load":load["identity"],"load_base_y":load["reference_position"][1],
+                        "boards":{node["soil_profile_slot"]:name for name,node in nodes.items()
+                                  if "soil_profile_slot" in node},
                         "profiles":SOIL_PROFILES,"regions":[row["identity"] for row in regions.values()]},
         "visit": {"eye": [x, y+1.65, z+.86], "heading": [0, 0, -1]},
     }
@@ -484,6 +489,8 @@ def _property_services(nodes, bays):
     if roof := next((node for node in nodes.values() if node.get("garden_control")=="weather"),None):
         result["weather"] = {
             "part":roof["identity"],"position":roof["reference_position"],"slots":roof["card_slots"],
+            "boards":{node["weather_socket"]:node["identity"] for node in nodes.values()
+                      if node.get("weather_socket")},
             "region":"property/sky","cards":WEATHER_CARDS,"access": {
                 "bottom":roof["climb_target"],"from":roof["climb_from"],"to":roof["climb_to"],
                 "top":[roof["climb_target"][0],roof["climb_to"][1]-.78,roof["climb_target"][2]],
@@ -500,9 +507,11 @@ def _property_services(nodes, bays):
     stations = [{**node["engine_shop_station"], "position": node["reference_position"]}
                 for node in nodes.values() if node.get("engine_shop_station")]
     if stations:
-        bay, = (node for node in bays if node.get("engine_shop_output"))
-        result["engine_shop"] = {"stations": stations, "output": bay["engine_shop_output"],
-                                 "bay": bay["identity"]}
+        outputs = sorted((node for node in bays if node.get("engine_shop_output")),
+                         key=lambda node: node["engine_shop_order"])
+        recipes = [{"engine": bay["engine_bay"]["engine"], "label": bay["engine_shop_recipe"],
+                    "output": bay["engine_shop_output"], "bay": bay["identity"]} for bay in outputs]
+        result["engine_shop"] = {"stations": stations, "recipes": recipes}
     return result
 
 
@@ -847,7 +856,7 @@ def _add_revised_panel_seats(graph, nodes, inventory, draft, panel, mounted_boar
 
 def export_property(destination, *, cable_paths=None, native_physics=False, fabricator_outputs=None,
                     programmer_nodus=None, programmer_turing=None, workbench_draft=None, plan=None, authoring_inputs=None,
-                    existing_programmer_canvas=None):
+                    existing_programmer_canvas=None, existing_tone_table=None):
     """Write one topology and instanced scene, retaining Machine Sim part identities."""
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
@@ -1080,8 +1089,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if services:
         document["property_services"] = services
         if shop := services.get("engine_shop"):
-            shop["output_mesh"] = [row for row in placements if row[3] == shop["bay"]]
-            document["placements"] = [row for row in placements if row[3] != shop["bay"]]
+            shop_bays = {recipe["bay"] for recipe in shop["recipes"]}
+            shop["output_mesh"] = [row for row in placements if row[3] in shop_bays]
+            document["placements"] = [row for row in placements if row[3] not in shop_bays]
     pond_controls={node["pond_control"]:node["reference_position"] for node in nodes.values() if "pond_control" in node}
     if native_physics and pond_controls:
         from pond_rows import factory_kernels
@@ -1100,6 +1110,10 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                               "boards":{node["pond_socket"]:node["identity"]
                                         for node in nodes.values() if "pond_socket" in node},
                               "kernels":factory_kernels(destination/"native")}
+            clock=next((node for node in nodes.values() if node.get("pond_clock_input")),None)
+            if clock:
+                face=np.asarray(clock["reference_position"])+np.asarray(clock["box_axes"][2])*clock["body_half_extent_m"][2]
+                document["pond"]["clock_input"]={"part":clock["identity"],"at":face.tolist()}
             ball=next((node for node in nodes.values() if node.get("part_role")=="pond-float-ball"),None)
             contact=next((edge for edge in graph["edges"] if edge.get("circuit_identity")=="pond-float-24v"),None)
             if ball and contact:
@@ -1194,6 +1208,18 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         {"board": node["identity"], "circuit": node["pcb_machine"]}
         for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "tone-generator"
     ]
+    if native_physics and document["tone_generators"] and existing_tone_table:
+        document["tone_table"]=str(Path(existing_tone_table).resolve(strict=True))
+    elif native_physics and document["tone_generators"]:
+        from crt_bench import crt_bench
+        from machine_origin import write_origin
+        from tools.build_machine_table import build
+
+        directory=destination/"native"/"tone-generator"
+        origin=directory/"origin"
+        write_origin(crt_bench(),origin,[])
+        table=Path(build(origin,"tone-generator",directory/"table")["table"])
+        document["tone_table"]=table.relative_to(destination.resolve()).as_posix()
     document["tone_segments"] = [
         {"part": node["identity"], "slot": node.get("digit_slot", -1),
          "segment": node.get("annunciator") or node["segment"]}
@@ -1346,6 +1372,7 @@ def main():
     parser.add_argument("--programmer-nodus",type=Path)
     parser.add_argument("--programmer-turing",type=Path)
     parser.add_argument("--existing-programmer-canvas",type=Path)
+    parser.add_argument("--existing-tone-table",type=Path)
     parser.add_argument("--plan",type=Path,help="load a saved house plan")
     args=parser.parse_args()
     if args.native_physics:
@@ -1360,6 +1387,7 @@ def main():
                           fabricator_outputs=outputs,programmer_nodus=args.programmer_nodus,
                           programmer_turing=args.programmer_turing,workbench_draft=args.workbench_draft,
                           existing_programmer_canvas=args.existing_programmer_canvas,
+                          existing_tone_table=args.existing_tone_table,
                           plan=plan,authoring_inputs={key:str(path.resolve()) for key in
                             ("cable_bake","fabricator_output","workbench_draft") if (path:=getattr(args,key)) is not None}))
 
