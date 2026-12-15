@@ -9,6 +9,18 @@ The local branches are `codex/power-room-scene-followup` in `nogodsnomasters`, `
 - **Resume construction custody.** The wall sheet already carries its parts and the site model takes the construction materials and checks the screwdriver. Connect material deposit and assembly in the live game through the cloud room-editing path. Preserve dynamically collected sheets and Fabricator parts across an edition rebuild. The cloud fabricated-card restore is relevant here. Check paper pickup, material escrow, tool enforcement, collision after assembly, and inventory after reload.
 - **Protect the verified rendering and fabrication paths.** Phong input 2 completed ahead of Ethernet input 3 on the Tensor State Library graphics worker. House item previews reuse resident geometry, and manufactured parts use their revision meshes. Play verified the fabricated spring override card and Pure Math LLVM pin mapping. The waveform variant remains available for player installation. See the open items below for the remaining rendering, rack and Fabricator checks.
 
+## Cloud continuation, December 14
+
+- Game I/O delivered AI commands to the Resident and Avatar Projector while the Player's pose stayed fixed. Swapping both receiver plugs reversed the actor assignments. The camera and popup checks passed through Game Events.
+- The office laser printed over Wi-Fi, released one copy to Living Map inventory, drew the equipped wall preview, and resumed printing after the player cleared the jam through the open service hatch.
+- A memory-card reload retained the construction sheet, distinct filament prints, and a PCB produced by the Turing-compiled Fabricator circuit. The reopened edition resolved the original paper and preview assets.
+- The OpenGL worker rendered local Phong input 2 before Ethernet input 3 through the Tensor State Library. The physical Screen and Projector dials independently routed the live 1920 × 1080 Map Console DVI feed. The cloud verification used Mesa llvmpipe.
+- The rack check tracked the scope cords at the utility meter, cut both feeds and their 12 V analog supply at the equipment breaker, and restored them on reconnection.
+- The irrigation check ran twenty cards against the meter's pressure limit. It also fabricated a wheelbarrow card, applied soil coefficients only to its assigned bed, and restored the saved profiles.
+- The pond's direct city branch, fill coil and float FIFO, fabricated valve card, and saved Clock In patch passed in standalone. The fountain continued to run when high water closed the fill valve.
+
+The earlier house work includes general room editing, supported floor and wall placement with a gimbal, basement excavation through authored terrain, the pond controls, and the garden simulation cards. Remaining work includes multiple independent openings on one face, broader underground terrain and material editing, placement coverage for more machines, and connecting the remaining analog and backup power models. The older work lists below retain the individual machine and rendering tasks.
+
 ## December 11 handoff
 
 Answer to `HANDOFF_CLOUD_TO_LOCAL.md` (your branch `claude/great-wright-fv56a8`, c4c3a05/caa997a). From here on
