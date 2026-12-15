@@ -13,13 +13,13 @@ def test_each_room_has_its_own_breaker_but_supply_selection_is_per_panel():
     assert len({row["card"] for row in branches if row["card"]}) == len(rooms)+1
     by_room = {row["room"]: row for row in branches if row["room"]}
     assert by_room["master_bedroom"]["panel"] == by_room["photo_studio"]["panel"] == "studio-panel"
-    assert by_room["clinical_lab"]["panel"] == "grotto-panel"
+    assert by_room["clinical_lab"]["panel"] == "clinical-panel"
     assert by_room["generator"]["panel"] == by_room["cellar"]["panel"] == "house-branch-panel"
     assert next(b for b in branches if b["id"]=="studio-lighting")["panel"]=="studio-panel"
     assert all("feed" not in b for b in branches)
     assert {f["id"]:f["panel"] for f in panel_feeders(distribution(rooms+["barn","woodshop"]))} == {
         "barn":"barn-panel", "woodshop":"woodshop-panel", "downstairs":"house-branch-panel",
-        "upstairs":"studio-panel", "secret-lab":"grotto-panel"}
+        "upstairs":"studio-panel", "secret-lab":""}
 
 
 def test_meter_board_routes_all_pins():
@@ -83,6 +83,21 @@ def test_native_feeder_and_room_card_keep_supply_and_breaker_limits(tmp_path):
     assert measure(line_a=1.,return_a=.994)["ground_trip"]==1.
     assert measure(offset_sigma=1.)["detected_a"]==pytest.approx(3.03265329856)
     assert measure(offset_sigma=-1.)==measure(offset_sigma=1.)
+    def account(**changes):
+        inputs=dict(mains_v=120.,source=0.,source_w=300.,actual_utility_branch_w=200.,
+                    pv_available_a=40.,pv_charge_a=10.,bank_ocv=50.,inverter_eff=.9,
+                    contract_active=1.,contract_rate=.10,contract_limit_a=200.,dt=3600.)
+        return call("meter",**dict(inputs,**changes))
+    assert account()["export_kwh_next"]==pytest.approx(.85)
+    assert account()["credit_next"]==pytest.approx(.085)
+    assert account()["utility_w"]==0.
+    assert account(contract_active=0.)["utility_w"]==500.
+    assert account(contract_active=0.)["export_w"]==0.
+    assert account(pv_charge_a=40.)["export_w"]==0.
+    assert account(mains_v=0.)["export_w"]==0.
+    assert account(source=1.)["export_w"]==0.
+    assert account(merchant_generator_w=1000.)["export_w"]==pytest.approx(1850.)
+    assert account(contract_limit_a=5.)["export_w"]==600.
     normal = call("feeder", source_next=0., utility_load_w=600.,load_w=1200.)
     assert 110. < normal["mains_v"] < 120.
     for source, rating in ((1.,5500.),(2.,3000.)):

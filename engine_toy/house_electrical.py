@@ -14,7 +14,7 @@ PANEL_LABELS = {
     "studio-panel": "Studio inset breaker panel",
     "house-branch-panel": "Generator room breaker panel",
     "utility-junction": "Generator room utility junction",
-    "grotto-panel": "Chip lab panel under the grotto",
+    "clinical-panel": "Clinical lab - service only",
 }
 METER_PART = "outdoor_meter/utility-meter.base"
 GENERATOR_PART = "generator/contents/generator/generator.switch"
@@ -29,7 +29,7 @@ def install_transformers(machine, panels, rooms):
 
     for room,panel,normal,shift in (
         ("photo_studio","studio-panel",(1,0,0),(0,-.20,.54)),
-        ("clinical_lab","grotto-panel",(0,0,1),(.55,-.06,0)),
+        ("clinical_lab","clinical-panel",(0,0,1),(.55,-.06,0)),
         ("equipment","house-branch-panel",(0,0,1),(3.08,-1.27,-.13)),
     ):
         if panel not in panels or room not in rooms:
@@ -54,7 +54,7 @@ FEEDERS = (
     ("woodshop","Woodshop","woodshop-panel","transfer"),
     ("downstairs","Downstairs","house-branch-panel","transfer"),
     ("upstairs","Upstairs","studio-panel","utility"),
-    ("secret-lab","Secret lab under the grotto","grotto-panel","utility"),
+    ("secret-lab","Grotto chip lab (reserve)","","off"),
 )
 
 
@@ -62,7 +62,7 @@ def panel_feeders(branches):
     used={b["panel"] for b in branches}
     return [{"id":key,"label":label,"panel":panel,"feed":feed,
              "selector":"electrical/branch-transfer."+key}
-            for key,label,panel,feed in FEEDERS if panel in used]
+            for key,label,panel,feed in FEEDERS if not panel or panel in used]
 
 
 def distribution(rooms):
@@ -72,7 +72,7 @@ def distribution(rooms):
         if key in ("barn","woodshop"):
             panel = key+"-panel"
         elif key == "clinical_lab":
-            panel = "grotto-panel"
+            panel = "clinical-panel"
         else:
             panel = "studio-panel" if key in UTILITY_ROOMS or key=="bedroom_stairwell" else "house-branch-panel"
         branches.append({
@@ -114,7 +114,8 @@ def register_distribution(document, branches, positions, layouts, rated, load_su
                 "position":list(at),"half":half,"normal":node["box_axes"][2]})
             continue
         panel_rows.append({"id":panel,"part":part,"label":PANEL_LABELS[panel],"position":list(at),
-                           "half":half,"normal":node["box_axes"][2],"amps":rated[panel]})
+                           "half":half,"normal":node["box_axes"][2],"amps":rated[panel],
+                           "service_only":panel=="clinical-panel"})
     controls = {"meter":(METER_PART,"Utility meter",(-1,0,0)),
                 "generator":(GENERATOR_PART,"Generator start selector",(0,0,1))}
     devices = [{"id":id,"part":part,"label":label,"normal":normal,
@@ -277,9 +278,20 @@ def compile_service(directory, *, solar_a=0., detector_board=None):
                      (s("utility_v")/z,s("utility_v")>105),(0,True))
     feeder = {"selected_source":Piecewise((3,overloaded),(candidate,True)),
               "mains_v":mains,"transfer_utility_v":s("utility_v")/z,"transfer_utility_ohm":s("utility_ohm")/z}
-    utility_w = s("actual_utility_branch_w") + Piecewise((s("source_w"),Eq(s("source"),0)),(0,True))
+    demand_w = s("actual_utility_branch_w") + Piecewise((s("source_w"),Eq(s("source"),0)),(0,True))
     battery = s("battery_soc") + s("bank_ocv")*s("bank_a")*s("dt")/(3600*s("battery_wh"))
-    meter = {"utility_w":utility_w,"utility_kwh_next":s("utility_kwh")+utility_w*s("dt")/3.6e6,
+    # Only residual PV after the existing charge law can reach the meter.
+    # A future grid-parallel generator must supply measured AC at this boundary.
+    grid = (s("mains_v")>105) & Eq(s("source"),0) & (s("contract_active")>.5)
+    pv_spare = Max(0,s("pv_available_a")-s("pv_charge_a"))*s("bank_ocv")
+    solar_ac = Min(s("inverter_limit_w"),pv_spare*s("inverter_eff"))
+    offered = Piecewise((solar_ac+Max(0,s("merchant_generator_w")),grid),(0,True))
+    utility_w = Max(0,demand_w-offered)
+    exported = Min(Max(0,offered-demand_w),Max(0,s("contract_limit_a")*s("mains_v")))
+    sold = exported*s("dt")/3.6e6
+    meter = {"export_w":exported, "export_kwh_next":s("export_kwh")+sold,
+             "credit_next":s("export_credit")+sold*s("contract_rate"),
+             "utility_w":utility_w,"utility_kwh_next":s("utility_kwh")+utility_w*s("dt")/3.6e6,
              "battery_soc_next":Min(1,Max(0,battery)),"bank_ocv_next":41.6+12.8*Min(1,Max(0,battery))}
     v = s("room_v")
     card = s("room_card") > .5

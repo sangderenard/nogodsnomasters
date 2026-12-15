@@ -635,9 +635,9 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     half["branch-transfer"]=(.50,.49,.09)
     ports={}
     if lab:=document["rooms"].get("clinical_lab"):
-        panel_at["grotto-panel"]=(lab["at_m"][0]+.85,lab["at_m"][1]+1.42,-2.05)
-        half["grotto-panel"]=(.20,.27,.065)
-        rated["grotto-panel"]=80.
+        panel_at["clinical-panel"]=(lab["at_m"][0]+.85,lab["at_m"][1]+1.42,-2.05)
+        half["clinical-panel"]=(.20,.27,.065)
+        rated["clinical-panel"]=80.
     mppt=_box_module("pv-controller","MPPT charge controller",pv_hub,(.15,.17,.071),"black_anodize",
                     "pv-controller",home_module="mppt-controller",controller=stage["pv_controller"])
     service=_box_module("service-disconnect","Main service disconnect",service_box,(.20,.23,.095),
@@ -645,7 +645,7 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     panel_bodies={}
     for key,at in panel_at.items():
         axes=((0,0,-1),(0,1,0),(1,0,0)) if key=="studio-panel" or key in yard_panels else ((1,0,0),(0,1,0),(0,0,1))
-        room={"studio-panel":"photo_studio","grotto-panel":"clinical_lab",**yard_panels}.get(key,"generator")
+        room={"studio-panel":"photo_studio","clinical-panel":"clinical_lab",**yard_panels}.get(key,"generator")
         if key=="branch-transfer":
             face=cbin._box(f"{key}.body",at,half[key],axes,"galvanized-steel",role="transfer-switch",
                 home_module=key,home_room=room,inputs=["service","battery"],outputs=[f["id"] for f in feeders])
@@ -757,13 +757,30 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
                         (2.33,grade-.08,1.80),studio_box],.022,"galvanized-steel"),
         ("pv_riser",pv_route,.016,"galvanized-steel"),
     )
-    if "grotto-panel" in panel_at:
-        routes+=(("grotto_feed",floor_service_route(document,ports["secret-lab"],
-                  panel_at["grotto-panel"],"power",lane_offset_m=.04),.023,"galvanized-steel"),)
+    if "clinical-panel" in panel_at:
+        routes+=(("clinical_feed",floor_service_route(document,service_box,
+                  panel_at["clinical-panel"],"power",lane_offset_m=.04),.023,"galvanized-steel"),)
+    # An insulated dead end in the power lane. No destination panel or
+    # conductor rating is assumed before the chip plant is commissioned.
+    from house_trenches import FLOOR_LANES
+    z,y,_,_=FLOOR_LANES["power"]
+    lab=document["rooms"].get("clinical_lab")
+    end_x=lab["at_m"][0]+.6 if lab else 15.5
+    cap_at=np.array((end_x,y,z-.037))
+    reserve=floor_service_route(document,ports["secret-lab"],cap_at,"power",lane_offset_m=-.037)
+    power.parts.append(cbin._tube("chip-lab.reserve",reserve,.015,"black-nylon",
+                                role="capped-feeder",supply_zone="secret-lab",route_m=np.asarray(reserve).tolist()))
+    power.parts.append(cbin._lathe("chip-lab.cap",cap_at,(1,0,0),
+        [(-.038,.015),(-.038,.019),(.008,.019),(.008,0)],"cable-band-yellow",
+        role="insulated-end-cap",supply_zone="secret-lab",terminated=True))
     from underground_feeder import underground_run
     for feed in feeders:
         key=feed["id"]
         panel=feed["panel"]
+        if not panel:
+            feed["termination"]="electrical/chip-lab.cap"
+            feed["capped"]=True
+            continue
         feed["rating_a"]=rated[panel]
         if panel not in yard_panels:
             continue
@@ -836,9 +853,15 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
                      n.get("ups_outlet",{}).get("index")==0 and n["ups_outlet"]["backed"])
         planned.extend((("lab_battery",battery,inlet,"isolated-lab-dc"),
             ("lab_backed_bus",backed,"clinical_lab/isolated_power/isolated-lab-power.bus","isolated-lab-ac")))
+    if "clinical-panel" in panel_at:
+        planned.append(("clinical_feed",SERVICE_PART,"electrical/clinical-panel.body","utility-ac"))
     for feeder in feeders:
         planned.append(("selector/"+feeder["id"],"electrical/branch-transfer.body",
                         feeder["selector"],"selectable-ac"))
+        if not feeder["panel"]:
+            planned.append(("chip_lab_stub",feeder["selector"],"electrical/chip-lab.reserve","selectable-ac"))
+            planned.append(("chip_lab_cap","electrical/chip-lab.reserve",feeder["termination"],"selectable-ac"))
+            continue
         planned.append(("feeder/"+feeder["id"],feeder["selector"],
                         "electrical/"+feeder["panel"]+".body","selectable-ac"))
     for record in assignments:
@@ -852,6 +875,8 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
             "constraint":"electrical-service","transport_domain":"electrical","circuit_identity":medium})
     edges={e["identity"]:e for e in document["edges"]}
     for feeder in feeders:
+        if not feeder["panel"]:
+            continue
         line=edges["home-service/feeder/"+feeder["id"]]
         line.update(feeder.get("cable",{}),rating_a=feeder["rating_a"],switch_output=feeder["id"])
     for record in assignments:

@@ -390,9 +390,22 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
     assert inventory["room_hierarchy"]["laundry"]["water"]["rainwater-cistern"]["part_count"]==1
     service=doc["house_electrical"]
     room_branches={row["room"]:row for row in service["branches"] if row["room"]}
-    assert {panel["id"] for panel in service["panels"]}=={f["panel"] for f in service["feeders"]}
+    assert {panel["id"] for panel in service["panels"] if not panel["service_only"]}=={
+        f["panel"] for f in service["feeders"] if f["panel"]}
+    clinical=edges["home-service/clinical_feed"]
+    assert (clinical["a"],clinical["b"])==("electrical/service-disconnect.body","electrical/clinical-panel.body")
+    assert [p["id"] for p in service["panels"] if p["service_only"]]==["clinical-panel"]
     assert len(service["feeders"])==5
     for f in service["feeders"]:
+        if f["id"]=="secret-lab":
+            assert f["feed"]=="off" and not f["panel"]
+            assert "home-service/feeder/secret-lab" not in edges
+            assert edges["home-service/chip_lab_stub"]["a"]==f["selector"]
+            assert edges["home-service/chip_lab_cap"]["b"]==f["termination"]
+            assert nodes[f["termination"]]["terminated"]
+            x,y,z=nodes["electrical/chip-lab.reserve"]["route_m"][-1]
+            assert -.28<y<-.12 and 2.68<z<2.86
+            continue
         line=edges["home-service/feeder/"+f["id"]]
         assert (line["a"],line["b"])==(f["selector"],"electrical/"+f["panel"]+".body")
         if f["id"] in ("barn","woodshop"):

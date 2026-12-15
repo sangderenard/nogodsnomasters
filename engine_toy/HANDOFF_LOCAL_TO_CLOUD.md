@@ -32,12 +32,23 @@ again to resume. The destination follows the Game I/O controller plugs.
   edition because it switches feeds and exercises inventory contacts.
 
 The generator room transfer panel has five ganged switches for Barn, Woodshop,
-Downstairs, Upstairs and Secret lab under the grotto. Up/Down selects a feeder.
+Downstairs, Upstairs and the future chip lab under the grotto. The last handle
+starts off. Its insulated stub ends under the floor trench cover with no load
+or panel. No voltage or conductor size is picked for that future plant. The 80 A clinical panel feeds directly from the utility disconnect and
+stays live when the transfer master opens. Up/Down selects a feeder.
 Left selects utility, Space opens both poles, Right selects the backed supply
 and B operates the master. Each breaker keeps its own position. W opens the
 wire guide. Barn and Woodshop each have a 175 A destination main and a 15 A
 branch. Their 2/0 copper runs contribute line and neutral resistance and losses.
-The modeled service remains 200 A and the inverter is limited to 3000 W.
+The modeled service remains 120 V single-phase at 200 A and the inverter is
+limited to 3000 W. At the outside meter, +/- sets a proposed game rate in
+cents per kWh. N activates or suspends the contract. The draft begins at zero.
+The compiled meter tracks imports, surplus kWh and credit separately. It
+counts only PV left after the charger, with inverter loss and local demand
+deducted before export. Grid loss stops export. The merchant_generator_w pin
+accepts grid-parallel AC in the law. It is zero in Play until the marine
+diesel, coupling and its connection to the meter exist. The backup generator
+does not earn export credit. Credit is a meter register, without wallet payout.
 
 In a breaker box select a circuit with Up/Down. M cycles W, A, V, inductive var
 and equivalent parallel ohms. C installs the load card, +/- changes real power
