@@ -65,6 +65,44 @@ omit `--learning-table` in the Turing package command. House editions reuse
 the installed product. This check uses the SDL verifier's camera positioning
 and inventory selection, not manual keyboard navigation from spawn.
 
+### Windows standalone checks after the cloud merge
+
+The integration includes House `638b0b4`, Turing `709f37f0` and Nodus
+`39ee586`. Use an isolated install and Fabricator drive for these checks.
+The verifier positions the player for interactions. It uses the game actions,
+the live cards, and the ordinary house edition builder.
+
+- `NODUS_VERIFY_WALL_PRESS=commit` passed in one process on December 14.
+  The obstruction stopped the press. The generator front moved 21 mm, the
+  ground rose, and release rebuilt the house. The new scene restored the
+  inventory board and the equipped room tool in its selected slot. The
+  exported Blueprint bounds confirmed the facade displacement and 48 new
+  ground pieces. The 26 branch wiring groups, 11 network groups, 17 studio
+  service groups, meter and water groups kept their original bounds. A
+  change that forces a different utility path remains a separate test.
+- `NODUS_VERIFY_COMMISSION_AQUARIUM=1` starts at the intact liner. The first
+  Windows run dug 240 cells with the shovel, programmed and fitted Room Edit,
+  Structural Integrity and Breakage, and placed the section with the room
+  tool. The process reported Windows heap corruption (0xc0000374) during
+  handover after writing the new edition. A separate process reopened that
+  edition successfully. A subsequent run from the saved excavation with
+  `NODUS_VERIFY_COMMISSION_AQUARIUM=reopen=EDITION/native/studio-property.sdl.txt`
+  also passed same-process handover. Use a path relative to `wall-edits`.
+  A second fresh run on December 14 completed the entire sequence in one
+  process with exit code 0. It dug 240 cells, installed all three cards,
+  accepted the structural load, rebuilt and reopened the edition, walked down
+  the stairs, stopped at the closed hatch and entered the dry chamber after
+  opening it. The cause of the earlier Windows heap error remains unknown.
+  The local receipts in `studio-game/logs` are `verify-aquarium-fresh-retry.txt`,
+  `verify-WALL_PRESS.txt` and `installation-verification.txt`.
+- The learning drive, aquarium parts, wall press, sheet, construction hardware
+  and rack inventory suites passed 92 tests. A wider run including
+  `test_structure_native.py` passed 96 tests and failed two. Drum construction
+  passed a string where a section object was expected. The native beam test
+  looked for `turing/extraction_contracts/program_extraction.yaml` directly
+  under the separate House checkout. Those test and implementation files
+  match the cloud revision. Neither failure was waived or patched around.
+
 ### Wall placement and structural card contracts
 
 Equip the printed wall sheet, aim at a level indoor floor and press **E**. The
@@ -148,7 +186,7 @@ The earlier house work includes general room editing, supported floor and wall p
 - Geometry sends complete region snapshots over separate optical links to the pond water controller, irrigation meter, and soil wheelbarrow. Each one-slot FIFO evicts its oldest packet when full and each native receiver takes the newest delivery. The standalone check exercised all three paths.
 - The pond liner opens to the equipped shovel. Water travels to neighboring cells as space opens, wets the soil, and can bring material down into the excavation. The test observed 27 wet cells and one cell of slumped soil while conserving water and dry soil plus dug spoil. A cold reopen retained the liner opening, spoil, and moisture. The pond's SPILL selector offers Hold, Limited, and Open settings.
 - WATER DT on the pond controller and SOIL DT on the wheelbarrow cycle independent clock presets. Each policy specifies the time between updates and the simulated seconds advanced per update. The standalone check operated both selectors, set different cadence and step values, and reopened the property with both policies and the limited spill setting intact.
-- The Blueprint Desk has physical Structural Integrity and Breakage sockets. Both cards compiled through Turing and ran in the Nodus scheduler. The aquarium installation checks excavated clearances and measured load through the installed cards. The first section is a cylindrical viewing chamber with a movable porthole hatch, dry stairs to the courtyard, and an attachment plane for a later section. The standalone walk-through used a pre-excavated save with the section already installed. It descended the stairs, opened the hatch, and entered a chamber that stayed dry.
+- The Blueprint Desk has physical Structural Integrity and Breakage sockets. Both cards compiled through Turing and ran in the Nodus scheduler. The aquarium installation checks excavated clearances and measured load through the installed cards. The first section is a cylindrical viewing chamber with a movable porthole hatch, dry stairs to the courtyard, and an attachment plane for a later section. The initial cloud walk-through used a pre-excavated save with the section already installed. The December 14 Windows run above commissioned it from a fresh save. It descended the stairs, opened the hatch, and entered a chamber that stayed dry.
 - The Fountain 3D parametric SDF ran as a callable native product and in a small Vulkan dispatch. A separate particle-to-volume probe conserved the deposited volume on a 64-cell grid. The planned wheelbarrow dust card can use a paced clock for temporary motion along surfaces once the live Fountain state feeds the particle projection.
 
 ## December 11 handoff
@@ -249,6 +287,6 @@ This list tracks the open work from the house and rack chat. Check a live receip
 - **Simulation override cards and math chips.** On December 14, Play verified that a spring-fabric card picked up through Living Map inventory seats in the bay curtain socket. Seating connects the addressed Nodus fabric row through tensor FIFOs and its CPU LLVM law works on resident Tensor State Library buffers. Removing the card disconnects the FIFOs and returns the curtain to its bake. The Workbench's Pure Math notebook accepts a new chip's named input and output tensors. Its LLVM view shows the native buffer positions and the corresponding contacts on the standard 20-contact expansion edge. The verified math card reached the Fabricator drawer after routing, etching and assembly. The matching socket has power and ground on 1–2, inputs on 3–10, outputs on 11–18, and two reserved contacts. Auto-installing an arbitrary design into a particular game's new device still needs that device's declared provider binding.
 - **Fabricator terminal and bench printer.** Clicking the keyboard opens the command prompt and clicking the monitor opens the jobs UI. The paired printer and vertical rack Wi-Fi cards carry work orders through Nodus FIFOs, with a wired access peer on the Fabricator switch and a hidden radio link. The antenna follows association. Play verified a built-in print and sliced a disk OBJ through the actual Kpath motion row to the printed-parts tray. Machine meshes, disk files, and solved panel notebook meshes are selectable. The printer checks the build volume, filament and the installed board's tape capacity.
 - **Phong inventory images.** The SDL checks put input 2 ahead of the Ethernet spool on input 3 and rendered both through the State Tensor Library graphics worker. House item images reference the resident draw ranges. Fresh PCB and print previews use the produced revision meshes. The verification collected both workpieces into Living Map inventory and checked the shaded output.
-- **Office paper and construction sheets.** The office laser has a separate cassette-order contract on the shared Fabricator Wi-Fi peer. Its print catalogue uses the Blueprint Desk schematics and the authored stud-wall recipe. The wall sheet lists its parts, materials and tool requirement, and the equipped sheet selects a translucent placement preview. The site model checks material transfers and the equipped screwdriver before adding a wall to the HousePlan. Live material deposits and the assembly commit still need the in-game connection. The house reload also needs to preserve dynamically collected paper and parts before an assembly can safely rebuild the property.
+- **Office paper and construction sheets.** The office laser has a separate cassette-order contract on the shared Fabricator Wi-Fi peer. Its print catalogue uses the Blueprint Desk schematics and the authored stud-wall recipe. The wall sheet lists its parts, materials and tool requirement, and the equipped sheet selects a translucent placement preview. The site model checks material transfers and the equipped screwdriver before adding a wall to the HousePlan. The cloud standalone check confirmed live deposits, assembly, collision and inventory carryover. Recheck after any changes to wall hardware or inventory identities.
 - **Office laser paper feed.** The paper-feed state is in the laser-engine table. A feed consumes a sheet and wears the separator pad whether it exits or jams. The pad reaches its rated life at 300 feeds. The board uses a repeatable probability curve and holds a jam until the player opens the service door and uses the exposed paper path. Printing resumes when the door closes. The service hatch uses the existing hinged machine-door pose.
 - **Signal generator waveform board.** The catalogue variant defines a DIP-8 waveform socket, a 20-contact expansion card, a front microSD reader, and a rear full-size reader. Both reader boards and the separate sample card use the Fabricator's 0.15 mm trace and clearance rules. The default sine product compiled from the existing Signal Math polyspline cores and measured a maximum absolute error of `5.72e-14` over 4,097 native samples. The read-only SD card carries 256 samples baked at 80 digits. The five boards finished the simulated etcher and assembler sequence. The active house tone generator still needs the new mainboard and waveform provider installed and connected to its live audio output.

@@ -201,4 +201,3 @@ def learning_rack(*, power_drop=None):
                                   "Certified AbstractTensor chips and native training cards.",
                                   14, [[item] for item in units], [], rack_style="open",
                                   keep_order=True, power_drop=power_drop)
-
