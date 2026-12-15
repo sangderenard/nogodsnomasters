@@ -241,6 +241,7 @@ def _pond(machine,x,z):
     ))
     from dataclasses import asdict
     from blueprint_machine import fiber_port
+    from garden_services import timing_button
     from geometry_feed import add_receiver
     import ic_parts
     import print_labels
@@ -270,6 +271,7 @@ def _pond(machine,x,z):
                          "cable-band-blue",role="pond-spill-selector",pond_spill_control=True))
     machine.parts.append(print_labels.decal("garden.pond.spill_label","SPILL",
                         (spill_at[0],spill_at[1]-.029,spill_at[2]),(1,0,0),(0,0,1),.006,ink="pad-black"))
+    timing_button(machine,"garden.pond","water",(at[0],.465,at[2]+.111),ink="pad-black")
     for index,stage in enumerate(("water","pipe","valve")):
         identity=f"garden.pond.{stage}"
         sx=at[0]+(index-1)*.13

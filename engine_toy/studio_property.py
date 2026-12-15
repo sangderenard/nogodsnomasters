@@ -1188,8 +1188,16 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 "site":1, "floor_part":floor["identity"], "origin":origin.tolist(), "dimensions":dimensions,
                 "spacing":spacing, "center":center.tolist(), "intake_radius":1.65, "pore_fraction":.46,
                 "spill_steps":16, "terrain_strength_pa":18000.,
+                "timing":{kind:{"interval_s":.125,"step_s":.125} for kind in ("water","soil")},
                 "laws":compile_excavation_water(destination/"native"),
             }
+            timings={}
+            for node in nodes.values():
+                if kind := node.get("pond_timing_control"):
+                    face=np.asarray(node["reference_position"])+np.asarray(node["box_axes"][2])*node["body_half_extent_m"][2]
+                    timings[kind]={"part":node["identity"],"position":face.tolist()}
+            if timings:
+                document["pond_excavation"]["timing_controls"]=timings
             spill=next((node for node in nodes.values() if node.get("pond_spill_control")),None)
             if spill:
                 face=np.asarray(spill["reference_position"])+np.asarray(spill["lathe_axis"])*max(

@@ -27,6 +27,20 @@ WEATHER_CARDS = {
 }
 
 
+def timing_button(machine, identity, kind, position, *, ink):
+    """A labeled momentary control for a simulation's timing schedule."""
+    from lab_instrument import push_button
+    from print_labels import decal
+    from room_parts import AXES
+
+    x,y,face=position
+    cap=push_button(identity,f"{kind}_dt",x,y,face,
+                    {"pond_timing_control":kind,"box_axes":AXES},half=(.017,.012,.004))
+    cap.material="cable-band-yellow"
+    machine.parts.extend((cap,decal(f"{identity}.{kind}_dt_label",f"{kind.upper()} DT",
+                                   (x,y-.027,face),(1,0,0),(0,0,1),.006,ink=ink)))
+
+
 def soil_wheelbarrow():
     from dataclasses import asdict
     from blueprint_machine import fiber_port
@@ -59,8 +73,9 @@ def soil_wheelbarrow():
     machine.parts.append(cbin._lathe("soil-wheelbarrow.load",(0,.50,0),(0,1,0),
                           [(0,.35),(.10,.31),(.20,.19),(.25,.075),(.25,0)],
                           "yard-subsoil",role="loose-soil",garden_load=True))
-    machine.parts.append(_box("soil-wheelbarrow.card_panel",(-.16,.62,.435),(.16,.76,.49),
+    machine.parts.append(_box("soil-wheelbarrow.card_panel",(-.16,.62,.435),(.26,.76,.49),
                               "black-nylon",role="wheelbarrow-card-panel"))
+    timing_button(machine,machine.identity,"soil",(.221,.680,.491),ink="pad-white")
     machine.parts.append(receiver_part("soil-wheelbarrow.geometry-board","soil-wheelbarrow.geometry_updates",
                                        "soil",(.063,.641,.446),(.142,.714,.451)))
     fiber_port(machine,"geometry_updates",(.112,.675,.435),(0,0,-1),"geometry_soil_in")
