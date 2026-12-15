@@ -16,6 +16,11 @@ DEPTH = .32
 TENSORS = pcb.TENSOR_HANDLE
 F64 = pcb.Signal("f64", rate_hz=60., meaning="scalar setting")
 BIT = pcb.Signal("i32", rate_hz=60., meaning="logic")
+CARRIER_SIZE=(.308,.318)
+CARRIER_API=(("sample","in",TENSORS),("training_batch","in",TENSORS),("prediction","out",TENSORS),
+             ("weight_updates","out",TENSORS),("learning","in",F64))
+CARRIER_EDGE=("SAMPLE","TRAIN","PREDICT","UPDATE","LEARN","VALID","READY","CLK",
+              "ACK","RESET","CARD_ID","CARD_REV","PRESENT","ERROR","SYNC","GND","3V3","5V","GND","GND")
 SLOTS = (
     ("forward", "FORWARD", ("sample", "weights"), ("prediction",)),
     ("reverse", "BACKWARD", ("sample", "weights", "seed"), ("gradients",)),
@@ -40,8 +45,7 @@ def carrier():
     controls = [pcb.Pin(key, "state", F64) for key, *_ in CONTROLS]
     controls.extend(pcb.Pin(key, "state", BIT) for key in ("accumulation", "clip_enable"))
     pins.extend(controls)
-    external = (("sample", "in"), ("training_batch", "in"), ("prediction", "out"),
-                ("weight_updates", "out"))
+    external = tuple((key,direction) for key,direction,_ in CARRIER_API[:-1])
     pins.extend(pcb.Pin(name, direction, TENSORS) for name, direction in external)
     pins.append(pcb.Pin("learning", "in", F64))
     board_controls = [
@@ -66,6 +70,7 @@ def carrier():
         machine.chips()[name].settings["installed"] = False
         if name in {"loss", "optimizer"}:
             machine.chips()[name].settings["default_product"] = {"loss": "mse", "optimizer": "adam"}[name]
+    controller.settings.update(edge=CARRIER_EDGE,board_size_m=CARRIER_SIZE)
     return machine
 
 
@@ -177,7 +182,7 @@ def _unit(design, title, detail, *, tall=False):
             mesh.parts.extend(parts)
             _legend(mesh, f"{key}_legend", title, (x+.026, y-.015, face+.001))
     mesh.parts.append(_box(f"{mesh.identity}.main", (-.154, .012, -.283), (.154, .014, -.035),
-                           "fr4-laminate", role="circuit-board", pcb_machine=asdict(design)))
+                           "fr4-laminate", role="circuit-board", pcb_machine=asdict(design),**({"nn_edge":CARRIER_EDGE} if tall else {})))
     return mesh
 
 

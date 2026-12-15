@@ -392,8 +392,10 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
         ("response", "state", response, "bridge_response"),
     ), kind="python", state=(pcb.Pin("serial", "in", ticket), pcb.Pin("completed", "state", ticket)))
     plan = [(identity, "net", label) for identity, label, _, _ in devices]
+    import hal_panel
     plan.append(("speaktome-bridge", "net", "SpeakToMe Bridge"))
     plan += [("server", "eth0", "house canvas"), ("terminal", "net", "resident terminal")]
+    plan.append(("hal_frames","net","HAL frames"))
     frame_switch = network.standard_switch("house-switch", backbone=True)
     for port, (machine, jack, _) in enumerate(plan, 1):
         frame_switch.plug(port, f"{machine}.{jack}")
@@ -405,6 +407,7 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
         ("receipt", "in", RESIDENT_RECEIPT, "resident_receipt"),
         ("service_request", "out", request, "resident_service_request"),
         ("service_response", "in", response, "resident_service_response")))
+    hal_panel.fit_resident(resident)
     _resident_board(avatar, "nodus.studio.avatar_projector", (
         ("pose", "in", RESIDENT_RECEIPT, "avatar_projector_pose"),))
     camera = rows[0][0][1]
@@ -481,6 +484,7 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
         pcb.Connector("control","drive.control","resident-ai.control_out","lc-duplex")])
     ai.parts.append(_box("resident-ai.main",(-.13,ai_y-.012,-.082),(.14,ai_y-.009,.033),
                          "fr4-laminate",role="circuit-board",pcb_machine=asdict(board)))
+    rows.append([("hal_frames",hal_panel.panel())])
     rows.append([("speaktome-bridge", bridge)])
     # Keep the short front jumpers together below the map server's displays.
     rows.extend(([("switch", switch)],
@@ -490,9 +494,10 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
                  [("terminal", terminal)]))
     rows.append(rows.pop(0))
     return crt_bench.racked_bench("house-resident-rack", "House map and resident rack",
-                                 "The canvas host and resident's body, camera and terminal.", 31, rows, [],
+                                 "The canvas host and resident's body, camera and terminal.", 34, rows, [],
                                  rack_style="open", keep_order=True, power_drop=power_drop,
-                                 extras=lambda doc: rack_network.cabling(doc, plan=plan))
+                                 aux_strips=("wall",),aux_loads={"hal_frames":0},
+                                 extras=lambda doc: [*rack_network.cabling(doc, plan=plan),hal_panel.harness(doc)])
 
 
 def human_form():

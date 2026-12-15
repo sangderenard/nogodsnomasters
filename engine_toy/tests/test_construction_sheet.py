@@ -87,3 +87,16 @@ def test_fastener_and_treatment_survive_the_world_space_edition(tmp_path):
     assert all(item["treatment"]==joint and item["engagement_mm"]==pytest.approx(35.5) for item in joints)
     with pytest.raises(ValueError,match="does not fit"):
         project_wall(HousePlan(),controls,dict(order,tool="screwdriver"))
+
+
+def test_woodshop_reverses_skins_without_changing_escrow_and_bakes_joints():
+    controls,request,shell=work_order()
+    request["reverse_skins"]=True
+    request["joint"]={"clamped":True,"glued":True,"adhesive":"PVA"}
+    plan=project_wall(HousePlan(),controls,request)
+    room=customize_room(shell,plan).machine.build_graph()
+    nodes=[n for n in room["nodes"] if n.get("house_item")=="wall-01"]
+    assert Counter(n["material"] for n in nodes)==request["escrow"]
+    assert {n["material"] for n in nodes if "skin_1_" in n["identity"]}=={"utility-plaster"}
+    joints=[n["framing_connection"]["treatment"] for n in nodes if "framing_connection" in n]
+    assert joints and all(j["clamped"] and j["glued"] and j["adhesive"]=="PVA" for j in joints)

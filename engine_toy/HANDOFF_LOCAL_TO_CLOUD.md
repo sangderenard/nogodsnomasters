@@ -2,6 +2,43 @@
 
 ## Studio integration, December 14
 
+### Resident frame panel, yard workshops and transfer cabinet
+
+The open 3U HAL frame panel lives in the clinical lab Resident rack. Click the
+blank panel for its table card. The top of the socket is exposed behind the
+faceplate. The removable item is the NN chip. The carrier and the configurable
+training board share their edge definition and envelope. Moving the entire
+carrier between chassis is still pending.
+
+Press source keys in bus order. A second press deselects a key. CLEAR releases
+all keys and returns HAL to manual. Press NN CONTROL on HAL to arm the seated
+chip. A disconnected DB-25 or empty socket inhibits control. Reconnect and arm
+again to resume. The destination follows the Game I/O controller plugs.
+
+* The video input uses the ready matrix screen feed. The reference product takes
+  two RGB pixels from its centre. Geometry provides the first position and normal
+  and actions carry the walk command. The ordered bus retains all selected
+  descriptors. The reference two-by-three input splits its six lanes across them,
+  giving any remainder to the earlier buttons.
+* Each selected source needs an initial frame. Programmatic sources can publish a
+  six-element float64 Nodus tensor with MapMachine::hal_tensor. Ethernet resolves
+  the panel on 10.40.2.12 through RestRoute with PUT /frames. The optical path
+  uses the named canvas FIFO. This is a game service, with no extra OS listener.
+* The hal_led_pins input takes the key number and three values. RGB channels,
+  saturation and lightness use 0 to 1. Hue uses degrees. Each lens has its own Studio PBR
+  record. Driven RGB levels scale the corresponding channel from the existing
+  red, green or blue emitter. There are no custom lamp shaders.
+* NODUS_VERIFY_HAL_PANEL=1 selects the standalone exercise. Run in a scratch
+  edition because it switches feeds and exercises inventory contacts.
+
+The barn and woodshop open to the private garden. Both start on the backed
+supply. Open the generator room transfer cabinet, choose a branch with Up/Down,
+and use Left for utility or Right for backed service. B operates the master.
+On the woodshop bench, FRAME cycles the two facing arrangements and projector
+off. CLAMP and GLUE set joint properties. BAKE writes them and the facing order
+to an already placed wall sheet. It still consumes the normal stock and uses
+the selected tool and fasteners. There is no freeform furniture editor yet.
+
 ### Learning rack and native NN chip
 
 The laboratory's new rack row has an AbstractTensor assembler, Adam-izer,

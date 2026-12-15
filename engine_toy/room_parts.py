@@ -75,9 +75,9 @@ def stud_wall(length=3.36, height=2.84, *, opening_at=1.26, opening_width=ROUGH_
     return m
 
 
-def construction_wall():
+def construction_wall(*, reverse_skins=False):
     """The build-sheet wall fits the house's standard occupied rooms."""
-    return stud_wall(height=2.64)
+    return stud_wall(height=2.64, finish=("white-stucco","utility-plaster")) if reverse_skins else stud_wall(height=2.64)
 
 
 def stud_wall_sheet():

@@ -270,7 +270,8 @@ class HousePlan:
 
 def _placed_furniture(item):
     factory = FURNITURE.get(item["machine"]) or CONSTRUCTION[item["machine"]]
-    machine = factory()
+    reverse = item.get("construction",{}).get("reverse_skins", False) if item["machine"]=="stud-wall" else False
+    machine = factory(reverse_skins=True) if reverse else factory()
     placed = compose([Placement(item["name"], machine, item["at_m"], yaw(radians(item.get("yaw_deg", 0))))])
     if construction := item.get("construction"):
         framing = set(construction["framing_members"])

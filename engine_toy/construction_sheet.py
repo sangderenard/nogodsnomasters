@@ -64,7 +64,7 @@ class WallSite:
                                                maximum_stack=capacity,stack_key=material,slot=None))
         return replace(self,materials=stock),remaining
 
-    def assemble(self, plan, actor, name, *, world_space=False, fastener=None, head_standout_mm=0., treatment=None):
+    def assemble(self, plan, actor, name, *, world_space=False, fastener=None, head_standout_mm=0., treatment=None, reverse_skins=False):
         if self.assembled:
             raise ValueError("This sheet has already been used")
         if self.needed():
@@ -82,6 +82,10 @@ class WallSite:
         work = selected.estimate(tool_kind,recipe["framing_fasteners"],STUD*1000,head_standout_mm)
         work["framing_members"] = recipe["framing_members"]
         work["joint_treatment"] = asdict(treatment or JointTreatment())
+        if type(reverse_skins) is not bool:
+            raise ValueError("Skin orientation must be a flag")
+        if reverse_skins:
+            work["reverse_skins"] = True
         finished = plan.place_furniture(self.room,name,"stud-wall",self.at_m,self.yaw_deg,world_space=world_space,construction=work)
         return finished,replace(self,materials=replace(self.materials,items=()),assembled=True)
 
@@ -130,7 +134,8 @@ def project_wall(plan, controls, request):
     actor=actor.add(tool).equip(tool.identity)
     completed,_=site.assemble(plan,actor,name,world_space=True,
         fastener=Fastener(**request["fastener"]) if request.get("fastener") else None,
-        head_standout_mm=request.get("head_standout_mm",0.),treatment=JointTreatment(**request.get("joint",{})))
+        head_standout_mm=request.get("head_standout_mm",0.),treatment=JointTreatment(**request.get("joint",{})),
+        reverse_skins=request.get("reverse_skins", False))
     return completed
 
 

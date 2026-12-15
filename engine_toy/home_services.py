@@ -617,7 +617,12 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     half={"studio-panel":(.26,.32,.042),"house-branch-panel":(.24,.29,.068),
           "utility-junction":(.27,.34,.11)}
     rated={"studio-panel":100.,"house-branch-panel":60.,"utility-junction":150.}
-    assignments=distribution(document["rooms"])
+    outside={n["outbuilding_service"]:n for n in document["nodes"] if n.get("outbuilding_service")}
+    assignments=distribution([*document["rooms"],*outside])
+    cabinet=(1.79,1.55,.22)
+    panel_at["branch-transfer"]=cabinet
+    half["branch-transfer"]=(.50,.49,.09)
+    rated["branch-transfer"]=200.
     if lab:=document["rooms"].get("clinical_lab"):
         panel_at["grotto-panel"]=(lab["at_m"][0]+.85,lab["at_m"][1]+1.42,-2.05)
         half["grotto-panel"]=(.20,.27,.065)
@@ -642,6 +647,26 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
         if key=="studio-panel":
             power.parts.append(cbin._box("studio-lighting-section.bus",surface+up*.271,(.14,.008,.011),axes,
                                          "black-nylon",role="isolated-lighting-bus"))
+        if key=="branch-transfer":
+            import print_labels
+            for index,record in enumerate(assignments):
+                blade=f"branch-transfer.output_{index}"
+                record["selector"]="electrical/"+blade
+                center=surface+right*((index%4-1.5)*.238)+up*(.357-(index//4)*.136)
+                power.parts.append(cbin._box(blade,center,(.095,.052,.009),axes,"black-nylon",
+                    role="transfer-carrier",source_branch=record["id"],gang=["L","N"],break_before_make=True))
+                for blade_side in (-1,1):
+                    for throw in (-1,1):
+                        power.parts.append(cbin._box(f"{blade}.contact_{blade_side}_{throw}",
+                            center+right*.04*blade_side+up*.032*throw+normal*.016,(.01,.009,.008),axes,"brass",
+                            role="transfer-contact"))
+                    power.parts.append(cbin._box(f"{blade}.blade_{blade_side}",
+                        center+right*.04*blade_side+normal*.031,(.006,.035,.006),axes,"brass",role="switch-blade"))
+                power.parts.append(cbin._box(blade+".grip",center+normal*.043,(.064,.012,.012),axes,
+                    "cable-band-red",role="transfer-handle",transfer_handle=record["id"]))
+                power.parts.append(print_labels.decal(blade+".label",record["label"].upper(),
+                    center+(-.092,-.061,.013),right,normal,.008,ink="pad-white"))
+            continue
         rows=[record for record in assignments if record["panel"]==key]
         for index,record in enumerate(rows):
             record["part"]=f"electrical/{key}.breaker_{index}"
@@ -705,6 +730,10 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     if "grotto-panel" in panel_at:
         routes+=(("grotto_utility_feed",floor_service_route(document,panel_at["utility-junction"],
                   panel_at["grotto-panel"],"power",lane_offset_m=.04),.023,"galvanized-steel"),)
+    for key,endpoint in outside.items():
+        x,y,z=endpoint["reference_position"]
+        routes+=((key+"_buried_feed",[main_box,(main_box[0],grade-.35,.22),
+            (main_box[0],grade-.35,z),(x,grade-.35,z),(x,y,z)],.019,"galvanized-steel"),)
     for name,points,radius,material in routes:
         power.parts.append(cbin._tube(f"house-power-service.{name}",points,radius,material,role="service-route"))
     for pole_id,(node,terminal),offset,material in (("positive",pos,.044,"cable-band-red"),
@@ -746,10 +775,8 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
         ("service_meter","electrical/weatherhead.body","outdoor_meter/utility-meter.base","utility-ac"),
         ("service_disconnect","outdoor_meter/utility-meter.base","electrical/service-disconnect.body","utility-ac"),
         ("transfer_feed","electrical/service-disconnect.body",transfer,"utility-ac"),
-        ("studio_distribution",SERVICE_PART,"electrical/studio-panel.body","utility-ac"),
-        ("studio_lighting_feed",transfer,"electrical/studio-lighting-section.bus","backed-studio-lighting-ac"),
-        ("house_distribution",transfer,"electrical/house-branch-panel.body","branch-ac"),
-        ("utility_junction",SERVICE_PART,"electrical/utility-junction.body","utility-ac"),
+        ("selector_utility",SERVICE_PART,"electrical/branch-transfer.body","utility-ac"),
+        ("selector_backup",transfer,"electrical/branch-transfer.body","branch-ac"),
         ("generator_inlet","generator/contents/generator/generator.twist_lock",
          "generator/contents/wall/power-room-wall.inlet_plug","generator-ac"),
         ("generator_transfer","generator/contents/wall/power-room-wall.inlet_plug",transfer,"generator-ac"),
@@ -768,14 +795,19 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
                      n.get("ups_outlet",{}).get("index")==0 and n["ups_outlet"]["backed"])
         planned.extend((("lab_battery",battery,inlet,"isolated-lab-dc"),
             ("lab_backed_bus",backed,"clinical_lab/isolated_power/isolated-lab-power.bus","isolated-lab-ac")))
+    for record in assignments:
+        planned.append(("selector/"+record["id"],"electrical/branch-transfer.body",
+                        record["selector"],"selectable-ac"))
+        if record["room"] in outside:
+            planned.append(("yard/"+record["room"],record["part"],
+                            outside[record["room"]]["identity"],"branch-ac"))
     for name,a,b,medium in planned:
         if a not in known or b not in known:
             raise ValueError(f"House service {name} has an unplaced endpoint")
         document["edges"].append({"identity":f"home-service/{name}","a":a,"b":b,"in_view":False,
             "constraint":"electrical-service","transport_domain":"electrical","circuit_identity":medium})
     for record in assignments:
-        a=("electrical/studio-lighting-section.bus" if record["id"]=="studio-lighting"
-           else f"electrical/{record['panel']}.body")
+        a=record["selector"]
         switch=record["part"]
         document["edges"].append({"identity":f"home-service/breaker/{record['id']}","a":a,"b":switch,
                                   "in_view":False,"constraint":"electrical-service","transport_domain":"electrical",

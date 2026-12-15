@@ -552,6 +552,8 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         shed_placement = (Placement("garden_shed", garden_shed(wall_programmer=plan.garden_programmer=="wall",
                             slots=plan.garden_slots,populated=plan.garden_cards), (x,GRADE,z)),)
     courtyards=gardens(lot,grounds,street_path_x,facade_z,deck,drive_outer_x,shed_xz=shed_xz)
+    from yard_workshops import workshops
+    yard_buildings=workshops(lot,grounds,GRADE,courtyards)
     piled_front=max([lab_face,*[cut["footprint_m"][3] for cut in plan.basement_cuts if cut["region"]=="lab-front"]])
     piled_right=max([grounds[1],*[cut["footprint_m"][1] for cut in plan.basement_cuts if cut["region"]=="garage-east"]])
     east_bank=drive_outer_x+piled_right-grounds[1]
@@ -649,7 +651,7 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         Placement("foundation_and_yard",foundation,(entry_x,0,0)),
         Placement("site",site,(0,GRADE,0)),
         Placement("estate_garden",courtyards,(0,GRADE,0)),
-        *shed_placement,
+        *shed_placement, *yard_buildings,
         Placement("studio_wing_roof",pitched_roof(width=master_x-CUTAWAY_DIVIDER,back=HOUSE_BACK,front=HOUSE_FRONT,
                   rise=1.03,section_front=2.55,overhang=plan.roof_overhang,material=plan.roof_material),
                   (CUTAWAY_DIVIDER,GRADE+STUDIO_HEIGHT+.13,0)),

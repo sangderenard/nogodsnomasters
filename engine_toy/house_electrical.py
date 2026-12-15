@@ -8,6 +8,7 @@ UTILITY_ROOMS = {
 }
 STUDIO_ROOMS = {"photo_studio", "dark_studio"}
 PANEL_LABELS = {
+    "branch-transfer": "Generator room source selector",
     "studio-panel": "Studio inset breaker panel",
     "house-branch-panel": "Generator room breaker panel",
     "utility-junction": "Generator room utility junction",

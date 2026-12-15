@@ -401,7 +401,7 @@ def _inventory_parts(nodes):
                 record = {"part": name, "label": {"power": "Power cord", "power-outlet": "Power cord",
                               "earth": "Earth strap",
                               "rj45-plug": "Ethernet cable", "lc-plug": "Optical fiber",
-                              "dvi-plug": "DVI-D cable"}.get(connection,"Signal lead"),
+                              "db25-plug":"DB-25 harness","dvi-plug": "DVI-D cable"}.get(connection,"Signal lead"),
                           "tool": False, "requires_tool": connection == "earth", "lead": True,
                           "members": members, "grips": [], "targets": set(), **grip}
                 serviced_leads[lead] = record
@@ -441,7 +441,8 @@ def _inventory_parts(nodes):
                       "release": sorted(set(prerequisites)), "rest_origin": origin.tolist(),
                       "position": (center+normal*.012).tolist(), "normal": normal.tolist(),
                       "target_half": front["loft_half_m"], "radius": .16,
-                      "output_bin": bool(front.get("fabricator_output"))})
+                      "output_bin": bool(front.get("fabricator_output")),
+                      "open_schedule":owner if front.get("caseless") else ""})
         cover_nodes = [key for key in members
                        if nodes[key].get("hull") in COVER_HULLS
                        and nodes[key].get("hull") not in {"wrapper-screw","shell-screw"}]
@@ -1062,7 +1063,10 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                         np.asarray(part.geometry[0]).reshape(-1, 3) @ part.frame + part.translation)
                 standard,detail = (part.geometry,None) if moving else _studio_mesh_detail(detail_pool,authored,part)
                 material=entry(authored.get("material") or "steel-plate")["studio"]
-                owned=authored["identity"] if authored["identity"] in poses else None
+                # Keep the paired blades and grip addressable even though the
+                # cabinet itself is fixed in the generator room.
+                owned=identity if identity in poses or authored.get("part_role") in {
+                    "transfer-handle","switch-blade"} else None
                 architecture = (authored.get("room_finish") in {"walls","floor","ceiling"} or
                                 authored.get("part_role") in {"room-wall","exterior-wall","roof-panel",
                                                              "garden-wall","lab-structural-deck"})
@@ -1170,6 +1174,15 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if actions:
         owner, = (name for name,node in nodes.items() if node.get("nn_action")=="learn")
         document["learning_rack"] = {"owner":owner.rsplit(".",1)[0], "actions":actions}
+    if panel := next((key for key,n in nodes.items() if n.get("hal_source_table")),None):
+        from hal_panel import SOURCES
+        lead, = (item["part"] for item in inventory_parts if "/hal_link/" in item["part"] and item.get("lead"))
+        seat, = (item["part"] for item in inventory_parts if item.get("chip_board","").endswith("/hal-frames.card_bus"))
+        keys={n["hal_key"]:{"part":key,"at":n["reference_position"],"mode":n["hal_mode"]}
+              for key,n in nodes.items() if n.get("hal_key")}
+        document["hal_panel"]={"board":panel,"lead":lead,"seat":seat,"sources":list(SOURCES),"keys":keys}
+    document["shop_controls"]={n["shop_action"]:n["reference_position"] for n in nodes.values() if n.get("shop_action")}
+    document["source_handles"]={n["transfer_handle"]:n["reference_position"] for n in nodes.values() if n.get("transfer_handle")}
     if services:
         document["property_services"] = services
         if shop := services.get("engine_shop"):
