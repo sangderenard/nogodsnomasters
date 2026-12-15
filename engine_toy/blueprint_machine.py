@@ -208,7 +208,13 @@ def install_fiber(document):
         ("camera_view", "camera_view", "filter_view"), ("camera_plan", "filter_plan", "camera_plan"),
         ("camera_backup", "desk_backup", "camera_backup"), ("walk_override", "filter_override", "walk_override"),
         ("phong_view", "camera_phong", "phong_view"),
-        ("ai_control", "ai_walk", "walk_ai"),
+        ("resident_order", "resident_order", "walk_resident_order"),
+        ("resident_receipt", "walk_resident_receipt", "resident_receipt"),
+        ("resident_avatar", "walk_avatar_pose", "avatar_projector_pose"),
+        ("resident_service_request", "resident_service_request", "bridge_request"),
+        ("resident_service_response", "bridge_response", "resident_service_response"),
+        ("ai_control", "ai_walk", "game_io_ai_in"),
+        ("ai_receiver", "game_io_ai_out", "walk_ai"),
     )):
         if start not in endpoints or end not in endpoints:
             continue
@@ -217,7 +223,7 @@ def install_fiber(document):
         for suffix, node in (("tx", left), ("rx", right)):
             seat, axis = np.asarray(node["reference_position"]), np.asarray(node["face_normal"])
             plug(name,suffix,seat,axis,node["identity"])
-            reach=.118 if name=="ai_control" else .105+.024*index
+            reach={"ai_control":.118,"ai_receiver":.145}.get(name,.105+.024*index)
             leads.append((seat + .027*axis, seat + reach*axis))
         (p, via_p), (q, via_q) = leads
         cord(name,(left["identity"],right["identity"]),(p,q),(via_p,via_q),
@@ -274,27 +280,41 @@ def install_fiber(document):
 def install_projection_cable(document):
     _install_dvi(document,"dvi_direction","projection_cable","dvi_video","Blueprint DVI-D cable")
     _install_dvi(document,"live_video_direction","live_projection_cable","live_projection_video","Live DVI-D cable")
+    _install_dvi(document,"map_console_dvi","map_console_dvi","map_console_video","Map Console DVI-D cable",
+                 rack_run=True)
 
 
-def _install_dvi(document,direction_key,placement,record,title):
+def _install_dvi(document,direction_key,placement,record,title,*,rack_run=False):
     endpoints = {n[direction_key]: n for n in document["nodes"] if n.get(direction_key)}
     if endpoints.keys() != {"out", "in"}:
         return
     a, b = (endpoints[direction] for direction in ("out", "in"))
-    machine = _machine(placement,title,"Ceiling raceway run to the projector.")
+    machine = _machine(placement,title,"Video between racks." if rack_run else "Ceiling raceway run to the projector.")
     leads = []
     for direction, n in (("desk", a), ("ceiling", b)):
         center, normal = np.asarray(n["reference_position"]), np.asarray(n["face_normal"])
         axes = (np.cross((0,1,0), normal), (0,1,0), normal)
-        machine.parts.append(cbin._box(f"{direction}_dvi_shell", center + .013*normal,
-            (.018,.007,.013), axes, "black_matte_paint", role="dvi-plug"))
+        plug = cbin._box(f"{direction}_dvi_shell", center + .013*normal,
+                         (.018,.007,.013), axes, "black_matte_paint", role="dvi-plug")
+        if rack_run:
+            plug.attributes.update(connected_to=n["identity"],direction=list(normal),
+                                   service_connector="dvi-plug",service_cable="dvi")
+        machine.parts.append(plug)
         leads.append(center + .026*normal)
     start, end = leads
-    ceiling = end[1]+.29
-    points = cable_factory._fillet([start, start+.04*np.asarray(a["face_normal"]),
-        (start[0],ceiling,start[2]+.04), (end[0],ceiling,start[2]+.04),
-        (end[0],ceiling,end[2]-.06), (end[0],end[1],end[2]-.06), end], .025)
+    if rack_run:
+        rear = min(start[2],end[2])-.145
+        raceway = max(start[1],end[1])+.10
+        path = [start,(start[0],start[1],rear),(start[0],raceway,rear),
+                (end[0],raceway,rear),(end[0],end[1],rear),end]
+    else:
+        ceiling = end[1]+.29
+        path = [start, start+.04*np.asarray(a["face_normal"]),
+                (start[0],ceiling,start[2]+.04), (end[0],ceiling,start[2]+.04),
+                (end[0],ceiling,end[2]-.06), (end[0],end[1],end[2]-.06), end]
+    points = cable_factory._fillet(path,.025)
     machine.parts.append(cbin._tube("dvi", points, .004, "black_matte_paint", role="dvi-cable",
+        service_cable="dvi" if rack_run else None,
         **{record:{"from": a["identity"], "to": b["identity"], "format": "DVI-D", "pixels": [1920,1080]}}))
     add = compose([Placement(placement, machine, (0,0,0))])
     document["nodes"].extend(add["nodes"])

@@ -100,7 +100,7 @@ def fabricator_pickup_row(drive, manifest, period_s, pickup_after, pickup_revisi
             if _panel_jobs is None:
                 raise ValueError("The Fabricator stock controller is unavailable")
             result = _panel_jobs.stock_command(stock.decode())
-        except (ValueError,KeyError,RuntimeError) as error:
+        except (OSError,ValueError,KeyError,RuntimeError) as error:
             result = f"{error}"
         stock_reply = result.encode()[:len(stock_reply)-1].ljust(len(stock_reply),b"\0")
     number,record = 0,{}
@@ -667,6 +667,31 @@ def network_board(endpoints=("job",)):
     return pcb.Board("network", [phy, rest, mem], [pcb.Trace("phy.rx", ("rest.rx",))])
 
 
+PAPER_PRINT_PACKET = pcb.Signal("i64",6,1,60.,"office print order, cassette count, separator feeds, jam, door, and result")
+
+
+def wifi_network_board(*, paper=False, access_point=False):
+    """The Fabricator peer card adds a Nodus FIFO radio lane to its Ethernet board."""
+    board = network_board()
+    phy = board.chips[0]
+    frame = phy.pin("rx").signal
+    phy.pins += (pcb.Pin("radio_rx","in",frame),pcb.Pin("radio_tx","out",frame))
+    phy.source = "Nodus Ethernet frame FIFO with an associated peer radio FIFO"
+    signal = PAPER_PRINT_PACKET if paper else pcb.Signal("i64",rate_hz=60.,meaning="printer job handle")
+    board.chips.append(pcb.Chip("radio","python",(pcb.Pin("request","in",signal),pcb.Pin("received","out",signal)),
+                                source="fab_chips:printer_wifi_frame"))
+    if access_point:
+        board.chips.append(pcb.Chip("paper_radio","python",(
+            pcb.Pin("request","in",PAPER_PRINT_PACKET),pcb.Pin("received","out",PAPER_PRINT_PACKET)),
+            source="fab_chips:printer_wifi_frame"))
+    return board
+
+
+def printer_wifi_frame(request):
+    """Forward the admitted print order across the paired FIFO."""
+    return request
+
+
 def nvram(keeps=()):
     """The controller's EEPROM (a 25LC256, 32 KB SPI): the firmware's progress, checkpointed every tick, survives
     a power cycle (the server's watchdog resets a hung machine at its PDU outlet)."""
@@ -818,7 +843,7 @@ def sheet_motion_machine(name, axes, *, panel=False) -> pcb.Machine:
     return machine
 
 
-def printer_machine(*, panel=False) -> pcb.Machine:
+def printer_machine(*, panel=False, networked=False) -> pcb.Machine:
     memory = pcb.memory_chip("jobmem","flash",1024*1024,part="W25Q80BV carrier")
     if panel:
         name = "filament-printer"
@@ -826,12 +851,23 @@ def printer_machine(*, panel=False) -> pcb.Machine:
         machine.boards[0].chips[1] = memory
         motion = machine.chips()["motion"]
         motion.source = "fab_chips:printer_cycle"
+        jobs = NETWORK_PRINT_JOBS if networked else PRINT_JOBS
         motion.pins = tuple(
-            pcb.Pin("consumption","in",LANES(len(PRINT_JOBS))) if pin.name == "available" else
-            pcb.Pin(pin.name,pin.direction,LANES(len(PRINT_JOBS))) if pin.name in {"started","completed"} else pin
+            pcb.Pin("consumption","in",LANES(len(jobs))) if pin.name == "available" else
+            pcb.Pin(pin.name,pin.direction,LANES(len(jobs))) if pin.name in {"started","completed"} else pin
             for pin in motion.pins
         ) + (pcb.Pin("select","state",BIT),pcb.Pin("recipe","state",INT),pcb.Pin("filament","state",INT))
         machine.connectors.append(pcb.Connector("select","motion.select",f"{name}.button_select","panel-control"))
+        if not networked:
+            return machine
+        network = wifi_network_board()
+        network.chips = [chip for chip in network.chips if chip.name != "jobmem"]
+        machine.boards.append(network)
+        link = network_ribbon()
+        link.b = "motion"
+        link.carries = {}
+        machine.ribbons.append(link)
+        machine.connectors.append(pcb.Connector("radio","phy.radio_rx",kind="wifi"))
         return machine
     homing = {"home":(0.,0.,0.),"seek_dir":(0,0,0),"v_seek":(0.,0.,0.)}
     motion = motion_chip(3,homing)
@@ -841,6 +877,7 @@ def printer_machine(*, panel=False) -> pcb.Machine:
 
 PRINT_VOLUME_M = (.22,.19,.12)  # X, depth and lift in bed-local coordinates.
 PRINT_JOBS = ("knob","bracket")
+NETWORK_PRINT_JOBS = (*PRINT_JOBS,"custom")
 PRINT_EXTRUDE = 4             # Tool mode 4 selects the extruder on this controller.
 PRINT_FINISHED = 1            # End of the prepared additive manufacturing tape.
 

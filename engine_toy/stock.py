@@ -37,6 +37,9 @@ PACKAGES = (
     (r"^SW_PUSH_6mm", "switch-tact"),
     (r"^IDC-Header_2x15_P1\.27mm$", "header-idc-127-30"),
     (r"^IDC-Header", "header-idc"),
+    (r"^CardEdge_Socket_2x10_P2\.54mm$", "edge-socket-20"),
+    (r"^microsd-reader-socket$", "microsd-socket"),
+    (r"^sd-reader-socket$", "sd-socket"),
     (r"^Crystal_HC49", "crystal"),
     (r"^RJ45", "rj45"),
     (r"^Potentiometer_Motor_RK16$", "motor-pot-rk16"),
@@ -181,6 +184,10 @@ def fabricator_stock():
     for label in fab_support.DRAWERS:
         key, what, count, typical = drawers[label]
         s.add(Item(key, what, f"drawer:{label}", count, typical))
+    for key,what,count in (("edge-socket-20","20-contact expansion edge socket",12),
+                           ("microsd-socket","MicroSD surface-mount receptacle",8),
+                           ("sd-socket","Full-size SD surface-mount receptacle",8)):
+        s.add(Item(key,what,"drawer:HEADER",count))
     s.add(Item("blank", "copper-clad FR4, double sided, 1.6 mm, 35 um, photoresist coated, 230 x 160 mm",
                "etcher:blanks", 10, "positive presensitised"))
     for liquid, description in ETCHER_SUPPLIES.items():

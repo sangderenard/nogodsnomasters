@@ -1,7 +1,7 @@
 """Serializable dimensions, finishes and furnishings for the studio house."""
 from dataclasses import asdict, dataclass, field, replace
 import json
-from math import fsum, isfinite, radians
+from math import atan2, degrees, fsum, isfinite, radians
 from pathlib import Path
 import re
 from tempfile import NamedTemporaryFile
@@ -12,12 +12,14 @@ from house_parts import WINDOW_STYLES, bed, bookcase, dining_table
 from house_terrain import BASEMENT_SOIL_REGIONS, PRESS_SPEED, rectangle_area
 from light_table_scene import Placement, compose, yaw
 from modular_assembly import AssembledMachine
+from room_parts import construction_wall
 from studio_materials import BRIDGE
 
 
 WINDOW_SLOTS = {"bathroom_rear","living_rear","garage_rear","bedroom_west_front",
                 "bedroom_east_front","bedroom_west_side","master_front","master_rear"}
 FURNITURE = {"bed":bed,"bookcase":bookcase,"dining-table":dining_table}
+CONSTRUCTION = {"stud-wall":construction_wall}
 ROOM_SHELLS = {"bathroom","kitchen","living_room","bedroom_west","bedroom_east","master_bedroom","garage",
                "rumpus_room","clinical_lab","cellar","office","vestibule","master_bath"}
 FURNISHABLE = ROOM_SHELLS|{"photo_studio","dark_studio"}
@@ -145,11 +147,13 @@ class HousePlan:
             if len({item["name"] for item in items})!=len(items):
                 raise ValueError("Item names must be distinct within the room")
             for item in items:
-                if not LABEL.fullmatch(item["name"]) or item["machine"] not in FURNITURE:
-                    raise ValueError("An item needs a placement name and a furniture machine")
+                if not LABEL.fullmatch(item["name"]) or item["machine"] not in (FURNITURE.keys()|CONSTRUCTION.keys()):
+                    raise ValueError("An item needs a placement name and a declared machine")
                 x,y,z=item["at_m"]
                 if not all(isfinite(value) for value in (x,y,z,item.get("yaw_deg",0))):
                     raise ValueError("An item needs a finite room-local position and yaw")
+                if item.get("world_space") and item["machine"] not in CONSTRUCTION:
+                    raise ValueError("Only construction work orders use world-space locations")
                 if "material" in item and item["material"] not in BRIDGE:
                     raise ValueError("An item finish must name a Machine Sim material")
 
@@ -209,13 +213,19 @@ class HousePlan:
             cards.discard(slot)
         return replace(self, garden_cards=tuple(sorted(cards)))
 
-    def place_furniture(self, room, name, machine, at_m, yaw_deg, *, expand_room=False):
+    def place_furniture(self, room, name, machine, at_m, yaw_deg, *, expand_room=False, world_space=False):
+        if world_space and expand_room:
+            raise ValueError("A world-space construction pose must fit the room as built")
         rooms = dict(self.items)
         items = list(rooms.get(room, ()))
         furniture = {"name": name, "machine": machine, "at_m": at_m, "yaw_deg": yaw_deg}
+        if world_space:
+            furniture["world_space"]=True
         for index, item in enumerate(items):
             if item["name"] == name:
                 furniture = {**item, **furniture}
+                if not world_space:
+                    furniture.pop("world_space",None)
                 items[index] = furniture
                 break
         else:
@@ -245,12 +255,35 @@ class HousePlan:
 
 
 def _placed_furniture(item):
-    machine = FURNITURE[item["machine"]]()
+    factory = FURNITURE.get(item["machine"]) or CONSTRUCTION[item["machine"]]
+    machine = factory()
     return compose([Placement(item["name"], machine, item["at_m"], yaw(radians(item.get("yaw_deg", 0))))])
 
 
 def _box_reach(node):
-    return np.asarray(node["body_half_extent_m"]) @ np.abs(node["box_axes"])
+    return np.asarray(node["body_half_extent_m"]) @ np.abs(node.get("box_axes",np.eye(3)))
+
+
+def _room_item(item, placement):
+    if not item.get("world_space"):
+        return item
+    rotation=np.eye(3) if placement.rotation is None else np.asarray(placement.rotation)
+    location=rotation.T@(np.asarray(item["at_m"])-placement.at_m)
+    right=rotation.T@np.asarray(yaw(radians(item["yaw_deg"])))[:,0]
+    if abs(location[1])>.08:
+        raise ValueError("The assembled wall must sit on the room floor")
+    location[1]=0.
+    return {**item,"at_m":location,"yaw_deg":degrees(atan2(-right[2],right[0]))}
+
+
+def _occupied_bounds(nodes):
+    for node in nodes:
+        if ("body_half_extent_m" not in node or node.get("shape") is not None
+            or node.get("render_primitive") is False):
+            continue
+        center=np.asarray(node["reference_position"])
+        reach=_box_reach(node)
+        yield center-reach,center+reach
 
 
 def customize_room(placement, plan):
@@ -273,18 +306,22 @@ def customize_room(placement, plan):
         identity=item["name"]
         if identity in contents:
             raise ValueError(f"{name} already has an item named {identity}")
-        placed = _placed_furniture(item)
+        placed = _placed_furniture(_room_item(item,placement))
         width, height, depth = room["size_m"]
         back = room["back_m"]
         delta = {face:sum(edit["distance_m"] for edit in plan.wall_edits if edit["wall"]==f"{name}/{face}")
                  for face in ("west","east","rear","front")}
         lower = np.array((-delta["west"],0.,back-delta["rear"]))
         upper = np.array((width+delta["east"],height,back+depth+delta["front"]))
+        occupied=tuple(_occupied_bounds(doc["nodes"])) if item.get("world_space") else ()
         for node in placed["nodes"]:
             center = np.asarray(node["reference_position"])
             reach = _box_reach(node)
             if np.any(center - reach < lower - 1e-9) or np.any(center + reach > upper + 1e-9):
                 raise ValueError(f"{name}/{identity} crosses a wall, floor or ceiling")
+            if any(np.all(np.minimum(hi,center+reach)-np.maximum(lo,center-reach)>.005)
+                   for lo,hi in occupied):
+                raise ValueError(f"{name}/{identity} overlaps existing room equipment or structure")
             node["house_item"]=identity
             if "material" in item:
                 node["material"]=item["material"]

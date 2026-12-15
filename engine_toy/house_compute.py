@@ -19,7 +19,7 @@ from room_parts import _box
 
 CONNECTOR = "lc-simplex"
 DEPTH = .31
-TENSOR = pcb.Signal("i64", 1, 1, 60.0, "Nodus AbstractTensor handle")
+TENSOR = pcb.TENSOR_HANDLE
 
 
 def _socket(mesh, pin, at):
@@ -69,7 +69,10 @@ LIGHT_UNITS = 6
 def phong_renderer():
     from blueprint_machine import fiber_port
     import lab_instrument as lab
-    from video_buffer import FRAME_DESCRIPTOR, buffer_board, matrix_board
+    import netplan
+    import network
+    import rest_chip
+    import server_parts
     name = "phong-renderer"
     mesh, (_, cy), face = rack.rack_chassis(name, "Marble Studio Phong", "Native Phong drawing and HDR exposure.",
                                             units=PHONG_UNITS, depth=DEPTH, rated_w=55)
@@ -116,6 +119,15 @@ def phong_renderer():
         panel_print(f"{key}_right",marks[1],x+.023,center,.0035)
     fiber_port(mesh,"view",(-.068,cy,-DEPTH),(0,0,-1),"phong_view")
     _socket(mesh,"gpu_work",(.076,cy,-DEPTH))
+    _socket(mesh,"image_2",(-.123,cy,-DEPTH))
+    address = netplan.PortAddress(name, "net", network.mac(f"{name}.net"), 10,
+                                 mode="static", ip=netplan.FAB.host(43), prefix=24, gateway=netplan.FAB.gateway)
+    server_parts.fit_rj45(mesh, at=(.134,cy), address=address, services=({
+        "method":"PUT", "path":"/images/spool", "type":"i64", "to":"resolve.image_3",
+        "contract":"Inventory image identity. Queued background work. Input 3 has lowest priority.",
+    },))
+    nic = rest_chip.network_board(mesh.attributes["rest_manifest"])
+    image_order = rest_chip.SIGNALS["i64"]
     scene = pcb.Chip("scene","nodus",(pcb.Pin("view","in",TENSOR),pcb.Pin("context","out",TENSOR)),
                      source="nodus.studio.phong.scene")
     panel_signal = pcb.Signal("f64",1,1,120.,"render control")
@@ -123,40 +135,74 @@ def phong_renderer():
     shade = pcb.Chip("shade","nodus",(pcb.Pin("context","in",TENSOR),pcb.Pin("linear","out",TENSOR),
                      pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
-    resolve = pcb.Chip("resolve","nodus",(pcb.Pin("linear","in",TENSOR),pcb.Pin("gpu_work","out",TENSOR)),
-                       source="nodus.studio.phong.exposure")
+    resolve = pcb.Chip("resolve","nodus",(pcb.Pin("linear","in",TENSOR),pcb.Pin("gpu_work","out",TENSOR),
+                       pcb.Pin("image_2","in",image_order),pcb.Pin("image_3","in",image_order)),
+                       source="nodus.studio.phong.exposure", settings={"image_inputs":{
+                           "image_2":{"contract":"background inventory images","priority":2},
+                           "image_3":{"contract":"background Ethernet image spool","priority":3},
+                       }})
     panel = pcb.Chip("panel","nodus",(pcb.Pin("sample","in",TENSOR),
                      *(pcb.Pin(key,"state",panel_signal) for key in settings)),source="nodus.studio.phong.panel")
     design = pcb.Machine(name,[pcb.Board("main",[scene,shade,resolve,panel],[
         pcb.Trace("scene.context",("shade.context",)), pcb.Trace("shade.linear",("resolve.linear",)),
         pcb.Trace("shade.sample",("panel.sample",)),
+        pcb.Trace("rest.images.spool",("resolve.image_3",)),
         *(pcb.Trace(f"panel.{key}",(f"shade.{key}",)) for key in settings),
-    ])], [pcb.Connector("view","scene.view",f"{name}.view","lc-duplex"),
+    ]), nic], [pcb.Connector("view","scene.view",f"{name}.view","lc-duplex"),
+          pcb.Connector("image_2","resolve.image_2",f"{name}.image_2.flange",CONNECTOR),
+          pcb.Connector("net","phy.line",f"{name}.net","rj45"),
           pcb.Connector("gpu_work","resolve.gpu_work",f"{name}.gpu_work.flange",CONNECTOR),
-          *[pcb.Connector(key,f"panel.{key}",part,"panel-control") for key, part in controls]])
+          *[pcb.Connector(key,f"panel.{key}",part,"panel-control") for key, part in controls]],
+          ribbons=[pcb.Ribbon("nic_link","network","main",4,carries={"rest.images.spool":2},ground=(1,4),
+                              part=f"{name}.nic_link")])
+    mesh.parts.append(_box(f"{name}.nic_link",(.102,cy-.032,-.285),(.122,cy-.008,-.263),
+                           "pvc-grey-light",role="internal-ribbon"))
     mesh.parts.append(_box(f"{name}.main",(-.160,cy-.030,-.271),(.160,cy-.027,.095),
                            "fr4-laminate",role="circuit-board",pcb_machine=asdict(design)))
+    return mesh,design
+
+
+VIDEO_MIXER_UNITS = 2
+
+
+def video_mixer():
+    import lab_instrument as lab
+    import server_parts
+    from video_buffer import FRAME_DESCRIPTOR, buffer_board, matrix_board
+
+    name = "video-mixer"
+    mesh, (_, cy), face = rack.rack_chassis(name, "Video Mixer", "Independent Screen and Projector routing.",
+                                            units=VIDEO_MIXER_UNITS, depth=DEPTH, rated_w=18)
+    mesh.parts.append(server_parts._label(f"{name}.legend","VIDEO MIXER",-.065,cy+.029,face+.001,.005))
     for key, label, x, positions in (
-        ("shell_source", "SCREEN", -.195, ("Player","Studio")),
-        ("projector_source", "PROJECTOR", .195, ("Player","Studio","Blueprint")),
+        ("shell_source", "SCREEN", -.122, ("Player","Studio","Map")),
+        ("projector_source", "PROJECTOR", .101, ("Player","Studio","Map","Blueprint")),
     ):
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"control_label":label,
                  "control_role":"switch","control_positions":list(positions)}
-        parts, lines = lab.knob(name,key,x,cy+.059,face+.0006,attrs)
+        parts, lines = lab.knob(name,key,x,cy,face+.0006,attrs)
         mesh.parts.extend(parts)
         mesh.lines.extend(lines)
-        panel_print(f"{key}_label",label,x,cy+.079,.0045)
+        mesh.parts.append(server_parts._label(f"{name}.{key}_label",label,x-.019,cy+.018,face+.001,.003))
+        for i, position in enumerate(positions):
+            at = x+.037+(i%2)*.039
+            mesh.parts.append(server_parts._label(f"{name}.{key}_{i}",position.upper(),at,cy-.009*(i//2),
+                                                 face+.001,.0019))
     matrix = matrix_board(name)
     dvi_parts = cbin.dvi_d_panel(f"{name}.projector_video",(.13,cy,-DEPTH),(0,0,-1),(0,1,0))
     dvi_parts[2].attributes.update(live_video_direction="out",face_normal=[0,0,-1])
     mesh.parts.extend(dvi_parts)
-    mesh.parts.append(_box(f"{name}.video_output",(-.145,cy-.018,-.18),(.04,cy-.015,-.065),
+    dvi_input = cbin.dvi_d_panel(f"{name}.map_video",(.006,cy,-DEPTH),(0,0,-1),(0,1,0))
+    dvi_input[2].attributes.update(map_console_dvi="in",face_normal=[0,0,-1])
+    mesh.parts.extend(dvi_input)
+    mesh.parts.append(_box(f"{name}.main",(-.145,cy-.018,-.18),(.14,cy-.015,-.065),
                            "fr4-laminate",role="circuit-board",pcb_machine=asdict(matrix)))
-    for feed, y in (("player",cy-.005),("studio",cy+.008)):
+    for index, feed in enumerate(("player","studio","map")):
         buffer = buffer_board(signal=FRAME_DESCRIPTOR)
-        mesh.parts.append(_box(f"{name}.buffer_{feed}",(-.144,y,-.17),(-.090,y+.003,-.105),
+        x = -.144+.064*index
+        mesh.parts.append(_box(f"{name}.buffer_{feed}",(x,cy-.005,-.17),(x+.054,cy-.002,-.105),
                                "fr4-laminate", role="circuit-board",pcb_machine=asdict(buffer),video_feed=feed))
-    return mesh,design
+    return mesh
 
 
 HDR_UNITS = 3
@@ -363,6 +409,7 @@ def compute_rack(gpu_count=3, *, power_drop=None):
                  worker_pins, ("work", "completed"), watts=240., units=4, device=i)
             for i in range(gpu_count)]
     phong, phong_board = phong_renderer()
+    mixer = video_mixer()
     light, light_board = light_machine()
     panel, panel_board = light_controls.panel(DEPTH)
     hdr, hdr_board = hdr_processor()
@@ -412,12 +459,13 @@ def compute_rack(gpu_count=3, *, power_drop=None):
 
     return crt_bench.racked_bench(
         "house-compute-rack", "Laboratory compute rack", "Addressed tensor state and native job workers.",
-        5+LIGHT_UNITS+PHONG_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
+        5+LIGHT_UNITS+PHONG_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
         [[(board.name, gpu)] for gpu, board in gpus] +
-        [[("cpu_worker", cpu)], [("tensor_library", library)], [("phong-renderer",phong)],
+        [[("cpu_worker", cpu)], [("tensor_library", library)], [("phong-renderer",phong)], [("video-mixer",mixer)],
          [("light",light)], [(light_controls.NAME,panel)], [("hdr",hdr)],
          [("hdr_monitors",monitors)]], [],
-        rack_style="open", keep_order=True, extras=cords, power_drop=power_drop)
+        rack_style="open", keep_order=True, extras=cords, power_drop=power_drop, aux_strips=("wall",),
+        aux_loads={"video-mixer":0})
 
 
 def installed_compute(graph):
@@ -447,8 +495,10 @@ def installed_compute(graph):
     panel = next((node["light_panel_link"] for node in graph["nodes"] if node.get("light_panel_link")), None)
     if panel:
         panel = {**panel, **{end:f"{rack}/{panel[end]}" for end in ("from","to")}}
+    map_video = next(({"jacket":node["identity"],**node["map_console_video"]}
+                      for node in graph["nodes"] if node.get("map_console_video")), None)
     return {"identity": rack, "boards": boards, "links": links,
-            "video_matrix": {"board":matrix,"buffers":video_buffers} if matrix else None,
+            "video_matrix": {"board":matrix,"buffers":video_buffers,"map_video":map_video} if matrix else None,
             "light_panel": panel,
             "light": {**light["light_ethernet"],
                       "card": light["identity"].rsplit("/", 1)[0] + "/" + light["light_ethernet"]["card"]} if light else None}

@@ -13,6 +13,7 @@ import print_labels
 import rack_network
 import server_parts
 import synth_rack_parts as rack
+from game_io_parts import AI_CONTROL, AI_ROUTED_CONTROL, game_io
 from light_table_parts import _contact, _machine
 from room_parts import _box
 
@@ -20,9 +21,11 @@ from room_parts import _box
 MAP_EDGE_CAPACITY = 64
 OCCUPANT_CAPACITY = 32
 OCCUPANT_ID_BYTES = 64
+RESIDENT_ORDER = pcb.Signal("f64", 6, 1, 120., "request, operation, four Walk / Collide inputs")
+RESIDENT_RECEIPT = pcb.Signal("f64", 8, 1, 120., "request, result, place, feet, yaw, eye height")
 
 
-def _device(identity, label, units, colour):
+def _device(identity, label, units, colour, **network_options):
     machine, (_, y), face = rack.rack_chassis(identity, label, label, units=units, depth=.14)
     panel = next(p for p in machine.parts if p.attributes.get("hull") == "front-panel")
     panel.material = "black_anodize"
@@ -43,7 +46,7 @@ def _device(identity, label, units, colour):
             machine.parts.append(_box(f"{identity}.vent_{k}", (x, y-.007, face),
                 (x+.007, y+.007, face+.001), "black_matte_paint"))
         server_parts._lamp(machine, identity, "status", .17, y, face, colour, True)
-    server_parts.fit_rj45(machine, serves=f"house.{identity}")
+    server_parts.fit_rj45(machine, serves=f"house.{identity}", **network_options)
     return machine
 
 
@@ -67,6 +70,23 @@ def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="
                              "fr4-laminate", role="circuit-board", pcb_machine=asdict(circuit)))
     for index, (pin, _, endpoint) in enumerate(ports):
         fiber_port(machine, pin, (-.15+.035*index,y,back), (0,0,-1), endpoint)
+
+
+def _resident_board(machine, tool, ports, *, kind="nodus", state=()):
+    from blueprint_machine import fiber_port
+
+    back = next(part for part in machine.parts if part.attributes.get("hull") == "back-panel")
+    y, rear = back.position[1], back.position[2] - back.half_extent_m[2]
+    chip = pcb.Chip("firmware", kind, tuple(pcb.Pin(pin, direction, signal)
+                    for pin, direction, signal, _ in ports)+state, source=tool)
+    circuit = pcb.Machine(machine.identity, [pcb.Board("main", [chip])], [
+        pcb.Connector(pin, f"firmware.{pin}", f"{machine.identity}.{pin}", "lc-duplex")
+        for pin, _, _, _ in ports])
+    machine.parts.append(_box(f"{machine.identity}.main", (-.145, y-.015, rear+.024),
+                             (.145, y-.012, rear+.056), "fr4-laminate",
+                             role="circuit-board", pcb_machine=asdict(circuit)))
+    for index, (pin, _, _, endpoint) in enumerate(ports):
+        fiber_port(machine, pin, (-.12+.043*index, y, rear), (0, 0, -1), endpoint)
 
 
 def map_machine(mesh, *, edge_capacity=MAP_EDGE_CAPACITY):
@@ -200,6 +220,10 @@ def _map_console(server):
     fiber_port(server, "view_pose", (.115, by+.039, rear), (0,0,-1), "walk_pose")
     fiber_port(server, "geometry_override", (.148, by+.039, rear), (0,0,-1), "walk_override")
     fiber_port(server, "ai_input", (.177, by+.039, rear), (0,0,-1), "walk_ai")
+    for index, (pin, role) in enumerate((("resident_order", "walk_resident_order"),
+                                        ("resident_receipt", "walk_resident_receipt"),
+                                        ("avatar_pose", "walk_avatar_pose"))):
+        fiber_port(server, pin, (.075+.035*index, by+.014, rear), (0,0,-1), role)
     # The stock rear fan fits outside the mains bay. Run it as the case intake
     # and exhaust through the side slots, away from the screens and controls.
     fan = next(p for p in server.parts if p.attributes.get("fan"))
@@ -210,28 +234,64 @@ def _map_console(server):
             part.attributes["thermal"]["flow"] = "in" if ".fan_grille" in part.identity else "out"
     server.parts.extend(cbin.dsub(f"{name}.vga", (-.075, by+.040, rear), (0, 0, -1), (0, 1, 0),
                                   shell="E", density="high", gender="female", mount="panel"))
-    server.parts.extend(cbin.dvi_d_panel(f"{name}.dvi", (.014, by+.040, rear), (0, 0, -1), (0, 1, 0)))
+    dvi = cbin.dvi_d_panel(f"{name}.dvi", (.014, by+.040, rear), (0, 0, -1), (0, 1, 0))
+    dvi[2].attributes.update(map_console_dvi="out", face_normal=[0,0,-1])
+    server.parts.extend(dvi)
     for label, xpos in (("VGA", -.075), ("DVI-D", .014)):
         server.parts.append(server_parts._label(f"{name}.{label.lower()}_label", label, xpos, by+.050,
                                                 rear-.001, .0018, u=(-1, 0, 0), n=(0, 0, -1)))
 
     scalar = pcb.Signal("i64", 1, 1, 120., "navigation command")
     vector = pcb.Signal("f64", 4, 1, 120., "navigation parameters")
-    ai_command = pcb.Signal("i64", 5, 1, 120., "Walk / Collide control frame")
     firmware = pcb.Chip("walk", "nodus",
                         (pcb.Pin("operation", "in", scalar), pcb.Pin("parameters", "in", vector),
-                         pcb.Pin("ai", "in", ai_command),
-                         pcb.Pin("result", "out", scalar)),
+                         pcb.Pin("ai", "in", AI_ROUTED_CONTROL),
+                         pcb.Pin("result", "out", scalar),
+                         pcb.Pin("resident_order", "in", RESIDENT_ORDER),
+                         pcb.Pin("resident_receipt", "out", RESIDENT_RECEIPT),
+                         pcb.Pin("avatar_pose", "out", RESIDENT_RECEIPT)),
                         source="nodus.studio.walk_collide", settings={"prototype": True})
     from blueprint_machine import FIBER
     pose = pcb.Chip("pose", "nodus", (pcb.Pin("view_pose", "out", FIBER), pcb.Pin("override", "in", FIBER)),
                    source="nodus.studio.geometry.pose")
-    design = pcb.Machine("walk_collide", [pcb.Board("main", [firmware, pose])], [
+    from video_buffer import FRAME_DESCRIPTOR
+    display = pcb.Chip("console_video", "nodus", (pcb.Pin("dvi", "out", FRAME_DESCRIPTOR),),
+                       source="nodus.studio.map_console")
+    design = pcb.Machine("walk_collide", [pcb.Board("main", [firmware, pose, display])], [
         pcb.Connector("ai", "walk.ai", f"{name}.ai_input", "lc-duplex"),
+        pcb.Connector("dvi", "console_video.dvi", f"{name}.dvi", "dvi-d"),
         pcb.Connector("view_pose", "pose.view_pose", f"{name}.view_pose", "lc-duplex"),
-        pcb.Connector("geometry_override", "pose.override", f"{name}.geometry_override", "lc-duplex")])
+        pcb.Connector("geometry_override", "pose.override", f"{name}.geometry_override", "lc-duplex"),
+        *(pcb.Connector(pin, f"walk.{pin}", f"{name}.{pin}", "lc-duplex")
+          for pin in ("resident_order", "resident_receipt", "avatar_pose"))])
     server.parts.append(_box(f"{name}.walk_board", (-.12, y-.034, -.079), (.12, y-.031, .075),
                              "fr4-laminate", role="circuit-board", pcb_machine=asdict(design)))
+    from board_layout import SLOT_SEAT, edge_slot
+
+    footprint = edge_slot(20)
+    half_x, half_z = (value*.001 for value in footprint.body)
+    slot_x, slot_y, slot_z = -.057, y-.031, .032
+    slot = f"{name}.pather_slot"
+    opening = .0009
+    for side, z0, z1 in (("front", opening, half_z), ("rear", -half_z, -opening)):
+        housing = _box(f"{slot}_{side}", (slot_x-half_x, slot_y, slot_z+z0),
+                       (slot_x+half_x, slot_y+.001*footprint.height, slot_z+z1),
+                       "black-nylon", role="pcb-slot")
+        server.parts.append(housing)
+        server.lines.append(_contact(f"{housing.identity}.fixed", f"{name}.walk_board", housing.identity))
+    seat = _box(slot, (slot_x-half_x, slot_y, slot_z-opening),
+                (slot_x+half_x, slot_y+.001*SLOT_SEAT, slot_z+opening), "black-nylon", role="pcb-slot",
+                expansion_slot={"board": "walk_collide", "accepts": "pather", "installed": False,
+                                "footprint": footprint.name, "contacts": len(footprint.pads),
+                                "card_size_m": [.048, .043, .0016]})
+    server.parts.append(seat)
+    for pad in footprint.pads:
+        x = slot_x+.001*pad.x
+        z = slot_z+(-opening if pad.y < 0 else opening)
+        server.parts.append(_box(f"{slot}.contact_{pad.number}", (x-.00034, slot_y+.003, z-.00016),
+                                 (x+.00034, slot_y+.008, z+.00016), "gold-plate"))
+    server.parts.append(server_parts._label(f"{slot}.legend", "PATHER", slot_x-.026, slot_y+.0002,
+                                            slot_z+.011, .002, u=(1,0,0), n=(0,1,0)))
 
 
 def geometry_filter(*, with_los_selector=False, serviceable=False):
@@ -314,13 +374,34 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
     machine = map_machine(server)
     eth0_board = next(part for part in server.parts if part.identity == f"{server.identity}.eth0_board")
     eth0_board.attributes["pcb_machine"] = asdict(machine)
+    bridge_address = netplan.PortAddress("speaktome-bridge", "net", network.mac("speaktome-bridge.net"),
+                                         30, mode="static", ip="10.40.2.11", prefix=24)
+    bridge = _device("speaktome-bridge", "SPEAKTOME BRIDGE", 1, "blue", address=bridge_address)
+    from speaktome_bridge import REQUEST_BYTES, RESPONSE_BYTES
+
+    request = pcb.Signal("bool", REQUEST_BYTES, 1, 1., "SpeakToMe request bytes")
+    response = pcb.Signal("bool", RESPONSE_BYTES, 1, 1., "SpeakToMe response bytes")
+    ticket = pcb.Signal("i64", 1, 1, 1., "service request sequence")
+    _resident_board(bridge, "speaktome_bridge:exchange", (
+        ("request", "in", request, "bridge_request"),
+        ("response", "state", response, "bridge_response"),
+    ), kind="python", state=(pcb.Pin("serial", "in", ticket), pcb.Pin("completed", "state", ticket)))
     plan = [(identity, "net", label) for identity, label, _, _ in devices]
+    plan.append(("speaktome-bridge", "net", "SpeakToMe Bridge"))
     plan += [("server", "eth0", "house canvas"), ("terminal", "net", "resident terminal")]
     frame_switch = network.standard_switch("house-switch", backbone=True)
     for port, (machine, jack, _) in enumerate(plan, 1):
         frame_switch.plug(port, f"{machine}.{jack}")
     switch = server_parts.switch(name=frame_switch.name, profile=frame_switch)
     rows = [[(identity, _device(identity, label, units, colour))] for identity, label, units, colour in devices]
+    avatar, resident = rows[1][0][1], rows[2][0][1]
+    _resident_board(resident, "nodus.canvas_row", (
+        ("order", "out", RESIDENT_ORDER, "resident_order"),
+        ("receipt", "in", RESIDENT_RECEIPT, "resident_receipt"),
+        ("service_request", "out", request, "resident_service_request"),
+        ("service_response", "in", response, "resident_service_response")))
+    _resident_board(avatar, "nodus.studio.avatar_projector", (
+        ("pose", "in", RESIDENT_RECEIPT, "avatar_projector_pose"),))
     camera = rows[0][0][1]
     front = next(part for part in camera.parts if part.attributes.get("hull") == "front-panel")
     front_y, face = front.position[1], front.position[2]+front.half_extent_m[2]
@@ -379,8 +460,6 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
              role="circuit-board",wireless="bluetooth"),
     ))
     rows.insert(2,[("edit_clearance",edit_filter)])
-    from game_io_parts import game_io
-
     rows.insert(3,[("game_io",game_io())])
     ai, (_,ai_y), ai_face = rack.rack_chassis("resident-ai","AI CONTROL","Resident movement control",
                                                units=1,depth=.16,cooling="passive")
@@ -391,13 +470,13 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
                (0,0,-1),"ai_walk")
     ai.parts.append(print_labels.decal("resident-ai.legend","AI CONTROL",(-.079,ai_y,ai_face+.001),
                                        (1,0,0),(0,0,1),.005,ink="pad-white"))
-    drive=pcb.Chip("drive","nodus",(pcb.Pin("control","out",
-                   pcb.Signal("i64",5,1,120.,"Walk / Collide control frame")),),
+    drive=pcb.Chip("drive","nodus",(pcb.Pin("control","out",AI_CONTROL),),
                    source="nodus.studio.ai.control")
     board=pcb.Machine("resident-ai",[pcb.Board("main",[drive])],[
         pcb.Connector("control","drive.control","resident-ai.control_out","lc-duplex")])
     ai.parts.append(_box("resident-ai.main",(-.13,ai_y-.012,-.082),(.14,ai_y-.009,.033),
                          "fr4-laminate",role="circuit-board",pcb_machine=asdict(board)))
+    rows.append([("speaktome-bridge", bridge)])
     # Keep the short front jumpers together below the map server's displays.
     rows.extend(([("switch", switch)],
                  [("patch", rack_network.patch_panel(labels=rack_network.labels(plan), name="house-patch"))],
@@ -406,7 +485,7 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
                  [("terminal", terminal)]))
     rows.append(rows.pop(0))
     return crt_bench.racked_bench("house-resident-rack", "House map and resident rack",
-                                 "The canvas host and resident's body, camera and terminal.", 30, rows, [],
+                                 "The canvas host and resident's body, camera and terminal.", 31, rows, [],
                                  rack_style="open", keep_order=True, power_drop=power_drop,
                                  extras=lambda doc: rack_network.cabling(doc, plan=plan))
 

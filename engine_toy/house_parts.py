@@ -131,6 +131,37 @@ def exterior_wall(length,height,*,window="twin"):
     return m
 
 
+def add_bay_window(machine, name, width, front, height, *, cutaway_hidden=False):
+    """A projecting box bay with three front lights and glazed end returns."""
+    left, right = .46, width - .46
+    sill, head = .54, height - .31
+    projection, bar = .72, .058
+    outer = front + projection
+
+    def part(label, low, high, material, **attributes):
+        machine.parts.append(_box(f"{machine.identity}.{name}_{label}", low, high, material,
+                                  cutaway_hidden=cutaway_hidden, **attributes))
+
+    for label, x0, x1, y0, y1 in (
+        ("left", 0, left, 0, height), ("right", right, width, 0, height),
+        ("sill_wall", left, right, 0, sill), ("lintel", left, right, head, height),
+    ):
+        part(label, (x0,y0,front), (x1,y1,front+WALL_DEPTH), "studio-wall",
+             role="exterior-wall", room_finish="walls")
+    for label, y in (("seat", sill), ("cap", head)):
+        part(label, (left-.035,y-.058,front), (right+.035,y,outer+.045), "white-stucco")
+
+    for i, x in enumerate(np.linspace(left, right, 4)):
+        part(f"front_post_{i}", (x-bar/2,sill,outer-bar/2), (x+bar/2,head,outer+bar/2), "white-stucco")
+    for i, (a, b) in enumerate(zip(np.linspace(left, right, 4)[:-1], np.linspace(left, right, 4)[1:])):
+        part(f"front_glass_{i}", (a+bar/2,sill,outer-.004), (b-bar/2,head,outer+.004),
+             "clear-glass", role="window-glazing")
+    for label, x in (("left", left), ("right", right)):
+        part(f"{label}_jamb", (x-bar/2,sill,front), (x+bar/2,head,front+bar), "white-stucco")
+        part(f"{label}_glass", (x-.004,sill,front+bar), (x+.004,head,outer-bar/2),
+             "clear-glass", role="window-glazing")
+
+
 def add_room_wall(machine,face,width,back,front,low_y,high_y,material,*,name=None,cutaway_hidden=False):
     """Add a wall outside one face of a room, leaving its clear dimensions intact."""
     bounds={
@@ -393,6 +424,8 @@ def sectional_garage_door(pose="open"):
 
 def garage(width,height=2.76,back=HOUSE_BACK,front=HOUSE_FRONT,*,door_pose="closed",window="twin",
            interfaces=(),section_front=False,service_pit=None,furnishings=()):
+    from construction_sheet import stock_rack
+
     shell=_shell("garage",width,height,back,front,floor="reference-gray",rear_window=window,
                  interfaces=(*interfaces,"east"),section_front=section_front,floor_aperture=service_pit)
     z0,z1=GARAGE_SPAN
@@ -402,6 +435,7 @@ def garage(width,height=2.76,back=HOUSE_BACK,front=HOUSE_FRONT,*,door_pose="clos
     shell.parts.append(_box("garage-shell.header",(width,2.28,z0),(width+post,height,z1),"house-plaster"))
     parts=[Placement("shell",shell,(0,0,0)),Placement("yard_door",sectional_garage_door(door_pose),(width,0,0)),
            Placement("shop_light",shop_light(model="8ft-2tube",drop_feet=.19,power=.66),(width*.46,height,.64)),
+           Placement("construction_stock",stock_rack(),(.31,0,-.85)),
            *furnishings]
     return assembled("garage","Garage",parts,room={"level":"ground","size_m":[width,height,front-back],"back_m":back,
                       "contents":[p.name for p in parts],"yard_exit_direction":[1,0,0]})

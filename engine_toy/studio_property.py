@@ -64,6 +64,26 @@ def living_map(graph, walk):
                        for link in walk["connections"]]}
 
 
+def write_house_traversal(model, destination):
+    """Write the placed map machine's traversal origin from the exported house."""
+    from bench_canvas import bench_canvas
+    from src.compiler.machine_product import write_machine_origin
+
+    instances = {room["identity"]:"house-place" for room in model["regions"]}
+    sockets, cables = {}, []
+    for route in model["tracks"]:
+        source, target, relationship = (route[key] for key in ("source","target","relationship"))
+        depart, arrive = f"{source}/{relationship}.depart", f"{target}/{relationship}.arrive"
+        sockets[depart] = {"flow":"out","column":None,"placement":source}
+        sockets[arrive] = {"flow":"in","column":None,"placement":target}
+        cables.append({"from":depart,"to":arrive})
+    canvas, contacts, modules = bench_canvas({"instances":instances,"sockets":sockets,"steps":[]},cables)
+    write_machine_origin(destination,identity=model["identity"],label=model["name"],frame=1,
+                         canvas=canvas,contacts=contacts,modules=modules,
+                         kinds={"house-place":{"stages":[],"sockets":{}}},laws={},instances=instances,
+                         settings={},model=model,views=[])
+
+
 def _display_pose(node):
     right, up, normal = np.asarray(node.get("box_axes",np.eye(3)))
     center = np.asarray(node["reference_position"])
@@ -309,6 +329,16 @@ def _inventory_parts(nodes):
             variant["members"].append(name)
             if harness["grip"] and (grip := cable_grip(node)):
                 variant["grips"].append(grip)
+        elif socket := node.get("override_socket"):
+            parts.append({"part":name,"label":"Fabric card socket","tool":False,"requires_tool":False,
+                          "members":[name],"position":socket["center_m"],"normal":[0,0,-1],"radius":.067,
+                          "override_socket":socket,"override_interface":socket["interface"]})
+        elif card := node.get("override_card"):
+            parts.append({"part":name,"label":"Spring fabric card","tool":False,"requires_tool":False,
+                          "members":[key for key in groups[scope] if key==name or key.startswith(name+".")],
+                          "position":node["reference_position"],"normal":[0,0,-1],"radius":.050,
+                          "fabrication_key":card["revision"],"override_interface":card["interface"],
+                          "override_card":True})
         elif label := node.get("portable_label"):
             rest, = (port["position"] for key in groups[scope] for port in nodes[key].get("ports", ())
                      if port["port_role"] == "portable-rest")
@@ -357,7 +387,8 @@ def _inventory_parts(nodes):
                 members = cables[scope,cable] if cable else groups[scope]
                 record = {"part": name, "label": {"power": "Power cord", "power-outlet": "Power cord",
                               "earth": "Earth strap",
-                              "rj45-plug": "Ethernet cable", "lc-plug": "Optical fiber"}.get(connection,"Signal lead"),
+                              "rj45-plug": "Ethernet cable", "lc-plug": "Optical fiber",
+                              "dvi-plug": "DVI-D cable"}.get(connection,"Signal lead"),
                           "tool": False, "requires_tool": connection == "earth", "lead": True,
                           "members": members, "grips": [], "targets": set(), **grip}
                 serviced_leads[lead] = record
@@ -539,6 +570,8 @@ def _workpiece_inventory(nodes):
                            "fabrication_key":node["print_revision"],
                            "output_producer":scope+"filament-printer.motion_board","output_recipe":preset,
                            "print_template":True,"position":node["reference_position"],"normal":[0,1,0],"radius":.025})
+            if preset == "custom":
+                pieces[-1]["sheet_mesh"] = {"part":name,"axes":node.get("box_axes",np.eye(3).tolist()),"capacity":49152}
         if target := node.get("programmer_target"):
             owner = name.rpartition("/")[0]
             socket = f"{owner}/{target['socket']}"
@@ -893,7 +926,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
            for name in (door["part"],*door.get("members",()),*(n for panel in door.get("panels",()) for n in panel))}
     poses.update(node["identity"] for node in graph["nodes"]
                  if node.get("part_role") in {"pond-water","pond-jet","pond-float-ball"})
-    poses.update(node["identity"] for node in graph["nodes"] if node.get("memory_bay"))
+    poses.update(node["identity"] for node in graph["nodes"] if node.get("memory_bay") or node.get("ai_receiver"))
     cabinet_doors = []
     nodes = {node["identity"]:node for node in graph["nodes"]}
     from house_wall_geometry import runtime_press, wall_controls
@@ -904,7 +937,12 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     from house_excavation import excavation_sites
 
     excavations=excavation_sites(press_controls,walk)
-    inventory_parts = _inventory_parts(nodes)+_workpiece_inventory(nodes)
+    antenna = next((node for node in nodes.values() if node.get("printer_wifi_antenna")),None)
+    if antenna:
+        poses.add(antenna["identity"])
+    from construction_sheet import stock_inventory
+
+    inventory_parts = _inventory_parts(nodes)+_workpiece_inventory(nodes)+stock_inventory(nodes)
     garden = _garden_play(nodes, walk, inventory_parts, graph["edges"])
     bays = [node for node in nodes.values() if node.get("engine_bay")]
     services = _property_services(nodes, bays)
@@ -946,6 +984,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         prefix = glass["identity"].removesuffix("door_glass")
         members = [name for name in nodes if name.startswith(prefix+"door_")]
         cabinet_doors.append({**door,"name":glass["identity"],"members":members,
+            "paper_service":bool(glass.get("paper_service_door")),
             "center":glass["reference_position"],"axes":glass["box_axes"],
             "hinge":nodes[prefix+"hinge_0"]["reference_position"]})
         poses.update(members)
@@ -970,6 +1009,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         for model,members in harnesses.items()}}
     mounted_members = {name for members,_,_,_ in mounted_models.values() for name in members}
     offset=0
+    print_parts = {}
+    preview_members = {member for item in inventory_parts if not item.get("output_bin") for member in item["members"]}
+    preview_meshes = {}
     with (destination/"studio-property.f32").open("wb") as geometry:
         def write_shape(mesh):
             nonlocal offset
@@ -988,8 +1030,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                      for prefix,rows in (("node",scene["nodes"]),("edge",scene["edges"])) for row in rows}
             for part in build_engine_mesh_instances(scene):
                 authored=sources[part.name]
-                if authored.get("rest_work"):
+                if authored.get("rest_work") or authored.get("curtain_pose_member"):
                     continue
+                identity = authored["identity"]
                 if not moving and authored["identity"] in mounted_members:
                     continue
                 if not moving and _panel_role(authored):
@@ -1011,7 +1054,6 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 if authored.get("print_preset") == "knob":
                     u,n = authored["keyed_u"],authored["keyed_axis"]
                     standard,detail,frame = printed_knob,None,[u,n,np.cross(u,n).tolist()]
-                identity = authored["identity"]
                 scope = identity.rpartition("/")[0]
                 cable = authored.get("service_cable")
                 cable_role = authored.get("part_role") in {
@@ -1020,7 +1062,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 }
                 group = (f"{scope}/{cable}" if scope and cable else cable or
                          (identity if cable_role else scope or identity))
-                placements.append([*write_shape(standard),material,"@resident" if moving else owned,
+                placement = [*write_shape(standard),material,"@resident" if moving else owned,
                                    frame,part.translation.tolist(),authored.get("phong_segment",-1),
                                    authored.get("light_surface", 0), write_shape(detail) if detail else None,
                                    scope if not moving else None, occluder,
@@ -1028,7 +1070,14 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                                    ["cable"] if cable or cable_role else [],
                                    (authored.get("emitter") or {}).get("profile") or
                                    (authored.get("studio_exposure") or {}).get("profile") or
-                                   authored.get("material")])
+                                   authored.get("material")]
+                placements.append(placement)
+                if not moving and identity in preview_members:
+                    preview_meshes[identity] = placement
+                if not moving and scope and not architecture and not cable and not cable_role and not authored.get("print_preset"):
+                    chosen = detail if detail else standard
+                    if 9 <= np.size(chosen[0]) <= 147456:
+                        print_parts[id(placement)] = identity
         if press_controls:
             from light_table_parts import _machine
             from room_parts import _box
@@ -1080,8 +1129,15 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                              "cards":[node["identity"] for node in nodes.values()
                                       if node.get("memory_bay") and node["placement"]==control["placement"]
                                       and node["identity"].startswith(scope+"/")]}
+        document["game_io"]["ai_receivers"]=[
+            {"part":node["identity"],"actor":node["ai_receiver"],"at":node["reference_position"],
+             "inserted":node["ai_receiver_inserted"]}
+            for node in nodes.values() if node.get("ai_receiver") and node["identity"].startswith(scope+"/")]
     if clearance := next((node["identity"] for node in nodes.values() if node.get("edit_clearance")),None):
         document["edit_clearance"] = clearance
+    from curtain_parts import export_curtain_poses
+    if curtain_poses := export_curtain_poses(graph["nodes"],destination):
+        document["curtain_poses"] = curtain_poses
     document["geometry_excluded_labels"] = ["cable"]
     document["rest_work"] = [edge for edge in graph["edges"] if edge.get("rest_work")]
     document["cabinet_doors"] = cabinet_doors
@@ -1143,11 +1199,43 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             from house_terrain import compile_thermal_flux
 
             garden["erosion"] = compile_thermal_flux(destination / "native")
+    document["printer_meshes"] = {str(i):print_parts[id(placement)] for i,placement in enumerate(document["placements"])
+                                  if id(placement) in print_parts}
+    placement_index = {id(placement):index for index,placement in enumerate(document["placements"])}
+    images = {}
+    for item in inventory_parts:
+        if item.get("output_bin"):
+            continue
+        meshes = [placement_index[id(preview_meshes[member])] for member in item["members"]
+                  if member in preview_meshes and id(preview_meshes[member]) in placement_index]
+        if meshes:
+            item["preview_placements"] = meshes
+            if revision := item.get("fabrication_key"):
+                images.setdefault(revision,meshes)
+    for item in inventory_parts:
+        if not item.get("preview_placements") and (meshes := images.get(item.get("fabrication_key"))):
+            item["preview_placements"] = meshes
     document["mounted_mesh_models"] = list(mounted_models)
     document["sheet_motion"] = export_motion_boards(graph["nodes"],destination,flat_cuts=flat_cuts)
+    from fabricator import export_printer_wifi
+
+    if wifi := export_printer_wifi(graph,destination,inventory_parts):
+        document["printer_wifi"] = {**wifi,"antenna":antenna["identity"],**antenna["printer_wifi_antenna"]}
+    if paper := export_printer_wifi(graph,destination,inventory_parts,peer="paper_wifi_peer"):
+        paper["tray"], = (node["identity"] for node in nodes.values() if node.get("paper_output"))
+        document["paper_printer_wifi"] = paper
     from server_parts import export_panel_order_board
     if panel_order := export_panel_order_board(graph["nodes"],destination):
         document["fabricator_panel_order"] = panel_order
+        console = panel_order["board"].rsplit("/",2)[0] + "/console/"
+        terminal = {}
+        for contact,part,axis in (("keyboard","keyboard",1),("monitor","screen",2)):
+            node = next(node for node in nodes.values()
+                        if node["identity"].startswith(console) and node["identity"].endswith("."+part))
+            center = np.asarray(node["reference_position"])
+            normal = np.asarray(node["box_axes"][axis])
+            terminal[contact] = (center + normal*(node["body_half_extent_m"][axis]+.008)).tolist()
+        document["fabricator_terminal"] = terminal
         if catalogue := next((node for node in nodes.values() if node.get("office_parts_catalogue")),None):
             mail, = (node["identity"] for node in nodes.values() if node.get("office_mail"))
             prefix = panel_order["board"].rsplit("/",2)[0]+"/"
@@ -1170,6 +1258,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             document["chip_programmer"]["notebook"] = export_notebook(destination,programmer_turing.resolve())
             document["chip_programmer"]["board_notebooks"] = export_board_notebooks(
                 graph["nodes"],destination,programmer_turing.resolve())
+            from workbench import MATH_NOTEBOOK
+
+            math_source = destination / "workbench/math-chip.py"
+            math_source.write_text(MATH_NOTEBOOK,encoding="utf-8")
+            document["chip_programmer"]["math_notebook"] = math_source.relative_to(destination).as_posix()
     if top := next((node for node in nodes.values() if node.get("machine_service")), None):
         mount = np.asarray(top["reference_position"])
         mount[1] += top["body_half_extent_m"][1]
@@ -1230,6 +1323,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if map_boards:
         board, = map_boards
         document["map_machine"] = {"board": board["identity"], "circuit": board["pcb_machine"]}
+        write_house_traversal(document["living_map"],destination/"traversal")
     walk_boards = [node for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "walk_collide"]
     if walk_boards:
         board, = walk_boards
@@ -1240,6 +1334,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                       if node["identity"]=="house_fiber/ai_control"),None)
         if controller and strand:
             document["walk_machine"]["ai"]={"board":controller["identity"],"fiber":strand}
+            receiver=next((node["identity"] for node in graph["nodes"] if node.get("game_io_ai_board")),None)
+            receiver_fiber=next((node["optical_fiber"] for node in graph["nodes"]
+                                 if node["identity"]=="house_fiber/ai_receiver"),None)
+            if receiver and receiver_fiber:
+                document["walk_machine"]["ai"].update(receiver_board=receiver,receiver_fiber=receiver_fiber)
     screens = [node for node in graph["nodes"] if node.get("display", {}).get("source") == "house-blueprint"]
     if screens:
         screen, = screens
@@ -1317,6 +1416,19 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             "board": video_buffer["identity"], "circuit": video_buffer["pcb_machine"]}
         document["fiber_backbone"] = [{"jacket": n["identity"], **n["optical_fiber"]}
                                       for n in graph["nodes"] if n.get("optical_fiber")]
+        resident_boards = {n["pcb_machine"]["name"]: n["identity"] for n in graph["nodes"]
+                           if n.get("pcb_machine", {}).get("name") in {"resident", "avatar_projector"}}
+        if resident_boards:
+            from pcb import machine_from_record
+            from speaktome_bridge import board_product
+
+            bridge, = (route for route in document["rest_routes"]
+                       if route["interface"]["machine"] == "speaktome-bridge")
+            service, = (n for n in graph["nodes"] if n.get("pcb_machine", {}).get("name") == "speaktome-bridge")
+            firmware = machine_from_record(service["pcb_machine"]).chips()["firmware"]
+            document["resident_rack"] = {**resident_boards, "bridge": bridge["interface"],
+                                         "service_board": service["identity"],
+                                         **board_product(firmware, "speaktome-bridge", destination)}
         view_tools = {"camera", "geometry-filter"}
         view_boards = {n["pcb_machine"]["name"]: n["identity"] for n in graph["nodes"]
                        if n.get("pcb_machine", {}).get("name") in view_tools}

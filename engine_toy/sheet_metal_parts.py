@@ -374,10 +374,10 @@ def export_motion_boards(nodes, destination, *, flat_cuts=None):
     filament = {}
     if any(machine.name == "filament-printer" for _,machine in placed):
         recipes["filament-printer"] = []
-        for key in fab_chips.PRINT_JOBS:
-            preset = PARTS[key]
+        for key in fab_chips.NETWORK_PRINT_JOBS:
+            preset = PARTS["bracket" if key == "custom" else key]
             tape,cost = preset.prepare()
-            recipes["filament-printer"].append((key,preset.label,
+            recipes["filament-printer"].append((key,"Custom mesh" if key == "custom" else preset.label,
                                                [sheet._MotionPhase("extrude",tape,(0.,)*3)],0))
             filament[key] = cost
     cutters = {board.rpartition("/")[0].rpartition("/")[0]:board
@@ -385,12 +385,14 @@ def export_motion_boards(nodes, destination, *, flat_cuts=None):
     result = []
     for index,(board,machine) in enumerate(placed):
         folder = destination / "sheet-motion" / str(index)
-        [descriptor] = pcb.write_python_rows(machine,folder)
+        descriptor = next(path for path in pcb.write_python_rows(machine,folder) if path.name.endswith(".motion.pyrow"))
         chips = machine.chips()
         chip = chips["motion"]
         capacity = chips["jobmem"].settings["capacity_bytes"]
         programs = recipes[machine.name]
         tape_size = max(program[0].tape.nbytes for _,_,program,_ in programs)
+        if machine.name == "filament-printer":
+            tape_size = fab_chips.TAPE.stride*8
         next_size = max(program[1].tape.nbytes if len(program)>1 else 8 for _,_,program,_ in programs)
         if tape_size + next_size > capacity:
             raise ValueError(f"{board}: prepared tapes exceed job memory")

@@ -723,6 +723,18 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
                      branches))
     document["nodes"].extend(modules["nodes"])
     document["edges"].extend((*modules["edges"],*links,*air_links,*branch_links,*signal_links))
+    wifi = {name:node["identity"] for node in document["nodes"]
+            for name in ("printer_wifi_peer","router_wifi_peer") if node.get(name)}
+    if len(wifi) == 2:
+        document["edges"].append({"identity":"printer-wifi/radio", "a":wifi["router_wifi_peer"],"b":wifi["printer_wifi_peer"],
+            "constraint":"flexible-cable","transport_domain":"ethernet-frame","circuit_identity":"printer-wifi",
+            "in_view":False,"render_primitive":False,"slots":4,"wifi_peer":True})
+    office_radio = next((node["identity"] for node in document["nodes"] if node.get("office_printer_radio")),None)
+    if office_radio and "router_wifi_peer" in wifi:
+        document["edges"].append({"identity":"office-printer-wifi/radio",
+            "a":wifi["router_wifi_peer"],"b":office_radio,"constraint":"flexible-cable",
+            "transport_domain":"ethernet-frame","circuit_identity":"office-printer-wifi",
+            "in_view":False,"render_primitive":False,"slots":4,"paper_wifi_peer":True})
     _rest_work_edges(document)
     known={n["identity"] for n in document["nodes"]}
     transfer=TRANSFER_PART

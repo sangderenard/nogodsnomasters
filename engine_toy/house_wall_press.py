@@ -10,6 +10,7 @@ from tempfile import mkdtemp
 
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT","1")
 
+from construction_sheet import project_wall
 from house_config import HousePlan
 from house_openings import edit_opening
 from house_wall_geometry import press_wall
@@ -76,6 +77,7 @@ def main():
     if args.headless:
         os.environ["NODUS_HEADLESS_LIB"] = args.headless
     python_path = [engine,args.turing,engine.parent]
+    sys.path[:0]=list(map(os.fspath,python_path))
     os.environ["PYTHONPATH"] = os.pathsep.join([*map(os.fspath,python_path),os.environ.get("PYTHONPATH","")])
     spec_path = args.current/"wall-press-authoring.json"
     spec = json.loads(spec_path.read_text(encoding="utf-8")) if spec_path.is_file() else {}
@@ -95,6 +97,12 @@ def main():
                 work=edit_opening(original,key,center=None if style=="remove" else float(center),
                                   style=style,material=material,stud=(float(stud_width),float(stud_depth)))
                 accepted=work!=original
+            elif command=="construction":
+                request=json.loads(line.partition(" ")[2])
+                if not isinstance(request,dict):
+                    raise ValueError("Expected a wall construction work order")
+                work=project_wall(original,walls.values(),request)
+                accepted=True
             else:
                 raise ValueError("Expected a released wall press")
             if accepted:
