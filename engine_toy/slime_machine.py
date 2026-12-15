@@ -14,10 +14,10 @@ from room_parts import _box
 
 CONTROL_TOOL = "nodus.studio.slime.panel"
 GEOMETRY_TOOL = "nodus.studio.slime.geometry"
-CORE_UNITS, GEOMETRY_UNITS = 3, 1
+CORE_UNITS, GEOMETRY_UNITS = 4, 1
 STATE = pcb.Signal("f64", 1, 1, 60, "Slime state packet")
 GEOMETRY = pcb.Signal("f64", 1, 1, 60, "Slime Geometry poses")
-CONTROLS = (
+STRAND_CONTROLS = (
     ("initial_x", "START X", 48., -240., 240., 8.),
     ("initial_y", "START Y", 125., 0., 380., 8.),
     ("initial_vx", "START VX", 100., -900., 900., 30.),
@@ -28,6 +28,18 @@ CONTROLS = (
     ("pointer_x", "PULL X", 120., -250., 250., 8.),
     ("pointer_y", "PULL Y", 210., 0., 520., 8.),
 )
+
+EVENT_CONTROLS = (
+    ("break_mode", "BREAK MODE", 2., 0., 2., 1.),
+    ("break_margin", "BREAK EXTRA", 150., 0., 450., 10.),
+    ("drop_scale", "DROP SIZE", .86, .06, 1.66, .05),
+    ("drop_carry", "DROP SPEED", .5, 0., 1., .05),
+    ("reset_scale", "RESET POS", .45, 0., .9, .05),
+    ("reset_kick", "RESET VY", -500., -1200., 1200., 50.),
+    ("refill_after_break", "RESET FILL", 0., 0., 1., .05),
+)
+CONTROLS = STRAND_CONTROLS + EVENT_CONTROLS + (("particle_scene", "SCENE", 0., 0., 3., 1.),)
+BUTTONS = (("hold", "HOLD"), ("reset", "RESET"), ("run", "RUN"), ("step", "STEP"))
 
 
 def _legend(mesh, key, text, x, y, face, size=.0032):
@@ -60,14 +72,19 @@ def core(depth):
                                           units=CORE_UNITS, depth=depth, rated_w=12)
     signal = pcb.Signal("f64", 1, 1, 250, "Slime law scalar")
     math = slime_chip.chip()
-    panel_keys = (*[key for key, *_ in CONTROLS], "hold", "reset", "run")
+    panel_keys = (*[key for key, *_ in CONTROLS], *[key for key, _ in BUTTONS])
     panel_pins = [pcb.Pin(key, "state", signal) for key in panel_keys]
     clock = pcb.Chip("controller", "nodus",
                      (*panel_pins, pcb.Pin("state", "out", STATE)),
                      source=CONTROL_TOOL)
     ports = [pcb.Connector("state", "controller.state", _fiber(mesh, "state", -.114, y, depth), "lc-simplex")]
     for i, (key, label, *_limits) in enumerate(CONTROLS):
-        x, cy = -.156 + .071*(i % 5), y+.019-.044*(i//5)
+        if key == "particle_scene":
+            x, cy = .171, y+.040
+        elif i < len(STRAND_CONTROLS):
+            x, cy = -.156 + .071*(i % 5), y+.040-.044*(i//5)
+        else:
+            x, cy = -.159 + .053*(i - len(STRAND_CONTROLS)), y-.048
         parts, lines = lab.knob(name, key, x, cy, face+.0006,
                                {"control_pointer":f"{name}.pointer_{key}", "setting":key,
                                 "control_label":label, "control_role":"knob"})
@@ -75,14 +92,27 @@ def core(depth):
         mesh.lines.extend(lines)
         ports.append(pcb.Connector(key, f"controller.{key}", parts[0].identity, "panel-control"))
         _legend(mesh, key+"_label", label, x-.012, cy-.016, face)
-    for i, (key, label) in enumerate((("hold", "HOLD"), ("reset", "RESET"), ("run", "RUN"))):
-        x, cy = .109+.027*i, y-.025
+    for i, (key, label) in enumerate(BUTTONS):
+        x, cy = .098+.027*i, y-.004
         part = _box(f"{name}.{key}", (x-.008, cy-.006, face), (x+.008, cy+.006, face+.005),
                     "black-nylon", role="control-button", setting=key, control_label=label)
         mesh.parts.append(part)
         ports.append(pcb.Connector(key, f"controller.{key}", part.identity, "panel-control"))
         _legend(mesh, key+"_label", label, x-.009, cy-.018, face)
-    _legend(mesh, "legend", "SLIME CORE", -.164, y+.047, face, .006)
+    _legend(mesh, "legend", "SLIME CORE", -.164, y+.068, face, .006)
+    _legend(mesh, "socket_label", "LAW CARD", -.037, y+.060, face)
+    _legend(mesh, "spare_label", "SPARE", .102, y+.060, face)
+    mesh.parts.extend((
+        _box(f"{name}.law_socket", (-.042,y+.070,face), (.038,y+.084,face+.005),
+             "black-nylon", override_socket={"interface":"slime.core","center_m":[-.002,y+.077,face+.010],
+                                             "label":"Slime law card slot"}),
+        _box(f"{name}.spare_bin", (.092,y+.069,face), (.151,y+.085,face+.019),
+             "black-nylon", role="slime-card-bin"),
+        _box(f"{name}.scalar", (-.034,y+.073,face+.006), (.030,y+.081,face+.014),
+             "fr4-laminate", override_card={"interface":"slime.core","revision":"slime-scalar","label":"Slime scalar LLVM card"}),
+        _box(f"{name}.batch", (.099,y+.073,face+.020), (.144,y+.081,face+.028),
+             "pvc-green", override_card={"interface":"slime.core","revision":"slime-batch","label":"Slime 65,536-lane LLVM card"}),
+    ))
     # The sequencer writes the sample fields and clocks the LLVM law. The
     # returned derivatives and event parameters feed its integrator inputs.
     clock.pins += tuple(pcb.Pin("law_"+pin, direction, signal) for direction, pins in

@@ -5,13 +5,15 @@ from pathlib import Path
 import sympy as sp
 
 NAME = "slime_core"
-INPUTS = ("x", "y", "vx", "vy", "fill", "size", "length", "pointer_x", "pointer_y", "held", "drop")
+INPUTS = ("x", "y", "vx", "vy", "fill", "size", "length", "pointer_x", "pointer_y", "held", "drop",
+          "break_margin", "drop_scale", "drop_carry", "reset_scale", "reset_kick", "refill_after_break")
 OUTPUTS = ("dx_dt", "dy_dt", "dvx_dt", "dvy_dt", "dfill_dt", "floor_y", "break_length",
-           "drop_radius", "reset_x", "reset_y", "reset_vx", "reset_vy", "reset_fill")
+           "drop_radius", "reset_x", "reset_y", "reset_vx", "reset_vy", "reset_fill", "drop_vx", "drop_vy")
 
 
 def equations():
-    x, y, vx, vy, fill, size, length, px, py, held, drop = sp.symbols(INPUTS, real=True)
+    (x, y, vx, vy, fill, size, length, px, py, held, drop,
+     break_margin, drop_scale, drop_carry, reset_scale, reset_kick, refill_after_break) = sp.symbols(INPUTS, real=True)
     dx, dy = px - x, py - y
     reach = sp.Max(0, 1 - sp.sqrt(dx**2 + dy**2) / 150)
     pull = sp.Rational(209, 2) * reach * sp.sqrt(reach)
@@ -21,9 +23,10 @@ def equations():
     acc_y = sp.Piecewise((420 * dy - 34 * vy, sp.Eq(held, 1)),
                          (2600, sp.Eq(drop, 1)), (95 * (rest - y) + pull * dy - sp.Rational(26, 5) * vy, True))
     refill = sp.Piecewise((sp.Rational(9, 20), fill < 1), (0, True))
-    values = (vx, vy, acc_x, acc_y, refill, sp.Rational(3, 5) * size, length + 150 + 7 * size,
-              sp.Rational(43, 50) * size * (sp.Rational(9, 20) + sp.Rational(11, 20) * fill),
-              sp.Rational(9, 20) * x, sp.Rational(9, 20) * y, 0, -500, 0)
+    values = (vx, vy, acc_x, acc_y, refill, sp.Rational(3, 5) * size, length + break_margin + 7 * size,
+              drop_scale * size * (sp.Rational(9, 20) + sp.Rational(11, 20) * fill),
+              reset_scale * x, reset_scale * y, 0, sp.Min(1200, sp.Max(-1200, reset_kick)),
+              sp.Min(1, sp.Max(0, refill_after_break)), drop_carry * vx, drop_carry * vy)
     return tuple(sp.Eq(sp.Symbol(name), value) for name, value in zip(OUTPUTS, values, strict=True))
 
 
@@ -39,11 +42,14 @@ def chip():
         "wasm_notes": (
             "Slime positions, strand length and radius are in pixels. Time is in seconds.\n"
             "Set held to 1 for a grabbed strand or drop, and drop to 1 for a drop.\n"
+            "For the original events, set break_margin=150, drop_scale=.86, drop_carry=.5,\n"
+            "reset_scale=.45, reset_kick=-500, refill_after_break=0.\n"
             "Fill is in [0, 1]. For the original motion, use semi-implicit Euler with a\n"
             "fixed 1/250 s step. Clamp the strand y to floor_y and fill to 1. When the\n"
-            "updated distance from the origin exceeds break_length, spawn a drop at the\n"
-            "strand tip with half its velocity and the pre-step fill's drop_radius.\n"
-            "Evaluate the reset outputs at the updated tip, then apply them to the strand.\n"
+            "updated distance from the origin exceeds break_length, evaluate again at\n"
+            "the updated tip and velocity with the pre-step fill. Apply the reset outputs\n"
+            "to the strand and, if enabled, spawn a drop at the updated tip using\n"
+            "drop_vx, drop_vy and drop_radius. The controller selects the break mode.\n"
         ),
     })
 
@@ -63,3 +69,24 @@ def compile_chip(destination):
     product = compile_artifact(artifact, directory=Path(destination))
     return {"library": product.library_path.name, "entry": product.name,
             "ports": [names[value] for value in product.buffer_order], "llvm": f"{product.name}.ll"}
+
+
+def compile_particle_chip(destination):
+    """Bake the same symbolic law with one AbstractTensor lane per particle."""
+    from src.compiler.native_package import pieces_from_equations
+
+    destination = Path(destination).resolve()
+    count = 2**16
+    name = f"{NAME}_{count}"
+    piece = pieces_from_equations({name: equations()}, count, directory=destination)[name]
+    artifact = piece.artifact
+    names = {value: pin for pin, value in piece.output_ids.items()}
+    names.update(zip(piece.argument_ids, piece.argument_names, strict=True))
+    if (artifact.extent_order or set(artifact.buffer_order) != set(names)
+            or any(shape != (() if names[value] == "reset_vx" else (count,))
+                   for value, shape in zip(artifact.buffer_order, artifact.buffer_shapes, strict=True))
+            or set(artifact.buffer_dtypes) != {"double"}):
+        raise ValueError("Slime particle card does not have its fixed float64 column ABI")
+    return {"library": artifact.library_path.relative_to(destination).as_posix(), "entry": artifact.name,
+            "ports": [names[value] for value in artifact.buffer_order],
+            "llvm": f"{name}/{artifact.name}.ll", "batch": count}
