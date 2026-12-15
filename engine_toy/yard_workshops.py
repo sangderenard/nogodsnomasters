@@ -61,6 +61,16 @@ def outbuilding(name, width, depth):
     box("disconnect",(.18,1.12,depth-.58),(.34,1.54,depth-.32),"galvanized-steel",
         "branch-disconnect",outbuilding_service=name)
     if not barn:
+        # Each shelf carries three independent rough pine lengths as one pickup.
+        # Keep the stock on the right wall clear of the door and design controls.
+        for level in range(8):
+            y=.16+level*.208
+            box(f"cantilever_{level}",(width-.44,y-.035,.12),(width-.105,y,2.52),"galvanized-steel")
+            for n in range(3):
+                x=width-.433+n*.108
+                stock={"construction_stock":{"label":"Raw pine lumber (2.4 m)","material":"raw-pine",
+                        "quantity":3,"siblings":[f"woodshop.lumber_{level}_{j}" for j in (1,2)]}} if n==0 else {}
+                box(f"lumber_{level}_{n}",(x,y,.12),(x+.10,y+.10,2.52),"pine-framing","raw-lumber",**stock)
         box("bench",(.47,.82,.22),(width-.47,.91,1.12),"studio-oak","room-wall")
         for i,x in enumerate((.58,width-.68)):
             for j,z in enumerate((.32,.97)):

@@ -222,6 +222,13 @@ def test_house_recipe_builds_a_matching_walk_map_and_site():
     assert lot[2][1]-lot[0][1]==pytest.approx(3*(4.48+plan.setbacks_m[3]+7.30))
     garden=walk["site"]["garden"]
     assert lot[1][0]-lot[0][0]>=2*plan.courtyard_width_m+41.
+    trees=garden["rear_trees_xz_m"]
+    left,right,back,front=garden["private_wall_bounds_xz_m"]
+    assert len(trees)>=4 and all(left<x<right and back<z<front for x,z in trees)
+    trunks=[box for box in walk["collision_boxes"] if box["role"]=="tree-trunk"]
+    assert len(trunks)==len(trees)+1
+    for x,z in trees:
+        assert any(np.allclose(np.asarray(box["center_m"])[[0,2]],(x,z)) for box in trunks)
     courts=garden["courtyards"]
     assert courts["west_courtyard"]["bounds_xz_m"][1] < graph["rooms"]["generator"]["at_m"][0]
     assert courts["east_courtyard"]["bounds_xz_m"][0] > (

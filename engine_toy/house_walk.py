@@ -139,6 +139,13 @@ def _collision_boxes(nodes):
     # The photographic section walls take the same solid bounds as the room fabric.
     for name,node in nodes.items():
         role=node.get("part_role")
+        if role=="tree-trunk" and node.get("shape")=="swept-tube":
+            ends=np.asarray(node["sweep_points_m"])[[0,-1]]+node["reference_position"]
+            radius=node["sweep_radius_m"]
+            yield {"part":name,"center_m":ends.mean(axis=0).tolist(),"half_extent_m":[radius,float(ends[1,1]-ends[0,1])*.5,radius],
+                   "axes":np.eye(3).tolist(),"moves":False,"role":role,"material":node.get("material"),
+                   "walk_support":False,"item":None}
+            continue
         half=node.get("body_half_extent_m")
         if (half is None or node.get("shape") is not None
                 or (node.get("render_primitive") is False and not

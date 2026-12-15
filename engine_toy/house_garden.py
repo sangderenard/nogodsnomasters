@@ -186,25 +186,29 @@ def _gate(machine,name,center,z,width,*,height=1.93,open_deg=0.,style="iron"):
     return {"id":name,"center_xz_m":[center,z],"clear_m":span,"height_m":2.35,"leaf_height_m":height}
 
 
-def _broadleaf(machine, x, z):
+def _broadleaf(machine, x, z, *, name="specimen_tree", scale=1., phase=0., walk=True):
     for index,(dx,dz,top) in enumerate(((0,0,6.05),(1.27,.34,5.50),(-1.1,-.63,5.38),
                                        (.62,-1.14,5.17),(-.73,1.23,5.28))):
-        base=(x,.026,z) if index==0 else (x,2.39,z)
-        tip=(x+dx,top-.47,z+dz)
-        machine.parts.append(cbin._tube(f"garden.specimen_tree.branch_{index}",[base,
-            (x+dx*.36,top*.65,z+dz*.36),tip],.21 if index==0 else .081,
+        dx,dz=scale*(dx*math.cos(phase)-dz*math.sin(phase)),scale*(dx*math.sin(phase)+dz*math.cos(phase))
+        top*=scale
+        base=(x,.026,z) if index==0 else (x,2.39*scale,z)
+        tip=(x+dx,top-.47*scale,z+dz)
+        machine.parts.append(cbin._tube(f"garden.{name}.branch_{index}",[base,
+            (x+dx*.36,top*.65,z+dz*.36),tip],scale*(.21 if index==0 else .081),
             "door-panel",sides=12,role="tree-trunk" if index==0 else "tree-branch",
             home_module="specimen-broadleaf"))
     for index,angle in enumerate(np.linspace(0,2*math.pi,14,endpoint=False)):
-        cx,cz=x+1.50*math.cos(angle),z+1.36*math.sin(angle)
-        cy=4.27+.46*math.sin(angle*3)
-        r=1.15+.18*math.sin(angle*2+.70)
-        machine.parts.append(cbin._lathe(f"garden.specimen_tree.crown_{index}",(cx,cy,cz),(0,1,0),
-            [(0,0),(.18,.61*r),(.56,r),(1.05,r*.82),(1.46,.51*r),(1.69,0)],
+        cx,cz=x+1.50*scale*math.cos(angle+phase),z+1.36*scale*math.sin(angle+phase)
+        cy=scale*(4.27+.46*math.sin(angle*3+phase))
+        r=scale*(1.15+.18*math.sin(angle*2+.70+phase))
+        machine.parts.append(cbin._lathe(f"garden.{name}.crown_{index}",(cx,cy,cz),(0,1,0),
+            [(0,0),(.18*scale,.61*r),(.56*scale,r),(1.05*scale,r*.82),(1.46*scale,.51*r),(1.69*scale,0)],
             "garden-leaf" if index%3 else "garden-leaf-light",segments=15,role="tree-canopy"))
-    machine.parts.append(cbin._lathe("garden.specimen_tree.crown_center",(x,4.54,z),(0,1,0),
-        [(0,0),(.23,1.25),(.84,1.56),(1.40,1.33),(1.83,.55),(1.96,0)],"garden-leaf",segments=22,
+    machine.parts.append(cbin._lathe(f"garden.{name}.crown_center",(x,4.54*scale,z),(0,1,0),
+        [(h*scale,r*scale) for h,r in ((0,0),(.23,1.25),(.84,1.56),(1.40,1.33),(1.83,.55),(1.96,0))],"garden-leaf",segments=22,
         role="tree-canopy"))
+    if not walk:
+        return
     for i,angle in enumerate(np.linspace(0,2*math.pi,32,endpoint=False)):
         r=3.24
         p=(x+r*math.cos(angle),-.022,z+r*math.sin(angle))
@@ -476,7 +480,7 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=Non
         _path(machine,f"{name}_rear",[(x,divider),(x,rear_cross),(center_x,rear_cross)],1.36,"private_garden")
     _path(machine,"private_lawn_walk",[(center_x,rear_cross),(center_x,c+1.40)],1.34,"private_garden")
     if shed_xz is not None:
-        from garden_shed import DEPTH, DOOR_HEIGHT, DOOR_WIDTH, DOOR_X
+        from garden_shed import DEPTH, DOOR_HEIGHT, DOOR_WIDTH, DOOR_X, WIDTH
 
         x, z = shed_xz
         door_x = x + DOOR_X
@@ -487,6 +491,18 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=Non
                           "from_zone":"private_garden", "to_zone":"garden_shed",
                           "clear_m":DOOR_WIDTH-.05, "height_m":DOOR_HEIGHT,
                           "door_prefix":f"garden_shed/shell/garden-shed.{name}_door."})
+
+    # Stagger two groves behind the crosswalk. Reserve the shed, its beds and
+    # the straight path up the middle even when the lot dimensions change.
+    grove=[]
+    for side,edge,sign in (("west",lo,1),("east",hi,-1)):
+        for k,(inset,back,scale) in enumerate(((3.3,3.4,.86),(8.3,5.7,1.04),(13.5,3.2,.79),(4.2,8.2,.73))):
+            x,z=edge+sign*inset,c+back
+            radius=scale*2.9
+            if z+radius>rear_cross-.75 or abs(x-center_x)<radius+1.: continue
+            if shed_xz and shed_xz[0]-radius<x<shed_xz[0]+WIDTH+7.7+radius and z+radius>shed_xz[1]-1.: continue
+            _broadleaf(machine,x,z,name=f"rear_{side}_{k}",scale=scale,phase=sign*(k+.4),walk=False)
+            grove.append([x,z])
 
     # The two gardens occupy the flanks of the house. The rear is private lawn.
     parterre_left=lo+1.45
@@ -553,6 +569,6 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=Non
             (right+.94,-.17,face+.45),"yard-paver",role="terrace-gravel-outfall"))
     machine.document={"gateways":gates,"courtyards":courts,"side_openings":openings,
                       "private_wall_bounds_xz_m":[lo,hi,c+.21,divider],
-                      "specimen_tree_xz_m":list(tree),"pond_xz_m":[pond_x,pond_z],
+                      "rear_trees_xz_m":grove,"specimen_tree_xz_m":list(tree),"pond_xz_m":[pond_x,pond_z],
                       "lab_deck_xz_m":list(lab) if lab else None}
     return machine

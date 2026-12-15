@@ -42,3 +42,20 @@ def test_detached_buildings_have_real_hinges_and_dedicated_feeds():
     circuits=distribution(["woodshop","barn"])
     assert {(r["id"],r["panel"],r["amps"]) for r in circuits if r["room"] in ("barn","woodshop")}=={
         ("barn-receptacles","barn-panel",15),("woodshop-receptacles","woodshop-panel",15)}
+
+
+def test_raw_pine_is_pickable_in_complete_bundles():
+    from construction_sheet import stock_inventory
+
+    shell,_=yard_workshops.outbuilding("woodshop",5.,4.)
+    nodes={n["identity"]:n for n in shell.build_graph()["nodes"]}
+    stock=stock_inventory(nodes)
+    assert len(stock)==8
+    lengths=set()
+    for bundle in stock:
+        assert bundle["construction_material"]=="raw-pine"
+        assert bundle["construction_quantity"]==len(bundle["members"])==3
+        for key in bundle["members"]:
+            assert key not in lengths and nodes[key]["part_role"]=="raw-lumber"
+            assert abs(nodes[key]["body_half_extent_m"][2]-1.2)<1.e-8
+            lengths.add(key)

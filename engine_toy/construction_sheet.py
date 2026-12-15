@@ -172,8 +172,11 @@ def stock_inventory(nodes):
             count=stock.get("quantity",stock.get("count"))
             fastener=stock.get("fastener",{})
             label=stock.get("label",fastener.get("label",stock["material"]))
+            siblings=[name.rpartition("/")[0]+"/"+suffix for suffix in stock.get("siblings",())]
+            if any(member not in nodes for member in siblings):
+                raise ValueError(f"Missing bundle members for {name}")
             entries.append({"part":name,"label":f"{label} × {count}","tool":False,
-                            "requires_tool":False,"members":[name],"position":node["reference_position"],
+                            "requires_tool":False,"members":[name,*siblings],"position":node["reference_position"],
                             "normal":[0,0,0],"radius":.13 if fastener else .21,
                             "construction_material":stock["material"] or "fastener",
                             "construction_quantity":count,"fastener":fastener})
@@ -182,4 +185,4 @@ def stock_inventory(nodes):
             entries.append({"part":name,"label":tool["label"],"tool":True,"requires_tool":False,
                             "members":members,"position":node["reference_position"],"normal":[0,0,0],
                             "radius":.105,"construction_tool":tool})
-    return entries
+    return sorted(entries,key=lambda entry: entry.get("construction_material")=="raw-pine")
