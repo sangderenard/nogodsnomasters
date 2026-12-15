@@ -1,0 +1,109 @@
+"""The Slime Core and its separate Geometry rack unit."""
+
+from dataclasses import asdict
+
+import board_from_pcb
+import board_layout
+import connector_bin as connectors
+import lab_instrument as lab
+import pcb
+import print_labels
+import slime_chip
+import synth_rack_parts as rack
+from room_parts import _box
+
+CONTROL_TOOL = "nodus.studio.slime.panel"
+GEOMETRY_TOOL = "nodus.studio.slime.geometry"
+CORE_UNITS, GEOMETRY_UNITS = 3, 1
+STATE = pcb.Signal("f64", 1, 1, 60, "Slime state packet")
+GEOMETRY = pcb.Signal("f64", 1, 1, 60, "Slime Geometry poses")
+CONTROLS = (
+    ("initial_x", "START X", 48., -240., 240., 8.),
+    ("initial_y", "START Y", 125., 0., 380., 8.),
+    ("initial_vx", "START VX", 100., -900., 900., 30.),
+    ("initial_vy", "START VY", 0., -900., 900., 30.),
+    ("initial_fill", "START FILL", 1., 0., 1., .05),
+    ("size", "SIZE", 21., 4., 45., 1.),
+    ("length", "LENGTH", 185., 40., 315., 5.),
+    ("pointer_x", "PULL X", 120., -250., 250., 8.),
+    ("pointer_y", "PULL Y", 210., 0., 520., 8.),
+)
+
+
+def _legend(mesh, key, text, x, y, face, size=.0032):
+    mesh.parts.append(print_labels.decal(f"{mesh.identity}.{key}", text,
+                                       (x, y, face+.001), (1, 0, 0), (0, 0, 1), size, ink="pad-white"))
+
+
+def _fiber(mesh, key, x, y, depth):
+    parts = connectors.lc_adapter(f"{mesh.identity}.{key}", (x, y, -depth), (0, 0, -1),
+                                  (0, 1, 0), duplex=False, caps=False)
+    parts[1].attributes.update(compute_fiber_port=key)
+    mesh.parts.extend(parts)
+    return parts[1].identity
+
+
+def _board(mesh, design, y):
+    layout = board_from_pcb.lay_out(design, "main")
+    parts = board_layout.board_mesh(layout, f"{mesh.identity}.main", (-.138, y-.018, -.216),
+                                   (1, 0, 0), (0, 0, 1))
+    # Keep the authored Fabricator design attached to one circuit-board node.
+    mesh.parts.append(_box(f"{mesh.identity}.main", (-.149, y-.022, -.246), (.149, y-.020, -.050),
+                           "fr4-laminate", role="circuit-board", pcb_machine=asdict(design),
+                           slime_board=design.name))
+    mesh.parts.extend(parts)
+
+
+def core(depth):
+    name = "slime-core"
+    mesh, (_, y), face = rack.rack_chassis(name, "Slime Core", "SymPy strand and drop simulation.",
+                                          units=CORE_UNITS, depth=depth, rated_w=12)
+    signal = pcb.Signal("f64", 1, 1, 250, "Slime law scalar")
+    math = slime_chip.chip()
+    panel_keys = (*[key for key, *_ in CONTROLS], "hold", "reset", "run")
+    panel_pins = [pcb.Pin(key, "state", signal) for key in panel_keys]
+    clock = pcb.Chip("controller", "nodus",
+                     (*panel_pins, pcb.Pin("state", "out", STATE)),
+                     source=CONTROL_TOOL)
+    ports = [pcb.Connector("state", "controller.state", _fiber(mesh, "state", -.114, y, depth), "lc-simplex")]
+    for i, (key, label, *_limits) in enumerate(CONTROLS):
+        x, cy = -.156 + .071*(i % 5), y+.019-.044*(i//5)
+        parts, lines = lab.knob(name, key, x, cy, face+.0006,
+                               {"control_pointer":f"{name}.pointer_{key}", "setting":key,
+                                "control_label":label, "control_role":"knob"})
+        mesh.parts.extend(parts)
+        mesh.lines.extend(lines)
+        ports.append(pcb.Connector(key, f"controller.{key}", parts[0].identity, "panel-control"))
+        _legend(mesh, key+"_label", label, x-.012, cy-.016, face)
+    for i, (key, label) in enumerate((("hold", "HOLD"), ("reset", "RESET"), ("run", "RUN"))):
+        x, cy = .109+.027*i, y-.025
+        part = _box(f"{name}.{key}", (x-.008, cy-.006, face), (x+.008, cy+.006, face+.005),
+                    "black-nylon", role="control-button", setting=key, control_label=label)
+        mesh.parts.append(part)
+        ports.append(pcb.Connector(key, f"controller.{key}", part.identity, "panel-control"))
+        _legend(mesh, key+"_label", label, x-.009, cy-.018, face)
+    _legend(mesh, "legend", "SLIME CORE", -.164, y+.047, face, .006)
+    # The sequencer writes the sample fields and clocks the LLVM law. The
+    # returned derivatives and event parameters feed its integrator inputs.
+    clock.pins += tuple(pcb.Pin("law_"+pin, direction, signal) for direction, pins in
+                        (("state", slime_chip.INPUTS), ("in", slime_chip.OUTPUTS)) for pin in pins)
+    traces = [pcb.Trace(f"controller.law_{pin}", (f"slime-law.{pin}",)) for pin in slime_chip.INPUTS]
+    traces.extend(pcb.Trace(f"slime-law.{pin}", (f"controller.law_{pin}",)) for pin in slime_chip.OUTPUTS)
+    design = pcb.Machine(name, [pcb.Board("main", [math, clock], traces)], ports)
+    _board(mesh, design, y)
+    return mesh, design
+
+
+def geometry(depth):
+    name = "slime-geometry"
+    mesh, (_, y), face = rack.rack_chassis(name, "Slime Geometry", "Strand mesh and drop poses for Phong.",
+                                          units=GEOMETRY_UNITS, depth=depth, rated_w=12)
+    _legend(mesh, "legend", "SLIME GEOMETRY", -.157, y-.004, face, .005)
+    chip = pcb.Chip("geometry", "nodus",
+                    (pcb.Pin("state", "in", STATE), pcb.Pin("scene", "out", GEOMETRY)), source=GEOMETRY_TOOL)
+    design = pcb.Machine(name, [pcb.Board("main", [chip])], [
+        pcb.Connector(key, "geometry."+key, _fiber(mesh, key, x, y, depth), "lc-simplex")
+        for key, x in (("state", -.10), ("scene", .10))
+    ])
+    _board(mesh, design, y)
+    return mesh, design

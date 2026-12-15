@@ -11,7 +11,9 @@ import light_controls
 import pcb
 import print_labels
 import segment_display
+from video_buffer import FRAME_DESCRIPTOR
 import synth_rack_parts as rack
+import slime_machine
 from light_table_parts import _machine
 from light_table_scene import Placement
 from room_parts import _box
@@ -120,6 +122,10 @@ def phong_renderer():
     fiber_port(mesh,"view",(-.068,cy,-DEPTH),(0,0,-1),"phong_view")
     _socket(mesh,"gpu_work",(.076,cy,-DEPTH))
     _socket(mesh,"image_2",(-.123,cy,-DEPTH))
+    slime_in = slime_machine._fiber(mesh,"slime_scene",.024,cy-.037,DEPTH)
+    slime_out = cbin.dvi_d_panel(f"{name}.slime_video",(-.016,cy+.052,-DEPTH),(0,0,-1),(0,1,0))
+    slime_out[2].attributes.update(slime_dvi="out",face_normal=[0,0,-1])
+    mesh.parts.extend(slime_out)
     address = netplan.PortAddress(name, "net", network.mac(f"{name}.net"), 10,
                                  mode="static", ip=netplan.FAB.host(43), prefix=24, gateway=netplan.FAB.gateway)
     server_parts.fit_rj45(mesh, at=(.134,cy), address=address, services=({
@@ -128,7 +134,8 @@ def phong_renderer():
     },))
     nic = rest_chip.network_board(mesh.attributes["rest_manifest"])
     image_order = rest_chip.SIGNALS["i64"]
-    scene = pcb.Chip("scene","nodus",(pcb.Pin("view","in",TENSOR),pcb.Pin("context","out",TENSOR)),
+    scene = pcb.Chip("scene","nodus",(pcb.Pin("view","in",TENSOR),pcb.Pin("context","out",TENSOR),
+                     pcb.Pin("slime_scene","in",slime_machine.GEOMETRY)),
                      source="nodus.studio.phong.scene")
     panel_signal = pcb.Signal("f64",1,1,120.,"render control")
     settings = ("ev","coverage","softness","aa","renderer")
@@ -136,7 +143,8 @@ def phong_renderer():
                      pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
     resolve = pcb.Chip("resolve","nodus",(pcb.Pin("linear","in",TENSOR),pcb.Pin("gpu_work","out",TENSOR),
-                       pcb.Pin("image_2","in",image_order),pcb.Pin("image_3","in",image_order)),
+                       pcb.Pin("image_2","in",image_order),pcb.Pin("image_3","in",image_order),
+                       pcb.Pin("slime_video","out",FRAME_DESCRIPTOR)),
                        source="nodus.studio.phong.exposure", settings={"image_inputs":{
                            "image_2":{"contract":"background inventory images","priority":2},
                            "image_3":{"contract":"background Ethernet image spool","priority":3},
@@ -150,6 +158,8 @@ def phong_renderer():
         *(pcb.Trace(f"panel.{key}",(f"shade.{key}",)) for key in settings),
     ]), nic], [pcb.Connector("view","scene.view",f"{name}.view","lc-duplex"),
           pcb.Connector("image_2","resolve.image_2",f"{name}.image_2.flange",CONNECTOR),
+          pcb.Connector("slime_scene","scene.slime_scene",slime_in,CONNECTOR),
+          pcb.Connector("slime_video","resolve.slime_video",slime_out[2].identity,"dvi-d"),
           pcb.Connector("net","phy.line",f"{name}.net","rj45"),
           pcb.Connector("gpu_work","resolve.gpu_work",f"{name}.gpu_work.flange",CONNECTOR),
           *[pcb.Connector(key,f"panel.{key}",part,"panel-control") for key, part in controls]],
@@ -175,8 +185,8 @@ def video_mixer():
                                             units=VIDEO_MIXER_UNITS, depth=DEPTH, rated_w=18)
     mesh.parts.append(server_parts._label(f"{name}.legend","VIDEO MIXER",-.065,cy+.029,face+.001,.005))
     for key, label, x, positions in (
-        ("shell_source", "SCREEN", -.122, ("Player","Studio","Map")),
-        ("projector_source", "PROJECTOR", .101, ("Player","Studio","Map","Blueprint")),
+        ("shell_source", "SCREEN", -.122, ("Player","Studio","Map","Slime")),
+        ("projector_source", "PROJECTOR", .101, ("Player","Studio","Map","Slime","Blueprint")),
     ):
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"control_label":label,
                  "control_role":"switch","control_positions":list(positions)}
@@ -185,7 +195,7 @@ def video_mixer():
         mesh.lines.extend(lines)
         mesh.parts.append(server_parts._label(f"{name}.{key}_label",label,x-.019,cy+.018,face+.001,.003))
         for i, position in enumerate(positions):
-            at = x+.037+(i%2)*.039
+            at = x+.032+(i%2)*.032
             mesh.parts.append(server_parts._label(f"{name}.{key}_{i}",position.upper(),at,cy-.009*(i//2),
                                                  face+.001,.0019))
     matrix = matrix_board(name)
@@ -195,9 +205,12 @@ def video_mixer():
     dvi_input = cbin.dvi_d_panel(f"{name}.map_video",(.006,cy,-DEPTH),(0,0,-1),(0,1,0))
     dvi_input[2].attributes.update(map_console_dvi="in",face_normal=[0,0,-1])
     mesh.parts.extend(dvi_input)
+    slime_dvi = cbin.dvi_d_panel(f"{name}.slime_video",(-.115,cy,-DEPTH),(0,0,-1),(0,1,0))
+    slime_dvi[2].attributes.update(slime_dvi="in",face_normal=[0,0,-1])
+    mesh.parts.extend(slime_dvi)
     mesh.parts.append(_box(f"{name}.main",(-.145,cy-.018,-.18),(.14,cy-.015,-.065),
                            "fr4-laminate",role="circuit-board",pcb_machine=asdict(matrix)))
-    for index, feed in enumerate(("player","studio","map")):
+    for index, feed in enumerate(("player","studio","map","slime")):
         buffer = buffer_board(signal=FRAME_DESCRIPTOR)
         x = -.144+.064*index
         mesh.parts.append(_box(f"{name}.buffer_{feed}",(x,cy-.005,-.17),(x+.054,cy-.002,-.105),
@@ -410,6 +423,8 @@ def compute_rack(gpu_count=3, *, power_drop=None):
             for i in range(gpu_count)]
     phong, phong_board = phong_renderer()
     mixer = video_mixer()
+    slime, slime_board = slime_machine.core(DEPTH)
+    slime_geo, slime_geo_board = slime_machine.geometry(DEPTH)
     light, light_board = light_machine()
     panel, panel_board = light_controls.panel(DEPTH)
     hdr, hdr_board = hdr_processor()
@@ -422,10 +437,12 @@ def compute_rack(gpu_count=3, *, power_drop=None):
     for tag, board in workers:
         fibers.extend((pcb.Cable(f"tensor_library.{tag}_work", f"{board.name}.work", slots=4),
                        pcb.Cable(f"{board.name}.completed", f"tensor_library.{tag}_completed", slots=4)))
+    slime_fibers = [pcb.Cable("slime-core.state", "slime-geometry.state", slots=2),
+                    pcb.Cable("slime-geometry.scene", "phong-renderer.slime_scene", slots=2)]
     control_cable = pcb.Cable(f"{light_controls.NAME}.controls", "light.controls", slots=4)
     bench = pcb.Bench([library_board, *(board for _, board in workers), phong_board, light_board, panel_board,
-                       hdr_board, *monitor_boards],
-                      [*fibers,control_cable])
+                       hdr_board, *monitor_boards, slime_board, slime_geo_board],
+                      [*fibers,*slime_fibers,control_cable])
     plan = pcb.plan(bench)
 
     def cords(doc):
@@ -452,20 +469,22 @@ def compute_rack(gpu_count=3, *, power_drop=None):
             route = cable_factory._fillet([
                 a-(0., 0., .027), a-(0., 0., reach), b-(0., 0., reach), b-(0., 0., .027)], .023)
             harness.parts.append(cbin._tube(name, route, .0023, "fibre-aqua", role="compute-optical-fiber",
-                home_module=CONNECTOR, service_cable=name, compute_fifo={"from": writer["identity"], "to": reader["identity"],
-                    "slots": fifo.slots, "keep": fifo.keep, "medium": "lc-simplex", "wire": "abstract-tensor"}))
+                home_module=CONNECTOR, service_cable=name, **{("slime_fifo" if fifo.writer.startswith("slime-") else "compute_fifo"): {
+                    "from": writer["identity"], "to": reader["identity"],
+                    "slots": fifo.slots, "keep": fifo.keep, "medium": "lc-simplex", "wire": "abstract-tensor"}}))
         return [Placement("compute_links", harness, (0., 0., 0.)),
                 Placement("light_controls_link", panel_cord, (0., 0., 0.))]
 
     return crt_bench.racked_bench(
         "house-compute-rack", "Laboratory compute rack", "Addressed tensor state and native job workers.",
-        5+LIGHT_UNITS+PHONG_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
+        5+slime_machine.CORE_UNITS+slime_machine.GEOMETRY_UNITS+LIGHT_UNITS+PHONG_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
         [[(board.name, gpu)] for gpu, board in gpus] +
         [[("cpu_worker", cpu)], [("tensor_library", library)], [("phong-renderer",phong)], [("video-mixer",mixer)],
+         [("slime-core",slime)], [("slime-geometry",slime_geo)],
          [("light",light)], [(light_controls.NAME,panel)], [("hdr",hdr)],
          [("hdr_monitors",monitors)]], [],
         rack_style="open", keep_order=True, extras=cords, power_drop=power_drop, aux_strips=("wall",),
-        aux_loads={"video-mixer":0})
+        aux_loads={"video-mixer":0,"slime-core":0,"slime-geometry":0})
 
 
 def installed_compute(graph):
@@ -497,8 +516,14 @@ def installed_compute(graph):
         panel = {**panel, **{end:f"{rack}/{panel[end]}" for end in ("from","to")}}
     map_video = next(({"jacket":node["identity"],**node["map_console_video"]}
                       for node in graph["nodes"] if node.get("map_console_video")), None)
-    return {"identity": rack, "boards": boards, "links": links,
-            "video_matrix": {"board":matrix,"buffers":video_buffers,"map_video":map_video} if matrix else None,
+    slime_video = next(({"jacket":node["identity"],**node["slime_video"]}
+                        for node in graph["nodes"] if node.get("slime_video")), None)
+    slime = {node["slime_board"]: node["identity"] for node in graph["nodes"] if node.get("slime_board")}
+    if slime:
+        slime["links"] = [{"jacket":node["identity"], **node["slime_fifo"]}
+                          for node in graph["nodes"] if node.get("slime_fifo")]
+    return {"identity": rack, "boards": boards, "links": links, "slime":slime,
+            "video_matrix": {"board":matrix,"buffers":video_buffers,"map_video":map_video,"slime_video":slime_video} if matrix else None,
             "light_panel": panel,
             "light": {**light["light_ethernet"],
                       "card": light["identity"].rsplit("/", 1)[0] + "/" + light["light_ethernet"]["card"]} if light else None}

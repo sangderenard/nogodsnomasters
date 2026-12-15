@@ -355,9 +355,11 @@ def install_projection_cable(document):
     _install_dvi(document,"live_video_direction","live_projection_cable","live_projection_video","Live DVI-D cable")
     _install_dvi(document,"map_console_dvi","map_console_dvi","map_console_video","Map Console DVI-D cable",
                  rack_run=True)
+    _install_dvi(document,"slime_dvi","slime_dvi","slime_video","Slime Phong DVI-D cable", rack_run=True,
+                 pixels=(640,360))
 
 
-def _install_dvi(document,direction_key,placement,record,title,*,rack_run=False):
+def _install_dvi(document,direction_key,placement,record,title,*,rack_run=False,pixels=(1920,1080)):
     endpoints = {n[direction_key]: n for n in document["nodes"] if n.get(direction_key)}
     if endpoints.keys() != {"out", "in"}:
         return
@@ -388,7 +390,7 @@ def _install_dvi(document,direction_key,placement,record,title,*,rack_run=False)
     points = cable_factory._fillet(path,.025)
     machine.parts.append(cbin._tube("dvi", points, .004, "black_matte_paint", role="dvi-cable",
         service_cable="dvi" if rack_run else None,
-        **{record:{"from": a["identity"], "to": b["identity"], "format": "DVI-D", "pixels": [1920,1080]}}))
+        **{record:{"from": a["identity"], "to": b["identity"], "format": "DVI-D", "pixels": list(pixels)}}))
     add = compose([Placement(placement, machine, (0,0,0))])
     document["nodes"].extend(add["nodes"])
     jacket, = (n for n in add["nodes"] if n.get(record))

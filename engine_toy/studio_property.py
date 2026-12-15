@@ -1406,6 +1406,12 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             for node in graph["nodes"] if "map_control" in node]
         document["map_display"]["knob_parts"] = knob_parts
     if compute := installed_compute(graph):
+        if native_physics and compute["slime"]:
+            from slime_chip import compile_chip
+            from slime_machine import CONTROLS
+
+            compute["slime"]["law"] = compile_chip(destination/"slime")
+            compute["slime"]["controls"] = CONTROLS
         document["compute_rack"] = compute
         display = next((node for node in graph["nodes"]
                         if node.get("display", {}).get("source") == "light-profiles"), None)
