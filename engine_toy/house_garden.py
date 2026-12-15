@@ -135,7 +135,8 @@ def _street_front(machine,lo,hi,z,path,drive,drive_width):
         ("flag_staff",(.138,1.17,.36),(.151,1.55,.38),"cable-band-red"),
         ("flag",(.138,1.48,.38),(.151,1.55,.49),"cable-band-red")):
         machine.parts.append(_box("garden.mailbox."+name,np.array(low)+(x,0,z),np.array(high)+(x,0,z),mat,
-                                  role="gate-post" if name=="post" else "mailbox",home_module="mailbox"))
+                                  role="gate-post" if name=="post" else "mailbox",home_module="mailbox",
+                                  parts_mailbox=name=="door"))
     return gates
 
 

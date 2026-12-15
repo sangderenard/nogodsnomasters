@@ -213,25 +213,16 @@ def rack_inspection(rack, nodes, faceplates, bindings, orphaned):
 
 
 def _printed_geometry(pool, node):
-    from print_labels import bitmap
+    from print_labels import ink_triangles
 
     mark = node["print"]
     key = ("print",mark["text"],*mark["half"])
     if key not in pool.recipes:
-        image = bitmap(mark["text"])
-        half_x, half_y = mark["half"]
-        pitch_x, pitch_y = 2*half_x/image.shape[1], 2*half_y/image.shape[0]
-        row, column = np.nonzero(image)
-        if not row.size:
+        vertices = ink_triangles(mark)
+        if not len(vertices):
             return None
-        x, y = column*pitch_x-half_x, half_y-row*pitch_y
-        corners = np.stack((np.stack((x,y),axis=1), np.stack((x,y-pitch_y),axis=1),
-                            np.stack((x+pitch_x,y),axis=1),np.stack((x+pitch_x,y-pitch_y),axis=1)),axis=1)
-        xy = corners[:,[0,1,2,2,1,3],:].reshape(-1,2)
-        vertices = np.column_stack((xy,np.full(len(xy),.00002)))
         pool.recipes[key] = pool.intern(vertices,np.broadcast_to([0.,0.,1.],vertices.shape))
     return pool.recipes[key]
-
 
 def _studio_mesh_detail(pool, node, part):
     standard = part.geometry
@@ -564,11 +555,17 @@ def _workpiece_inventory(nodes):
     """Pickup targets and placed geometry for finished shop workpieces."""
     bins, pieces = [], []
     grouped = {}
+    mailbox = next((part for part in nodes.values() if part.get("parts_mailbox")),None)
     for name,node in nodes.items():
         if node.get("office_mail"):
-            top = np.asarray(node["reference_position"]) + [0,node["body_half_extent_m"][1]+.002,0]
-            bins.append({"part":name,"label":"Office parts mail","tool":False,"requires_tool":False,
-                         "output_bin":True,"members":[],"position":top.tolist(),"normal":[0,1,0],"radius":.13})
+            # Keep the delivery inventory identity so existing parcels move with it.
+            target = mailbox or node
+            axis = 2 if mailbox else 1
+            normal = np.asarray(target["box_axes"][axis])
+            grip = np.asarray(target["reference_position"])+normal*(target["body_half_extent_m"][axis]+.01)
+            bins.append({"part":name,"label":"Street mailbox" if mailbox else "Office parts mail",
+                         "tool":False,"requires_tool":False,"output_bin":True,"members":[],
+                         "position":grip.tolist(),"normal":normal.tolist(),"radius":.13})
         if label := node.get("output_pickup"):
             normal = np.asarray(node["box_axes"][2])
             front = np.asarray(node["reference_position"]) + normal*(node["body_half_extent_m"][2]+.01)
@@ -903,7 +900,8 @@ def _add_revised_panel_seats(graph, nodes, inventory, draft, panel, mounted_boar
 
 def export_property(destination, *, cable_paths=None, native_physics=False, fabricator_outputs=None,
                     programmer_nodus=None, programmer_turing=None, workbench_draft=None, plan=None, authoring_inputs=None,
-                    existing_programmer_canvas=None, existing_tone_table=None):
+                    existing_programmer_canvas=None, existing_tone_table=None, rack_photo_source=None,
+                    rack_photos=False):
     """Write one topology and instanced scene, retaining Machine Sim part identities."""
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
@@ -1354,6 +1352,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             document["office_stock"] = {"mail":mail,"position":top.tolist(),"entries":[
                 {"key":key,**part,"chassis":locations[part["bin"]]}
                 for key,part in catalogue["office_parts_catalogue"].items()]}
+            if screen := nodes.get("office/pc/desk-pc.screen"):
+                face = np.asarray(screen["reference_position"])+[0,0,screen["body_half_extent_m"][2]+.006]
+                document["office_stock"]["computer"] = face.tolist()
     if workbench_draft is not None:
         document["workbench_panels"] = "workbench"
     if programmer_nodus is not None:
@@ -1513,6 +1514,22 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         frame, _ = console_blueprint(walk, tuple(screen["display"]["pixels"]), fit_floors=True)
         frame.save(destination/"blueprint-projection.bmp")
         write_library(graph, destination/"blueprint-library", document["faceplates"])
+        if rack_photo_source is not None:
+            from shutil import copyfile
+            from blueprint_reference import rack_photo_name
+
+            for binder in document["rack_binders"]:
+                filename = rack_photo_name(binder["rack"])
+                photo = Path(rack_photo_source) / filename
+                if photo.is_file():
+                    copyfile(photo, destination/"blueprint-library"/filename)
+                    binder["front_image"] = filename
+        elif rack_photos and document["rack_binders"]:
+            from blueprint_reference import write_rack_faces
+
+            import src.compiler
+            studio_root = Path(src.compiler.__file__).resolve().parents[2]
+            write_rack_faces(graph, document["rack_binders"], destination/"blueprint-library", studio_root)
         from blueprint_structure import catalogue
         (destination/"blueprint-library"/"structure.json").write_text(
             json.dumps(catalogue(graph["nodes"]),indent=2),encoding="utf-8")
@@ -1616,6 +1633,8 @@ def main():
     parser.add_argument("--programmer-turing",type=Path)
     parser.add_argument("--existing-programmer-canvas",type=Path)
     parser.add_argument("--existing-tone-table",type=Path)
+    parser.add_argument("--rack-photo-source",type=Path,help="reuse prebaked rack photos for a room edition")
+    parser.add_argument("--rack-photos",action="store_true",help="prebake the installed rack faces through Studio Phong")
     parser.add_argument("--plan",type=Path,help="load a saved house plan")
     args=parser.parse_args()
     if args.native_physics:
@@ -1630,7 +1649,8 @@ def main():
                           fabricator_outputs=outputs,programmer_nodus=args.programmer_nodus,
                           programmer_turing=args.programmer_turing,workbench_draft=args.workbench_draft,
                           existing_programmer_canvas=args.existing_programmer_canvas,
-                          existing_tone_table=args.existing_tone_table,
+                          existing_tone_table=args.existing_tone_table,rack_photo_source=args.rack_photo_source,
+                          rack_photos=args.rack_photos,
                           plan=plan,authoring_inputs={key:str(path.resolve()) for key in
                             ("cable_bake","fabricator_output","workbench_draft") if (path:=getattr(args,key)) is not None}))
 

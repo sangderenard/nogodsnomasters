@@ -27,7 +27,7 @@ def build_edition(plan, root, current, assets, engine, turing, nodus, spec):
         commands = [
             [sys.executable,os.fspath(engine/"studio_property.py"),os.fspath(source),
              "--native-physics","--plan",os.fspath(plan_path),"--programmer-nodus",os.fspath(nodus),
-             "--programmer-turing",os.fspath(turing)],
+             "--programmer-turing",os.fspath(turing),"--rack-photo-source",os.fspath(current/"blueprint-library")],
             [sys.executable,"-m","src.compiler.machine_studio_property_target",
              os.fspath(source/"studio-property.json"),os.fspath(assets),os.fspath(product)],
         ]

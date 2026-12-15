@@ -138,6 +138,19 @@ def bitmap(text: str) -> np.ndarray:
     return out
 
 
+def ink_triangles(mark):
+    """The ink pixels as triangles in the decal's local frame."""
+    image = bitmap(mark["text"])
+    half_x, half_y = mark["half"]
+    pitch_x, pitch_y = 2*half_x/image.shape[1], 2*half_y/image.shape[0]
+    row, column = np.nonzero(image)
+    x, y = column*pitch_x-half_x, half_y-row*pitch_y
+    corners = np.stack((np.stack((x,y),axis=1), np.stack((x,y-pitch_y),axis=1),
+                        np.stack((x+pitch_x,y),axis=1), np.stack((x+pitch_x,y-pitch_y),axis=1)),axis=1)
+    xy = corners[:,[0,1,2,2,1,3],:].reshape(-1,2)
+    return np.column_stack((xy,np.full(len(xy),.00002)))
+
+
 def decal(identity, text, centre, u, normal, height, ink="silkscreen", *, align="centre", lift=0.00004):
     """a label of `text` lying on a surface at `centre` (its normal `normal`), reading along `u`, `height` the cap
     height (m): a thin part with its print recorded. align: centre, left (centre is the start), right."""

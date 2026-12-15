@@ -27,31 +27,64 @@ def photograph(turing_root, key, yaw, out_stem):
     """The bench's machine-page photograph from one side (Studio Phong): the
     part and size crt_bench.PAGE_PHOTOGRAPHS names for it, or its uncabled
     form at the shot's size."""
-    import base64
     import os
-    import tempfile
     os.environ["ENGINE_TOY_ROOT"] = str(HERE)
     turing_root = Path(turing_root)
     sys.path[:0] = [str(turing_root / "examples"), str(turing_root / "examples" / "meowdoku")]
     from meowdoku import obj_assets
-    from meowdoku import studio_phong
-    from meowdoku.studio_phong import StudioPhongSettingsHost
-    shot = json.loads((HERE / "bench_web" / "bench_shot.json").read_text())
     sys.path.insert(0, str(HERE))
     import crt_bench
     page = crt_bench.PAGE_PHOTOGRAPHS.get(key, {})
     part = page.get("part", f"{key}/uncabled")
     source = obj_assets.studio_part_source({"name": part, "studio_part": part, "yaw_deg": yaw})
-    store = obj_assets.Store(Path(tempfile.mkdtemp()), None,
-                             Path(os.environ.get("SPECTRAL_ANALYZER_ROOT", turing_root.parent / "spectral-analyzer")))
-    geometry = store._parse(source["obj"], source["mtl"])
-    sha = hashlib.sha256(source["obj"].encode()).hexdigest()
-    mapped = obj_assets.studio_part_regions({"studio_part": part, "yaw_deg": yaw}, sha)
+    from meowdoku.studio_phong import StudioPhongSettingsHost
+
+    host = StudioPhongSettingsHost(
+        chrome=os.environ.get("STUDIO_CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe"),
+        assets=str(turing_root / "build" / "meowdoku" / "web" / "assets.json"),
+        defaults=str(turing_root / "examples" / "meowdoku" / "deploy" / "studio_defaults.json"),
+        timeout=240, modules=str(turing_root / "examples" / "meowdoku" / "web"))
+    try:
+        image, mapping = machine_photo(turing_root, host, part, source["obj"], source["mtl"], page, yaw=yaw)
+    finally:
+        host.close()
+    image.save(f"{out_stem}.png")
+    Path(f"{out_stem}.json").write_text(json.dumps(mapping, indent=1))
+
+
+def machine_photo(turing_root, host, part, obj, mtl, page, *, yaw=0., mapped=None, spectral_root=None):
+    """Render and crop a machine page with Marble Studio's original Phong host."""
+    import base64
+    import io
+    import os
+    from tempfile import TemporaryDirectory
+    from PIL import Image
+    from meowdoku import obj_assets, studio_phong
+
+    shot = json.loads((HERE / "bench_web" / "bench_shot.json").read_text())
+    spectral_root = spectral_root or Path(os.environ.get("SPECTRAL_ANALYZER_ROOT", turing_root.parent / "spectral-analyzer"))
+    with TemporaryDirectory() as scratch:
+        store = obj_assets.Store(Path(scratch), None, spectral_root)
+        geometry = store._parse(obj, mtl)
+    if (decimals := page.get("position_decimals")) is not None:
+        import numpy as np
+
+        triangles = np.round(np.asarray(geometry["vertices"]).reshape(-1,3,3),decimals)
+        cross = np.cross(triangles[:,1]-triangles[:,0],triangles[:,2]-triangles[:,0])
+        keep = np.linalg.norm(cross,axis=1)>1e-16
+        geometry["vertices"] = triangles[keep].ravel().tolist()
+        for key in ("material_ids","light_groups"):
+            if key in geometry:
+                geometry[key] = np.asarray(geometry[key])[keep].tolist()
+    sha = hashlib.sha256(obj.encode()).hexdigest()
+    if mapped is None:
+        mapped = obj_assets.studio_part_regions({"studio_part": part, "yaw_deg": yaw}, sha)
     xs = geometry["vertices"][0::3]
     camera = shot["camera"]
     lighting = {**shot["lighting"], "table": {**shot["lighting"]["table"], **page.get("table", {})}}
     settings = {"object": shot["object"], "lighting": lighting,
-                "scene": {**shot["scene"], "source_asset": sha, "width": (max(xs) - min(xs)) / 0.3048},
+                "scene": {**shot["scene"], "source_asset": sha, "width": (max(xs) - min(xs)) / 0.3048,
+                          "placement": page.get("placement", shot["scene"]["placement"])},
                 "camera": {"eye_m": [0, 0, 1], "target_m": [0, 0, 0], "fov_degrees": 18,
                            "aperture_radius_m": 0.002, "focus_distance_m": 1,
                            "photographic": {"lens": "custom", "focal_mm": camera["focal_mm"],
@@ -61,25 +94,18 @@ def photograph(turing_root, key, yaw, out_stem):
     request = {"schema": "turing.studio-agent-request.v1", "operation": "phong", "settings": settings,
                "objAssets": [{"digest": sha, "name": part, "source_sha256": sha, "geometry": geometry}],
                "phong": {"width": page.get("width", phong["width"]), "height": page.get("height", phong["height"]),
-                         "exposure_stops": phong["exposure_stops"],
-                         "machine_page": {**mapped, "oblique": [camera["oblique"]] * 2,
+                         "exposure_stops": page.get("exposure_stops", phong["exposure_stops"]),
+                         "reference_lights": page.get("reference_lights", False),
+                         "machine_page": {**mapped, "oblique": [page.get("oblique", camera["oblique"])] * 2,
                                           "pad": phong["pad"], "margin": phong["margin"]}}}
-    host = StudioPhongSettingsHost(
-        chrome=os.environ.get("STUDIO_CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe"),
-        assets=str(turing_root / "build" / "meowdoku" / "web" / "assets.json"),
-        defaults=str(turing_root / "examples" / "meowdoku" / "deploy" / "studio_defaults.json"),
-        timeout=240, modules=str(turing_root / "examples" / "meowdoku" / "web"))
     if max(request["phong"]["width"], request["phong"]["height"]) <= studio_phong.MAX_RASTER:
         product = host.render(request)
-        Path(f"{out_stem}.png").write_bytes(base64.b64decode(product["blob"]))
-        Path(f"{out_stem}.json").write_text(json.dumps(product["machine_page"], indent=1))
-        return
+        return Image.open(io.BytesIO(base64.b64decode(product["blob"]))).convert("RGB"), product["machine_page"]
     # a sensor past one raster: drawn in tiles, joined, then cropped to the
     # machine page (its crop and regions are in the whole sensor's pixels)
     image, machine_page = studio_phong.render_tiled(host, request)
     crop = machine_page["crop"]
-    image.crop((crop["x"], crop["y"], crop["x"] + crop["width"], crop["y"] + crop["height"])).save(f"{out_stem}.png")
-    Path(f"{out_stem}.json").write_text(json.dumps(machine_page, indent=1))
+    return image.crop((crop["x"], crop["y"], crop["x"] + crop["width"], crop["y"] + crop["height"])), machine_page
 
 
 #: the widest a view's picture is kept (the wide view is scaled down to it; a

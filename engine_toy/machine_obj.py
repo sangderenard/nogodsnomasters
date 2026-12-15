@@ -64,7 +64,7 @@ def print_atlas(entry: dict):
     return print_labels.png(img), uv
 
 
-def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
+def part_obj(entry: dict, yaw_deg: float = 0.0, *, print_mesh=False) -> tuple[str, str]:
     """(obj text, mtl text) for one Studio part catalogue entry. A decal (tiny print) gets texture coordinates
     into the entry's print atlas (print_atlas), its material's map that atlas."""
     turn = _yaw(yaw_deg)
@@ -81,7 +81,7 @@ def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
             raise ValueError(f"{key}: {body['identity']} has no Studio catalogue material ({name!r})")
         if name not in used:
             used.append(name)
-    _png, print_uv = print_atlas(entry)
+    _png, print_uv = (None,{}) if print_mesh else print_atlas(entry)
     stem = key.replace("/", "_")
     mtl = "".join(_mtl_block(name, catalog[name])
                   + (f"map_Kd {stem}_print.png\nmap_d {stem}_print.png\n" if print_uv and name.startswith("print_")
@@ -90,8 +90,11 @@ def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
     out = [f"mtllib {key}.mtl\n"]
     counter = 1
     tcounter = 1
+    by_body = [[] for _ in bodies]
+    for triangle, index in enumerate(owner):
+        by_body[index].append(triangle)
     for index, body in enumerate(bodies):
-        rows = [t for t in range(len(owner)) if owner[t] == index]
+        rows = by_body[index]
         if not rows:
             continue
         out.append(f"o {body['identity']}\n")
@@ -101,6 +104,21 @@ def part_obj(entry: dict, yaw_deg: float = 0.0) -> tuple[str, str]:
             where = body["identity"].rsplit("/", 1)[0] + "/" if "/" in body["identity"] else ""
             out.append(f"g light:{where}{body['light_group']}\n")
         out.append(f"usemtl {body['studio_material']}\n")
+        if print_mesh and (mark := body.get("print")):
+            import numpy as np
+
+            u, v = np.asarray(mark["u"]), np.asarray(mark["v"])
+            normal = np.cross(u,v)
+            ink = print_labels.ink_triangles(mark)
+            points = ink @ np.stack((u,v,normal)) + mark["centre"]
+            for face in points.reshape(-1,3,3):
+                for vertex in face:
+                    out.append("v {:.7f} {:.7f} {:.7f}\n".format(*turn(*vertex)))
+                for _ in range(3):
+                    out.append("vn {:.7f} {:.7f} {:.7f}\n".format(*turn(*normal)))
+                out.append(f"f {counter}//{counter} {counter + 1}//{counter + 1} {counter + 2}//{counter + 2}\n")
+                counter += 3
+            continue
         box = print_uv.get(body["identity"])
         for t in rows:
             for corner in range(3):

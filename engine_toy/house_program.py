@@ -189,7 +189,7 @@ def office_furnishings(width,back,front):
         _box("utility-bench.mail-tray-back",(.34,.942,-.14),(.65,.97,-.13),"black-nylon"),
         _box("utility-bench.mail-tray-left",(.34,.942,-.13),(.35,.96,.14),"black-nylon"),
         _box("utility-bench.mail-tray-right",(.64,.942,-.13),(.65,.96,.14),"black-nylon"),
-        decal("utility-bench.mail-tray-label","PARTS MAIL",(.495,.943,.105),
+        decal("utility-bench.mail-tray-label","LETTERS",(.495,.943,.105),
               (1.,0.,0.),(0.,1.,0.),.008,ink="pad-white"),
     ))
     chair=parlor_seat("desk-chair",.63,upholstery="studio-carpet")
