@@ -56,7 +56,6 @@ def chip():
 
 def compile_chip(destination):
     """Burn the symbolic board chip to Turing's named LLVM buffer boundary."""
-    from src.compiler.native_law_kernels import LLVMPiece, route_compiler_record
     from src.compiler.ssa_llvm_backend import compile_artifact, emit_ssa_function_to_llvm
     from src.compiler.symbolic_equation_compiler import compile_sympy_equations
 
@@ -68,20 +67,12 @@ def compile_chip(destination):
             or set(artifact.buffer_dtypes) != {"double"}):
         raise ValueError(f"Slime Core requires a named scalar f64 ABI: {artifact.buffer_shapes!r}")
     product = compile_artifact(artifact, directory=Path(destination))
-    piece = LLVMPiece(
-        product, INPUTS, tuple(law.input_ids[pin] for pin in INPUTS), OUTPUTS,
-        dict(law.output_ids), module=law.module, entry=NAME,
-        outputs={NAME: tuple(law.instructions[-1].args)}, compiler=route_compiler_record(),
-    )
-    piece_path = product.library_path.with_suffix(".piece")
-    piece.save(piece_path)
     return {"library": product.library_path.name, "entry": product.name,
-            "ports": [names[value] for value in product.buffer_order],
-            "llvm": f"{product.name}.ll", "piece": piece_path.name}
+            "ports": [names[value] for value in product.buffer_order], "llvm": f"{product.name}.ll"}
 
 
 def compile_particle_chip(destination):
-    """Bake the particle law and retain its compiler interface for assembly."""
+    """Bake the same symbolic law with one AbstractTensor lane per particle."""
     from src.compiler.native_package import pieces_from_equations
 
     destination = Path(destination).resolve()
@@ -96,9 +87,6 @@ def compile_particle_chip(destination):
                    for value, shape in zip(artifact.buffer_order, artifact.buffer_shapes, strict=True))
             or set(artifact.buffer_dtypes) != {"double"}):
         raise ValueError("Slime particle card does not have its fixed float64 column ABI")
-    piece_path = artifact.library_path.with_suffix(".piece")
-    piece.save(piece_path)
     return {"library": artifact.library_path.relative_to(destination).as_posix(), "entry": artifact.name,
             "ports": [names[value] for value in artifact.buffer_order],
-            "llvm": f"{name}/{artifact.name}.ll", "batch": count,
-            "piece": piece_path.relative_to(destination).as_posix()}
+            "llvm": f"{name}/{artifact.name}.ll", "batch": count}
