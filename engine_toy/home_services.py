@@ -39,7 +39,7 @@ def _routed_pvc(machine,key,waypoints,diameter,finish):
     return math.fsum(math.dist(a,b) for a,b in zip(path,path[1:]))
 
 
-def _waterwork(grade,eave,eave_z,bath_origin):
+def _waterwork(grade,eave,eave_z,bath_origin,garden_meter=None,beds=()):
     """Keep wastewater, atmospheric vent, rainwater and the city supply independent."""
     key="water-service"
     machine=_machine(key,"House water services","Floor drain, sanitary vent and separate rain and supply networks.")
@@ -148,15 +148,53 @@ def _waterwork(grade,eave,eave_z,bath_origin):
               (waste[0],-.51,bz-.06),(sewer[0],-.56,bz-.06),sewer],
              .044,"blackwater","condensate-line","water"),
         )
+    garden_circuit="garden-irrigation"
+    outlets=[]
+    if garden_meter is not None:
+        inlet, outlet = (p["position"] for p in garden_meter["ports"])
+        buried = grade-.24
+        routes += (("irrigation_meter_feed",f"{key}.house_supply",garden_meter["identity"],
+                    [supply,(supply[0],buried,supply[2]),(inlet[0],buried,supply[2]),
+                     (inlet[0],buried,inlet[2]),inlet],
+                    .016,"white","pressure-rated-hydraulic-line","water"),)
+        outlet_end = (outlet[0]+.16, outlet[1], outlet[2])
+        manifold=(outlet_end[0],grade-.46,outlet_end[2])
+        header=_box_module("irrigation-header","Irrigation manifold",manifold,(.09,.04,.06),
+                           "galvanized-steel","irrigation-manifold",fluid="water",fluid_volume_l=.29)
+        machine.parts.append(header)
+        trunk=[outlet,outlet_end,manifold]
+        distance=_routed_pvc(machine,"irrigation_meter_outlet",trunk,.016,"white")
+        outlets.append((garden_meter["identity"],f"water/{header.identity}","trunk",distance,.008))
+        for number in sorted({node["irrigation_zone"] for node in beds}):
+            mean=np.mean([node["reference_position"] for node in beds if node["irrigation_zone"]==number],axis=0)
+            point=(float(mean[0]+.37),grade+.015,float(mean[2]-.37))
+            head=cbin._lathe(f"irrigation-header.sprinkler_{number}",point,(0,1,0),
+                            [(0,0),(0,.024),(.034,.024),(.044,.014),(.044,0)],
+                            "black-nylon",role="garden-sprinkler", garden_bed=number,fluid="water",
+                            fluid_volume_l=.01)
+            _port(head,"jet","water",point,(0,1,0),.002,role="sprinkler-discharge")
+            machine.parts.append(head)
+            distance=abs(point[0]-manifold[0])+abs(point[2]-manifold[2])+point[1]-manifold[1]
+            outlets.append((f"water/{header.identity}",f"water/{head.identity}",f"bed_{number}",distance,.004))
     links=[]
     for name,a,b,route,bore,finish,kind,fluid in routes:
         distance=_routed_pvc(machine,name,route,bore,finish)
         circuit={"roof_rain":"rainwater","rain_overflow":"rainwater","laundry_waste":"floor_waste",
                  "laundry_feed":"potable_supply","bath_feed":"potable_supply","bath_waste":"floor_waste"}.get(name,name)
-        links.append({"identity":f"water/{name}","a":f"water/{a}","b":f"water/{b}",
+        if name=="irrigation_meter_feed":
+            target=b
+            circuit=garden_circuit
+        else:
+            target=f"water/{b}"
+        links.append({"identity":f"water/{name}","a":f"water/{a}","b":target,
                       "constraint":kind,"circuit_identity":circuit,"radius":bore/2,"in_view":False,
                       "fluid_route_class":"rigid-orthogonal","route_length_m":distance,
                       "wall_thickness_m":.003,"fluid":fluid,"material":"pvc-pipe-white"})
+    links.extend({"identity":f"water/irrigation_{name}","a":a,"b":b,"constraint":"pressure-rated-hydraulic-line",
+                  "circuit_identity":garden_circuit,"radius":radius,"in_view":False,
+                  "fluid_route_class":"rigid-orthogonal","route_length_m":distance,"wall_thickness_m":.002,
+                  "fluid":"water","material":"pvc-pipe-white"}
+                 for a,b,name,distance,radius in outlets)
     return machine,links
 
 
@@ -235,6 +273,8 @@ def _solar_angles(normal):
 
 
 def _solar_roof(document,stage):
+    from garden_services import roof_weather_station
+
     roofs={n["identity"]:n for n in document["nodes"] if n["identity"].startswith("bedrooms_roof/")}
     sun=-np.asarray(document["outdoor_sun"]["direction"],float)
     width,depth=PV_SIZE
@@ -280,6 +320,8 @@ def _solar_roof(document,stage):
         machine.parts.append(cbin._tube(f"roof-solar.string_{i}",
                              [at+[0,-.025,0],at+[0,-.06,.22],box_at+[0,0,.22],box_at],
                              .006,"black-nylon",role="pv-string-lead"))
+    station=roof_weather_station(roofs["bedrooms_roof/gable-roof.rear_deck"],stage["grade_m"])
+    machine.parts.extend(station.parts)
     return machine,box_at
 
 
@@ -303,29 +345,37 @@ def available_solar_inputs(document, *, sun_elevation_deg, sun_azimuth_deg, ambi
     return {"pv_available_a":power["delivered_w"]/max(bank_v,1.),"pv_delivered_w":power["delivered_w"]}
 
 
-def _branch_outlets(document,grade,studio_box,main_box):
+def _branch_outlets(document,grade,panels,breakers):
     rooms=document["rooms"]
     outlet_rooms=("photo_studio","dark_studio","kitchen","living_room","bedroom_west",
-                  "bedroom_east","master_bedroom","garage","office","vestibule","master_bath","clinical_lab")
+                  "bedroom_east","master_bedroom","garage","office","vestibule","master_bath","clinical_lab",
+                  "exterior")
     upper={"bedroom_west","bedroom_east","master_bedroom","master_bath"}
     ridge,_=ridge_datum(document)
     placements,connections=[],[]
     for index,name in enumerate(outlet_rooms):
-        if name not in rooms:
+        if name not in rooms and name!="exterior":
             continue
-        x,y,_=rooms[name]["at_m"]
-        width=rooms[name]["size_m"][0]
-        if name=="photo_studio":
+        if name=="exterior":
+            x,_,z=panels["studio-panel"]
+            y=grade
+            xyz=np.array((x-.13,grade+.52,z+.71))
+            turn=yaw(-math.pi/2)
+        elif name=="photo_studio":
+            x,y,_=rooms[name]["at_m"]
             xyz=np.array((x,y+.46,.90))
             turn=yaw(math.pi/2)
-        elif name=="vestibule":
-            xyz=np.array((x+width,y+.46,rooms[name]["at_m"][2]+.64))
-            turn=yaw(-math.pi/2)
         else:
+            x,y,z=rooms[name]["at_m"]
+            width=rooms[name]["size_m"][0]
             wall_z={"kitchen":-1.28,"bedroom_east":-2.37,"bedroom_west":-2.37,
                     "office":4.48,"clinical_lab":-2.16}.get(name,-3.56)
-            xyz=np.array((x+width*.76,y+.46,wall_z))
-            turn=np.eye(3)
+            if name=="vestibule":
+                xyz=np.array((x+width,y+.46,z+.64))
+                turn=yaw(-math.pi/2)
+            else:
+                xyz=np.array((x+width*.76,y+.46,wall_z))
+                turn=np.eye(3)
         outlet=recessed_box(entries=("top",))
         for part in outlet.parts:
             part.attributes["home_room"]=name
@@ -334,8 +384,8 @@ def _branch_outlets(document,grade,studio_box,main_box):
         port=next(p for n in outlet.build_graph()["nodes"] for p in n.get("ports",())
                   if p.get("port_role")=="nm-entry-top")
         at=np.asarray(turn)@np.asarray(port["position"])+xyz
-        upstream=studio_box if name in {"photo_studio","dark_studio"} else main_box
-        panel="studio-panel" if name in {"photo_studio","dark_studio"} else "house-branch-panel"
+        panel=breakers[name]["panel"]
+        upstream=panels[panel]
         track_y=y-.065-index*.006
         channel_z=at[2]-.016-index*.018
         anchor=np.array(upstream)+[0.,-.060,0.]
@@ -361,7 +411,7 @@ def _branch_outlets(document,grade,studio_box,main_box):
         placements.append(Placement(f"{name}_nm",cable,(0,0,0)))
         for conductor in CONDUCTORS:
             connections.append({"identity":f"home-service/{name}/{conductor}",
-                 "a":f"electrical/{panel}.body","b":f"branch_wiring/{key}/recessed-box.terminal_{conductor}",
+                 "a":breakers[name]["part"],"b":f"branch_wiring/{key}/recessed-box.terminal_{conductor}",
                  "constraint":"flexible-cable","transport_domain":"electrical","in_view":False,
                  "circuit_identity":f"{name}-receptacles","conductor":conductor,
                  "jacket":f"branch_wiring/{name}_nm/nm-b.jacket"})
@@ -465,14 +515,19 @@ def _rest_work_edges(document):
 
 
 def install_home_services(document,*,grade,solar_travel_deg=14.):
+    from house_electrical import (PANEL_LABELS, SERVICE_PART, TRANSFER_PART, attach_room_loads,
+                                  distribution, install_transformers, register_distribution)
+
     roof=next(n for n in document["nodes"] if n["identity"]=="studio_wing_roof/gable-roof.rear_deck")
     roof_center=np.asarray(roof["reference_position"])
     roof_axis=np.asarray(roof["box_axes"])[2]
     rear=roof_center-np.sign(roof_axis[2])*roof_axis*roof["body_half_extent_m"][2]
     bath=document["rooms"].get("master_bath")
-    water,links=_waterwork(grade,rear[1]-.09,rear[2]-.052,bath["at_m"] if bath else None)
+    garden_meter=next((node for node in document["nodes"] if node.get("garden_control")=="water-meter"),None)
+    beds=[node for node in document["nodes"] if node.get("irrigation_zone")]
+    water,links=_waterwork(grade,rear[1]-.09,rear[2]-.052,bath["at_m"] if bath else None,garden_meter,beds)
     extracts,air_links=_generator_extracts(document,grade)
-    stage={"nominal_bank_v":48.,"pv_controller":{"kind":"mppt","maximum_input_w":3000.},
+    stage={"nominal_bank_v":48.,"grade_m":grade,"pv_controller":{"kind":"mppt","maximum_input_w":3000.},
            "power_frame_input":"pv_available_a","meter_siting":"outside utility-facing model location",
            "solar_travel_deg":solar_travel_deg}
     panels,pv_start=_solar_roof(document,stage)
@@ -488,16 +543,47 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     service_box=(.35,1.98,.27)
     studio_box=(2.413,grade+1.36,1.80)
     main_box=(.95,1.82,.22)
+    panel_at={"studio-panel":studio_box,"house-branch-panel":main_box,"utility-junction":(.45,1.04,.25)}
+    half={"studio-panel":(.26,.32,.042),"house-branch-panel":(.24,.29,.068),
+          "utility-junction":(.27,.34,.11)}
+    rated={"studio-panel":100.,"house-branch-panel":60.,"utility-junction":150.}
+    assignments=distribution(document["rooms"])
+    if lab:=document["rooms"].get("clinical_lab"):
+        panel_at["grotto-panel"]=(lab["at_m"][0]+.85,lab["at_m"][1]+1.42,-2.05)
+        half["grotto-panel"]=(.20,.27,.065)
+        rated["grotto-panel"]=80.
     mppt=_box_module("pv-controller","MPPT charge controller",pv_hub,(.15,.17,.071),"black_anodize",
                     "pv-controller",home_module="mppt-controller",controller=stage["pv_controller"])
     service=_box_module("service-disconnect","Main service disconnect",service_box,(.20,.23,.095),
                        "galvanized-steel","service-disconnect",home_module="service-disconnect")
-    studio=cbin._box("studio-panel.body",studio_box,(.17,.25,.042),((0,0,-1),(0,1,0),(1,0,0)),
-                     "galvanized-steel",role="studio-breaker-panel",home_module="inset-studio-panel",
-                     home_room="photo_studio")
-    main=_box_module("house-branch-panel","Generator-room branch panel",main_box,(.16,.23,.068),
-                     "galvanized-steel","branch-panel",home_module="house-branch-panel",home_room="generator")
-    power.parts.extend((mppt,service,studio,main,
+    panel_bodies={}
+    for key,at in panel_at.items():
+        axes=((0,0,-1),(0,1,0),(1,0,0)) if key=="studio-panel" else ((1,0,0),(0,1,0),(0,0,1))
+        room={"studio-panel":"photo_studio","grotto-panel":"clinical_lab"}.get(key,"generator")
+        face=cbin._box(f"{key}.body",at,half[key],axes,"galvanized-steel",role="branch-panel",
+                       home_module="inset-studio-panel" if key=="studio-panel" else key,home_room=room,
+                       power_panel_label=PANEL_LABELS[key],breaker_rating_a=rated[key])
+        panel_bodies[key]=face
+        power.parts.append(face)
+        right,up,normal=np.asarray(axes)
+        surface=np.asarray(at)+normal*(half[key][2]+.008)
+        power.parts.append(cbin._box(f"{key}.main",surface+up*.232,(.073,.022,.016),axes,
+                                    "black-nylon",role="breaker-main"))
+        if key=="studio-panel":
+            power.parts.append(cbin._box("studio-lighting-section.bus",surface+up*.271,(.14,.008,.011),axes,
+                                         "black-nylon",role="isolated-lighting-bus"))
+        rows=[record for record in assignments if record["panel"]==key]
+        for index,record in enumerate(rows):
+            record["part"]=f"electrical/{key}.breaker_{index}"
+            cell=surface+right*((index%2)*.20-.10)+up*(.18-(index//2)*.046)
+            power.parts.extend((
+                cbin._box(f"{key}.breaker_{index}",cell,(.043,.016,.009),axes,"black-nylon",
+                          role="room-breaker",breaker_branch=record["id"]),
+                cbin._box(f"{key}.card_slot_{index}",cell+right*.057,(.007,.014,.010),axes,"fr4-laminate",
+                          role="pcb-slot",breaker_branch=record["id"],permitted_card=record["card"]),
+            ))
+    install_transformers(power,panel_at)
+    power.parts.extend((mppt,service,
         _box_module("meter-bracket","Exterior meter bracket",(2.313,meter_pos[1],meter_pos[2]),
                     (.026,.19,.135),"galvanized-steel","meter-mount"),
         _box_module("utility-pole","Utility pole",(pole[0],pole[1]+2.90,pole[2]),(.105,2.90,.105),
@@ -518,8 +604,7 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     for node,name,medium,at,axis in ((mppt,"pv","photovoltaic-dc",pv_hub,(0,1,0)),
                                     (mppt,"bank","battery-dc",pv_hub,(0,-1,0)),
                                     (service,"in","utility-ac",service_box,(0,1,0)),
-                                    (main,"feed","branch-ac",main_box,(0,-1,0)),
-                                    (studio,"feed","branch-ac",studio_box,(0,-1,0))):
+                                    *((panel_bodies[key],"feed","branch-ac",at,(0,-1,0)) for key,at in panel_at.items())):
         _port(node,name,medium,at,axis,.012,role=medium)
     overhead=([pole[0],grade+5.66,pole[2]],[-1.5,grade+4.48,-2.2],weather)
     head=[weather,(2.36,weather[1],weather[2]),(2.38,weather[1]-.17,weather[2]),
@@ -528,6 +613,7 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     upper_service_y=document["rooms"]["master_bedroom"]["at_m"][1]+2.28
     studio_service_y=grade+document["rooms"].get("photo_studio",document["rooms"]["dark_studio"])["size_m"][1]-.11
     rear_wall_z=-3.51
+    transfer_origin=next(node["reference_position"] for node in document["nodes"] if node["identity"]==TRANSFER_PART)
     pv_route=[pv_start,(pv_start[0],upper_service_y,pv_start[2]),(pv_start[0],upper_service_y,rear_wall_z),
               (pv_start[0],studio_service_y,rear_wall_z),(2.24,studio_service_y,rear_wall_z),
               (2.24,2.14,rear_wall_z),(2.24,2.14,.25),pv_hub]
@@ -539,8 +625,16 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
         ("studio_feed",[service_box,(.60,service_box[1],.27),(.60,grade-.08,.27),
                         (studio_box[0],grade-.08,.27),(studio_box[0],grade-.08,1.80),studio_box],
          .018,"galvanized-steel"),
+        ("utility_junction_feed",[service_box,(.45,service_box[1],.27),panel_at["utility-junction"]],
+         .037,"galvanized-steel"),
+        ("backed_studio_lighting",[transfer_origin,(transfer_origin[0],grade-.13,.22),
+            (studio_box[0]-.12,grade-.13,.22),(studio_box[0]-.12,grade-.13,1.80),studio_box],
+         .014,"galvanized-steel"),
         ("pv_riser",pv_route,.016,"galvanized-steel"),
     )
+    if "grotto-panel" in panel_at:
+        routes+=(("grotto_utility_feed",floor_service_route(document,panel_at["utility-junction"],
+                  panel_at["grotto-panel"],"power",lane_offset_m=.04),.023,"galvanized-steel"),)
     for name,points,radius,material in routes:
         power.parts.append(cbin._tube(f"house-power-service.{name}",points,radius,material,role="service-route"))
     for pole_id,(node,terminal),offset,material in (("positive",pos,.044,"cable-band-red"),
@@ -549,7 +643,8 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
         lug=np.asarray(pv_hub)+[offset,-.17,.057]
         power.parts.append(cbin._tube(f"house-power-service.bank_{pole_id}",
                            [lug,lug+[0,-.14,.08],at+[0,.13,.10],at],.008,material,role="battery-lead"))
-    branches,branch_links=_branch_outlets(document,grade,studio_box,main_box)
+    branches,branch_links=_branch_outlets(document,grade,panel_at,
+        {row["room"]:row for row in assignments if row["room"]})
     network,signal_links=_network(document,grade)
     modules=compose((Placement("water",water,(0,0,0)),Placement("extract",extracts,(0,0,0)),
                      Placement("solar",panels,(0,0,0)),
@@ -560,7 +655,7 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     document["edges"].extend((*modules["edges"],*links,*air_links,*branch_links,*signal_links))
     _rest_work_edges(document)
     known={n["identity"] for n in document["nodes"]}
-    transfer="generator/contents/transfer/transfer-switch.board"
+    transfer=TRANSFER_PART
     planned=[
         ("solar_riser","solar/pv-combiner.body","electrical/pv-controller.body","photovoltaic-dc"),
         ("battery_charge_positive","electrical/pv-controller.body",pos[0]["identity"],"battery-dc"),
@@ -569,12 +664,16 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
         ("service_meter","electrical/weatherhead.body","outdoor_meter/utility-meter.base","utility-ac"),
         ("service_disconnect","outdoor_meter/utility-meter.base","electrical/service-disconnect.body","utility-ac"),
         ("transfer_feed","electrical/service-disconnect.body",transfer,"utility-ac"),
-        ("studio_distribution",transfer,"electrical/studio-panel.body","branch-ac"),
+        ("studio_distribution",SERVICE_PART,"electrical/studio-panel.body","utility-ac"),
+        ("studio_lighting_feed",transfer,"electrical/studio-lighting-section.bus","backed-studio-lighting-ac"),
         ("house_distribution",transfer,"electrical/house-branch-panel.body","branch-ac"),
+        ("utility_junction",SERVICE_PART,"electrical/utility-junction.body","utility-ac"),
         ("generator_inlet","generator/contents/generator/generator.twist_lock",
          "generator/contents/wall/power-room-wall.inlet_plug","generator-ac"),
         ("generator_transfer","generator/contents/wall/power-room-wall.inlet_plug",transfer,"generator-ac"),
     ]
+    if "grotto-panel" in panel_at:
+        planned.append(("grotto_feed","electrical/utility-junction.body","electrical/grotto-panel.body","utility-ac"))
     planned.extend((f"pv_module_{i}",f"solar/roof-solar.module_{i}","solar/pv-combiner.body","photovoltaic-dc")
                    for i in range(1,len([n for n in document["nodes"] if "pv_panel" in n])+1))
     if "clinical_lab" in document["rooms"]:
@@ -592,10 +691,26 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
             raise ValueError(f"House service {name} has an unplaced endpoint")
         document["edges"].append({"identity":f"home-service/{name}","a":a,"b":b,"in_view":False,
             "constraint":"electrical-service","transport_domain":"electrical","circuit_identity":medium})
+    for record in assignments:
+        a=("electrical/studio-lighting-section.bus" if record["id"]=="studio-lighting"
+           else f"electrical/{record['panel']}.body")
+        switch=record["part"]
+        document["edges"].append({"identity":f"home-service/breaker/{record['id']}","a":a,"b":switch,
+                                  "in_view":False,"constraint":"electrical-service","transport_domain":"electrical",
+                                  "circuit_identity":record["id"],"rating_a":record["amps"],"feed":record["feed"]})
+    light_supply=attach_room_loads(document,assignments)
+    register_distribution(document,assignments,panel_at,half,rated,light_supply)
+    circuits={row["id"]:row for row in assignments}
+    for transformer in document["house_electrical"]["transformers"]:
+        circuit=circuits[transformer["branch"]]
+        document["edges"].append({"identity":f"home-service/{transformer['id']}",
+            "a":circuit["part"],"b":transformer["part"],"in_view":False,
+            "constraint":"electrical-service","transport_domain":"electrical","circuit_identity":circuit["id"]})
     document["home_utilities"]=stage
     direction=-np.asarray(document["outdoor_sun"]["direction"])
     elevation=math.degrees(math.atan2(direction[1],math.hypot(direction[0],direction[2])))
     azimuth=math.degrees(math.atan2(direction[0],-direction[2]))%360
     daylight=available_solar_inputs(document,sun_elevation_deg=elevation,sun_azimuth_deg=azimuth)
+    document["house_electrical"]["pv_available_a"]=daylight["pv_available_a"]
     board=next(n for n in document["nodes"] if n["identity"]==transfer)
     board["law"].setdefault("parameters",{})["pv_available_a"]=daylight["pv_available_a"]

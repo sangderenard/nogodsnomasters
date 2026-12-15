@@ -144,7 +144,7 @@ def _collision_boxes(nodes):
                 or not (name.startswith(STATIC_PARTS) or role in
                         {"door-leaf","door-panel","room-wall","exterior-wall","garden-wall","gate-post",
                          "lab-structural-deck","sculpture-plinth","arbor-post","arbor-girder","arbor-rafter","arbor-lath",
-                         "yard-bin","garden-tool-rack"}
+                         "yard-bin","garden-tool-rack","pv-service-platform","wheelbarrow-tub"}
                         or node.get("house_item") or node.get("edited_terrain"))):
             continue
         yield {"part":name,"center_m":node["reference_position"],"half_extent_m":half,
@@ -291,7 +291,7 @@ def house_walk(graph):
     walk={"schema":"engine-toy.house-walk-v1","frame":{"unit":"m","up":"Y","plan_axes":["X","Z"]},
           "floor_surfaces":floors,"connections":links,"collision_boxes":list(_collision_boxes(nodes)),
           "spawn":{"floor":"rear_path","position_m":entry["approaches_m"][0]}}
-    if terrain := [_surface(node) for node in nodes.values() if node.get("edited_terrain")]:
+    if terrain := [_surface(node) for node in nodes.values() if node.get("edited_terrain") or node.get("service_platform")]:
         walk["terrain_surfaces"] = terrain
     walk["room_contracts"]={name:{"floor_parts":[surface["part"] for surface in surfaces],
           "interfaces":[connection["id"] for connection in links if name in (connection["from"],connection["to"])],
@@ -360,7 +360,12 @@ def main():
     parser.add_argument("--clip-depth",type=float,help="cutaway depth in metres from the front facade")
     parser.add_argument("--move-wall", nargs=3, action="append", default=[],
                         metavar=("ROOM", "FACE", "METRES"), help="push a supported wall outward by a signed distance")
-    parser.add_argument("--expand-lot", action="store_true", help="extend the front setback if the vestibule needs space")
+    parser.add_argument("--press-wall", nargs=4, action="append", default=[],
+                        metavar=("ROOM", "FACE", "METRES", "SECONDS"), help="advance a wall at its soil region's press speed")
+    parser.add_argument("--soil-region", nargs=3, action="append", default=[],
+                        metavar=("REGION", "PROFILE", "CAVITY_M3"), help="configure an underground region")
+    parser.add_argument("--expand-lot", action=argparse.BooleanOptionalAction, default=True,
+                        help="extend the lot where a free exterior wall needs space")
     parser.add_argument("--expand-room", action="store_true", help="expand a supported east wall to fit furniture")
     parser.add_argument("--wall-finish", nargs=2, action="append", default=[],
                         metavar=("ROOM", "MATERIAL"), help="change a room's wall finish")
@@ -381,8 +386,15 @@ def main():
     card_changes.add_argument("--remove-garden-card",type=int,action="append",default=[],metavar="SLOT")
     args=parser.parse_args()
     plan=HousePlan.load(args.plan) if args.plan else HousePlan()
+    if args.soil_region:
+        regions = dict(plan.subsurface_regions)
+        for region, profile, cavity in args.soil_region:
+            regions[region] = {"profile":profile,"cavity_m3":float(cavity)}
+        plan = replace(plan,subsurface_regions=regions)
     for room, face, distance in args.move_wall:
         plan = plan.move_wall(room, face, float(distance), expand_lot=args.expand_lot)
+    for room, face, distance, elapsed in args.press_wall:
+        plan = plan.move_wall(room,face,float(distance),expand_lot=args.expand_lot,elapsed_s=float(elapsed))
     if args.wall_finish:
         finishes = dict(plan.finishes)
         for room, material in args.wall_finish:

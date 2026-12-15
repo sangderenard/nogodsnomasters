@@ -56,3 +56,25 @@ def circuit():
 
 def stage_laws():
     return {"mains": nodal_law(*circuit())}
+
+
+def scalar_mains_law():
+    """The same nodal equations with the series outlet nodes eliminated.
+
+    Each outlet branch has only one path between the two strip buses. Its
+    equivalent admittance and the two bus potentials are evaluated at runtime
+    from the current branch parameters. The outlet voltages use the individual
+    conductor drops. An open outlet has no drop and draws no current.
+    """
+    branches = []
+    for k in range(OUTLETS):
+        load = s(f"outlet_{k}_admittance_s")
+        resistance = s(f"outlet_{k}_line_ohm") + s(f"outlet_{k}_neutral_ohm")
+        branches.append((load, 1 + resistance * load))
+    y = sum(load / drop for load, drop in branches)
+    feed_resistance = s("wall_ohm") + s("strip_line_ohm") + s("strip_neutral_ohm")
+    strip_v = s("wall_v") / (1 + feed_resistance * y)
+    strip_a = strip_v * y
+    outputs = {"strip_v": strip_v, "strip_a": strip_a, "breaker_load": strip_a / s("breaker_a")}
+    outputs.update({f"outlet_{k}_v": strip_v / drop for k, (_, drop) in enumerate(branches)})
+    return [sp.Eq(s(name), value, evaluate=False) for name, value in outputs.items()]

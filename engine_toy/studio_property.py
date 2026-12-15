@@ -425,7 +425,9 @@ def _inventory_parts(nodes):
     return parts
 
 
-def _garden_play(nodes, walk, inventory):
+def _garden_play(nodes, walk, inventory, edges):
+    from garden_services import SOIL_PROFILES, irrigation_page_contract
+
     face = nodes.get("garden_shed/programmer/sprinkler-programmer.face")
     if face is None:
         return None
@@ -435,13 +437,58 @@ def _garden_play(nodes, walk, inventory):
     slots = sorted(
         ({"number": node["irrigation_card_slot"], "part": name, "installed": node["irrigation_installed"]}
          for name, node in nodes.items() if "irrigation_card_slot" in node), key=lambda slot: slot["number"])
+    terrain = {name: node["irrigation_zone"] for name, node in nodes.items() if "irrigation_zone" in node}
+    heads = {node["garden_bed"]:node["identity"] for node in nodes.values() if node.get("garden_bed")}
+    regions = {number: {"identity": f"garden/bed/{number}",
+                        "tiles": [tile for tile,zone in terrain.items() if zone==number],
+                        "sprinkler":heads[number],
+                        "nozzle_l_s_at_100_kpa": .044+.004*((number-1)%5)}
+               for number in sorted(set(terrain.values()))}
+    barrow, = (node for node in nodes.values() if node.get("garden_control")=="soil")
+    load, = (node for node in nodes.values() if node.get("garden_load"))
+    meter, = (node for node in nodes.values() if node.get("garden_control")=="water-meter")
+    pipe, = (edge for edge in edges if edge["b"]==meter["identity"] and edge.get("fluid")=="water")
     return {
         "programmer": face["reference_position"],
         "shovel": shovel,
         "slots": slots,
-        "terrain": {name: node["irrigation_zone"] for name, node in nodes.items() if "irrigation_zone" in node},
+        "terrain": terrain, "regions": regions,
+        "water_meter": irrigation_page_contract(meter, pipe, [row["identity"] for row in regions.values()]),
+        "wheelbarrow": {"part":barrow["identity"],"position":barrow["reference_position"],
+                        "slots":barrow["card_slots"],"capacity_l":barrow["capacity_l"],"initial_l":barrow["initial_l"],
+                        "load":load["identity"],"load_base_y":load["reference_position"][1],
+                        "profiles":SOIL_PROFILES,"regions":[row["identity"] for row in regions.values()]},
         "visit": {"eye": [x, y+1.65, z+.86], "heading": [0, 0, -1]},
     }
+
+
+def _property_services(nodes, bays):
+    from garden_services import WEATHER_CARDS, generator_control
+
+    result = {}
+    if roof := next((node for node in nodes.values() if node.get("garden_control")=="weather"),None):
+        result["weather"] = {
+            "part":roof["identity"],"position":roof["reference_position"],"slots":roof["card_slots"],
+            "region":"property/sky","cards":WEATHER_CARDS,"access": {
+                "bottom":roof["climb_target"],"from":roof["climb_from"],"to":roof["climb_to"],
+                "top":[roof["climb_target"][0],roof["climb_to"][1]-.78,roof["climb_target"][2]],
+            },
+        }
+    if switch := next((node for node in nodes.values() if node.get("control_role")=="gen_mode"),None):
+        result["generator"] = generator_control(switch)
+        if bay := next((node for node in bays if node["identity"].endswith("/generator.engine")), None):
+            result["generator"]["bake"] = bay["identity"]
+            result["generator"]["engine"] = bay["engine_bay"]["engine"]
+            result["generator"]["shaft_at"] = bay["reference_position"]
+            result["generator"]["crank_axis"] = bay.get("box_axes",np.eye(3).tolist())[0]
+            result["generator"]["flywheel"] = f"{bay['identity']}/flywheel"
+    stations = [{**node["engine_shop_station"], "position": node["reference_position"]}
+                for node in nodes.values() if node.get("engine_shop_station")]
+    if stations:
+        bay, = (node for node in bays if node.get("engine_shop_output"))
+        result["engine_shop"] = {"stations": stations, "output": bay["engine_shop_output"],
+                                 "bay": bay["identity"]}
+    return result
 
 
 def _workpiece_inventory(nodes):
@@ -784,11 +831,13 @@ def _add_revised_panel_seats(graph, nodes, inventory, draft, panel, mounted_boar
 
 
 def export_property(destination, *, cable_paths=None, native_physics=False, fabricator_outputs=None,
-                    programmer_nodus=None, programmer_turing=None, workbench_draft=None, plan=None):
+                    programmer_nodus=None, programmer_turing=None, workbench_draft=None, plan=None, authoring_inputs=None,
+                    existing_programmer_canvas=None):
     """Write one topology and instanced scene, retaining Machine Sim part identities."""
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
     from sheet_metal_parts import export_motion_boards, panel_cuts, read_panel_order
+    from house_config import HousePlan
     from workbench import load_panel_draft, panel_draft, panel_editor
     from tone_generator_parts import tone_generator
 
@@ -812,6 +861,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             for board in boards[panel.slot]:
                 revision = fabrication_key(fabrication_files(board))
                 write(board,face_dir/revision)
+    plan = plan or HousePlan()
     graph=studio_house(cable_paths=cable_paths,sheet_panels=flat_cuts,rear_draft=draft,plan=plan).build_graph()
     walk=house_walk(graph)
     avatar=human_form().build_graph()
@@ -819,11 +869,18 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
            for name in (door["part"],*door.get("members",()),*(n for panel in door.get("panels",()) for n in panel))}
     cabinet_doors = []
     nodes = {node["identity"]:node for node in graph["nodes"]}
+    from house_wall_press import controls
+    press_controls = controls(plan,nodes)
+    for control in press_controls:
+        poses.update((*control["members"],*control["slabs"],*control["terrain"]))
     inventory_parts = _inventory_parts(nodes)+_workpiece_inventory(nodes)
-    garden = _garden_play(nodes, walk, inventory_parts)
+    garden = _garden_play(nodes, walk, inventory_parts, graph["edges"])
+    bays = [node for node in nodes.values() if node.get("engine_bay")]
+    services = _property_services(nodes, bays)
     if garden:
         poses.update(garden["terrain"])
         poses.update(slot["part"] for slot in garden["slots"])
+        poses.add(garden["wheelbarrow"]["load"])
     _cover_inventory(graph,nodes,inventory_parts)
     _cover_booklets(graph,nodes,inventory_parts)
     mounted_boards = {}
@@ -941,6 +998,27 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                                    (authored.get("emitter") or {}).get("profile") or
                                    (authored.get("studio_exposure") or {}).get("profile") or
                                    authored.get("material")])
+        if press_controls:
+            from light_table_parts import _machine
+            from room_parts import _box
+
+            preview = _machine("press-soil","Displaced earth","A tile of the wall press surface.")
+            preview.parts.append(_box("press-soil.tile",(-.5,-.5,-.5),(.5,.5,.5),"yard-turf"))
+            tile, = build_engine_mesh_instances(preview.build_graph())
+            press_tile = [*write_shape(tile.geometry),entry("yard-turf")["studio"],None,
+                          tile.frame.tolist(),tile.translation.tolist(),-1,0,None,
+                          "site/press-soil",False,"site/press-soil",[],"yard-turf"]
+        from engine_bay import bay_mesh
+        for bay in bays:
+            scope = bay["identity"].rpartition("/")[0]
+            for name,points,normals,finish in bay_mesh(bay):
+                material = "blackened_steel" if finish.name in {"hose","belt","casting_port","small_engine_kit"} else "cast-iron"
+                moving_flywheel = name in {"flywheel","crank_pulley"}
+                key = (bay["identity"] if bay.get("engine_shop_output") else
+                       f"{bay['identity']}/flywheel" if moving_flywheel else None)
+                placements.append([*write_shape((points,normals)),entry(material)["studio"],key,
+                                   np.eye(3).tolist(),[0.,0.,0.],-1,0,None,scope,False,
+                                   bay["identity"],["engine-sim-bake"],material])
         for seat in knob_seats:
             mount = seat["knob_mount"]
             material = entry("polypropylene-black")["studio"]
@@ -955,15 +1033,37 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document={"schema":"machine-sim.studio-property.v1","walk":walk,"placements":placements,
               "float_count":offset,"sun":graph["outdoor_sun"],
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
+    plan.save(destination / "house-plan.json")
+    document["house_plan"] = "house-plan.json"
+    if press_controls:
+        document["wall_press"] = {"controls":press_controls,"tile":press_tile,
+                                  "authoring_inputs":authoring_inputs or {}}
     document["geometry_excluded_labels"] = ["cable"]
     document["rest_work"] = [edge for edge in graph["edges"] if edge.get("rest_work")]
     document["cabinet_doors"] = cabinet_doors
     document["inventory_parts"] = inventory_parts
+    if services:
+        document["property_services"] = services
+        if shop := services.get("engine_shop"):
+            shop["output_mesh"] = [row for row in placements if row[3] == shop["bay"]]
+            document["placements"] = [row for row in placements if row[3] != shop["bay"]]
+    if electrical := graph.get("house_electrical"):
+        document["house_electrical"] = electrical
+        if native_physics:
+            from house_electrical import compile_rack_strip, compile_service, rack_connections
+            electrical["kernels"] = compile_service(destination/"native",solar_a=electrical["pv_available_a"])
+            if racks := rack_connections(graph):
+                electrical["racks"] = racks
+                electrical["kernels"]["rack_strip"] = compile_rack_strip(destination/"native")
     if garden:
         inactive = {slot["part"] for slot in garden["slots"] if not slot["installed"]}
         garden["unseated_meshes"] = [row for row in placements if row[3] in inactive]
-        document["placements"] = [row for row in placements if row[3] not in inactive]
+        document["placements"] = [row for row in document["placements"] if row[3] not in inactive]
         document["garden_play"] = garden
+        if native_physics:
+            from house_terrain import compile_thermal_flux
+
+            garden["erosion"] = compile_thermal_flux(destination / "native")
     document["mounted_mesh_models"] = list(mounted_models)
     document["sheet_motion"] = export_motion_boards(graph["nodes"],destination,flat_cuts=flat_cuts)
     from server_parts import export_panel_order_board
@@ -985,7 +1085,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         document["workbench_panels"] = "workbench"
     if programmer_nodus is not None:
         from chip_programmer import export_board_notebooks, export_notebook, export_programmer
-        document["chip_programmer"] = export_programmer(graph["nodes"],destination,programmer_nodus.resolve())
+        document["chip_programmer"] = export_programmer(graph["nodes"],destination,programmer_nodus.resolve(),
+                                                        existing_canvas=existing_programmer_canvas)
         if programmer_turing is not None:
             document["chip_programmer"]["notebook"] = export_notebook(destination,programmer_turing.resolve())
             document["chip_programmer"]["board_notebooks"] = export_board_notebooks(
@@ -1186,8 +1287,13 @@ def main():
     parser.add_argument("--workbench-draft",type=Path)
     parser.add_argument("--programmer-nodus",type=Path)
     parser.add_argument("--programmer-turing",type=Path)
+    parser.add_argument("--existing-programmer-canvas",type=Path)
     parser.add_argument("--plan",type=Path,help="load a saved house plan")
     args=parser.parse_args()
+    if args.native_physics:
+        workspace = Path(__file__).resolve().parents[1]
+        args.programmer_nodus = args.programmer_nodus or workspace / "nodus"
+        args.programmer_turing = args.programmer_turing or workspace / "turing"
     from house_config import HousePlan
     plan=HousePlan.load(args.plan) if args.plan else None
     cables=json.loads(args.cable_bake.read_text(encoding="utf-8"))["paths"] if args.cable_bake else None
@@ -1195,7 +1301,9 @@ def main():
     print(export_property(args.destination,cable_paths=cables,native_physics=args.native_physics,
                           fabricator_outputs=outputs,programmer_nodus=args.programmer_nodus,
                           programmer_turing=args.programmer_turing,workbench_draft=args.workbench_draft,
-                          plan=plan))
+                          existing_programmer_canvas=args.existing_programmer_canvas,
+                          plan=plan,authoring_inputs={key:str(path.resolve()) for key in
+                            ("cable_bake","fabricator_output","workbench_draft") if (path:=getattr(args,key)) is not None}))
 
 
 if __name__=="__main__":

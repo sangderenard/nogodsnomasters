@@ -1,0 +1,141 @@
+"""Placed garden hardware and the ratings published to its control clients."""
+
+from math import pi
+
+import numpy as np
+
+import connector_bin as cbin
+from fittings import Fitting, Sprinkler
+from hydraulic_losses import ATM_PA
+from light_table_parts import _machine, _port
+from room_parts import _box
+
+SOIL_PROFILES = {
+    "loam": {"label": "Loam", "infiltration_mm_s": .036, "capacity_mm": 12., "drain_mm_s": .018},
+    "sand": {"label": "Sand", "infiltration_mm_s": .072, "capacity_mm": 6., "drain_mm_s": .041},
+    "clay": {"label": "Clay", "infiltration_mm_s": .016, "capacity_mm": 17., "drain_mm_s": .007},
+}
+WEATHER_CARDS = {
+    "clear": {"label": "Clear", "channel": "cloud", "value": .08},
+    "overcast": {"label": "Overcast", "channel": "cloud", "value": .86},
+    "rain": {"label": "Rain", "channel": "cloud", "value": .93, "rain_mm_h": 9.},
+    "day": {"label": "High sun", "channel": "sun", "value": {"elevation_deg": 64, "azimuth_deg": 150}},
+    "low-sun": {"label": "Low sun", "channel": "sun", "value": {"elevation_deg": 12, "azimuth_deg": 245}},
+    "winter": {"label": "Winter", "channel": "season", "value": {"elevation_offset_deg": -22, "daylight": .74}},
+    "summer": {"label": "Summer", "channel": "season", "value": {"elevation_offset_deg": 12, "daylight": 1.06}},
+    "moon": {"label": "Moonlit night", "channel": "moon", "value": {"elevation_deg": 37, "azimuth_deg": 235, "relative_light": .075}},
+}
+
+
+def soil_wheelbarrow():
+    machine = _machine("soil-wheelbarrow", "Soil wheelbarrow", "A 150 litre soil cart with four region card slots.")
+    tray = _box("soil-wheelbarrow.tray", (-.35,.46,-.40), (.35,.50,.42), "garden-leaf-light", role="wheelbarrow-tub",
+                garden_control="soil", card_slots=4, capacity_l=150., initial_l=75.)
+    machine.parts.append(tray)
+    for side in (-1,1):
+        s = "left" if side < 0 else "right"
+        x = .34 * side
+        machine.parts.extend((
+            _box(f"soil-wheelbarrow.wall_{s}", (x-.018,.49,-.40), (x+.018,.67,.42), "garden-leaf-light", role="wheelbarrow-rim"),
+            cbin._tube(f"soil-wheelbarrow.handle_{s}", [(x,.19,-.50),(x,.41,-.22),(x,.43,.42),(x,.62,.93)],
+                       .024,"galvanized-steel",role="wheelbarrow-frame"),
+            cbin._tube(f"soil-wheelbarrow.leg_{s}", [(x,.42,.11),(x,.035,.37),(x,.42,.55)],
+                       .020,"galvanized-steel",role="wheelbarrow-leg"),
+            cbin._tube(f"soil-wheelbarrow.grip_{s}", [(x,.56,.77),(x,.62,.95)],
+                       .030,"black-nylon",role="wheelbarrow-grip"),
+        ))
+    for name,z in (("front",-.40),("rear",.42)):
+        machine.parts.append(_box(f"soil-wheelbarrow.{name}", (-.35,.49,z-.016), (.35,.67,z+.016),
+                                  "garden-leaf-light",role="wheelbarrow-rim"))
+    machine.parts.append(cbin._lathe("soil-wheelbarrow.wheel",(-.05,.185,-.48),(1,0,0),
+                          [(0,0),(0,.135),(.02,.185),(.08,.185),(.10,.135),(.10,0)],
+                          "black-nylon",role="wheelbarrow-wheel"))
+    machine.parts.append(cbin._lathe("soil-wheelbarrow.load",(0,.50,0),(0,1,0),
+                          [(0,.35),(.10,.31),(.20,.19),(.25,.075),(.25,0)],
+                          "yard-subsoil",role="loose-soil",garden_load=True))
+    machine.parts.append(_box("soil-wheelbarrow.card_panel",(-.16,.62,.435),(.16,.76,.49),
+                              "black-nylon",role="wheelbarrow-card-panel"))
+    for slot in range(4):
+        x = -.13+slot*.071
+        machine.parts.append(_box(f"soil-wheelbarrow.slot_{slot+1}",(x,.663,.488),(x+.051,.683,.499),
+                                  "fr4-laminate",role="pcb-slot"))
+    return machine
+
+
+def irrigation_meter():
+    machine = _machine("irrigation-meter", "Irrigation water meter", "Inline regulator, pulse meter and isolation valve.")
+    body = _box("irrigation-meter.body", (-.18,-.08,-.048), (.18,.08,.048), "galvanized-steel", role="water-meter",
+                garden_control="water-meter", rated_l_s=.19, regulated_kpa=120., fluid="water", fluid_volume_l=.12)
+    _port(body,"inlet","water",(-.18,0,0),(-1,0,0),.008,role="water-meter-in")
+    _port(body,"outlet","water",(.18,0,0),(1,0,0),.008,role="water-meter-out")
+    machine.parts.extend((body,
+        _box("irrigation-meter.face", (-.125,-.037,.048), (.125,.047,.057), "white-enamel", role="water-meter-face"),
+        _box("irrigation-meter.register", (-.066,-.014,.057), (.089,.023,.061), "black-nylon", role="water-meter-register"),
+        cbin._tube("irrigation-meter.valve", [(-.11,.065,.076),(-.11,.16,.076)], .018,
+                   "cable-band-red",role="isolation-valve"),
+    ))
+    return machine
+
+
+def irrigation_page_contract(meter, pipe, regions):
+    """Publish the circuit's hose loss curve and the installed regulator ratings."""
+    fitting = Fitting(hose_length_m=pipe["route_length_m"])
+    area = pi * pipe["radius"]**2
+    # For a fixed hose and water density, Fitting.flow_kg_s is linear in sqrt(delta P).
+    # Sprinkler uses one litre per kg of water at the same nominal density.
+    return {
+        "part": meter["identity"], "position": meter["reference_position"], "circuit": pipe["circuit_identity"],
+        "pipe": pipe["identity"], "regions": regions, "rated_l_s": meter["rated_l_s"],
+        "regulated_kpa": meter["regulated_kpa"], "min_kpa": (Sprinkler().min_pressure_pa-ATM_PA)/1000,
+        "flow_coefficient": fitting.flow_kg_s(1000, "water", area),
+    }
+
+
+def roof_weather_station(roof, grade):
+    """Service landing outside the rear eave with a fixed access ladder."""
+    machine = _machine("roof-weather-station", "PV weather station", "Service landing with four environmental card bays.")
+    center = np.asarray(roof["reference_position"])
+    across, _, slope = np.asarray(roof["box_axes"])
+    end = center - np.sign(slope[2])*slope*roof["body_half_extent_m"][2]
+    x, y, z = end - .07*across
+    floor = y-.04
+    deck = _box("roof-weather-station.landing", (x-.64,floor-.10,z-1.30), (x+.64,floor,z+.08),
+                "galvanized-steel", role="pv-service-platform", service_platform=True)
+    machine.parts.append(deck)
+    ladder_z = z-1.39
+    for side in (-1,1):
+        edge = x+side*.37
+        machine.parts.append(cbin._tube(f"roof-weather-station.ladder_rail_{side}",
+                             [(edge,grade,ladder_z),(edge,floor+1.0,ladder_z)],.028,
+                             "galvanized-steel",role="service-ladder"))
+        machine.parts.append(cbin._tube(f"roof-weather-station.guard_{side}",
+                             [(x+side*.60,floor,z-1.23),(x+side*.60,floor+.90,z-1.23),
+                              (x+side*.60,floor+.90,z+.03),(x+side*.60,floor,z+.03)],
+                             .024,"galvanized-steel",role="platform-guard"))
+    for index,rung in enumerate(np.arange(grade+.26,floor+.03,.29)):
+        machine.parts.append(cbin._tube(f"roof-weather-station.rung_{index}",[(x-.37,rung,ladder_z),(x+.37,rung,ladder_z)],
+                             .018,"black-nylon",role="service-ladder-rung"))
+    cabinet = _box("roof-weather-station.panel",(x-.25,floor+.72,z-.04),(x+.25,floor+1.26,z+.10),
+                   "galvanized-steel",role="roof-weather-panel",garden_control="weather",card_slots=4,
+                   climb_from=[x,grade+1.65,ladder_z-.33],climb_to=[x,floor+1.65,z-.61],
+                   climb_target=[x,grade+1.30,ladder_z])
+    machine.parts.append(cabinet)
+    for slot in range(4):
+        xx=x-.202+slot*.108
+        machine.parts.append(_box(f"roof-weather-station.slot_{slot+1}",(xx,floor+.92,z-.055),
+                                 (xx+.074,floor+.945,z-.039),"fr4-laminate",role="pcb-slot"))
+    return machine
+
+
+def generator_control(part):
+    """Read the incumbent power canvas's start law for the Studio switch."""
+    from power_chain_law import LAW, PARAMS, s
+    start = next(eq.rhs for eq in LAW.system if eq.lhs == s("gen_run"))
+    modes = part["control_positions"]
+    rows = [
+        {"label": label, "running": bool(start.subs({s(name):value for name,value in
+         (PARAMS | {"gen_mode":index}).items()}))}
+        for index,label in enumerate(modes)
+    ]
+    return {"part":part["identity"],"position":part["reference_position"],"setting":part["law_column"],
+            "modes":rows,"initial":int(PARAMS["gen_mode"]),"running_rpm":PARAMS["gen_rpm"]}

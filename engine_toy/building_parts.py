@@ -9,7 +9,7 @@ from house_trenches import install_trenches
 from hot_light_parts import fresnel
 from house_config import HousePlan, customize_room
 from house_program import (basement_program, ensuite, front_drive, office_furnishings, vestibule)
-from house_terrain import graded_heights, yard_tiles
+from house_terrain import TOPSOIL_DEPTH_M, graded_heights, raise_tiles, surface_heave, yard_tiles
 import numpy as np
 from house_lab import dyno_train, lab_rack_row, pit_bounds
 from house_parts import (
@@ -34,6 +34,7 @@ from studio_room_parts import (
 
 GRADE = CUTAWAY_HEIGHT + .16
 STUDIO_HEIGHT = 3.14
+DWELLING_X = CUTAWAY_RIGHT+DARK_WIDTH+LANDING_WIDTH
 PHOTO_SLEEVE = (4.54,4.96,.032,.365)
 SIGNAL_SLEEVE = (1.47,1.69,.035,.24)
 HOUSE_SUN = {"direction":[-.32,-.88,-.35],"color_linear":[1.55,1.42,1.22]}
@@ -320,7 +321,8 @@ def assemble_rooms(placements):
     return _assembled("studio-cutaway-building", "Marble Studio building cutaway", document, rooms=rooms)
 
 
-def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0, irrigation_plot=None):
+def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0, irrigation_plot=None,
+                basement_cuts=(), heave_receivers=None):
     """Place grade-height lawns around the footprint and across its rear recesses."""
     x0,x1,z0,z1=bounds
     a,b,c,d=site
@@ -371,8 +373,9 @@ def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0
         if not any(part.attributes.get("irrigation_zone") for part in m.parts):
             raise ValueError("The garden shed needs a clear irrigation plot")
         drained = lawn
+    heave = tuple(surface_heave(basement_cuts,heave_receivers or {},[part[1:] for part in drained]))
     for name,left,right,back,face in drained:
-        tiles = list(yard_tiles(left, right, back, face, terrain_brushes, erosion_passes))
+        tiles = list(raise_tiles(yard_tiles(left,right,back,face,terrain_brushes,erosion_passes),heave))
         for index, (x0, x1, z0, z1, rise) in enumerate(tiles):
             tile = name if len(tiles) == 1 else f"{name}_{index}"
             edited = len(tiles) != 1 or rise != 0
@@ -387,8 +390,29 @@ def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0
     return m
 
 
+def dwelling_footprint(plan, entry_x=DWELLING_X):
+    bay_x = entry_x+plan.kitchen_width+plan.living_width
+    right = bay_x+plan.stair_width+plan.garage_width
+    grounds = (CUTAWAY_LEFT,right,HOUSE_BACK-.14,HOUSE_FRONT)
+    lot = lot_bounds(grounds,plan.setbacks_m,plan.lot_depth_scale,plan.courtyard_width_m)
+    lab_face = min(HOUSE_FRONT+plan.lab_extension_m,lot[3]-3.) if plan.finish_basement else HOUSE_FRONT
+    basement_x = bay_x if plan.basement_split_m is None else plan.basement_split_m
+    return grounds,lot,basement_x,lab_face
+
+
+def basement_footprints(plan):
+    if not plan.finish_basement:
+        return ()
+    (_,right,_,_),_,bay_x,lab_face = dwelling_footprint(plan)
+    footprints = [(bay_x,right,HOUSE_BACK,HOUSE_FRONT)]
+    if lab_face>HOUSE_FRONT:
+        footprints.append((bay_x,right,HOUSE_FRONT,lab_face))
+    return tuple(footprints)
+
+
 def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet_panels=None):
     """Kitchen, living room, garage and a paired bedroom floor over the living area."""
+    from garage_engine_shop import garage_engine_shop
     plan=HousePlan() if plan is None else plan
     kitchen_width,living_width,bay_width,garage_width=(
         plan.kitchen_width,plan.living_width,plan.stair_width,plan.garage_width)
@@ -404,10 +428,8 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
     porch_x=entry_x-plan.vestibule_width
     office_x=porch_x-plan.office_width
     facade_z=HOUSE_FRONT+plan.vestibule_depth
-    grounds=(CUTAWAY_LEFT,garage_x+garage_width,HOUSE_BACK-.14,HOUSE_FRONT)
-    lot=lot_bounds(grounds,plan.setbacks_m,plan.lot_depth_scale,plan.courtyard_width_m)
-    lab_face=min(HOUSE_FRONT+plan.lab_extension_m,lot[3]-3.) if plan.finish_basement else HOUSE_FRONT
-    deck=(bay_x,garage_x+garage_width,HOUSE_FRONT,lab_face) if lab_face>HOUSE_FRONT else None
+    grounds,lot,basement_x,lab_face=dwelling_footprint(plan,entry_x)
+    deck=(basement_x,garage_x+garage_width,HOUSE_FRONT,lab_face) if lab_face>HOUSE_FRONT else None
     street_path_x=porch_x+plan.vestibule_width/2
     stairs=straight_flight(upper_y-GRADE,z_center=0)
     end=stairs.document["upper_riser_x_m"]
@@ -473,23 +495,37 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         shed_placement = (Placement("garden_shed", garden_shed(wall_programmer=plan.garden_programmer=="wall",
                             slots=plan.garden_slots,populated=plan.garden_cards), (x,GRADE,z)),)
     courtyards=gardens(lot,grounds,street_path_x,facade_z,deck,drive_outer_x,shed_xz=shed_xz)
+    piled_front=max([lab_face,*[cut["footprint_m"][3] for cut in plan.basement_cuts if cut["region"]=="lab-front"]])
+    piled_right=max([grounds[1],*[cut["footprint_m"][1] for cut in plan.basement_cuts if cut["region"]=="garage-east"]])
+    east_bank=drive_outer_x+piled_right-grounds[1]
+    receivers = {"lab-front":(basement_x,grounds[1],piled_front,min(lot[3],piled_front+3.)),
+                 "garage-east":(east_bank,min(lot[1],east_bank+3.5),grounds[2],HOUSE_FRONT)}
     site=yard_ground(grounds,lot,deck,courtyards.document["pond_xz_m"],
                      terrain_brushes=plan.terrain_brushes,erosion_passes=plan.terrain_erosion_passes,
-                     irrigation_plot=(x + WIDTH + .7, z) if shed_xz is not None else None)
+                     irrigation_plot=(x + WIDTH + .7, z) if shed_xz is not None else None,
+                     basement_cuts=plan.basement_cuts,heave_receivers=receivers)
+    if plan.finish_basement:
+        regions = plan.subsurface_map(receivers)
+        regions["lab-front"]["underground_bounds_m"] = (basement_x,grounds[1],lab_face,lot[3])
+        regions["garage-east"]["underground_bounds_m"] = (grounds[1],lot[1],HOUSE_BACK,lab_face)
+        for region in regions.values():
+            region["layers"] = [{"material":"soil","depth_m":[0.,TOPSOIL_DEPTH_M]},
+                                {"material":"stone","depth_m":[TOPSOIL_DEPTH_M,GRADE]}]
+        site.document["subsurface"] = regions
     site.document["driveway_centerline_xz_m"]=[[x+entry_x,z] for x,z in drive]
     site.document["garden"]=courtyards.document
     white=("house-plaster","house-plaster")
     basement=()
     if plan.finish_basement:
         basement=(
-            *basement_program(entry_x,bay_x,garage_x+garage_width,HOUSE_BACK,HOUSE_FRONT,CUTAWAY_HEIGHT,
+            *basement_program(entry_x,basement_x,garage_x+garage_width,HOUSE_BACK,HOUSE_FRONT,CUTAWAY_HEIGHT,
                               garage_width,lab_front=lab_face,sectioned=sectioned,sheet_panels=sheet_panels),
             Placement("rumpus_entry",party_wall("rumpus-entry",HOUSE_FRONT-HOUSE_BACK,CUTAWAY_HEIGHT,
                       1.76-HOUSE_BACK,open_deg=30 if sectioned else 0,finishes=white),(entry_x,0,HOUSE_BACK)),
             Placement("clinical_entry",party_wall("clinical-entry",HOUSE_FRONT+2.16,CUTAWAY_HEIGHT,
-                      2.28,open_deg=24 if sectioned else 0,finishes=white),(bay_x,0,-2.16)),
+                      2.28,open_deg=24 if sectioned else 0,finishes=white),(basement_x,0,-2.16)),
             Placement("cellar_entry",party_wall("cellar-entry",-2.16-HOUSE_BACK,CUTAWAY_HEIGHT,
-                      .156,open_deg=0,finishes=white),(bay_x,0,HOUSE_BACK)),
+                      .156,open_deg=0,finishes=white),(basement_x,0,HOUSE_BACK)),
         )
     entry_roof=_machine("front-entry-roof","Vestibule and office roof","Low roof over the two front rooms.")
     entry_roof.parts.append(_box("front-entry-roof.deck",(-.23,0,-.20),
@@ -548,7 +584,8 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         Placement("garage",garage(garage_width,height=room_height,door_pose=garage_pose,
                   window=plan.window("garage_rear"),interfaces=("west",),section_front=True,
                   service_pit=pit_bounds(garage_width) if plan.finish_basement else None,
-                  furnishings=(Placement("dyno",dyno_train(garage_width),(0,0,0)),) if plan.finish_basement else ()),
+                  furnishings=(Placement("engine_shop",garage_engine_shop(garage_width),(0,0,0)),)
+                  + ((Placement("dyno",dyno_train(garage_width),(0,0,0)),) if plan.finish_basement else ())),
                   (garage_x,GRADE,0)),
         Placement("foundation_and_yard",foundation,(entry_x,0,0)),
         Placement("site",site,(0,GRADE,0)),
@@ -587,11 +624,8 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
     stair = "stairwell" not in omitted
     photo = "photo_studio" not in omitted
     utilities=not ({"generator","studio_wing_roof"} & omitted) and stair and dark
-    lab_x=CUTAWAY_RIGHT+DARK_WIDTH+LANDING_WIDTH+plan.kitchen_width+plan.living_width
-    width=plan.stair_width+plan.garage_width
-    lot=lot_bounds((CUTAWAY_LEFT,lab_x+width,HOUSE_BACK-.14,HOUSE_FRONT),
-                   plan.setbacks_m,plan.lot_depth_scale,plan.courtyard_width_m)
-    lab_front=min(HOUSE_FRONT+plan.lab_extension_m,lot[3]-3.)
+    (_,right,_,_),_,lab_x,lab_front=dwelling_footprint(plan)
+    width=right-lab_x
     rack_row=lab_rack_row(width,HOUSE_FRONT,lab_front)
     racks={key:(lab_x+rack_row[key][0],rack_row[key][1])
            for key in ("scope_cabinet","fabricator_rack")} if plan.finish_basement else {}
@@ -620,7 +654,7 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
         placed.append(Placement("dark_entry",party_wall("dark-entry-wall",DARK_DEPTH,STUDIO_HEIGHT,
                               .34-DARK_BACK,dark=True,dark_on_left=True,open_deg=40 if sectioned else 0),
                                 (CUTAWAY_RIGHT+DARK_WIDTH,GRADE,DARK_BACK)))
-        placed.extend(p for p in dwelling_wing(CUTAWAY_RIGHT+DARK_WIDTH+LANDING_WIDTH,garage_pose=garage_pose,
+        placed.extend(p for p in dwelling_wing(DWELLING_X,garage_pose=garage_pose,
                                               plan=plan,sectioned=sectioned,sheet_panels=sheet_panels)
                       if p.name not in omitted)
     if stair and "equipment" not in omitted:

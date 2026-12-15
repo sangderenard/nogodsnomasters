@@ -619,9 +619,10 @@ def programmer_machine() -> pcb.Machine:
                        ribbons=[fc.network_ribbon()])
 
 
-def export_programmer(nodes, destination, nodus_root):
+def export_programmer(nodes, destination, nodus_root, *, existing_canvas=None):
     """Package LINK using the contract port defined by the placed controller."""
     import subprocess
+    import shutil
     import sys
 
     [placed] = [node for node in nodes if node.get("pcb_machine", {}).get("name") == "chip-programmer"]
@@ -629,10 +630,18 @@ def export_programmer(nodes, destination, nodus_root):
     settings = controller.settings
     capacity = sum(pin.name.startswith("site_") for pin in controller.pins)
     canvas = destination / "programmer.nodus.txt"
-    subprocess.run([sys.executable, "-B", str(nodus_root / "tools" / "add_contract_port.py"),
-                    "--out", str(canvas.resolve()), "--prefix", settings["prefix"], "--capacity", str(capacity),
-                    "--port", str(settings["link_port"]), "--loan", str(settings["loan_ticks"])],
-                   cwd=destination, check=True)
+    if existing_canvas is not None:
+        ports = [line.split() for line in existing_canvas.read_text(encoding="utf-8").splitlines()
+                 if line.startswith("CONTRACT_PORT ")]
+        expected = [settings["prefix"],str(capacity),str(settings["link_port"]),str(settings["loan_ticks"])]
+        if len(ports)!=1 or len(ports[0])!=9 or [*ports[0][1:3],*ports[0][-2:]]!=expected:
+            raise ValueError("The retained programmer canvas disagrees with the installed LINK board")
+        shutil.copyfile(existing_canvas,canvas)
+    else:
+        subprocess.run([sys.executable, "-B", str(nodus_root / "tools" / "add_contract_port.py"),
+                        "--out", str(canvas.resolve()), "--prefix", settings["prefix"], "--capacity", str(capacity),
+                        "--port", str(settings["link_port"]), "--loan", str(settings["loan_ticks"])],
+                       cwd=destination, check=True)
     return {"board":placed["identity"], "canvas":canvas.name, "capacity":capacity, "prefix":settings["prefix"],
             "host_id":settings["host_id"], "loan_ticks":settings["loan_ticks"], "port":settings["link_port"],
             "adopt":settings["adopt"]}

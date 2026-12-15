@@ -151,6 +151,8 @@ def place_supported(name, machine, seat, role, *, extent=None, rotation=None):
 
 
 def garden_shed(*, wall_programmer=False, slots=4, populated=(1,)):
+    from garden_services import irrigation_meter, soil_wheelbarrow
+
     shell = _machine("garden-shed", "Garden service shed",
                      "Raised base, overlapping sheet roof, sealed cladding and two weather doors.")
     shell.parts.append(_box("garden-shed.floor", (0,-.16,0), (WIDTH,.004,DEPTH),
@@ -210,6 +212,8 @@ def garden_shed(*, wall_programmer=False, slots=4, populated=(1,)):
     ))
     document = compose([Placement("shell",shell,(0,0,0)),
                         mounted,
+                        Placement("meter",irrigation_meter(),(2.84,1.13,DEPTH+.10)),
+                        Placement("wheelbarrow",soil_wheelbarrow(),(4.05,0,DEPTH+1.08)),
                         Placement("shovel",shovel,(2.7,.20,DEPTH-.12))])
     support_node = "shell/" + (rail.identity if wall_programmer else shelf.identity)
     contacts = ["programmer/sprinkler-programmer.back"] if wall_programmer else [
