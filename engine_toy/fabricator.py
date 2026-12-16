@@ -472,7 +472,7 @@ def winder(*, spools=SPOOLS, feeding=2, length_mm=150, tray_out=0.10):
 # ---------------------------------------------------------------------
 #  THE RACK
 # ---------------------------------------------------------------------
-def fabricator_rack(*, cabled=True):
+def fabricator_rack(*, cabled=True, server_disk_image=None):
     """The fabricator rack, bottom up: the lithium UPS on the floor (the rack's strip on its battery-backed
     outlets), the etcher, a vented blank over it, the assembler, the fume extractor over it, the hopper bins,
     the server, the switched PDU, the winder, the chip programmer, the switch, the RJ45 patch panel, the console
@@ -482,7 +482,8 @@ def fabricator_rack(*, cabled=True):
     import ups_parts
     rows = [[("etcher", etcher())], [("vent_blank", fab_support.blank(1, vented=True))],
             [("assembler", assembler())], [("fume", fab_support.fume_extractor())],
-            [("hoppers", fab_support.hopper_bins())], [("server", server_parts.server())],
+            [("hoppers", fab_support.hopper_bins())],
+            [("server", server_parts.server(job_spooler=True, disk_image=server_disk_image))],
             [("pdu", fab_support.switched_pdu())],
             [("winder", winder())], [("programmer", chip_programmer.chip_programmer())],
             [("switch", server_parts.switch())],

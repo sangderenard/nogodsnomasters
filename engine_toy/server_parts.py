@@ -16,6 +16,7 @@ import connector_grid
 import lab_instrument as lab
 import led_parts
 import network
+import pcb
 import print_labels
 import synth_rack_parts as srp
 
@@ -38,7 +39,7 @@ def _lamp(m, ident, name, x, y, face, colour, on):
     m.parts.append(led)
 
 
-def fit_rj45(m, name="net", label="NET", serves=None, at=None):
+def fit_rj45(m, name="net", label="NET", serves=None, at=None, *, services=()):
     """An RJ45 on `m`'s back, at the right of its free region (or at `at`, its (x, y)): the machine's
     network interface."""
     (x0, x1, y0, y1), back = connector_grid.back_region(m)
@@ -49,7 +50,7 @@ def fit_rj45(m, name="net", label="NET", serves=None, at=None):
                                                                               or f"rest.{m.identity}"}})
     m.parts += jack                                     # its legend: the print's, from its control_label
     if serves is not False and name != "eth1":
-        fit_network_board(m, name, (x1 - 0.012, y, back))
+        fit_network_board(m, name, (x1 - 0.012, y, back), services=services)
     return jack[0]
 
 
@@ -58,14 +59,14 @@ def address_of(machine):
     return netplan.address_of(machine)
 
 
-def fit_network_board(m, port, jack_at):
+def fit_network_board(m, port, jack_at, *, services=()):
     """The network board behind an RJ45: a small FR4 card standing just inside the back, the jack's pins
     through it, carrying the magnetics, the PHY and the REST chip. The REST chip holds only its contract
     (rest_chip.manifest, read from this machine's controls and indicators as built so far), on its body; the
     card's record names the board rest_chip.network_board makes of it."""
     import ic_parts
     import rest_chip
-    man = rest_chip.manifest(m, m.identity, address_of(m.identity), port)
+    man = rest_chip.manifest(m, m.identity, address_of(m.identity), port, services=services)
     x, y, back = jack_at
     zc = back + 0.0240                                    # the card stands in front of the jack's housing
     cx = x - 0.016
@@ -94,8 +95,8 @@ def fit_network_board(m, port, jack_at):
                             (0.0008, 0.0005, 0.0004), "fibre-beige", role="capacitor"))
 
 
-def server(*, name="server"):
-    _ifaces, _switch, srv = network.fabricator_network()
+def server(*, name="server", job_spooler=False, disk_image=None):
+    _ifaces, _switch, srv = network.fabricator_network(disk_image=disk_image)
     m, (cx, cy), face = srp.rack_chassis(name, "Server", "a small 1U server: boots its compressed disk image, "
                                          "answers the rack's REST rows", units=1, depth=0.19, rated_w=40.0, full=True)
     m.attributes = dict(getattr(m, "attributes", {}) or {})
@@ -127,11 +128,32 @@ def server(*, name="server"):
     m.parts.append(lab.push_button(name, "id", cx + 0.200, cy, face, {"control_role": "button", "setting": "id"}))
     m.parts.append(_label(f"{name}.name", "SERVER", cx + 0.070, cy + 0.011, face + 0.0001, 0.0018))
     fit_rj45(m, "eth1", "ETH1")
-    fit_rj45(m, "eth0", "ETH0", serves="rest.server")
+    jobs = (
+        {"method": "PUT", "path": "/jobs/submit", "type": "record", "to": "jobs.submit"},
+        {"method": "GET", "path": "/jobs", "type": "record", "from": "jobs.queue"},
+    ) if job_spooler else ()
+    fit_rj45(m, "eth0", "ETH0", serves="rest.server", services=jobs)
     (x0, x1, y0, y1), back = connector_grid.back_region(m)
     m.parts += cbin.dsub(f"{name}.console", (x1 - 0.020, 0.5 * (y0 + y1), back), (0.0, 0.0, -1.0), Y, shell="E",
                          gender="male", mount="panel")
     return m
+
+
+def server_machine(mesh):
+    """The placed server's board, including its path-addressed disk."""
+    import rest_chip
+
+    manifest = mesh.attributes["rest_manifest"]
+    image = mesh.attributes["server"]["image"]
+    board = rest_chip.network_board(manifest)
+    disk = pcb.memory_chip("disk", "disk", image["size_bytes"], image=image["name"])
+    board.chips.append(disk)
+    rest = next(chip for chip in board.chips if chip.kind == "rest")
+    rest.bus = (disk.name,)
+    jack = pcb.Connector(manifest["port"], "phy.line", f"{mesh.identity}.{manifest['port']}", "rj45")
+    machine = pcb.Machine(mesh.identity, [board], [jack], klass=mesh.attributes["server"]["tick"]["klass"])
+    pcb.check_memory(machine)
+    return machine
 
 
 def switch(*, name="switch", ports=8, lit=(1, 2, 3, 4, 5, 6)):

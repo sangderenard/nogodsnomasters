@@ -76,9 +76,10 @@ def endpoints(mesh):
     return eps
 
 
-def manifest(mesh, machine, address, port="net"):
+def manifest(mesh, machine, address, port="net", *, services=()):
     """The machine's REST contract as a dict (yaml.safe_dump it for the chip)."""
-    return {"rest": 1, "machine": machine, "address": address, "port": port, "endpoints": endpoints(mesh)}
+    return {"rest": 1, "machine": machine, "address": address, "port": port,
+            "endpoints": endpoints(mesh) + [dict(endpoint) for endpoint in services]}
 
 
 def manifest_yaml(mesh, machine, address, port="net"):
@@ -155,5 +156,6 @@ def fabricator_manifests(doc_or_meshes):
     out = []
     for machine, port, host in network.FABRICATOR:
         mesh = doc_or_meshes[machine]
-        out.append(manifest(mesh, machine, netplan.address_of(machine), port))
+        declared = (getattr(mesh, "attributes", None) or {}).get("rest_manifest")
+        out.append({**declared, "machine": machine} if declared else manifest(mesh, machine, netplan.address_of(machine), port))
     return out

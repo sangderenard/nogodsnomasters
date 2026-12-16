@@ -141,13 +141,13 @@ FABRICATOR = (("server", "eth0", 10), ("programmer", "link", 20), ("etcher", "ne
               ("fume", "net", 24), ("pdu", "net", 25))
 
 
-def fabricator_network():
+def fabricator_network(*, disk_image=None):
     """(interfaces, switch, server): the fabricator rack's network, each machine on its own switch port."""
     interfaces = [Interface(m, p, f"10.40.0.{host}") for m, p, host in FABRICATOR]
     switch = Switch("switch", ports=8, uplink=9)
     for k, i in enumerate(interfaces):
         switch.plug(k + 1, f"{i.machine}.{i.port}")
-    server = Server("server", DiskImage("fabricator-os", 8 << 30),
+    server = Server("server", disk_image if disk_image is not None else DiskImage("fabricator-os", 8 << 30),
                     TickPolicy("background", requests_per_tick=8, work_ms_per_tick=4.0),
                     services=("rest", "artefacts", "jobs"))
     return interfaces, switch, server
