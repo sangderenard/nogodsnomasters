@@ -528,13 +528,16 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=Non
     pond_x=hi-2.76
     pond_z=.95
     _pond(machine,pond_x,pond_z)
-    _path(machine,"pond_approach",[(east_gate,pond_z),(pond_x-2.16,pond_z)],1.12,"east_courtyard")
+    _path(machine,"pond_approach",[(east_gate,pond_z),(pond_x-2.40,pond_z)],1.12,"east_courtyard")
+    # Stepping stones along the pond's open lip are the pond room's floor.
+    _path(machine,"pond_rim",[(pond_x-2.05,pond_z-1.0),(pond_x-2.05,pond_z+1.0)],.34,"pond")
     for j,z in enumerate((pond_z-2.75,pond_z+2.75)):
         _brick_wall(machine,f"pond_border_{j}",(pond_x-1.73,z),(hi-.46,z),.56,.18)
     tree=(x0+5.35,min(d-4.12,front_door_z+7.7))
     _broadleaf(machine,*tree)
-    _path(machine,"tree_approach",[(tree[0]+1.01,junction_z),(tree[0]+.92,junction_z+.74),
-          (tree[0]+.32,junction_z+1.56),(tree[0],tree[1]-3.24)],1.04,"front_path")
+    tree_gate=(tree[0]+.92,junction_z+.74)
+    _path(machine,"tree_approach",[(tree[0]+1.01,junction_z),tree_gate],1.04,"front_path")
+    _path(machine,"tree_lawn_walk",[tree_gate,(tree[0]+.32,junction_z+1.56),(tree[0],tree[1]-3.24)],1.04,"front_tree")
     for i,x in enumerate((tree[0]-4.4,tree[0]+4.4)):
         _brick_wall(machine,f"front_courtyard_{i}",(x,junction_z+.45),(x,junction_z+3.05),.61,.20)
     # A small steel hare on its own lawn plinth.
@@ -553,7 +556,7 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=Non
         _lab_arbor(machine,lab)
         machine.parts.extend((
             _box("garden.lab_terrace.slab",(left,-.205,back),(right,-.042,face),
-                 "concrete",role="lab-structural-deck",home_module="lab-terrace",garden_zone="front_path"),
+                 "concrete",role="lab-structural-deck",home_module="lab-terrace",garden_zone="lab_arbor"),
             _panel("garden.lab_terrace.wearing_surface",(left,-.004,back),(right-.16,-.036,back),
                  (right-.16,-.040,face),(left,-.009,face),"yard-paver",role="lab-terrace-paving",
                  panel_thickness_m=.015,infiltration=False,drainage="linear"),
@@ -568,7 +571,47 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=Non
             .031,"pvc-pipe-grey",role="stormwater-outlet",service_layer="water"))
         machine.parts.append(_box("garden.lab_terrace.gravel_outfall",(right+.48,-.41,face-.12),
             (right+.94,-.17,face+.45),"yard-paver",role="terrace-gravel-outfall"))
+    # Outdoor rooms: places people set apart for a theme. Each is an enclosing box; its walls and gates
+    # are the garden's own brick walls, fences and gates. Bounds are [x0,x1,z0,z1] in site metres.
+    def walls(*prefixes):
+        names=sorted({p.identity.split(".")[1] for p in machine.parts if p.identity.startswith("garden.")
+                      and p.part_role in ("garden-wall","wall-coping","wall-facing")})
+        return [n for n in names if n.startswith(prefixes)]
+    tree_x,tree_z=tree
+    rooms={
+        "west_courtyard":{"label":"West garden","parent":"site","bounds_xz_m":courts["west_courtyard"]["bounds_xz_m"],
+                          "height_m":wall_height,"walls":walls("west_court","divider_west"),
+                          "doors":["west_court_entry","west_garden_gate"]},
+        "east_courtyard":{"label":"East garden","parent":"site","bounds_xz_m":courts["east_courtyard"]["bounds_xz_m"],
+                          "height_m":wall_height,"walls":walls("east_court","divider_east"),
+                          "doors":["east_court_entry","east_garden_gate","pond_edge"]},
+        "private_garden":{"label":"Back yard","parent":"site","bounds_xz_m":[lo,hi,c+.21,divider],
+                          "height_m":wall_height,"walls":walls("west_perimeter","east_perimeter","rear_perimeter","divider_"),
+                          "doors":["west_garden_gate","east_garden_gate",*([f"garden_shed_{n}" for n in ("rear","front")]
+                                                                          if shed_xz is not None else [])]},
+        "pond":{"label":"Pond","parent":"east_courtyard","bounds_xz_m":[pond_x-2.30,hi-.46,pond_z-2.75,pond_z+2.75],
+                "height_m":.56,"walls":walls("pond_border"),"doors":["pond_edge"]},
+        "front_tree":{"label":"Front tree","parent":"site","bounds_xz_m":[tree_x-4.4,tree_x+4.4,junction_z+.45,d-1.32],
+                      "height_m":.61,"walls":walls("front_courtyard"),"doors":["front_tree_walk"]},
+    }
+    room_openings=[{"id":"pond_edge","from":"east_courtyard","to":"pond","at_xz_m":[pond_x-2.30,pond_z],"normal_xz":[1,0],
+                    "clear_m":1.0,"height_m":2.4},
+                   {"id":"front_tree_walk","from":"front_path","to":"front_tree","at_xz_m":list(tree_gate),
+                    "normal_xz":[-.12,.99],"clear_m":1.04,"height_m":2.4}]
+    if lab:
+        left,right,back,face=lab
+        rooms["lab_arbor"]={"label":"Lab arbor","parent":"site","bounds_xz_m":[left,right,back,face],"height_m":2.6,
+                            "walls":[],"doors":["lab_arbor_edge"]}
+        room_openings.append({"id":"lab_arbor_edge","from":"front_path","to":"lab_arbor","edges_xz":[left,right,back,face],
+                              "clear_m":1.2,"height_m":2.4})
+    # A wall is the room's wall on its own side; a wall between two rooms belongs to both.
+    for room_id,room in rooms.items():
+        for wall in room["walls"]:
+            for part in machine.parts:
+                if part.identity.startswith(f"garden.{wall}."):
+                    part.attributes.setdefault("room_walls",[]).append(room_id)
     machine.document={"gateways":gates,"courtyards":courts,"side_openings":openings,
+                      "rooms":rooms,"room_openings":room_openings,
                       "private_wall_bounds_xz_m":[lo,hi,c+.21,divider],
                       "rear_trees_xz_m":grove,"specimen_tree_xz_m":list(tree),"pond_xz_m":[pond_x,pond_z],
                       "lab_deck_xz_m":list(lab) if lab else None}

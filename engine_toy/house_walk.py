@@ -273,6 +273,26 @@ def house_walk(graph):
         x,z=opening["at_xz_m"]
         link(opening["id"],"rear_path",opening["zone"],[x,graph["site"]["grade_y_m"],z],
              [1,0,0],1.38,2.4)
+    # Openings into the outdoor rooms. An open-edged room (the lab arbor's deck) is entered over
+    # whichever edge has the parent's floor beside it; if none does, the deck stays part of its parent.
+    for opening in garden.get("room_openings",()):
+        if opening["to"] not in floors or opening["from"] not in floors:
+            continue
+        y=graph["site"]["grade_y_m"]
+        if "edges_xz" in opening:
+            left,right,back,face=opening["edges_xz"]
+            candidates=[((left+right)/2,face,(0,1)),((left+right)/2,back,(0,-1)),
+                        (left,(back+face)/2,(-1,0)),(right,(back+face)/2,(1,0))]
+        else:
+            candidates=[(*opening["at_xz_m"],tuple(opening["normal_xz"]))]
+        for x,z,(nx,nz) in candidates:
+            try:
+                link(opening["id"],opening["from"],opening["to"],[x,y,z],[nx,0,nz],opening["clear_m"],opening["height_m"])
+                break
+            except ValueError:
+                continue
+        else:
+            floors[opening["from"]].extend(floors.pop(opening["to"]))
 
     a,b="bedroom_stairs_top","bedroom_gallery"
     p1=np.array(floors[a][0]["polygon_m"])

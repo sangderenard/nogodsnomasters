@@ -341,6 +341,25 @@ def assemble_rooms(placements):
     rooms = {p.name: {"machine": p.machine.identity, **p.machine.document["room"],
                       "at_m": list(p.at_m), "rotation": p.matrix().tolist()}
              for p in placements if (getattr(p.machine, "document", None) or {}).get("room")}
+    # Outdoor rooms a machine declares (the garden's courts, back yard, pond, front tree, arbor).
+    for p in placements:
+        for room_id,room in ((getattr(p.machine,"document",None) or {}).get("rooms") or {}).items():
+            rooms[room_id]={"machine":p.machine.identity,"kind":"outdoor",**room,
+                            "at_m":list(p.at_m),"rotation":p.matrix().tolist()}
+    # A place reached only through gates from one room is a room inside it (the barn, woodshop and
+    # garden shed are reached only from the back yard). Follow the hierarchy the gates already draw.
+    entries={}
+    for p in placements:
+        for gate in ((getattr(p.machine,"document",None) or {}).get("gateways") or ()):
+            entries.setdefault(gate["to_zone"],[]).append(gate)
+    for child,gates in entries.items():
+        parents={gate["from_zone"] for gate in gates}
+        if len(parents)!=1 or (child in rooms and rooms[child].get("parent")):
+            continue
+        parent,=parents
+        record=rooms.setdefault(child,{"kind":"outdoor","label":child.replace("_"," ").capitalize()})
+        record["parent"]=parent
+        record["doors"]=sorted({*record.get("doors",()),*(gate["id"] for gate in gates)})
     for node in document["nodes"]:
         if node["placement"] in rooms:
             node["room_id"] = node["placement"]
