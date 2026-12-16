@@ -38,23 +38,40 @@ INT = pcb.Signal("i32", rate_hz=1.0 / PERIOD_S, meaning="control")
 BIT = pcb.Signal("bool", rate_hz=1.0 / PERIOD_S, meaning="control")
 
 
+def _mail(slot):
+    """Every pending order in a mailbox slot: "ticket\tbody" lines, taken all at once."""
+    for line in slot.rstrip(b"\0").decode().split("\n"):
+        ticket,tab,body = line.partition("\t")
+        if tab:
+            yield ticket,body
+
+
+def _answer(slot, answers):
+    """Append "ticket\tresult" lines to a reply slot the host empties after reading it."""
+    escape = lambda r: str(r).replace("\\","\\\\").replace("\n","\\n")
+    text = slot.rstrip(b"\0").decode() + "".join(f"{t}\t{escape(r)}\n" for t,r in answers)
+    return text.encode()[:len(slot)-1].ljust(len(slot),b"\0")
+
+
 def panel_order_row(drive, manifest, request, reply):
     """Prepare orders for packages that expose the preparation card on its own."""
-    machine = request.rstrip(b"\0")
-    if not machine:
+    orders = list(_mail(request))
+    if not orders:
         return request,reply
 
     import json
     from pathlib import Path
     from workbench import put_panel_order
 
-    try:
-        order,count = put_panel_order(Path(drive.rstrip(b"\0").decode()),machine.decode(),
-                                      json.loads(manifest.rstrip(b"\0")))
-        status = f"{count} PCB jobs prepared  {order.name[:12]}   Sheet programs ready"
-    except (OSError,ValueError,KeyError,MemoryError) as error:
-        status = f"Order refused: {error}"
-    return bytes(len(request)),status.encode()[:len(reply)-1].ljust(len(reply),b"\0")
+    answers = []
+    for ticket,machine in orders:
+        try:
+            order,count = put_panel_order(Path(drive.rstrip(b"\0").decode()),machine,
+                                          json.loads(manifest.rstrip(b"\0")))
+            answers.append((ticket,f"{count} PCB jobs prepared  {order.name[:12]}   Sheet programs ready"))
+        except (OSError,ValueError,KeyError,MemoryError) as error:
+            answers.append((ticket,f"Order refused: {error}"))
+    return bytes(len(request)),_answer(reply,answers)
 
 
 _panel_jobs = None  # The interpreter belongs to the mounted Server row.
@@ -64,8 +81,8 @@ def fabricator_jobs_row(drive, manifest, period_s, request, reply, circuit=False
     """Queue and clock the installed Fabricator's board orders."""
     global _panel_jobs
 
-    machine = request.rstrip(b"\0")
-    if not machine and not circuit and not stock and _panel_jobs is None:
+    orders = list(_mail(request))
+    if not orders and not circuit and not stock and _panel_jobs is None:
         return bytes(384),0,request,reply
 
     import json
@@ -75,17 +92,20 @@ def fabricator_jobs_row(drive, manifest, period_s, request, reply, circuit=False
     try:
         if _panel_jobs is None:
             _panel_jobs = PanelJobController(Path(drive.rstrip(b"\0").decode()),json.loads(manifest.rstrip(b"\0")))
-        if circuit:
-            result = _panel_jobs.check_circuit() if circuit == 2 else _panel_jobs.submit_circuit()
-            reply = result.encode()[:len(reply)-1].ljust(len(reply),b"\0")
-        elif machine:
-            reply = _panel_jobs.submit(machine.decode()).encode()[:len(reply)-1].ljust(len(reply),b"\0")
+        answers = []
+        for ticket,body in orders:
+            try:
+                answers.append((ticket,_panel_jobs.check_circuit() if body == "circuit:check" else
+                                       _panel_jobs.submit_circuit() if body == "circuit:submit" else
+                                       _panel_jobs.submit(body)))
+            except (OSError,ValueError,KeyError,RuntimeError,MemoryError) as error:
+                answers.append((ticket,f"Fabricator: {error}"))
+        reply = _answer(reply,answers)
         completed = _panel_jobs.advance(period_s)
         status = _panel_jobs.status()
     except (OSError,ValueError,KeyError,RuntimeError,MemoryError) as error:
         status = f"Fabricator: {error}"
-        if machine or circuit:
-            reply = status.encode()[:len(reply)-1].ljust(len(reply),b"\0")
+        reply = _answer(reply,[(ticket,status) for ticket,_ in orders])
         completed = 0
     return status.encode()[:383].ljust(384,b"\0"),completed,bytes(len(request)),reply
 
@@ -93,16 +113,18 @@ def fabricator_jobs_row(drive, manifest, period_s, request, reply, circuit=False
 def fabricator_pickup_row(drive, manifest, period_s, pickup_after, pickup_revision, request, reply, take, circuit_request,
                           stock_request, stock_reply):
     """Expose one finished workpiece and acknowledge custody of its exact revision."""
-    stock = stock_request.rstrip(b"\0")
+    stock = list(_mail(stock_request))
     status,completed,request,reply = fabricator_jobs_row(drive,manifest,period_s,request,reply,circuit_request,bool(stock))
-    if stock:
+    answers = []
+    for ticket,command in stock:
         try:
             if _panel_jobs is None:
                 raise ValueError("The Fabricator stock controller is unavailable")
-            result = _panel_jobs.stock_command(stock.decode())
+            answers.append((ticket,_panel_jobs.stock_command(command)))
         except (OSError,ValueError,KeyError,RuntimeError) as error:
-            result = f"{error}"
-        stock_reply = result.encode()[:len(stock_reply)-1].ljust(len(stock_reply),b"\0")
+            answers.append((ticket,f"{error}"))
+    if answers:
+        stock_reply = _answer(stock_reply,answers)
     number,record = 0,{}
     taken = 0
     if _panel_jobs is not None:

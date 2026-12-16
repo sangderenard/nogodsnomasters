@@ -690,6 +690,16 @@ class PanelJobController:
             raise ValueError("Use an existing board job name from the Fabricator disk")
         if action == "programmer" and len(args) == 2:
             return self.programmer_stock(placement,*args)
+        if action == "programmer" and len(args) == 3 and args[0] == "submit":
+            # Seat a blank for job args[1]; a math notebook (args[2] == "1") is prepared first.
+            if args[2] == "1" and not (prepared := self.math_command("prepare",args[1])).startswith("OK "):
+                return prepared
+            return self.programmer_stock(placement,"reserve",args[1])
+        if action == "programmer" and len(args) == 4 and args[0] == "settle":
+            # Use or return the programmed IC; an adopted math card is then mapped. Replies "result\x1fmapping".
+            settled = self.programmer_stock(placement,args[2],args[1])
+            mapping = self.math_command("map",args[1]) if settled.startswith("OK ") and args[2] == "adopted" and args[3] == "1" else ""
+            return f"{settled}\x1f{mapping}"
         if action == "count" and len(args) == 1:
             return str(self.server.bus.stock.items[args[0]].count)
         if not (mail_identity := placement.get("parts_mail")):
