@@ -45,7 +45,21 @@ from pathlib import Path
 
 import graph_physics  # puts turing on sys.path
 
-_TURING = Path(graph_physics._TURING_ROOT)
+
+def _turing_tree() -> Path:
+    """The Turing tree whose compiler is loaded: the sheets are that compiler's.
+
+    Beside engine_toy that is the sibling checkout `graph_physics` put on the
+    path. A build that supplies Turing from elsewhere on PYTHONPATH (the house
+    export run by studio-game's Play.ps1 from a worktree) has no sibling, and
+    the sheets it must read are still the ones of the compiler it imported.
+    """
+    import src.compiler.extraction_contract as extraction_contract
+
+    return Path(extraction_contract.__file__).resolve().parents[2]
+
+
+_TURING = _turing_tree()
 _SHEETS = _TURING / "extraction_contracts"
 
 #: the repository's own extraction policy
