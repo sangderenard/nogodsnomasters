@@ -344,8 +344,13 @@ def assemble_rooms(placements):
     # Outdoor rooms a machine declares (the garden's courts, back yard, pond, front tree, arbor).
     for p in placements:
         for room_id,room in ((getattr(p.machine,"document",None) or {}).get("rooms") or {}).items():
+            left,right,rear,front=room["bounds_xz_m"]
+            turn=np.asarray(p.matrix(),dtype=float)
+            # Same record shape as an indoor room: a box from its own corner.
             rooms[room_id]={"machine":p.machine.identity,"kind":"outdoor",**room,
-                            "at_m":list(p.at_m),"rotation":p.matrix().tolist()}
+                            "size_m":[right-left,room["height_m"],front-rear],"back_m":0.,"contents":[],
+                            "at_m":(np.asarray(p.at_m,dtype=float)+turn@np.array([left,0.,rear])).tolist(),
+                            "rotation":turn.tolist()}
     # A place reached only through gates from one room is a room inside it (the barn, woodshop and
     # garden shed are reached only from the back yard). Follow the hierarchy the gates already draw.
     entries={}
@@ -360,6 +365,17 @@ def assemble_rooms(placements):
         record=rooms.setdefault(child,{"kind":"outdoor","label":child.replace("_"," ").capitalize()})
         record["parent"]=parent
         record["doors"]=sorted({*record.get("doors",()),*(gate["id"] for gate in gates)})
+        if "size_m" not in record:
+            # A building placed in the yard: its room is the box its own parts fill.
+            placed={q.name:q for q in placements}.get(child)
+            boxes=[(np.asarray(n["reference_position"])-n["body_half_extent_m"],
+                    np.asarray(n["reference_position"])+n["body_half_extent_m"])
+                   for n in document["nodes"] if n["placement"]==child and "body_half_extent_m" in n]
+            low=np.min([a for a,_ in boxes],axis=0) if boxes else np.array([*gates[0]["center_xz_m"][:1],0.,gates[0]["center_xz_m"][1]])
+            high=np.max([b for _,b in boxes],axis=0) if boxes else low
+            record.update(machine=placed.machine.identity if placed else "",at_m=low.tolist(),
+                          size_m=(high-low).tolist(),back_m=0.,rotation=np.eye(3).tolist(),
+                          contents=[child] if placed else [])
     for node in document["nodes"]:
         if node["placement"] in rooms:
             node["room_id"] = node["placement"]

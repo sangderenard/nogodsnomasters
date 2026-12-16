@@ -61,7 +61,8 @@ def _lawn_receiver(lawn, box, axis, sign, plane):
 
 
 def wall_controls(graph,plan=None):
-    rooms = {name:room_bounds(room) for name,room in graph["rooms"].items()}
+    # Built walls are pressed; an outdoor room gives way to the house wall that borders it.
+    rooms = {name:room_bounds(room) for name,room in graph["rooms"].items() if room.get("kind")!="outdoor"}
     site = graph.get("site",{})
     grade = site.get("grade_y_m",0.)
     lot = np.asarray(site.get("lot_m",()))

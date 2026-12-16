@@ -74,7 +74,7 @@ def _portal(graph, target, spec):
     # Continue straight into a nearby room only when its floor and whole cut line up.
     neighbors=[]
     for name,room in graph["rooms"].items():
-        if name==target["room"]:
+        if name==target["room"] or room.get("kind")=="outdoor":
             continue
         a,b=room_bounds(room)
         near=a[axis] if sign>0 else b[axis]

@@ -628,7 +628,9 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
         panel_at[panel]=(x+.125,y,z)
         half[panel]=(.19,.27,.045)
         rated[panel]=175.
-    assignments=distribution([*document["rooms"],*outside])
+    # Receptacle branches serve the wired rooms; the yard buildings come in by their own service.
+    assignments=distribution([*(name for name,room in document["rooms"].items()
+                               if room.get("kind")!="outdoor"),*outside])
     feeders=panel_feeders(assignments)
     cabinet=(1.79,1.55,.22)
     panel_at["branch-transfer"]=cabinet
