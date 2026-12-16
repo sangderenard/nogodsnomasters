@@ -72,13 +72,36 @@ def compile_chip(destination):
 
 
 def compile_particle_chip(destination):
-    """Bake the same symbolic law with one AbstractTensor lane per particle."""
+    """Bake the same symbolic law with one AbstractTensor lane per particle.
+
+    The lowered piece is kept in the catalogue's piece cache under its
+    equations and served again while the compiler that built it is the one on
+    disk (`piece_staleness`), as `profile_memory_n2.compile_rule_pieces` keeps
+    its laws. `destination` receives a copy of the library and its LLVM text.
+    """
+    import shutil
+
+    import honorary_engine_equation_catalogue as honorary
+    from src.compiler.native_law_kernels import LLVMPiece, piece_staleness, post_piece_book
     from src.compiler.native_package import pieces_from_equations
 
     destination = Path(destination).resolve()
     count = 2**16
     name = f"{NAME}_{count}"
-    piece = pieces_from_equations({name: equations()}, count, directory=destination)[name]
+    law = tuple(equations())
+    key = honorary._llvm_piece_cache_key(name, count, law)
+    root = honorary._LLVM_LAW_CACHE_DIR / name / f"b{count}" / key
+    kept = root / f"{name}.piece"
+    piece = LLVMPiece.load(kept) if kept.is_file() else None
+    if (piece is None or piece_staleness(piece) or piece.artifact.library_path is None
+            or not Path(piece.artifact.library_path).is_file()):
+        root.mkdir(parents=True, exist_ok=True)
+        with honorary._PieceLock(root / f"{name}.lock"):
+            piece = pieces_from_equations({name: law}, count, directory=root / "build")[name]
+            honorary._save_piece_index(piece, kept)
+            post_piece_book(root, name, count, key, built=piece)
+    built = Path(piece.artifact.library_path)
+    shutil.copytree(built.parent, destination / name, dirs_exist_ok=True)
     artifact = piece.artifact
     names = {value: pin for pin, value in piece.output_ids.items()}
     names.update(zip(piece.argument_ids, piece.argument_names, strict=True))
@@ -87,6 +110,6 @@ def compile_particle_chip(destination):
                    for value, shape in zip(artifact.buffer_order, artifact.buffer_shapes, strict=True))
             or set(artifact.buffer_dtypes) != {"double"}):
         raise ValueError("Slime particle card does not have its fixed float64 column ABI")
-    return {"library": artifact.library_path.relative_to(destination).as_posix(), "entry": artifact.name,
+    return {"library": f"{name}/{built.name}", "entry": artifact.name,
             "ports": [names[value] for value in artifact.buffer_order],
             "llvm": f"{name}/{artifact.name}.ll", "batch": count}

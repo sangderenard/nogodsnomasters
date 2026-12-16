@@ -11,8 +11,12 @@ voltage or current.
 from __future__ import annotations
 
 import math
+import os
 
 import numpy as np
+
+import graph_physics  # puts turing on sys.path
+from src.common.tensors.abstraction import AbstractTensor
 
 from assembly_ports import PartPort
 from electrical_hardware import build_cable
@@ -108,7 +112,7 @@ def _inside(p, boxes, margin=0.0):
     return None
 
 
-def drape_cable(points, boxes, *, floor_y=None, iterations=2500, clearance=0.002):
+def drape_cable(points, boxes, *, floor_y=None, iterations=2500, clearance=0.002, target=None):
     """Lay a cable from above onto obstacles: the polyline `points` gives its
     ends, its sample count and its length.
 
@@ -119,47 +123,266 @@ def drape_cable(points, boxes, *, floor_y=None, iterations=2500, clearance=0.002
     their terminals, no point inside a box (`clearance` off the nearest face
     it can leave by, which is never the bottom: it came from above) or
     below the support. What is left is the cable resting on what it met,
-    its length the authored one."""
+    its length the authored one.
+
+    The relaxation itself is `drape_relax`, written in AbstractTensor's
+    operations only; what is here is the set-up of its columns. `target` is
+    "native" (the compiled kernel for this cable's point and box counts,
+    built once and kept in `baked/`) or "python" (the same function run
+    eagerly); CABLE_DRAPE_TARGET chooses when it is not given."""
     given = np.asarray(points, np.float64)
     count = len(given)
     rest_full = float(np.linalg.norm(np.diff(given, axis=0), axis=1).sum()) / (count - 1)
     a, b = given[0].copy(), given[-1].copy()
     rest_taut = float(np.linalg.norm(b - a)) / (count - 1)
     t = np.linspace(0.0, 1.0, count)[:, None]
-    p = a + (b - a) * t
-    lo = np.array([q[0] for q in boxes]).reshape(-1, 3) - clearance
-    hi = np.array([q[1] for q in boxes]).reshape(-1, 3) + clearance
-    pay, settle = int(0.6 * iterations), iterations // 4
+    lo = np.array([q[0] for q in boxes], np.float64).reshape(-1, 3) - clearance
+    hi = np.array([q[1] for q in boxes], np.float64).reshape(-1, 3) + clearance
+    if not len(lo):
+        # no obstacle: one box of no size, which no point is strictly inside
+        lo = hi = np.zeros((1, 3))
+    interior = np.ones((count, 1))
+    interior[0] = interior[-1] = 0.0
+    columns = {
+        "p": a + (b - a) * t, "a": a[None], "b": b[None], "lo": lo, "hi": hi,
+        "interior": interior,
+        "up": np.array([[0.0, 1.0, 0.0]]),
+        # the underside of a box is never the way out: its gap is barred
+        "bottom": np.array([[0.0, DRAPE_BARRED, 0.0, 0.0, 0.0, 0.0]]),
+        "box_slot": np.arange(len(lo), dtype=np.float64)[None],
+        "face_slot": np.arange(6, dtype=np.float64)[None],
+    }
+    scalars = {
+        "box_miss": float(len(lo)), "rest_taut": rest_taut, "rest_full": rest_full,
+        # no support: a floor no point can be below
+        "floor_y": -math.inf if floor_y is None else float(floor_y),
+    }
+    target = target or os.environ.get("CABLE_DRAPE_TARGET", "native")
+    if target == "native":
+        p = _native_drape(count, len(lo))(columns, scalars, int(iterations))
+    elif target == "python":
+        from cable_bake import _tensors
+        _AT, T = _tensors()
+        p = np.asarray(drape_relax(
+            *(T(columns[name]) for name in DRAPE_COLUMNS),
+            *(scalars[name] for name in DRAPE_SCALARS), int(iterations)).tolist())
+    else:
+        raise ValueError(f"unknown cable drape target {target!r}")
+    return tuple(tuple(float(v) for v in q) for q in p)
 
-    def keep_out(q):
-        if len(lo):
-            inside = np.all((q[:, None, :] > lo) & (q[:, None, :] < hi), axis=2)   # (n, boxes)
-            for k in np.flatnonzero(inside.any(axis=1)):
-                if k in (0, count - 1):
-                    continue
-                box = int(np.flatnonzero(inside[k])[0])
-                gaps = np.concatenate([q[k] - lo[box], hi[box] - q[k]])
-                gaps[1] = np.inf
-                face = int(np.argmin(gaps))
-                q[k, face % 3] = lo[box, face % 3] if face < 3 else hi[box, face % 3]
-        if floor_y is not None:
-            np.maximum(q[:, 1], floor_y, out=q[:, 1])
 
+#: the relaxation's tensor columns and scalars, in its parameter order
+DRAPE_COLUMNS = ("p", "a", "b", "lo", "hi", "interior", "up", "bottom", "box_slot", "face_slot")
+DRAPE_SCALARS = ("box_miss", "rest_taut", "rest_full", "floor_y")
+#: a gap no real one exceeds
+DRAPE_BARRED = 1e300
+
+
+def drape_relax(p, a, b, lo, hi, interior, up, bottom, box_slot, face_slot,
+                box_miss, rest_taut, rest_full, floor_y, iterations):
+    """The draping of `drape_cable`, in AbstractTensor operations only
+    (slices, concatenation, elementwise arithmetic, masks and reductions)
+    and scalar control flow, so it compiles.
+
+    `p` (n, 3) starts taut between `a` and `b` (1, 3 each); `lo`, `hi`
+    (B, 3) are the boxes grown by the clearance; `interior` (n, 1) is 1 on
+    every point but the two ends; `up` is the y axis; `bottom` bars a box's
+    underside; `box_slot` (1, B) and `face_slot` (1, 6) number the boxes and
+    a box's faces, and `box_miss` is the number of boxes.
+
+    Each point inside a box leaves the first such box by its nearest
+    allowed face. Being inside, and which face is nearest, are masks: a
+    one-hot row picks the box, another the face, and the point's coordinate
+    on that face's axis is replaced by the face's."""
+    pay = int(0.6 * iterations)
+    settle = iterations // 4
     for step in range(iterations):
         rest = rest_taut + (rest_full - rest_taut) * min(1.0, step / pay)
         if step < iterations - settle:
-            p[1:-1, 1] -= 0.2 * rest
+            p = p - up * interior * (0.2 * rest)
         for _ in range(6 if step < iterations - settle else 16):
-            d = np.diff(p, axis=0)
-            n = np.linalg.norm(d, axis=1, keepdims=True)
-            fix = np.where(n > 0, (n - rest) / np.maximum(n, 1e-15), 0.0) * d
-            move = np.zeros_like(p)
-            move[:-1] += 0.5 * fix
-            move[1:] -= 0.5 * fix
-            p += move
-            p[0], p[-1] = a, b
-            keep_out(p)
-    return tuple(tuple(float(v) for v in q) for q in p)
+            d = p[1:] - p[:-1]
+            n = (d * d).sum(dim=1).sqrt().unsqueeze(1)
+            half = d * ((n - rest) / n.clamp(min=1e-15) * (n > 0.0).float()) * 0.5
+            none = half[:1] * 0.0
+            p = p + (AbstractTensor.cat([half, none], dim=0) - AbstractTensor.cat([none, half], dim=0))
+            p = AbstractTensor.cat([a, p[1:-1], b], dim=0)
+            q = p.unsqueeze(1)                                              # (n, 1, 3)
+            inside = ((q > lo).float() * (q < hi).float()).min(dim=2)       # (n, B)
+            order = box_slot * inside + box_miss * (1.0 - inside)
+            pick = (order <= order.min(dim=1).unsqueeze(1)).float() * inside   # the first box a point is in
+            hit = pick.sum(dim=1).unsqueeze(1) * interior                   # (n, 1): the ends stay
+            which = pick.unsqueeze(2)                                       # (n, B, 1)
+            box_lo = (which * lo).sum(dim=1)                                # (n, 3)
+            box_hi = (which * hi).sum(dim=1)
+            gaps = AbstractTensor.cat([p - box_lo, box_hi - p], dim=1) + bottom     # (n, 6)
+            tied = (gaps <= gaps.min(dim=1).unsqueeze(1)).float()
+            slot = face_slot * tied + 6.0 * (1.0 - tied)
+            face = (slot <= slot.min(dim=1).unsqueeze(1)).float() * tied    # the nearest allowed face
+            wall = AbstractTensor.cat([box_lo, box_hi], dim=1) * face
+            axis = (face[:, :3] + face[:, 3:]) * hit
+            p = p * (1.0 - axis) + (wall[:, :3] + wall[:, 3:]) * hit
+            p = AbstractTensor.cat([p[:, :1], p[:, 1:2].clamp(min=floor_y), p[:, 2:]], dim=1)
+    return p
+
+
+def drape_source():
+    """`drape_relax` as written: what the source compiler is handed, and the
+    identity of the kernel built from it."""
+    import inspect
+    return inspect.getsource(drape_relax)
+
+
+def _drape_shapes(count, boxes):
+    return {"p": (count, 3), "a": (1, 3), "b": (1, 3), "lo": (boxes, 3), "hi": (boxes, 3),
+            "interior": (count, 1), "up": (1, 3), "bottom": (1, 6), "box_slot": (1, boxes),
+            "face_slot": (1, 6)}
+
+
+class NativeDrape:
+    """`drape_relax` compiled for one cable length and one obstacle count.
+
+    The same idiom as `orbital_allocator_native.NativeBoundedLeastSquares`: the
+    columns are the kernel's own buffers, prepared once and written in place.
+    """
+
+    def __init__(self, count, boxes, artifact, input_ids, result_id, compiler):
+        self.count, self.boxes = int(count), int(boxes)
+        self.artifact, self.input_value_ids = artifact, dict(input_ids)
+        self.result_id, self.compiler = int(result_id), compiler
+        self._execution = None
+
+    def prepare(self):
+        from src.compiler.ssa_llvm_backend import prepare_artifact_execution
+        if self._execution is None:
+            shapes = _drape_shapes(self.count, self.boxes)
+            feeds = {}
+            for name, value_id in self.input_value_ids.items():
+                if value_id not in self.artifact.buffer_order:
+                    continue
+                feeds[value_id] = (np.zeros(shapes[name], np.float64) if name in shapes
+                                   else np.array(0, np.int64) if name == "iterations"
+                                   else np.array(0.0, np.float64))
+            self._execution = prepare_artifact_execution(self.artifact, feeds)
+        return self
+
+    def __call__(self, columns, scalars, iterations):
+        self.prepare()
+        buffers = self._execution.buffers
+        for name, value in (*columns.items(), *scalars.items(), ("iterations", int(iterations))):
+            value_id = self.input_value_ids.get(name)
+            if value_id in buffers:
+                buffers[value_id][...] = value
+        self._execution.run()
+        return np.array(buffers[self.result_id], np.float64).reshape(self.count, 3)
+
+
+def compile_drape(directory, count, boxes):
+    """Lower, emit and compile `drape_relax` for one fixed shape."""
+    from compile_contract import contract
+    from src.common.tensors.accelerator_backends.c_backend_llvm_ssa import (
+        c_backend_repository_ssa_reference)
+    from src.compiler.fortran_c_shell import lower_ast_source_to_ssa
+    from src.compiler.native_law_kernels import route_compiler_record
+    from src.compiler.ssa_llvm_backend import compile_artifact, emit_ssa_function_to_llvm
+
+    count, boxes = int(count), int(boxes)
+    name = f"cable_drape_n{count}_b{boxes}"
+    shapes = _drape_shapes(count, boxes)
+    policy = contract()
+    abi = policy.program_abi.receipt()
+    abi.setdefault("values", []).extend(
+        [{"function": "drape_relax", "parameter": column, "storage": "span", "dtype": "float64",
+          "rank": 2, "shape": list(shapes[column]),
+          "python_type": "src.common.tensors.abstraction.AbstractTensor"} for column in DRAPE_COLUMNS]
+        + [{"function": "drape_relax", "parameter": scalar, "storage": "scalar", "dtype": "float64",
+            "python_type": "builtins.float"} for scalar in DRAPE_SCALARS]
+        + [{"function": "drape_relax", "parameter": "iterations", "storage": "scalar",
+            "dtype": "int64", "python_type": "builtins.int"}])
+
+    def report(message):
+        if os.environ.get("CABLE_DRAPE_PROGRESS"):
+            print(f"[cable-drape] {name}: {message}", flush=True)
+    print(f"[cable-drape] {name}: lowering", flush=True)
+    module, _outputs, _exports = lower_ast_source_to_ssa(
+        drape_source(), "drape_relax", name=name,
+        extraction_contract=policy.with_program_abi(abi),
+        python_bindings={"AbstractTensor": AbstractTensor},
+        tensor_ssa_reference=c_backend_repository_ssa_reference(),
+        runtime_closure_only=True, progress=report)
+    qualified = f"{name}__drape_relax"
+    function = module.functions[qualified]
+    ids = {str(parameter): int(value_id)
+           for parameter, value_id in function.metadata["parameter_names"]}
+    returned = [instruction for block in function.blocks.values()
+                for instruction in block.instrs if instruction.op == "Ret"]
+    if len(returned) != 1:
+        raise RuntimeError(f"{name}: expected one return, lowered {len(returned)}")
+    result_id = int(returned[0].args[0].id)
+    artifact = emit_ssa_function_to_llvm(module, qualified, entry_name=name)
+    if artifact.shortfalls:
+        raise RuntimeError(f"{name}: LLVM shortfalls {artifact.shortfalls!r}")
+    if result_id not in artifact.buffer_order:
+        raise RuntimeError(f"{name}: the returned cable is not a buffer of the kernel")
+    artifact = compile_artifact(artifact, directory=directory)
+    return NativeDrape(count, boxes, artifact, ids, result_id, route_compiler_record())
+
+
+_NATIVE_DRAPES = {}
+
+
+def _native_drape(count, boxes):
+    """The kernel for this shape: this process's, else the one baked under the
+    source's digest by the same compiler, else built now and baked."""
+    import hashlib
+    import json
+    from pathlib import Path
+    from src.compiler.native_law_kernels import (
+        PieceCompilerRecord, piece_staleness, post_piece_book)
+    from src.compiler.ssa_llvm_backend import LLVMFunctionArtifact
+
+    count, boxes = int(count), int(boxes)
+    if (count, boxes) in _NATIVE_DRAPES:
+        return _NATIVE_DRAPES[count, boxes]
+    key = hashlib.sha256(drape_source().encode("utf-8")).hexdigest()[:16]
+    directory = (Path(__file__).resolve().parent / "baked"
+                 / f"cable_drape_{key}" / f"n{count}_b{boxes}")
+    manifest = directory / "contract.json"
+    if manifest.is_file():
+        saved = json.loads(manifest.read_text(encoding="utf-8"))
+        compiler = PieceCompilerRecord(saved["compiler"]["digest"],
+                                       tuple(tuple(r) for r in saved["compiler"]["modules"]))
+        artifact = LLVMFunctionArtifact(
+            name=saved["entry"], llvm_ir=saved["llvm_ir"],
+            buffer_order=tuple(saved["buffer_order"]),
+            buffer_shapes=tuple(tuple(r) for r in saved["buffer_shapes"]),
+            buffer_dtypes=tuple(saved["buffer_dtypes"]),
+            extent_order=tuple(tuple(r) for r in saved["extent_order"]),
+            shortfalls=(), library_path=(directory / saved["library"]).resolve())
+        kernel = NativeDrape(count, boxes, artifact, saved["input_ids"], saved["result_id"], compiler)
+        changed = piece_staleness(kernel)
+        if not changed and artifact.library_path.is_file():
+            _NATIVE_DRAPES[count, boxes] = kernel
+            return kernel
+        if changed:
+            print(f"[cable-drape] rebuilding {artifact.name}: compiler changed {changed[:8]}", flush=True)
+            post_piece_book(directory, artifact.name, 1, key, stale=changed,
+                            stale_record=compiler, decision="rebuild_required")
+    directory.mkdir(parents=True, exist_ok=True)
+    kernel = compile_drape(directory, count, boxes)
+    a = kernel.artifact
+    manifest.write_text(json.dumps({
+        "entry": a.name, "library": Path(a.library_path).name, "llvm_ir": a.llvm_ir,
+        "buffer_order": list(a.buffer_order),
+        "buffer_shapes": [list(r) for r in a.buffer_shapes],
+        "buffer_dtypes": list(a.buffer_dtypes),
+        "extent_order": [list(r) for r in a.extent_order],
+        "input_ids": kernel.input_value_ids, "result_id": kernel.result_id,
+        "compiler": {"digest": kernel.compiler.digest,
+                     "modules": kernel.compiler.modules}}), encoding="utf-8")
+    post_piece_book(directory, a.name, 1, key, built=kernel)
+    _NATIVE_DRAPES[count, boxes] = kernel
+    return kernel
 
 
 def _cable_points(a, b, length, samples, floor_y):
