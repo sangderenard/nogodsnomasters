@@ -3443,7 +3443,17 @@ class FluidCircuitSystem(DtCompatibleEngine):
                 self.thermal_sources_w[identity] = self.thermal_sources_w.get(identity, 0.0) + watts
             self.component_power_w.update(circuit.component_power_w)
 
-    def advance(self, dt: float, inputs: FluidCircuitInputs | None = None):
+    def advance_circuits(self, dt: float, inputs: FluidCircuitInputs | None = None) -> None:
+        """The fluid step itself: every circuit and every graph process, and nothing else.
+
+        This is what the owner calls when it steps its own fluids (the engine
+        sim running alone, a generator in a house).  It builds no dt-system
+        record: nothing on that path reads one, and building it cost 8.0 s of
+        the 8.6 s this system took in a 10 s run of the 420 cc generator engine
+        (ten AbstractTensor objects per step for a record that is constants
+        but for the peak flow; the circuits themselves took 0.44 s).  The dt
+        system gets its record from `advance`, which is what `step` calls.
+        """
         active = self.inputs if inputs is None else inputs
         self.owner._advance_fluid_circuits(
             float(dt),
@@ -3463,6 +3473,10 @@ class FluidCircuitSystem(DtCompatibleEngine):
             active.fuel_production_composition_frac,
         )
         self._advance_graph_processes(float(dt), active)
+
+    def advance(self, dt: float, inputs: FluidCircuitInputs | None = None):
+        """The dt-system boundary: the fluid step, then the record the dt system reads."""
+        self.advance_circuits(dt, inputs)
         max_flux = max((abs(float(c.delivered_flow_kg_s))
                         for c in self.circuits), default=0.0)
         channels = empty_channels()
@@ -4337,7 +4351,7 @@ class DrivetrainSolver:
         )
         self.fluid_system.stage(inputs)
         if not self.fluid_system.externally_scheduled:
-            self.fluid_system.advance(dt, inputs)
+            self.fluid_system.advance_circuits(dt, inputs)
 
     def _advance_fluid_circuits(self, dt: float, waste_heat_kw: float, intake_demand_kg_s: float = 0.0,
                               exhaust_demand_kg_s: float = 0.0, fuel_demand_kg_s: float = 0.0,
