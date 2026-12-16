@@ -162,7 +162,8 @@ def party_wall(name, depth, height, door_z, *, dark=False, dark_on_left=False,
     return AssembledMachine(name, graph["label"], "Framed through opening and hinged leaf.", graph)
 
 
-def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, lighting="laser"):
+def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, west_open=False,
+                lighting="laser"):
     """A room-local black-felt product bench with a mounted laser, sensor and DC drive."""
     shell = optics._machine("dark-studio-shell","Dark optics room","Felt-lined room behind the stairwell partition.")
     floor_opening(shell,"deck",(0,DARK_WIDTH,-.16,0,DARK_BACK-.115,DARK_FRONT),riser_aperture,"studio-oak")
@@ -170,7 +171,6 @@ def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, li
                   riser_aperture,"darkroom-felt")
     shell.parts.extend((
         _box("dark-studio-shell.rear",(0,0,DARK_BACK-.115),(DARK_WIDTH,height,DARK_BACK),"darkroom-felt"),
-        _box("dark-studio-shell.west_rear",(-.11,0,DARK_BACK),(0,height,0 if west_shared else DARK_FRONT),"darkroom-felt"),
         _box("dark-studio-shell.roof",(0,height,DARK_BACK-.115),
              (DARK_WIDTH,height+.13,DARK_FRONT-.50),"darkroom-felt"),
         _box("dark-studio-shell.roof_at_cut",(0,height,DARK_FRONT-.50),
@@ -184,6 +184,9 @@ def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, li
         _box("dark-studio-shell.partition_right",(DARK_WIDTH-.046,0,DARK_FRONT-.12),(DARK_WIDTH,height-.042,DARK_FRONT),
              "darkroom-felt",role="partition-frame"),
     ))
+    if not west_open:     # an arch wall at the datum replaces this one
+        shell.parts.append(_box("dark-studio-shell.west_rear",(-.11,0,DARK_BACK),
+                                (0,height,0 if west_shared else DARK_FRONT),"darkroom-felt"))
     if east_wall:
         shell.parts.append(_box("dark-studio-shell.east",(DARK_WIDTH,0,DARK_BACK),
                                 (DARK_WIDTH+.110,height,DARK_FRONT),"darkroom-felt"))

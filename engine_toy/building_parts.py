@@ -1,7 +1,9 @@
 """Room-sized Machine Sim assemblies and their site placement."""
 import math
+from dataclasses import replace
 
 import connector_bin as cbin
+from studio_arch import arch_wall, divider_dimmer
 from flash_parts import monolight
 from home_services import DRAIN_STACK_XZ, FLOOR_DRAIN_XZ, HUB_STACKS, install_home_services
 from house_garden import gardens, lot_bounds, utility_court
@@ -206,8 +208,12 @@ def rear_yard():
     return m
 
 
-def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, front_extension=None):
-    """Room-local Marble Studio equipment, with room dimensions in metres."""
+def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, front_extension=None, back=0.):
+    """Room-local Marble Studio equipment, with room dimensions in metres.
+
+    `back` is the rear wall's datum (0, or negative to run the room further
+    back); the set stands against that wall, so the room's extra depth opens
+    in front of the camera."""
     width = CUTAWAY_RIGHT - CUTAWAY_DIVIDER
     depth, height = CUTAWAY_DEPTH, STUDIO_HEIGHT
     shell = _machine("photo-studio-shell", "Photo studio shell", "Studio deck and enclosing plaster walls.")
@@ -216,39 +222,40 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
         shell.parts.append(_box(f"{shell.identity}.{name}",low,high,material,**attributes))
 
     if studio_service:
-        floor_opening(shell,"deck",(0,width,-.16,0,-.115,depth),PHOTO_SLEEVE,"studio-oak")
+        floor_opening(shell,"deck",(0,width,-.16,0,back-.115,depth),PHOTO_SLEEVE,"studio-oak")
     else:
-        slab("deck", (0,-.16,-.115), (width,0,depth), "studio-oak")
-    for i in range(21):
-        z = (i + .5)*depth/21
+        slab("deck", (0,-.16,back-.115), (width,0,depth), "studio-oak")
+    seams = round(21*(depth-back)/depth)
+    for i in range(seams):
+        z = back + (i + .5)*(depth-back)/seams
         if studio_service and PHOTO_SLEEVE[2] < z < PHOTO_SLEEVE[3]:
             slab(f"deck_seam_left_{i}", (.01,.0003,z), (PHOTO_SLEEVE[0],.0012,z+.003), "door-panel")
             slab(f"deck_seam_right_{i}", (PHOTO_SLEEVE[1],.0003,z), (width-.01,.0012,z+.003), "door-panel")
         else:
             slab(f"deck_seam_{i}", (.01,.0003,z), (width-.01,.0012,z+.003), "door-panel")
-    slab("rear_wall_substrate", (0,0,-.115), (width,height,-.073), "studio-wall")
+    slab("rear_wall_substrate", (0,0,back-.115), (width,height,back-.073), "studio-wall")
     box_x, outlet_height, box_spacing = .62, .45, 1.35
     left, right = box_x-BOX_WIDTH/2, box_x+BOX_WIDTH/2
-    slab("rear_finish_left", (0,0,-.014), (left,height,0), "studio-wall")
-    slab("rear_finish_right",(right,0,-.014),(width,height,0),"studio-wall")
+    slab("rear_finish_left", (0,0,back-.014), (left,height,back), "studio-wall")
+    slab("rear_finish_right",(right,0,back-.014),(width,height,back),"studio-wall")
     for i, (y0,y1) in enumerate(((0,outlet_height-BOX_HEIGHT/2),
                                  (outlet_height+BOX_HEIGHT/2,outlet_height+box_spacing-BOX_HEIGHT/2),
                                  (outlet_height+box_spacing+BOX_HEIGHT/2,height))):
-        slab(f"rear_finish_{i}", (left,y0,-.014), (right,y1,0), "studio-wall")
-    slab("device_stud", (right,0,-.070), (right+.038,height,-.014), "pine-framing")
+        slab(f"rear_finish_{i}", (left,y0,back-.014), (right,y1,back), "studio-wall")
+    slab("device_stud", (right,0,back-.070), (right+.038,height,back-.014), "pine-framing")
     if inset_panel:
         a,b,c,d=1.625,1.975,1.105,1.615
-        for side,z0,z1,y0,y1 in (("rear",-.115,a,0,height),("front",b,3.76,0,height),
+        for side,z0,z1,y0,y1 in (("rear",back-.115,a,0,height),("front",b,3.76,0,height),
                                  ("below",a,b,0,c),("above",a,b,d,height)):
             slab(f"west_return_panel_{side}",(-.092,y0,z0),(0,y1,z1),"studio-wall")
     else:
-        slab("west_return", (-.092,0,-.115), (0,height,3.76), "studio-wall")
+        slab("west_return", (-.092,0,back-.115), (0,height,3.76), "studio-wall")
     slab("west_return_at_cut",(-.092,0,3.76),(0,height,depth+.13),"studio-wall",cutaway_hidden=True)
     if east_wall:
-        slab("east_return", (width,0,0), (width+.11,height,depth), "studio-wall")
+        slab("east_return", (width,0,back), (width+.11,height,depth), "studio-wall")
     else:
         slab("east_return_at_cut", (width,0,DARK_FRONT), (width+.11,height,depth), "studio-wall")
-    slab("ceiling",(-.092,height,-.115),(width+.11,height+.135,3.50),"white-stucco")
+    slab("ceiling",(-.092,height,back-.115),(width+.11,height+.135,3.50),"white-stucco")
     slab("ceiling_at_cut",(-.092,height,3.50),(width+.11,height+.135,depth),
          "white-stucco",cutaway_hidden=True)
     room_width, room_depth = width, depth
@@ -316,8 +323,12 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
     pedestal.parts.append(_box("underlight-stand.base",(-.17,0,-.16),(.17,.045,.16),"black_anodize"))
     pedestal.parts.append(_box("underlight-stand.post",(-.024,.045,-.030),(.024,.24,.030),"aluminium"))
     placements.append(Placement("underlight_support",pedestal,(3.12,0,1.60)))
+    # The set stands against the rear wall wherever it is; the shell and the
+    # bay's curtain stay where they were built.
+    placements = [p if p.name in ("shell", "bay_curtain") else
+                  replace(p, at_m=(p.at_m[0], p.at_m[1], p.at_m[2]+back)) for p in placements]
     return _assembled("marble-photo-studio", "Marble Studio photo room", compose(placements),
-                      room={"size_m": [room_width,height,room_depth], "back_m": 0., "level": "ground",
+                      room={"size_m": [room_width,height,room_depth-back], "back_m": back, "level": "ground",
                             "contents": [placement.name for placement in placements]})
 
 
@@ -376,7 +387,7 @@ def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0
     px,pz=pond
     yard_parts=(
         ("west",a,x0,z0,z1),("east",x1,b,z0,z1),("rear",a,b,c,z0),
-        *frontage,("studio_recess",x0,CUTAWAY_RIGHT,z0,-.115),
+        *frontage,("studio_recess",x0,CUTAWAY_RIGHT if studio_extension is None else CUTAWAY_DIVIDER,z0,-.115),
         ("studio_front_recess",CUTAWAY_DIVIDER,CUTAWAY_RIGHT,CUTAWAY_DEPTH,z1),
     )
     drained=[]
@@ -702,9 +713,9 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
                         studio_service=together,technical_work=technical_work,lab_racks=racks,rear_draft=rear_draft),
         Placement("yard", rear_yard(), (CUTAWAY_LEFT,GRADE,0)),
         Placement("photo_studio",photo_studio(east_wall=not dark,studio_service=together,inset_panel=utilities,
-                                             front_extension=front_extension),
+                                             front_extension=front_extension,back=DARK_BACK if dark else 0.),
                   (CUTAWAY_DIVIDER,GRADE,0)),
-        Placement("dark_studio",dark_studio(STUDIO_HEIGHT,SIGNAL_SLEEVE,east_wall=not stair,west_shared=photo,
+        Placement("dark_studio",dark_studio(STUDIO_HEIGHT,SIGNAL_SLEEVE,east_wall=not stair,west_shared=photo,west_open=photo,
                                              lighting=plan.dark_lighting),
                   (CUTAWAY_RIGHT,GRADE,0)),
         Placement("stairwell",stairs_and_landing(GRADE,STUDIO_HEIGHT,CUTAWAY_DEPTH,entry_open_deg=32 if sectioned else 0,
@@ -714,9 +725,14 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
     )
     placed = [p for p in placements if p.name not in omitted]
     if dark and "photo_studio" not in omitted:
-        placed.append(Placement("studio_portal",party_wall("studio-party-wall",DARK_FRONT,STUDIO_HEIGHT,.80,
-                                dark=True,open_deg=None if sectioned else 0),
-                                (CUTAWAY_RIGHT,GRADE,0)))
+        placed.append(Placement("studio_arch",arch_wall(DARK_BACK,DARK_FRONT,STUDIO_HEIGHT),
+                                (CUTAWAY_RIGHT,GRADE,0),yaw(-math.pi/2)))
+        # A dimmer on each face of the south pier, at switch height.
+        pier_z, half = DARK_FRONT-.30, .083
+        placed.append(Placement("divider_dimmer_bright",divider_dimmer("bright"),
+                                (CUTAWAY_RIGHT-half,GRADE+1.20,pier_z),yaw(-math.pi/2)))
+        placed.append(Placement("divider_dimmer_dark",divider_dimmer("dark"),
+                                (CUTAWAY_RIGHT+half,GRADE+1.20,pier_z),yaw(math.pi/2)))
     if stair and dark:
         placed.append(Placement("dark_entry",party_wall("dark-entry-wall",DARK_DEPTH,STUDIO_HEIGHT,
                               .34-DARK_BACK,dark=True,dark_on_left=True,open_deg=40 if sectioned else 0),

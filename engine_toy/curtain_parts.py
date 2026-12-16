@@ -232,6 +232,18 @@ def export_curtain_poses(nodes, destination):
     for node in nodes:
         if not (track := node.get("curtain_track")):
             continue
+        if track.get("kind") == "accordion":
+            from studio_arch import bake_accordion
+
+            key = "accordion-{face}-{vanes}-{0:.4f}-{1:.4f}".format(*track["opening_m"], **track)
+            if key not in arrays:
+                arrays[key], arrays[f"triangles-{key}"] = bake_accordion(track)
+            from studio_arch import _amounts
+
+            tracks.append({**track,"rail":node["identity"],"vertices":key,"axes":node["box_axes"],
+                           "material":entry(track["material"])["studio"],
+                           "amounts":_amounts()[:track["open_frame"]+1].tolist()})
+            continue
         shape = track["width_m"], track["drop_m"]
         key = f"{shape[0]:.6f}x{shape[1]:.6f}"
         if key not in arrays:

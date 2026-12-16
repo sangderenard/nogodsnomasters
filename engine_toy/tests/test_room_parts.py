@@ -99,9 +99,10 @@ def test_expanded_building_mates_every_studio_service_and_owns_its_room_contents
     assert len(sync) == len(FLASH_CONTROLS)
     power = [edge for edge in routes if edge["circuit_identity"] in ("dimmed_power","flash_power")]
     assert not ({e["raceway"] for e in sync} & {e["raceway"] for e in power})
-    finishes = {n["material"] for n in doc["nodes"] if n["identity"].startswith("studio_portal/")
-                and n.get("part_role")=="door-finish"}
-    assert finishes == {"white-stucco","black_felt"}
+    vanes = {n["material"] for n in doc["nodes"] if n["identity"].startswith("studio_arch/")
+             and n.get("part_role")=="door-vane"}
+    assert vanes == {"studio-wall","darkroom-felt"}
+    assert any(n["identity"]=="studio_arch/studio-arch.beam" and n.get("structural")=="arch-beam" for n in doc["nodes"])
     stair_door = nodes["stair_portal/door/hung-door.leaf"]
     assert stair_door["reference_position"][0] < doc["rooms"]["stairwell"]["at_m"][0]
     assert stair_door["joint"]["value_deg"] == 4
