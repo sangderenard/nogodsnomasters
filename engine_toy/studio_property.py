@@ -1059,6 +1059,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     print_parts = {}
     preview_members = {member for item in inventory_parts if not item.get("output_bin") for member in item["members"]}
     preview_meshes = {}
+    group_rooms = {}
     with (destination/"studio-property.f32").open("wb") as geometry:
         def write_shape(mesh):
             nonlocal offset
@@ -1113,6 +1114,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 })
                 group = (f"{scope}/{cable}" if scope and cable else cable or
                          (identity if cable_role else scope or identity))
+                if not moving and (home := authored.get("room_id")):
+                    group_rooms.setdefault(group, set()).add(home)
                 placement = [*write_shape(standard),material,"@resident" if moving else owned,
                                    frame,part.translation.tolist(),authored.get("phong_segment",-1),
                                    authored.get("light_surface", 0), write_shape(detail) if detail else None,
@@ -1168,6 +1171,12 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document={"schema":"machine-sim.studio-property.v1","walk":walk,"placements":placements,
               "float_count":offset,"sun":graph["outdoor_sun"],
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
+    document["geometry_group_rooms"] = {group: next(iter(rooms)) for group, rooms in group_rooms.items()
+                                         if len(rooms) == 1}
+    document["timing_crystals"] = [
+        {"board": node["identity"].rpartition(".")[0], **node["timing_crystal"]}
+        for node in nodes.values() if node.get("timing_crystal")
+    ]
     plan.save(destination / "house-plan.json")
     document["house_plan"] = "house-plan.json"
     if aquarium_layout:
@@ -1434,6 +1443,13 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         board, = map_boards
         document["map_machine"] = {"board": board["identity"], "circuit": board["pcb_machine"]}
         write_house_traversal(document["living_map"],destination/"traversal")
+    clocks = [node for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "house-clock"]
+    timing_cards = [node for node in graph["nodes"] if node.get("room_timing_card")]
+    if clocks and timing_cards:
+        clock, = clocks
+        card, = timing_cards
+        document["room_timing"] = {"clock": clock["identity"], "card": card["identity"],
+                                   "room": card["room_id"], "circuit": card["pcb_machine"]}
     walk_boards = [node for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "walk_collide"]
     if walk_boards:
         board, = walk_boards
@@ -1464,11 +1480,13 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if compute := installed_compute(graph):
         if native_physics and compute["slime"]:
             from slime_chip import compile_chip, compile_particle_chip
-            from slime_machine import CONTROLS
+            from slime_machine import CONTROLS, TIMING_CONTROLS
 
             compute["slime"]["law"] = compile_chip(destination/"slime")
             compute["slime"]["particles"] = compile_particle_chip(destination/"slime")
-            compute["slime"]["controls"] = CONTROLS
+            compute["slime"]["controls"] = CONTROLS + TIMING_CONTROLS
+            compute["slime"]["local_clock"] = any(
+                crystal["board"] == compute["slime"]["dt-system"] for crystal in document["timing_crystals"])
         document["compute_rack"] = compute
         if tv := compute["video_matrix"].get("tv_video"):
             display, = (node for node in graph["nodes"]
@@ -1547,6 +1565,12 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                             if node.get("blueprint_structural_socket") and node["identity"].rpartition("/")[0] == desk_scope}
         if structural_cards:
             document["blueprint_machine"]["structural_cards"] = structural_cards
+            timers = {node["structural_timer"]: {"card":node["identity"], "seconds":node["period_s"]}
+                      for node in graph["nodes"] if node.get("structural_timer")
+                      and node["identity"].rpartition("/")[0] == desk_scope}
+            if timers and (timing := document.get("room_timing")):
+                timing["desk_timers"] = timers
+                timing["desk_room"] = source["room_id"]
             if region:=document.get("pond_excavation"):
                 from blueprint_rooms import room_plans
                 button,=(n for n in graph["nodes"] if n.get("room_planning_key"))
@@ -1601,6 +1625,12 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                     "eye":front["reference_position"],"direction":front["lathe_axis"],
                     "circuit":board["pcb_machine"]})
     document["table_run_modes"] = initial_execution_modes(document)
+    if (timers := document.get("room_timing", {}).get("desk_timers")) and programmer_nodus and programmer_turing:
+        from structural_rows import factory_product
+
+        for stage, timer in timers.items():
+            product = factory_product(stage, destination / "desk-firmware" / stage, programmer_nodus, programmer_turing)
+            timer["firmware"] = product.relative_to(destination).as_posix()
     if document.get("view_rack") and programmer_nodus is not None and programmer_turing is not None:
         from pcb import machine_from_record
         from emissive_importance import compile_product

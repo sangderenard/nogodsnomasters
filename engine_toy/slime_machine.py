@@ -11,10 +11,14 @@ import print_labels
 import slime_chip
 import synth_rack_parts as rack
 from room_parts import _box
+from video_buffer import FRAME_DESCRIPTOR
 
 CONTROL_TOOL = "nodus.studio.slime.panel"
 GEOMETRY_TOOL = "nodus.studio.slime.geometry"
-CORE_UNITS, GEOMETRY_UNITS = 4, 1
+CORE_UNITS, GEOMETRY_UNITS, DT_UNITS = 4, 1, 2
+DT_NAME = "dt-system"
+DT_PANEL = "nodus.studio.dt.panel"
+DT_LINK = pcb.TENSOR_HANDLE
 STATE = pcb.Signal("f64", 1, 1, 60, "Slime state packet")
 GEOMETRY = pcb.Signal("f64", 1, 1, 60, "Slime Geometry poses")
 STRAND_CONTROLS = (
@@ -42,7 +46,7 @@ TIMING_CONTROLS = (
     ("dt_window", "WINDOW", .004, .001, .008, .001),
     ("dt_max_step", "MAX STEP", .004, .001, .008, .001),
 )
-CONTROLS = STRAND_CONTROLS + EVENT_CONTROLS + (("particle_scene", "SCENE", 0., 0., 3., 1.),) + TIMING_CONTROLS
+CONTROLS = STRAND_CONTROLS + EVENT_CONTROLS + (("particle_scene", "SCENE", 0., 0., 3., 1.),)
 BUTTONS = (("hold", "HOLD"), ("reset", "RESET"), ("run", "RUN"), ("step", "STEP"))
 
 
@@ -51,10 +55,12 @@ def _legend(mesh, key, text, x, y, face, size=.0032):
                                        (x, y, face+.001), (1, 0, 0), (0, 0, 1), size, ink="pad-white"))
 
 
-def _fiber(mesh, key, x, y, depth):
+def _fiber(mesh, key, x, y, depth, *, delay_frames=0):
     parts = connectors.lc_adapter(f"{mesh.identity}.{key}", (x, y, -depth), (0, 0, -1),
                                   (0, 1, 0), duplex=False, caps=False)
     parts[1].attributes.update(compute_fiber_port=key)
+    if delay_frames:
+        parts[1].attributes["delay_frames"] = delay_frames
     mesh.parts.extend(parts)
     return parts[1].identity
 
@@ -76,20 +82,21 @@ def core(depth):
                                           units=CORE_UNITS, depth=depth, rated_w=12)
     signal = pcb.Signal("f64", 1, 1, 250, "Slime law scalar")
     math = slime_chip.chip()
-    panel_knobs = (*CONTROLS, ("dt_delay", "DELAY"))
+    panel_knobs = CONTROLS
     panel_keys = (*[key for key, *_ in panel_knobs], *[key for key, _ in BUTTONS])
     panel_pins = [pcb.Pin(key, "state", signal) for key in panel_keys]
     clock = pcb.Chip("controller", "nodus",
-                     (*panel_pins, pcb.Pin("state", "out", STATE)),
+                     (*panel_pins, pcb.Pin("state", "out", STATE),
+                      pcb.Pin("step_in", "in", DT_LINK), pcb.Pin("metrics_out", "out", DT_LINK)),
                      source=CONTROL_TOOL)
     ports = [pcb.Connector("state", "controller.state", _fiber(mesh, "state", -.114, y, depth), "lc-simplex")]
+    ports.extend(
+        pcb.Connector(pin, "controller."+pin, _fiber(mesh, pin, x, y, depth), "lc-simplex")
+        for pin, x in (("step_in", -.04), ("metrics_out", .03))
+    )
     for i, (key, label, *_limits) in enumerate(panel_knobs):
         if key == "particle_scene":
             x, cy = .171, y+.040
-        elif key == "dt_delay":
-            x, cy = -.194, y+.036
-        elif key in ("dt_window", "dt_max_step"):
-            x, cy = (-.194 if key == "dt_window" else .194), y-.013
         elif i < len(STRAND_CONTROLS):
             x, cy = -.156 + .071*(i % 5), y+.040-.044*(i//5)
         else:
@@ -139,10 +146,51 @@ def geometry(depth):
                                           units=GEOMETRY_UNITS, depth=depth, rated_w=12)
     _legend(mesh, "legend", "SLIME GEOMETRY", -.157, y-.004, face, .005)
     chip = pcb.Chip("geometry", "nodus",
-                    (pcb.Pin("state", "in", STATE), pcb.Pin("scene", "out", GEOMETRY)), source=GEOMETRY_TOOL)
-    design = pcb.Machine(name, [pcb.Board("main", [chip])], [
-        pcb.Connector(key, "geometry."+key, _fiber(mesh, key, x, y, depth), "lc-simplex")
-        for key, x in (("state", -.10), ("scene", .10))
-    ])
+                    (pcb.Pin("state", "in", STATE), pcb.Pin("scene", "out", GEOMETRY),
+                     pcb.Pin("rendered_frame", "in", FRAME_DESCRIPTOR), pcb.Pin("video_out", "out", FRAME_DESCRIPTOR)),
+                    source=GEOMETRY_TOOL)
+    ports = [pcb.Connector(key, "geometry."+key, _fiber(mesh, key, x, y, depth), "lc-simplex")
+             for key, x in (("state", -.10), ("scene", .10))]
+    dvi = connectors.dvi_d_panel(f"{name}.video",(.046,y,-depth),(0,0,-1),(0,1,0))
+    dvi[2].attributes.update(timing_slime_dvi="out",face_normal=[0,0,-1])
+    mesh.parts.extend(dvi)
+    ports.append(pcb.Connector("video", "geometry.video_out", dvi[2].identity, "dvi-d"))
+    design = pcb.Machine(name, [pcb.Board("main", [chip])], ports)
     _board(mesh, design, y)
+    return mesh, design
+
+
+def dt_system(depth):
+    import timing_card
+
+    mesh, (_, y), face = rack.rack_chassis(
+        DT_NAME, "DT System", "Managed time controller for an attached law machine.",
+        units=DT_UNITS, depth=depth, rated_w=12)
+    _legend(mesh, "legend", "DT SYSTEM", -.166, y+.018, face, .005)
+    knobs = (*((key, label) for key, label, *_ in TIMING_CONTROLS), ("dt_delay", "DELAY"))
+    control_signal = pcb.Signal("f64", 1, 1, 60, "DT panel setting")
+    chip = pcb.Chip("timing", "nodus",
+                    (pcb.Pin("step_out", "out", DT_LINK), pcb.Pin("metrics_in", "in", DT_LINK),
+                     *(pcb.Pin(key, "state", control_signal) for key, _ in knobs)), source=DT_PANEL,
+                    settings={"xtal": True, "clock": "16 MHz"})
+    ports = [
+        pcb.Connector(pin, "timing."+pin, _fiber(mesh, pin, x, y, depth, delay_frames=int(pin == "metrics_in")),
+                      "lc-simplex")
+        for pin, x in (("step_out", -.04), ("metrics_in", .03))
+    ]
+    for (key, label), x in zip(knobs, (-.048, .041, .130)):
+        parts, lines = lab.knob(DT_NAME, key, x, y-.002, face+.0006,
+                              {"control_pointer":f"{DT_NAME}.pointer_{key}", "setting":key,
+                               "control_label":label, "control_role":"knob"})
+        mesh.parts.extend(parts)
+        mesh.lines.extend(lines)
+        ports.append(pcb.Connector(key, "timing."+key, parts[0].identity, "panel-control"))
+        _legend(mesh, key+"_label", label, x-.012, y-.026, face)
+    design = pcb.Machine(DT_NAME, [pcb.Board("main", [chip])], ports)
+    _board(mesh, design, y)
+    gate = timing_card.machine(crystal_hz=16_000_000)
+    parts = board_layout.board_mesh(timing_card.layout(gate), f"{DT_NAME}.room_timing",
+                                   (.026,y+.006,-.201), (1,0,0), (0,0,1))
+    parts[0].attributes.update(pcb_machine=asdict(gate), room_timing_card=True)
+    mesh.parts.extend(parts)
     return mesh, design

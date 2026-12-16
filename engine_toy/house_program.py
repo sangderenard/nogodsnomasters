@@ -84,7 +84,7 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
     if lab_front>front:
         from blueprint_machine import blueprint_machine, ceiling_projector, projection_wall
         from fabricator import bench_printer
-        from house_compute import compute_rack
+        from house_compute import compute_rack, timing_rack
         from house_resident import resident_rack
         from learning_rack import learning_rack
         from sheet_metal_parts import brake_station, cutting_station, tone_cover_for_pickup
@@ -109,6 +109,7 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
                    cut.workpiece.blank.pattern.part.startswith("geometry-filter.") for cut in sheet_panels or ())),
                    (resident_x,0,resident_z)),
                Placement("compute_rack",compute_rack(power_drop=height),(compute_x,0,compute_z)),
+               Placement("timing_rack",timing_rack(power_drop=height),(right*.50,0,compute_z)),
                Placement("learning_rack",learning_rack(power_drop=height),
                          (right*.36,0,lab_front-1.68)),
                Placement("blueprint_machine",blueprint_machine(),(right*.52,0,lab_front-.64),yaw(math.pi)),
@@ -207,8 +208,19 @@ def office_furnishings(width,back,front):
 
 
 def wall_clock():
+    from dataclasses import asdict
+    import pcb
+
     clock = _machine("wall-clock","House clock","Opens the house canvas and its timing controls.")
+    position = pcb.Signal("i64", rate_hz=60., meaning="Player place index")
+    seconds = pcb.Signal("f64", rate_hz=60., meaning="Room realtime")
+    controller = pcb.Chip("clock", "nodus", (
+        pcb.Pin("player_place", "in", position), pcb.Pin("room_realtime", "out", seconds),
+    ), source="nodus.studio.house_clock")
+    circuit = pcb.Machine("house-clock", [pcb.Board("main", [controller])])
     clock.parts.extend((
+        _box("wall-clock.main", (-.054,-.042,.014), (.054,.042,.016),
+             "fr4-laminate", role="circuit-board", pcb_machine=asdict(circuit)),
         cbin._lathe("wall-clock.case",(0,0,0),(0,0,1),
                     [(0,0),(0,.166),(.032,.166),(.037,.154),(.037,0)],
                     "studio-oak",segments=64),

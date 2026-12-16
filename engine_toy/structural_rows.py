@@ -8,6 +8,10 @@ The separate breakage card advances a retained damage fraction when the
 member is overloaded. The host applies any resulting geometry change.
 """
 
+from pathlib import Path
+import subprocess
+import sys
+
 import pcb
 from hot_light_rows import write_machine_table, write_row_request
 
@@ -67,6 +71,13 @@ def board(stage):
 def row_request(stage, directory, *, batch=1, turing_root=None):
     return write_row_request(f"structure_{stage}_row", SOURCES[stage], INPUTS[stage], OUTPUTS[stage],
                              batch, directory, turing_root=turing_root)
+
+
+def factory_product(stage, directory, nodus_root, turing_root):
+    request = row_request(stage, directory, turing_root=turing_root)
+    compiler = Path(nodus_root).resolve() / "tools" / "turing_row_tool_compiler.py"
+    subprocess.run([sys.executable, "-B", str(compiler), "--request", str(request)], check=True)
+    return request.parent / "product"
 
 
 def socket_table(stage, design, directory):

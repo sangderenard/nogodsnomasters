@@ -125,7 +125,7 @@ def phong_renderer():
     _socket(mesh,"image_2",(-.123,cy,-DEPTH))
     slime_in = slime_machine._fiber(mesh,"slime_scene",.024,cy-.037,DEPTH)
     slime_out = cbin.dvi_d_panel(f"{name}.slime_video",(-.016,cy+.052,-DEPTH),(0,0,-1),(0,1,0))
-    slime_out[2].attributes.update(slime_dvi="out",face_normal=[0,0,-1])
+    slime_out[2].attributes.update(face_normal=[0,0,-1])
     mesh.parts.extend(slime_out)
     recorder_out = cbin.dvi_d_panel(f"{name}.vcr_video",(.051,cy+.052,-DEPTH),(0,0,-1),(0,1,0))
     recorder_out[2].attributes.update(lab_vcr_dvi="out",face_normal=[0,0,-1])
@@ -185,20 +185,24 @@ LAB_VCR_UNITS = 2
 LAB_TV_PIXELS = (640, 360)
 
 
-def video_mixer():
+def video_mixer(*, relay=False):
     import lab_instrument as lab
     import server_parts
     from video_buffer import FRAME_DESCRIPTOR, buffer_board, matrix_board
 
-    name = "video-mixer"
-    mesh, (_, cy), face = rack.rack_chassis(name, "Video Mixer", "Independent Screen, Projector and TV routing.",
-                                            units=VIDEO_MIXER_UNITS, depth=DEPTH, rated_w=18)
-    mesh.parts.append(server_parts._label(f"{name}.legend","VIDEO MIXER",-.065,cy+.029,face+.001,.005))
-    for key, label, x, positions in (
+    name = "dt-video-mixer" if relay else "video-mixer"
+    title = "DT Video Mixer" if relay else "Video Mixer"
+    mesh, (_, cy), face = rack.rack_chassis(name, title, "Selects the routed video feed.",
+                                           units=VIDEO_MIXER_UNITS, depth=DEPTH, rated_w=18)
+    mesh.parts.append(server_parts._label(f"{name}.legend",title.upper(),-.065,cy+.029,face+.001,.005))
+    routes = (
         ("shell_source", "SCREEN", -.157, ("Player","Studio","Map","Slime")),
         ("projector_source", "PROJECTOR", -.030, ("Player","Studio","Map","Slime","Blueprint")),
         ("tv_source", "TV", .103, ("Player","Studio","Map","Slime","Off")),
-    ):
+    )
+    if relay:
+        routes = (("dt_output_source", "OUTPUT", -.135, ("Slime","Aux","Off")),)
+    for key, label, x, positions in routes:
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"control_label":label,
                  "control_role":"switch","control_positions":list(positions)}
         parts, lines = lab.knob(name,key,x,cy,face+.0006,attrs)
@@ -209,26 +213,37 @@ def video_mixer():
             at = x+.032+(i%2)*.032
             mesh.parts.append(server_parts._label(f"{name}.{key}_{i}",position.upper(),at,cy-.009*(i//2),
                                                  face+.001,.0019))
-    matrix = matrix_board(name)
-    tv_dvi = cbin.dvi_d_panel(f"{name}.tv_video",(.069,cy,-DEPTH),(0,0,-1),(0,1,0))
-    tv_dvi[2].attributes.update(lab_tv_dvi="out",face_normal=[0,0,-1])
-    mesh.parts.extend(tv_dvi)
-    dvi_parts = cbin.dvi_d_panel(f"{name}.projector_video",(.13,cy,-DEPTH),(0,0,-1),(0,1,0))
-    dvi_parts[2].attributes.update(live_video_direction="out",face_normal=[0,0,-1])
-    mesh.parts.extend(dvi_parts)
-    dvi_input = cbin.dvi_d_panel(f"{name}.map_video",(.006,cy,-DEPTH),(0,0,-1),(0,1,0))
-    dvi_input[2].attributes.update(map_console_dvi="in",face_normal=[0,0,-1])
-    mesh.parts.extend(dvi_input)
-    slime_dvi = cbin.dvi_d_panel(f"{name}.slime_video",(-.115,cy,-DEPTH),(0,0,-1),(0,1,0))
-    slime_dvi[2].attributes.update(slime_dvi="in",face_normal=[0,0,-1])
-    mesh.parts.extend(slime_dvi)
+    matrix = matrix_board(name, relay=relay)
+    if relay:
+        for contact, x, tags in (
+            ("player_video", -.115, {"timing_slime_dvi":"in"}),
+            ("studio_video", -.005, {}),
+            ("shell_video", .115, {"slime_dvi":"out"}),
+        ):
+            plugs = cbin.dvi_d_panel(f"{name}.{contact}",(x,cy,-DEPTH),(0,0,-1),(0,1,0))
+            plugs[2].attributes.update(face_normal=[0,0,-1], **tags)
+            mesh.parts.extend(plugs)
+    else:
+        tv_dvi = cbin.dvi_d_panel(f"{name}.tv_video",(.069,cy,-DEPTH),(0,0,-1),(0,1,0))
+        tv_dvi[2].attributes.update(lab_tv_dvi="out",face_normal=[0,0,-1])
+        mesh.parts.extend(tv_dvi)
+        dvi_parts = cbin.dvi_d_panel(f"{name}.projector_video",(.13,cy,-DEPTH),(0,0,-1),(0,1,0))
+        dvi_parts[2].attributes.update(live_video_direction="out",face_normal=[0,0,-1])
+        mesh.parts.extend(dvi_parts)
+        dvi_input = cbin.dvi_d_panel(f"{name}.map_video",(.006,cy,-DEPTH),(0,0,-1),(0,1,0))
+        dvi_input[2].attributes.update(map_console_dvi="in",face_normal=[0,0,-1])
+        mesh.parts.extend(dvi_input)
+        slime_dvi = cbin.dvi_d_panel(f"{name}.slime_video",(-.115,cy,-DEPTH),(0,0,-1),(0,1,0))
+        slime_dvi[2].attributes.update(slime_dvi="in",face_normal=[0,0,-1])
+        mesh.parts.extend(slime_dvi)
     mesh.parts.append(_box(f"{name}.main",(-.145,cy-.018,-.18),(.14,cy-.015,-.065),
-                           "fr4-laminate",role="circuit-board",pcb_machine=asdict(matrix)))
-    for index, feed in enumerate(("player","studio","map","slime")):
+                           "fr4-laminate",role="circuit-board",pcb_machine=asdict(matrix),timing_video_matrix=relay))
+    feeds = ("player","studio") if relay else ("player","studio","map","slime")
+    for index, feed in enumerate(feeds):
         buffer = buffer_board(signal=FRAME_DESCRIPTOR)
         x = -.144+.064*index
         mesh.parts.append(_box(f"{name}.buffer_{feed}",(x,cy-.005,-.17),(x+.054,cy-.002,-.105),
-                               "fr4-laminate", role="circuit-board",pcb_machine=asdict(buffer),video_feed=feed))
+                               "fr4-laminate", role="circuit-board",pcb_machine=asdict(buffer),**({"timing_video_feed":feed} if relay else {"video_feed":feed})))
     return mesh
 
 
@@ -476,6 +491,36 @@ def light_machine():
     return mesh, design
 
 
+def _rack_fiber_cords(doc, fifos, *, identity, title, contract, skip=None):
+    ends = {(node.get("compute_fiber_owner", node["placement"]), node["compute_fiber_port"]): node
+            for node in doc["nodes"] if node.get("compute_fiber_port")}
+    harness = _machine(identity, title, "Point-to-point optical links inside the rack.")
+    for lane, fifo in enumerate(fifos):
+        if fifo.writer == skip:
+            continue
+        writer = ends[tuple(fifo.writer.split("."))]
+        reader = ends[tuple(fifo.reader.split("."))]
+        a, b = (np.asarray(end["reference_position"], dtype=float) for end in (writer, reader))
+        name = f"link_{lane+1}"
+        for side, at, end in (("a",a,writer),("b",b,reader)):
+            plug = cbin.lc_plug(f"{name}.{side}", at, (0,0,-1), (0,1,0))
+            plug[0].attributes.update(connected_to=end["identity"], direction=[0,0,-1],
+                                      service_connector="lc-plug")
+            for part in plug:
+                part.attributes["service_cable"] = name
+            harness.parts.extend(plug)
+        reach = .064 + .011*lane
+        route = cable_factory._fillet([
+            a-(0.,0.,.027), a-(0.,0.,reach), b-(0.,0.,reach), b-(0.,0.,.027)], .023)
+        wire = {"from":writer["identity"], "to":reader["identity"], "slots":fifo.slots,
+                "keep":fifo.keep, "medium":CONNECTOR, "wire":"abstract-tensor"}
+        if reader.get("delay_frames"):
+            wire["delay_frames"] = reader["delay_frames"]
+        harness.parts.append(cbin._tube(name, route, .0023, "fibre-aqua", role="compute-optical-fiber",
+            home_module=CONNECTOR, service_cable=name, **{contract:wire}))
+    return Placement(identity, harness, (0.,0.,0.))
+
+
 def compute_rack(gpu_count=3, *, power_drop=None):
     if not 0 <= gpu_count <= 6:
         raise ValueError("The library panel has six GPU fiber pairs")
@@ -500,8 +545,6 @@ def compute_rack(gpu_count=3, *, power_drop=None):
     mixer = video_mixer()
     tv = lab_tv()
     vcr = lab_vcr()
-    slime, slime_board = slime_machine.core(DEPTH)
-    slime_geo, slime_geo_board = slime_machine.geometry(DEPTH)
     light, light_board = light_machine()
     panel, panel_board = light_controls.panel(DEPTH)
     hdr, hdr_board = hdr_processor()
@@ -514,54 +557,50 @@ def compute_rack(gpu_count=3, *, power_drop=None):
     for tag, board in workers:
         fibers.extend((pcb.Cable(f"tensor_library.{tag}_work", f"{board.name}.work", slots=4),
                        pcb.Cable(f"{board.name}.completed", f"tensor_library.{tag}_completed", slots=4)))
-    slime_fibers = [pcb.Cable("slime-core.state", "slime-geometry.state", slots=2),
-                    pcb.Cable("slime-geometry.scene", "phong-renderer.slime_scene", slots=2)]
     control_cable = pcb.Cable(f"{light_controls.NAME}.controls", "light.controls", slots=4)
     bench = pcb.Bench([library_board, *(board for _, board in workers), phong_board, light_board, panel_board,
-                       hdr_board, *monitor_boards, slime_board, slime_geo_board],
-                      [*fibers,*slime_fibers,control_cable])
+                       hdr_board, *monitor_boards], [*fibers,control_cable])
     plan = pcb.plan(bench)
 
     def cords(doc):
-        ends = {(row.get("compute_fiber_owner", row["placement"]), row["compute_fiber_port"]): row
-                for row in doc["nodes"] if row.get("compute_fiber_port")}
-        harness = _machine("compute-links", "Compute optical links", "Dedicated optical fibers for tensor dispatch.")
-        for lane, fifo in enumerate(plan.fifos):
-            if fifo.writer == control_cable.writer:
-                panel_cord = light_controls.harness(doc,fifo)
-                continue
-            writer = ends[tuple(fifo.writer.split("."))]
-            reader = ends[tuple(fifo.reader.split("."))]
-            a, b = (np.asarray(end["reference_position"], dtype=float)
-                    for end in (writer, reader))
-            name = f"link_{lane+1}"
-            for side, at, end in (("a",a,writer),("b",b,reader)):
-                plug = cbin.lc_plug(f"{name}.{side}", at, (0,0,-1), (0,1,0))
-                plug[0].attributes.update(connected_to=end["identity"], direction=[0,0,-1],
-                                          service_connector="lc-plug")
-                for part in plug:
-                    part.attributes["service_cable"] = name
-                harness.parts.extend(plug)
-            reach = .064 + .011*lane
-            route = cable_factory._fillet([
-                a-(0., 0., .027), a-(0., 0., reach), b-(0., 0., reach), b-(0., 0., .027)], .023)
-            harness.parts.append(cbin._tube(name, route, .0023, "fibre-aqua", role="compute-optical-fiber",
-                home_module=CONNECTOR, service_cable=name, **{("slime_fifo" if fifo.writer.startswith("slime-") else "compute_fifo"): {
-                    "from": writer["identity"], "to": reader["identity"],
-                    "slots": fifo.slots, "keep": fifo.keep, "medium": "lc-simplex", "wire": "abstract-tensor"}}))
-        return [Placement("compute_links", harness, (0., 0., 0.)),
-                Placement("light_controls_link", panel_cord, (0., 0., 0.))]
+        optical = _rack_fiber_cords(doc, plan.fifos, identity="compute_links", title="Compute optical links",
+                                    contract="compute_fifo", skip=control_cable.writer)
+        panel = next(fifo for fifo in plan.fifos if fifo.writer == control_cable.writer)
+        return [optical, Placement("light_controls_link", light_controls.harness(doc, panel), (0.,0.,0.))]
 
     return crt_bench.racked_bench(
         "house-compute-rack", "Laboratory compute rack", "Addressed tensor state and native job workers.",
-        5+LAB_TV_UNITS+LAB_VCR_UNITS+slime_machine.CORE_UNITS+slime_machine.GEOMETRY_UNITS+LIGHT_UNITS+PHONG_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
+        5+LAB_TV_UNITS+LAB_VCR_UNITS+LIGHT_UNITS+PHONG_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
         [[(board.name, gpu)] for gpu, board in gpus] +
         [[("cpu_worker", cpu)], [("tensor_library", library)], [("phong-renderer",phong)], [("video-mixer",mixer)],
-         [("slime-core",slime)], [("slime-geometry",slime_geo)], [("lab-tv",tv)], [("lab-vcr",vcr)],
+         [("lab-tv",tv)], [("lab-vcr",vcr)],
          [("light",light)], [(light_controls.NAME,panel)], [("hdr",hdr)],
          [("hdr_monitors",monitors)]], [],
         rack_style="open", keep_order=True, extras=cords, power_drop=power_drop, aux_strips=("wall",),
-        aux_loads={"video-mixer":0,"slime-core":0,"slime-geometry":0,"lab-tv":0,"lab-vcr":0})
+        aux_loads={"video-mixer":0,"lab-tv":0,"lab-vcr":0})
+
+
+def timing_rack(*, power_drop=None):
+    dt, dt_board = slime_machine.dt_system(DEPTH)
+    slime, slime_board = slime_machine.core(DEPTH)
+    geometry, geometry_board = slime_machine.geometry(DEPTH)
+    mixer = video_mixer(relay=True)
+    plan = pcb.plan(pcb.Bench([dt_board, slime_board, geometry_board], [
+        pcb.Cable("slime-core.state", "slime-geometry.state", slots=2),
+        pcb.Cable("dt-system.step_out", "slime-core.step_in", slots=4),
+        pcb.Cable("slime-core.metrics_out", "dt-system.metrics_in", slots=4),
+    ]))
+
+    def cords(doc):
+        return [_rack_fiber_cords(doc, plan.fifos, identity="timing_links",
+                                  title="Timing rack optical links",contract="slime_fifo")]
+
+    return crt_bench.racked_bench(
+        "house-timing-rack", "Laboratory DT rack", "Managed time, attached laws and a local video mixer.",
+        4 + slime_machine.DT_UNITS + slime_machine.CORE_UNITS + slime_machine.GEOMETRY_UNITS + VIDEO_MIXER_UNITS,
+        [[("dt-system",dt)], [("slime-core",slime)], [("slime-geometry",geometry)], [("dt-video-mixer",mixer)]],
+        [], rack_style="open", keep_order=True, extras=cords, power_drop=power_drop, aux_strips=("wall",),
+        aux_loads={"dt-system":0,"slime-core":0,"slime-geometry":0,"dt-video-mixer":0})
 
 
 def installed_compute(graph):
@@ -573,7 +612,7 @@ def installed_compute(graph):
     for node in graph["nodes"]:
         identity = node["identity"]
         board = node.get("pcb_machine")
-        if board and board["name"] == "video-matrix":
+        if board and board["name"] == "video-matrix" and not node.get("timing_video_matrix"):
             matrix = identity
         if feed := node.get("video_feed"):
             video_buffers[feed] = {"board": identity, "circuit": board}
@@ -599,6 +638,12 @@ def installed_compute(graph):
     if slime:
         if core := slime.get("slime-core"):
             slime["circuit"] = next(node["pcb_machine"] for node in graph["nodes"] if node["identity"] == core)
+        slime["rack"] = slime["dt-system"].rsplit("/",2)[0]
+        slime["mixer"], = (node["identity"] for node in graph["nodes"] if node.get("timing_video_matrix"))
+        slime["buffers"] = {node["timing_video_feed"]:node["identity"]
+                             for node in graph["nodes"] if node.get("timing_video_feed")}
+        slime["video"] = next(({"jacket":node["identity"],**node["timing_slime_video"]}
+                                for node in graph["nodes"] if node.get("timing_slime_video")), None)
         slime["links"] = [{"jacket":node["identity"], **node["slime_fifo"]}
                           for node in graph["nodes"] if node.get("slime_fifo")]
     tv_video = next(({"jacket":node["identity"],**node["lab_tv_video"]}

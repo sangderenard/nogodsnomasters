@@ -56,12 +56,8 @@ def conductors(pin: pcb.Pin):
 
 
 def _clock_owner(board: pcb.Board):
-    chips = [c for c in board.chips if c.kind in PROGRAMMED]
-    flagged = [c for c in chips if c.settings.get("xtal")]
-    if flagged:
-        return flagged[0]
-    py = [c for c in chips if c.kind == "python"]
-    return (py or chips or [None])[0]
+    return next((chip for chip in board.chips
+                 if chip.kind in PROGRAMMED and chip.settings.get("xtal")), None)
 
 
 def chip_package(chip: pcb.Chip, owner: bool, shown=frozenset()):
@@ -181,6 +177,14 @@ def design(machine: pcb.Machine, board_name: str, *, title=""):
             if c is not owner and (c.name, "CLKIN") in pad_of:
                 ref, pad = pad_of[(c.name, "CLKIN")]
                 net("XTAL2", ref, pad)                        # the oscillator's output drives the other clocks
+    else:
+        clocks = [pad_of[(chip.name, "CLKIN")] for chip in board.chips if chip.kind in PROGRAMMED]
+        if clocks:
+            comps.append(bl.Component("J_CLK", bl.idc(2), "CLOCK INPUT", None, kind="header"))
+            net("CLKIN", "J_CLK", 1)
+            net("GND", "J_CLK", 2)
+            for ref, pad in clocks:
+                net("CLKIN", ref, pad)
     bulk = f"C{len(board.chips) + 3}"
     comps.append(bl.Component(bulk, bl.radial(), "10uF", None, kind="capacitor"))
     net("VCC", bulk, 1)

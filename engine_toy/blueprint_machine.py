@@ -168,6 +168,15 @@ def blueprint_machine():
         machine.parts.extend((*socket, *card, print_labels.decal(
             f"{prefix}.label", stage.upper(), (x,.983,.317), (1,0,0), (0,0,1), .009, ink="pad-white")))
         machine.lines.append(_contact(f"{prefix}.carrier_mount", panel.identity, carrier.identity))
+        if stage in ("integrity", "breakage"):
+            import board_layout
+            import timing_card
+
+            timer = timing_card.machine(crystal_hz=16_000_000)
+            parts = board_layout.board_mesh(timing_card.layout(timer), f"{name}.timer_{stage}",
+                                           (x-.04,.585,-.281), (1,0,0), (0,0,1))
+            parts[0].attributes.update(pcb_machine=asdict(timer), structural_timer=stage, period_s=10.)
+            machine.parts.extend(parts)
     return machine
 
 
@@ -383,7 +392,9 @@ def install_projection_cable(document):
     _install_dvi(document,"live_video_direction","live_projection_cable","live_projection_video","Live DVI-D cable")
     _install_dvi(document,"map_console_dvi","map_console_dvi","map_console_video","Map Console DVI-D cable",
                  rack_run=True)
-    _install_dvi(document,"slime_dvi","slime_dvi","slime_video","Slime Phong DVI-D cable", rack_run=True,
+    _install_dvi(document,"timing_slime_dvi","timing_slime_dvi","timing_slime_video",
+                 "Slime to DT mixer DVI-D cable", rack_run=True, pixels=(640,360))
+    _install_dvi(document,"slime_dvi","slime_dvi","slime_video","DT mixer to house mixer DVI-D cable", rack_run=True,
                  pixels=(640,360))
     _install_dvi(document,"lab_tv_dvi","lab_tv_dvi","lab_tv_video","Lab TV DVI-D cable", rack_run=True,
                  pixels=(640,360))

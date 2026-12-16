@@ -1045,7 +1045,8 @@ def _part_mesh(c: Component, identity, at, u, v, n):
         return out
     if fp.startswith("Crystal"):
         return [cbin._box(name, at(x, y, 0.00175), (0.0055, 0.0023, 0.00175), np.array([cu, cv, n]),
-                          "nickel-plate", role="pcb-component", component=c.value)]
+                          "nickel-plate", role="pcb-component", component=c.value,
+                          timing_crystal={"reference": c.ref, "frequency": c.value})]
     if fp.startswith("RJ45"):
         hw, hh = c.footprint.body
         h = c.footprint.height * 1e-3
