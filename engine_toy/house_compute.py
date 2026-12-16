@@ -106,7 +106,7 @@ def phong_renderer():
         ("coverage","SHADOWS",-.074,("FAST","FULL"),("Fast","Full")),
         ("softness","SHADOW FILTER",0.,("HARD","SOFT"),()),
         ("aa","ANTIALIASING",.074,("OFF","8X"),("Off","2x","4x","8x")),
-        ("renderer","RENDERER",.148,("SDL","LIB"),("SDL","Phong","Library")),
+        ("renderer","RENDERER",.148,("SDL","LIB"),("SDL","Library")),
     ):
         positions = {"control_positions":list(detents)} if detents else {}
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"law_column":key,
