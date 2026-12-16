@@ -253,6 +253,11 @@ class Design:
     def layers(self):
         return 2 + len(self.planes)
 
+    @property
+    def placement_components(self):
+        """The parts picked from stock. Mounting holes and edge fingers are made on the board itself."""
+        return [c for c in self.components if c.kind != "mount-hole" and not c.edge]
+
 
 def _pad_xy(c: Component, pad: Pad):
     a = np.radians(c.rot)
@@ -662,12 +667,16 @@ def silk_text(text, x, y, height):
 
 
 def silk(job: Job):
-    """[(text, x, y, height)]: each component's reference over its outline, the title along the top edge."""
+    """[(text, x, y, height)]: component references and the title along the top edge."""
     d = job.design
     out = []
     for c in d.components:
-        w, h = _extent(c)
-        out.append((c.ref, c.at[0], c.at[1] + h + 1.2, 1.0))
+        _, half_h = _extent(c)
+        height = 1.0
+        y = c.at[1] + half_h + 1.2
+        if y + height / 2 > d.height:
+            y = c.at[1] - half_h - 1.2
+        out.append((c.ref, c.at[0], y, height))
     if d.title:
         out.append((d.title, 0.5 * d.width, d.height - 2.2, 1.4))
     return out
@@ -761,14 +770,14 @@ def centroid(job: Job):
     f = io.StringIO()
     w = csv.writer(f)
     w.writerow(["Ref", "Val", "Package", "PosX", "PosY", "Rot", "Side"])
-    for c in job.design.components:
+    for c in job.design.placement_components:
         w.writerow([c.ref, c.value, c.footprint.name, f"{c.at[0]:.4f}", f"{c.at[1]:.4f}", f"{c.rot:.1f}", c.side])
     return f.getvalue()
 
 
 def bom(job: Job):
     groups = {}
-    for c in job.design.components:
+    for c in job.design.placement_components:
         groups.setdefault((c.value, c.footprint.name, c.kind), []).append(c.ref)
     f = io.StringIO()
     w = csv.writer(f)
@@ -788,7 +797,7 @@ def write(job: Job, directory):
     for net, k in sorted(getattr(job.design, "planes", {}).items(), key=lambda kv: kv[1]):
         files[f"{n}-In{k}_Cu.gbr"] = gerber_plane(job, net)
     for name, text in files.items():
-        with open(os.path.join(directory, name), "w") as fh:
+        with open(os.path.join(directory, name), "w", newline="") as fh:
             fh.write(text)
     return list(files)
 

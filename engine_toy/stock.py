@@ -61,7 +61,7 @@ class Stock:
         nothing holds as {footprint name: None}."""
         need = {}
         short = {}
-        for c in design.components:
+        for c in design.placement_components:
             key = key_of(c.footprint.name)
             if key is None or key not in self.items:
                 short[c.footprint.name] = None

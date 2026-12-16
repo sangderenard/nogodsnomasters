@@ -8,7 +8,7 @@ Every chip on a pcb.Board becomes a part the fabricator can build with:
   addresses, a clock (the crystal's two pins on the chip that owns it, CLK in on the rest), GND at pin n/2 and VCC
   at pin n. Its top marking is its kind and name.
 * a memory chip is its declared part's real package and pinout (a 23LC1024 SPI SRAM: DIP-8).
-* a machine connector on the board is its jack (an RJ45 with magnetics for kind "rj45").
+* an RJ45 machine connector gets its own jack with magnetics; other machine connectors land on the I/O header.
 * each ribbon touching the board is an IDC box header, its conductors as pcb.Ribbon declares them.
 * pins nothing on the board writes or reads go to an I/O header (the panel's buttons and lamps, the motor drivers).
 * every chip gets a 100 nF decoupler; the board a 10 uF bulk capacitor and a power header; the clock-owning chip a
@@ -259,7 +259,7 @@ def design(machine: pcb.Machine, board_name: str, *, title=""):
                 net(c, ref, RJ45_PINS[c.rsplit("_", 1)[1]])
             for sh in ("SH1", "SH2"):
                 net("GND", ref, sh)
-        (written if chips[cc].pin(cp).direction == "in" else read).add((cc, cp))
+            (written if chips[cc].pin(cp).direction == "in" else read).add((cc, cp))
 
     # ---- what nothing on the board writes or reads: the I/O header (panel, motor drivers)
     loose = []

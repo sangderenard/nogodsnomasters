@@ -578,8 +578,8 @@ def python_row_descriptor(chip: Chip, machine_name: str, source_path: str) -> st
     lines = ["NODUSPYROW 2", "MODE INTERPRETED", f"TOOL_ID {q(f'chip.{machine_name}.{chip.name}')}",
              f"TOOL_NAME {q(f'{machine_name} {chip.name}')}", f"SOURCE {q(source_path)}",
              f"MODULE {q(module)}", f"CALLABLE {q(name)}"]
-    lines += [f"INPUT {q(n)} {t}" for n, t in ins]
-    lines += [f"OUTPUT {q(n)} {t}" for n, t in outs]
+    lines += [f"INPUT {q(n)} {t.lower()}" for n, t in ins]
+    lines += [f"OUTPUT {q(n)} {t.lower()}" for n, t in outs]
     return "\n".join(lines) + "\n"
 
 

@@ -23,6 +23,8 @@ The command line is built here; it runs only when the server is told it may (liv
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
 import shlex
 import shutil
@@ -645,7 +647,8 @@ def fab_job(store: Store, board: str):
     """A board's job from its files on the disk: vent and extract, expose, develop, etch, rinse and drain the
     board in the etcher, then place and solder each part in the pick-and-place file in the assembler."""
     base = f"/boards/{board}/"
-    pos = store.get(f"{base}{board}-pos.csv").splitlines()[1:]
+    pos = csv.reader(io.StringIO(store.get(f"{base}{board}-pos.csv")))
+    next(pos, None)
     out = [f"# {board}: from {base}", f"PUT etcher /job {base.rstrip('/')}", f"PUT assembler /job {base.rstrip('/')}",
            "PUT fume /controls/on 1", "PUT etcher /controls/vent 1", "PUT etcher /controls/temp 0.625"]
     for stage in ("expose", "develop", "etch", "rinse", "drain"):
@@ -657,8 +660,7 @@ def fab_job(store: Store, board: str):
             "# assembler: print the legend before any part stands in its way",
             "PUT assembler /controls/print 1", "WAIT assembler /indicators/print_lamp 0",
             "PUT assembler /controls/vent 1"]
-    for row in pos:
-        ref, value = row.split(",")[:2]
+    for ref, value, *_ in filter(None, pos):
         out += [f"# {ref} {value}", "PUT assembler /controls/pick 1", "WAIT assembler /indicators/pick_lamp 0",
                 "PUT assembler /controls/solder 1", "WAIT assembler /indicators/solder_lamp 0"]
     out += ["PUT assembler /controls/vent 0", "PUT fume /controls/on 0"]

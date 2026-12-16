@@ -89,6 +89,17 @@ def test_the_studio_set_reads_its_boards_off_its_meshes():
         assert dip.attributes["control_value"] + 1 == chan
 
 
+def test_the_distributor_panel_signals_reach_the_main_boards_io_header():
+    import board_from_pcb
+    import pcb_studio
+
+    bench, _ = pcb_studio.bench()
+    distributor = next(machine for machine in bench.machines if machine.name == "dist")
+    design = board_from_pcb.design(distributor, "main")
+    for signal in {connector.pin for connector in distributor.connectors}:
+        assert {ref for ref, _ in design.nets[signal]} == {"U1", "J_IO"}
+
+
 def test_the_splitters_coefficients_are_compiled_rows_on_their_boards():
     """Every coefficient the band rows read comes from a compiled coefficient row on the machine's board (a nodus
     chip), not a python chip: the band splitter's edges, the FFT splitter's bin weights, the linear-phase
