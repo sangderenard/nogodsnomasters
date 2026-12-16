@@ -149,7 +149,7 @@ def bake_accordion(track):
         frames.append((quads + sign * VANE_OFFSET_M * normals[:, None, :]).reshape(-1, 3))
     corners = np.arange(track["vanes"] * 4, dtype=np.uint32).reshape(-1, 4)
     triangles = np.concatenate((corners[:, [0, 1, 2]], corners[:, [0, 2, 3]]))
-    return np.asarray(frames, dtype="<f8"), triangles
+    return np.asarray(frames, dtype=np.float32), triangles
 
 
 def accordion_door(m, xa, xb, spring, arch_y, arch_x, *, opened=True, vanes=VANES):
