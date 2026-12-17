@@ -53,6 +53,10 @@ class GeneratorHeadSpec:
         return self.rated_phase_v / self.synchronous_omega
 
     @property
+    def rated_line_v(self) -> float:
+        return 2.0 * self.rated_phase_v * math.sin(math.radians(self.phase_separation_deg) / 2.0)
+
+    @property
     def winding_ohm(self) -> float:
         # at rated output and rated volts each phase carries rated_w/phases;
         # its copper loss is copper_loss_frac of that

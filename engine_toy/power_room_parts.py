@@ -156,16 +156,21 @@ def inverter_charger():
 
 
 #: the generator's engine, from the engine catalogue (engines.py), and where its crank's centre sits in the frame
-GENERATOR_ENGINE = "genset-420cc-ohv-single"
+# the generator set: the 420 cc single with its own tank and its 5.5 kW split-phase head (engines.py)
+GENERATOR_ENGINE = "genset-420cc-ohv-single-5500w-split-phase"
 GENERATOR_ENGINE_AT = (-0.12, 0.21, 0.0)
 
 
 def generator():
-    """A 5.5 kW open-frame generator: the engine sim's 420 cc OHV single (`genset-420cc-ohv-single`, its
-    flyweight governor holding 3600 rpm) seated in the frame as an engine bay, a two-pole alternator on its crank
-    flange, the fuel tank across the top, the starting battery, and the panel. The machine loads the engine's crank
-    through EngineCycleSim.external_crank_torque_nm (engine_bay.shaft_load_nm)."""
+    """A 5.5 kW open-frame generator: Engine Sim's generator set (`GENERATOR_ENGINE`, its flyweight governor
+    holding 3600 rpm) seated in the frame as an engine bay, its two-pole split-phase head on the crank flange, its
+    fuel tank across the top, the starting battery, and the panel. The load the house asks of the head is the
+    crank's load inside Engine Sim (generator_head.py); the panel's card runs it (generator_engine_chip.py)."""
     import engine_bay
+    from engines import get
+
+    genset = get(GENERATOR_ENGINE)
+    head = genset.generator_head
     ident = "generator"
     m = _machine(ident, "Portable generator", "A 5.5 kW open-frame generator: a 420 cc OHV single held at 3600 rpm "
                                               "by its governor, driving a two-pole alternator; the panel with the "
@@ -199,8 +204,8 @@ def generator():
     # the alternator on the crank flange (over the engine's bellhousing), its end bell vented
     m.parts.append(_drum(f"{ident}.alternator", (ex + 0.27, ey, ez), (1.0, 0.0, 0.0), 0.13, 0.20,
                          "cable-band-red", role="alternator",
-                         alternator={"poles": 2, "rated_w": 5500, "volts": 240, "efficiency": 0.88,
-                                     "engine": GENERATOR_ENGINE}))
+                         alternator={"poles": head.poles, "rated_w": head.rated_w, "volts": head.rated_line_v,
+                                     "phases": head.phases, "engine": GENERATOR_ENGINE}))
     m.parts.append(_drum(f"{ident}.end_bell", (ex + 0.47, ey, ez), (1.0, 0.0, 0.0), 0.11, 0.03, "aluminium"))
     for k in range(6):
         a = k * math.pi / 3
@@ -208,7 +213,7 @@ def generator():
                             (0.002, 0.012, 0.012), "black_matte_paint"))
     # the fuel tank across the top, its cap and gauge
     m.parts.append(cbin._box(f"{ident}.tank", (-0.04, H - 0.085, 0.0), (0.32, 0.07, 0.22), AX, "cable-band-red",
-                             role="fuel-tank", fuel={"litres": 25.0, "feeds": f"{ident}.engine"}))
+                             role="fuel-tank", fuel={"litres": genset.fuel_delivery.tank_capacity_l, "feeds": f"{ident}.engine"}))
     m.parts.append(_drum(f"{ident}.cap", (0.12, H - 0.015, 0.06), (0.0, 1.0, 0.0), 0.03, 0.02, "black_matte_paint"))
     m.parts.append(_drum(f"{ident}.gauge", (-0.14, H - 0.015, 0.06), (0.0, 1.0, 0.0), 0.022, 0.004, "clear-glass"))
     # the starting battery on the cradle's far side

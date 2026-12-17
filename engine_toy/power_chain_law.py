@@ -46,7 +46,9 @@ LAW.let("gen_start", sp.Piecewise((1, ats_start | (s("ags_latch") > 0.5)), (0, T
 gen_running = sp.Piecewise((1, sp.Eq(s("gen_mode"), 1)),
                            (1, sp.Eq(s("gen_mode"), 2) & (ats_start | (s("ags_latch") > 0.5))), (0, True))
 LAW.let("gen_run", gen_running)
-gen_emf = s("gen_ke") * s("gen_rpm") * gen_running
+# the generator's volts are its head's, from Engine Sim on the panel's card (generator_engine_chip.py): the
+# terminal volts its windings hold at the speed the engine really turns, under the demand sent it below
+gen_emf = s("gen_v") * gen_running
 gen_ok = gen_emf > 108
 LAW.let("gen_ok_t_next", sp.Piecewise((s("gen_ok_t") + dt, gen_ok), (0, True)))
 bank_ok = s("bank_ocv") > s("bank_cutoff_v")
@@ -55,7 +57,7 @@ LAW.let("source_next", sp.Piecewise((0, utility_ok), (1, gen_ok & (s("gen_ok_t")
 src = s("source")
 emf = sp.Piecewise((s("utility_v"), sp.Eq(src, 0)), (gen_emf, sp.Eq(src, 1)),
                    (sp.Piecewise((s("inverter_v"), bank_ok), (0, True)), sp.Eq(src, 2)), (0, True))
-r_src = sp.Piecewise((s("utility_ohm"), sp.Eq(src, 0)), (s("gen_ohm"), sp.Eq(src, 1)),
+r_src = sp.Piecewise((s("utility_ohm"), sp.Eq(src, 0)), (0, sp.Eq(src, 1)),
                      (s("inverter_ohm"), True))
 y_load = s("load_w") / NOMINAL_V ** 2
 panel_v = emf / (1 + r_src * y_load)
@@ -80,26 +82,26 @@ for k, name in enumerate(("utility", "generator", "inverter")):
 
 # the utility's kWh meter: the energy drawn from the utility while it is the source (its register, kept in kWh)
 LAW.let("utility_kwh_next", s("utility_kwh") + sp.Piecewise((s("source_w") * dt / 3.6e6, sp.Eq(src, 0)), (0, True)))
-# the generator's engine is the engine sim's (engine_bay, `genset-420cc-ohv-single`): its crank speed is `gen_rpm`,
-# and the crank torque the alternator puts back on it is gen_shaft_nm (engine_bay.shaft_load_nm)
-LAW.let("gen_shaft_nm", sp.Piecewise((p_out / (s("gen_eff") * sp.Max(s("gen_rpm") * 2 * sp.pi / 60, 1)),
-                                      sp.Eq(src, 1)), (0, True)))
+# what the house asks the generator for, in watts at rated volts: its loads and the charger while it is the
+# source. Engine Sim's head turns that into the crank's load; nothing here computes a torque.
+LAW.let("gen_demand_w", sp.Piecewise((s("load_w") + s("bank_ocv") * charge_a / s("charge_eff"), sp.Eq(src, 1)),
+                                     (0, True)))
 
 STAGES = (("start", ["utility_out_t_next", "ags_latch_next", "ats_start", "gen_start", "gen_run"]),
           ("transfer", ["gen_ok_t_next", "source_next"]),
-          ("supply", ["panel_v", "load_a", "pv_charge_a", "bank_a", "bank_v", "source_w", "gen_load", "gen_shaft_nm",
+          ("supply", ["panel_v", "load_a", "pv_charge_a", "bank_a", "bank_v", "source_w", "gen_load", "gen_demand_w",
                       "utility_lamp", "generator_lamp", "inverter_lamp"]),
           ("meter", ["utility_kwh_next"]))
 
 PARAMS = dict(utility_v=120.0, utility_ohm=0.25, gen_mode=2.0, utility_out_t=0.0, ats_start_delay_s=3.0,
-              ags_latch=0.0, ags_start_v=48.0, ags_stop_v=54.4, ats_start=0.0, gen_start=0.0, gen_run=0.0, gen_rpm=3600.0, gen_ke=0.0347, gen_ohm=0.35,
-              gen_rated_w=5500.0, gen_eff=0.88, gen_dwell_s=10.0, gen_ok_t=0.0, inverter_on=1.0, inverter_v=120.0,
+              ags_latch=0.0, ags_start_v=48.0, ags_stop_v=54.4, ats_start=0.0, gen_start=0.0, gen_run=0.0, gen_rpm=0.0, gen_v=0.0,
+              gen_rated_w=5500.0, gen_dwell_s=10.0, gen_ok_t=0.0, inverter_on=1.0, inverter_v=120.0,
               inverter_ohm=0.05, inverter_eff=0.92, bank_ocv=51.2, bank_r=0.02, bank_cutoff_v=42.0,
               charge_a=20.0, cv_v=56.4, charge_eff=0.90, load_w=300.0, source=0.0,
               pv_available_a=0.0, pv_charge_a=0.0, bank_charge_limit_a=50.0,
               panel_v=120.0, load_a=0.0, bank_a=0.0, bank_v=51.2, source_w=0.0, gen_load=0.0,
               utility_lamp=1.0, generator_lamp=0.0, inverter_lamp=0.0,
-              utility_kwh=0.0, gen_shaft_nm=0.0)
+              utility_kwh=0.0, gen_demand_w=0.0)
 
 
 def stage_laws():

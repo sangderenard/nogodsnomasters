@@ -189,4 +189,4 @@ def generator_control(part):
         for index,label in enumerate(modes)
     ]
     return {"part":part["identity"],"position":part["reference_position"],"setting":part["law_column"],
-            "modes":rows,"initial":int(PARAMS["gen_mode"]),"running_rpm":PARAMS["gen_rpm"]}
+            "modes":rows,"initial":int(PARAMS["gen_mode"])}

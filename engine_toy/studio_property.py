@@ -1337,6 +1337,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if paper := export_printer_wifi(graph,destination,inventory_parts,peer="paper_wifi_peer"):
         paper["tray"], = (node["identity"] for node in nodes.values() if node.get("paper_output"))
         document["paper_printer_wifi"] = paper
+    if (generator := services.get("generator", {})).get("engine"):
+        from generator_engine_chip import export_generator_card
+
+        generator["card"] = export_generator_card(
+            generator["engine"], generator["bake"].rpartition("/")[0] + "/generator.panel/engine_card", destination)
     from server_parts import export_panel_order_board
     if panel_order := export_panel_order_board(graph["nodes"],destination):
         document["fabricator_panel_order"] = panel_order
