@@ -140,3 +140,20 @@ So walker → filter → camera → Phong runs only because the draw pushes it.
 - Still open in repair 2: shade and resolve chips carrying the context as edges; the slime input
   moving to the scene chip.
 - Offline stills (`capture_still`, verification) still call the camera directly; they go with repair 4.
+
+## Progress 2026-12-17, later
+
+- **Walker wire** (Turing `a19b9536f`): Walk / Collide pin 7 "walker" (eye, heading, part poses) →
+  Player Camera pin 11 "walker", across the house. The camera no longer reads the walker's world.
+- **Load-time lens** (same commit): field of view and lamp count come from the export at load; whether the
+  video matrix carries the feeds is set when the map machine boots the camera. The shell's display pin
+  carries only window size and the exposure keys.
+- **Edge On-Change** (Nodus `87e5887`, Turing `eed4682fb`): delta mode now compares tensor edges by
+  content and other edges by bytes, and headless can set it (`nodus_headless_set_edge_on_change`).
+  The walker wire and the display pin use it.
+- **Phong board traces** (Turing `2c43ce5e1`, `99e40956f`): scene "context" → shade "context",
+  shade "linear" → resolve "linear", both On-Change. The resolve chip writes each view into the render
+  job's library input (card 8, addresses 1060–1062); the render job reads only those.
+- Still reading another machine's memory: the "Walk / Collide pose output" board writes the Geometry
+  Filter's override straight into the walker's world; the view rack's rows share one circuit object.
+- Offline stills still call the camera directly; they go with the lock removal.
