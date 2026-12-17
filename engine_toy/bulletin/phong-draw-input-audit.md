@@ -126,3 +126,17 @@ So walker → filter → camera → Phong runs only because the draw pushes it.
    screens and indicators, each as a token from its owner into the scene
    chip; each slice removes the matching reads from the draw.
 4. The lock and the waiting paths go (former repair steps 8 and 10).
+
+## Progress 2026-12-17
+
+- **Repair 1 done** (Turing `e48a4d2c7`): the Player Camera has a display input (size, exposure,
+  buffered, field of view, lamps). In its own tick it reads the walker's world and builds the direct
+  view or the two feed views, one Geometry Filter request a tick. The draw no longer calls
+  `ViewRack::update` or `video_camera` for live views.
+- **Repair 2, camera part done** (Turing `7716c5f38`, `8d2764002`): the `phong_view` token carries
+  the whole planned view (feed, eye, direction, fov, aspect, exposure, detail, filter state, optics,
+  render revision, visibility mask, light passes). The Phong scene chip decodes it and keeps one
+  context per view; the draw and the feed cameras read only that context.
+- Still open in repair 2: shade and resolve chips carrying the context as edges; the slime input
+  moving to the scene chip.
+- Offline stills (`capture_still`, verification) still call the camera directly; they go with repair 4.
