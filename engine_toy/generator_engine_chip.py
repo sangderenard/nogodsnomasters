@@ -27,6 +27,8 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import numpy as np
 
 GENSET_ENGINE = "genset-420cc-ohv-single-5500w-split-phase"
+#: the estate plant: the C18 with its 480Y/277 V three-phase head, on the backbone at the plant pad-mount
+PLANT_ENGINE = "cat-c18-industrial-diesel-500kw-three-phase"
 
 _SIMS: dict[str, tuple] = {}
 
@@ -52,7 +54,7 @@ def state_doubles(engine_id: str = GENSET_ENGINE) -> int:
     return int(abi.state_stride)
 
 
-def _step(engine_id, period_s, start, demand_w, engine, requested):
+def _step(engine_id, period_s, start, demand_w, engine, requested, demand_var=0.0):
     import engine_state
 
     sim, abi = _sim(engine_id)
@@ -80,6 +82,7 @@ def _step(engine_id, period_s, start, demand_w, engine, requested):
         sim.starter.release()
         sim.state.ignition_cut = True
     sim.generator_demand_w = max(0.0, float(demand_w)) if math.isfinite(float(demand_w)) else 0.0
+    sim.generator_demand_var = float(demand_var) if math.isfinite(float(demand_var)) else 0.0
     if seconds > 0.0 and (start or sim.state.rpm > 0.0):
         sim.step(min(seconds, 0.1))
     state = sim.state
@@ -90,23 +93,34 @@ def _step(engine_id, period_s, start, demand_w, engine, requested):
     fuel = float(getattr(sim, "_drivetrain_out", {}).get("fuel_fill_frac", 1.0))
     return (float(state.rpm), float(state.crank_angle_deg), int(running), float(head.phase_v),
             float(head.line_v), float(head.frequency_hz), float(head.output_w), fuel,
-            out.tobytes(), int(start))
+            out.tobytes(), int(start), float(head.output_var))
 
 
 def split_phase_genset(period_s, start, demand_w, engine, requested):
     """The 420 cc genset with its 5.5 kW 120/240 V split-phase head."""
-    return _step(GENSET_ENGINE, period_s, start, demand_w, engine, requested)
+    return _step(GENSET_ENGINE, period_s, start, demand_w, engine, requested)[:10]
 
 
-def generator_card(board: str):
-    """The panel's card: one board carrying the engine chip, its pinout the chip's API."""
+def three_phase_plant(period_s, start, demand_w, demand_var, engine, requested):
+    """The estate plant: the C18 with its 500 kW 480Y/277 V three-phase head. Its load is what the plant's
+    coupling row dispatches: real and reactive power, which the head delivers at the speed the crank turns."""
+    *outputs, var = _step(PLANT_ENGINE, period_s, start, demand_w, engine, requested, demand_var)
+    rpm, angle, running, phase_v, line_v, hz, output_w, fuel, state, seen = outputs
+    return rpm, angle, running, phase_v, line_v, hz, output_w, var, fuel, state, seen
+
+
+def generator_card(board: str, engine_id: str = GENSET_ENGINE):
+    """The panel's card: one board carrying the engine chip, its pinout the chip's API. The plant's chip also
+    takes a reactive demand and reports the vars its head delivers."""
     import pcb
 
+    plant = engine_id == PLANT_ENGINE
     f64 = lambda meaning: pcb.Signal("f64", rate_hz=60., meaning=meaning)    # noqa: E731
     flag = lambda meaning: pcb.Signal("bool", rate_hz=60., meaning=meaning)  # noqa: E731
     pins = (pcb.Pin("period_s", "in", f64("seconds")),
             pcb.Pin("start", "in", flag("start contact")),
             pcb.Pin("demand_w", "in", f64("watts at rated volts")),
+            *((pcb.Pin("demand_var", "in", f64("vars at rated volts, lagging positive")),) if plant else ()),
             pcb.Pin("rpm", "out", f64("crank rpm")),
             pcb.Pin("crank_angle_deg", "out", f64("degrees")),
             pcb.Pin("running", "out", flag("running")),
@@ -114,10 +128,12 @@ def generator_card(board: str):
             pcb.Pin("line_v", "out", f64("volts")),
             pcb.Pin("frequency_hz", "out", f64("hertz")),
             pcb.Pin("output_w", "out", f64("watts")),
+            *((pcb.Pin("output_var", "out", f64("vars")),) if plant else ()),
             pcb.Pin("fuel_frac", "out", f64("tank fraction")),
-            pcb.Pin("engine", "state", pcb.Signal("f64", state_doubles(), 1, 60., "engine state span")),
+            pcb.Pin("engine", "state", pcb.Signal("f64", state_doubles(engine_id), 1, 60., "engine state span")),
             pcb.Pin("requested", "state", flag("start contact seen")))
-    chip = pcb.Chip("engine", "python", pins, source="generator_engine_chip:split_phase_genset")
+    source = "generator_engine_chip:" + ("three_phase_plant" if plant else "split_phase_genset")
+    chip = pcb.Chip("engine", "python", pins, source=source)
     return pcb.Machine(board.replace("/", "."), [pcb.Board("card", [chip])])
 
 
@@ -127,11 +143,11 @@ def export_generator_card(engine_id: str, board: str, destination):
 
     import pcb
 
-    if engine_id != GENSET_ENGINE:
-        raise ValueError(f"The generator card runs {GENSET_ENGINE}, not {engine_id}")
+    if engine_id not in (GENSET_ENGINE, PLANT_ENGINE):
+        raise ValueError(f"A generator card runs {GENSET_ENGINE} or {PLANT_ENGINE}, not {engine_id}")
     destination = pathlib.Path(destination)
-    folder = destination / "generator-engine"
-    machine = generator_card(board)
+    folder = destination / ("plant-engine" if engine_id == PLANT_ENGINE else "generator-engine")
+    machine = generator_card(board, engine_id)
     pcb.check_python_chips(machine)
     descriptor, = pcb.write_python_rows(machine, folder)
     storage = {"bool": "uint8", "i32": "int32", "i64": "int64", "f64": "float64"}

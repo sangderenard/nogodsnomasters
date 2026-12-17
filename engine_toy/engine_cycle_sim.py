@@ -965,6 +965,8 @@ class EngineCycleSim:
         # the generator head on the crank (Engine.generator_head): the load
         # the house asks it for, in watts at rated voltage -- a port
         self.generator_demand_w = 0.0
+        # and the vars it asks for (lagging positive): the head's reactive load, which costs copper
+        self.generator_demand_var = 0.0
         self.generator_head = (GeneratorHead(self.engine.generator_head)
                                if self.engine.generator_head is not None else None)
         self._crank_assist_nm = 0.0
@@ -2536,6 +2538,8 @@ class EngineCycleSim:
         # the generator head on the crank (Engine.generator_head): the load
         # the house asks it for, in watts at rated voltage -- a port
         self.generator_demand_w = 0.0
+        # and the vars it asks for (lagging positive): the head's reactive load, which costs copper
+        self.generator_demand_var = 0.0
         self.generator_head = (GeneratorHead(self.engine.generator_head)
                                if self.engine.generator_head is not None else None)
         self._crank_assist_nm = 0.0
@@ -3090,7 +3094,8 @@ class EngineCycleSim:
         # the generator head's rotor is on the crank: what its windings
         # deliver at this speed, to the load the house asks for, is the
         # crank's shaft load (one-tick-lagged omega, like the starter's)
-        head_torque_nm = (self.generator_head.step(self._omega, self.generator_demand_w).shaft_torque_nm
+        head_torque_nm = (self.generator_head.step(self._omega, self.generator_demand_w,
+                                                   self.generator_demand_var).shaft_torque_nm
                           if self.generator_head is not None else 0.0)
         self._crank_assist_nm = (starter_reading.assist_torque_nm + self.external_crank_torque_nm
                                  - head_torque_nm)

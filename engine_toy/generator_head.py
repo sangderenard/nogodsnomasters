@@ -9,10 +9,11 @@ really turning, plus the copper and the rotor's own losses.
 Per phase the head is an EMF behind its winding resistance:
 
     emf      = ke * omega               (ke = rated phase volts / synchronous omega)
-    R_load   = phases * V_rated^2 / demand_w   (a balanced constant-impedance load)
-    I        = emf / (R_load + r_winding)
-    V_phase  = I * R_load
-    P_out    = phases * I^2 * R_load
+    Z_load   = phases * V_rated^2 / conj(S)    (a balanced constant-impedance load, S = demand_w + j demand_var)
+    I        = emf / |Z_load + r_winding|
+    V_phase  = I * |Z_load|
+    P_out    = phases * I^2 * Re Z_load
+    Q_out    = phases * I^2 * Im Z_load       (lagging vars the load takes; zero for a resistive load)
     P_copper = phases * I^2 * r_winding
     P_shaft  = (P_out + P_copper) / mechanical_efficiency
     T_shaft  = P_shaft / omega
@@ -107,6 +108,7 @@ class GeneratorHeadReading:
     frequency_hz: float = 0.0
     phase_current_a: float = 0.0
     output_w: float = 0.0
+    output_var: float = 0.0
     shaft_w: float = 0.0
     shaft_torque_nm: float = 0.0
 
@@ -118,19 +120,25 @@ class GeneratorHead:
         self.spec = spec
         self.reading = GeneratorHeadReading()
 
-    def step(self, omega: float, demand_w: float) -> GeneratorHeadReading:
+    def step(self, omega: float, demand_w: float, demand_var: float = 0.0) -> GeneratorHeadReading:
         spec = self.spec
         omega = max(0.0, float(omega))
         demand_w = max(0.0, float(demand_w))
+        demand_var = float(demand_var) if math.isfinite(float(demand_var)) else 0.0
         emf = spec.ke * omega
         frequency_hz = spec.poles / 2.0 * omega / (2.0 * math.pi)
         if demand_w <= 0.0 or omega <= 0.0:
-            phase_v, current_a, output_w, copper_w = emf, 0.0, 0.0, 0.0
+            phase_v, current_a, output_w, output_var, copper_w = emf, 0.0, 0.0, 0.0, 0.0
         else:
-            load_ohm = spec.phases * spec.rated_phase_v ** 2 / demand_w
-            current_a = emf / (load_ohm + spec.winding_ohm)
-            phase_v = current_a * load_ohm
-            output_w = spec.phases * current_a * current_a * load_ohm
+            # Z = phases V^2 / conj(S) = phases V^2 S / |S|^2: its real part the load's resistance, its
+            # imaginary part the reactance that takes the vars
+            apparent2 = demand_w * demand_w + demand_var * demand_var
+            load_r = spec.phases * spec.rated_phase_v ** 2 * demand_w / apparent2
+            load_x = spec.phases * spec.rated_phase_v ** 2 * demand_var / apparent2
+            current_a = emf / math.hypot(load_r + spec.winding_ohm, load_x)
+            phase_v = current_a * math.hypot(load_r, load_x)
+            output_w = spec.phases * current_a * current_a * load_r
+            output_var = spec.phases * current_a * current_a * load_x
             copper_w = spec.phases * current_a * current_a * spec.winding_ohm
         shaft_w = (output_w + copper_w) / spec.mechanical_efficiency
         self.reading = GeneratorHeadReading(
@@ -139,6 +147,7 @@ class GeneratorHead:
             frequency_hz=frequency_hz,
             phase_current_a=current_a,
             output_w=output_w,
+            output_var=output_var,
             shaft_w=shaft_w,
             shaft_torque_nm=shaft_w / omega if omega > 0.0 else 0.0,
         )

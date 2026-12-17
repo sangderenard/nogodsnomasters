@@ -1367,6 +1367,17 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if backbone := graph.get("mv_backbone"):
         # the estate's 12.47 kV backbone: the packager bakes it to its ports and compiles its solve
         document["mv_backbone"] = backbone
+    if plant := graph.get("cat_plant"):
+        # the plant on the backbone: its control panel's card runs Engine Sim's C18 with its three-phase head
+        from engines import get as engine
+        from generator_engine_chip import PLANT_ENGINE, export_generator_card
+
+        head = engine(PLANT_ENGINE).generator_head
+        document["cat_plant"] = {**plant, "room": "plant_room", "transformer": "plant-padmount",
+                                 "rated_w": head.rated_w, "rated_hz": head.rated_frequency_hz,
+                                 "rated_phase_v": head.rated_phase_v,
+                                 "card": export_generator_card(PLANT_ENGINE, plant["control_panel"] + "/engine_card",
+                                                               destination)}
     if electrical := graph.get("house_electrical"):
         document["house_electrical"] = electrical
         if native_physics:
