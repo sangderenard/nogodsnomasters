@@ -1458,6 +1458,10 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         card, = timing_cards
         document["room_timing"] = {"clock": clock["identity"], "card": card["identity"],
                                    "room": card["room_id"], "circuit": card["pcb_machine"]}
+    render_cards = [node for node in graph["nodes"] if node.get("render_timing_card")]
+    if render_cards:
+        card, = render_cards
+        document["render_timing"] = {"card": card["identity"], "circuit": card["pcb_machine"]}
     walk_boards = [node for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "walk_collide"]
     if walk_boards:
         board, = walk_boards

@@ -176,6 +176,14 @@ def phong_renderer():
                            "pvc-grey-light",role="internal-ribbon"))
     mesh.parts.append(_box(f"{name}.main",(-.160,cy-.030,-.271),(.160,cy-.027,.095),
                            "fr4-laminate",role="circuit-board",pcb_machine=asdict(design)))
+    # The standard timing card on the exposure chip's order outlet: frame
+    # requests pass to the worker only on a turn its gate runs.
+    import timing_card
+    gate = timing_card.machine(crystal_hz=16_000_000)
+    card = board_layout.board_mesh(timing_card.layout(gate), f"{name}.render_timing",
+                                   (-.120,cy+.006,-.200), (1,0,0), (0,0,1))
+    card[0].attributes.update(pcb_machine=asdict(gate), render_timing_card=True)
+    mesh.parts.extend(card)
     return mesh,design
 
 
