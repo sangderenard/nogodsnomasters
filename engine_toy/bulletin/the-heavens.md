@@ -75,6 +75,29 @@ ITS WIRES
   most, not every frame. The cloud board's drift is slow; its own timing
   card sets how often.
 
+LOCAL WEATHER SYNC (an option on the vane's page, off by default)
+
+  The vane's page takes a postal code (a US ZIP or any other) and a sync
+  switch. With sync on, the property's latitude and longitude come from the
+  postal code, and the real local weather drives the cloud and rain cards
+  in place of their presets: cloud cover, rain rate, wind direction and
+  speed, temperature, and visibility (the aerosol amount for the Mie term).
+
+  Source: Open-Meteo. It is free, needs no key, covers the whole world, and
+  its geocoding search accepts postal codes; its forecast endpoint gives
+  current cloud cover (low, mid and high layers separately, which the cloud
+  board can use as three layers), precipitation, wind and visibility. In
+  the US, the National Weather Service (api.weather.gov) is the
+  authoritative alternative, by latitude and longitude, US only.
+
+  How it gets in: a Weather Sync card in the heavens rack sends its request
+  out on a wire to the woodshop's internet satellite, the house's one bridge
+  to the real internet (the shell's system-call side), and takes the reply
+  back on a wire a few minutes later. It asks at most every 15 minutes. Until
+  a reply arrives, and whenever the link is down, the cards keep their last
+  values. Only the postal code and the derived latitude and longitude ever
+  leave the house, and only while the switch is on.
+
 WHAT IT REPLACES
 
   Scene::step_weather (the shell's combination of the four cards), the

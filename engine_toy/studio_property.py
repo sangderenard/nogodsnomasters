@@ -592,6 +592,12 @@ def _garden_play(nodes, walk, inventory, edges):
     }
 
 
+def _rated_sun_sine():
+    from building_parts import HOUSE_SUN
+    direction = np.asarray(HOUSE_SUN["direction"], dtype=float)
+    return float(-direction[1] / np.linalg.norm(direction))
+
+
 def _property_services(nodes, bays):
     from garden_services import WEATHER_CARDS, generator_control
 
@@ -601,7 +607,12 @@ def _property_services(nodes, bays):
             "part":roof["identity"],"position":roof["reference_position"],"slots":roof["card_slots"],
             "boards":{node["weather_socket"]:node["identity"] for node in nodes.values()
                       if node.get("weather_socket")},
-            "region":"property/sky","cards":WEATHER_CARDS,"access": {
+            "region":"property/sky","cards":WEATHER_CARDS,
+            # The heavens over the property: its place on Earth (the weather vane's settings; these starting values
+            # stand until the vane is set) and the sine of the sun elevation the solar array was rated under.
+            "heavens": {"heading_deg": 0., "latitude_deg": 40., "longitude_deg": -75.,
+                        "rated_sun_sine": _rated_sun_sine()},
+            "access": {
                 "bottom":roof["climb_target"],"from":roof["climb_from"],"to":roof["climb_to"],
                 "top":[roof["climb_target"][0],roof["climb_to"][1]-.78,roof["climb_target"][2]],
             },
