@@ -63,6 +63,8 @@ def energy_controller(document, grade, *, backbone, fuel, plant=None):
         edges.append(("plant_control", "energy_controller/server.body", plant["control_panel"], "ethernet-frame"))
     record = {
         "schema": "estate-energy-controller-v1", "server": "energy_controller/server.body",
+        # the server's front panel, where the controller's page is read
+        "face": (at+(-.20, 0., 0.)).tolist(),
         # The contract's terms and the plant's registration the strategy starts from, until the city and the fuel
         # supplier send their own: utility service per kWh, diesel per litre, the city's offer (none), the drums'
         # refill mark, and the C18's litres per kWh at its economic load until the controller has measured its own.
