@@ -80,7 +80,8 @@ def energy_controller(document, grade, *, backbone, fuel, plant=None):
             "plant_fuel_stub": fuel["plant_stub"],
             "generator_spigot": fuel["generator_spigot"],
             **({"plant_engine": plant["engine"], "plant_head": plant["head"], "plant_day_tank": plant["day_tank"],
-                "plant_control_panel": plant["control_panel"]} if plant else {}),
+                "plant_control_panel": plant["control_panel"], "brine_pool": plant["cooling"]["pool"],
+                "pond_thermostat": plant["cooling"]["thermostat"]} if plant else {}),
         },
     }
     return m, edges, record

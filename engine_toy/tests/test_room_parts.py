@@ -471,6 +471,12 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
         from cat_plant import roof_top
         x,y,z=plant["stack_top_m"]
         assert y>roof_top(doc,"garage_roof/",x,z)
+        # its heat goes to the brine pool, and the pool's thermostat switches the pond loop
+        cooling=plant["cooling"]
+        assert not any(n.get("part_role")=="radiator" for n in doc["nodes"] if n["identity"].startswith("cat_plant/"))
+        assert any(e["a"]==cooling["exchanger"] and e["b"]==cooling["pool"] for e in doc["edges"])
+        assert nodes[cooling["thermostat"]]["thermostat"]["on_above_c"]>nodes[cooling["thermostat"]]["thermostat"]["off_below_c"]
+        assert cooling["freezes_c"]<0. and cooling["storage_mj"]>0.
     assert edges["home-service/fuel-control-unit"]["b"]==fuel["control_unit"]
     # the energy controller reaches every critical point it names, and the network
     controller=doc["energy_controller"]

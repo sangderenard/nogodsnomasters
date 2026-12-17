@@ -2,8 +2,11 @@
 
 Engine Sim's `cat-c18-industrial-diesel-500kw-three-phase` (engines.py) is
 seated in its bay on a skid over a 1000 L sub-base day tank, its 500 kW
-480Y/277 V four-pole head on the flywheel end and a unit radiator on the
-fan end. The stack leaves the silencer under the plant room ceiling, rises
+480Y/277 V four-pole head on the flywheel end and a jacket-water plate
+exchanger on the front end: the plant has no radiator. Its heat goes into a
+buried brine pool east of the garage, and when the pool runs warm a
+thermostat starts a second exchanger loop that dumps the pool's heat into
+the pond. The stack leaves the silencer under the plant room ceiling, rises
 through the service hall's west end and the garage's back corner and out
 through the garage roof; the garage's vehicle exhaust extraction (a ceiling
 fan with a drop hose over the trench) leaves the roof beside it. Combustion
@@ -17,6 +20,13 @@ import numpy as np
 import connector_bin as cbin
 import engine_bay
 from light_table_parts import _machine
+from thermal_storage import freezing_point_k
+
+BRINE_SALT_FRAC = .20        # NaCl by mass: freezes about 12 K below water
+BRINE_DENSITY = 1150.        # kg/m3 at that strength
+BRINE_CP = 3300.             # J/kg K
+POOL_SPAN_C = (15., 45.)     # the swing the pool is worked over
+POND_ON_C, POND_OFF_C = 35., 30.
 
 ENGINE = "cat-c18-industrial-diesel-500kw-three-phase"
 
@@ -104,11 +114,14 @@ def cat_plant(document, grade, *, backbone, fuel):
     p.append(_box("cat-plant.control_panel", crank+(2.02, -.35, -.40), crank+(2.12, .35, .40), "black_matte_paint",
                   role="control-panel", hull="control-panel", controller="generator set controller",
                   network="rj45"))
-    # the unit radiator on the fan end, its discharge face toward the west wall
-    p.append(_box("cat-plant.radiator", (27.25, floor+.42, zc-.70), (27.50, floor+1.82, zc+.70), "aluminium",
-                  role="radiator", coolant="jacket water", discharge="west"))
-    p.append(cbin._lathe("cat-plant.fan", (27.52, crank[1], zc), (1, 0, 0), [(0, 0), (0, .55), (.06, .55), (.06, 0)],
-                         "black_matte_paint", role="radiator-fan"))
+    # no radiator: the jacket water gives its heat to brine in a plate exchanger on the front end
+    p.append(_box("cat-plant.jacket_exchanger", (27.20, floor+.42, zc-.40), (27.55, floor+1.42, zc+.40),
+                  "stainless-steel", role="heat-exchanger", kind="gasketed plate",
+                  hot_side="jacket water", cold_side="brine"))
+    for k, dz in (("out", -.20), ("in", .20)):
+        p.append(cbin._tube(f"cat-plant.jacket_{k}", [(27.55, crank[1], zc+dz), (27.70, crank[1], zc+dz)], .04,
+                            "black-nylon", role="coolant-hose", fluid="jacket water"))
+    brine = brine_cooling(p, document, floor=floor, ceiling=ceiling, grade=grade, zc=zc)
     # exhaust: turbo outlet, bellows, silencer under the ceiling, then the stack
     out = crank+(-.25, .62, -.15)
     sil_y = ceiling-.45
@@ -183,7 +196,20 @@ def cat_plant(document, grade, *, backbone, fuel):
              ("exhaust", "cat-plant.engine", "cat-plant.exhaust_stack", "exhaust-gas",
               {"constraint": "duct", "transport_domain": "fluid"}),
              ("air", "cat-plant.air_intake", "cat-plant.engine", "combustion-air",
-              {"constraint": "duct", "transport_domain": "fluid"})]
+              {"constraint": "duct", "transport_domain": "fluid"}),
+             ("jacket", "cat-plant.engine", "cat-plant.jacket_exchanger", "jacket-water",
+              {"constraint": "coolant-loop", "transport_domain": "fluid", "fluid": "jacket water"}),
+             ("brine_out", "cat-plant.jacket_exchanger", "cat-plant.brine_pool", "brine",
+              {"constraint": "pipe", "transport_domain": "fluid", "line": "cat_plant/cat-plant.brine_hot"}),
+             ("brine_back", "cat-plant.brine_pool", "cat-plant.jacket_exchanger", "brine",
+              {"constraint": "pipe", "transport_domain": "fluid", "line": "cat_plant/cat-plant.brine_cool",
+               "pump": "cat_plant/cat-plant.brine_pump"}),
+             ("pool_to_pit", "cat-plant.brine_pool", "cat-plant.pond_exchanger", "brine",
+              {"constraint": "pipe", "transport_domain": "fluid", "pump": "cat_plant/cat-plant.pit_brine_pump",
+               "switched_by": "cat_plant/cat-plant.pond_thermostat"}),
+             ("pond_loop", "cat-plant.pond_exchanger", "estate_garden/garden.pond.water", "pond-water",
+              {"constraint": "pipe", "transport_domain": "fluid", "pump": "cat_plant/cat-plant.pond_pump",
+               "switched_by": "cat_plant/cat-plant.pond_thermostat"})]
     external = [("plant_480v", "cat_plant/cat-plant.head", "mv_backbone/plant-padmount.body", "plant-ac",
                  {"constraint": "electrical-service", "transport_domain": "electrical", "volts": 480., "phases": 3,
                   "conduit": "cat_plant/cat-plant.feeder_480v"}),
@@ -197,6 +223,88 @@ def cat_plant(document, grade, *, backbone, fuel):
               "garage_extraction": "cat_plant/cat-plant.garage_extract_fan",
               "control_panel": "cat_plant/cat-plant.control_panel",
               "stack_top_m": [stack_x, float(stack_top), stack_z], "intake_top_m": [hood_x, float(in_top), in_z],
-              "lv_stub": cap_id, "fuel_stub": stub_id,
-              "open": ["radiator discharge air path out of the plant room"]}
+              "lv_stub": cap_id, "fuel_stub": stub_id, "cooling": brine}
     return m, edges, external, record
+
+
+def brine_cooling(p, document, *, floor, ceiling, grade, zc):
+    """The jacket exchanger's brine loop, the buried pool it fills, and the thermostat-switched pond loop."""
+    # brine pump on the plant room floor; the cool line comes back to it, the hot line leaves the exchanger
+    p.append(_box("cat-plant.brine_pump", (26.30, floor, 1.00), (26.80, floor+.50, 1.40), "cable-band-green",
+                  role="pump", fluid="brine", drive="480 V motor, variable speed", flow_l_s=13.))
+    run_y = ceiling-.95
+    hot = [(27.375, floor+1.20, zc+.40), (27.375, floor+1.20, .90), (27.375, run_y, .90), (33.30, run_y, .90),
+           (33.30, grade-.65, .90), (34.40, grade-.65, .90)]
+    p.append(cbin._tube("cat-plant.brine_hot", hot, .06, "steel-pipe", role="brine-pipe", fluid="brine",
+                        insulation="closed-cell foam", carries="warm brine to the pool's top"))
+    cool = [(34.60, floor+3.80, 1.20), (34.60, grade-1.0, 1.20), (33.55, grade-1.0, 1.20), (33.55, run_y, 1.20),
+            (26.55, run_y, 1.20), (26.55, floor+.50, 1.20)]
+    p.append(cbin._tube("cat-plant.brine_cool", cool, .06, "steel-pipe", role="brine-pipe", fluid="brine",
+                        insulation="closed-cell foam", carries="cool brine from the pool's bottom"))
+    p.append(cbin._tube("cat-plant.brine_pump_out", [(26.80, floor+.30, 1.20), (27.375, floor+.30, 1.20),
+                        (27.375, floor+.60, 1.20), (27.375, floor+.60, zc+.40)], .06, "steel-pipe",
+                        role="brine-pipe", fluid="brine"))
+    # the pool: a buried, lidded concrete tank 1.5 m east of the garage, worked over 15-45 C
+    lo, hi = np.array((34.20, grade-2.80, -.60)), np.array((38.20, grade-.25, 2.40))
+    wall = .20
+    for name, a, b in (("floor", (lo[0], lo[1], lo[2]), (hi[0], lo[1]+wall, hi[2])),
+                       ("west", (lo[0], lo[1], lo[2]), (lo[0]+wall, hi[1], hi[2])),
+                       ("east", (hi[0]-wall, lo[1], lo[2]), (hi[0], hi[1], hi[2])),
+                       ("south", (lo[0]+wall, lo[1], lo[2]), (hi[0]-wall, hi[1], lo[2]+wall)),
+                       ("north", (lo[0]+wall, lo[1], hi[2]-wall), (hi[0]-wall, hi[1], hi[2]))):
+        p.append(_box(f"cat-plant.brine_pool_{name}", a, b, "concrete", role="tank-wall"))
+    inner_lo, inner_hi = lo+(wall, wall, wall), hi-(wall, .20, wall)
+    litres = float(np.prod(inner_hi-inner_lo))*1000.
+    lo_c, hi_c = POOL_SPAN_C
+    p.append(_box("cat-plant.brine_pool", inner_lo, inner_hi, "water", role="thermal-store",
+                  fluid="brine", salt_frac=BRINE_SALT_FRAC, litres=litres,
+                  freezes_c=freezing_point_k(BRINE_SALT_FRAC)-273.15))
+    p.append(_box("cat-plant.brine_pool_lid", (lo[0], hi[1]-.20, lo[2]), (hi[0], hi[1], hi[2]), "pvc-pipe-grey",
+                  role="tank-lid", insulation="100 mm XPS under a concrete cap"))
+    p.append(_box("cat-plant.pool_sensor", (34.70, grade-1.6, .10), (34.76, grade-.45, .16), "stainless-steel",
+                  role="temperature-sensor", senses="cat-plant.brine_pool", points=3))
+    # the pond loop: a valve pit east of the pool with a second exchanger, two pumps and the thermostat
+    pit_lo, pit_hi = np.array((38.50, grade-1.10, .30)), np.array((39.70, grade-.04, 2.20))
+    p.append(_box("cat-plant.pit_floor", pit_lo, (pit_hi[0], pit_lo[1]+.10, pit_hi[2]), "concrete", role="pit-floor"))
+    p.append(_box("cat-plant.pit_cover", (pit_lo[0], grade-.04, pit_lo[2]), (pit_hi[0], grade, pit_hi[2]),
+                  "galvanized-steel", role="pit-cover", hinged=True))
+    p.append(_box("cat-plant.pond_exchanger", (38.75, pit_lo[1]+.10, .60), (39.10, pit_lo[1]+.80, 1.40),
+                  "stainless-steel", role="heat-exchanger", kind="gasketed plate", hot_side="brine",
+                  cold_side="pond water", fouling="pond water: strainer and backflush"))
+    p.append(_box("cat-plant.pit_brine_pump", (39.25, pit_lo[1]+.10, .45), (39.55, pit_lo[1]+.40, .85),
+                  "cable-band-green", role="pump", fluid="brine", flow_l_s=6.))
+    p.append(_box("cat-plant.pond_pump", (39.25, pit_lo[1]+.10, 1.55), (39.55, pit_lo[1]+.40, 1.95),
+                  "cable-band-green", role="pump", fluid="pond water", flow_l_s=6.))
+    p.append(_box("cat-plant.pond_thermostat", (38.55, grade-.55, 1.80), (38.65, grade-.25, 2.10),
+                  "black_matte_paint", role="controller", hull="control-panel",
+                  thermostat={"senses": "cat_plant/cat-plant.pool_sensor", "on_above_c": POND_ON_C,
+                              "off_below_c": POND_OFF_C,
+                              "switches": ["cat_plant/cat-plant.pit_brine_pump", "cat_plant/cat-plant.pond_pump"]}))
+    p.append(cbin._tube("cat-plant.pit_brine_draw", [(38.00, grade-.55, .70), (38.75, grade-.55, .70)], .04,
+                        "steel-pipe", role="brine-pipe", fluid="brine", carries="the pool's warm top to the pit"))
+    p.append(cbin._tube("cat-plant.pit_brine_return", [(39.40, pit_lo[1]+.40, .65), (39.40, grade-.75, .65),
+                        (39.40, grade-.75, 1.20), (38.10, grade-.75, 1.20), (37.70, grade-.75, 1.20),
+                        (37.70, lo[1]+.45, 1.20)], .04, "steel-pipe", role="brine-pipe", fluid="brine",
+                        carries="cooled brine to the pool's bottom"))
+    water = next(n for n in document["nodes"] if n["identity"] == "estate_garden/garden.pond.water")
+    wy = float(np.asarray(water["reference_position"])[1])
+    over = grade+.08
+    p.append(cbin._tube("cat-plant.pond_suction", [(39.40, pit_lo[1]+.40, 1.75), (39.40, grade-.40, 1.75),
+                        (40.90, grade-.40, 1.75), (40.90, over, 1.75), (41.60, over, 1.75), (41.60, wy-.13, 1.75)],
+                        .04, "pvc-pipe-grey", role="pond-pipe", fluid="pond water"))
+    p.append(cbin._lathe("cat-plant.pond_strainer", (41.60, wy-.13, 1.75), (0, -1, 0),
+                         [(0, 0), (0, .08), (.06, .08), (.06, 0)], "galvanized-steel", role="strainer"))
+    p.append(cbin._tube("cat-plant.pond_return", [(39.10, pit_lo[1]+.60, 1.25), (39.10, grade-.25, 1.25),
+                        (39.10, grade-.25, 2.05), (40.90, grade-.25, 2.05), (40.90, over, 2.05), (41.80, over, 2.05),
+                        (41.80, wy-.03, 2.05)], .04, "pvc-pipe-grey", role="pond-pipe", fluid="pond water"))
+    # the pit's pumps are fed from the plant room along the brine lines
+    p.append(cbin._tube("cat-plant.pit_feed", [(32.55, ceiling-.95, .65), (33.15, ceiling-.95, .65),
+                        (33.15, grade-.60, .65), (33.15, grade-.60, -.85), (38.80, grade-.60, -.85),
+                        (38.80, grade-.60, .30)], .03, "pvc-pipe-grey", role="conduit",
+                        cable="480 V pump feed and the thermostat's data line"))
+    storage_mj = litres/1000.*BRINE_DENSITY*BRINE_CP*(hi_c-lo_c)/1e6
+    return {"pool": "cat_plant/cat-plant.brine_pool", "pool_litres": litres, "salt_frac": BRINE_SALT_FRAC,
+            "freezes_c": freezing_point_k(BRINE_SALT_FRAC)-273.15, "span_c": list(POOL_SPAN_C),
+            "storage_mj": storage_mj, "exchanger": "cat_plant/cat-plant.jacket_exchanger",
+            "pond_exchanger": "cat_plant/cat-plant.pond_exchanger",
+            "thermostat": "cat_plant/cat-plant.pond_thermostat", "pond_on_c": POND_ON_C, "pond_off_c": POND_OFF_C}
