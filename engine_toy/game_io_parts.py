@@ -104,10 +104,9 @@ def antenna_driver():
         pcb.Connector("Antenna out","transmitter.sdl_video",kind="radio")])
     case.parts.append(_box(f"{identity}.board",(-.14,y-.016,-.07),(.14,y-.013,.030),"fr4-laminate",
                            role="circuit-board",pcb_machine=asdict(circuit),antenna_driver_board=True))
-    # A whip on the back edge, the stand-in for the house's whole link to the system.
-    case.parts.append(_box(f"{identity}.whip_base",(.17,y+.020,-.065),(.19,y+.030,-.045),"black-nylon"))
-    case.parts.append(_box(f"{identity}.whip",(.178,y+.030,-.057),(.182,y+.30,-.053),"blackened_steel",
-                           antenna_whip=True))
+    # The coax jack on the back: its feed line runs up to the wood shop mast (pirate_radio_rack, yard_workshops).
+    case.parts.append(_box(f"{identity}.coax_jack",(.17,y-.006,-.125),(.19,y+.014,-.12),"galvanized-steel",
+                           role="connector-jack"))
     for text,x,height in (("ANTENNA DRIVER",-.10,.005),("RX",.06,.0035),("TX",.10,.0035)):
         case.parts.append(print_labels.decal(f"{identity}.legend_{text.split()[0].lower()}",text,
                                              (x,y,face+.001),(1,0,0),(0,0,1),height,ink="pad-white"))
@@ -115,6 +114,41 @@ def antenna_driver():
         case.parts.append(_box(f"{identity}.lamp_{index}",(x-.004,y-.014,face),(x+.004,y-.006,face+.003),
                                f"cable-band-{color}"))
     return case
+
+
+def linear_amp():
+    """A 2U RF linear amplifier dressed for the radio rack: finned top, a big meter and gaffer-tape labels. It is
+    furniture of the rig, with no board of its own; the Antenna Driver above it is the transmitter."""
+    identity="linear-amp"
+    case,(_,y),face=rack_chassis(identity,"Linear Amp","Finned RF amplifier, the radio rack's dressing.",
+                                units=2,depth=.30,rated_w=0.,cooling="passive")
+    top=y+.040
+    for index in range(9):
+        x=-.16+index*.04
+        case.parts.append(_box(f"{identity}.fin_{index}",(x-.003,top,-.27),(x+.003,top+.03,-.02),"galvanized-steel",
+                               role="heatsink-fin"))
+    case.parts.append(_box(f"{identity}.meter",(-.06,y-.022,face),(.06,y+.026,face+.004),"clear-glass",
+                           role="panel-meter"))
+    case.parts.append(_box(f"{identity}.meter_face",(-.056,y-.018,face-.002),(.056,y+.022,face),"white-stucco"))
+    for text,x,dy,height in (("PIRATE FM",-.15,.018,.008),("LINEAR",.09,.018,.005),("DO NOT TOUCH",.09,-.012,.0035)):
+        case.parts.append(_box(f"{identity}.tape_{text.split()[0].lower()}",(x-.004,y+dy-.007,face),
+                               (x+len(text)*height*.75+.004,y+dy+.007,face+.0008),"white-stucco",role="gaffer-tape"))
+        case.parts.append(print_labels.decal(f"{identity}.legend_{text.split()[0].lower()}",text,
+                                             (x,y+dy-.003,face+.0012),(1,0,0),(0,0,1),height,ink="pad-black",
+                                             align="left"))
+    return case
+
+
+def pirate_radio_rack():
+    """The wood shop's open radio rack: the Antenna Driver, the house's SDL link, over a finned linear amp, rigged
+    like a pirate station. Its coax runs out the wall to the mast beside the shop."""
+    import crt_bench
+
+    rows=[[("linear_amp",linear_amp())],[("antenna_driver",antenna_driver())]]
+    return crt_bench.racked_bench("woodshop-radio-rack","Woodshop radio rack",
+                                  "The house's SDL link, rigged like a pirate radio station.",8,rows,[],
+                                  rack_style="open",keep_order=True,aux_strips=("wall",),
+                                  aux_loads={"antenna_driver":0,"linear_amp":0})
 
 
 def joystick_reader():

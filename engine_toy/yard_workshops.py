@@ -1,11 +1,11 @@
 """Free-standing workshops inside the private garden. Units are metres."""
-from math import ceil
+from math import ceil, pi
 
 import connector_bin as cbin
 from house_parts import shop_light
 from light_modifiers import _panel
 from light_table_parts import _machine
-from light_table_scene import Placement, compose
+from light_table_scene import Placement, compose, yaw
 from modular_assembly import AssembledMachine
 from room_parts import _box
 
@@ -83,7 +83,28 @@ def outbuilding(name, width, depth):
             import print_labels
             shell.parts.append(print_labels.decal("woodshop.legend_"+action,action.upper(),
                 (x-.077,.941,.962),(1,0,0),(0,1,0),.023,ink="pad-white"))
-    graph=compose((Placement("shell",shell,(0,0,0)),Placement("light",shop_light(),(mid,eaves,depth/2))))
+    placements=[Placement("shell",shell,(0,0,0)),Placement("light",shop_light(),(mid,eaves,depth/2))]
+    if not barn:
+        # The radio rack stands off the left wall between the bench and the disconnect, facing into the shop, its
+        # back clear for the wall cords; its coax runs along the floor to the wall, climbs it, passes out under the
+        # eaves and runs up the mast beside the shop to a dipole.
+        from game_io_parts import pirate_radio_rack
+
+        rack_z=1.70
+        rack_x=1.50
+        placements.append(Placement("radio_rack",pirate_radio_rack(),(rack_x,.018,rack_z),yaw(pi/2)))
+        mast_x,top=-.36,eaves+1.75
+        shell.parts.append(cbin._tube(f"{name}.radio_mast",[(mast_x,-.05,rack_z),(mast_x,top,rack_z)],.025,
+                                      "galvanized-steel",role="antenna-mast"))
+        shell.parts.append(cbin._tube(f"{name}.radio_dipole",[(mast_x,top-.08,rack_z-.75),(mast_x,top-.08,rack_z+.75)],
+                                      .006,"galvanized-steel",role="antenna-element"))
+        box("radio_feedpoint",(mast_x-.03,top-.12,rack_z-.03),(mast_x+.03,top-.04,rack_z+.03),"black-nylon",
+            "antenna-insulator")
+        shell.parts.append(cbin._tube(f"{name}.radio_coax",[(rack_x-.15,.26,rack_z+.08),(rack_x-.25,.026,rack_z+.08),(.14,.026,rack_z+.08),
+                                      (.12,2.20,rack_z+.08),(-.30,2.20,rack_z+.08),
+                                      (mast_x+.03,2.30,rack_z),(mast_x+.03,top-.12,rack_z)],.005,"black-nylon",
+                                      role="coax-feedline"))
+    graph=compose(placements)
     graph.update(identity=name,label=label)
     return AssembledMachine(name,label,"Detached workshop",graph),clear
 

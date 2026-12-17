@@ -13,7 +13,7 @@ import print_labels
 import rack_network
 import server_parts
 import synth_rack_parts as rack
-from game_io_parts import AI_CONTROL, AI_ROUTED_CONTROL, antenna_driver, game_io, joystick_reader
+from game_io_parts import AI_CONTROL, AI_ROUTED_CONTROL, game_io, joystick_reader
 from light_table_parts import _contact, _machine
 from room_parts import _box
 
@@ -476,7 +476,6 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
     rows.insert(2,[("edit_clearance",edit_filter)])
     rows.insert(3,[("game_io",game_io())])
     rows.insert(4,[("joystick_reader",joystick_reader())])
-    rows.insert(5,[("antenna_driver",antenna_driver())])
     ai, (_,ai_y), ai_face = rack.rack_chassis("resident-ai","AI CONTROL","Resident movement control",
                                                units=1,depth=.16,cooling="passive")
     from blueprint_machine import fiber_port
@@ -504,7 +503,7 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
     return crt_bench.racked_bench("house-resident-rack", "House map and resident rack",
                                  "The canvas host and resident's body, camera and terminal.", 34, rows, [],
                                  rack_style="open", keep_order=True, power_drop=power_drop,
-                                 aux_strips=("wall",),aux_loads={"hal_frames":0,"joystick_reader":0,"antenna_driver":0},
+                                 aux_strips=("wall",),aux_loads={"hal_frames":0,"joystick_reader":0},
                                  extras=lambda doc: [*rack_network.cabling(doc, plan=plan),hal_panel.harness(doc)])
 
 
