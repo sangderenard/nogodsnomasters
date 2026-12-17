@@ -1,5 +1,5 @@
 THE HEAVENS: THE MAP'S SKY AS A MACHINE
-Pinned 2026-12-17. Status: steps 1 and 2 built (the vane and the ephemeris, 2026-12-17); 3 to 6 planned.
+Pinned 2026-12-17. Status: steps 1 to 3 built (the vane, the ephemeris, the atmosphere, 2026-12-17); 4 to 6 planned.
 
 WHAT IT IS
 
@@ -115,8 +115,17 @@ ORDER OF WORK
      board; the sky on a port, the sun to the solar array on a wire. The
      shell's step_weather only takes the sky now, and still reads the cloud
      card for the heavens' weather pin (marked a defect, until step 4).
-  3. The atmosphere law, its sky texture on a wire to the Phong board,
-     drawn behind the scene and lighting the outdoors.
+  3. BUILT. The atmosphere (engine_toy/atmosphere.py, tests/test_atmosphere.py):
+     the sky law is the view ray's integrand at one point (Rayleigh, Mie g 0.8,
+     ozone; Bruneton's 2017 constants), the sunlight law the sun's transmittance.
+     The atmosphere board sits between the ephemeris and the sky port: it gives
+     the outdoor light its colour after the air (relative to the zenith sun),
+     and integrates the sky law along each texel's ray into a 32 x 64 texture
+     in the sun's own frame, refilled when the sun moves 0.05 degrees. The
+     Phong pass draws it behind the scene with the sun's disc, through the
+     same exposure and tone curve. Not yet: the sky's diffuse light on the
+     outdoors (the scene still has only the sun's direct light), and the web
+     export's sky.
   4. The cloud law, composited into the sky, attenuating the beam.
   5. Night: moon disc at its phase, stars by sidereal time.
   6. The satellites' look angles to the woodshop dishes (the broadcast
