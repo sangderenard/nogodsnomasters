@@ -10,15 +10,21 @@ import pcb
 
 NAME = "timing_gate"
 INPUTS = ("clock_seconds", "frequency_hz", "gate_divisor", "opportunity_index",
-          "enabled", "synchronize", "last_cycle", "last_frequency")
-OUTPUTS = ("due", "give_back", "run", "last_cycle_next", "last_frequency_next")
-STATE = {"last_cycle_next": "last_cycle", "last_frequency_next": "last_frequency"}
+          "enabled", "synchronize", "last_cycle", "last_frequency", "last_run_seconds")
+OUTPUTS = ("due", "give_back", "run", "elapsed", "last_cycle_next", "last_frequency_next",
+           "last_run_seconds_next")
+STATE = {"last_cycle_next": "last_cycle", "last_frequency_next": "last_frequency",
+         "last_run_seconds_next": "last_run_seconds"}
 SIGNAL = pcb.Signal("f64", rate_hz=60., meaning="Timing circuit scalar")
 
 
 def equations():
-    """One decision on an offered Nodus turn using the selected clock's seconds."""
-    clock, frequency, divisor, opportunity, enabled, sync, previous, old_hz = (
+    """One decision on an offered Nodus turn using the selected clock's seconds.
+
+    `elapsed` is the board's time step: the clock's seconds since the card last let the board run, zero on a turn
+    it does not run. A rebase (synchronize, a new frequency, the clock running backwards) restarts it from now.
+    """
+    clock, frequency, divisor, opportunity, enabled, sync, previous, old_hz, last_run = (
         sp.symbols(INPUTS, real=True)
     )
     division = sp.Max(1, sp.floor(divisor))
@@ -31,8 +37,11 @@ def equations():
     run = sp.Piecewise((1, sp.And(due_now, gate_open)), (0, True))
     next_cycle = sp.Piecewise((phase, sp.Or(rebase, due_now)), (previous, True))
     next_frequency = sp.Piecewise((frequency, rebase), (old_hz, True))
+    granted = sp.And(due_now, gate_open)
+    elapsed = sp.Piecewise((clock - last_run, granted), (0, True))
+    next_run = sp.Piecewise((clock, sp.Or(granted, rebase)), (last_run, True))
     return tuple(sp.Eq(sp.Symbol(key), value) for key, value in
-                 zip(OUTPUTS, (due, give_back, run, next_cycle, next_frequency), strict=True))
+                 zip(OUTPUTS, (due, give_back, run, elapsed, next_cycle, next_frequency, next_run), strict=True))
 
 
 def machine(*, crystal_hz=None):
@@ -61,6 +70,7 @@ def machine(*, crystal_hz=None):
         ("gate_divisor", "board-header"), ("opportunity_index", "board-header"),
         ("enabled", "board-header"), ("synchronize", "board-header"),
         ("due", "board-header"), ("give_back", "board-header"), ("run", "board-header"),
+        ("elapsed", "board-header"),
     )]
     card = pcb.Machine("timing-card", [pcb.Board("main", [gate], traces)], connectors,
                        klass="realtime")
