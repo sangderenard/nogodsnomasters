@@ -869,6 +869,19 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
         document["edges"].append({"identity":f"fuel-service/{name}","a":a,"b":b,"in_view":False,
             "constraint":"fuel-line","transport_domain":"fluid","fluid":fluid,"circuit_identity":f"fuel.{fluid}",**extra})
     document["fuel_service"]=fuel_record
+    from energy_controller import energy_controller
+    controller,controller_edges,controller_record=energy_controller(document,grade,backbone=estate_record,fuel=fuel_record)
+    placed=compose((Placement("energy_controller",controller,(0,0,0)),))
+    document["nodes"].extend(placed["nodes"])
+    document["edges"].extend(placed["edges"])
+    known|={n["identity"] for n in placed["nodes"]}
+    for name,a,b,medium in controller_edges:
+        if a not in known or b not in known:
+            raise ValueError(f"Energy controller {name} has an unplaced endpoint")
+        document["edges"].append({"identity":f"energy-controller/{name}","a":a,"b":b,"in_view":False,
+            "constraint":"flexible-cable" if medium=="ethernet-frame" else "electrical-service",
+            "transport_domain":"signal" if medium=="ethernet-frame" else "electrical","circuit_identity":medium})
+    document["energy_controller"]=controller_record
     edges={e["identity"]:e for e in document["edges"]}
     for feeder in feeders:
         line=edges["home-service/feeder/"+feeder["id"]]
@@ -891,9 +904,10 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     # The fuel control unit and its pumps run from the generator room's receptacle branch.
     if "generator-receptacles" in circuits:
         circuit=circuits["generator-receptacles"]
-        document["edges"].append({"identity":"home-service/fuel-control-unit","a":circuit["part"],
-            "b":fuel_record["control_unit"],"in_view":False,"constraint":"electrical-service",
-            "transport_domain":"electrical","circuit_identity":circuit["id"]})
+        for name,part in (("fuel-control-unit",fuel_record["control_unit"]),("energy-controller-ups",controller_record["ups"])):
+            document["edges"].append({"identity":f"home-service/{name}","a":circuit["part"],
+                "b":part,"in_view":False,"constraint":"electrical-service",
+                "transport_domain":"electrical","circuit_identity":circuit["id"]})
     document["home_utilities"]=stage
     direction=-np.asarray(document["outdoor_sun"]["direction"])
     elevation=math.degrees(math.atan2(direction[1],math.hypot(direction[0],direction[2])))

@@ -460,6 +460,13 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
     assert any(e["b"].endswith("generator.cap") for e in fuel_edges)
     assert nodes[fuel["plant_stub"]]["terminated"]
     assert edges["home-service/fuel-control-unit"]["b"]==fuel["control_unit"]
+    # the energy controller reaches every critical point it names, and the network
+    controller=doc["energy_controller"]
+    def flat(v):
+        return [x for w in v.values() for x in flat(w)] if isinstance(v,dict) else \
+               [x for w in v for x in flat(w)] if isinstance(v,list) else [v] if v else []
+    assert all(point in nodes for point in flat(controller["critical_points"]))
+    assert any(e["a"]==controller["server"] and e["b"]=="network_wiring/network-patch.body" for e in doc["edges"])
     assert room_branches["kitchen"]["gfci"]=="outlet"
     assert room_branches["garage"]["gfci"]=="breaker"
     for control in service["controls"]:
