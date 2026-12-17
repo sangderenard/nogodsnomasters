@@ -1,5 +1,5 @@
 THE HEAVENS: THE MAP'S SKY AS A MACHINE
-Pinned 2026-12-17. Status: steps 1 to 4 built (the vane, the ephemeris, the atmosphere, the clouds, 2026-12-17); 5 and 6 planned.
+Pinned 2026-12-17. Status: steps 1 to 5 built (the vane, the ephemeris, the atmosphere, the clouds, the night, 2026-12-17); 6 planned.
 
 WHAT IT IS
 
@@ -140,6 +140,10 @@ ORDER OF WORK
      ephemeris as its weather, a tick late, and dims the light, the shadows
      and the solar array. Not yet: overcast does not yet dim the sky's own
      light on the outdoors.
-  5. Night: moon disc at its phase, stars by sidereal time.
+  5. BUILT. Night: the sky pass draws the moon's disc lit from the sun's side
+     (its phase), and stars on the celestial sphere turned by the local
+     sidereal angle for the place's latitude and heading. The stars are
+     generated (about 5400 to magnitude 6.5), not a catalogue: the real
+     stars want a bright-star catalogue in the export.
   6. The satellites' look angles to the woodshop dishes (the broadcast
      plan's link quality reads them).
