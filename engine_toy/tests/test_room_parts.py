@@ -447,6 +447,19 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
     stub=estate["chip_lab_stub"]
     assert stub in nodes and nodes[stub]["ground_box"]
     assert all(nodes[n]["terminated"] for n in nodes if n.startswith("mv_backbone/chip-lab-vault.cap_"))
+    # truck fuel: every drum is filled from the ground box and drawn by its own pump
+    fuel=doc["fuel_service"]
+    fuel_edges=[e for e in doc["edges"] if e["identity"].startswith("fuel-service/")]
+    for name,f in fuel["fuels"].items():
+        assert f["capacity_l"]>0 and all(nodes[d]["fluid"]==name for d in f["drums"])
+        for drum,pump in zip(f["drums"],f["pumps"]):
+            assert any(e["a"]==drum and e["b"]==pump for e in fuel_edges)
+            assert any(e["a"]==pump and e.get("check_valve") for e in fuel_edges)
+            assert any(e["b"]==drum and e["fluid"]==name for e in fuel_edges)
+        assert any(e["a"].startswith(fuel["fill_box"].rsplit(".",1)[0]) and e["fluid"]==name for e in fuel_edges)
+    assert any(e["b"].endswith("generator.cap") for e in fuel_edges)
+    assert nodes[fuel["plant_stub"]]["terminated"]
+    assert edges["home-service/fuel-control-unit"]["b"]==fuel["control_unit"]
     assert room_branches["kitchen"]["gfci"]=="outlet"
     assert room_branches["garage"]["gfci"]=="breaker"
     for control in service["controls"]:

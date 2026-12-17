@@ -16,6 +16,8 @@ FLOOR_LANES={
     "power":(TRENCH_Z[0]+.06,-.21,.019,"black-nylon"),
     "audio":(TRENCH_Z[1]-.05,-.227,.011,"pvc-pipe-violet"),
     "data":(TRENCH_Z[1]-.10,-.249,.009,"pvc-pipe-blue"),
+    # 1 in steel fuel pipe, kept 0.12 m from the power lane
+    "fuel":(TRENCH_Z[0]+.18,-.235,.0167,"steel-pipe"),
 }
 
 

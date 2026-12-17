@@ -633,6 +633,8 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     switched=[f for f in feeders if f["feed"]!="service"]
     from mv_backbone import backbone
     estate,estate_edges,estate_record=backbone(document,grade)
+    from fuel_service import fuel_service
+    fuel,fuel_edges,fuel_record,_=fuel_service(document,grade)
     cabinet=(1.79,1.55,.22)
     panel_at["branch-transfer"]=cabinet
     half["branch-transfer"]=(.50,.49,.09)
@@ -793,7 +795,7 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
     modules=compose((Placement("water",water,(0,0,0)),Placement("extract",extracts,(0,0,0)),
                      Placement("solar",panels,(0,0,0)),
                      Placement("electrical",power,(0,0,0)),Placement("outdoor_meter",utility_meter(),meter_pos,yaw(-math.pi/2)),
-                     Placement("mv_backbone",estate,(0,0,0)),
+                     Placement("mv_backbone",estate,(0,0,0)),Placement("fuel",fuel,(0,0,0)),
                      Placement("network_wiring",network,(0,0,0)),
                      branches))
     document["nodes"].extend(modules["nodes"])
@@ -861,6 +863,12 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
             "constraint":"electrical-service","transport_domain":"electrical","circuit_identity":medium,
             **(extra[0] if extra else {})})
     document["mv_backbone"]=estate_record
+    for name,a,b,fluid,extra in fuel_edges:
+        if a not in known or b not in known:
+            raise ValueError(f"Fuel service {name} has an unplaced endpoint")
+        document["edges"].append({"identity":f"fuel-service/{name}","a":a,"b":b,"in_view":False,
+            "constraint":"fuel-line","transport_domain":"fluid","fluid":fluid,"circuit_identity":f"fuel.{fluid}",**extra})
+    document["fuel_service"]=fuel_record
     edges={e["identity"]:e for e in document["edges"]}
     for feeder in feeders:
         line=edges["home-service/feeder/"+feeder["id"]]
@@ -880,6 +888,12 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
         document["edges"].append({"identity":f"home-service/{transformer['id']}",
             "a":circuit["part"],"b":transformer["part"],"in_view":False,
             "constraint":"electrical-service","transport_domain":"electrical","circuit_identity":circuit["id"]})
+    # The fuel control unit and its pumps run from the generator room's receptacle branch.
+    if "generator-receptacles" in circuits:
+        circuit=circuits["generator-receptacles"]
+        document["edges"].append({"identity":"home-service/fuel-control-unit","a":circuit["part"],
+            "b":fuel_record["control_unit"],"in_view":False,"constraint":"electrical-service",
+            "transport_domain":"electrical","circuit_identity":circuit["id"]})
     document["home_utilities"]=stage
     direction=-np.asarray(document["outdoor_sun"]["direction"])
     elevation=math.degrees(math.atan2(direction[1],math.hypot(direction[0],direction[2])))

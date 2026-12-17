@@ -3391,8 +3391,14 @@ def _build_catalogue() -> list[Engine]:
         e.fuel_delivery.pump_flow_capacity_kg_s = max(0.0005, fuel_demand_at_redline_kg_s * 1.3)
         # a real, disclosed rough tank-to-displacement ratio (road-vehicle
         # scale) -- mainly a gameplay/runtime-pacing figure, not claimed
-        # as historically exact per engine
-        e.fuel_delivery.tank_capacity_l = max(2.0, e.displacement_l * 15.0)
+        # as historically exact per engine.
+        # Program: _build_generator_sets declares each generating set's own
+        # tank (13.6 L genset frame tank, 1000 L C18 sub-base, the marine
+        # plant's day tank). Wrong record: this pass overwrote it with the
+        # road-vehicle ratio (6.3 L for the 420 cc genset). Rule: an engine
+        # that carries a generator head carries the tank it was declared with.
+        if e.generator_head is None:
+            e.fuel_delivery.tank_capacity_l = max(2.0, e.displacement_l * 15.0)
         # a real injector array, sized the way a builder actually sizes
         # one (injector.py: redline demand + real headroom, at this
         # engine's own nominal rail pressure) -- every real EFI engine
