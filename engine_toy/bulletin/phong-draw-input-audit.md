@@ -157,3 +157,13 @@ So walker → filter → camera → Phong runs only because the draw pushes it.
 - Still reading another machine's memory: the "Walk / Collide pose output" board writes the Geometry
   Filter's override straight into the walker's world; the view rack's rows share one circuit object.
 - Offline stills still call the camera directly; they go with the lock removal.
+
+## The machine barrier (2026-12-17)
+
+Machines build in their own target, `studio_machines` (Turing `3fd867a09`, `15dbbb4d3`), compiled with
+`STUDIO_MACHINE_ROW`; every shell header refuses to open under it. A machine there reads only its pins, its own
+table and the system calls it drives. The Joystick Reader and the Game I/O controller chip are the first two in.
+`machines/check_rows.cmake` fails the configure when a row (a class deriving ITool, directly or through a row base)
+is outside `machines/` and not on `machines/ROWS_OUTSIDE.txt`, and when a listed row has left: the list only
+shrinks. Before that, Turing `5f295ad73` put the camera's geometry poses and the filter's override on wires
+(camera → pose output board → Walk / Collide), so the view rack no longer holds the walker.
