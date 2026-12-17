@@ -48,13 +48,15 @@ def install_transformers(machine, panels, rooms):
                                   role="pcb-slot",transformer_card_slot=key))
 
 
-# One ganged transfer output per destination box, in faceplate order.
+# One ganged transfer output per house destination box, in faceplate order.
+# "service" panels are not on the house switch: each has its own transformer
+# on the estate backbone (mv_backbone), and the grotto chip lab's reserve is
+# the backbone's capped three-phase stub, not a feeder from this switch.
 FEEDERS = (
-    ("barn","Barn","barn-panel","transfer"),
-    ("woodshop","Woodshop","woodshop-panel","transfer"),
+    ("barn","Barn","barn-panel","service"),
+    ("woodshop","Woodshop","woodshop-panel","service"),
     ("downstairs","Downstairs","house-branch-panel","transfer"),
     ("upstairs","Upstairs","studio-panel","utility"),
-    ("secret-lab","Grotto chip lab (reserve)","","off"),
 )
 
 

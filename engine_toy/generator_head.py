@@ -88,6 +88,17 @@ THREE_PHASE_MARINE_76MW = GeneratorHeadSpec(
     copper_loss_frac=0.008, mechanical_efficiency=0.985,
 )
 
+#: The plant under the glass service bay: a four-pole brushless head on the
+#: C18's flywheel, 60 Hz at 1800 rpm, 480Y/277 V three-phase -- the
+#: estate plant's own voltage, stepped up to the 12.47 kV backbone.
+THREE_PHASE_480V_C18 = GeneratorHeadSpec(
+    identity="head-500kw-three-phase-480v-4-pole",
+    label="500 kW 480Y/277 V three-phase four-pole head",
+    phases=3, phase_separation_deg=120.0,
+    rated_w=500_000.0, rated_phase_v=277.0, poles=4, rated_frequency_hz=60.0,
+    copper_loss_frac=0.025, mechanical_efficiency=0.96,
+)
+
 
 @dataclass
 class GeneratorHeadReading:

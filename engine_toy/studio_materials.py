@@ -169,6 +169,8 @@ BRIDGE = {
     "lamp-lens-white-off": {"studio": "rack_lamp_white_off", "optical": None, "milspec": None, "em": None},
     "white-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None,
                      "em": None},
+    # wet-process glazed porcelain: distribution insulators, cutout bodies, bushings
+    "porcelain-insulator": {"studio": "ceramic_porcelain", "optical": None, "milspec": None, "em": None},
     "vu-dial-card": {"studio": "vu_dial_gloss_white", "optical": None, "milspec": None,
                      "em": None},
     # The meter lamp's preview uses the existing emissive Studio material row;

@@ -17,9 +17,12 @@ def test_each_room_has_its_own_breaker_but_supply_selection_is_per_panel():
     assert by_room["generator"]["panel"] == by_room["cellar"]["panel"] == "house-branch-panel"
     assert next(b for b in branches if b["id"]=="studio-lighting")["panel"]=="studio-panel"
     assert all("feed" not in b for b in branches)
-    assert {f["id"]:f["panel"] for f in panel_feeders(distribution(rooms+["barn","woodshop"]))} == {
-        "barn":"barn-panel", "woodshop":"woodshop-panel", "downstairs":"house-branch-panel",
-        "upstairs":"studio-panel", "secret-lab":""}
+    yard = distribution(rooms+["barn","woodshop"])
+    feeders = panel_feeders(yard)
+    # one supply per panel in use; outbuildings take theirs from their own transformer
+    assert sorted(f["panel"] for f in feeders) == sorted({b["panel"] for b in yard} - {"clinical-panel"})
+    assert all(f["feed"] in ("transfer","utility","service") for f in feeders)
+    assert {f["panel"] for f in feeders if f["feed"]=="service"} == {"barn-panel","woodshop-panel"}
 
 
 def test_meter_board_routes_all_pins():

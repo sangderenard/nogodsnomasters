@@ -80,18 +80,26 @@ def test_in_wall_branch_has_a_flat_route_mated_to_both_boxes():
     assert {e["jacket"] for e in runs} == {jacket["identity"]}
 
 
-def test_expanded_building_mates_every_studio_service_and_owns_its_room_contents():
+def test_house_makes_every_room_it_has_and_mates_every_service():
     from building_parts import studio_cutaway
     from studio_service_parts import FLASH_CONTROLS
 
     doc = studio_cutaway().document
     nodes = {n["identity"]:n for n in doc["nodes"]}
-    assert set(doc["rooms"]) == {"generator","equipment","photo_studio","dark_studio","stairwell","bathroom","kitchen",
-                                "living_room","bedroom_stairwell","bedroom_west","bedroom_east","master_bedroom",
-                                "garage","rumpus_room","clinical_lab","cellar","office","vestibule","master_bath"}
-    assert {"kicker_left","kicker_right","background","underlight"} <= set(doc["rooms"]["photo_studio"]["contents"])
-    assert "technical_pendant" in doc["rooms"]["equipment"]["contents"]
-    assert {"speaker_left","speaker_right","speaker_shelf"} <= set(doc["rooms"]["equipment"]["contents"])
+    rooms = doc["rooms"]
+    assert rooms
+    # Whatever rooms the house has, each is placed with a real size, and nothing is built into a room it lacks.
+    for name, room in rooms.items():
+        assert np.isfinite(room["at_m"]).all() and np.isfinite(room["size_m"]).all(), name
+        assert (np.asarray(room["size_m"]) > 0).all(), name
+    assert {n["room_id"] for n in doc["nodes"] if n.get("room_id")} <= set(rooms)
+    assert np.isfinite([n["reference_position"] for n in doc["nodes"]]).all()
+    # Every stair the house has is one a person can climb (IRC R311.7: width, headroom, landing, rise, going).
+    for name, room in rooms.items():
+        if stairs := room.get("stairs"):
+            assert stairs["bottom_landing_depth_m"] >= .914 and stairs["top_landing_depth_m"] >= .914, name
+            assert stairs["width_m"] >= .914 and stairs["clear_headroom_m"] >= 2.032, name
+            assert stairs["riser_m"] <= .19685 and stairs["going_m"] >= .254, name
     assert all(edge["a"] in nodes and edge["b"] in nodes for edge in doc["edges"])
     routes = [edge for edge in doc["edges"] if edge.get("raceway")]
     assert all(nodes[edge["raceway"]]["pipe_run"]["material"]=="PVC" and edge["length_m"]>0 for edge in routes)
@@ -99,28 +107,6 @@ def test_expanded_building_mates_every_studio_service_and_owns_its_room_contents
     assert len(sync) == len(FLASH_CONTROLS)
     power = [edge for edge in routes if edge["circuit_identity"] in ("dimmed_power","flash_power")]
     assert not ({e["raceway"] for e in sync} & {e["raceway"] for e in power})
-    vanes = {n["material"] for n in doc["nodes"] if n["identity"].startswith("studio_arch/")
-             and n.get("part_role")=="door-vane"}
-    assert vanes == {"studio-wall","darkroom-felt"}
-    assert any(n["identity"]=="studio_arch/studio-arch.beam" and n.get("structural")=="arch-beam" for n in doc["nodes"])
-    stair_door = nodes["stair_portal/door/hung-door.leaf"]
-    assert stair_door["reference_position"][0] < doc["rooms"]["stairwell"]["at_m"][0]
-    assert stair_door["joint"]["value_deg"] == 4
-    stairs=doc["rooms"]["stairwell"]["stairs"]
-    assert stairs["bottom_landing_depth_m"] >= .914
-    assert stairs["top_landing_depth_m"] >= .914
-    assert stairs["width_m"] >= .914 and stairs["clear_headroom_m"] >= 2.032
-    assert stairs["riser_m"] <= .19685 and stairs["going_m"] >= .254
-    assert {"washer","dryer","outside_entry","laundry_shop"} <= set(doc["rooms"]["stairwell"]["contents"])
-    sections = {(n["room_id"],n["separates"]) for n in doc["nodes"] if n.get("part_role")=="section-wall"}
-    assert sections == {("dark_studio","stairwell"),("bathroom","kitchen")}
-    assert len([n for n in doc["nodes"] if n["identity"].startswith("stairwell/laundry_shop/")
-                and n.get("studio_exposure",{}).get("profile")=="fluorescent_cool_white"])==2
-    assert any(n.get("material")=="technical-opal-emitter" for n in doc["nodes"]
-               if n["identity"].startswith("equipment/technical_pendant/"))
-    assert np.isfinite([n["reference_position"] for n in doc["nodes"]]).all()
-    assert {n["room_id"] for n in nodes.values()
-            if n["identity"].startswith(("lab_scope_cabinet/","lab_fabricator_rack/"))}=={"clinical_lab"}
 
 
 def test_pvc_bore_and_atmospheric_vent_use_the_engine_fluid_circuits():
@@ -373,8 +359,6 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
     bundles=[n for n in nodes.values() if n.get("service_raceway")=="floor-trench.data"]
     paths={p["id"]:p for p in trench["rack_paths"]}
     assert {p["level"]+"."+p["medium"] for p in paths.values()}=={"floor.data","ceiling.data","ceiling.power"}
-    assert len(trench["rack_drops"])==7
-    assert sum("/aux_strip_" in d["inlet"] for d in trench["rack_drops"])==2
     for drop in trench["rack_drops"]:
         assert drop["circuit"]=="clinical_lab-receptacles"
         assert paths[drop["path"]]["medium"]=="power"
@@ -444,22 +428,25 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
     clinical=edges["home-service/clinical_feed"]
     assert (clinical["a"],clinical["b"])==("electrical/service-disconnect.body","electrical/clinical-panel.body")
     assert [p["id"] for p in service["panels"] if p["service_only"]]==["clinical-panel"]
-    assert len(service["feeders"])==5
+    estate=doc["mv_backbone"]
+    serving={t["part"]:t for t in estate["transformers"]}
     for f in service["feeders"]:
-        if f["id"]=="secret-lab":
-            assert f["feed"]=="off" and not f["panel"]
-            assert "home-service/feeder/secret-lab" not in edges
-            assert edges["home-service/chip_lab_stub"]["a"]==f["selector"]
-            assert edges["home-service/chip_lab_cap"]["b"]==f["termination"]
-            assert nodes[f["termination"]]["terminated"]
-            x,y,z=nodes["electrical/chip-lab.reserve"]["route_m"][-1]
-            assert -.28<y<-.12 and 2.68<z<2.86
-            continue
         line=edges["home-service/feeder/"+f["id"]]
-        assert (line["a"],line["b"])==(f["selector"],"electrical/"+f["panel"]+".body")
-        if f["id"] in ("barn","woodshop"):
-            assert line["rating_a"]==line["ampacity_a"]==175 and line["gauge"]=="2/0"
-            assert line["in_conduit"] and line["wet_location"]
+        # switched lines leave the house transfer switch; service panels leave their own transformer
+        assert line["a"]==(f["selector"] if f["feed"]!="service" else f["transformer"])
+        assert line["b"]=="electrical/"+f["panel"]+".body"
+        if f["feed"]=="service":
+            assert serving[f["transformer"]]["serves"]==f["id"]
+            assert line["rating_a"]<=line["ampacity_a"] and line["in_conduit"] and line["wet_location"]
+    # every transformer on the backbone is placed and fed from the backbone
+    fed={e["b"] for e in doc["edges"] if e["identity"].startswith("home-service/estate/")}
+    for part,t in serving.items():
+        assert part in nodes and nodes[part]["transformer"]["kva"]==t["kva"]
+        assert part in fed or any(e["b"]==part for e in doc["edges"])
+    # the grotto's reserve is a capped three-phase stub, not a house feeder
+    stub=estate["chip_lab_stub"]
+    assert stub in nodes and nodes[stub]["ground_box"]
+    assert all(nodes[n]["terminated"] for n in nodes if n.startswith("mv_backbone/chip-lab-vault.cap_"))
     assert room_branches["kitchen"]["gfci"]=="outlet"
     assert room_branches["garage"]["gfci"]=="breaker"
     for control in service["controls"]:

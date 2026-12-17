@@ -18,7 +18,7 @@ from expander import ExpanderCylinderSpec, mean_effective_pressure_pa
 from working_fluids import (FUEL_PROPERTIES as _WF_FUEL_PROPERTIES, FUEL_DENSITY_KG_M3 as _WF_FUEL_DENSITY_KG_M3,
                             FUEL_LATENT_HEAT_J_PER_KG as _WF_FUEL_LATENT_HEAT_J_PER_KG, working_fluid)
 from governor import GovernorSpec
-from generator_head import GeneratorHeadSpec, SPLIT_PHASE_5500, THREE_PHASE_MARINE_76MW
+from generator_head import GeneratorHeadSpec, SPLIT_PHASE_5500, THREE_PHASE_480V_C18, THREE_PHASE_MARINE_76MW
 
 RPM_TO_RAD_S = 2 * math.pi / 60.0
 
@@ -2523,6 +2523,7 @@ def _build_generator_sets(built: list[Engine]) -> list[Engine]:
     by_identity = {engine.identity: engine for engine in built}
     genset = by_identity["genset-420cc-ohv-single"]
     marine = by_identity["wartsila-rta96c-14cyl-marine-diesel"]
+    c18 = by_identity["cat-c18-industrial-diesel"]
     return [
         # the portable generator: a 3.6 gal (13.6 L) gravity-fed tank on
         # the frame above the carburetor, and the 120/240 V split-phase head
@@ -2533,6 +2534,18 @@ def _build_generator_sets(built: list[Engine]) -> list[Engine]:
             fuel_delivery=FuelDeliverySystem(tank_capacity_l=13.6, pump_kind="mechanical",
                                              pump_flow_capacity_kg_s=0.005, line_diameter_mm=6.0),
             generator_head=SPLIT_PHASE_5500,
+        ),
+        # the plant under the glass service bay: the C18 as it is outfitted,
+        # on a 1000 L sub-base day tank, governed at 1800 rpm for 60 Hz from
+        # the four-pole head, 3 % droop to 1854 rpm unloaded
+        replace(
+            c18,
+            identity="cat-c18-industrial-diesel-500kw-three-phase",
+            label="CAT C18 generating plant, 500 kW 480Y/277 V three-phase",
+            fuel_delivery=FuelDeliverySystem(tank_capacity_l=1000.0, pump_kind="mechanical",
+                                             pump_flow_capacity_kg_s=0.05, line_diameter_mm=12.0),
+            governor_mode="flyweight", governor_target_rpm=1800.0, governor_droop=0.03,
+            generator_head=THREE_PHASE_480V_C18,
         ),
         # the plant under the pond: the RTA96C on a 400 m^3 day tank (about a
         # day at full load, ~16 m^3/h), held at 100 rpm by its governor for
