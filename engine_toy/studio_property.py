@@ -212,6 +212,80 @@ def rack_inspection(rack, nodes, faceplates, bindings, orphaned):
     return sorted(findings, key=lambda row: (row["owner"],row["part"],row["issue"]))
 
 
+def machine_health(nodes, faceplates, bindings, orphaned):
+    """Every machine with a board: its parts, the firmware its chips run, and what its assembly is missing.
+
+    A machine is the rack unit holding the board (the scope of its front panel) or, outside a rack, the board's dotted
+    parent in its scope: garden.pond.float.switch belongs to garden.pond.float, with every part named under it. Its
+    findings are the rack inspection's, plus unrouted connections on its boards. The packager adds the firmware fault
+    from the sources listed here and tints a faulted machine red."""
+    by_name = {node["identity"]: node for node in nodes}
+    fronts = {name.rpartition("/")[0] for name, node in by_name.items()
+              if node.get("hull") == "front-panel" and "origin_m" in node.get("rack", {})}
+    regions = {region["id"] for regions in faceplates.values() for region in regions}
+
+    def rack_unit(name):
+        owner = name.rpartition("/")[0]
+        while owner and owner not in fronts:
+            owner = owner.rpartition("/")[0]
+        return owner
+
+    machines = {}
+    devices = {}   # outside a rack: scope -> the dotted names of its machines
+    for name, node in by_name.items():
+        design = node.get("pcb_machine")
+        if not design and not (node.get("part_role") == "circuit-board" and node.get("law") and
+                               node["law"]["module"] not in ("power_strip_law", "ground_law")):
+            continue
+        owner = rack_unit(name)
+        if not owner:
+            scope, _, part = name.rpartition("/")
+            device = part.rpartition(".")[0] or part
+            devices.setdefault(scope, set()).add(device)
+            owner = f"{scope}/{device}" if scope else device
+        machine = machines.setdefault(owner, {"firmware": set(), "findings": [], "parts": []})
+        for board in (design or {}).get("boards", ()):
+            for chip in board.get("chips", ()):
+                if chip.get("kind") == "nodus" and chip.get("source"):
+                    machine["firmware"].add(chip["source"])
+    def machine_of(name):
+        if owner := rack_unit(name):
+            return owner
+        scope = name
+        while scope:
+            scope, _, part = scope.rpartition("/")
+            for device in devices.get(scope, ()):
+                if part == device or part.startswith(device + "."):
+                    return f"{scope}/{device}" if scope else device
+        return None
+
+    for name, node in by_name.items():
+        machine = machines.get(machine_of(name))
+        if machine is None:
+            continue
+        machine["parts"].append(name)
+        part = name.rpartition("/")[2]
+        role = node.get("part_role")
+        if role in CONTROL_ROLES | {"control-dip", "control-trimmer"} and not node.get("power_switch"):
+            issues = [issue for issue, missing in (("No PCB contact declared", name not in bindings),
+                                                   ("No 3D hit region", name not in regions)) if missing]
+            if issues:
+                machine["findings"].append({"part": node.get("control_label") or part, "issue": " / ".join(issues)})
+        elif role == "circuit-board" and node.get("law") and not node.get("pcb_machine") and (
+            node["law"]["module"] not in ("power_strip_law", "ground_law")
+        ):
+            machine["findings"].append({"part": part, "issue": "PCB design missing"})
+        if node.get("unrouted"):
+            machine["findings"].append({"part": part, "issue": f"{node['unrouted']} connections unrouted"})
+    for contact in orphaned:
+        if (machine := machines.get(machine_of(contact["placement"]))) is not None:
+            machine["findings"].append({"part": f"{contact['chip']}.{contact['pin']}",
+                                        "issue": "PCB contact has no panel part"})
+    return [{"machine": owner, "firmware": sorted(machine["firmware"]), "parts": sorted(machine["parts"]),
+             "findings": sorted(machine["findings"], key=lambda row: (row["part"], row["issue"]))}
+            for owner, machine in sorted(machines.items())]
+
+
 def _printed_geometry(pool, node):
     from print_labels import ink_triangles
 
@@ -1429,6 +1503,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 "machines": node.get("rack_manual_machines",[]),
                 "inspection": rack_inspection(rack, graph["nodes"], document["faceplates"], bindings, orphaned),
             })
+    document["machine_health"] = machine_health(graph["nodes"], document["faceplates"], bindings, orphaned)
     document["tone_generators"] = [
         {"board": node["identity"], "circuit": node["pcb_machine"]}
         for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "tone-generator"
