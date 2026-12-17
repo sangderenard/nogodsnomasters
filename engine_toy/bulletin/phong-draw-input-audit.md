@@ -96,3 +96,33 @@ gathers the view, poses, lights, meshes and screens into the context; the
 shade chip draws; the resolve chip orders the GPU work and puts out the
 videos. The sun and house power need machines (or must move onto existing
 ones) before they can arrive on an edge.
+
+## Found while starting the repair: the draw drives the view chain
+
+`Renderer::update_view` calls `ViewRack::update(scene.view_pose(), …)` on
+the Player Camera's C++ object during every draw. That call is what builds:
+
+- the walker's pose that the "Walk / Collide pose output" row publishes to
+  the Geometry Filter (`pose_source`); the walker's own world never feeds
+  that row;
+- the camera's field of view, aspect and exposure, and its request to the
+  filter (`view_source`);
+- the `phong_view` token the Phong board then ignores.
+
+Feed cameras do the same through `ViewRack::video_camera(scene.view_pose(), …)`.
+So walker → filter → camera → Phong runs only because the draw pushes it.
+
+## Repair order
+
+1. The view chain runs on its own ticks. The pose row reads the walker's
+   world (its own machine) and publishes the pose; the camera takes the
+   display's size and exposure on an input and builds its request and plan
+   in its own tick; the draw stops calling `update` and `video_camera`.
+2. The Phong scene chip builds the context from its inputs (the camera's
+   view and plan, the slime scene moved here from the resolve chip) and
+   writes it into the library; shade and resolve carry it to the GPU order;
+   the draw reads the camera and visibility from that context only.
+3. Walk poses, then lights and sun, then live meshes, then the in-scene
+   screens and indicators, each as a token from its owner into the scene
+   chip; each slice removes the matching reads from the draw.
+4. The lock and the waiting paths go (former repair steps 8 and 10).
