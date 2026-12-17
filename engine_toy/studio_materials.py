@@ -87,6 +87,9 @@ BRIDGE = {
     "rear-masonry-1": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
     "rear-masonry-2": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
     "studio-oak": {"studio": "fibre_beige", "optical": None, "milspec": None, "em": None},
+    # the office bulletin board: its cork face and the sheets pinned to it
+    "cork-board": {"studio": "fibre_beige", "optical": None, "milspec": None, "em": None},
+    "bond-paper": {"studio": "fabric_muslin_white", "optical": None, "milspec": None, "em": None},
     "studio-wall": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
     "studio-sweep": {"studio": "fabric_muslin_white", "optical": None, "milspec": None, "em": None},
     "darkroom-felt": {"studio": "black_felt", "optical": None, "milspec": None, "em": None},

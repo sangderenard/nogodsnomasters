@@ -213,6 +213,28 @@ def parlor_seat(name,width,*,upholstery="bed-throw"):
     return m
 
 
+BULLETIN_ENV="STUDIO_BULLETIN_DIR"
+
+
+def bulletin_board(width=1.20,height=.90):
+    """A cork board for the office wall, facing +x. Its pinned documents are the text files in the
+    folder named by STUDIO_BULLETIN_DIR, read when the board is opened."""
+    board=_machine("bulletin-board","Office bulletin board",
+                   f"Cork board; its pinned documents are the text files in ${BULLETIN_ENV}.")
+    w,h,frame=width/2,height/2,.025
+    board.parts.append(_box("bulletin-board.cork",(0,-h,-w),(.018,h,w),"cork-board",
+                            role="bulletin-board",office_bulletin={"folder_env":BULLETIN_ENV}))
+    for name,lo,hi in (("top",(0,h,-w-frame),(.028,h+frame,w+frame)),("bottom",(0,-h-frame,-w-frame),(.028,-h,w+frame)),
+                       ("left",(0,-h,-w-frame),(.028,h,-w)),("right",(0,-h,w),(.028,h,w+frame))):
+        board.parts.append(_box(f"bulletin-board.frame_{name}",lo,hi,"studio-oak",role="frame"))
+    for k,(z,y,tilt) in enumerate(((-.36,.16,.04),(.02,.20,-.03),(.38,.12,.02),(-.20,-.22,-.02),(.24,-.20,.05))):
+        sheet=_box(f"bulletin-board.sheet_{k}",(.018,y-.148,z-.105),(.020,y+.148,z+.105),"bond-paper",role="pinned-sheet")
+        board.parts.append(sheet)
+        board.parts.append(_box(f"bulletin-board.pin_{k}",(.020,y+.120,z-.007),(.030,y+.134,z+.007),"cable-band-red",
+                                role="push-pin"))
+    return board
+
+
 def office_furnishings(width,back,front):
     from office_printer import paper_printer
     from print_labels import decal
@@ -246,6 +268,7 @@ def office_furnishings(width,back,front):
         Placement("paper_printer",paper_printer(),(width-.47,0,desk_z+.88),yaw(-math.pi/2)),
         Placement("couch",parlor_seat("office-couch",min(1.63,width-.30)),
                   (width*.46,0,front-.43),yaw(math.pi)),
+        Placement("bulletin",bulletin_board(),(.005,1.45,(back+front)*.5)),
     )
 
 

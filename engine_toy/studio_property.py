@@ -1369,6 +1369,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             if screen := nodes.get("office/pc/desk-pc.screen"):
                 face = np.asarray(screen["reference_position"])+[0,0,screen["body_half_extent_m"][2]+.006]
                 document["office_stock"]["computer"] = face.tolist()
+    if board := nodes.get("office/bulletin/bulletin-board.cork"):
+        face = np.asarray(board["reference_position"]) + [board["body_half_extent_m"][0] + .004, 0, 0]
+        document["office_bulletin"] = {"face": face.tolist(), "folder_env": board["office_bulletin"]["folder_env"]}
     if tower := nodes.get("office/pc/desk-pc.tower"):
         face = np.asarray(tower["reference_position"]) + [0, 0, tower["body_half_extent_m"][2] + .006]
         document["office_tower"] = face.tolist()
