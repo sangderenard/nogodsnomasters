@@ -1364,6 +1364,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 document["pond"]["irrigation"]=[{"source":edge["a"],"target":edge["b"],
                                                   "bore_m":edge["radius"]*2,
                                                   "length_m":edge["route_length_m"]} for edge in irrigation]
+    if backbone := graph.get("mv_backbone"):
+        # the estate's 12.47 kV backbone: the packager bakes it to its ports and compiles its solve
+        document["mv_backbone"] = backbone
     if electrical := graph.get("house_electrical"):
         document["house_electrical"] = electrical
         if native_physics:

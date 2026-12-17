@@ -291,6 +291,13 @@ def backbone(document, grade):
     p2 = _pole(m, "pole-2", p2_at, grade, p1_at)
     p3 = _pole(m, "pole-3", p3_at, grade, p2_at)
     service = _span(m, "service-span", city, p1)
+    # The electrical model (mv_backbone_model) reads each span's conductor positions on its poles.
+    def span_record(key, a, b):
+        return {"id": key, "from": a["pole"], "to": b["pole"],
+                "conductors": {name: [a["phases"][name].tolist(), b["phases"][name].tolist()] for name in "ABC"}
+                | {"N": [a["neutral"].tolist(), b["neutral"].tolist()]}}
+    spans = [span_record("span-1-2", p1, p2), span_record("span-2-3", p2, p3)]
+    cables = []
     switch, metering, meter, recloser, control = _metering_and_protection(m, p1, grade)
     backbone_spans = (_span(m, "span-1-2", p1, p2), _span(m, "span-2-3", p2, p3))
     barn, woodshop = rooms.get("barn"), rooms.get("woodshop")
@@ -320,8 +327,10 @@ def backbone(document, grade):
                             secondary="120/240", secondary_v=240., serves="house", facing=(1, 0, 0))
     run = _mv_run(m, "house-primary", [riser, hv, hv*(1, 0, 1)+(0, grade+.10, 0)], ("A",))
     link("house_primary", "mv_backbone/pole-1.body", pad.identity, "primary-ac", phase="A", length_m=run)
+    cables.append({"id": "house-primary", "from": "pole-1", "to": "house-padmount", "phases": ["A"], "length_m": run})
     transformers.append({"id": "house-padmount", "part": "mv_backbone/house-padmount.body", "form": "pad-mount",
-                         "kva": 50, "phases": 1, "phase": "A", "serves": "house"})
+                         "kva": 50, "phases": 1, "phase": "A", "serves": "house", "at": "house-padmount",
+                         "secondary_v": 240., "impedance_pct": 2.0})
     # The lateral leaves the pad, enters the generator room's west wall, runs
     # along its ceiling and rises through the slab into the meter base.
     meter_base = (2.18, grade+1.16, 1.66)
@@ -341,7 +350,8 @@ def backbone(document, grade):
             continue
         tank, x_side = _can(m, f"{key}-can", pole, phase, 25, key)
         transformers.append({"id": f"{key}-can", "part": f"mv_backbone/{key}-can.tank", "form": "overhead",
-                             "kva": 25, "phases": 1, "phase": phase, "serves": key})
+                             "kva": 25, "phases": 1, "phase": phase, "serves": key,
+                             "at": "pole-2" if pole is p2 else "pole-3", "secondary_v": 240., "impedance_pct": 2.0})
         link(f"{key}_tap", pole["pole"], f"mv_backbone/{key}-can.cutout", "primary-ac", phase=phase)
         link(f"{key}_can", f"mv_backbone/{key}-can.cutout", tank.identity, "primary-ac", phase=phase)
         outdoor[key] = {"transformer": node(tank.identity), "secondary_from": x_side.tolist()}
@@ -357,8 +367,11 @@ def backbone(document, grade):
                                       facing=(0, 0, -1))
         run = _mv_run(m, "plant-primary", [riser3, hv3, hv3*(1, 0, 1)+(0, grade+.10, 0)], ("A", "B", "C"))
         link("plant_primary", "mv_backbone/pole-3.body", step_up.identity, "primary-ac", length_m=run)
+        cables.append({"id": "plant-primary", "from": "pole-3", "to": "plant-padmount", "phases": ["A", "B", "C"],
+                       "length_m": run})
         transformers.append({"id": "plant-padmount", "part": "mv_backbone/plant-padmount.body", "form": "pad-mount",
-                             "kva": 500, "phases": 3, "serves": "garage plant", "step_up": True})
+                             "kva": 500, "phases": 3, "serves": "garage plant", "step_up": True,
+                             "at": "plant-padmount", "secondary_v": 480., "impedance_pct": 5.75})
         # The plant's 480 V side waits capped at the garage's back wall.
         stub = [lv3*(1, 0, 1)+(0, grade+.10, 0), lv3, (lv3[0], lv3[1], -3.70)]
         pipes, _ = pipe_route(f"{m.identity}.plant-lv-stub.conduit", stub, bore_m=.1023, wall_m=.006,
@@ -374,10 +387,12 @@ def backbone(document, grade):
         loop = hv3+(-.28, 0, 0)
         run = _mv_run(m, "chip-lab-primary", [loop*(1, 0, 1)+(0, grade+.10, 0), loop, vault_entry], ("A", "B", "C"))
         link("chip_lab_primary", step_up.identity, lid.identity, "primary-ac", length_m=run, capped=True)
+        cables.append({"id": "chip-lab-primary", "from": "plant-padmount", "to": None, "phases": ["A", "B", "C"],
+                       "length_m": run, "capped": True})
     record = {"schema": "estate-mv-backbone-v1", "line_kv": PRIMARY_LINE_V/1e3, "phases": 3, "hz": 60.,
               "service_point": {"switch": "mv_backbone/service-switch.body", "meter": "mv_backbone/primary-metering.meter",
                                 "recloser": "mv_backbone/recloser.body", "relay": "mv_backbone/recloser.control"},
               "poles": [{"id": key, "part": f"mv_backbone/{key}.body"} for key in ("city-pole", "pole-1", "pole-2", "pole-3")],
-              "transformers": transformers, "outbuildings": outdoor,
+              "transformers": transformers, "outbuildings": outdoor, "spans": spans, "cables": cables,
               "chip_lab_stub": "mv_backbone/chip-lab-vault.lid" if garage else None}
     return m, edges, record
