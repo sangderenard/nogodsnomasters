@@ -102,11 +102,14 @@ def phong_renderer():
         panel_print(f"{column}_label",label,x+.026,y+.015,.005)
     controls = []
     for key, label, x, marks, detents in (
-        ("ev","PREVIEW EV",-.148,("-","+"),()),
-        ("coverage","SHADOWS",-.074,("FAST","FULL"),("Fast","Full")),
-        ("softness","SHADOW FILTER",0.,("HARD","SOFT"),()),
-        ("aa","ANTIALIASING",.074,("OFF","8X"),("Off","2x","4x","8x")),
-        ("renderer","RENDERER",.148,("SDL","LIB"),("SDL","Library")),
+        ("ev","PREVIEW EV",-.180,("-","+"),()),
+        ("coverage","SHADOWS",-.108,("FAST","FULL"),("Fast","Full")),
+        ("softness","SHADOW FILTER",-.036,("HARD","SOFT"),()),
+        ("aa","ANTIALIASING",.036,("OFF","8X"),("Off","2x","4x","8x")),
+        ("renderer","RENDERER",.108,("SDL","LIB"),("SDL","Library")),
+        # A camera feed is drawn only when its change key moved: FULL keys on everything the draw
+        # reads, NARROW on the camera, the scene-change flag and the in-scene screens only.
+        ("redraw","REDRAW KEY",.180,("FULL","NARR"),("Full","Narrow")),
     ):
         positions = {"control_positions":list(detents)} if detents else {}
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"law_column":key,
@@ -143,7 +146,7 @@ def phong_renderer():
                      pcb.Pin("slime_scene","in",slime_machine.GEOMETRY)),
                      source="nodus.studio.phong.scene")
     panel_signal = pcb.Signal("f64",1,1,120.,"render control")
-    settings = ("ev","coverage","softness","aa","renderer")
+    settings = ("ev","coverage","softness","aa","renderer","redraw")
     shade = pcb.Chip("shade","nodus",(pcb.Pin("context","in",TENSOR),pcb.Pin("linear","out",TENSOR),
                      pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
