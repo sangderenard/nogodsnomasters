@@ -19,9 +19,10 @@ rain falls. The law is one point of the layer, seen along one view direction:
                         surface facing it (the board's texture is multiplied by the light's colour)
     ambient             the sky's light it sends down, per unit of the sky's irradiance on the layer
 
-The light it sends is the sun's once-scattered light (single scattering albedo 0.99; a phase function of two
-Henyey-Greenstein lobes, forward g = 0.6 for the silver lining, backward g = -0.25; seen from the middle of the
-cloud) plus the light the slab passes on diffusely: a non-absorbing slab's two-stream diffuse transmission
+The light it sends is the sun's once-scattered light (single scattering albedo 0.99; seen from the middle of the
+cloud). Its phase function: half of a droplet's extinction is diffraction, a narrow forward lobe (Henyey-Greenstein
+g = 0.9, about ten degrees wide), which makes a thin cloud near the sun blaze while a deep one swallows it; the other
+half two broad Henyey-Greenstein lobes, forward g = 0.6 for the silver lining and backward g = -0.25 plus the light the slab passes on diffusely: a non-absorbing slab's two-stream diffuse transmission
 1 / (1 + 3/4 (1 - g) tau) with g = 0.85 (the cloud droplets' asymmetry), less its direct part. A deep raining cloud
 transmits little of either, so its belly goes grey and dark; a thin one is bright, and at sunset it takes the
 sun's colour from the light it is multiplied by.
@@ -46,6 +47,7 @@ DEPTH_RAIN = 40.            # the extra depth of a raining cloud, half of it at 
 RAIN_HALF_MM_H = 3.
 ALBEDO = 0.99
 FORWARD_G, BACKWARD_G, FORWARD_SHARE = 0.6, -0.25, 0.7
+DIFFRACTION_G, DIFFRACTION_SHARE = 0.9, 0.5
 DIFFUSE_G = 0.85
 MIN_SINE = 0.05             # the slant path's cap near the horizon
 
@@ -64,7 +66,8 @@ def equations():
     sun = tau / sp.Max(mu_s, MIN_SINE)
     transmittance = sp.exp(-view)
     sun_transmittance = sp.exp(-sun)
-    phase = FORWARD_SHARE * _henyey_greenstein(FORWARD_G, nu) + (1 - FORWARD_SHARE) * _henyey_greenstein(BACKWARD_G, nu)
+    broad = FORWARD_SHARE * _henyey_greenstein(FORWARD_G, nu) + (1 - FORWARD_SHARE) * _henyey_greenstein(BACKWARD_G, nu)
+    phase = DIFFRACTION_SHARE * _henyey_greenstein(DIFFRACTION_G, nu) + (1 - DIFFRACTION_SHARE) * broad
     single = phase / 4 * (1 - transmittance) * sp.exp(-tau / 2)
     diffuse = 1 / (1 + sp.Rational(3, 4) * (1 - DIFFUSE_G) * tau) - sp.exp(-tau)
     lit = ALBEDO * (single + sp.Max(mu_s, 0) * diffuse)
