@@ -175,7 +175,32 @@ def roof_weather_station(roof, grade):
         socket[0].attributes["exposed_chip_socket"]={"board":circuit.identity,"chip":card[0].identity,
                                                     "label":f"Roof {stage} slot"}
         machine.parts.extend((circuit,*socket,*card))
+    machine.parts.extend(weather_vane(np.array([x+.50,floor,z-.10])))
     return machine
+
+
+def weather_vane(foot, heading_deg=0.):
+    """The weather vane on the station's landing: a mast, a cardinal cross (a knob at its north end, turned by the
+    property heading so north points north in the scene) and an arrow. Its aim point opens the vane's page."""
+    foot = np.asarray(foot, dtype=float)
+    top = foot + (0., 1.55, 0.)
+    mast = cbin._tube("roof-weather-station.vane.mast", [tuple(foot), tuple(top+(0.,.22,0.))], .016,
+                      "galvanized-steel", role="weather-vane", weather_vane=True,
+                      vane_face=(foot+(0.,1.20,0.)).tolist())
+    # A bearing B in the house frame lies at x = -sin(B - heading), z = cos(B - heading): north and east from that.
+    h = np.radians(heading_deg)
+    north = np.array([np.sin(h), 0., np.cos(h)])
+    east = np.array([-np.cos(h), 0., np.sin(h)])
+    parts = [mast]
+    for name, axis in (("north_south", north), ("east_west", east)):
+        parts.append(cbin._tube(f"roof-weather-station.vane.{name}", [tuple(top-.24*axis), tuple(top+.24*axis)], .007,
+                                "galvanized-steel", role="weather-vane-cross"))
+    parts.append(_box("roof-weather-station.vane.north_knob", tuple(top+.24*north-.018), tuple(top+.24*north+.018),
+                      "black-nylon", role="weather-vane-north"))
+    arrow = top + (0., .16, 0.)
+    parts.append(cbin._tube("roof-weather-station.vane.arrow", [tuple(arrow-.20*north), tuple(arrow+.26*north)], .009,
+                            "black-nylon", role="weather-vane-arrow"))
+    return parts
 
 
 def generator_control(part):

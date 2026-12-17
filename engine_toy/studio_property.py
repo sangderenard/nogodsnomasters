@@ -611,7 +611,9 @@ def _property_services(nodes, bays):
             # The heavens over the property: its place on Earth (the weather vane's settings; these starting values
             # stand until the vane is set) and the sine of the sun elevation the solar array was rated under.
             "heavens": {"heading_deg": 0., "latitude_deg": 40., "longitude_deg": -75.,
-                        "rated_sun_sine": _rated_sun_sine()},
+                        "rated_sun_sine": _rated_sun_sine(),
+                        "vane_face": next((node["vane_face"] for node in nodes.values() if node.get("weather_vane")),
+                                          None)},
             "access": {
                 "bottom":roof["climb_target"],"from":roof["climb_from"],"to":roof["climb_to"],
                 "top":[roof["climb_target"][0],roof["climb_to"][1]-.78,roof["climb_target"][2]],
