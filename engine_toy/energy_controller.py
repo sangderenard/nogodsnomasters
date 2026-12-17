@@ -16,7 +16,7 @@ from light_table_parts import _machine, _port
 RACK_U = .04445
 
 
-def energy_controller(document, grade, *, backbone, fuel):
+def energy_controller(document, grade, *, backbone, fuel, plant=None):
     rooms = document["rooms"]
     room = rooms["generator"]
     rx, _, rz = room["at_m"]
@@ -59,6 +59,8 @@ def energy_controller(document, grade, *, backbone, fuel):
     edges.append(("relay", "energy_controller/server.body", relay, "ethernet-frame"))
     edges.append(("fuel_control", "energy_controller/server.body", fuel["control_unit"], "ethernet-frame"))
     edges.append(("ups_feed", "energy_controller/ups.body", "energy_controller/server.body", "branch-ac"))
+    if plant:
+        edges.append(("plant_control", "energy_controller/server.body", plant["control_panel"], "ethernet-frame"))
     record = {
         "schema": "estate-energy-controller-v1", "server": "energy_controller/server.body",
         "strategy": {"chip": "energy_strategy:strategy", "card": "energy_strategy:strategy_card"},
@@ -77,6 +79,8 @@ def energy_controller(document, grade, *, backbone, fuel):
             "fuel_meters": {name: f["supply_meter"] for name, f in fuel["fuels"].items()},
             "plant_fuel_stub": fuel["plant_stub"],
             "generator_spigot": fuel["generator_spigot"],
+            **({"plant_engine": plant["engine"], "plant_head": plant["head"], "plant_day_tank": plant["day_tank"],
+                "plant_control_panel": plant["control_panel"]} if plant else {}),
         },
     }
     return m, edges, record

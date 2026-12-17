@@ -13,7 +13,9 @@ from pathlib import Path
 import numpy as np
 
 UP=np.array((0.,1.,0.))
-FLOOR_SUFFIXES=("", "_left","_right","_rear","_front")
+# one opening splits a deck into _left/_right/_rear/_front; several (the garage's roller well and trench) into
+# numbered strips (house_parts._deck_skin)
+FLOOR_SUFFIXES=("", "_left","_right","_rear","_front",*(f"_{k}" for k in range(16)))
 FLOORS={
     "generator":tuple("generator/drain_floor/generator-floor.deck"+suffix for suffix in FLOOR_SUFFIXES),
     "equipment":("equipment/contents/shell/cutaway-shell.floor_right","equipment/contents/shell/cutaway-shell.carpet"),
@@ -40,8 +42,8 @@ FLOORS={
     "rear_path":("foundation_and_yard/house-foundation.entry_path",),
     "front_path":("foundation_and_yard/house-foundation.front_path",),
 }
-BASEMENT_FLOORS={name:(f"{name}/shell/{name.replace('_','-')}-shell.floor",)
-                 for name in ("rumpus_room","clinical_lab","cellar")}
+BASEMENT_FLOORS={name:tuple(f"{name}/shell/{name.replace('_','-')}-shell.floor"+suffix for suffix in FLOOR_SUFFIXES)
+                 for name in ("rumpus_room","clinical_lab","cellar","plant_room")}
 THRESHOLDS=(
     ("generator_equipment","generator","equipment","basement_services/contents/partition/",
      "basement_services/contents/portal/"),
@@ -66,7 +68,7 @@ THRESHOLDS=(
 BASEMENT_THRESHOLDS=tuple((door,first,second,f"{door}/frame/",f"{door}/door/") for door,first,second in (
     ("rumpus_entry","laundry","rumpus_room"),("clinical_entry","rumpus_room","clinical_lab"),
     ("cellar_entry","rumpus_room","cellar"),
-))
+))+(("bay_hall_entry","cellar","clinical_lab","clinical_lab/entry/","clinical_lab/entry/"),)
 STATIC_PARTS=(
     "stairwell/structure/","stairwell/flight/","bedroom_stairwell/shell/",
     "bedroom_stairwell/flight/","bedroom_gallery/","foundation_and_yard/",
@@ -78,7 +80,7 @@ STATIC_PARTS=(
     "bedroom_west/bed/","bedroom_east/bed/","garage/shell/","studio_arch/",
     "master_bedroom/","master_bath/","office/","office_entry/","office_studio_entry/frame/",
     "vestibule/","master_entry/frame/",
-    "rumpus_room/","clinical_lab/","cellar/","driveway_wall/","service_trenches/","garden_shed/shell/",
+    "rumpus_room/","clinical_lab/","cellar/","plant_room/","driveway_wall/","service_trenches/","garden_shed/shell/",
     "rumpus_entry/frame/","clinical_entry/frame/","cellar_entry/frame/","stairwell/workbench/",
     "stairwell/fridge_freezer/","stairwell/chest_freezer/","water/laundry-sink.",
     "dark_entry/frame/","stair_portal/frame/","bathroom_entry/frame/","kitchen_entry/frame/",
@@ -321,6 +323,8 @@ def house_walk(graph):
         ("basement_stair","laundry","entry_gallery","stairwell/flight/straight-flight.tread_"),
         ("bedroom_stair","bedroom_stairs_bottom","bedroom_stairs_top",
          "bedroom_stairwell/flight/straight-flight.tread_"),
+        *((("plant_stair","plant_room","cellar","plant_room/flight/straight-flight.tread_"),)
+          if "plant_room" in floors else ()),
     ):
         treads=sorted((n for n in nodes.values() if n["identity"].startswith(prefix)),
                       key=lambda n:int(n["identity"].rpartition("_")[2]))

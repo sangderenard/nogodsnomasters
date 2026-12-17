@@ -4,8 +4,8 @@ import math
 import numpy as np
 
 import connector_bin as cbin
-from house_parts import assembled, bookcase, domestic_room, room_light
-from house_lab import glazed_bay, lab_equipment, lab_rack_row, pit_bounds
+from house_parts import assembled, domestic_room, room_light
+from house_lab import glazed_bay, lab_equipment, lab_rack_row, pit_bounds, pit_extent
 from light_table_parts import _machine
 from light_table_scene import Placement, yaw
 from room_parts import _box, hung_door
@@ -77,9 +77,17 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
     left=split_x-entry_x
     right=right_x-split_x
     divide=-2.16
-    a,b,c,d=pit_bounds(garage_width)
     offset=right-garage_width
-    pit=(a+offset,b+offset,c,d)
+    pit=[(a+offset,b+offset,c,d) for a,b,c,d in pit_bounds(garage_width)]
+    pa,pb,pc,pd=pit_extent(pit)
+    # The glass bay runs from the rear wall (the hall's glass door) to past the pit's front edge.
+    bay_x0,bay_x1,bay_front=pa-.40,pb+.25,pd+.35
+    door_x=bay_x0+.10
+    # The plant stair rises west from the plant room floor to the hall, past the bay door.
+    stair_z,stair_width=-2.83,.90
+    stair_bottom=right-.35
+    stair_top=stair_bottom-16*PLANT_GOING
+    plant_x0=.23
     annex=()
     if lab_front>front:
         from blueprint_machine import blueprint_machine, ceiling_projector, projection_wall
@@ -122,17 +130,51 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
                   (entry_x,0,0)),
         Placement("clinical_lab",domestic_room("clinical-lab",right,height=height,back=divide,front=lab_front,
                   interfaces=("west",),rear_window="solid",section_front=True,
+                  rear_entry=door_x,glass_entry=True,entry_open_deg=28 if sectioned else 0,
                   ceiling_aperture=pit,
-                  furnishings=(Placement("lab_bench",utility_workbench(),(1.35,0,1.22)),
+                  furnishings=(Placement("lab_bench",utility_workbench(),(1.22,0,1.22)),
                                Placement("lab_freezer",cold_storage("chest-freezer"),(2.28,0,2.97)),
-                               Placement("service_bay",glazed_bay(b-a,d-c,height,sectioned=sectioned),
-                                         (pit[0],0,c)),*lab_equipment(right),*annex)),
+                               Placement("service_bay",glazed_bay(bay_x1-bay_x0,bay_front-divide,height,
+                                         sectioned=sectioned,pan=(pa-bay_x0,pb-bay_x0,pc-divide,pd-divide)),
+                                         (bay_x0,0,divide)),*lab_equipment(right),*annex)),
                   (split_x,0,0)),
+        # The cellar is the service hall: the bay's glass door on its front, the plant stair down at its east end.
         Placement("cellar",domestic_room("cellar",right,height=height,back=back,front=divide,
                   interfaces=("west","front"),rear_window="solid",
-                  furnishings=(Placement("storage",bookcase(),(right-.79,0,back+.50)),)),
+                  floor_aperture=(stair_top-.02,right-.04,stair_z-stair_width/2-.03,stair_z+stair_width/2+.03)),
                   (split_x,0,0)),
+        Placement("plant_room",plant_room(right-plant_x0,back+.26,bay_front,stair_bottom_x=stair_bottom-plant_x0,
+                  stair_z=stair_z,stair_width=stair_width),(split_x+plant_x0,-PLANT_DEPTH,0)),
     )
+
+
+PLANT_DEPTH=3.20     # the plant room floor, below the basement floor
+PLANT_HEADROOM=.35   # its walls stop under the services run beneath the basement floor
+PLANT_GOING=.20      # a steep plant stair: 16 treads of 0.20 m for 3.2 m of rise
+
+
+def plant_room(width,back,front,*,stair_bottom_x,stair_z,stair_width):
+    """A cast-in-place concrete room under the service bay and the hall, for the generating plant. Its plant
+    stair rises west from the floor into the hall; the hall floor's opening is over the whole flight."""
+    from studio_room_parts import straight_flight
+    height=PLANT_DEPTH-PLANT_HEADROOM
+    shell=_machine("plant-room-shell","Plant room","Concrete slab and walls under the service bay.")
+    shell.parts.append(_box("plant-room-shell.floor",(0,-.25,back),(width,0,front),"concrete",
+                            role="floor-slab",room_finish="floor"))
+    t=.25
+    for name,lo,hi in (("rear",(-t,-.25,back-t),(width+t,height,back)),
+                       ("front",(-t,-.25,front),(width+t,height,front+t)),
+                       ("west",(-t,-.25,back),(0,height,front)),("east",(width,-.25,back),(width+t,height,front))):
+        shell.parts.append(_box(f"plant-room-shell.{name}_wall",lo,hi,"concrete",role="room-wall",
+                                home_module="underground-retaining-wall"))
+    flight=straight_flight(PLANT_DEPTH,x0=0,z_center=0,going=PLANT_GOING,width=stair_width,
+                           tread_material="galvanized-steel",frame_material="galvanized-steel")
+    parts=[Placement("shell",shell,(0,0,0)),
+           Placement("flight",flight,(stair_bottom_x,0,stair_z),yaw(math.pi)),
+           Placement("ceiling_light",room_light("plant-room"),(width*.42,height,(back+front)/2))]
+    return assembled("plant-room","Plant room",parts,
+                     room={"level":"ground","size_m":[width,height,front-back],"back_m":back,
+                           "contents":[p.name for p in parts]})
 
 
 def personal_computer():

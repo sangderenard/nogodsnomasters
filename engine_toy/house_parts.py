@@ -9,7 +9,7 @@ from light_table_parts import _machine
 from light_table_scene import Placement, compose
 from light_modifiers import _panel
 from modular_assembly import AssembledMachine
-from room_parts import CORE, SKIN, STUD, _box, hung_door
+from room_parts import CORE, SKIN, STUD, _box, glass_door, hung_door
 
 FEET=.3048
 HOUSE_BACK, HOUSE_FRONT = -3.56, 4.48
@@ -175,12 +175,39 @@ def add_room_wall(machine,face,width,back,front,low_y,high_y,material,*,name=Non
                               role="room-wall",room_finish="walls",cutaway_hidden=cutaway_hidden))
 
 
+def _apertures(aperture):
+    """One rectangle (x0, x1, z0, z1), or several: a service pit's roller well and its trench."""
+    if aperture is None:
+        return []
+    return [tuple(aperture)] if isinstance(aperture[0],(int,float)) else [tuple(r) for r in aperture]
+
+
+def _open_spans(lo,hi,holes):
+    """The parts of [lo, hi] that no hole interval covers."""
+    spans,at=[],lo
+    for z0,z1 in sorted(holes):
+        if z0>at:
+            spans.append((at,z0))
+        at=max(at,z1)
+    if at<hi:
+        spans.append((at,hi))
+    return spans
+
+
 def _deck_skin(machine,name,width,back,front,bottom,top,material,aperture,**attributes):
+    holes=_apertures(aperture)
     faces=[("",0,width,back,front)]
-    if aperture is not None:
-        a,b,c,d=aperture
+    if len(holes)==1:
+        a,b,c,d=holes[0]
         faces=[("_left",0,a,back,front),("_right",b,width,back,front),
                ("_rear",a,b,back,c),("_front",a,b,d,front)]
+    elif holes:
+        # strips between every opening's x edges, each solid where no opening covers it
+        edges=sorted({0.,width,*(v for a,b,_,_ in holes for v in (a,b))})
+        faces=[]
+        for x0,x1 in zip(edges,edges[1:]):
+            over=[(c,d) for a,b,c,d in holes if a<=x0 and x1<=b]
+            faces.extend((f"_{len(faces)}",x0,x1,z0,z1) for z0,z1 in _open_spans(back,front,over))
     for suffix,x0,x1,z0,z1 in faces:
         machine.parts.append(_box(f"{name}{suffix}",(x0,bottom,z0),(x1,top,z1),material,**attributes))
 
@@ -197,12 +224,15 @@ def service_floor(machine,name,width,back,front,*,finish="studio-oak",aperture=N
     ))
     joists=np.linspace(STUD/2,width-STUD/2,ceil((width-STUD)/.406)+1)
     for i,x in enumerate(joists):
-        spans=[(back+STUD,front-STUD)]
-        if aperture is not None and aperture[0]-STUD/2<x<aperture[1]+STUD/2:
-            spans=[(back+STUD,aperture[2]),(aperture[3],front-STUD)]
+        spans=_open_spans(back+STUD,front-STUD,[(c,d) for a,b,c,d in _apertures(aperture)
+                                                 if a-STUD/2<x<b+STUD/2])
         for j,(z0,z1) in enumerate(spans):
             machine.parts.append(_box(f"{frame}_joist_{i}_{j}",(x-STUD/2,-CORE-.020,z0),
                                      (x+STUD/2,-.020,z1),"pine-framing",role="floor-joist"))
+
+
+def _entry_x(rear_entry):
+    return .35 if rear_entry is True else float(rear_entry)
 
 
 def _shell(name,width,height,back,front,*,floor="studio-oak",interfaces=(),section_front=False,
@@ -214,7 +244,8 @@ def _shell(name,width,height,back,front,*,floor="studio-oak",interfaces=(),secti
     m=_machine(f"{name}-shell",name.replace("-"," ").title(),"Enclosed room shell with authored openings.")
     service_floor(m,"floor",width,back-.14,front,finish=floor,aperture=floor_aperture)
     if rear_entry:
-        for label,x0,x1,y in (("left",0,.35,0),("right",1.39,width,0),("head",.35,1.39,2.18)):
+        at=_entry_x(rear_entry)
+        for label,x0,x1,y in (("left",0,at,0),("right",at+1.04,width,0),("head",at,at+1.04,2.18)):
             m.parts.append(_box(f"{m.identity}.rear_{label}",(x0,y,back-.13),(x1,height,back),"house-plaster",room_finish="walls"))
     elif "rear" not in shared:
         _window_wall(m,"rear",0,width,0,height,back,style=rear_window)
@@ -235,18 +266,21 @@ def _shell(name,width,height,back,front,*,floor="studio-oak",interfaces=(),secti
 def domestic_room(name,width,*,height=2.76,back=HOUSE_BACK,front=HOUSE_FRONT,
                   level="ground",interfaces=(),section_front=False,hide_front_wall=False,
                   rear_window="twin",front_window="twin",entry_open_deg=0.,
-                  rear_entry=None,bed_width=1.43,furnishings=(),ceiling_aperture=None):
+                  rear_entry=None,glass_entry=False,bed_width=1.43,furnishings=(),ceiling_aperture=None,
+                  floor_aperture=None):
+    """`rear_entry` True puts a hung door in the rear wall at its usual place, a number puts it at that x."""
     upper=level=="upper"
     rear_entry=upper if rear_entry is None else rear_entry
     shell=_shell(name,width,height,back,front,interfaces=interfaces,section_front=section_front,
                  hide_front_wall=hide_front_wall,
                  rear_entry=rear_entry,rear_window=rear_window,front_window=front_window if upper else "solid",
-                 ceiling_aperture=ceiling_aperture)
+                 ceiling_aperture=ceiling_aperture,floor_aperture=floor_aperture)
     light=shop_light(model="2ft-2tube",drop_feet=.15,power=.32) if name=="kitchen" else room_light(name)
     parts=[Placement("shell",shell,(0,0,0)),Placement("ceiling_light",light,(width*.5,height,(back+front)/2))]
     if rear_entry:
-        parts.append(Placement("entry",hung_door(open_deg=entry_open_deg,finish_faces=("white-stucco","white-stucco")),
-                               (.35,0,back)))
+        door=glass_door(entry_open_deg) if glass_entry else \
+             hung_door(open_deg=entry_open_deg,finish_faces=("white-stucco","white-stucco"))
+        parts.append(Placement("entry",door,(_entry_x(rear_entry),0,back)))
     if upper:
         parts.append(Placement("bed",bed(width=bed_width),(width*.55,0,1.36)))
     parts.extend(furnishings)

@@ -458,7 +458,19 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
             assert any(e["b"]==drum and e["fluid"]==name for e in fuel_edges)
         assert any(e["a"].startswith(fuel["fill_box"].rsplit(".",1)[0]) and e["fluid"]==name for e in fuel_edges)
     assert any(e["b"].endswith("generator.cap") for e in fuel_edges)
-    assert nodes[fuel["plant_stub"]]["terminated"]
+    # the diesel line waits capped for a plant room, or fills the plant's day tank
+    plant=doc.get("cat_plant")
+    if plant is None:
+        assert nodes[fuel["plant_stub"]]["terminated"]
+    else:
+        assert any(e["a"]==fuel["plant_stub"] and e["b"]==plant["day_tank"] for e in doc["edges"])
+        assert nodes[plant["day_tank"]]["fuel"]["litres"]>0
+        # the plant's head feeds the step-up transformer, and its stack leaves above the roof it rises through
+        step_up=next(t["part"] for t in doc["mv_backbone"]["transformers"] if t.get("step_up"))
+        assert any(e["a"]==plant["head"] and e["b"]==step_up for e in doc["edges"])
+        from cat_plant import roof_top
+        x,y,z=plant["stack_top_m"]
+        assert y>roof_top(doc,"garage_roof/",x,z)
     assert edges["home-service/fuel-control-unit"]["b"]==fuel["control_unit"]
     # the energy controller reaches every critical point it names, and the network
     controller=doc["energy_controller"]

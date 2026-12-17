@@ -162,6 +162,17 @@ def hung_door(*, width=ROUGH_WIDTH, height=ROUGH_HEIGHT, open_deg=0.0, swing=1, 
     return m
 
 
+def glass_door(open_deg=0.0, swing=1):
+    """A hung door whose leaf is one clear glass light, framed like `hung_door`."""
+    door = hung_door(open_deg=open_deg, swing=swing)
+    door.parts = [p for p in door.parts if ".panel_" not in p.identity]
+    door.lines = [line for line in door.lines if ".panel_" not in line.identity]
+    for p in door.parts:
+        if p.part_role == "door-leaf":
+            p.material = "clear-glass"
+    return door
+
+
 def egg_crate(width=.58, height=.40, *, material="acoustic-felt"):
     """Recessed cells in a wall absorber, with a fabric-covered backing."""
     m = _machine("egg-crate", "Egg-crate baffle", "An acoustic wall baffle with open relief cells.")

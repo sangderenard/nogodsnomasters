@@ -235,27 +235,28 @@ def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, we
     return AssembledMachine(doc["identity"],doc["label"],"Felt-lined optics bench with the canonical Studio laser and sensor.",doc)
 
 
-def straight_flight(rise,*,x0=LOWER_LANDING,z_center=STAIR_Z):
+def straight_flight(rise,*,x0=LOWER_LANDING,z_center=STAIR_Z,going=STAIR_GOING,width=STAIR_WIDTH,
+                    tread_material="studio-oak",frame_material="door-panel"):
     """Uniform straight stair flight. The upper floor supplies the last tread."""
     room=optics._machine("straight-flight","Straight stair flight","Uniform treads, stringers and a guarded edge.")
-    tread,steps=STAIR_GOING,STAIR_RISERS
-    z0,z1=z_center-STAIR_WIDTH/2,z_center+STAIR_WIDTH/2
+    tread,steps=going,STAIR_RISERS
+    z0,z1=z_center-width/2,z_center+width/2
     end=x0+(steps-1)*tread
     for i in range(steps-1):
         y = (i+1)*rise/steps
         x = x0+i*tread
-        room.parts.append(_box(f"straight-flight.tread_{i}",(x-.022,y-.045,z0),(x+tread,y,z1),"studio-oak"))
+        room.parts.append(_box(f"straight-flight.tread_{i}",(x-.022,y-.045,z0),(x+tread,y,z1),tread_material))
     for i in range(steps):
         y=(i+1)*rise/steps
         x=x0+i*tread
         room.parts.append(_box(f"straight-flight.riser_{i}",(x,y-rise/steps,z0),
-                               (x+.028,y-(.045 if i<steps-1 else 0),z1),"door-panel"))
+                               (x+.028,y-(.045 if i<steps-1 else 0),z1),frame_material))
     for z in (z0+.035,z1-.035):
         room.parts.append(cbin._tube(f"straight-flight.stringer_{z:.2f}",
-                                     [(x0,0,z),(end,rise-.12,z)],.043,"door-panel"))
+                                     [(x0,0,z),(end,rise-.12,z)],.043,frame_material))
     rail_z=z1-.052
     handrail=[(x0-.022,rise/steps+.92,rail_z),(end-.022,rise+.92,rail_z)]
-    room.parts.append(cbin._tube("straight-flight.handrail",handrail,.026,"door-panel"))
+    room.parts.append(cbin._tube("straight-flight.handrail",handrail,.026,frame_material))
     for i in range((steps-1)*3+1):
         x=x0+i*tread/3
         t=(x-x0)/(end-x0)
@@ -263,7 +264,7 @@ def straight_flight(rise,*,x0=LOWER_LANDING,z_center=STAIR_Z):
         top=rise/steps+.92+t*(rise-rise/steps)
         room.parts.append(_box(f"straight-flight.guard_{i}",(x-.009,y,rail_z-.009),
                                (x+.009,top,rail_z+.009),"black_anodize"))
-    room.document={"rise_m":rise,"riser_m":rise/steps,"going_m":tread,"width_m":STAIR_WIDTH,
+    room.document={"rise_m":rise,"riser_m":rise/steps,"going_m":tread,"width_m":width,
                    "first_riser_x_m":x0,"upper_riser_x_m":end,"tread_nosing_m":.022}
     return room
 

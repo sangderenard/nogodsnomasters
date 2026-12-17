@@ -435,7 +435,8 @@ def _branch_outlets(document,grade,panels,breakers):
                 xyz=np.array((x+width,y+.46,z+.64))
                 turn=yaw(-math.pi/2)
             else:
-                xyz=np.array((x+width*.76,y+.46,wall_z))
+                # the lab's sits west of the glass service bay, which now reaches its rear wall
+                xyz=np.array((x+width*(.20 if name=="clinical_lab" else .76),y+.46,wall_z))
                 turn=np.eye(3)
         circuit=breakers[name]
         outlet=recessed_box(cover="gfci" if circuit.get("gfci")=="outlet" else "duplex",entries=("top",))
@@ -869,8 +870,32 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
         document["edges"].append({"identity":f"fuel-service/{name}","a":a,"b":b,"in_view":False,
             "constraint":"fuel-line","transport_domain":"fluid","fluid":fluid,"circuit_identity":f"fuel.{fluid}",**extra})
     document["fuel_service"]=fuel_record
+    plant_record=None
+    if "plant_room" in document["rooms"]:
+        from cat_plant import cat_plant
+        plant,plant_edges,plant_external,plant_record=cat_plant(document,grade,backbone=estate_record,fuel=fuel_record)
+        placed=compose((Placement("cat_plant",plant,(0,0,0)),))
+        document["nodes"].extend(placed["nodes"])
+        document["edges"].extend(placed["edges"])
+        known|={n["identity"] for n in placed["nodes"]}
+        for name,a,b,medium,extra in plant_edges:
+            document["edges"].append({"identity":f"cat-plant/{name}","a":f"cat_plant/{a}","b":f"cat_plant/{b}",
+                                      "in_view":False,"circuit_identity":medium,**extra})
+        for name,a,b,medium,extra in plant_external:
+            if a not in known or b not in known:
+                raise ValueError(f"The plant's {name} has an unplaced endpoint")
+            document["edges"].append({"identity":f"cat-plant/{name}","a":a,"b":b,"in_view":False,
+                                      "circuit_identity":medium,**extra})
+        # the capped ends the backbone and the fuel service left for the plant are now joined to it
+        for node in document["nodes"]:
+            if node["identity"] in (plant_record["lv_stub"],plant_record["fuel_stub"]):
+                node["terminated"]=False
+                node.pop("pending",None)
+                node["joined_to"]=plant_record["head" if node["identity"]==plant_record["lv_stub"] else "day_tank"]
+        document["cat_plant"]=plant_record
     from energy_controller import energy_controller
-    controller,controller_edges,controller_record=energy_controller(document,grade,backbone=estate_record,fuel=fuel_record)
+    controller,controller_edges,controller_record=energy_controller(document,grade,backbone=estate_record,fuel=fuel_record,
+                                                                     plant=plant_record)
     placed=compose((Placement("energy_controller",controller,(0,0,0)),))
     document["nodes"].extend(placed["nodes"])
     document["edges"].extend(placed["edges"])
