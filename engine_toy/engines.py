@@ -18,6 +18,7 @@ from expander import ExpanderCylinderSpec, mean_effective_pressure_pa
 from working_fluids import (FUEL_PROPERTIES as _WF_FUEL_PROPERTIES, FUEL_DENSITY_KG_M3 as _WF_FUEL_DENSITY_KG_M3,
                             FUEL_LATENT_HEAT_J_PER_KG as _WF_FUEL_LATENT_HEAT_J_PER_KG, working_fluid)
 from governor import GovernorSpec
+from generator_head import GeneratorHeadSpec, SPLIT_PHASE_5500, THREE_PHASE_MARINE_76MW
 
 RPM_TO_RAD_S = 2 * math.pi / 60.0
 
@@ -1629,6 +1630,10 @@ class Engine:
     governor_mode: str = "throttle"
     governor_target_rpm: float | None = None
     governor_droop: float = 0.04
+    # An AC generator head whose rotor is on the crank (generator_head.py):
+    # the electrical load it is asked for becomes the crank's shaft load
+    # inside the sim. None: no head.
+    generator_head: GeneratorHeadSpec | None = None
     # A real wet nitrous kit: bottle + solenoids + delivery lines, real
     # graph objects in drivetrain_graph.py (mirroring
     # abstract_ui_vehicles.py's own nitrous nodes/edges). Opt-in per
@@ -2508,6 +2513,42 @@ def _build_radical_cam_engines() -> list[Engine]:
     return [engine]
 
 
+def _build_generator_sets(built: list[Engine]) -> list[Engine]:
+    """Engines carrying their own fuel tank and generator head.
+
+    Each is a duplicate of a defined engine with a tank and a head added,
+    so the electrical load it is asked for is negotiated inside the sim
+    (generator_head.py) rather than pushed onto the crank from outside.
+    """
+    by_identity = {engine.identity: engine for engine in built}
+    genset = by_identity["genset-420cc-ohv-single"]
+    marine = by_identity["wartsila-rta96c-14cyl-marine-diesel"]
+    return [
+        # the portable generator: a 3.6 gal (13.6 L) gravity-fed tank on
+        # the frame above the carburetor, and the 120/240 V split-phase head
+        replace(
+            genset,
+            identity="genset-420cc-ohv-single-5500w-split-phase",
+            label="420cc OHV single generator set, 5.5 kW 120/240 V split-phase",
+            fuel_delivery=FuelDeliverySystem(tank_capacity_l=13.6, pump_kind="mechanical",
+                                             pump_flow_capacity_kg_s=0.005, line_diameter_mm=6.0),
+            generator_head=SPLIT_PHASE_5500,
+        ),
+        # the plant under the pond: the RTA96C on a 400 m^3 day tank (about a
+        # day at full load, ~16 m^3/h), held at 100 rpm by its governor for
+        # 60 Hz from the 72-pole head, 2 % droop to 102 rpm unloaded
+        replace(
+            marine,
+            identity="wartsila-rta96c-14cyl-marine-diesel-76mw-three-phase",
+            label="Wartsila-Sulzer RTA96C-B generating plant, 76 MW 6.6 kV three-phase",
+            fuel_delivery=FuelDeliverySystem(tank_capacity_l=400_000.0, pump_kind="electric",
+                                             pump_flow_capacity_kg_s=6.0, line_diameter_mm=150.0),
+            governor_mode="flyweight", governor_target_rpm=100.0, governor_droop=0.02,
+            generator_head=THREE_PHASE_MARINE_76MW,
+        ),
+    ]
+
+
 def _build_specialty_engines() -> list[Engine]:
     """Four real, named machines picked for how differently they actually
     work, not just how they're dressed -- each one exercises a genuinely
@@ -3250,6 +3291,7 @@ def _build_catalogue() -> list[Engine]:
     engines.extend(_build_rotary_engines())
     engines.extend(_build_radical_cam_engines())
     engines.extend(_build_specialty_engines())
+    engines.extend(_build_generator_sets(engines))
     engines.extend(_build_turbine_and_atmospheric_engines())
     # real piston geometry, one consistent pass over the whole
     # catalogue -- see _piston_geometry's own docstring. Skipped for

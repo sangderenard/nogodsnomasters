@@ -78,6 +78,7 @@ from electrical_network import ElectricalNetwork, ECU_QUIESCENT_W, AC_CLUTCH_COI
 ELECTRIC_COMPRESSOR_MOTOR_EFFICIENCY = 0.80   # real small industrial DC motor
 from drivetrain_graph import (rotor_aero_load_torque_nm, COOLING_FAN_DISK_AREA_M2,
                               PNEUMATIC_RESERVE_PRESSURE_PA)
+from generator_head import GeneratorHead
 from starter import StartingSystems
 import cylinder_ports
 
@@ -961,6 +962,11 @@ class EngineCycleSim:
             self.engine.expander.build() if self.engine.expander is not None else None)
         self._time_since_last_ignition_s = 0.0
         self.external_crank_torque_nm = 0.0
+        # the generator head on the crank (Engine.generator_head): the load
+        # the house asks it for, in watts at rated voltage -- a port
+        self.generator_demand_w = 0.0
+        self.generator_head = (GeneratorHead(self.engine.generator_head)
+                               if self.engine.generator_head is not None else None)
         self._crank_assist_nm = 0.0
         self._electric_fan_cmd = 0.0
         self._block_thermal_cache: tuple[float, float, float, float] | None = None
@@ -2527,6 +2533,11 @@ class EngineCycleSim:
         self._expander = engine.expander.build() if engine.expander is not None else None
         self._time_since_last_ignition_s = 0.0
         self.external_crank_torque_nm = 0.0
+        # the generator head on the crank (Engine.generator_head): the load
+        # the house asks it for, in watts at rated voltage -- a port
+        self.generator_demand_w = 0.0
+        self.generator_head = (GeneratorHead(self.engine.generator_head)
+                               if self.engine.generator_head is not None else None)
         self._crank_assist_nm = 0.0
         self._electric_fan_cmd = 0.0
         self._block_thermal_cache = None
@@ -3076,7 +3087,13 @@ class EngineCycleSim:
             dt, self._omega, self.state.rpm, self.state.battery_voltage,
             out.get("pneumatic_reserve_fill_frac", 1.0),
             out.get("pneumatic_reserve_pressure_pa", PNEUMATIC_RESERVE_PRESSURE_PA))
-        self._crank_assist_nm = starter_reading.assist_torque_nm + self.external_crank_torque_nm
+        # the generator head's rotor is on the crank: what its windings
+        # deliver at this speed, to the load the house asks for, is the
+        # crank's shaft load (one-tick-lagged omega, like the starter's)
+        head_torque_nm = (self.generator_head.step(self._omega, self.generator_demand_w).shaft_torque_nm
+                          if self.generator_head is not None else 0.0)
+        self._crank_assist_nm = (starter_reading.assist_torque_nm + self.external_crank_torque_nm
+                                 - head_torque_nm)
         self.state.cranking = self.starter.engaged
         self.state.starter_note = starter_reading.note
         self.state.starter_current_a = starter_reading.bus_current_a
@@ -3471,6 +3488,14 @@ class EngineCycleSim:
             else:
                 self.ecu.release_fuel_governor()
                 target_fuel_frac = max(0.12, min(1.0, self.throttle))
+            if eng.governor_mode == "flyweight" and eng.governor_target_rpm:
+                # a diesel is unthrottled: the same flyweights act on the
+                # injection pump's rack instead of a throttle plate -- full
+                # fuel at the rated speed, none at the no-load speed above it
+                self.ecu.release_fuel_governor()
+                top = eng.governor_target_rpm * (1.0 + eng.governor_droop)
+                target_fuel_frac = min(1.0, max(0.0, (top - self.state.rpm)
+                                                / max(top - eng.governor_target_rpm, 1e-9)))
             # a real injection-pump rack/flyweight assembly has finite
             # mechanical response speed, same real reason MAP itself gets
             # a first-order lag (map_tau_s) instead of jumping straight
