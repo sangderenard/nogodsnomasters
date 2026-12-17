@@ -9,6 +9,10 @@ from synth_rack_parts import rack_chassis
 
 
 AI_CONTROL=pcb.Signal("i64",5,1,120.,"Walk / Collide control frame")
+# forward, strafe, look x/y in mouse counts, look x/y in radians, action flags, present.
+PLAYER_CONTROL=pcb.Signal("f64",8,1,120.,"player control frame")
+# What only the window's main thread can read: mouse motion x/y and whether the game holds the cursor.
+MOUSE_HAND=pcb.Signal("f64",3,1,120.,"mouse motion and play")
 AI_ROUTED_CONTROL=pcb.Signal("i64",6,1,120.,"Walk / Collide actor and control frame")
 
 
@@ -20,10 +24,12 @@ def game_io():
                                 depth=.19,rated_w=5.,cooling="passive")
     event=pcb.Signal("i64",1,1,120.,"controller event")
     state=pcb.Signal("i64",1,1,1.,"game state record")
+    # The player's two inputs: A is the keyboard (read by the chip) with the mouse handed in by the window;
+    # B is the Joystick Reader. The chip adds them into one control frame for Walk / Collide.
     controller=pcb.Chip("controllers","nodus",(
-        pcb.Pin("keyboard","in",event),pcb.Pin("mouse","in",event),
-        pcb.Pin("pad_1","in",event),pcb.Pin("pad_2","in",event),pcb.Pin("event","out",event),
-    ),source="Studio controller FIFO")
+        pcb.Pin("input_a","in",MOUSE_HAND),pcb.Pin("input_b","in",PLAYER_CONTROL),
+        pcb.Pin("control","out",PLAYER_CONTROL),pcb.Pin("event","out",event),
+    ),source="nodus.studio.game.controllers")
     dispatch=pcb.Chip("actions","nodus",(pcb.Pin("event","in",event),pcb.Pin("action","out",event)),
                       source="Studio event FIFO to Walk / Collide and context actions")
     receiver=pcb.Chip("ai_receiver","nodus",(
@@ -38,8 +44,8 @@ def game_io():
                                           [pcb.Trace("controllers.event",("actions.event",))]),
                                  pcb.Board("memory",[save],[]),
                                  pcb.Board("ai-receiver",[receiver])],
-                        [pcb.Connector(name,f"controllers.{name}",kind="controller")
-                         for name in ("keyboard","mouse","pad_1","pad_2")]+
+                        [pcb.Connector("Keyboard / mouse","controllers.input_a",kind="controller"),
+                         pcb.Connector("Joystick Reader","controllers.input_b",kind="controller")]+
                         [pcb.Connector(f"Card {i}",f"memory.card_{i}",kind="memory-card") for i in range(1,5)]+
                         [pcb.Connector(pin,f"ai_receiver.{pin}",f"{identity}.{pin}","lc-duplex")
                          for pin in ("ai_in","ai_out")])
@@ -65,4 +71,30 @@ def game_io():
                                f"cable-band-{color}",wireless="bluetooth",ai_receiver=actor,ai_receiver_inserted=True))
         case.parts.append(print_labels.decal(f"{identity}.control_label_{index}",actor.upper(),
                                              (x,y-.030,face+.001),(1,0,0),(0,0,1),.004,ink="pad-white"))
+    return case
+
+
+def joystick_reader():
+    """A 1U reader: its chip reads the gamepads itself; the selector picks which one it passes on."""
+    import lab_instrument as lab
+
+    identity="joystick-reader"
+    case,(_,y),face=rack_chassis(identity,"Joystick Reader","Reads the gamepads; the selector picks one.",
+                                units=1,depth=.12,rated_w=1.,cooling="passive")
+    reader=pcb.Chip("reader","nodus",(pcb.Pin("control","out",PLAYER_CONTROL),),
+                    source="nodus.studio.joystick_reader")
+    circuit=pcb.Machine(identity,[pcb.Board("reader",[reader])],
+                        [pcb.Connector("Game I/O","reader.control",kind="controller")])
+    case.parts.append(_box(f"{identity}.board",(-.14,y-.016,-.07),(.14,y-.013,.030),"fr4-laminate",
+                           role="circuit-board",pcb_machine=asdict(circuit),joystick_reader_board=True))
+    attrs={"control_pointer":f"{identity}.pointer_select","setting":"select","law_column":"select",
+           "control_label":"PAD","control_role":"switch","control_positions":["Off","Pad 1","Pad 2"],
+           "joystick_control":"pad_select"}
+    parts,lines=lab.knob(identity,"select",.12,y,face+.0006,attrs)
+    case.parts.extend(parts)
+    case.lines.extend(lines)
+    for text,x,height in (("JOYSTICK READER",-.10,.005),("OFF",.096,.0035),("1",.12,.0035),("2",.144,.0035)):
+        case.parts.append(print_labels.decal(f"{identity}.legend_{text.split()[0].lower()}",text,
+                                             (x,y+(.012 if len(text)<4 else 0),face+.001),
+                                             (1,0,0),(0,0,1),height,ink="pad-white"))
     return case

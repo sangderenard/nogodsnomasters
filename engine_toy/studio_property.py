@@ -167,7 +167,7 @@ def _face_controls(nodes, meshes, *, board_controls=None):
             control["setting"] = node.get("setting") or node.get("law_column") or identity.rsplit("/",1)[-1]
         control["interaction"] = machine_region_interaction(control,owner)
         for key in ("map_control", "blueprint_control", "light_control", "geometry_control", "phong_control",
-                    "hdr_control", "clock_control", "divider_control"):
+                    "hdr_control", "clock_control", "divider_control", "joystick_control"):
             if key in node:
                 control.update(machine=key.removesuffix("_control"), action=node[key])
         if binding := board_controls.get(identity):
@@ -1197,6 +1197,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             {"part":node["identity"],"actor":node["ai_receiver"],"at":node["reference_position"],
              "inserted":node["ai_receiver_inserted"]}
             for node in nodes.values() if node.get("ai_receiver") and node["identity"].startswith(scope+"/")]
+    if reader := next((node for node in nodes.values() if node.get("joystick_reader_board")),None):
+        game_io_board=next((node["identity"] for node in nodes.values() if node.get("game_io_ai_board")),None)
+        if game_io_board is None:
+            raise ValueError("The Joystick Reader needs the placed Game I/O board")
+        document["joystick_reader"]={"board":reader["identity"],"game_io_board":game_io_board}
     if clearance := next((node["identity"] for node in nodes.values() if node.get("edit_clearance")),None):
         document["edit_clearance"] = clearance
     from curtain_parts import export_curtain_poses
