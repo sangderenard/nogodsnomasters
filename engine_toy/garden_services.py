@@ -186,7 +186,7 @@ def weather_vane(foot, heading_deg=0.):
     top = foot + (0., 1.55, 0.)
     mast = cbin._tube("roof-weather-station.vane.mast", [tuple(foot), tuple(top+(0.,.22,0.))], .016,
                       "galvanized-steel", role="weather-vane", weather_vane=True,
-                      vane_face=(foot+(0.,1.20,0.)).tolist())
+                      vane_face=(foot+(0.,1.20,0.)).tolist(), vane_pivot=top.tolist(), vane_heading_deg=heading_deg)
     # A bearing B in the house frame lies at x = -sin(B - heading), z = cos(B - heading): north and east from that.
     h = np.radians(heading_deg)
     north = np.array([np.sin(h), 0., np.cos(h)])
@@ -194,12 +194,12 @@ def weather_vane(foot, heading_deg=0.):
     parts = [mast]
     for name, axis in (("north_south", north), ("east_west", east)):
         parts.append(cbin._tube(f"roof-weather-station.vane.{name}", [tuple(top-.24*axis), tuple(top+.24*axis)], .007,
-                                "galvanized-steel", role="weather-vane-cross"))
+                                "galvanized-steel", role="weather-vane-cross", vane_member=True))
     parts.append(_box("roof-weather-station.vane.north_knob", tuple(top+.24*north-.018), tuple(top+.24*north+.018),
-                      "black-nylon", role="weather-vane-north"))
+                      "black-nylon", role="weather-vane-north", vane_member=True))
     arrow = top + (0., .16, 0.)
     parts.append(cbin._tube("roof-weather-station.vane.arrow", [tuple(arrow-.20*north), tuple(arrow+.26*north)], .009,
-                            "black-nylon", role="weather-vane-arrow"))
+                            "black-nylon", role="weather-vane-arrow", vane_member=True))
     return parts
 
 

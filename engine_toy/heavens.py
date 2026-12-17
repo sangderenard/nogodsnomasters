@@ -32,8 +32,11 @@ THE EQUATIONS, by source:
   argument of latitude, the principal terms of longitude and latitude, then to the equator by the obliquity.
   Sidereal time: GMST = 280.46061837 + 360.98564736629 d degrees (IAU 1982, at UT).
   Horizon: sin h = sin phi sin dec + cos phi cos dec cos H;  A = atan2(-sin H cos dec, cos phi sin dec -
-  sin phi cos dec cos H), the bearing from north eastward. No refraction and no parallax: the moon's
-  parallax (up to a degree near the horizon) is left to a later term.
+  sin phi cos dec cos H), the bearing from north eastward.
+  Moon's parallax (the Almanac's horizontal parallax series): pi = 0.9508 + 0.0518 cos M + 0.0095 cos(2D - M)
+  + 0.0078 cos 2D + 0.0028 cos 2M degrees; seen from the ground the moon stands lower by asin(sin pi cos h).
+  Refraction (Bennett 1982, for 10 C and 1010 hPa): R = 1 / tan(h + 7.31 / (h + 4.4)) arcminutes, h in degrees,
+  applied above -1 degree, where the formula holds; the elevations and directions are the apparent ones.
 """
 
 from dataclasses import asdict
@@ -72,6 +75,8 @@ def equations():
     moon_longitude = (moon_mean + (6.289 * sp.sin(moon_anomaly) + 1.274 * sp.sin(2 * elongation_mean - moon_anomaly)
                       + 0.658 * sp.sin(2 * elongation_mean) - 0.186 * sp.sin(g)) * rad)
     moon_latitude = 5.128 * sp.sin(moon_argument) * rad
+    moon_parallax = (0.9508 + 0.0518 * sp.cos(moon_anomaly) + 0.0095 * sp.cos(2 * elongation_mean - moon_anomaly)
+                     + 0.0078 * sp.cos(2 * elongation_mean) + 0.0028 * sp.cos(2 * moon_anomaly)) * rad
     # tan(beta) written as sin/cos: the compiler spells no tangent.
     moon_ra = sp.atan2(sp.sin(moon_longitude) * sp.cos(e) * sp.cos(moon_latitude) - sp.sin(moon_latitude) * sp.sin(e),
                        sp.cos(moon_longitude) * sp.cos(moon_latitude))
@@ -83,9 +88,17 @@ def equations():
     # Local sidereal angle and the horizon.
     sidereal = (280.46061837 + 360.98564736629 * d + longitude) * rad
 
-    def horizon(ra, dec):
+    def refraction(altitude):
+        # Bennett's formula, tangent written as sin/cos (the compiler spells no tangent), above -1 degree.
+        h = altitude * deg
+        argument = (h + 7.31 / (h + 4.4)) * rad
+        return sp.Piecewise(((sp.cos(argument) / sp.sin(argument)) / 60 * rad, h > -1), (0, True))
+
+    def horizon(ra, dec, parallax=0):
         hour = sidereal - ra
-        altitude = sp.asin(sp.sin(phi) * sp.sin(dec) + sp.cos(phi) * sp.cos(dec) * sp.cos(hour))
+        geocentric = sp.asin(sp.sin(phi) * sp.sin(dec) + sp.cos(phi) * sp.cos(dec) * sp.cos(hour))
+        topocentric = geocentric - sp.asin(sp.sin(parallax) * sp.cos(geocentric)) if parallax != 0 else geocentric
+        altitude = topocentric + refraction(topocentric)
         bearing = sp.atan2(-sp.sin(hour) * sp.cos(dec),
                            sp.cos(phi) * sp.sin(dec) - sp.sin(phi) * sp.cos(dec) * sp.cos(hour))
         # The bearing relative to the house's front, then the house frame: +z the front, +x the bearing 90 degrees
@@ -95,7 +108,7 @@ def equations():
                 altitude * deg, sp.Mod(bearing * deg, 360))
 
     sun = horizon(sun_ra, sun_dec)
-    moon = horizon(moon_ra, moon_dec)
+    moon = horizon(moon_ra, moon_dec, moon_parallax)
     values = (*sun, sun_dec * deg, *moon, illuminated, sp.Mod(sidereal * deg, 360))
     return tuple(sp.Eq(sp.Symbol(key), value) for key, value in zip(OUTPUTS, values, strict=True))
 

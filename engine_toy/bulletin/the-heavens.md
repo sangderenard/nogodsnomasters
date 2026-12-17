@@ -1,5 +1,5 @@
 THE HEAVENS: THE MAP'S SKY AS A MACHINE
-Pinned 2026-12-17. Status: plan, not built.
+Pinned 2026-12-17. Status: steps 1 and 2 built (the vane and the ephemeris, 2026-12-17); 3 to 6 planned.
 
 WHAT IT IS
 
@@ -106,10 +106,15 @@ WHAT IT REPLACES
 
 ORDER OF WORK
 
-  1. The weather vane: its part on the station's landing, its page, its
-     three settings saved with the house plan.
-  2. The ephemeris law and its board; the sun and moon on wires; the
-     lights and the solar array take them; step_weather goes.
+  1. BUILT. The weather vane: its part on the station's landing (its cross
+     and arrow one pose, turned by Walk / Collide to the heading the heavens
+     send), its page, its three settings saved in vane-state.txt (not yet
+     the house plan).
+  2. BUILT. The ephemeris law (engine_toy/heavens.py: sun, moon with
+     parallax, refraction, sidereal time; tests/test_heavens.py) and its
+     board; the sky on a port, the sun to the solar array on a wire. The
+     shell's step_weather only takes the sky now, and still reads the cloud
+     card for the heavens' weather pin (marked a defect, until step 4).
   3. The atmosphere law, its sky texture on a wire to the Phong board,
      drawn behind the scene and lighting the outdoors.
   4. The cloud law, composited into the sky, attenuating the beam.

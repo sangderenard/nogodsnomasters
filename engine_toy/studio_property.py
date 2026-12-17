@@ -613,7 +613,11 @@ def _property_services(nodes, bays):
             "heavens": {"heading_deg": 0., "latitude_deg": 40., "longitude_deg": -75.,
                         "rated_sun_sine": _rated_sun_sine(),
                         "vane_face": next((node["vane_face"] for node in nodes.values() if node.get("weather_vane")),
-                                          None)},
+                                          None),
+                        # the cross and arrow turn about the mast with the heading, built at vane_heading_deg
+                        "vane": next(({"pivot": node["vane_pivot"], "heading_deg": node["vane_heading_deg"],
+                                       "members": [n["identity"] for n in nodes.values() if n.get("vane_member")]}
+                                      for node in nodes.values() if node.get("weather_vane")), None)},
             "access": {
                 "bottom":roof["climb_target"],"from":roof["climb_from"],"to":roof["climb_to"],
                 "top":[roof["climb_target"][0],roof["climb_to"][1]-.78,roof["climb_target"][2]],
