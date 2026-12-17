@@ -1,5 +1,5 @@
 THE HEAVENS: THE MAP'S SKY AS A MACHINE
-Pinned 2026-12-17. Status: steps 1 to 3 built (the vane, the ephemeris, the atmosphere, 2026-12-17); 4 to 6 planned.
+Pinned 2026-12-17. Status: steps 1 to 4 built (the vane, the ephemeris, the atmosphere, the clouds, 2026-12-17); 5 and 6 planned.
 
 WHAT IT IS
 
@@ -113,8 +113,8 @@ ORDER OF WORK
   2. BUILT. The ephemeris law (engine_toy/heavens.py: sun, moon with
      parallax, refraction, sidereal time; tests/test_heavens.py) and its
      board; the sky on a port, the sun to the solar array on a wire. The
-     shell's step_weather only takes the sky now, and still reads the cloud
-     card for the heavens' weather pin (marked a defect, until step 4).
+     shell's step_weather only takes the sky now (its cloud card read went
+     with step 4).
   3. BUILT. The atmosphere (engine_toy/atmosphere.py, tests/test_atmosphere.py):
      the sky law is the view ray's integrand at one point (Rayleigh, Mie g 0.8,
      ozone; Bruneton's 2017 constants), the sunlight law the sun's transmittance.
@@ -123,10 +123,23 @@ ORDER OF WORK
      and integrates the sky law along each texel's ray into a 32 x 64 texture
      in the sun's own frame, refilled when the sun moves 0.05 degrees. The
      Phong pass draws it behind the scene with the sun's disc, through the
-     same exposure and tone curve. Not yet: the sky's diffuse light on the
-     outdoors (the scene still has only the sun's direct light), and the web
-     export's sky.
-  4. The cloud law, composited into the sky, attenuating the beam.
+     same exposure and tone curve. The board also sums the texture into the
+     sky's irradiance up and down; the Phong pass lights the outdoors with it,
+     times the open sky above each point (a top-down depth map). Not yet: the
+     web export's sky.
+  4. BUILT. The clouds (engine_toy/clouds.py, tests/test_clouds.py): one layer
+     1500 m up, a fractal field the cloud board carries on the wind (4 m/s
+     along x, 1.5 along z, house frame; a setting, until weather sync) and
+     slowly reshapes. The cloud card is a cabled socket: the board asks it on
+     its enable cable each quarter second of game time, its cover and rain come
+     back on two cables. The law gives each texel's transmittance, the sun's
+     once-scattered light (two Henyey-Greenstein lobes: the silver lining) and
+     the light the slab passes on diffusely (two-stream), so rain bellies go
+     grey and sunset clouds take the sun's colour. The sky pass composites the
+     layer; the sun's beam through the clouds over the house goes to the
+     ephemeris as its weather, a tick late, and dims the light, the shadows
+     and the solar array. Not yet: overcast does not yet dim the sky's own
+     light on the outdoors.
   5. Night: moon disc at its phase, stars by sidereal time.
   6. The satellites' look angles to the woodshop dishes (the broadcast
      plan's link quality reads them).
