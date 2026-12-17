@@ -40,6 +40,32 @@ THE BROADCAST RACK: PROGRAMME AND STREAMS
 7. All of that connectivity (UDP, streams, APIs) sits in the wood shop
    broadcast system, not in the house's other racks and not in the shell.
 
+THE SKY: SATELLITES, SUN AND THE PROPERTY'S PLACE ON EARTH (added 2026-12-17)
+
+8. The satellites are in the sky. Each service's satellite is a body in the
+   sky with a position (a geostationary slot: a longitude over the equator),
+   the same sky the sun is drawn in.
+9. One sky, one frame. The sun (weather station sun card, `outdoor_sun`,
+   and the solar array's `available_solar_inputs` in home_services) and the
+   satellites take their directions from the weather vane's settings
+   (bulletin weather-vane.md): property heading, latitude, longitude. The
+   sun's path and each satellite's look angle (azimuth and elevation from
+   the property) are computed for that place; rotating the property turns
+   every dish's required aim along with every shadow and panel.
+10. Alignment is connection quality. Each dish has a real aim (its mount's
+    azimuth and elevation). The link's quality falls off with the pointing
+    error between the dish's aim and its satellite's look angle: a dish
+    aimed wrong gets a weak or no signal, and turning the house (heading)
+    without re-aiming the dishes breaks the link.
+11. Weather disturbs the link. Atmospheric disturbance from the weather
+    station (cloud and rain cards, the same cloud cover the solar array
+    uses) attenuates the signal (rain fade), on top of the pointing loss.
+12. Critical services are exempt. A service marked critical (in the company
+    box's service list) keeps full quality whatever the aim and weather, so
+    the house can never lose what it must not lose (the SDL link the game
+    needs to run, for example). Everything else lives with real alignment
+    and weather.
+
 ORDER WHEN THIS IS PICKED UP
 
   a. The two dishes on the shop roof, coax into the house, the company box on
@@ -49,3 +75,7 @@ ORDER WHEN THIS IS PICKED UP
   c. The company box bridges the virtual Ethernet (RestRoute) to the gateway.
   d. The antenna as in-game broadcast; receivers tune to it.
   e. Playlist, Suno, stream service rows in the broadcast rack.
+  f. The weather vane (heading, latitude, longitude), then the sun and the
+     satellites placed in one sky from it.
+  g. Dish aim to link quality, rain fade from the weather cards, the
+     critical-service exemption in the company box.
