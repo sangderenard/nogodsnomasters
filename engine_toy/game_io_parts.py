@@ -14,6 +14,12 @@ PLAYER_CONTROL=pcb.Signal("f64",8,1,120.,"player control frame")
 # What only the window's main thread can read: mouse motion x/y and whether the game holds the cursor.
 MOUSE_HAND=pcb.Signal("f64",3,1,120.,"mouse motion and play")
 AI_ROUTED_CONTROL=pcb.Signal("i64",6,1,120.,"Walk / Collide actor and control frame")
+# The Antenna Driver's signals: the dump the system-call bridge hands it, what its receiver sends on, and the one
+# video wire its transmitter carries out to the window.
+SDL_DUMP=pcb.Signal("f64",36,1,120.,"SDL dump: keys, mouse, pads")
+HELD_KEYS=pcb.Signal("i64",8,1,120.,"held keys")
+GAMEPAD=pcb.Signal("f64",8,1,120.,"gamepad state")
+WINDOW_VIDEO=pcb.Signal("i64",8,1,120.,"window video frame")
 
 
 def game_io():
@@ -71,6 +77,43 @@ def game_io():
                                f"cable-band-{color}",wireless="bluetooth",ai_receiver=actor,ai_receiver_inserted=True))
         case.parts.append(print_labels.decal(f"{identity}.control_label_{index}",actor.upper(),
                                              (x,y-.030,face+.001),(1,0,0),(0,0,1),.004,ink="pad-white"))
+    return case
+
+
+def antenna_driver():
+    """A 1U Antenna Driver, the house's SDL crossover. Its receiver takes the dump the system-call bridge hands it
+    and sends keys, mouse and both pads on their wires; its transmitter carries the video mixer's one window wire
+    out to SDL. Nothing else in the house touches SDL."""
+    identity="antenna-driver"
+    case,(_,y),face=rack_chassis(identity,"Antenna Driver","The house's SDL link: receives input, transmits video.",
+                                units=1,depth=.12,rated_w=2.,cooling="passive")
+    receiver=pcb.Chip("receiver","nodus",(pcb.Pin("dump","in",SDL_DUMP),pcb.Pin("keyboard","out",HELD_KEYS),
+                                          pcb.Pin("mouse","out",MOUSE_HAND),pcb.Pin("pad_1","out",GAMEPAD),
+                                          pcb.Pin("pad_2","out",GAMEPAD)),
+                      source="nodus.studio.sdl.input")
+    transmitter=pcb.Chip("transmitter","nodus",(pcb.Pin("video","in",WINDOW_VIDEO),
+                                                pcb.Pin("sdl_video","out",WINDOW_VIDEO)),
+                         source="nodus.studio.sdl.transmitter")
+    circuit=pcb.Machine(identity,[pcb.Board("driver",[receiver,transmitter])],[
+        pcb.Connector("Antenna","receiver.dump",kind="radio"),
+        pcb.Connector("Game I/O keyboard","receiver.keyboard",kind="controller"),
+        pcb.Connector("Game I/O mouse","receiver.mouse",kind="controller"),
+        pcb.Connector("Joystick Reader pad 1","receiver.pad_1",kind="controller"),
+        pcb.Connector("Joystick Reader pad 2","receiver.pad_2",kind="controller"),
+        pcb.Connector("Video mixer","transmitter.video",kind="dvi"),
+        pcb.Connector("Antenna out","transmitter.sdl_video",kind="radio")])
+    case.parts.append(_box(f"{identity}.board",(-.14,y-.016,-.07),(.14,y-.013,.030),"fr4-laminate",
+                           role="circuit-board",pcb_machine=asdict(circuit),antenna_driver_board=True))
+    # A whip on the back edge, the stand-in for the house's whole link to the system.
+    case.parts.append(_box(f"{identity}.whip_base",(.17,y+.020,-.065),(.19,y+.030,-.045),"black-nylon"))
+    case.parts.append(_box(f"{identity}.whip",(.178,y+.030,-.057),(.182,y+.30,-.053),"blackened_steel",
+                           antenna_whip=True))
+    for text,x,height in (("ANTENNA DRIVER",-.10,.005),("RX",.06,.0035),("TX",.10,.0035)):
+        case.parts.append(print_labels.decal(f"{identity}.legend_{text.split()[0].lower()}",text,
+                                             (x,y,face+.001),(1,0,0),(0,0,1),height,ink="pad-white"))
+    for index,(x,color) in enumerate(((.06,"green"),(.10,"orange")),1):
+        case.parts.append(_box(f"{identity}.lamp_{index}",(x-.004,y-.014,face),(x+.004,y-.006,face+.003),
+                               f"cable-band-{color}"))
     return case
 
 
