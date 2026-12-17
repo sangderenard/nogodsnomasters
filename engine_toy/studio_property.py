@@ -1378,6 +1378,14 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                                  "rated_phase_v": head.rated_phase_v,
                                  "card": export_generator_card(PLANT_ENGINE, plant["control_panel"] + "/engine_card",
                                                                destination)}
+        if controller := graph.get("energy_controller"):
+            # the energy controller's strategy on its headless server, dispatching the plant from the backbone's meter
+            from energy_strategy import export_strategy_card
+
+            document["energy_controller"] = {
+                **controller, "room": "generator", "plant_kw": head.rated_w / 1e3,
+                "day_tank_l": engine(PLANT_ENGINE).fuel_delivery.tank_capacity_l,
+                "card": export_strategy_card(controller["server"].rpartition(".")[0] + "/strategy_card", destination)}
     if electrical := graph.get("house_electrical"):
         document["house_electrical"] = electrical
         if native_physics:

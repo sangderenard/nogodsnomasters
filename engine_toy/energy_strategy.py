@@ -104,3 +104,21 @@ def strategy_card(board: str):
             pcb.Pin("answered_seen", "state", flag("delivery edge seen")))
     chip = pcb.Chip("strategy", "python", pins, source="energy_strategy:strategy")
     return pcb.Machine(board.replace("/", "."), [pcb.Board("card", [chip])])
+
+
+def export_strategy_card(board: str, destination):
+    """Write the strategy card's Nodus row descriptor and table class; return the paths the package names."""
+    import pathlib
+
+    destination = pathlib.Path(destination)
+    folder = destination / "energy-strategy"
+    machine = strategy_card(board)
+    pcb.check_python_chips(machine)
+    descriptor, = pcb.write_python_rows(machine, folder)
+    storage = {"bool": "uint8", "i32": "int32", "i64": "int64", "f64": "float64"}
+    chip = machine.chips()["strategy"]
+    fields = [f"field {pin.name} {storage[pin.signal.element]} {pin.signal.lanes}" for pin in chip.pins]
+    schema = folder / "strategy-card.class.txt"
+    schema.write_text("nodus.table-class.v1\nclass EnergyStrategy\n" + "\n".join(fields) + "\n", encoding="utf-8")
+    return {"board": board, "class": schema.relative_to(destination).as_posix(),
+            "descriptor": descriptor.relative_to(destination).as_posix()}
