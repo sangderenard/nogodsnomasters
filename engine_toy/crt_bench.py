@@ -589,8 +589,8 @@ def stack_chain(doc, names, rack_identity):
     runs down through every machine, top to bottom, and leaves at its bottom. Each machine shows it on its stack card,
     on its left side as one faces its front plate: two small jacks, STACK IN where the stack comes into its table and
     STACK OUT where it leaves. The stack cables between them are the stack itself, no FIFO (a stack cable's contract is
-    'medium stack'; Nodus lays nothing for it); the rack's own stack in and stack out hang free at the top and bottom,
-    for chaining racks on one table stack. `names`: the machines' placements, top to bottom."""
+    'medium stack'); the rack's own Input and Output end them at a FIFO connector at its top and one at its bottom,
+    for linking the rack conventionally. `names`: the machines' placements, top to bottom."""
     import connector_bin as cbin
     harness = _machine("stack", "Rack stack", "The rack's table stack: each machine's stack card and the stack cables.")
     import synth_rack_parts
@@ -630,12 +630,24 @@ def stack_chain(doc, names, rack_identity):
                                         stack_cable={"medium": "stack", **(link or {})}))
 
     if jacks:
+        # The rack's own Input and Output: a FIFO connector at its top and one at its bottom, on a bracket beside the
+        # machines, for linking the rack conventionally. The stack cables run from FIFO IN to the top machine's stack
+        # in, and from the bottom machine's stack out to FIFO OUT.
         top, bottom = jacks[0]["in"], jacks[-1]["out"]
-        cable("stack_in", top + (0.0, 0.10, 0.0), top, plugged_a=False, link={"to": names[0], "rack": rack_identity})
+        ports = {}
+        for end, at in (("in", top + (0.0, 0.06, 0.0)), ("out", bottom - (0.0, 0.06, 0.0))):
+            tag = f"rack_fifo_{end}"
+            harness.parts.append(_box(f"{tag}.bracket", (at[0] - 0.002, at[1] - 0.012, at[2] - 0.016),
+                                      (at[0], at[1] + 0.012, at[2] + 0.016), "steel-zinc", role="rack-fifo-bracket"))
+            socket = cbin.lc_adapter(tag, tuple((at - (0.002, 0.0, 0.0)).tolist()), (-1, 0, 0), (0, 1, 0),
+                                     duplex=False, caps=False)
+            socket[1].attributes.update(rack_fifo_port=end, rack=rack_identity)
+            harness.parts.extend(socket)
+            ports[end] = at - (0.002, 0.0, 0.0)
+        cable("stack_in", ports["in"], top, link={"to": names[0], "rack": rack_identity})
         for k in range(len(names) - 1):
             cable(f"stack_{k + 1}", jacks[k]["out"], jacks[k + 1]["in"], link={"from": names[k], "to": names[k + 1]})
-        cable("stack_out", bottom, bottom - (0.0, 0.10, 0.0), plugged_b=False,
-              link={"from": names[-1], "rack": rack_identity})
+        cable("stack_out", bottom, ports["out"], link={"from": names[-1], "rack": rack_identity})
     return Placement("stack", harness, (0.0, 0.0, 0.0))
 
 
