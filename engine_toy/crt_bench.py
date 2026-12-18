@@ -568,8 +568,9 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
             feeds.append(Placement(f"aux_strip_{k}_supply", m_k, (0.0, 0.0, 0.0)))
         final += feeds
         doc = compose(final)
-    if extras is not None:
-        doc = compose([*final, *extras(doc)])
+    # The rack's stack: its machines' stack cards and the stack cables, top machine to bottom (stack_chain).
+    stacked = [name for row, _floor in reversed(order) for name, _m in row]
+    doc = compose([*final, stack_chain(doc, stacked, identity), *(extras(doc) if extras is not None else ())])
     for node in doc["nodes"]:
         if route := harness_routes.get(node["identity"]):
             node["rear_harness"] = route
@@ -577,6 +578,65 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
     rack_ground.wire_ground(doc)
     doc.update(identity=identity, label=label, setup=dict(setup or {}), views=rack_views(doc, units, cabinet))
     return AssembledMachine(identity, label, note, doc)
+
+
+STACK_CARD_HALF = (0.0015, 0.018, 0.026)    # the stack card on a machine's left side: thin in x, its two jacks on it
+STACK_JACK_DY = 0.008                        # IN above the card's centre, OUT below
+
+
+def stack_chain(doc, names, rack_identity):
+    """A rack is a table and each machine in it a table under the one above it: the rack's stack comes in at its top,
+    runs down through every machine, top to bottom, and leaves at its bottom. Each machine shows it on its stack card,
+    on its left side as one faces its front plate: two small jacks, STACK IN where the stack comes into its table and
+    STACK OUT where it leaves. The stack cables between them are the stack itself, no FIFO (a stack cable's contract is
+    'medium stack'; Nodus lays nothing for it); the rack's own stack in and stack out hang free at the top and bottom,
+    for chaining racks on one table stack. `names`: the machines' placements, top to bottom."""
+    import connector_bin as cbin
+    harness = _machine("stack", "Rack stack", "The rack's table stack: each machine's stack card and the stack cables.")
+    import synth_rack_parts
+    from room_parts import _box
+    case_x = -lab.case_half((synth_rack_parts.PANEL_ROOM_HALF_WIDTH - 0.004, 0.01), 0.3)[0]
+    jacks = []
+    for name in names:
+        lo, hi = machine_box(doc, name)
+        x = max(float(lo[0]), case_x) - STACK_CARD_HALF[0]
+        y = 0.5 * (float(lo[1]) + float(hi[1]))
+        z = float(hi[2]) - 0.12
+        card = f"{name}.stack_card"
+        harness.parts.append(_box(card, (x - STACK_CARD_HALF[0], y - STACK_CARD_HALF[1], z - STACK_CARD_HALF[2]),
+                                   (x + STACK_CARD_HALF[0], y + STACK_CARD_HALF[1], z + STACK_CARD_HALF[2]),
+                                   "fr4-laminate", role="stack-card", stack_card=name))
+        ends = {}
+        for end, dy in (("in", STACK_JACK_DY), ("out", -STACK_JACK_DY)):
+            at = (x - STACK_CARD_HALF[0], y + dy, z)
+            jack = cbin.modular_jack(f"{card}.stack_{end}", at, (-1, 0, 0), (0, 1, 0), positions=4, leds=False)
+            jack[0].attributes.update(stack_port=end, stack_machine=name)
+            harness.parts.extend(jack)
+            ends[end] = np.asarray(at, dtype=float)
+        jacks.append(ends)
+
+    def cable(tag, a, b, *, plugged_a=True, plugged_b=True, link=None):
+        reach = np.array([-0.03, 0.0, 0.0])
+        route = [a - (0.012, 0.0, 0.0), a + reach, b + reach, b - (0.012, 0.0, 0.0)]
+        for side, at, plugged in (("a", a, plugged_a), ("b", b, plugged_b)):
+            plug = cbin.modular_plug(f"{tag}.{side}", tuple((at - (0.006, 0.0, 0.0)).tolist()), (1, 0, 0), (0, 1, 0),
+                                     positions=4)
+            for part in plug:
+                part.attributes["service_cable"] = tag
+            if plugged:
+                plug[0].attributes["stack_plugged"] = True
+            harness.parts.extend(plug)
+        harness.parts.append(cbin._tube(tag, route, 0.0018, "pvc-grey-dark", role="stack-cable", service_cable=tag,
+                                        stack_cable={"medium": "stack", **(link or {})}))
+
+    if jacks:
+        top, bottom = jacks[0]["in"], jacks[-1]["out"]
+        cable("stack_in", top + (0.0, 0.10, 0.0), top, plugged_a=False, link={"to": names[0], "rack": rack_identity})
+        for k in range(len(names) - 1):
+            cable(f"stack_{k + 1}", jacks[k]["out"], jacks[k + 1]["in"], link={"from": names[k], "to": names[k + 1]})
+        cable("stack_out", bottom, bottom - (0.0, 0.10, 0.0), plugged_b=False,
+              link={"from": names[-1], "rack": rack_identity})
+    return Placement("stack", harness, (0.0, 0.0, 0.0))
 
 
 def crt_bench():
