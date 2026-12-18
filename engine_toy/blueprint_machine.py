@@ -110,7 +110,14 @@ def blueprint_machine():
                            source="nodus.studio.blueprint.video_tx")
     geometry = pcb.Chip("geometry_index", "nodus", (pcb.Pin("bounds", "out", FIBER), pcb.Pin("backup", "out", FIBER)),
                         source="nodus.studio.geometry.bounds")
-    design = pcb.Machine(name, [pcb.Board("main", [firmware, transmitter, geometry])],
+    # The interior design layer: the house's objects, a table per class with every instance as columns (bulletin
+    # object-register-2026-12-17), each class announcing its changes on its own cable. It holds the reference copy of
+    # every object, beside the geometry the Blueprint already sources, and sends each new reference copy on as a delta.
+    interior = pcb.Chip("interior_design", "nodus",
+        (pcb.Pin("class_changes", "in", pcb.Signal("bool", 65536, 1, 60., "changed cells of a class's object")),
+         pcb.Pin("changes", "out", pcb.Signal("bool", 65536, 1, 60., "changed cells of the reference copy"))),
+        source="nodus.studio.interior_design")
+    design = pcb.Machine(name, [pcb.Board("main", [firmware, transmitter, geometry, interior])],
                          [pcb.Connector("fiber", "blueprint_state.map", f"{name}.fiber", "lc-duplex"),
                           pcb.Connector("dvi", "video_tx.frame", f"{name}.dvi", "dvi-d"),
                           pcb.Connector("bounds", "geometry_index.bounds", f"{name}.bounds", "lc-duplex"),
