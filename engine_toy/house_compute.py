@@ -101,6 +101,20 @@ def phong_renderer():
         mesh.parts.extend(segment_display.window(f"{name}.{column}", (x+.026,y), (.034,.010), face))
         panel_print(f"{column}_label",label,x+.026,y+.015,.005)
     controls = []
+    # The FEED LANE switch: which video feed's settings the knobs show and set. Each feed (player, studio, map,
+    # slime) keeps its own settings; on a switch the knobs' servos turn them to that feed's.
+    for key, label, x, y, marks, detents in (
+        ("lane","FEED LANE",.190,cy+.030,("PLR","SLM"),("Player","Studio","Map","Slime")),
+    ):
+        attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"law_column":key,"control_label":label,
+                 "control_role":"switch","control_positions":list(detents)}
+        parts, lines = lab.knob(name,key,x,y,face+.0006,attrs)
+        controls.append((key,parts[0].identity))
+        mesh.parts.extend(parts)
+        mesh.lines.extend(lines)
+        panel_print(f"{key}_label",label,x,y-.022,.0045)
+        panel_print(f"{key}_left",marks[0],x-.023,y,.0035)
+        panel_print(f"{key}_right",marks[1],x+.023,y,.0035)
     for key, label, x, marks, detents in (
         ("ev","PREVIEW EV",-.180,("-","+"),()),
         ("coverage","SHADOWS",-.108,("FAST","FULL"),("Fast","Full")),
@@ -146,7 +160,7 @@ def phong_renderer():
                      pcb.Pin("slime_scene","in",slime_machine.GEOMETRY)),
                      source="nodus.studio.phong.scene")
     panel_signal = pcb.Signal("f64",1,1,120.,"render control")
-    settings = ("ev","coverage","softness","aa","renderer","redraw")
+    settings = ("ev","coverage","softness","aa","renderer","redraw","lane")
     shade = pcb.Chip("shade","nodus",(pcb.Pin("context","in",TENSOR),pcb.Pin("linear","out",TENSOR),
                      pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
@@ -187,6 +201,9 @@ def phong_renderer():
                                    (-.120,cy+.006,-.200), (1,0,0), (0,0,1))
     card[0].attributes.update(pcb_machine=asdict(gate), render_timing_card=True)
     mesh.parts.extend(card)
+    # Servos behind the knobs: on a lane switch the board turns them to the feed's settings.
+    import automation
+    automation.fit(mesh)
     return mesh,design
 
 
