@@ -395,11 +395,15 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         order = [(row, k) for k, row in enumerate(floor_rows)] + order
         top_u = u if cabinet is not None else floor_used
         u = 0
+    import office_store
+    orders = office_store.load_orders()
     for row, floor_k in order:
         if floor_rows and floor_k is None and u < top_u:
             u = top_u                          # the floor rows done: on to the rest
         tallest = 0
         for name, machine in row:
+            if office_store.ordered(identity, name, orders):
+                machine = office_store.prebuilt_dropin(machine)    # bought prebuilt: on the ring from the factory
             front = next(n for n in machine.build_graph()["nodes"]
                          if n.get("hull") == "front-panel" and n.get("rack"))
             at = np.asarray(rack.slot(u)) - np.asarray(front["rack"]["origin_m"])
@@ -617,6 +621,12 @@ def stack_chain(doc, names, rack_identity, mau_ports=None):
     case_x = -lab.case_half((synth_rack_parts.PANEL_ROOM_HALF_WIDTH - 0.004, 0.01), 0.3)[0]
     ports = []
     for name in names:
+        own = {n.get("stack_port"): n for n in doc["nodes"]
+               if n.get("placement") == name and n.get("stack_port") and n.get("prebuilt")}
+        if {"in", "out"} <= set(own):                 # a prebuilt unit: its own card and ports, in its own case
+            ports.append({end: (np.asarray(own[end]["reference_position"], np.float64) + np.array((-0.0080, 0.0, 0.0)),
+                                np.array((-1.0, 0.0, 0.0))) for end in ("in", "out")})
+            continue
         lo, hi = machine_box(doc, name)
         x = max(float(lo[0]), case_x) - STACK_CARD_HALF[0]
         y = 0.5 * (float(lo[1]) + float(hi[1]))

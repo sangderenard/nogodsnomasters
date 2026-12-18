@@ -1572,6 +1572,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 "inspection": rack_inspection(rack, graph["nodes"], document["faceplates"], bindings, orphaned),
             })
     document["machine_health"] = machine_health(graph["nodes"], document["faceplates"], bindings, orphaned)
+    import office_store
+    document["equipment_catalogue"] = office_store.catalogue(document["machine_health"], graph["nodes"])
+    document["safe"] = office_store.safe_ledger()
     document["tone_generators"] = [
         {"board": node["identity"], "circuit": node["pcb_machine"]}
         for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "tone-generator"

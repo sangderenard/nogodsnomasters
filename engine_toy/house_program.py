@@ -236,6 +236,7 @@ def bulletin_board(width=1.20,height=.90):
 
 
 def office_furnishings(width,back,front):
+    import office_store
     from office_printer import paper_printer
     from print_labels import decal
     from stock import catalogue_items
@@ -250,6 +251,10 @@ def office_furnishings(width,back,front):
              office_parts_catalogue=catalogue),
         decal("utility-bench.parts-catalogue-label","PARTS CATALOGUE",(-.47,.951,-.02),
               (1.,0.,0.),(0.,1.,0.),.010,ink="pad-white"),
+        _box("utility-bench.equipment-catalogue",(-.30,.935,-.14),(-.06,.952,.10),"beige-wrinkle-paint",
+             office_equipment_catalogue=True),
+        decal("utility-bench.equipment-catalogue-label","PREBUILT EQUIPMENT",(-.18,.953,-.02),
+              (1.,0.,0.),(0.,1.,0.),.009,ink="pad-white"),
         _box("utility-bench.mail-tray",(.34,.935,-.14),(.65,.942,.14),"black-nylon",office_mail=True),
         _box("utility-bench.mail-tray-back",(.34,.942,-.14),(.65,.97,-.13),"black-nylon"),
         _box("utility-bench.mail-tray-left",(.34,.942,-.13),(.35,.96,.14),"black-nylon"),
@@ -269,6 +274,7 @@ def office_furnishings(width,back,front):
         Placement("couch",parlor_seat("office-couch",min(1.63,width-.30)),
                   (width*.46,0,front-.43),yaw(math.pi)),
         Placement("bulletin",bulletin_board(),(.005,1.45,(back+front)*.5)),
+        Placement("safe",office_store.house_safe(),(width-.36,0,back+.34)),
     )
 
 
