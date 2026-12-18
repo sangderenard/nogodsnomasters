@@ -109,3 +109,27 @@ def test_detailed_fans_are_drawn_as_built():
     names = {n["identity"] for n in doc["nodes"]}
     assert {f"{fan['identity']}.hub", f"{fan['identity']}.bore"} <= names
     assert sum(f"{fan['identity']}.blade_" in i for i in names) == cp.BLADES
+
+
+@pytest.mark.parametrize("key", sorted(UNITS))
+@pytest.mark.parametrize("mode", cp.LATCH_MODES)
+def test_every_power_board_carries_its_latch(key, mode):
+    m = UNITS[key]()
+    for p in list(m.parts):
+        if p.part_role in ("power-supply", "transformer", "power-dress", "heatsink", "fan", "grille"):
+            m.parts.remove(p)
+    cp.fit_power(m, latch={"mode": mode})
+    board = next(p for p in m.parts if p.part_role == "power-supply")
+    latch = board.attributes["power_latch"]
+    assert latch["mode"] == mode
+    assert 0.0 < latch["off_v"] <= latch["on_v"] <= latch["nominal_v"]
+    assert latch["good_turns"] >= 0
+    assert board.attributes["nodus_row"]["row"] == "power_latch"
+
+
+def test_a_latch_with_its_volts_backwards_is_refused():
+    m = UNITS[sorted(UNITS)[0]]()
+    with pytest.raises(ValueError):
+        cp.power_latch(m, latch={"on_fraction": 0.5, "off_fraction": 0.9})
+    with pytest.raises(ValueError):
+        cp.power_latch(m, latch={"mode": "sometimes"})

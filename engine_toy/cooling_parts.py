@@ -160,10 +160,38 @@ def choose_supply(rated_w, height, width, *, kind="auto"):
                      f"within {width * 1e3:.0f} mm" + ("" if kind == "auto" else f" as {kind}"))
 
 
-def fit_power(m, *, kind="auto", right_margin=0.004):
+#: the power board's latch (Nodus row `power_latch`): how the machine comes on and goes off.
+#:   auto       on while the supply is good, off when it fails
+#:   push-on    the front switch latches it on; a press or a supply failure latches it off
+#:   restore    as push-on, and a machine that was on when the supply failed comes back on
+#:   always-on  on whatever the supply does
+#: The supply is good at `on_fraction` of the inlet's nominal volts and failed below `off_fraction`,
+#: and must stay good `good_turns` turns before the latch closes. On the turn the machine comes on
+#: from off its power board runs its BIOS procedure once: every setup step of the machine's boards.
+LATCH_MODES = ("auto", "push-on", "restore", "always-on")
+LATCH_DEFAULT = {"mode": "auto", "on_fraction": 0.90, "off_fraction": 0.80, "good_turns": 2}
+MAINS_NOMINAL_V = 120.0
+
+
+def power_latch(m, *, latch=None):
+    """The latch options of `m`'s power board, with its supply's volts: `latch` over LATCH_DEFAULT."""
+    opts = {**LATCH_DEFAULT, **(latch or {})}
+    if opts["mode"] not in LATCH_MODES:
+        raise ValueError(f"latch mode {opts['mode']!r} is not one of {LATCH_MODES}")
+    if not 0.0 < opts["off_fraction"] <= opts["on_fraction"]:
+        raise ValueError("the latch's off fraction must be above zero and at most its on fraction")
+    inlet = next((p for p in m.parts if p.part_role == "power-inlet"), None)
+    params = ((inlet.attributes.get("law") or {}).get("parameters") or {}) if inlet else {}
+    nominal = float(params.get("mains_v", MAINS_NOMINAL_V))
+    return {"mode": opts["mode"], "on_v": opts["on_fraction"] * nominal, "off_v": opts["off_fraction"] * nominal,
+            "good_turns": int(opts["good_turns"]), "nominal_v": nominal}
+
+
+def fit_power(m, *, kind="auto", right_margin=0.004, latch=None):
     """`m`'s supply in a power bay behind its mains end, in place (see the
     module's note); returns the bay's (x0, x1, z0, z1). Nothing changes on
-    a machine with no inlet or a supply already fitted."""
+    a machine with no inlet or a supply already fitted. The power board
+    carries its latch (`power_latch`, LATCH_DEFAULT unless `latch` says)."""
     rated = _rated_w(m)
     if rated is None or any(p.part_role == "power-supply" for p in m.parts):
         return None
@@ -186,7 +214,10 @@ def fit_power(m, *, kind="auto", right_margin=0.004):
     parts = [_box(f"{ident}.power_board", (0.5 * (x0 + x1), board_y, 0.5 * (z0 + z1)),
                   (0.5 * bw, 0.5 * BOARD_T, 0.5 * bd), "fr4-laminate", "power-supply",
                   supply={"kind": name, "va": va, "efficiency": eff, "rated_w": rated},
-                  thermal={"heat_w": heat})]
+                  thermal={"heat_w": heat},
+                  power_latch=power_latch(m, latch=latch),
+                  nodus_row={"row": "power_latch", "bios": "every setup step of the machine's boards",
+                             "flow": ["power_latch", "flow_break powered=0", "flow_if boot", "<BIOS>", "flow_end"]})]
     for k, (sx, sz) in enumerate(((x0 + 0.004, z0 + 0.004), (x1 - 0.004, z0 + 0.004),
                                   (x0 + 0.004, z1 - 0.004), (x1 - 0.004, z1 - 0.004))):
         parts.append(_drum(f"{ident}.power_standoff_{k}", (sx, room["y0"] + 0.5 * BOARD_STANDOFF, sz),
@@ -474,9 +505,9 @@ def _back_heatsink(m, room, rated):
     return parts
 
 
-def fit_power_and_cooling(m, *, supply="auto", cooling="auto"):
+def fit_power_and_cooling(m, *, supply="auto", cooling="auto", latch=None):
     """`fit_power` then `fit_cooling`, in place; the cooling mode chosen."""
-    bay = fit_power(m, kind=supply)
+    bay = fit_power(m, kind=supply, latch=latch)
     if bay is None:
         return None
     return fit_cooling(m, cooling, bay=bay)
