@@ -142,6 +142,15 @@ def map_machine(mesh, *, edge_capacity=MAP_EDGE_CAPACITY):
     machine.boards.append(pcb.Board("inventory", [inventory]))
     mesh.parts.append(_box(f"{mesh.identity}.inventory_board", (-.104, .036, -.16), (.045, .038, -.055),
                            "fr4-laminate", role="circuit-board", board_name="inventory"))
+    # The object store: the house's objects, a table per class with every instance as columns (bulletin
+    # object-register-2026-12-17). It takes orders addressed by identity on one input and sends only its changes.
+    store = pcb.Chip("object_store", "nodus", (
+        pcb.Pin("orders", "in", pcb.Signal("i64", 3, 1, 60., "object class, column, field")),
+        pcb.Pin("changes", "out", pcb.Signal("bool", 65536, 1, 60., "changed cells of a class's object")),
+    ), source="nodus.studio.object_store")
+    machine.boards.append(pcb.Board("object_store", [store]))
+    mesh.parts.append(_box(f"{mesh.identity}.object_store_board", (-.104, -.036, -.16), (.045, .030, -.055),
+                           "fr4-laminate", role="circuit-board", board_name="object_store"))
     machine.ribbons.append(pcb.Ribbon("panel_link", machine.boards[0].name, "front_panel", 10,
                                       carries={"panel_io.command": 3, "panel_io.value": 5,
                                                "map_state.panel_result": 7},
