@@ -51,3 +51,14 @@ data cannot be folded into one (a texture, a triangle group's UVs), and the draw
 
 - What counts as a class: the object's maker (`desk-chair`, parts as its fields), or the part role.
 - Where class-table reads happen for the draw (the library, or the tables directly under a ticket).
+
+## Settled 2026-12-18: where the objects live and how they flow
+
+The owner: objects and their updates feed into the object holding their reference copy; a new reference copy sends a
+delta to the machines that need objects. That is mesh metadata, so it belongs with the geometry's source: the
+Blueprint, in an interior design layer. Built (Turing 3b88035ab, outer f0ca055):
+
+- The Objects canvas is held by the Blueprint's `interior_design` chip, no longer by the House Map Server.
+- Each class table announces its own changes on its own invisible cable into the layer's reference copy.
+- Each announcement goes on as the reference copy's delta (today to the Phong board).
+- Nobody edits the reference copy by request. A class takes orders from the machines that move its objects.
