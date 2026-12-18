@@ -223,3 +223,34 @@ def test_the_fft_splitters_musical_mode_is_spectral_analyzers_constant_q_chip():
     assert np.max(np.abs(y.sum(axis=0)[lat:] - x[:-lat])) < 1e-12
     assert [t.writer for t in m.boards[0].traces if "mode." in "".join(t.readers)] == \
         ["resynthesise.output", "musical.bands"]
+
+
+def _ring_machine(**missing):
+    """A racked machine converted to its rack's ring, less what `missing` names."""
+    board = {"name": "main", "chips": [], "ring_header": {"address": "row", "data": "ring"}}
+    if missing.get("header"):
+        board["ring_header"] = {}
+    nodes = [{"identity": "rack/m/m.front", "hull": "front-panel", "rack": {"origin_m": [0, 0, 0]}},
+             {"identity": "rack/m/m.main", "part_role": "circuit-board", "pcb_machine": {"boards": [board]}}]
+    if not missing.get("card"):
+        nodes.append({"identity": "rack/m/m.stack_card", "stack_card": "m", "pcb_machine": {"boards": []}})
+    if not missing.get("ports"):
+        nodes += [{"identity": f"rack/m/m.stack_{end}", "part_role": "ibm-data-connector", "stack_port": end}
+                  for end in ("in", "out")]
+    if not missing.get("cut"):
+        nodes.append({"identity": "rack/m/m.case", "stack_cut": "left"})
+    return nodes
+
+
+@pytest.mark.parametrize("missing, issue", [
+    (None, None),
+    ("card", "Ring: no stack card PCB"),
+    ("ports", "Ring: no IBM Data Connectors in its case"),
+    ("cut", "Ring: no cover cut for the stack ports"),
+    ("header", "Ring: its header has no address and data circuit"),
+])
+def test_a_racked_machine_is_faulted_for_each_missing_piece_of_its_ring(missing, issue):
+    from studio_property import machine_health
+    health, = machine_health(_ring_machine(**({missing: True} if missing else {})), {}, {}, [])
+    ring = [row["issue"] for row in health["findings"] if row["issue"].startswith("Ring")]
+    assert ring == ([issue] if issue else [])

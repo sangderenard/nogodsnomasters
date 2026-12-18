@@ -212,6 +212,30 @@ def rack_inspection(rack, nodes, faceplates, bindings, orphaned):
     return sorted(findings, key=lambda row: (row["owner"],row["part"],row["issue"]))
 
 
+def ring_findings(owner, by_name):
+    """What a racked machine still lacks to be on its rack's IBM ring (token_ring_parts, crt_bench.stack_chain): the
+    rack's stack enters and leaves each machine through its stack card, a PCB behind a cover cut on its left side with
+    two IBM Data Connectors in its case, and every board header inside it carries the ring: an address circuit (its
+    row's hardware address) and the data lines through it. A machine not converted yet still runs; it is faulted."""
+    prefix = owner + "/"
+    mine = [node for name, node in by_name.items() if name.startswith(prefix)]
+    findings = []
+    if not any(node.get("stack_card") and node.get("pcb_machine") for node in mine):
+        findings.append({"part": "stack card", "issue": "Ring: no stack card PCB"})
+    ports = {node.get("stack_port") for node in mine if node.get("part_role") == "ibm-data-connector"}
+    if not {"in", "out"} <= ports:
+        findings.append({"part": "stack ports", "issue": "Ring: no IBM Data Connectors in its case"})
+    if not any(node.get("stack_cut") for node in mine):
+        findings.append({"part": "case", "issue": "Ring: no cover cut for the stack ports"})
+    for node in mine:
+        for board in (node.get("pcb_machine") or {}).get("boards", ()):
+            header = board.get("ring_header") or {}
+            if not (header.get("address") and header.get("data")):
+                findings.append({"part": board.get("name") or node["identity"].rpartition("/")[2],
+                                 "issue": "Ring: its header has no address and data circuit"})
+    return findings
+
+
 def machine_health(nodes, faceplates, bindings, orphaned):
     """Every machine with a board: its parts, the firmware its chips run, and what its assembly is missing.
 
@@ -281,6 +305,9 @@ def machine_health(nodes, faceplates, bindings, orphaned):
         if (machine := machines.get(machine_of(contact["placement"]))) is not None:
             machine["findings"].append({"part": f"{contact['chip']}.{contact['pin']}",
                                         "issue": "PCB contact has no panel part"})
+    for owner, machine in machines.items():
+        if owner in fronts:
+            machine["findings"] += ring_findings(owner, by_name)
     return [{"machine": owner, "firmware": sorted(machine["firmware"]), "parts": sorted(machine["parts"]),
              "findings": sorted(machine["findings"], key=lambda row: (row["part"], row["issue"]))}
             for owner, machine in sorted(machines.items())]
