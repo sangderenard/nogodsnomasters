@@ -11,8 +11,8 @@ import connectors as C
 def test_every_family_has_a_plug_and_a_socket_and_every_spec_draws():
     for fam in C.families():
         genders = {s.gender for s in C.REGISTRY if s.family == fam}
-        # an adapter or a cable's choke is a family of its own, one part
-        assert genders == {"male", "female"} or genders <= {"adapter", "clamp"}, fam
+        # an adapter or a cable's choke is a family of its own, one part; a hermaphroditic family is its own mate
+        assert genders == {"male", "female"} or genders <= {"adapter", "clamp"} or genders == {"hermaphroditic"}, fam
     for s in C.REGISTRY:
         assert s.mount in C.MOUNTS
         assert s.parts("t.x", (0, 0, 0), (0, 0, 1), (0, 1, 0)), s.key
@@ -25,6 +25,9 @@ def test_mating_is_family_gender_and_layout():
     de9m, db25f = C.find("D-sub", "male", "cable", "DE-9"), C.find("D-sub", "female", "panel", "DB-25")
     assert not C.mates(de9m, db25f)
     assert C.mates(de9m, C.find("D-sub", "female", "inline", "DE-9"))
+    # any two IBM Data Connectors mate, and with nothing else
+    ibm_c, ibm_p = C.find("IBM-DC", "hermaphroditic", "cable"), C.find("IBM-DC", "hermaphroditic", "panel")
+    assert C.mates(ibm_c, ibm_p) and C.mates(ibm_c, ibm_c) and not C.mates(ibm_c, bf)
     # a TS plug still goes in a TRS jack
     assert C.mates(C.find("phone-1/4", "male", "cable", "TS"), C.find("phone-1/4", "female", "panel", "TRS"))
 

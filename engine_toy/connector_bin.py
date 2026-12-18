@@ -299,6 +299,82 @@ def modular_jack(identity, at, axis, up, *, positions=8, leds=True):
 
 
 # ---------------------------------------------------------------------
+#  IBM DATA CONNECTOR (IBM Cabling System Type 1, Token Ring)
+# ---------------------------------------------------------------------
+#: the connector's square face, its body behind the face, and the raised half (the tongue) that makes it
+#: hermaphroditic: any two mate face to face, one turned half a turn
+IBM_DC = {"face": 0.0330, "nose": 0.0040, "body": 0.0270, "tongue": 0.0030, "relief": 0.0260}
+
+
+def _ibm_face(identity, face, a, u, v, material):
+    """The mating face, `face` its centre and `a` pointing back into the body:
+    the nose, the tongue on its upper half with the two pairs' gold contacts
+    across it, the two shorting bars in the recess under it (they close the
+    ring when nothing is plugged in), and the locking sleeve's side latches."""
+    W, n, t = IBM_DC["face"], IBM_DC["nose"], IBM_DC["tongue"]
+    parts = [_box(f"{identity}.nose", face + a * (0.5 * n), (0.5 * W - 0.0020, 0.5 * W - 0.0020, 0.5 * n), [v, u, a],
+                  material),
+             _box(f"{identity}.tongue", face - a * (0.5 * t) + u * (0.25 * W - 0.0005),
+                  (0.5 * W - 0.0045, 0.25 * W - 0.0015, 0.5 * t), [v, u, a], material)]
+    for k, (dv, mat) in enumerate(((-0.0090, "gold-plate"), (-0.0035, "gold-plate"), (0.0035, "gold-plate"),
+                                   (0.0090, "gold-plate"))):
+        parts.append(_box(f"{identity}.contact_{k + 1}", face - a * (t + 0.0002) + u * (0.25 * W - 0.0005) + v * dv,
+                          (0.0011, 0.0024, 0.0003), [v, u, a], mat))
+    for k, dv in enumerate((-0.0062, 0.0062)):
+        parts.append(_box(f"{identity}.shorting_bar_{k + 1}", face - a * 0.0003 - u * (0.25 * W - 0.0010) + v * dv,
+                          (0.0042, 0.0006, 0.0003), [v, u, a], "nickel-plate"))
+    for side in (-1, 1):
+        parts.append(_box(f"{identity}.latch_{'left' if side < 0 else 'right'}",
+                          face + a * 0.0030 + v * side * (0.5 * W + 0.0010), (0.0010, 0.0090, 0.0050), [v, u, a],
+                          material))
+    return parts
+
+
+def ibm_data_connector(identity, at, axis, up, *, mount="cable", colour="black", flange=True, relief=None):
+    """The IBM Data Connector: a square hermaphroditic connector, any two of
+    which mate (one turned over), its four contacts in two pairs and two
+    shorting bars that close the ring behind an unplugged port.
+    `mount` "cable": `at` its face, `axis` back into its cable, with the
+    moulded strain relief behind it; "panel": `at` on the panel's front face,
+    `axis` the panel's outward normal, the face standing proud of a square
+    flange held by two screws (`flange` False: set straight into a housing, as
+    a hub's ports are). `relief` the cable's strain relief length (a cramped
+    run takes a short one)."""
+    material = {"black": "black-nylon", "ivory": "ivory-nylon"}[colour]
+    at = np.asarray(at, np.float64)
+    W, n, L = IBM_DC["face"], IBM_DC["nose"], IBM_DC["body"]
+    if mount == "cable":
+        a, u, v = _frame(axis, up)
+        face = at
+    elif mount == "panel":
+        out, u, v = _frame(axis, up)
+        a = -out
+        face = at + out * 0.0080
+    else:
+        raise ValueError(f"an IBM Data Connector mounts on a cable or a panel, not {mount!r}")
+    parts = [_box(f"{identity}", face + a * (n + 0.5 * L), (0.5 * W, 0.5 * W, 0.5 * L), [v, u, a], material,
+                  role="ibm-data-connector", connector="IBM-DC", connector_gender="hermaphroditic",
+                  connector_mount=mount)]
+    parts += _ibm_face(identity, face, a, u, v, material)
+    parts.append(_box(f"{identity}.release", face + a * (n + 0.0060) + u * (0.5 * W + 0.0006), (0.0050, 0.0006, 0.0040),
+                      [v, u, a], "nickel-plate"))
+    if mount == "cable":
+        R = IBM_DC["relief"] if relief is None else relief
+        parts.append(_lathe(f"{identity}.relief", face + a * (n + L), a,
+                            [[0.0, 0.0], [0.0, 0.0095], [0.4 * R, 0.0080], [R, 0.0050], [R, 0.0]], material,
+                            segments=24))
+    elif flange:
+        F = 0.5 * W + 0.0070
+        parts.append(_box(f"{identity}.flange", at + out * 0.0012, (F, F, 0.0012), [v, u, out], "beige-wrinkle-paint"))
+        for side in (-1, 1):
+            parts.append(_lathe(f"{identity}.screw_{'left' if side < 0 else 'right'}",
+                                at + out * 0.0024 + v * side * (F - 0.0040), out,
+                                [[0.0, 0.0], [0.0, 0.0023], [0.0012, 0.0021], [0.0016, 0.0], ], "nickel-plate",
+                                segments=16))
+    return parts
+
+
+# ---------------------------------------------------------------------
 #  CRIMP LUGS
 # ---------------------------------------------------------------------
 #: insulation colour by wire gauge, as every maker codes it

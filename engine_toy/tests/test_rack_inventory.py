@@ -13,7 +13,7 @@ def test_rack_service_uses_the_mounted_units_and_shared_cable_ends():
     nodes = {node["identity"]:node for node in rack.build_graph()["nodes"]}
     parts = {part["part"]:part for part in _inventory_parts(nodes)}
     units = {name.split("/",1)[0]:part for name,part in parts.items() if part.get("chassis")}
-    assert set(units) == {"patch","server","switch"}
+    assert set(units) == {"patch","server","switch","mau"}     # the rows, and the 8228 every rack is topped by
 
     shared = set(units["server"]["release"]) & set(units["patch"]["release"])
     lead, = (parts[name] for name in shared if parts[name]["label"] == "Ethernet cable")

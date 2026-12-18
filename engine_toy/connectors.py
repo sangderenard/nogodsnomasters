@@ -37,7 +37,7 @@ MOUNTS = ("cable", "inline", "panel", "pcb")
 @dataclass(frozen=True)
 class ConnectorSpec:
     family: str                      # the mating family: two parts mate only within one
-    gender: str                      # "male" (pins, plug) or "female" (sockets, jack)
+    gender: str                      # "male" (pins, plug), "female" (sockets, jack) or "hermaphroditic"
     mount: str                       # one of MOUNTS
     contacts: int                    # conductors carried (a coax's centre and shield: 2)
     medium: str = "electrical"       # or "optical"
@@ -81,7 +81,8 @@ SIMPLE_DROP_M = 0.0016
 SIMPLE_KEEP = {"TOSLINK": ("lens",), "RCA": ("insulator",), "BNC": ("dielectric",),
                "modular-8P": ("mouth", "mouth_front", "led_l", "led_r"),
                "modular-6P": ("mouth", "mouth_front"), "LC": ("ferrule",), "SC": ("ferrule", "port"),
-               "ST": ("ferrule",), "DIN-5": ("insulator", "insert", "collar")}
+               "ST": ("ferrule",), "DIN-5": ("insulator", "insert", "collar"),
+               "IBM-DC": ("nose", "tongue", "contact")}
 
 
 def _envelope(profile):
@@ -178,7 +179,11 @@ def mates(a: ConnectorSpec, b: ConnectorSpec) -> bool:
     and density, a Molex housing's rows and columns). A phone plug mates a
     jack of any pole count, as it does on a bench (a TS plug in a TRS jack
     shorts its ring to sleeve: it fits, which is all this says)."""
-    if a.family != b.family or a.gender == b.gender:
+    if a.family != b.family:
+        return False
+    if a.gender == "hermaphroditic" or b.gender == "hermaphroditic":   # any two mate, one turned over
+        return a.gender == b.gender and a.variant == b.variant
+    if a.gender == b.gender:
         return False
     if a.family.startswith("phone-"):
         return True
@@ -317,6 +322,32 @@ for _fam, _plug, _fib in (("LC", cbin.lc_plug, "om3"), ("SC", cbin.sc_plug, "sin
     _r = dict(wavelength_m=850e-9 if _fib == "om3" else 1310e-9, insertion_loss_db=0.3, cycles=500)
     declare(_fam, "male", "cable", 1, lambda n, at, ax, up, f=_plug, b=_fib: f(n, at, ax, up, fibre=b),
             medium="optical", variant=_fib, **_r)
+# The IBM Data Connector (Token Ring, IBM Cabling System Type 1): hermaphroditic, two shielded pairs.
+def _ibm_simple(mount):
+    """The IBM Data Connector at a distance: its body, nose and tongue, one
+    gold strip for the four contacts, and its relief or flange, coarse."""
+    def build(identity, at, axis, up):
+        full = cbin.ibm_data_connector(identity, at, axis, up, mount=mount)
+        keep = {"", "nose", "tongue", "relief", "flange"}
+        out = [q for q in full if q.identity[len(identity) + 1:] in keep or q.identity == identity]
+        c = [q for q in full if q.identity.startswith(identity + ".contact_")]
+        lo, hi = c[0], c[-1]
+        import numpy as np
+        mid = 0.5 * (np.asarray(lo.position) + np.asarray(hi.position))
+        span = 0.5 * float(np.linalg.norm(np.asarray(hi.position) - np.asarray(lo.position)))
+        h = lo.half_extent_m
+        out.append(cbin._box(f"{identity}.contacts", mid, (span + h[0], h[1], h[2]), lo.attributes["box_axes"],
+                             "gold-plate"))
+        return simplify(out)
+    return build
+
+
+_IBM = dict(impedance_ohm=150.0, voltage_v=None, current_a=None, bandwidth_hz=16e6, cycles=500)
+declare("IBM-DC", "hermaphroditic", "cable", 4, lambda n, at, ax, up: cbin.ibm_data_connector(n, at, ax, up),
+        simple=_ibm_simple("cable"), **_IBM)
+declare("IBM-DC", "hermaphroditic", "panel", 4,
+        lambda n, at, ax, up: cbin.ibm_data_connector(n, at, ax, up, mount="panel"), simple=_ibm_simple("panel"),
+        **_IBM)
 declare("LC", "female", "panel", 2, lambda n, at, ax, up: cbin.lc_adapter(n, at, ax, up), medium="optical",
         variant="om3", wavelength_m=850e-9, insertion_loss_db=0.3, cycles=500)
 declare("ST", "male", "cable", 1, lambda n, at, ax, up: cbin.st_plug(n, at, ax), medium="optical",
