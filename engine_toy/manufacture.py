@@ -146,9 +146,12 @@ class Product:
     source: str = "made"                # "made": the house's own fabricator; "purchased": a vendor's
     made_by: str = ""                   # the machine identity that made the as-installed units
     order: str = "as-built"             # the order document that asked for them
+    revision: str = ""                  # the design's own revision key, where it has one longer than ``version``
 
     def __post_init__(self):
         for name in ("make", "model", "version", "lot", "batch"):
+            if name == "model" and self.model == CLASS_MODEL:
+                continue
             if token(getattr(self, name)) != getattr(self, name):
                 raise ValueError(f"Product {self.key} field {name}={getattr(self, name)!r} is not a normalised token")
         if self.source not in ("made", "purchased"):
@@ -156,12 +159,18 @@ class Product:
         if self.source == "made" and not self.made_by:
             raise ValueError(f"Product {self.key} is made in the house: name the machine that makes it")
 
-    def unit(self, serial: int, *, made: float = 0.0, made_by: str | None = None, order: str | None = None) -> Unit:
-        return Unit(self.make, self.model, self.version, self.lot, self.batch, serial, made,
+    def unit(self, serial: int, *, made: float = 0.0, made_by: str | None = None, order: str | None = None,
+             maker: str = "") -> Unit:
+        """``maker`` is the object's class: the model of a product that declares ``CLASS_MODEL`` (a group of
+        products each named by its class, as a catalogue is)."""
+        model = token(maker) if self.model == CLASS_MODEL else self.model
+        return Unit(self.make, model, self.version, self.lot, self.batch, serial, made,
                     self.made_by if made_by is None else made_by, self.order if order is None else order)
 
 
 PRODUCTS: dict[str, Product] = {}
+#: a product whose model is the name of the object's class: one declaration for a group of classes
+CLASS_MODEL = "*"
 
 #: the house's fabricators, by the identity of the machine (its object path in the house): what ``made_by`` names
 FABRICATOR = {
@@ -174,6 +183,8 @@ FABRICATOR = {
     "brake": "clinical_lab/sheet_brake",
     "woodshop": "woodshop/shell",
     "engine-shop": "garage/engine_shop",
+    "office": "office/purchase",             # the office's catalogue purchases (buy_prebuilt)
+    "builders": "estate/builders",          # the house's building trades: shells, roofs, walls, runs of pipe, wire and fibre
 }
 #: who the house buys from where no vendor is named in the product's own definition
 SUPPLIER = "Studio-Supply"
@@ -186,8 +197,42 @@ PRODUCT_MODULES = (
     "in_wall_parts", "power_room_parts", "hot_light_parts", "light_modifiers", "photo_cabinet", "server_parts",
     "synth_rack_parts", "tone_generator_parts", "amplifier_parts", "arp_parts", "beat_parts", "clock_parts",
     "half_width_parts", "midi_parts", "house_compute", "house_resident", "learning_rack", "light_controls", "hal_panel",
-    "blueprint_machine", "studio_room_parts", "flash_parts", "battery_pack", "oscilloscope_parts", "raster_source_parts", "sequencer_parts", "office_printer",
+    "house_accounting", "blueprint_machine", "studio_room_parts", "flash_parts", "battery_pack", "oscilloscope_parts", "raster_source_parts", "sequencer_parts", "office_printer",
 )
+
+
+#: how each fabricator marks what it makes, in its industry's way (the mark carries the unit's code); the brake does
+#: not mark: it keeps a stroke counter and per-tool wear, and each bend's record names its stroke and tool
+MARKING = {
+    "printer": "embossed-lettering", "cutter": "fiber-laser-etch", "brake": "stroke-record", "etcher": "silkscreen-legend",
+    "assembler": "rating-plate-qr", "programmer": "top-marking", "winder": "jacket-legend-and-sleeves",
+    "woodshop": "branded-mark", "engine-shop": "stamped-engine-number", "office": "vendor-label",
+}
+#: the product a fabricator's job makes, by the job's name on the machine's card (sheet motion cards' jobs)
+JOB_PRODUCT = {
+    ("printer", "knob"): "printed/knob", ("printer", "bracket"): "printed/bracket",
+    ("cutter", "cover"): "sheet/cut-blank", ("cutter", "front"): "sheet/cut-blank", ("cutter", "rear"): "sheet/cut-blank",
+    ("brake", "fold"): "sheet/folded-case",
+}
+
+
+def fabricator_records() -> list[dict]:
+    """What the export declares to the house builder about each fabricator: its identity, how it marks, the products
+    it makes (the row's product table: make, model, version, lot, revision) and the job names that make them."""
+    load_products()
+    records = []
+    for name, identity in FABRICATOR.items():
+        if name == "builders":
+            continue
+        products = [p for p in PRODUCTS.values()
+                    if (p.source == "made" and p.made_by == identity) or (name == "office" and p.key.startswith("office/"))]
+        records.append({
+            "name": name, "identity": identity, "marking": MARKING[name],
+            "products": [{"key": p.key, "make": p.make, "model": p.model, "version": p.version, "lot": p.lot,
+                          "revision": p.revision or p.version} for p in sorted(products, key=lambda p: p.key)],
+            "jobs": [{"job": job, "product": key} for (who, job), key in JOB_PRODUCT.items() if who == name],
+        })
+    return records
 
 
 def load_products() -> dict[str, Product]:
@@ -200,11 +245,11 @@ def load_products() -> dict[str, Product]:
 
 
 def declare(key: str, *, make: str, model: str, version, lot, batch, classes=(), objects=(), source="made",
-            made_by="", order="as-built") -> Product:
+            made_by="", order="as-built", revision="") -> Product:
     """Declare a product: one declaration, beside the product's definition. Declaring the same again changes
     nothing; declaring a different product under a key is refused."""
-    product = Product(key, token(make), token(model), token(version), token(lot), token(batch), tuple(classes),
-                      tuple(objects), source, made_by, order)
+    product = Product(key, token(make), model if model == CLASS_MODEL else token(model), token(version), token(lot), token(batch), tuple(classes),
+                      tuple(objects), source, made_by, order, str(revision))
     if PRODUCTS.get(key, product) != product:
         raise ValueError(f"Product {key} is already declared differently")
     PRODUCTS[key] = product
@@ -229,7 +274,7 @@ def product_of(maker: str, obj: str = "") -> Product | None:
     if any(p.objects for p in found):
         found = [p for p in found if p.objects]
     # one machine may be catalogued twice (a rack machine is also its own family's part): the same product, not two
-    if len({(p.make, p.model, p.version, p.lot, p.batch, p.source, p.made_by, p.order) for p in found}) > 1:
+    if len({(p.make, p.model, p.version, p.lot, p.batch, p.source, p.made_by, p.order, p.revision) for p in found}) > 1:
         raise ValueError(f"Object {obj!r} of class {maker!r} is claimed by {[p.key for p in found]}")
     return found[0] if found else None
 
@@ -241,6 +286,7 @@ class Ledger:
     identities: dict[str, str] = field(default_factory=dict)     # identity as named -> identity with its unit
     records: list[dict] = field(default_factory=list)
     undeclared: dict[str, list[str]] = field(default_factory=dict)  # class -> its objects, no product claims it
+    unplaced: dict[str, list[str]] = field(default_factory=dict)    # class -> parts with no place: no segment carries a unit
 
 
 def assign(identities, address, *, book: SerialBook | None = None, made: float = 0.0) -> Ledger:
@@ -254,9 +300,13 @@ def assign(identities, address, *, book: SerialBook | None = None, made: float =
         if identity in ledger.identities:
             continue
         obj, maker, _ = address(identity)
+        if not obj:
+            ledger.unplaced.setdefault(maker, []).append(identity)
+            ledger.identities[identity] = identity
+            continue
         key = (obj, maker)
         if key not in stamped:
-            product = product_of(maker, obj) if obj else None
+            product = product_of(maker, obj)
             if product is None:
                 stamped[key] = ""
                 bucket = ledger.undeclared.setdefault(maker, [])
@@ -264,7 +314,7 @@ def assign(identities, address, *, book: SerialBook | None = None, made: float =
                     bucket.append(obj)
             else:
                 head, _, last = obj.rpartition("/")
-                unit = product.unit(book.issue(), made=made)
+                unit = product.unit(book.issue(), made=made, maker=maker)
                 stamped[key] = (head + "/" if head else "") + with_unit(last, unit)
                 ledger.records.append(unit.record(stamped[key]))
         ledger.identities[identity] = stamped[key] + identity[len(obj):] if stamped[key] else identity

@@ -186,6 +186,15 @@ def test_object_product_beats_class_product():
     assert m.product_of("test-m", "r/test-m").model == "test-rack"
 
 
+def test_class_model_names_each_class_and_unplaced_parts_are_listed():
+    m.declare("test/group", make="Studio-Build", model=m.CLASS_MODEL, version="1", lot="1", batch="1",
+              classes=("tg-*",), made_by="estate/builders")
+    ledger = m.assign(["x/tg-one.a", "x/tg-two.a", "lonely.part"], object_address())
+    assert [r["model"] for r in ledger.records] == ["tg-one", "tg-two"]
+    assert ledger.unplaced == {"lonely": ["lonely.part"]} and ledger.identities["lonely.part"] == "lonely.part"
+    assert not ledger.undeclared
+
+
 def test_house_catalogue_is_unambiguous():
     m.load_products()
     assert len(m.PRODUCTS) > 100

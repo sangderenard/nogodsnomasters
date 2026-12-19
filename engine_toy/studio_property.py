@@ -1306,6 +1306,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
     document["units"] = ledger.records
     document["units_undeclared"] = ledger.undeclared
+    document["units_unplaced"] = ledger.unplaced
+    document["fabricators"] = manufacture.fabricator_records()
     document["geometry_group_rooms"] = {group: next(iter(rooms)) for group, rooms in group_rooms.items()
                                          if len(rooms) == 1}
     document["timing_crystals"] = [
