@@ -109,18 +109,17 @@ _GROUND_NATURE: dict[str, Nature] = {
 
 
 def _pine():
-    # woodshop imports sympy and the Turing runtime; the record is fetched
-    # only when a part made of it asks
-    import woodshop
-    record = woodshop.KILN_DRY_PINE_STUD
+    # the wood material (wood_materials), not the woodshop simulation
+    import wood_materials
+    record = wood_materials.KILN_DRY_PINE_STUD
     if record.identity != _PINE_KEY:
         raise UndeclaredMaterialError(
-            f"woodshop.KILN_DRY_PINE_STUD is now {record.identity!r}; this "
+            f"wood_materials.KILN_DRY_PINE_STUD is now {record.identity!r}; this "
             f"registry binds {_PINE_KEY!r}. Update the binding.")
     return record
 
 
-_PINE_KEY = "kiln-dry-pine-stud-v0"      # woodshop.KILN_DRY_PINE_STUD.identity
+_PINE_KEY = "kiln-dry-pine-stud-v0"      # wood_materials.KILN_DRY_PINE_STUD.identity
 
 #: The strings machines carry that ARE an existing record, by that
 #: record's own key.  One line per record family; add a line here to put
