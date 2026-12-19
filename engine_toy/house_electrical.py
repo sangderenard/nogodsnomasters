@@ -335,13 +335,15 @@ def compile_service(directory, *, solar_a=0., detector_board=None):
     equations[board.name]=law()
     result = {}
     for name, rows in equations.items():
-        native = _compile(rows,"house_power_"+name.replace("-","_"),directory)
+        native = _compile(rows,"house_power_"+name.replace("-","_"),directory,passthrough=True)
         if name==board.name:
             pins=pickup.pins
-            for direction,columns in (("in",native.input_names),("out",native.output_names)):
+            for direction,columns in (("in",native.input_names),("out",(*native.output_names,*native.passthrough))):
                 if {p.name for p in pins if p.direction==direction}!=set(columns):
                     raise ValueError(f"Detector {direction} pins disagree with compiled law")
         result[name] = {"library":native.library_path.name,"entry":native.name,
                         "inputs":{field:defaults.get(field,0.) for field in native.input_names},
-                        "outputs":native.output_names}
+                        "outputs":native.output_names,
+                        # an output that is an input unchanged: the law row copies it ({output: input})
+                        "passthrough":native.passthrough}
     return result

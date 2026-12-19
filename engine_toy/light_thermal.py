@@ -2,12 +2,14 @@
 from sympy import Eq, Rational, symbols
 
 
-def _compile(equations, name, destination):
+def _compile(equations, name, destination, *, passthrough=False):
     """A law as the product of a Nodus CPU law row: lowered by Turing's law-to-row lane
     (tools/build_law_nodus_row.build), whose entry takes the law's buffers -- its arguments, then its
     outputs, float64[1] each -- as the row calls it. Every caller lays the law as a law row over a
     table's fields. Returns the library (copied into ``destination``), the entry, and the input and
-    output columns in buffer order."""
+    output columns in buffer order. An output that is one of the law's inputs unchanged has no buffer: a caller
+    whose builder copies it (``passthrough=True``) gets it in ``passthrough`` ({output: input}); any other
+    caller is refused."""
     from pathlib import Path
     from types import SimpleNamespace
 
@@ -16,15 +18,17 @@ def _compile(equations, name, destination):
     # Every column is a table field the builder lays; the manifest's parameter values are not read.
     columns = {str(symbol) for equation in equations for symbol in equation.free_symbols}
     product = build(name, equations, {}, (), dict.fromkeys(columns, 0.0), Path(destination) / f"{name}.row")
-    # Every output has its own buffer: the row writes each output column from one.
-    if product["passthrough"] or product["output_aliases"]:
-        raise RuntimeError(f"{name}: outputs {sorted(product['passthrough'])} are inputs unchanged and "
-                           f"{sorted(product['output_aliases'])} share another output's value; "
+    if product["output_aliases"]:
+        raise RuntimeError(f"{name}: outputs {sorted(product['output_aliases'])} share another output's value; "
                            "a law row writes each output from its own buffer")
+    if product["passthrough"] and not passthrough:
+        raise RuntimeError(f"{name}: outputs {sorted(product['passthrough'])} are inputs unchanged, and this "
+                           "law's builder does not copy them")
     library = Path(destination) / Path(product["dll"]).name
     library.write_bytes(Path(product["dll"]).read_bytes())
     return SimpleNamespace(library_path=library, name=product["entry"],
-                           input_names=tuple(product["inputs"]), output_names=tuple(product["outputs"]))
+                           input_names=tuple(product["inputs"]), output_names=tuple(product["outputs"]),
+                           passthrough=dict(product["passthrough"]))
 
 
 def compile_thermal(destination):
