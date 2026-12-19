@@ -111,6 +111,8 @@ BRIDGE = {
     "pvc-pipe-grey": {"studio": "mains_cord_grey", "optical": None, "milspec": None, "em": None},
     "pvc-pipe-violet": {"studio": "cable_band_violet", "optical": None, "milspec": None, "em": None},
     "pvc-pipe-blue": {"studio": "cable_band_blue", "optical": None, "milspec": None, "em": None},
+    # crt_bench: the IBM ring stack cable's dark grey jacket
+    "pvc-grey-dark": {"studio": "cable_band_grey", "optical": None, "milspec": None, "em": None},
     "door-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None, "em": None},
     "door-panel": {"studio": "fibre_beige", "optical": None, "milspec": None, "em": None},
     "studio-carpet": {"studio": "fabric_velvet_blue", "optical": None, "milspec": None, "em": None},
