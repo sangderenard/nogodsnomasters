@@ -570,6 +570,8 @@ for _family, _classes in (("power-cord", ("cord_*",)), ("network-cable", ("net_*
                           ("projection-cable", ("projection_cable", "live_projection_cable"))):
     manufacture.declare(f"cable/{_family}", make="Studio", model=_family, version="1", lot="wire-spool-1", batch="0",
                         classes=_classes, made_by=manufacture.FABRICATOR["winder"])
+    # the winder draws the cable's length of wire (an order's cost, in metres) from the lot it winds from
+    manufacture.declare_recipe("winder", f"cable/{_family}", cost_lane="wire-spool-1")
 # building wire is bought by the reel
 manufacture.declare("cable/nm-b", make=manufacture.SUPPLIER, model="nm-b-cable", version="1", lot="reel-1", batch="0",
                     classes=("nm-b",), source="purchased")

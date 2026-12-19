@@ -400,3 +400,46 @@ def test_saved_panel_draft_feeds_cutter_tapes_and_matching_pcb_files(tmp_path):
         assert fabrication_key(fabrication_files(after)) != fabrication_key(fabrication_files(before))
         delta = relative_mount(after,target,reference)-relative_mount(before,target,reference)
         np.testing.assert_allclose(delta*[x_axis,1],offset,atol=.001)
+
+
+def _laser_tool_calls(pattern, **stock):
+    """The tool settings a laser job sets on its tape, in order: (mode, power)."""
+    calls = []
+    original = fab_kpath.Tape.set_tool
+
+    def record(self, mode=None, tool_id=None, power=None):
+        calls.append((mode, power))
+        return original(self, mode=mode, tool_id=tool_id, power=power)
+
+    fab_kpath.Tape.set_tool = record
+    try:
+        sheet.laser_tape(pattern, **stock)
+    finally:
+        fab_kpath.Tape.set_tool = original
+    return calls
+
+
+def test_the_cutter_etches_the_logo_in_a_second_pass_at_low_power_before_the_blank_is_released():
+    square = ((0., 0.), (.06, 0.), (.06, .06), (0., .06))
+    hole = ((.02, .02), (.03, .02), (.03, .03), (.02, .03))
+    pattern = sheet.Pattern("blank", "steel-plate", .001, square, (hole,))
+    stock = dict(stock_size_m=(.1, .1), stock_material="steel-plate", stock_thickness_m=.001,
+                 speed=.1, acceleration=1., power=.5)
+    site = sheet.etch_site(pattern)
+    assert site is not None
+    box = [(site[0] + dx * sheet.ETCH_LOGO_M, site[1] + dy * sheet.ETCH_LOGO_M) for dx in (0, 1) for dy in (0, 1)]
+    assert all(sheet._inside(corner, square) and not sheet._inside(corner, hole) for corner in box)
+    laser_powers = [power for mode, power in _laser_tool_calls(pattern, **stock) if mode == 3]
+    etch = .5 * sheet.ETCH_POWER_FRACTION
+    # the inner cut, then the logo's strokes at low power, then the outline's cut that releases the blank
+    assert laser_powers == [.5] + [etch] * len(sheet.ETCH_LOGO) + [.5]
+    assert etch < .5 * .25                                  # low enough not to cut
+
+
+def test_a_blank_with_no_clear_place_is_cut_without_an_etch_pass():
+    tiny = ((0., 0.), (.01, 0.), (.01, .01), (0., .01))
+    pattern = sheet.Pattern("tiny", "steel-plate", .001, tiny)
+    assert sheet.etch_site(pattern) is None
+    stock = dict(stock_size_m=(.1, .1), stock_material="steel-plate", stock_thickness_m=.001,
+                 speed=.1, acceleration=1., power=.5)
+    assert [p for mode, p in _laser_tool_calls(pattern, **stock) if mode == 3] == [.5]

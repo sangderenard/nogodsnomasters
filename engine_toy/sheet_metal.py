@@ -463,8 +463,70 @@ def _stock_origin(pattern, stock):
     return origin
 
 
+#: the cutter's etch mode: after the cut the same job marks the blank with the house logo in a second pass at this fraction
+#: of the cut power (the laser's second tool setting on the same tape): too weak to cut, enough to mark. The unit code is
+#: not on the tape: the unit's serial is issued when the job is done, and the mark of its code is drawn from the receipt.
+ETCH_POWER_FRACTION = 0.08
+ETCH_LOGO_M = 0.008                     # the logo's box, a side
+ETCH_KEEPOUT_M = 0.003                  # clear of a cut, a hole or a bend, around the logo's box
+
+#: the house logo in a unit box: a ring of the box's edge and an S inside it, as laser strokes (each a list of points)
+ETCH_LOGO = (
+    [(0., 0.), (1., 0.), (1., 1.), (0., 1.), (0., 0.)],
+    [(.78, .78), (.22, .78), (.22, .52), (.78, .48), (.78, .22), (.22, .22)],
+)
+
+
+def _inside(point, polygon):
+    x, y = point
+    hit = False
+    for (ax, ay), (bx, by) in zip(polygon, (*polygon[1:], polygon[0])):
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            hit = not hit
+    return hit
+
+
+def _segment_distance(point, a, b):
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    length2 = dx * dx + dy * dy
+    k = 0. if length2 == 0. else max(0., min(1., ((point[0] - ax) * dx + (point[1] - ay) * dy) / length2))
+    return hypot(point[0] - ax - k * dx, point[1] - ay - k * dy)
+
+
+def etch_site(pattern, size=ETCH_LOGO_M, keepout=ETCH_KEEPOUT_M):
+    """The lower left corner of the first place on the flat blank where the logo's box clears the outline, every cutout, every
+    hole and every bend line by `keepout` (searched in rows from the lower left, on a grid of the box); None when none does."""
+    xs, ys = zip(*pattern.outline_m)
+    step = size + keepout
+    corners = ((0., 0.), (size, 0.), (size, size), (0., size))
+    contours = [*pattern.cutouts_m, pattern.outline_m]
+    y = min(ys) + keepout
+    while y + size <= max(ys) - keepout:
+        x = min(xs) + keepout
+        while x + size <= max(xs) - keepout:
+            box = [(x + cx, y + cy) for cx, cy in corners]
+            clear = all(_inside(corner, pattern.outline_m) for corner in box)
+            clear = clear and not any(_inside(corner, cut) for cut in pattern.cutouts_m for corner in box)
+            centre = (x + size * .5, y + size * .5)
+            reach = size * .71 + keepout
+            clear = clear and all(_segment_distance(centre, a, b) > reach
+                                  for contour in contours for a, b in zip(contour, (*contour[1:], contour[0])))
+            clear = clear and all(hypot(centre[0] - d.center_m[0], centre[1] - d.center_m[1]) > reach + d.diameter_m * .5
+                                  for d in pattern.drills)
+            clear = clear and all(_segment_distance(centre, *bend.line_m) > reach + bend.allowance_m * .5
+                                  for bend in pattern.bends)
+            if clear:
+                return (x, y)
+            x += step
+        y += step
+    return None
+
+
 def laser_tape(pattern, *, stock_size_m, stock_material, stock_thickness_m, speed, acceleration, power, serial=0):
-    """Kpath laser movements for an in-game sheet. Cut inner contours before releasing the blank."""
+    """Kpath laser movements for an in-game sheet. Cut inner contours before releasing the blank, then (etch mode) mark the
+    blank with the house logo at ETCH_POWER_FRACTION of the cut power, in a second pass of the same job."""
     if not 0 < power <= 1 or not isfinite(speed) or not isfinite(acceleration) or speed <= 0 or acceleration <= 0:
         raise ValueError("Stock or laser parameters do not match the job")
     origin = _stock_origin(pattern,SheetStock(stock_material,stock_thickness_m,stock_size_m))
@@ -474,7 +536,21 @@ def laser_tape(pattern, *, stock_size_m, stock_material, stock_thickness_m, spee
     def move(point):
         tape.move({"x":point[0]-origin[0],"y":point[1]-origin[1]},speed,acceleration)
 
+    def etch():
+        # the second pass, at low power, while the blank is still held in the sheet (the outline's cut releases it)
+        site = etch_site(pattern)
+        if site is None:
+            return
+        for stroke in ETCH_LOGO:
+            tape.set_tool(mode=fab_kpath.TOOL_OFF,power=0.)
+            move((site[0]+stroke[0][0]*ETCH_LOGO_M,site[1]+stroke[0][1]*ETCH_LOGO_M))
+            tape.set_tool(mode=laser,power=power*ETCH_POWER_FRACTION)
+            for ux,uy in stroke[1:]:
+                move((site[0]+ux*ETCH_LOGO_M,site[1]+uy*ETCH_LOGO_M))
+
     for path in (*pattern.cutouts_m,pattern.outline_m):
+        if path is pattern.outline_m:
+            etch()
         tape.set_tool(mode=fab_kpath.TOOL_OFF,power=0.)
         move(path[0])
         tape.set_tool(mode=laser,power=power)

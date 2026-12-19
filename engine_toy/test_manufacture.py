@@ -205,6 +205,48 @@ def test_house_catalogue_is_unambiguous():
         assert (product.source == "made") == bool(product.made_by) or product.source == "purchased"
 
 
+def test_every_fabricator_that_makes_a_product_marks_and_the_boards_are_the_etchers_and_assemblers():
+    records = {r["name"]: r for r in m.fabricator_records()}
+    assert set(records) == set(m.FABRICATOR) - {"builders"}
+    for name, record in records.items():
+        assert record["marking"] == m.MARKING[name]
+    boards = {name: [p["key"] for p in records[name]["products"] if p["key"].startswith("pcb/")] for name in ("etcher", "assembler")}
+    assert boards == {"etcher": ["pcb/etched-board"], "assembler": ["pcb/populated-board"]}
+    assert {j["job"]: j["product"] for j in records["etcher"]["jobs"]} == {"board": "pcb/etched-board"}
+    assert {j["job"]: j["product"] for j in records["assembler"]["jobs"]} == {"board": "pcb/populated-board"}
+    for record in records.values():           # a job names a product the machine makes
+        keys = {p["key"] for p in record["products"]}
+        assert all(j["product"] in keys for j in record["jobs"])
+        assert all(r["product"] in keys for r in record["recipes"])
+
+
+def test_recipes_and_stock_are_declared_once_and_refused_when_they_differ():
+    records = {r["name"]: r for r in m.fabricator_records()}
+    assert records["office"]["stock"] == [{"lane": "safe_usd", "count": 60000.0}]
+    assert {r["product"] for r in records["winder"]["recipes"]} == {p["key"] for p in records["winder"]["products"]}
+    m.declare_stock("office", "safe_usd", 60000.0)               # the same again changes nothing
+    for bad in (lambda: m.declare_stock("office", "safe_usd", 1.0), lambda: m.declare_stock("nobody", "lane", 1.0),
+                lambda: m.declare_recipe("office", "office/prebuilt-drop-in", seconds=3.0),
+                lambda: m.declare_recipe("office", "x", seconds=-1.0)):
+        try:
+            bad()
+        except ValueError:
+            continue
+        raise AssertionError("a conflicting declaration was accepted")
+
+
+def test_delivered_stock_carries_its_lot():
+    from src.compiler.abstract_ui_tools import EntityInventory
+    from stock import deliver_order, stock_lot
+
+    mail = deliver_order(EntityInventory("office/desk/tray", "office"), "101", {"resistor-axial": 4})
+    item, = mail.items
+    lot = stock_lot("resistor-axial", "101")
+    assert m.token(lot) == lot and lot in item.name
+    assert dict(item.properties)["lot"] == lot
+    assert stock_lot("resistor-axial", "102") != lot            # another delivery is another lot
+
+
 if __name__ == "__main__":
     for name, test in sorted(globals().items()):
         if name.startswith("test_"):

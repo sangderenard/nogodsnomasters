@@ -56,6 +56,14 @@ def catalogue_items():
     return {key: part for key, part in fabricator_stock().items.items() if purchasable(part)}
 
 
+def stock_lot(key, order_id):
+    """The lot a delivered stock item belongs to: one delivery of one stock key is one lot (a supplier's heat or lot
+    number), so everything made from it traces back to the order that brought it. The grammar's lot token."""
+    import manufacture
+
+    return manufacture.token(f"{key}-L{order_id}")
+
+
 def deliver_order(mail, order_id, lines):
     """Receive a fulfilled parts catalogue order in the office inventory."""
     from src.compiler.abstract_ui_tools import InventoryItem
@@ -70,8 +78,9 @@ def deliver_order(mail, order_id, lines):
         if type(count) is not int or count <= 0:
             raise ValueError(f"{key}: order a positive whole quantity")
         entity = f"{mail.identity}/deliveries/{order_id}/{key}"
-        mail = mail.add(InventoryItem(f"held:{entity}", entity, part.what,
-                                      properties=(("catalogue_key", key),),
+        lot = stock_lot(key, order_id)
+        mail = mail.add(InventoryItem(f"held:{entity}", entity, f"{part.what} [lot {lot}]",
+                                      properties=(("catalogue_key", key), ("lot", lot)),
                                       quantity=count, maximum_stack=count))
     return mail
 

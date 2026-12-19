@@ -197,7 +197,7 @@ PRODUCT_MODULES = (
     "in_wall_parts", "power_room_parts", "hot_light_parts", "light_modifiers", "photo_cabinet", "server_parts",
     "synth_rack_parts", "tone_generator_parts", "amplifier_parts", "arp_parts", "beat_parts", "clock_parts",
     "half_width_parts", "midi_parts", "house_compute", "house_resident", "learning_rack", "light_controls", "hal_panel",
-    "house_accounting", "blueprint_machine", "studio_room_parts", "flash_parts", "battery_pack", "oscilloscope_parts", "raster_source_parts", "sequencer_parts", "office_printer",
+    "house_accounting", "blueprint_machine", "studio_room_parts", "flash_parts", "battery_pack", "oscilloscope_parts", "raster_source_parts", "sequencer_parts", "office_printer", "records_cabinet",
 )
 
 
@@ -213,7 +213,36 @@ JOB_PRODUCT = {
     ("printer", "knob"): "printed/knob", ("printer", "bracket"): "printed/bracket",
     ("cutter", "cover"): "sheet/cut-blank", ("cutter", "front"): "sheet/cut-blank", ("cutter", "rear"): "sheet/cut-blank",
     ("brake", "fold"): "sheet/folded-case",
+    # a board of the fabricator server: the panel order card's count of finished boards (one count, both machines)
+    ("etcher", "board"): "pcb/etched-board", ("assembler", "board"): "pcb/populated-board",
 }
+
+
+#: what a fabricator's machine holds in stock when the house starts, by fabricator name: {name: {lane: count}}. A lane is
+#: a material lot, a part, or a store of value (the office's safe); the machine's job row draws on it.
+STOCK: dict[str, dict[str, float]] = {}
+#: the jobs a fabricator's job row can do beyond making a product for nothing: {name: {product key: recipe}}, a recipe being
+#: ``seconds`` per piece, the ``cost_lane`` an order's cost is drawn from, and the lanes it ``requires`` and ``produces``
+RECIPES: dict[str, dict[str, dict]] = {}
+
+
+def declare_stock(fabricator: str, lane: str, count: float) -> None:
+    """The machine of `fabricator` starts with `count` of `lane` in stock (declaring it again with another count is refused)."""
+    if fabricator not in FABRICATOR or token(lane) != lane:
+        raise ValueError(f"Unknown fabricator or stock lane: {fabricator} {lane}")
+    if STOCK.setdefault(fabricator, {}).setdefault(lane, float(count)) != float(count):
+        raise ValueError(f"Stock {fabricator}/{lane} is already declared differently")
+
+
+def declare_recipe(fabricator: str, product: str, *, seconds: float = 0.0, cost_lane: str = "", requires=(), produces=()) -> None:
+    """The job that makes `product` on `fabricator`: its time per piece, the stock lane an order's cost is drawn from, and
+    the lanes it takes (``requires``) and puts (``produces``) as ``(lane, count)`` pairs. One recipe per product."""
+    if fabricator not in FABRICATOR or not seconds >= 0.0:
+        raise ValueError(f"Unknown fabricator or time: {fabricator} {seconds}")
+    recipe = dict(seconds=float(seconds), cost_lane=cost_lane, requires=[list(r) for r in requires],
+                  produces=[list(p) for p in produces])
+    if RECIPES.setdefault(fabricator, {}).setdefault(product, recipe) != recipe:
+        raise ValueError(f"Recipe {fabricator}/{product} is already declared differently")
 
 
 def fabricator_records() -> list[dict]:
@@ -231,6 +260,8 @@ def fabricator_records() -> list[dict]:
             "products": [{"key": p.key, "make": p.make, "model": p.model, "version": p.version, "lot": p.lot,
                           "revision": p.revision or p.version} for p in sorted(products, key=lambda p: p.key)],
             "jobs": [{"job": job, "product": key} for (who, job), key in JOB_PRODUCT.items() if who == name],
+            "stock": [{"lane": lane, "count": count} for lane, count in sorted(STOCK.get(name, {}).items())],
+            "recipes": [{"product": key, **recipe} for key, recipe in sorted(RECIPES.get(name, {}).items())],
         })
     return records
 

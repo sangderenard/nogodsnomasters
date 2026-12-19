@@ -858,3 +858,11 @@ import manufacture  # noqa: E402
 
 manufacture.declare_catalogue("fabricator", [*FABRICATOR_PARTS, "filament-printer"], make="Studio",
                               version="1", lot="chassis-sheet-1", batch="0", made_by=manufacture.FABRICATOR["assembler"])
+
+# the boards the fabricator server's jobs make: the etcher's bare board, then the assembler's populated one (the panel
+# order card counts a job when the assembler has finished its board; each machine's output row stamps its own unit)
+manufacture.declare("pcb/etched-board", make="Studio", model="pcb-board", version=str(LAYOUT_VERSION), lot="pcb-blank-1",
+                    batch="0", made_by=manufacture.FABRICATOR["etcher"], revision=f"layout-{LAYOUT_VERSION}")
+manufacture.declare("pcb/populated-board", make="Studio", model="populated-board", version=str(LAYOUT_VERSION),
+                    lot="pcb-blank-1", batch="0", made_by=manufacture.FABRICATOR["assembler"],
+                    revision=f"layout-{LAYOUT_VERSION}")

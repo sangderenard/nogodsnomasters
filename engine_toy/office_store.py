@@ -207,6 +207,10 @@ import manufacture  # noqa: E402
 # a prebuilt drop-in bought from the office catalogue (buy_prebuilt): the vendor's own lot and batch
 manufacture.declare("office/prebuilt-drop-in", make=manufacture.SUPPLIER, model="prebuilt-drop-in", version="1",
                     lot="vendor-stock-1", batch="vendor-run-1", source="purchased")
+# the office's purchase draws the order's price from the safe's currency (the safe as the house starts: SAFE_CURRENCY_USD);
+# it is bought, not made, so no time passes in the house
+manufacture.declare_stock("office", "safe_usd", SAFE_CURRENCY_USD)
+manufacture.declare_recipe("office", "office/prebuilt-drop-in", cost_lane="safe_usd")
 
 
 if __name__ == "__main__":
