@@ -1242,7 +1242,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                                    ["cable"] if cable or cable_role else [],
                                    (authored.get("emitter") or {}).get("profile") or
                                    (authored.get("studio_exposure") or {}).get("profile") or
-                                   authored.get("material")]
+                                   authored.get("material"),
+                                   identity]  # the part this mesh is, posed or not
                 placements.append(placement)
                 if not moving and identity in preview_members:
                     preview_meshes[identity] = placement
@@ -1274,7 +1275,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                        f"{bay['identity']}/flywheel" if moving_flywheel else None)
                 placements.append([*write_shape((points,normals)),entry(material)["studio"],key,
                                    np.eye(3).tolist(),[0.,0.,0.],-1,0,None,scope,False,
-                                   bay["identity"],["engine-sim-bake"],material])
+                                   bay["identity"],["engine-sim-bake"],material,
+                                   f"{bay['identity']}/{name}"])  # the part this mesh is
         for seat in knob_seats:
             mount = seat["knob_mount"]
             material = entry("polypropylene-black")["studio"]
