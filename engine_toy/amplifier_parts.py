@@ -271,3 +271,9 @@ def amplifier(mount=None, *, needle_left=0.0, needle_right=0.0):
 
 
 AMPLIFIER_PARTS = {"av-receiver": amplifier}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("amplifier", AMPLIFIER_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])

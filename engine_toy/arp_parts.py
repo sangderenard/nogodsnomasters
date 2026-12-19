@@ -112,3 +112,9 @@ def arpeggiator(*, root=9, scale="pentatonic_minor", pattern="UP-DOWN", octaves=
 
 
 ARP_PARTS = {"arpeggiator": arpeggiator}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("arp", ARP_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])

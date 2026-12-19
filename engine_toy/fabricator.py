@@ -852,3 +852,9 @@ def board_stack_demo(kind="assembler", link="mezzanine", pitch=1.27):
                  "the network board joined to the controller with no ribbon")
     m.parts = parts
     return m, mj, dj
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("fabricator", [*FABRICATOR_PARTS, "filament-printer"], make="Studio",
+                              version="1", lot="chassis-sheet-1", batch="0", made_by=manufacture.FABRICATOR["assembler"])

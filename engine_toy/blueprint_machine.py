@@ -456,3 +456,9 @@ def _install_dvi(document,direction_key,placement,record,title,*,rack_run=False,
     document["edges"].append({"identity": jacket["identity"]+".link", "a": a["identity"], "b": b["identity"],
         "constraint": "flexible-cable", "transport_domain": "digital-video", "in_view": False,
         "jacket": jacket["identity"]})
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("blueprint", ('blueprint-projector',), make="Studio", version="1", lot="chassis-sheet-1",
+                              batch="0", made_by=manufacture.FABRICATOR["assembler"])

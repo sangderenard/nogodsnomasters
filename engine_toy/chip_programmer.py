@@ -884,3 +884,11 @@ CHIP_PROGRAMMER_PARTS = {
     "chip-programmer": lambda: chip_programmer(),
     "chip-programmer/bench": lambda: chip_programmer(rack=False),
 }
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+for _kind, (_package, _pins, _width) in PACKAGES.items():
+    # a chip is the kind the TARGET knob selects, burned into its package on the programmer
+    manufacture.declare(f"chip/{_kind}", make="Studio", model=f"nodus-{_kind}-{_package}-{_pins}pin", version="1",
+                        lot="blank-wafer-1", batch="0", made_by=manufacture.FABRICATOR["programmer"])

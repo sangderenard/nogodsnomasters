@@ -105,3 +105,10 @@ def battery_pack(model="pack-48-vrla", *, charge=0.97):
 
 
 BATTERY_PACK_PARTS = {name: (lambda name=name: battery_pack(name)) for name in PACKS}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("battery-pack", ("ups-1000-lfp", "ups-1500-vrla", "pack-51-lfp"),
+                              make=manufacture.SUPPLIER, version="1", lot="vendor-stock-1", batch="vendor-run-1",
+                              made_by="", source="purchased")

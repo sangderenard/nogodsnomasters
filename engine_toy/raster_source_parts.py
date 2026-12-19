@@ -138,3 +138,9 @@ def raster_source(mount=None):
 
 
 RASTER_SOURCE_PARTS = {"raster-source": raster_source}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("raster", RASTER_SOURCE_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])

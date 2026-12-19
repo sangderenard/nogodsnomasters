@@ -426,3 +426,13 @@ def driveway_wall(x,back,front):
                                      (x+.124,.119+row*.12,b),f"rear-masonry-{(i+row)%3}"))
     m.parts.append(_box("driveway-wall.coping",(x-.15,.84,back),(x+.15,.895,front),"reference-gray"))
     return m
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("furniture", ("desk-chair", "guest-chair", "office-couch", "parlor-settee",
+                                            "sectional-sofa"), make="Studio", version="1", lot="kiln-dried-pine-1",
+                              batch="0", made_by=manufacture.FABRICATOR["woodshop"])
+manufacture.declare_catalogue("appliance", ("desk-pc", "chest-freezer", "fridge-freezer", "laundry"),
+                              make=manufacture.SUPPLIER, version="1", lot="vendor-stock-1", batch="vendor-run-1",
+                              made_by="", source="purchased")

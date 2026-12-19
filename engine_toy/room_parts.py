@@ -241,3 +241,10 @@ def leg_lamp():
 
 
 ROOM_PARTS = {"stud-wall": stud_wall, "hung-door": hung_door, "egg-crate-baffle": egg_crate, "leg-lamp": leg_lamp}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+# the woodshop frames the walls and hangs the doors; the egg-crate baffle and leg lamp are its small work
+manufacture.declare_catalogue("room", ROOM_PARTS, make="Studio", version="1", lot="kiln-dried-pine-1", batch="0",
+                              made_by=manufacture.FABRICATOR["woodshop"])

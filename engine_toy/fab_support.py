@@ -336,3 +336,12 @@ SUPPORT_PARTS = {
     "switched-pdu": lambda: switched_pdu(),
     "blank-1u-vented": lambda: blank(1, vented=True),
 }
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("fab-support", SUPPORT_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])
+
+manufacture.declare_catalogue("fab-rack", ('pdu', 'patch-panel', 'printer-wifi', 'fume', 'fume_ducting', 'chip-programmer', 'scope', 'switch'), make="Studio", version="1", lot="chassis-sheet-1",
+                              batch="0", made_by=manufacture.FABRICATOR["assembler"])

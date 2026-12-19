@@ -517,3 +517,10 @@ def pitched_roof(*, width, back, front, rise, section_front=None, overhang=.48, 
                                   panel_thickness_m=.13))
     m.document={"width_m":width,"span_m":edge-rear,"rise_m":rise,"cut_at_z_m":section_front,"overhang_m":overhang}
     return m
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+# furniture: the woodshop's
+manufacture.declare_catalogue("furniture", ("bed", "bookcase", "dining-table"), make="Studio", version="1",
+                              lot="kiln-dried-pine-1", batch="0", made_by=manufacture.FABRICATOR["woodshop"])

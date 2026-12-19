@@ -350,3 +350,9 @@ def stairs_and_landing(rise, height, basement_depth, *, entry_open_deg=0., west_
                                  "top_landing_depth_m":x1-end,"clear_headroom_m":height},
                        "landing_at_m":[end,rise,z0]})
     return AssembledMachine(graph["identity"],graph["label"],"Entry, two landings and the laundry below.",graph)
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare("machine/studio-camera", make=manufacture.SUPPLIER, model="studio-camera", version="1",
+                    lot="vendor-stock-1", batch="vendor-run-1", classes=("studio-camera",), source="purchased")

@@ -601,3 +601,9 @@ POWER_ROOM_PARTS = {"utility-meter": utility_meter, "transfer-switch": transfer_
                     "generator": generator, "power-room": power_room,
                     "power-room/enclosed": lambda: power_room(enclosed=True),
                     "power-room/cutaway": lambda: power_room(cutaway=True)}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("power-room", POWER_ROOM_PARTS, make=manufacture.SUPPLIER, version="1", lot="vendor-stock-1", batch="0",
+                               made_by="", source="purchased")

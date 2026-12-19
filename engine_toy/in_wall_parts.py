@@ -142,3 +142,9 @@ IN_WALL_PARTS = {
     "nm-b-12-2": lambda: nm_b_cable(((0,0,0), (0,.45,0))),
     "in-wall-branch": in_wall_branch,
 }
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("in-wall", IN_WALL_PARTS, make=manufacture.SUPPLIER, version="1", lot="vendor-stock-1", batch="0",
+                               made_by="", source="purchased")

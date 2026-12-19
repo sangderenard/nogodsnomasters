@@ -88,3 +88,13 @@ def garage_engine_shop(width):
         bay.attributes.update(engine_shop_output=output, engine_shop_recipe=label, engine_shop_order=order)
         shop.parts.append(bay)
     return shop
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+# every engine the shop's assembly stand can build, and the shop itself
+for _engine in ENGINE_SHOP_RECIPES:
+    manufacture.declare(f"engine/{_engine}", make="Studio", model=_engine, version="1", lot="engine-castings-1",
+                        batch="0", made_by=manufacture.FABRICATOR["engine-shop"])
+manufacture.declare("machine/engine-shop", make="Studio", model="engine-shop", version="1", lot="chassis-sheet-1",
+                    batch="0", classes=("engine-shop",), made_by=manufacture.FABRICATOR["assembler"])

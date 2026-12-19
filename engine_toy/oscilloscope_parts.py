@@ -600,3 +600,9 @@ def tv_set(params: dict | None = None):
 OSCILLOSCOPE_PARTS = {"crt-oscilloscope": oscilloscope,
                       "crt-oscilloscope/rectangular-tube":
                           lambda: crt_machine("lab_scope", face="rectangular")}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("oscilloscope", OSCILLOSCOPE_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])

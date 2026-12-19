@@ -527,3 +527,9 @@ def human_form():
             .048, material, role="avatar-body", sides=18))
         volume(f"{side}_hand", sign*.237, .853, .046, [(0, .02), (.035, .034), (.10, .029), (.10, 0)])
     return body
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("resident-rack", ('resident', 'resident-ai', 'camera', 'avatar_projector', 'game-io', 'geometry-filter', 'speaktome-bridge', 'edit-clearance', 'house-map-server', 'house-switch', 'house-patch', 'house-terminal'), make="Studio", version="1", lot="chassis-sheet-1",
+                              batch="0", made_by=manufacture.FABRICATOR["assembler"])

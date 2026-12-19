@@ -380,3 +380,9 @@ def console(*, name="console", drawer_out=0.16, lines=None):
 
 
 SERVER_PARTS = {"server": lambda: server(), "switch": lambda: switch(), "console": lambda: console()}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("server", SERVER_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])

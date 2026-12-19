@@ -149,3 +149,9 @@ def harness(doc):
     m.parts.extend(cable.parts)
     m.parts[-1].attributes["hal_link"]=True
     return Placement("hal_link",m,(0,0,0))
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("hal", ('hal-frames', 'hal-link'), make="Studio", version="1", lot="chassis-sheet-1",
+                              batch="0", made_by=manufacture.FABRICATOR["assembler"])

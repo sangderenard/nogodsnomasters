@@ -274,3 +274,11 @@ PARTS = {
                            ((-.018,-.012),(.018,-.012),(.018,-.003),(-.005,.012),(-.018,.012)),
                            (_circle(-.011,.005,.0017),_circle(.011,-.007,.0017))),
 }
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+for _key, _part in PARTS.items():
+    # the version is the design's own revision: the geometry the printer fills
+    manufacture.declare(f"printed/{_key}", make="Studio", model=f"printed-{_key}", version=_part.revision[:8],
+                        lot="polypropylene-spool-1", batch="0", made_by=manufacture.FABRICATOR["printer"])

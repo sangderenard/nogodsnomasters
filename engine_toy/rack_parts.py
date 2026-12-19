@@ -469,3 +469,13 @@ def bnc_patch_panel(identity, u, couplers=PATCH_COUPLERS):
         pairs.append((front.identity, rear.identity, x))
     _service_panel(m,m.parts[0],u,(0.,yc),m.parts[0].half_extent_m[:2],z+.5*t)
     return m, pairs
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+# a rack is formed and bolted from sheet and angle by the brake
+manufacture.declare("rack/equipment-rack", make="Studio", model="equipment-rack", version="1", lot="steel-angle-1",
+                    batch="0", classes=("equipment-rack",), made_by=manufacture.FABRICATOR["brake"])
+# each racked machine's support angles and slides: the brake's, named for the machine they hold (<machine>_support)
+manufacture.declare("rack/support-angles", make="Studio", model="rack-support-angles", version="1", lot="steel-angle-1",
+                    batch="0", classes=("*",), objects=("*_support",), made_by=manufacture.FABRICATOR["brake"])

@@ -72,3 +72,9 @@ PHOTO_CABINET_PARTS = {
                                                             batteries=4),
     "photo-cabinet/lithium": lambda: photo_cabinet(door_open_deg=100.0, ups="ups-1000-lfp", packs=("pack-51-lfp",)),
 }
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("photo-cabinet", PHOTO_CABINET_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])

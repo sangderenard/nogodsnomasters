@@ -229,3 +229,9 @@ HOT_LIGHT_PARTS = {
     "dimmer-pack": lambda: dimmer_pack(levels=[0.85, 0.6, 0.3, 1.0], modes=[1, 1, 1, 2], address=1),
     "fresnel": fresnel,
 }
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("studio-light", HOT_LIGHT_PARTS, make=manufacture.SUPPLIER, version="1", lot="vendor-stock-1", batch="0",
+                               made_by="", source="purchased")

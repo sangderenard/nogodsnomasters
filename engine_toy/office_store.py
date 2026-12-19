@@ -201,6 +201,14 @@ def _main(argv: list[str]) -> int:
     return 2
 
 
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+# a prebuilt drop-in bought from the office catalogue (buy_prebuilt): the vendor's own lot and batch
+manufacture.declare("office/prebuilt-drop-in", make=manufacture.SUPPLIER, model="prebuilt-drop-in", version="1",
+                    lot="vendor-stock-1", batch="vendor-run-1", source="purchased")
+
+
 if __name__ == "__main__":
     import sys
     raise SystemExit(_main(sys.argv[1:]))

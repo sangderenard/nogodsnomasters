@@ -465,3 +465,9 @@ FLASH_PARTS = {
     "radio-receiver": radio_receiver,
     "radio-transmitter": radio_transmitter,
 }
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare("studio-light/monolight", make=manufacture.SUPPLIER, model="monolight", version="1",
+                    lot="vendor-stock-1", batch="vendor-run-1", classes=("monolight-*",), source="purchased")

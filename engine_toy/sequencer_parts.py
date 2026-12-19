@@ -140,3 +140,9 @@ def step_sequencer(*, pitches=None, gates=None, root=0, scale="aeolian", octaves
 
 
 SEQUENCER_PARTS = {"step-sequencer": step_sequencer}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("sequencer", SEQUENCER_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])

@@ -194,3 +194,12 @@ MODIFIER_PARTS = {
     "boom-bracket": boom_bracket,
     "overhead-softbox": lambda: hung_head(modifier="softbox", size=(1.8, 1.2), grid_cell=0.06),
 }
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("light-modifier", MODIFIER_PARTS, make=manufacture.SUPPLIER, version="1", lot="vendor-stock-1", batch="0",
+                               made_by="", source="purchased")
+
+manufacture.declare("light-modifier/softbox", make=manufacture.SUPPLIER, model="softbox", version="1",
+                    lot="vendor-stock-1", batch="vendor-run-1", classes=("softbox-rect-*",), source="purchased")

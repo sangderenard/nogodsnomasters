@@ -142,3 +142,9 @@ def master_clock(*, tempo=120.0, meter=4, swing=0.0, pocket=0.0, rubato="off", a
 
 
 CLOCK_PARTS = {"master-clock": master_clock}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("clock", CLOCK_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])

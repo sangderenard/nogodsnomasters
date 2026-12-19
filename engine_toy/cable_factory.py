@@ -558,3 +558,18 @@ def demo_tray(name="cable-tray"):
 
 
 CABLE_FACTORY_PARTS = {"cable-tray": demo_tray}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+# the cable families the house lays, by the object classes its cables are named under; the winder cuts them
+for _family, _classes in (("power-cord", ("cord_*",)), ("network-cable", ("net_*",)), ("patch-cable", ("patch_*",)),
+                          ("earth-strap", ("earth_strap_*",)), ("link-cable", ("link_*",)),
+                          ("video-cable", ("dvi", "*_dvi")), ("earth-bond", ("earth_bond",)),
+                          ("machine-harness", ("harness",)),
+                          ("projection-cable", ("projection_cable", "live_projection_cable"))):
+    manufacture.declare(f"cable/{_family}", make="Studio", model=_family, version="1", lot="wire-spool-1", batch="0",
+                        classes=_classes, made_by=manufacture.FABRICATOR["winder"])
+# building wire is bought by the reel
+manufacture.declare("cable/nm-b", make=manufacture.SUPPLIER, model="nm-b-cable", version="1", lot="reel-1", batch="0",
+                    classes=("nm-b",), source="purchased")

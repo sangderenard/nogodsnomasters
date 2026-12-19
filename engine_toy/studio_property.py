@@ -1290,9 +1290,22 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                                     write_shape(detail),model,False,model,
                                     ["cable"] if model in harnesses else [],material,
                                     model])  # the mounted board or harness this mesh is
+    # Every installed unit of a manufactured product carries its accounting in its object's identity
+    # (manufacture.py): the serial from the house's one book, in the order the export first names the object.
+    import manufacture
+    from src.compiler.machine_studio_property_target import object_address
+
+    manufacture.load_products()
+    named = [row[14] for row in placements if len(row) > 14 and row[14]]
+    ledger = manufacture.assign(named,object_address)
+    for row in placements:
+        if len(row) > 14 and row[14]:
+            row[14] = ledger.identities[row[14]]
     document={"schema":"machine-sim.studio-property.v1","walk":walk,"placements":placements,
               "float_count":offset,"sun":graph["outdoor_sun"],
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
+    document["units"] = ledger.records
+    document["units_undeclared"] = ledger.undeclared
     document["geometry_group_rooms"] = {group: next(iter(rooms)) for group, rooms in group_rooms.items()
                                          if len(rooms) == 1}
     document["timing_crystals"] = [

@@ -141,3 +141,9 @@ def beat_pattern(*, pattern=None, levels=None, probs=None, div=16, length=16, gr
 
 
 BEAT_PARTS = {"beat-pattern": beat_pattern}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("beat", BEAT_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])

@@ -424,3 +424,17 @@ def export_motion_boards(nodes, destination, *, flat_cuts=None):
             for job in jobs:
                 job["filament"] = filament[job["name"]]
     return result
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+# the machines themselves, and what they make: a cut blank, and a folded case from it
+manufacture.declare_catalogue("sheet-machine", ("sheet-cutter", "sheet-brake"), make="Studio", version="1",
+                              lot="chassis-sheet-1", batch="0", made_by=manufacture.FABRICATOR["assembler"])
+manufacture.declare("sheet/cut-blank", make="Studio", model="sheet-blank", version="1", lot="aluminium-sheet-1",
+                    batch="0", made_by=manufacture.FABRICATOR["cutter"])
+manufacture.declare("sheet/folded-case", make="Studio", model="folded-case", version="1", lot="aluminium-sheet-1",
+                    batch="0", made_by=manufacture.FABRICATOR["brake"])
+# the two-piece shaped iron strap the brake forms around component profiles (fabrication.emit_shaped_iron_strap)
+manufacture.declare("strap/shaped-iron", make="Studio", model="shaped-iron-strap", version="1", lot="iron-bar-1",
+                    batch="0", made_by=manufacture.FABRICATOR["brake"])

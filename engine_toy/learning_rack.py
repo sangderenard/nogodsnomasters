@@ -206,3 +206,9 @@ def learning_rack(*, power_drop=None):
                                   "Certified AbstractTensor chips and native training cards.",
                                   14, [[item] for item in units], [], rack_style="open",
                                   keep_order=True, power_drop=power_drop)
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("learning-rack", ('nn-adamizer', 'nn-dataset', 'nn-evolution', 'nn-tensor-assembler', 'nn-training-carrier'), make="Studio", version="1", lot="chassis-sheet-1",
+                              batch="0", made_by=manufacture.FABRICATOR["assembler"])

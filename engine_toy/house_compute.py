@@ -689,3 +689,10 @@ def installed_compute(graph):
             "light_panel": panel,
             "light": {**light["light_ethernet"],
                       "card": light["identity"].rsplit("/", 1)[0] + "/" + light["light_ethernet"]["card"]} if light else None}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+# the compute and timing racks' machines
+manufacture.declare_catalogue("compute-rack", ('cpu_worker', 'gpu_worker_0', 'gpu_worker_1', 'gpu_worker_2', 'hdr', 'hdr-monitor', 'hdr-monitors', 'linear-monitor', 'lab-tv', 'lab-vcr', 'light', 'phong-renderer', 'video-mixer', 'dt-system', 'dt-video-mixer', 'slime-core', 'slime-geometry', 'tensor_library'), make="Studio", version="1", lot="chassis-sheet-1",
+                              batch="0", made_by=manufacture.FABRICATOR["assembler"])

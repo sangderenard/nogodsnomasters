@@ -147,3 +147,9 @@ def midi_interface(*, channel=1, cc=1, bend=2, glide=0.0, lane_channel=0, rack=T
 
 
 MIDI_PARTS = {"midi-interface": midi_interface}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("midi", MIDI_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])

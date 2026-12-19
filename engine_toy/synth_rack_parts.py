@@ -655,3 +655,9 @@ def synth_rack(*, units=24, cabled=False, remote_wall=False):
 
 
 SYNTH_RACK_PARTS["synth-rack"] = synth_rack
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("synth-rack", SYNTH_RACK_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])

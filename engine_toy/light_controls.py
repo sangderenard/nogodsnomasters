@@ -142,3 +142,9 @@ def harness(doc, fifo):
     mesh.parts[-1].attributes["light_panel_link"] = {"from":panel["identity"],"to":light["identity"],
         "slots":fifo.slots,"pins":PINOUT,"controls":[list(record) for record in CONTROLS]}
     return mesh
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("light-controls", ('light-panel',), make="Studio", version="1", lot="chassis-sheet-1",
+                              batch="0", made_by=manufacture.FABRICATOR["assembler"])

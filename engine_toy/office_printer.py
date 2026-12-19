@@ -113,3 +113,9 @@ def print_packet(request):
         jammed = int(roll < .005 + .30 * wear**4)
         result = JAMMED if jammed else PRINTED
     return pcb.pack((order, paper, feeds, jammed, cover_open, result),"i64")
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare("machine/office-laser", make=manufacture.SUPPLIER, model="office-laser", version="1",
+                    lot="vendor-stock-1", batch="vendor-run-1", classes=("office-laser",), source="purchased")

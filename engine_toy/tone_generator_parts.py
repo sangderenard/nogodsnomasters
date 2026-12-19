@@ -275,3 +275,9 @@ def tone_cell(bay="tone", *, lcd_glyphs=None, lcd_k=False, labels="below"):
 
 
 TONE_GENERATOR_PARTS = {"tone-generator": tone_generator, "tone-cell": tone_cell}
+
+# ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
+import manufacture  # noqa: E402
+
+manufacture.declare_catalogue("tone", TONE_GENERATOR_PARTS, make="Studio", version="1", lot="chassis-sheet-1", batch="0",
+                               made_by=manufacture.FABRICATOR["assembler"])
