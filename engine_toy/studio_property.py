@@ -1282,12 +1282,14 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             material = entry("polypropylene-black")["studio"]
             placements.append([*write_shape(printed_knob),material,mount["print"],mount["mesh_frame"],
                                mount["mesh_center"],-1,0,None,seat["part"].rpartition("/")[0],False,
-                               seat["part"].rpartition("/")[0] or seat["part"],[]])
+                               seat["part"].rpartition("/")[0] or seat["part"],[],material,
+                               mount["print"]])  # the printed knob this mesh is
         for model,(_,surfaces,axes,at) in mounted_models.items():
             for material,(standard,detail) in surfaces.items():
                 placements.append([*write_shape(standard),material,model,axes.T.tolist(),at.tolist(),-1,0,
                                     write_shape(detail),model,False,model,
-                                    ["cable"] if model in harnesses else []])
+                                    ["cable"] if model in harnesses else [],material,
+                                    model])  # the mounted board or harness this mesh is
     document={"schema":"machine-sim.studio-property.v1","walk":walk,"placements":placements,
               "float_count":offset,"sun":graph["outdoor_sun"],
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
