@@ -48,10 +48,10 @@ def _metal(key, label, form, composition, hardness_hb, grain_um, supplier=SUPPLI
 def materials() -> list[dict]:
     """Every material the house holds stock of, with its nominals and how far a heat may stray from them."""
     import em_materials
-    import woodshop
+    import wood_materials
     from cable_factory import AWG
 
-    pine = woodshop.KILN_DRY_PINE_STUD
+    pine = wood_materials.KILN_DRY_PINE_STUD
     fr4 = em_materials.EM_MATERIALS["fr4"]
     diameter_m, ohm_per_m, _ = AWG[26]          # a jumper's stranded hookup wire
     return [
@@ -96,11 +96,11 @@ START = (
 
 
 def stock() -> list[dict]:
-    import woodshop
+    import wood_materials
 
     out = []
     for heat, material, batch, quantity, received in START:
-        out.append(dict(material=material or woodshop.KILN_DRY_PINE_STUD.identity, heat=heat, batch=batch,
+        out.append(dict(material=material or wood_materials.KILN_DRY_PINE_STUD.identity, heat=heat, batch=batch,
                         quantity=quantity, received=received))
     return out
 
