@@ -197,7 +197,7 @@ PRODUCT_MODULES = (
     "in_wall_parts", "power_room_parts", "hot_light_parts", "light_modifiers", "photo_cabinet", "server_parts",
     "synth_rack_parts", "tone_generator_parts", "amplifier_parts", "arp_parts", "beat_parts", "clock_parts",
     "half_width_parts", "midi_parts", "house_compute", "house_resident", "learning_rack", "light_controls", "hal_panel",
-    "house_accounting", "blueprint_machine", "studio_room_parts", "flash_parts", "battery_pack", "oscilloscope_parts", "raster_source_parts", "sequencer_parts", "office_printer", "records_cabinet",
+    "house_accounting", "woodshop_stock", "blueprint_machine", "studio_room_parts", "flash_parts", "battery_pack", "oscilloscope_parts", "raster_source_parts", "sequencer_parts", "office_printer", "records_cabinet",
 )
 
 

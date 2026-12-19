@@ -237,6 +237,7 @@ def bulletin_board(width=1.20,height=.90):
 
 def office_furnishings(width,back,front):
     import office_store
+    import records_cabinet
     from office_printer import paper_printer
     from print_labels import decal
     from stock import catalogue_items
@@ -275,6 +276,7 @@ def office_furnishings(width,back,front):
                   (width*.46,0,front-.43),yaw(math.pi)),
         Placement("bulletin",bulletin_board(),(.005,1.45,(back+front)*.5)),
         Placement("safe",office_store.house_safe(),(width-.36,0,back+.34)),
+        Placement("records_cabinet",records_cabinet.records_cabinet(),(width-.88,0,back+.34)),
     )
 
 

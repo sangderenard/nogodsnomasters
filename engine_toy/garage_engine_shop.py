@@ -98,3 +98,15 @@ for _engine in ENGINE_SHOP_RECIPES:
                         batch="0", made_by=manufacture.FABRICATOR["engine-shop"])
 manufacture.declare("machine/engine-shop", make="Studio", model="engine-shop", version="1", lot="chassis-sheet-1",
                     batch="0", classes=("engine-shop",), made_by=manufacture.FABRICATOR["assembler"])
+
+# the shop's own times (declared: the machines hold no timing of their own) and its raw stock: a station's work on an
+# engine takes the seconds below and the lathe and mill each draw a casting's worth of raw stock; a delivery is two engines'
+STATION_SECONDS = {"lathe": 2400.0, "mill": 1800.0, "hone": 1500.0, "grinder": 1200.0, "assembly": 3600.0}
+STATION_RAW = {"lathe": 1.0, "mill": 1.0}
+#: the trimmer's work is the generator's scaled by displacement (25.4 cc to 420 cc)
+ENGINE_WORK_SCALE = {GENERATOR_ENGINE: 1.0, TRIMMER_ENGINE: 25.4 / 420.0}
+for _engine in ENGINE_SHOP_RECIPES:
+    for _station, _seconds in STATION_SECONDS.items():
+        manufacture.declare_recipe("engine-shop", f"{_station}:{_engine}", seconds=_seconds * ENGINE_WORK_SCALE[_engine],
+                                   requires=(("engine-castings-1", STATION_RAW[_station]),) if _station in STATION_RAW else ())
+manufacture.declare_stock("engine-shop", "engine-castings-1", 4.0)

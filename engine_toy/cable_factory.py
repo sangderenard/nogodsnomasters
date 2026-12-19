@@ -562,16 +562,26 @@ CABLE_FACTORY_PARTS = {"cable-tray": demo_tray}
 # ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
 import manufacture  # noqa: E402
 
-# the cable families the house lays, by the object classes its cables are named under; the winder cuts them
-for _family, _classes in (("power-cord", ("cord_*",)), ("network-cable", ("net_*",)), ("patch-cable", ("patch_*",)),
-                          ("earth-strap", ("earth_strap_*",)), ("link-cable", ("link_*",)),
-                          ("video-cable", ("dvi", "*_dvi")), ("earth-bond", ("earth_bond",)),
-                          ("machine-harness", ("harness",)),
-                          ("projection-cable", ("projection_cable", "live_projection_cable"))):
-    manufacture.declare(f"cable/{_family}", make="Studio", model=_family, version="1", lot="wire-spool-1", batch="0",
+# the cable families the house lays, by the object classes its cables are named under; the winder cuts them.
+# family: (classes, wire lot it is cut from, nominal length in metres)
+WINDER_FEED_M_S = 1.0         # the straightener's wire feed (fabricator.winder: roller feed into the cut-strip head)
+WINDER_STRIP_S = 1.5          # one end's cut, strip and park, twice per piece (the head's strip_mm: 6 in fabricator.winder)
+#: the winder's spool bar (fabricator.SPOOLS): six 22 AWG and two 24 AWG hook-up spools, 305 m (1000 ft) a spool
+SPOOL_M = 305.0
+WIRE_LOTS = {"wire-spool-1": 6 * SPOOL_M, "wire-spool-2": 2 * SPOOL_M}     # 22 AWG, 24 AWG: metres
+FAMILIES = {"power-cord": (("cord_*",), "wire-spool-1", 1.8), "network-cable": (("net_*",), "wire-spool-2", 2.0),
+            "patch-cable": (("patch_*",), "wire-spool-2", 0.5), "earth-strap": (("earth_strap_*",), "wire-spool-1", 0.3),
+            "link-cable": (("link_*",), "wire-spool-2", 1.0), "video-cable": (("dvi", "*_dvi"), "wire-spool-2", 1.8),
+            "earth-bond": (("earth_bond",), "wire-spool-1", 0.5), "machine-harness": (("harness",), "wire-spool-1", 1.5),
+            "projection-cable": (("projection_cable", "live_projection_cable"), "wire-spool-2", 3.0)}
+for _lot, _metres in WIRE_LOTS.items():
+    manufacture.declare_stock("winder", _lot, _metres)
+for _family, (_classes, _lot, _length) in FAMILIES.items():
+    manufacture.declare(f"cable/{_family}", make="Studio", model=_family, version="1", lot=_lot, batch="0",
                         classes=_classes, made_by=manufacture.FABRICATOR["winder"])
-    # the winder draws the cable's length of wire (an order's cost, in metres) from the lot it winds from
-    manufacture.declare_recipe("winder", f"cable/{_family}", cost_lane="wire-spool-1")
+    # the winder draws the cable's length of wire (an order's cost, in metres) from the lot it winds from, and takes the
+    # feed time of that length and the two ends' strips
+    manufacture.declare_recipe("winder", f"cable/{_family}", cost_lane=_lot, seconds=_length / WINDER_FEED_M_S + 2 * WINDER_STRIP_S)
 # building wire is bought by the reel
 manufacture.declare("cable/nm-b", make=manufacture.SUPPLIER, model="nm-b-cable", version="1", lot="reel-1", batch="0",
                     classes=("nm-b",), source="purchased")

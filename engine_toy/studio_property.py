@@ -1305,6 +1305,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
               "float_count":offset,"sun":graph["outdoor_sun"],
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
     document["units"] = ledger.records
+    import house_stock
+    cabinet = next((row[14] for row in placements if len(row) > 14 and row[14] and "records-cabinet." in row[14]), None)
+    if cabinet:
+        # the records cabinet and the stock it holds: the house builder lays the database (build_records.cpp)
+        document["records"] = house_stock.export(cabinet)
     document["units_undeclared"] = ledger.undeclared
     document["units_unplaced"] = ledger.unplaced
     document["fabricators"] = manufacture.fabricator_records()

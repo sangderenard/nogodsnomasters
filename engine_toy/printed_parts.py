@@ -283,3 +283,7 @@ for _key, _part in PARTS.items():
     manufacture.declare(f"printed/{_key}", make="Studio", model=f"printed-{_key}", version=_part.revision[:8],
                         lot="polypropylene-spool-1", batch="0", made_by=manufacture.FABRICATOR["printer"],
                         revision=_part.revision)
+    # the print takes the time of the tape the printer runs (its own kpath) and draws the part's volume of filament, in mm^3,
+    # from the spool lot (the extrusion tape's own measure of what it laid)
+    _tape, _volume_mm3 = _part.prepare()
+    manufacture.declare_recipe("printer", f"printed/{_key}", seconds=kp.duration(_tape), cost_lane="polypropylene-spool-1")

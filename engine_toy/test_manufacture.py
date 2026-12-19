@@ -217,7 +217,8 @@ def test_every_fabricator_that_makes_a_product_marks_and_the_boards_are_the_etch
     for record in records.values():           # a job names a product the machine makes
         keys = {p["key"] for p in record["products"]}
         assert all(j["product"] in keys for j in record["jobs"])
-        assert all(r["product"] in keys for r in record["recipes"])
+        # a recipe is a product's job, or (the engine shop) a station's work on an engine, "<station>:<engine>"
+        assert all(r["product"] in keys or (record["name"] == "engine-shop" and ":" in r["product"]) for r in record["recipes"])
 
 
 def test_recipes_and_stock_are_declared_once_and_refused_when_they_differ():
