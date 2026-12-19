@@ -576,12 +576,12 @@ FAMILIES = {"power-cord": (("cord_*",), "wire-spool-1", 1.8), "network-cable": (
             "projection-cable": (("projection_cable", "live_projection_cable"), "wire-spool-2", 3.0)}
 for _lot, _metres in WIRE_LOTS.items():
     manufacture.declare_stock("winder", _lot, _metres)
-for _family, (_classes, _lot, _length) in FAMILIES.items():
+for _family, (_classes, _lot, _spool_m) in FAMILIES.items():
     manufacture.declare(f"cable/{_family}", make="Studio", model=_family, version="1", lot=_lot, batch="0",
                         classes=_classes, made_by=manufacture.FABRICATOR["winder"])
     # the winder draws the cable's length of wire (an order's cost, in metres) from the lot it winds from, and takes the
     # feed time of that length and the two ends' strips
-    manufacture.declare_recipe("winder", f"cable/{_family}", cost_lane=_lot, seconds=_length / WINDER_FEED_M_S + 2 * WINDER_STRIP_S)
+    manufacture.declare_recipe("winder", f"cable/{_family}", cost_lane=_lot, seconds=_spool_m / WINDER_FEED_M_S + 2 * WINDER_STRIP_S)
 # building wire is bought by the reel
 manufacture.declare("cable/nm-b", make=manufacture.SUPPLIER, model="nm-b-cable", version="1", lot="reel-1", batch="0",
                     classes=("nm-b",), source="purchased")
