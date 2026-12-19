@@ -1320,8 +1320,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         if game_io_board is None:
             raise ValueError("The Joystick Reader needs the placed Game I/O board")
         document["joystick_reader"]={"board":reader["identity"],"game_io_board":game_io_board}
-    if antenna := next((node for node in nodes.values() if node.get("antenna_driver_board")),None):
-        document["antenna_driver"]={"board":antenna["identity"]}
+    if driver := next((node for node in nodes.values() if node.get("antenna_driver_board")),None):
+        document["antenna_driver"]={"board":driver["identity"]}
     if clearance := next((node["identity"] for node in nodes.values() if node.get("edit_clearance")),None):
         document["edit_clearance"] = clearance
     from curtain_parts import export_curtain_poses

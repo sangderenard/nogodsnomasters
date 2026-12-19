@@ -56,6 +56,7 @@ BRIDGE = {
     "plastic": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},
     "stainless-sheet": {"studio": "metal_steel", "optical": None, "milspec": None, "em": "steel-plate"},
     "stainless-plate": {"studio": "metal_steel", "optical": None, "milspec": None, "em": "steel-plate"},
+    "stainless-steel": {"studio": "metal_steel", "optical": None, "milspec": None, "em": "steel-plate"},
     "steel-sheet": {"studio": "metal_steel", "optical": None, "milspec": "a36", "em": "steel-plate"},
     "galvanized-sheet": {"studio": "metal_galvanized", "optical": None, "milspec": None, "em": "steel-plate"},
     "steel-mesh": {"studio": "metal_steel", "optical": None, "milspec": None, "em": "steel-plate"},
@@ -80,6 +81,8 @@ BRIDGE = {
     "garden-leaf": {"studio": "earth_wire_green", "optical": None, "milspec": None, "em": None},
     "garden-leaf-light": {"studio": "reference_green_matte", "optical": None, "milspec": None, "em": None},
     "garden-water": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
+    # the CAT plant's brine pool
+    "water": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
     "yard-subsoil": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
     "yard-paver": {"studio": "reference_gray18_matte", "optical": None, "milspec": None, "em": None},
     "rear-masonry-mortar": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
