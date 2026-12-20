@@ -145,7 +145,12 @@ def deliver_stock_order(mail, order_id: str, lines: dict):
         if type(count) is not int or count <= 0:
             raise ValueError(f"{key}: order a positive whole quantity")
         material, form, size, unit, _, _ = FORMS[key]
-        heat = manufacture.token(f"{key}-H{order_id}")
+        # The heat number, short enough for a job's lot (23 characters): the order, the material and the form.
+        code = {"a36": "a36", "6061t6": "6061", "polypropylene": "pp", "copper-awg26": "cu26", "silicon-p100": "si",
+                "fr4": "fr4", None: "pine"}[material]
+        heat = manufacture.token(f"H{order_id}-{code}-{form}")
+        if len(heat) > 23:
+            raise ValueError(f"Heat {heat} is longer than a lot holds")
         marks = mill_marks(key, heat)
         entity = f"{mail.identity}/deliveries/{order_id}/{key}"
         mail = mail.add(InventoryItem(f"held:{entity}", entity, f"{unit} {form}, {key} [heat {heat}]",
