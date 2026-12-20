@@ -510,9 +510,28 @@ SPOOLS = (("cable-band-red", 22), ("cable-band-black", 22), ("cable-band-yellow"
           ("cable-band-blue", 22), ("cable-band-white", 22), ("cable-band-orange", 24), ("cable-band-violet", 24))
 
 
-def winder(*, spools=SPOOLS, feeding=2, length_mm=150, tray_out=0.10):
-    """The rack cable factory: a bar out front with `spools` on it, the `feeding` spool's wire down through
-    the straightener into the cut-strip head, its tray pulled out `tray_out` m with cut wires in it."""
+#: The winder's job loadouts: the spools a job needs, changed onto the bar's holders. Thicker wire comes on bigger
+#: spools, fewer to the bar; the head strips longer for it. name: (spools (colour band, AWG), the spool's flange
+#: radius and width in m, the head's strip length in mm). The cut-strip head is rated down to 8 AWG (8.4 mm^2), as a
+#: benchtop cut-strip machine is; heavier cable is bought by the reel.
+LOADOUTS = {
+    "hook-up": (SPOOLS, 0.021, 0.036, 6),
+    "power": ((("cable-band-red", 14), ("cable-band-black", 14), ("cable-band-red", 12), ("cable-band-black", 12),
+               ("cable-band-green", 12), ("cable-band-white", 12)), 0.030, 0.052, 10),
+    "heavy": ((("cable-band-red", 10), ("cable-band-black", 10), ("cable-band-red", 8), ("cable-band-black", 8)),
+              0.038, 0.080, 16),
+}
+HEAD_MAX_GAUGE = 8
+
+
+def winder(*, loadout="hook-up", spools=None, feeding=2, length_mm=150, tray_out=0.10):
+    """The rack cable factory: a bar out front with the `loadout`'s spools on it (LOADOUTS), the `feeding` spool's wire
+    down through the straightener into the cut-strip head, its tray pulled out `tray_out` m with cut wires in it."""
+    load_spools, flange_r, spool_w, strip_mm = LOADOUTS[loadout]
+    spools = load_spools if spools is None else spools
+    if any(gauge < HEAD_MAX_GAUGE for _, gauge in spools):
+        raise ValueError(f"The winder's head strips no heavier than {HEAD_MAX_GAUGE} AWG")
+    feeding = min(feeding, len(spools) - 1)
     ident = "winder"
     units = 3
     m, (cx, cy), face = srp.rack_chassis(ident, "Wire winder", "a rack cable factory: spools on a bar, "
@@ -520,7 +539,8 @@ def winder(*, spools=SPOOLS, feeding=2, length_mm=150, tray_out=0.10):
                                          rated_w=60.0, rack=True)
     half_h = 0.5 * units * lab.RACK_U
     m.attributes = dict(getattr(m, "attributes", {}) or {})
-    m.attributes["winder"] = {"spools": [list(s) for s in spools], "feeding": feeding, "length_mm": length_mm}
+    m.attributes["winder"] = {"loadout": loadout, "spools": [list(s) for s in spools], "feeding": feeding,
+                              "length_mm": length_mm, "strip_mm": strip_mm, "head_max_awg": HEAD_MAX_GAUGE}
     bar_y, bar_z = cy + half_h - 0.024, face + 0.045
     for side in (-1.0, 1.0):                             # the bar's brackets off the panel
         m.parts.append(_box(f"{ident}.bracket_{'l' if side < 0 else 'r'}", (cx + side * 0.198, bar_y, face + 0.025),
@@ -531,12 +551,14 @@ def winder(*, spools=SPOOLS, feeding=2, length_mm=150, tray_out=0.10):
     feed_at = None
     for k, (mat, gauge) in enumerate(spools):
         sx = cx - 0.190 + (k + 0.5) * pitch
-        m.parts.append(cbin._lathe(f"{ident}.spool_{k}", (sx - 0.018, bar_y, bar_z), X,
-                                   [(0.0, 0.0055), (0.0, 0.021), (0.003, 0.021), (0.003, 0.009), (0.033, 0.009),
-                                    (0.033, 0.021), (0.036, 0.021), (0.036, 0.0055)], "black-nylon",
-                                   role="spool", spool={"wire": mat, "awg": gauge}))
-        m.parts.append(cbin._lathe(f"{ident}.spool_{k}_wire", (sx - 0.015, bar_y, bar_z), X,
-                                   [(0.0, 0.009), (0.0, 0.017), (0.030, 0.017), (0.030, 0.009)], mat))
+        # the spool on its holder: two flanges round a core, the wire wound between them
+        w, r, core = min(spool_w, 0.95 * pitch), flange_r, 0.43 * flange_r
+        m.parts.append(cbin._lathe(f"{ident}.spool_{k}", (sx - 0.5 * w, bar_y, bar_z), X,
+                                   [(0.0, 0.0055), (0.0, r), (0.003, r), (0.003, core), (w - 0.003, core),
+                                    (w - 0.003, r), (w, r), (w, 0.0055)], "black-nylon",
+                                   role="spool", spool={"wire": mat, "awg": gauge, "loadout": loadout}))
+        m.parts.append(cbin._lathe(f"{ident}.spool_{k}_wire", (sx - 0.5 * w + 0.003, bar_y, bar_z), X,
+                                   [(0.0, core), (0.0, 0.81 * r), (w - 0.006, 0.81 * r), (w - 0.006, core)], mat))
         if k == feeding:
             feed_at = sx
     fx = feed_at
@@ -550,7 +572,7 @@ def winder(*, spools=SPOOLS, feeding=2, length_mm=150, tray_out=0.10):
                                                      (fx, head_y + 0.014, face + 0.026)], 0.0006,
                               spools[feeding][0], role="wire"))
     m.parts.append(_box(f"{ident}.cut_head", (fx, head_y, face + 0.018), (0.018, 0.012, 0.016), "black_anodize",
-                        role="cut-strip-head", tool={"kind": "cut-strip", "strip_mm": 6}))
+                        role="cut-strip-head", tool={"kind": "cut-strip", "strip_mm": strip_mm, "max_awg": HEAD_MAX_GAUGE}))
     m.parts.append(_box(f"{ident}.blade_guard", (fx, head_y - 0.008, face + 0.035), (0.012, 0.003, 0.002),
                         "clear-polycarbonate"))
     # the tray, pulled out under the head, its cut wires

@@ -45,6 +45,17 @@ def _metal(key, label, form, composition, hardness_hb, grain_um, supplier=SUPPLI
                 spread=(.06, .04, .08, .04, .15, .002, .01, 0.0))
 
 
+def _copper(awg):
+    """Stranded annealed copper of a gauge (cable_factory.AWG): its conductor's diameter and resistance per metre."""
+    from cable_factory import AWG
+
+    diameter_m, ohm_per_m, _ = AWG[awg]
+    return dict(key=f"copper-awg{awg}", form="spool", supplier=SUPPLIER, descr=f"copper, stranded {awg} AWG",
+                family="wire", composition_spread=0.05, composition=[("Cu", 0.0), ("O", .0003)],
+                prop=(diameter_m * 1000.0, ohm_per_m, 220.0, 30.0, 100.0, 0, 0, 0),
+                spread=(.005, .01, .05, .1, .01, 0, 0, 0))
+
+
 def materials() -> list[dict]:
     """Every material the house holds stock of, with its nominals and how far a heat may stray from them."""
     import em_materials
@@ -71,6 +82,7 @@ def materials() -> list[dict]:
         dict(key="copper-awg26", form="spool", supplier=SUPPLIER, descr="tinned copper, stranded", family="wire",
              composition_spread=0.05, composition=[("Cu", 0.0), ("O", .0003), ("Sn", .01)],
              prop=(diameter_m * 1000.0, ohm_per_m, 220.0, 25.0, 100.0, 0, 0, 0), spread=(.005, .01, .05, .1, .01, 0, 0, 0)),
+        *(_copper(awg) for awg in (22, 14, 12, 10, 8)),
         dict(key="silicon-p100", form="wafer", supplier=SUPPLIER, descr="silicon, p-type", family="wafer",
              composition_spread=0.1, composition=[("Si", 0.0), ("B", 1.5e-6), ("O", 1.0e-5)],
              prop=(10.0, 525.0, 100.0, 100.0, 15.0, 0, 0, 0), spread=(.2, .02, .001, 0.0, .3, 0, 0, 0)),
@@ -90,6 +102,10 @@ START = (
     ("polypropylene-spool-1", "polypropylene", "delivery-1", 6.0, 0.0),
     ("filament-spool-1", "polypropylene", "delivery-2", 4.0, 0.0),
     ("wire-spool-1", "copper-awg26", "delivery-1", 12.0, 0.0),
+    ("wire-awg14-1", "copper-awg14", "delivery-4", 2.0, 0.0),
+    ("wire-awg12-1", "copper-awg12", "delivery-4", 4.0, 0.0),
+    ("wire-awg10-1", "copper-awg10", "delivery-4", 2.0, 0.0),
+    ("wire-awg8-1", "copper-awg8", "delivery-4", 2.0, 0.0),
     ("blank-wafer-1", "silicon-p100", "delivery-1", 25.0, 0.0),
     ("pcb-blank-1", "fr4", "delivery-1", 80.0, 0.0),
 )
@@ -111,6 +127,11 @@ FORMS = {
     "pine-stud-2x4x8":  (None, "stud", {"thickness": 0.0381, "width": 0.0889, "length": 2.438}, "stud", 4.2, "grade stamp"),
     "pp-filament-1kg":  ("polypropylene", "spool", {"diameter": 0.00175, "mass_kg": 1.0}, "1 kg spool", 31.0, "spool label"),
     "copper-awg26-100m": ("copper-awg26", "spool", {"length": 100.0}, "100 m spool", 24.0, "spool label"),
+    "copper-awg22-305m": ("copper-awg22", "spool", {"length": 305.0}, "1000 ft spool", 62.0, "spool label"),
+    "thhn-awg14-152m":  ("copper-awg14", "spool", {"length": 152.0}, "500 ft spool", 74.0, "print legend"),
+    "thhn-awg12-152m":  ("copper-awg12", "spool", {"length": 152.0}, "500 ft spool", 108.0, "print legend"),
+    "thhn-awg10-152m":  ("copper-awg10", "spool", {"length": 152.0}, "500 ft spool", 172.0, "print legend"),
+    "thhn-awg8-76m":    ("copper-awg8", "spool", {"length": 76.0}, "250 ft spool", 156.0, "print legend"),
     "wafer-p100-100mm": ("silicon-p100", "wafer", {"diameter": 0.100, "thickness": 0.000525}, "wafer", 26.0,
                          "laser scribe"),
     "fr4-blank-100x160": ("fr4", "laminate", {"thickness": 0.0016, "width": 0.100, "length": 0.160}, "blank", 3.1,
@@ -124,6 +145,7 @@ def mill_marks(form_key: str, heat: str) -> str:
     the laser scribe on a wafer's flat. The text is the mark; the record of the heat is the records cabinet's."""
     material, form, _, _, _, method = FORMS[form_key]
     grade = {"a36": "ASTM A36", "6061t6": "6061-T6", "polypropylene": "PP", "copper-awg26": "AWG26 CU",
+             **{f"copper-awg{g}": f"{g} AWG THHN CU" for g in (14, 12, 10, 8)}, "copper-awg22": "22 AWG CU",
              "silicon-p100": "P<100>", "fr4": "FR-4", None: "KD SPF #2"}[material]
     return f"{SUPPLIER.upper()} {grade} {form.upper()} HT {heat}"
 
@@ -147,6 +169,7 @@ def deliver_stock_order(mail, order_id: str, lines: dict):
         material, form, size, unit, _, _ = FORMS[key]
         # The heat number, short enough for a job's lot (23 characters): the order, the material and the form.
         code = {"a36": "a36", "6061t6": "6061", "polypropylene": "pp", "copper-awg26": "cu26", "silicon-p100": "si",
+                **{f"copper-awg{g}": f"cu{g}" for g in (22, 14, 12, 10, 8)},
                 "fr4": "fr4", None: "pine"}[material]
         heat = manufacture.token(f"H{order_id}-{code}-{form}")
         if len(heat) > 23:
@@ -170,7 +193,8 @@ START_FORMS = {
     "chassis-sheet-1": "a36-sheet-16ga", "steel-angle-1": "a36-angle-1.5x1.5x0.125", "iron-bar-1": "a36-flat-0.25x1",
     "aluminium-sheet-1": "6061-sheet-0.063", "kiln-dried-pine-1": "pine-stud-2x4x8",
     "polypropylene-spool-1": "pp-filament-1kg", "filament-spool-1": "pp-filament-1kg",
-    "wire-spool-1": "copper-awg26-100m", "blank-wafer-1": "wafer-p100-100mm", "pcb-blank-1": "fr4-blank-100x160",
+    "wire-spool-1": "copper-awg26-100m", "wire-awg14-1": "thhn-awg14-152m", "wire-awg12-1": "thhn-awg12-152m",
+    "wire-awg10-1": "thhn-awg10-152m", "wire-awg8-1": "thhn-awg8-76m", "blank-wafer-1": "wafer-p100-100mm", "pcb-blank-1": "fr4-blank-100x160",
 }
 
 

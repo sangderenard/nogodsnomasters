@@ -569,11 +569,23 @@ WINDER_STRIP_S = 1.5          # one end's cut, strip and park, twice per piece (
 #: the winder's spool bar (fabricator.SPOOLS): six 22 AWG and two 24 AWG hook-up spools, 305 m (1000 ft) a spool
 SPOOL_M = 305.0
 WIRE_LOTS = {"wire-spool-1": 6 * SPOOL_M, "wire-spool-2": 2 * SPOOL_M}     # 22 AWG, 24 AWG: metres
+#: the power and heavy loadouts' wire (fabricator.LOADOUTS), stranded THHN on its spools: 500 ft (152 m) of 14 to 10
+#: AWG, 250 ft (76 m) of 8 AWG; two colours each
+WIRE_LOTS.update({"wire-awg14-1": 2 * 152.0, "wire-awg12-1": 4 * 152.0, "wire-awg10-1": 2 * 152.0,
+                  "wire-awg8-1": 2 * 76.0})
+#: the gauge each lot is, and the loadout that puts it on the bar
+LOT_GAUGE = {"wire-spool-1": (22, "hook-up"), "wire-spool-2": (24, "hook-up"), "wire-awg14-1": (14, "power"),
+             "wire-awg12-1": (12, "power"), "wire-awg10-1": (10, "heavy"), "wire-awg8-1": (8, "heavy")}
 FAMILIES = {"power-cord": (("cord_*",), "wire-spool-1", 1.8), "network-cable": (("net_*",), "wire-spool-2", 2.0),
             "patch-cable": (("patch_*",), "wire-spool-2", 0.5), "earth-strap": (("earth_strap_*",), "wire-spool-1", 0.3),
             "link-cable": (("link_*",), "wire-spool-2", 1.0), "video-cable": (("dvi", "*_dvi"), "wire-spool-2", 1.8),
             "earth-bond": (("earth_bond",), "wire-spool-1", 0.5), "machine-harness": (("harness",), "wire-spool-1", 1.5),
-            "projection-cable": (("projection_cable", "live_projection_cable"), "wire-spool-2", 3.0)}
+            "projection-cable": (("projection_cable", "live_projection_cable"), "wire-spool-2", 3.0),
+            # higher current: an appliance feed and panel tails on 12 AWG (20 A), a 10 AWG lead (30 A), an 8 AWG
+            # battery or inverter cable (40-50 A); the winder takes the power or heavy loadout for them
+            "appliance-feed": (("feed_*",), "wire-awg12-1", 2.0), "panel-tail": (("tail_*",), "wire-awg14-1", 0.6),
+            "high-current-lead": (("hc_lead_*",), "wire-awg10-1", 1.2),
+            "battery-cable": (("battery_cable_*",), "wire-awg8-1", 0.8)}
 for _lot, _metres in WIRE_LOTS.items():
     manufacture.declare_stock("winder", _lot, _metres)
 for _family, (_classes, _lot, _spool_m) in FAMILIES.items():
