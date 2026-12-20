@@ -164,3 +164,38 @@ Note: `studio-game/build/Release/nodus_headless.dll` was last built with tempora
 - When something "never arrives", look for a newer mechanism the builder never adopted (order ports) and for the
   precedent in tests (`tests/volunteer_cycle_test.cpp`) before designing anything.
 - Builder cables name rows by catalogue name; wrapping a row in another row breaks those names unless mapped.
+
+## Addendum, 2026-12-20 08:40: the repairs checked on the laid house
+
+Checked with `nodus_house_load --run=30` on the house laid with Nodus e554227 and 63001d7.
+
+**Found and fixed: the tensor library lost its ports on load (Nodus 63001d7).** Its saved state held only its budgets.
+The worker targets (`gpu_0_work`) and the order port names (`order_0`..) that the builder configures were not saved,
+so a loaded house's library had no port for the Phong board's orders and none to send batches on. The e554227 wiring
+was right, but loading dropped it. Saved state version 2 now carries both (version 1 still loads). Lesson: a row's
+saved settings must include every port a cable names; check this whenever a builder calls a configure method that
+creates ports.
+
+**Verified working (stages 4 and 5 of section 4):**
+- Phong orders are taken; the Phong→library backlog is gone.
+- Batches reach GPU worker 0's work rows (IN, 3 work rows, OUT; the raster is the third).
+- Draws complete: by 15 s, `phong issued 14 finished 3`.
+
+**Still wrong:**
+1. **14 library requests refused, status 1 (`Result::Invalid`).** Read from `handle()` in `tensor_state_library.cpp`,
+   not traced: the likeliest cause is a Write whose size differs from the state already stored at that address
+   (`desc.total_bytes != address_bytes_`). A state that changes size (poses, views, instance lists) needs Remove then
+   Put, or a Write that may resize. Next step: log the refused request's op and address once, and find which Phong
+   state it is.
+2. **No frame on `shell.display` yet.** The video matrix board puts one frame on the mixer canvas's window port
+   (backlog `Video matrix board.20267 > #2.12011`, 1 unread), and the Antenna transmitter runs, but nothing reaches
+   the display. The house cable is `@<video mixer holder>.*:window_video > @<antenna>/transmitter.*:video`
+   (`build_offices.cpp` ~930); the matrix's sinks leave its canvas by `port_out` (`build_compute.cpp` ~1056).
+   Next step: check whether a cable laid on the holder's canvas-port contact carries what the inner table puts on that
+   port (an edge in the parent from `matrix.holder`, as the TV and projector use at ~1150/1170, or a wire), and
+   whether the frame is a real raster frame. Watch `video,antenna` with `HOUSE_RUN_WATCH`.
+3. The Antenna receiver table runs in mode 3 at about 500,000 runs per second (14.7 M runs in 30 s, 19.5 s of
+   time). That is a busy spin on a core: look at it when working on performance.
+
+**Process note:** while a lay is running, never leave a shell's working directory inside `studio-game/house`. Play.ps1
+moves that folder at the end, and a shell sitting in it makes the move fail ("in use").
