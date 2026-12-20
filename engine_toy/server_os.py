@@ -707,6 +707,16 @@ class PanelJobController:
         if self.mail is None:
             self.mail = EntityInventory(mail_identity,"office")
         match action,args:
+            case "order",[key,quantity] if key in __import__("house_stock").FORMS:
+                # Raw stock from the mill, paid from the safe: a new heat with the mill's marks; its records wait
+                # for the records cabinet's intake.
+                import house_stock, office_store
+                number = self.mail_order+1
+                office_store.buy_stock({key:int(quantity)},str(number))
+                self.mail,records = house_stock.deliver_stock_order(self.mail,str(number),{key:int(quantity)})
+                self.stock_received = [*getattr(self,"stock_received",[]),*records]
+                self.mail_order = number
+                return f"OK Stock order {number} delivered to the office mail tray, heat {records[0]['heat']}"
             case "order",[key,quantity]:
                 part = self.server.bus.stock.items.get(key)
                 if part is None or part.held not in placement["stock_locations"]:

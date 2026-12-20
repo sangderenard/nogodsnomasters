@@ -95,13 +95,88 @@ START = (
 )
 
 
+#: The raw stock catalogue: what the house can order from the mill, as the mill sells it. key -> (material key (None:
+#: the woodshop's pine), the form, its dimensions in metres, the unit sold, the price of one unit in USD, what the mill
+#: stencils on it). Prices are typical retail for one piece (December 2026, US steel service centre / lumber yard).
+FORMS = {
+    "a36-sheet-16ga":   ("a36", "sheet", {"thickness": 0.00152, "width": 1.219, "length": 2.438}, "sheet", 128.0, "paint stencil"),
+    "a36-angle-1.5x1.5x0.125": ("a36", "angle", {"leg_a": 0.0381, "leg_b": 0.0381, "thickness": 0.00318, "length": 6.096},
+                                "20 ft stick", 46.0, "paint stencil"),
+    "a36-tube-1x1x14ga": ("a36", "square tube", {"side": 0.0254, "wall": 0.00190, "length": 6.096}, "20 ft stick", 58.0,
+                          "paint stencil"),
+    "a36-flat-0.25x1":  ("a36", "flat bar", {"thickness": 0.00635, "width": 0.0254, "length": 6.096}, "20 ft stick", 41.0,
+                         "paint stencil"),
+    "6061-sheet-0.063": ("6061t6", "sheet", {"thickness": 0.0016, "width": 1.219, "length": 2.438}, "sheet", 262.0,
+                         "ink-jet line marking"),
+    "pine-stud-2x4x8":  (None, "stud", {"thickness": 0.0381, "width": 0.0889, "length": 2.438}, "stud", 4.2, "grade stamp"),
+    "pp-filament-1kg":  ("polypropylene", "spool", {"diameter": 0.00175, "mass_kg": 1.0}, "1 kg spool", 31.0, "spool label"),
+    "copper-awg26-100m": ("copper-awg26", "spool", {"length": 100.0}, "100 m spool", 24.0, "spool label"),
+    "wafer-p100-100mm": ("silicon-p100", "wafer", {"diameter": 0.100, "thickness": 0.000525}, "wafer", 26.0,
+                         "laser scribe"),
+    "fr4-blank-100x160": ("fr4", "laminate", {"thickness": 0.0016, "width": 0.100, "length": 0.160}, "blank", 3.1,
+                          "lot label"),
+}
+
+
+def mill_marks(form_key: str, heat: str) -> str:
+    """What the mill puts on a piece of the heat, by its method: the grade, the heat number and the mill's name, as a
+    paint stencil along a stick, an ink-jet line on a sheet, a grade stamp on a stud, a label on a spool or blank, or
+    the laser scribe on a wafer's flat. The text is the mark; the record of the heat is the records cabinet's."""
+    material, form, _, _, _, method = FORMS[form_key]
+    grade = {"a36": "ASTM A36", "6061t6": "6061-T6", "polypropylene": "PP", "copper-awg26": "AWG26 CU",
+             "silicon-p100": "P<100>", "fr4": "FR-4", None: "KD SPF #2"}[material]
+    return f"{SUPPLIER.upper()} {grade} {form.upper()} HT {heat}"
+
+
+def deliver_stock_order(mail, order_id: str, lines: dict):
+    """Receive a raw stock order in the office mail: each line is a new heat (one delivery of one form is one heat,
+    the lot token of everything made from it), every piece carrying the mill's marks. Returns the mail and the stock
+    records of the delivery (as stock() gives them), for the records cabinet's intake."""
+    import manufacture
+    import wood_materials
+    from src.compiler.abstract_ui_tools import InventoryItem
+
+    if not order_id or "/" in order_id or not lines:
+        raise ValueError("A stock delivery needs an order number and at least one line")
+    records = []
+    for key, count in lines.items():
+        if key not in FORMS:
+            raise ValueError(f"{key}: the mill does not sell it")
+        if type(count) is not int or count <= 0:
+            raise ValueError(f"{key}: order a positive whole quantity")
+        material, form, size, unit, _, _ = FORMS[key]
+        heat = manufacture.token(f"{key}-H{order_id}")
+        marks = mill_marks(key, heat)
+        entity = f"{mail.identity}/deliveries/{order_id}/{key}"
+        mail = mail.add(InventoryItem(f"held:{entity}", entity, f"{unit} {form}, {key} [heat {heat}]",
+                                      properties=(("stock_form", key), ("heat", heat), ("marks", marks)),
+                                      quantity=count, maximum_stack=count))
+        records.append(dict(material=material or wood_materials.KILN_DRY_PINE_STUD.identity, heat=heat,
+                            batch=f"order-{order_id}", quantity=float(count), received=0.0, form=key, marks=marks))
+    return mail, records
+
+
+def stock_order_price(lines: dict) -> float:
+    return sum(FORMS[key][4] * count for key, count in lines.items())
+
+
+#: The form each starting heat was delivered as.
+START_FORMS = {
+    "chassis-sheet-1": "a36-sheet-16ga", "steel-angle-1": "a36-angle-1.5x1.5x0.125", "iron-bar-1": "a36-flat-0.25x1",
+    "aluminium-sheet-1": "6061-sheet-0.063", "kiln-dried-pine-1": "pine-stud-2x4x8",
+    "polypropylene-spool-1": "pp-filament-1kg", "filament-spool-1": "pp-filament-1kg",
+    "wire-spool-1": "copper-awg26-100m", "blank-wafer-1": "wafer-p100-100mm", "pcb-blank-1": "fr4-blank-100x160",
+}
+
+
 def stock() -> list[dict]:
     import wood_materials
 
     out = []
     for heat, material, batch, quantity, received in START:
+        form = START_FORMS[heat]
         out.append(dict(material=material or wood_materials.KILN_DRY_PINE_STUD.identity, heat=heat, batch=batch,
-                        quantity=quantity, received=received))
+                        quantity=quantity, received=received, form=form, marks=mill_marks(form, heat)))
     return out
 
 

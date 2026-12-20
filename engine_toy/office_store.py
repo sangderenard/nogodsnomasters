@@ -96,6 +96,21 @@ def buy_prebuilt(entry: dict, path: Path | None = None) -> dict:
     return order
 
 
+def buy_stock(lines: dict, order_id: str, path: Path | None = None) -> dict:
+    """Order raw stock from the mill (house_stock.FORMS), paid from the safe. Refused if the safe cannot cover it.
+    Returns the order; house_stock.deliver_stock_order receives it."""
+    import house_stock
+
+    price = house_stock.stock_order_price(lines)
+    orders = load_orders(path)
+    if safe_ledger(orders)["currency_usd"] < price:
+        raise ValueError(f"The safe cannot cover {price:.2f} USD of stock")
+    order = {"owner": f"stock order {order_id}", "kind": "raw stock", "lines": dict(lines), "price_usd": float(price)}
+    orders.append(order)
+    save_orders(orders, path)
+    return order
+
+
 def ordered(rack_identity: str, placement: str, orders: list[dict] | None = None) -> bool:
     """Whether the machine at `placement` in rack `rack_identity` was bought prebuilt: the order names the machine
     by its place in the house, which ends with the rack's identity and the placement."""
