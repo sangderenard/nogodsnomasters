@@ -368,7 +368,8 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
         assert {edge["conductor"] for edge in legs}=={"line","neutral","protective-earth"}
         assert {edge["b"] for edge in legs}=={drop["outlet"],drop["inlet"]}
         assert all(edge["jacket"] in nodes for edge in legs)
-    for name in ("house_fiber/blueprint_strand","house_fiber/phong_view","house_fiber/phong_importance",
+    for name in ("house_fiber/blueprint_strand","house_fiber/phong_view","house_fiber/phong_studio_view",
+                 "house_fiber/phong_importance",
                  "map_console_dvi/dvi","projection_cable/dvi","live_projection_cable/dvi"):
         part=nodes[name]
         path=paths[part["service_raceway"]]

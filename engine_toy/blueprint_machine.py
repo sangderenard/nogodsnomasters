@@ -242,12 +242,11 @@ def install_fiber(document):
     geometry_ports=placed_ports(nodes)
 
     # Only complete, independent snapshots can supersede a pending packet.
-    # Layout, pose deltas and commands must remain ordered. The Phong view fiber is ordered: it carries one view per
-    # feed in turn (the player's, then the studio head's), and a single replaceable slot let each feed's view replace
-    # the other's, so the player feed was never drawn.
+    # Layout, pose deltas and commands must remain ordered. Each camera feed has its own Phong view fiber: a view is a
+    # snapshot of one feed, and one latest-only fiber for two feeds let each feed's view replace the other's.
     latest = {"camera_view", "camera_plan", "camera_backup", "walk_override", "camera_groups",
-              "shadow_views", "shadow_masks", "emissive_importance", "phong_importance",
-              *geometry_links}
+              "shadow_views", "shadow_masks", "emissive_importance", "phong_view", "phong_studio_view",
+              "phong_importance", *geometry_links}
     policies = {name: cable_factory.optical_fifo(latest=True) for name in latest}
 
     def policy(name):
@@ -312,6 +311,7 @@ def install_fiber(document):
         ("camera_view", "camera_view", "filter_view"), ("camera_plan", "filter_plan", "camera_plan"),
         ("camera_backup", "desk_backup", "camera_backup"), ("walk_override", "filter_override", "walk_override"),
         ("phong_view", "camera_phong", "phong_view"),
+        ("phong_studio_view", "camera_phong_studio", "phong_studio_view"),
         ("resident_order", "resident_order", "walk_resident_order"),
         ("resident_receipt", "walk_resident_receipt", "resident_receipt"),
         ("resident_avatar", "walk_avatar_pose", "avatar_projector_pose"),

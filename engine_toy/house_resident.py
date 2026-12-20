@@ -452,7 +452,8 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
                 ("backup","in","camera_backup"),("phong","out","camera_phong"),
                 ("groups","out","camera_groups"),("shadow_views","out","camera_shadow_views"),
                 ("shadow_masks","in","camera_shadow_masks"),("importance","in","camera_importance"),
-                ("phong_importance","out","camera_phong_importance")),
+                ("phong_importance","out","camera_phong_importance"),
+                ("phong_studio","out","camera_phong_studio")),
                 back.position[1], back.position[2]-back.half_extent_m[2],
                 rules="fine", panel=selectors,
                 settings=tuple(pcb.Pin(action,"state",pcb.Signal("i64",1,1,60.,"camera selector"))

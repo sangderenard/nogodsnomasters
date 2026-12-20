@@ -140,6 +140,7 @@ def phong_renderer():
         panel_print(f"{key}_left",marks[0],x-.023,center,.0035)
         panel_print(f"{key}_right",marks[1],x+.023,center,.0035)
     fiber_port(mesh,"view",(-.068,cy,-DEPTH),(0,0,-1),"phong_view")
+    fiber_port(mesh,"studio_view",(.050,cy,-DEPTH),(0,0,-1),"phong_studio_view")   # the studio head's feed
     fiber_port(mesh,"importance",(-.036,cy,-DEPTH),(0,0,-1),"phong_importance")
     _socket(mesh,"gpu_work",(.076,cy,-DEPTH))
     _socket(mesh,"image_2",(-.123,cy,-DEPTH))
