@@ -235,6 +235,46 @@ def phong_renderer():
     return mesh,design
 
 
+MATERIAL_LIBRARY_UNITS = 2
+#: the material library board's chips, in stack order: (chip, the Nodus catalogue row the programmer burns)
+MATERIAL_LIBRARY_CHIPS = (("file","matlib_file"),("load","matlib_load"),("define","matlib_define"),
+                          ("assign","matlib_assign"),("wear","matlib_wear"),("query","matlib_query"),
+                          ("publish","matlib_publish"))
+
+
+def material_library():
+    """The material library server: every material's look (the Phong shader's records) and physics, and what every
+    object is made of; it hands the rasters their tables and instance materials, and takes orders to define, assign,
+    wear and query (Nodus house/material_library.h). Its rows are chips on its board, behind the board's power."""
+    name = "material-library"
+    mesh, (_, y), face = rack.rack_chassis(name, "MATERIAL LIBRARY", "MATERIAL LIBRARY", units=MATERIAL_LIBRARY_UNITS,
+                                           depth=DEPTH, rated_w=45.)
+    mesh.parts.append(print_labels.decal(f"{name}.legend", "MATERIAL LIBRARY", (-.15, y, face+.002),
+                                        (1, 0, 0), (0, 0, 1), .004, ink="pad-white"))
+    import rest_chip
+    record = rest_chip.SIGNALS["record"]
+    pins = {"define": (("order","in"),("receipt","out")), "assign": (("order","in"),("receipt","out")),
+            "wear": (("order","in"),("receipt","out")), "query": (("order","in"),("answer","out")),
+            "publish": (("tables","out"),("instance_materials","out"))}
+    chips = [pcb.Chip(chip, "nodus", tuple(pcb.Pin(pin, flow, TENSOR if chip == "publish" else record)
+                                           for pin, flow in pins.get(chip, ())),
+                      source=source, settings={"canvas": "compute"})
+             for chip, source in MATERIAL_LIBRARY_CHIPS]
+    connectors = [pcb.Connector(f"{chip}_{pin}", f"{chip}.{pin}", f"{name}.{chip}_{pin}.flange", CONNECTOR)
+                  for chip in ("define", "assign", "wear", "query") for pin, _ in pins[chip]]
+    design = pcb.Machine(name, [pcb.Board("material_library", chips)], connectors)
+    mesh.parts.append(_box(f"{name}.main", (-.15, y-.025, -.275), (.15, y-.022, .08),
+                           "fr4-laminate", role="circuit-board", pcb_machine=asdict(design)))
+    for k, connector in enumerate(connectors):
+        _socket(mesh, connector.name, (-.141+.040*k, y, -DEPTH))
+    import timing_card
+    gate = timing_card.machine(crystal_hz=16_000_000)
+    card = board_layout.board_mesh(timing_card.layout(gate), f"{name}.timing", (-.120, y+.006, -.200), (1,0,0), (0,0,1))
+    card[0].attributes.update(pcb_machine=asdict(gate))
+    mesh.parts.extend(card)
+    return mesh, design
+
+
 VIDEO_MIXER_UNITS = 2
 LAB_TV_UNITS = 6
 LAB_VCR_UNITS = 2
@@ -598,6 +638,7 @@ def compute_rack(gpu_count=3, *, power_drop=None):
                  worker_pins, ("work", "completed"), watts=240., units=4, device=i)
             for i in range(gpu_count)]
     phong, phong_board = phong_renderer()
+    materials, materials_board = material_library()
     mixer = video_mixer()
     tv = lab_tv()
     vcr = lab_vcr()
@@ -626,14 +667,15 @@ def compute_rack(gpu_count=3, *, power_drop=None):
 
     return crt_bench.racked_bench(
         "house-compute-rack", "Laboratory compute rack", "Addressed tensor state and native job workers.",
-        5+LAB_TV_UNITS+LAB_VCR_UNITS+LIGHT_UNITS+PHONG_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
+        5+LAB_TV_UNITS+LAB_VCR_UNITS+LIGHT_UNITS+PHONG_UNITS+MATERIAL_LIBRARY_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
         [[(board.name, gpu)] for gpu, board in gpus] +
-        [[("cpu_worker", cpu)], [("tensor_library", library)], [("phong-renderer",phong)], [("video-mixer",mixer)],
+        [[("cpu_worker", cpu)], [("tensor_library", library)], [("phong-renderer",phong)],
+         [("material-library",materials)], [("video-mixer",mixer)],
          [("lab-tv",tv)], [("lab-vcr",vcr)],
          [("light",light)], [(light_controls.NAME,panel)], [("hdr",hdr)],
          [("hdr_monitors",monitors)]], [],
         rack_style="open", keep_order=True, extras=cords, power_drop=power_drop, aux_strips=("wall",),
-        aux_loads={"video-mixer":0,"lab-tv":0,"lab-vcr":0})
+        aux_loads={"video-mixer":0,"lab-tv":0,"lab-vcr":0,"material-library":0})
 
 
 def timing_rack(*, power_drop=None):

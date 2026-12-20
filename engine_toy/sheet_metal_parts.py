@@ -157,6 +157,52 @@ def panel_mesh_reservation(attributes, frame):
             **{f"sheet_mesh_{axis}":frame[:,index].tolist() for index,axis in enumerate("uvn")}}
 
 
+#: the brake's folding geometry: the clamp's nose bar radius (the bend's inside radius, the recipe's return radius), the
+#: bending leaf's arm from the nose to where it bears on the sheet, and the clamp's length (the longest bend)
+BRAKE_NOSE_RADIUS_M = .0004
+BRAKE_LEAF_ARM_M = .020
+BRAKE_LENGTH_M = .678
+
+
+def brake_wear_law(stock_material="steel-plate", thickness_m=None, *, nose_material="stainless-sheet",
+                   nose_radius_m=BRAKE_NOSE_RADIUS_M, leaf_arm_m=BRAKE_LEAF_ARM_M, length_m=BRAKE_LENGTH_M):
+    """The brake's wear law from its materials (material_physics), for the brake_wear row: (wear_per_stroke, metres the
+    nose radius grows on a right-angle bend; shortfall_deg_per_wear, degrees a 90-degree bend falls short per metre of it).
+
+    A fold bends the sheet fully plastic: its moment is the plastic moment sigma_y L t^2 / 4, which the leaf puts on the
+    nose bar as a force over the leaf's arm. The sheet's outer fibre slides round the nose by the arc it wraps,
+    r pi/2 + t pi/4 (a right angle). Archard: the nose loses V = K F s / H, H its Brinell hardness in Pa, spread over the
+    nose's contact (L by the wrapped arc): its radius grows by V over that area.
+
+    The nose's radius is the bend's inside radius, and springback grows with it (Gardiner: R_i/R_f = 4x^3 - 3x + 1,
+    x = R_i sigma_y / (E t)); the neutral fibre keeps its length, so the bend opens to alpha_f = alpha_i (R_i + t/2) /
+    (R_f + t/2). The shortfall per metre of wear is how fast that falls with R_i at a right angle, the brake overbending to
+    the new nose's springback no more than it did when new (the tape is the same)."""
+    import math
+    import lab_instrument as lab
+    import material_physics as mp
+
+    t = float(lab.SHEET if thickness_m is None else thickness_m)
+    sheet = mp.substance(mp.PHYSICS[stock_material][0])
+    nose = mp.substance(mp.PHYSICS[nose_material][0])
+    moment = sheet.yield_pa * length_m * t * t / 4.
+    force = moment / leaf_arm_m
+    slide = nose_radius_m * math.pi / 2 + t * math.pi / 4
+    hardness = nose.hardness_hb * 9.80665e6 if nose.hardness_hb > 0 else 3 * nose.yield_pa
+    volume = nose.wear_k * force * slide / hardness
+    wear_per_stroke = volume / (length_m * nose_radius_m * math.pi / 2)
+
+    def delivered(r):
+        x = r * sheet.yield_pa / (sheet.youngs_pa * t)
+        final = r / (4 * x ** 3 - 3 * x + 1)
+        return 90. * (r + t / 2) / (final + t / 2)
+
+    h = nose_radius_m * 1e-3
+    shortfall = (delivered(nose_radius_m) - delivered(nose_radius_m + h)) / h
+    return {"wear_per_stroke": wear_per_stroke, "shortfall_deg_per_wear": shortfall, "force_n": force,
+            "slide_m": slide, "stock": stock_material, "nose": nose_material, "thickness_m": t}
+
+
 def tone_cover_for_pickup():
     """The prepared mesh released to the tray when the supplied cover job finishes."""
     import sheet_metal as sheet

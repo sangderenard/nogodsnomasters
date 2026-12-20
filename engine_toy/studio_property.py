@@ -1226,6 +1226,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 offset += count*2
             return shapes[key][:2]
 
+        import office_store
+        bought_finishes = office_store.finishes()
         for scene, moving in ((graph, False), (avatar, True)):
             sources={f"{prefix}_{row['identity'].replace('/', '_').replace('.', '_')}":row
                      for prefix,rows in (("node",scene["nodes"]),("edge",scene["edges"])) for row in rows}
@@ -1240,7 +1242,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                     control_meshes[authored["identity"]] = (
                         np.asarray(part.geometry[0]).reshape(-1, 3) @ part.frame + part.translation)
                 standard,detail = (part.geometry,None) if moving else _studio_mesh_detail(detail_pool,authored,part)
-                material=entry(authored.get("material") or "steel-plate")["studio"]
+                made_of = (office_store.finish_for(identity, bought_finishes) if not moving else None) or \
+                          authored.get("material") or "steel-plate"
+                material=entry(made_of)["studio"]
                 # Keep the paired blades and grip addressable even though the
                 # cabinet itself is fixed in the generator room.
                 owned=identity if identity in poses or authored.get("part_role") in {
@@ -1278,7 +1282,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                                    (authored.get("emitter") or {}).get("profile") or
                                    (authored.get("studio_exposure") or {}).get("profile") or
                                    authored.get("material"),
-                                   identity]  # the part this mesh is, posed or not
+                                   identity,  # the part this mesh is, posed or not
+                                   made_of]  # what it is made of (material_physics), a bought finish over its own
                 placements.append(placement)
                 if not moving and identity in preview_members:
                     preview_meshes[identity] = placement
@@ -1340,6 +1345,13 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
               "float_count":offset,"sun":graph["outdoor_sun"],
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
     document["units"] = ledger.records
+    import material_physics, studio_materials
+    material_physics.check()
+    # Every bridge material's physics, for the material library (its render record is its Studio material's).
+    document["material_physics"] = {name: {**material_physics.profile(name), "studio": studio_materials.BRIDGE[name]["studio"]}
+                                    for name in studio_materials.BRIDGE}
+    import sheet_metal_parts
+    document["brake_wear"] = sheet_metal_parts.brake_wear_law()
     import house_stock
     cabinet = next((row[14] for row in placements if len(row) > 14 and row[14] and "records-cabinet." in row[14]), None)
     if cabinet:

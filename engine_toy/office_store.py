@@ -111,6 +111,51 @@ def buy_stock(lines: dict, order_id: str, path: Path | None = None) -> dict:
     return order
 
 
+def finish_price(material: str, area_m2: float) -> float:
+    """A finish (a coat: enamel, paint, powder coat, plating, anodizing...) bought by the square metre of the surface
+    it goes on: its coat's applied price (material_physics.COATS) by the area."""
+    import material_physics
+
+    if material not in material_physics.PHYSICS:
+        raise ValueError(f"{material!r} is not a material the library knows")
+    _, coat = material_physics.PHYSICS[material]
+    if coat is None:
+        raise ValueError(f"{material!r} has no coat: a finish is bought by area only as a coat")
+    if not area_m2 > 0:
+        raise ValueError("A finish needs the area it covers")
+    return material_physics.COATS[coat].price_m2 * float(area_m2)
+
+
+def buy_finish(part: str, material: str, area_m2: float, path: Path | None = None) -> dict:
+    """Order a finish for a part (its identity in the house, or the scope of a machine: every part under it), by the
+    square metre the library measured for it, paid from the safe. The next build draws the part in the finish, and the
+    material library holds it as the part's material, its coat at the finish's thickness."""
+    price = finish_price(material, area_m2)
+    orders = load_orders(path)
+    if safe_ledger(orders)["currency_usd"] < price:
+        raise ValueError(f"The safe cannot cover {price:.2f} USD of {material}")
+    order = {"owner": part, "kind": "finish", "material": material, "area_m2": float(area_m2), "price_usd": price}
+    orders.append(order)
+    save_orders(orders, path)
+    return order
+
+
+def finishes(orders: list[dict] | None = None) -> dict[str, str]:
+    """The finishes bought: part (or scope) -> material, the newest order for a part winning."""
+    orders = load_orders() if orders is None else orders
+    return {order["owner"]: order["material"] for order in orders if order.get("kind") == "finish"}
+
+
+def finish_for(identity: str, bought: dict[str, str]) -> str | None:
+    """The finish bought for a part: its own, else the nearest scope above it that has one."""
+    at = identity
+    while at:
+        if at in bought:
+            return bought[at]
+        at = at.rpartition("/")[0]
+    return None
+
+
 def ordered(rack_identity: str, placement: str, orders: list[dict] | None = None) -> bool:
     """Whether the machine at `placement` in rack `rack_identity` was bought prebuilt: the order names the machine
     by its place in the house, which ends with the rack's identity and the placement."""
@@ -204,13 +249,16 @@ def house_safe():
 
 
 def _main(argv: list[str]) -> int:
-    """python office_store.py ledger | buy <owner> <units> <boards>"""
+    """python office_store.py ledger | buy <owner> <units> <boards> | finish <part> <material> <area_m2>"""
     if argv[:1] == ["ledger"]:
         print(json.dumps(safe_ledger(), indent=2))
         return 0
     if argv[:1] == ["buy"] and len(argv) == 4:
         units, boards = int(argv[2]), int(argv[3])
         print(json.dumps(buy_prebuilt({"owner": argv[1], "price_usd": prebuilt_price(units, boards)}), indent=2))
+        return 0
+    if argv[:1] == ["finish"] and len(argv) == 4:
+        print(json.dumps(buy_finish(argv[1], argv[2], float(argv[3])), indent=2))
         return 0
     print(_main.__doc__)
     return 2
