@@ -28,12 +28,20 @@ check with `HOUSE_RUN_MODES=1`, `HOUSE_RUN_SAVE`, and `HOUSE_RUN_GRAPH=studio-ga
 with a `HOUSE_RUN_LABEL`. Expect the library's runs to fall to the work it does, the workers to run, and frames on
 `shell.display`. If not, read the library's and workers' ports with the graph page before changing anything.
 
+## The compiler work (on its own branch)
+
+- **The compiler work**: Turing branch `compiler/runtime-sized-gather-scatter`, commit `7f8b6ff00`, pushed, not
+  merged. It extends `src/compiler/tensor_ssa_lowering.py` (259 lines), `ssa_aggregate_abi.py` and
+  `glsl_deployment_strategy.py` to lower runtime-sized gather and scatter-add, for `flux_spring_step`, whose compile
+  stopped at "scatter-add needs a declared destination shape and index extent". The worker was stopped mid-edit
+  ("Now apply the generalization edits"): the files compile as Python, but no test was run and nobody has reviewed
+  it. Review it, finish it, and test it with the targeted tests (`tests/test_native_dynamic_scatter_count.py` and
+  new ones for runtime-sized gather and scatter-add) before merging to `main`. Also open: the compiler defect
+  "computed metadata fold disagrees with result accounting" (`ssa_aggregate_abi.py`,
+  `project_metadata_passthrough`), when two regions pass one input through and one folds an unsqueeze view onto it.
+
 ## Left uncommitted, not this session's to commit
 
-- **The compiler worker's edits** (Turing `src/compiler/tensor_ssa_lowering.py`, `ssa_aggregate_abi.py`,
-  `glsl_deployment_strategy.py`): runtime-sized gather and scatter-add for the spring step. The worker was stopped
-  mid-edit ("Now apply the generalization edits"); untested and unreviewed. Review or discard; do not build on it as
-  it stands.
 - **A brake-cracking set** from 14:24-14:33 by an unknown author: engine_toy `sheet_metal.py`,
   `sheet_metal_parts.py`, `material_physics.py`, `house_stock.py`, `studio_property.py`, `tests/test_sheet_metal.py`;
   Turing `machine_studio_property_target.py`; Nodus `brake_wear.*`, `fabricator_output.*`,
