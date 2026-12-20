@@ -199,3 +199,21 @@ creates ports.
 
 **Process note:** while a lay is running, never leave a shell's working directory inside `studio-game/house`. Play.ps1
 moves that folder at the end, and a shell sitting in it makes the move fail ("in use").
+
+## Owner's design, 2026-12-20: faults on a red wire to a smoke detector per room
+
+A board that stops on an exception keeps its reason and goes silent (the board base in `camera_rack.cpp` catches it
+and sends it only on its fault pin, which the house does not cable). The owner's design: every machine's ground and
+common block carries a red fault wire, industry-standard fire-alarm cable (red jacket, solid conductor, FPLR), run
+to one smoke detector per room. A faulted machine shows as that room's detector going off; the detector holds the
+reason. Representation rules apply: the detector is a real machine on the room's power with its own board; the wire
+is visible game wiring, not an invisible cable. To be built after frames reach the window.
+
+## Owner's request, 2026-12-20: a time-shaded Nodus graph display, in game, as a shader
+
+For now the house check writes it as a page (`HOUSE_RUN_GRAPH=<file.html>` on `nodus_house_load`,
+`nodus/tools/house_load/graph_dump.h`): every canvas of the tree as nested boxes, a table's area the wall time spent in
+it and what its rows hold, its colour its own share of one core (log scale), Free tables dashed, its edges and tree
+wires drawn on hover. The owner wants it in game, drawn by a shader: a machine (a monitor on the compute rack) whose
+board takes the tables' timings from Nodus and orders the map drawn as a shader job on a GPU worker, shown on a screen
+in the house. Its board follows the house rules: power, timing card, chips on boards only.
