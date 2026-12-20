@@ -65,6 +65,9 @@ PROFILE_FIELDS = (
 )
 
 PHONG_UNITS = 5
+#: the Phong renderer's still spool board, its chips in stack order: (chip, the Nodus catalogue row the programmer burns)
+STILL_SPOOL_CHIPS = (("spool","still_spool"),("bmp","frame_bmp"),("clone","tensor_clone"),("save","file_write"),
+                     ("result","still_result"))
 LIGHT_UNITS = 6
 
 
@@ -140,6 +143,7 @@ def phong_renderer():
     fiber_port(mesh,"importance",(-.036,cy,-DEPTH),(0,0,-1),"phong_importance")
     _socket(mesh,"gpu_work",(.076,cy,-DEPTH))
     _socket(mesh,"image_2",(-.123,cy,-DEPTH))
+    _socket(mesh,"mixer_still",(-.095,cy,-DEPTH))
     slime_in = slime_machine._fiber(mesh,"slime_scene",.024,cy-.037,DEPTH)
     slime_out = cbin.dvi_d_panel(f"{name}.slime_video",(-.016,cy+.052,-DEPTH),(0,0,-1),(0,1,0))
     slime_out[2].attributes.update(face_normal=[0,0,-1])
@@ -152,8 +156,24 @@ def phong_renderer():
     server_parts.fit_rj45(mesh, at=(.134,cy), address=address, services=({
         "method":"PUT", "path":"/images/spool", "type":"i64", "to":"resolve.image_3",
         "contract":"Inventory image identity. Queued background work. Input 3 has lowest priority.",
-    },))
+    },{
+        "method":"PUT", "path":"/stills/spool", "type":"record", "to":"spool.order",
+        "contract":"A still order: serial and Video Mixer feed (0 the Resident's camera). Spooled one at a time.",
+    },{
+        "method":"GET", "path":"/stills/result", "type":"record", "from":"spool.result",
+        "contract":"The still: serial, feed, ok, then the still's BMP bytes. Each still is also saved to the house's stills.",
+    }))
     nic = rest_chip.network_board(mesh.attributes["rest_manifest"])
+    # The still spool board (STILL_SPOOL_CHIPS): programmed row chips on their own board, with the board's power and its
+    # timing card; it asks the Video Mixer for the ordered feed's frame on its data cable, makes it a BMP, saves it with
+    # Nodus's file write row and answers over the RJ45.
+    record = rest_chip.SIGNALS["record"]
+    spool_board = pcb.Board("still_spool",[
+        pcb.Chip("spool","nodus",(pcb.Pin("order","in",record),pcb.Pin("result","state",record),
+                 pcb.Pin("mixer_order","out",rest_chip.SIGNALS["i64"]),pcb.Pin("mixer_still","in",TENSOR)),
+                 source="still_spool"),
+        *(pcb.Chip(chip,"nodus",(),source=source) for chip, source in STILL_SPOOL_CHIPS[1:]),
+    ],[])
     image_order = rest_chip.SIGNALS["i64"]
     scene = pcb.Chip("scene","nodus",(pcb.Pin("view","in",TENSOR),pcb.Pin("importance","in",TENSOR),
                      pcb.Pin("context","out",TENSOR),
@@ -177,18 +197,26 @@ def phong_renderer():
         pcb.Trace("scene.context",("shade.context",)), pcb.Trace("shade.linear",("resolve.linear",)),
         pcb.Trace("shade.sample",("panel.sample",)),
         pcb.Trace("rest.images.spool",("resolve.image_3",)),
+        pcb.Trace("rest.stills.spool",("spool.order",)),
         *(pcb.Trace(f"panel.{key}",(f"shade.{key}",)) for key in settings),
-    ]), nic], [pcb.Connector("view","scene.view",f"{name}.view","lc-duplex"),
+    ]), nic, spool_board], [pcb.Connector("view","scene.view",f"{name}.view","lc-duplex"),
           pcb.Connector("importance","scene.importance",f"{name}.importance","lc-duplex"),
           pcb.Connector("image_2","resolve.image_2",f"{name}.image_2.flange",CONNECTOR),
           pcb.Connector("slime_scene","scene.slime_scene",slime_in,CONNECTOR),
           pcb.Connector("slime_video","resolve.slime_video",slime_out[2].identity,"dvi-d"),
           pcb.Connector("vcr_video","resolve.vcr_video",recorder_out[2].identity,"dvi-d"),
           pcb.Connector("net","phy.line",f"{name}.net","rj45"),
+          pcb.Connector("mixer_still","spool.mixer_still",f"{name}.mixer_still.flange",CONNECTOR),
           pcb.Connector("gpu_work","resolve.gpu_work",f"{name}.gpu_work.flange",CONNECTOR),
           *[pcb.Connector(key,f"panel.{key}",part,"panel-control") for key, part in controls]],
           ribbons=[pcb.Ribbon("nic_link","network","main",4,carries={"rest.images.spool":2},ground=(1,4),
-                              part=f"{name}.nic_link")])
+                              part=f"{name}.nic_link"),
+                   pcb.Ribbon("spool_link","network","still_spool",4,carries={"rest.stills.spool":2},ground=(1,4),
+                              part=f"{name}.spool_link")])
+    mesh.parts.append(_box(f"{name}.still_spool",(.020,cy-.030,-.271),(.098,cy-.027,-.180),
+                           "fr4-laminate",role="circuit-board"))
+    mesh.parts.append(_box(f"{name}.spool_link",(.098,cy-.030,-.262),(.104,cy-.010,-.240),
+                           "pvc-grey-light",role="internal-ribbon"))
     mesh.parts.append(_box(f"{name}.nic_link",(.102,cy-.032,-.285),(.122,cy-.008,-.263),
                            "pvc-grey-light",role="internal-ribbon"))
     mesh.parts.append(_box(f"{name}.main",(-.160,cy-.030,-.271),(.160,cy-.027,.095),

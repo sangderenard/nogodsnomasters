@@ -420,7 +420,7 @@ def _lab_arbor(machine,deck):
             machine.lines.append(_contact(f"{lath.identity}.fixed_{row}",lath.identity,rafter.identity))
 
 
-def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=None):
+def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=None, arbor_back=None):
     """Enclose two side courtyards between the front approach and the rear garden."""
     a,b,c,d=site
     x0,x1,z0,z1=building
@@ -553,7 +553,9 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=Non
             .048,"olive-drab-anodise",sides=12,role="garden-sculpture"))
     if lab:
         left,right,back,face=lab
-        _lab_arbor(machine,lab)
+        # the arbor stands in front of the garage's front bay; the terrace's slab under both is the lab's roof
+        arbor=(left,right,max(back,arbor_back or back),face)
+        _lab_arbor(machine,arbor)
         machine.parts.extend((
             _box("garden.lab_terrace.slab",(left,-.205,back),(right,-.042,face),
                  "concrete",role="lab-structural-deck",home_module="lab-terrace",garden_zone="lab_arbor"),
@@ -600,6 +602,7 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=Non
                     "normal_xz":[-.12,.99],"clear_m":1.04,"height_m":2.4}]
     if lab:
         left,right,back,face=lab
+        back=max(back,arbor_back or back)
         rooms["lab_arbor"]={"label":"Lab arbor","parent":"site","bounds_xz_m":[left,right,back,face],"height_m":2.6,
                             "walls":[],"doors":["lab_arbor_edge"]}
         room_openings.append({"id":"lab_arbor_edge","from":"front_path","to":"lab_arbor","edges_xz":[left,right,back,face],

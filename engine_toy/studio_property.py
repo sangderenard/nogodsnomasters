@@ -4,6 +4,8 @@ from pathlib import Path
 import json
 import zlib
 
+import re
+
 import numpy as np
 
 from building_parts import studio_house
@@ -236,6 +238,35 @@ def ring_findings(owner, by_name):
     return findings
 
 
+#: A chip's source names what it becomes: a catalogue row (`file_write`, `nodus.studio.geometry.camera`) or a law or
+#: Python module's entry (`timing_card:equations`). Free text describing a circuit names nothing.
+CHIP_SOURCE = re.compile(r"[A-Za-z0-9_.\-]+(:[A-Za-z0-9_.]+)?")
+
+
+def standard_findings(owner, mine, chips):
+    """What a machine lacks of the standard machine description (2026-12-19): every board powered through a power
+    board, a BIOS chip, a timing card, every panel control on a servo, and every chip naming the row or law it
+    becomes. A machine short of it is faulted, like a machine short of its ring."""
+    findings = []
+    if not any(node["identity"].endswith(".power_board") for node in mine):
+        findings.append({"part": "power board", "issue": "Standard: no power board"})
+    if not any(kind == "bios" for kind, _ in chips):
+        findings.append({"part": "BIOS", "issue": "Standard: no BIOS chip"})
+    if not any(source == "timing_card:equations" for _, source in chips):
+        findings.append({"part": "timing card", "issue": "Standard: no timing card"})
+    from automation import CONTROL_ROLES as SERVOED
+
+    servoed = {node["identity"].rpartition(".servo_")[0] for node in mine if node.get("automation_channel") is not None}
+    for node in mine:
+        if node.get("part_role") in SERVOED and node["identity"] not in servoed and not node.get("power_switch"):
+            findings.append({"part": node.get("control_label") or node["identity"].rpartition("/")[2],
+                             "issue": "Standard: control has no servo"})
+    for kind, source in sorted(chips):
+        if not CHIP_SOURCE.fullmatch(source):
+            findings.append({"part": f"{kind} chip", "issue": f"Standard: source names no row or law: {source[:60]}"})
+    return findings
+
+
 def machine_health(nodes, faceplates, bindings, orphaned):
     """Every machine with a board: its parts, the firmware its chips run, and what its assembly is missing.
 
@@ -267,9 +298,11 @@ def machine_health(nodes, faceplates, bindings, orphaned):
             device = part.rpartition(".")[0] or part
             devices.setdefault(scope, set()).add(device)
             owner = f"{scope}/{device}" if scope else device
-        machine = machines.setdefault(owner, {"firmware": set(), "findings": [], "parts": []})
+        machine = machines.setdefault(owner, {"firmware": set(), "chips": set(), "findings": [], "parts": []})
         for board in (design or {}).get("boards", ()):
             for chip in board.get("chips", ()):
+                if chip.get("source"):
+                    machine["chips"].add((chip.get("kind", ""), chip["source"]))
                 if chip.get("kind") == "nodus" and chip.get("source"):
                     machine["firmware"].add(chip["source"])
     def machine_of(name):
@@ -308,7 +341,9 @@ def machine_health(nodes, faceplates, bindings, orphaned):
     for owner, machine in machines.items():
         if owner in fronts:
             machine["findings"] += ring_findings(owner, by_name)
-    return [{"machine": owner, "firmware": sorted(machine["firmware"]), "parts": sorted(machine["parts"]),
+        machine["findings"] += standard_findings(owner, [by_name[name] for name in machine["parts"]], machine["chips"])
+    return [{"machine": owner, "firmware": sorted(machine["firmware"]), "chips": sorted(machine["chips"]),
+             "parts": sorted(machine["parts"]),
              "findings": sorted(machine["findings"], key=lambda row: (row["part"], row["issue"]))}
             for owner, machine in sorted(machines.items())]
 
@@ -1435,7 +1470,25 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if backbone := graph.get("mv_backbone"):
         # the estate's 12.47 kV backbone: the packager bakes it to its ports and compiles its solve
         document["mv_backbone"] = backbone
-    if plant := graph.get("cat_plant"):
+    # Planned machines (planned_machine.py): each site's parts in place, clear blue, and the bill it takes; the makers
+    # it needs that the house does not hold yet, with their own bills (planned_bill.MAKERS, plant_makers.DESIGNS).
+    planned_sites = {}
+    for node in graph["nodes"]:
+        if site := (node.get("planned") or {}).get("site"):
+            planned_sites.setdefault(site, []).append(node["identity"])
+    if planned_sites:
+        import planned_bill
+        from planned_machine import PlannedMachine
+
+        document["planned_machines"] = []
+        for site, parts in sorted(planned_sites.items()):
+            label, builder, bill = planned_bill.SITES[site]
+            record = PlannedMachine(site, label, builder, bill).record()
+            document["planned_machines"].append({**record, "parts": parts})
+        needed = {m for record in document["planned_machines"] for m in record["makers_to_build"]}
+        document["makers_to_build"] = [PlannedMachine(maker, maker, f"plant_makers.{maker}",
+                                                      planned_bill.MAKERS[maker]).record() for maker in sorted(needed)]
+    if (plant := graph.get("cat_plant")) and "planned" not in plant:
         # the plant on the backbone: its control panel's card runs Engine Sim's C18 with its three-phase head
         from engines import get as engine
         from generator_engine_chip import PLANT_ENGINE, export_generator_card

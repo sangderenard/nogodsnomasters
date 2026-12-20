@@ -110,7 +110,7 @@ def basement_rooms(*, door_open_deg=78.0, cable_paths=None, stair_access=False, 
                 "conduit/power-room-conduit.cord_1","conduit/power-room-conduit.cord_2")))
         if name == "equipment":
             lamp_feed = {key: f"contents/{value}" if key in ("source", "destination") else value
-                         for key, value in source["lamp_feed"].items()}
+                         for key, value in source["lamp_feed"].items()} if source.get("lamp_feed") else None
             if stair_access:
                 removed.add("shell/cutaway-shell.return_right")
             if studio_service:
@@ -177,6 +177,8 @@ def basement_rooms(*, door_open_deg=78.0, cable_paths=None, stair_access=False, 
             for side, dx in (("left",-.174),("right",.174)):
                 prefix = f"scope_cabinet/speaker_{side}/"
                 owned = sorted(n for n in removed if n.startswith(prefix))
+                if not owned:
+                    continue        # no scope cabinet placed: no monitors to shelve
                 ids = set(owned)
                 parts = [n for n in source["nodes"] if n["identity"] in ids]
                 lines = [e for e in source["edges"] if e["a"] in ids and e["b"] in ids]
@@ -488,6 +490,14 @@ def dwelling_footprint(plan, entry_x=DWELLING_X):
     return grounds,lot,basement_x,lab_face
 
 
+def garage_front(plan, entry_x=DWELLING_X):
+    """The garage's front wall: forward of the house front by the plan's front bay, over the lab terrace, but never
+    so far that the arbor left in front of it is narrower than deep."""
+    grounds,lot,basement_x,lab_face=dwelling_footprint(plan,entry_x)
+    room=max(0.,(lab_face-HOUSE_FRONT)-(grounds[1]-basement_x))
+    return HOUSE_FRONT+min(plan.garage_forward_m,room)
+
+
 def basement_footprints(plan):
     if not plan.finish_basement:
         return ()
@@ -501,6 +511,7 @@ def basement_footprints(plan):
 def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet_panels=None,studio_front=None):
     """Kitchen, living room, garage and a paired bedroom floor over the living area."""
     from garage_engine_shop import garage_engine_shop
+    from garage_machine_tools import cnc_5axis, toolroom_lathe
     plan=HousePlan() if plan is None else plan
     kitchen_width,living_width,bay_width,garage_width=(
         plan.kitchen_width,plan.living_width,plan.stair_width,plan.garage_width)
@@ -518,6 +529,7 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
     facade_z=HOUSE_FRONT+plan.vestibule_depth
     grounds,lot,basement_x,lab_face=dwelling_footprint(plan,entry_x)
     deck=(basement_x,garage_x+garage_width,HOUSE_FRONT,lab_face) if lab_face>HOUSE_FRONT else None
+    bay_front=garage_front(plan,entry_x)
     office_interfaces = ("east",)
     studio_join = ()
     if studio_front is not None:
@@ -597,7 +609,8 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
             raise ValueError("The private garden needs clear space around both shed doors")
         shed_placement = (Placement("garden_shed", garden_shed(wall_programmer=plan.garden_programmer=="wall",
                             slots=plan.garden_slots,populated=plan.garden_cards), (x,GRADE,z)),)
-    courtyards=gardens(lot,grounds,street_path_x,facade_z,deck,drive_outer_x,shed_xz=shed_xz)
+    courtyards=gardens(lot,grounds,street_path_x,facade_z,deck,drive_outer_x,shed_xz=shed_xz,
+                       arbor_back=garage_front(plan,entry_x))
     from yard_workshops import workshops
     yard_buildings=workshops(lot,grounds,GRADE,courtyards)
     piled_front=max([lab_face,*[cut["footprint_m"][3] for cut in plan.basement_cuts if cut["region"]=="lab-front"]])
@@ -686,13 +699,18 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
                   height=upper_height,front_window=plan.window("bedroom_east_front"),
                   interfaces=("west",),hide_front_wall=True,entry_open_deg=49 if sectioned else 0),
                   (living_x+living_width/2,upper_y,0)),
-        Placement("garage_separation",party_wall("garage-separation",HOUSE_FRONT-HOUSE_BACK,
+        Placement("garage_separation",party_wall("garage-separation",bay_front-HOUSE_BACK,
                   room_height,3.33-HOUSE_BACK,open_deg=12 if sectioned else 0,swing=-1,finishes=white),(garage_x,GRADE,HOUSE_BACK)),
-        Placement("garage",garage(garage_width,height=room_height,door_pose=garage_pose,
+        Placement("garage",garage(garage_width,height=room_height,front=bay_front,door_pose=garage_pose,
                   window=plan.window("garage_rear"),interfaces=("west",),section_front=True,
                   service_pit=pit_bounds(garage_width) if plan.finish_basement else None,
                   furnishings=(Placement("engine_shop",garage_engine_shop(garage_width),(0,0,0)),)
-                  + ((Placement("dyno",dyno_train(garage_width),(0,0,0)),) if plan.finish_basement else ())),
+                  + ((Placement("dyno",dyno_train(garage_width),(0,0,0)),) if plan.finish_basement else ())
+                  + ((Placement("cnc_5axis",cnc_5axis(),(1.35,0,bay_front-1.15)),
+                      Placement("toolroom_lathe",toolroom_lathe(),(garage_width-1.53,0,bay_front-.45)),
+                      Placement("front_bay_light",shop_light(model="8ft-2tube",drop_feet=.19,power=.66),
+                                (garage_width*.46,room_height,bay_front-1.6)))
+                     if bay_front>HOUSE_FRONT+2.2 else ())),
                   (garage_x,GRADE,0)),
         Placement("foundation_and_yard",foundation,(entry_x,0,0)),
         Placement("site",site,(0,GRADE,0)),
@@ -704,7 +722,7 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         Placement("bedrooms_roof",pitched_roof(width=plan.master_width+living_width+bay_width,back=HOUSE_BACK,front=HOUSE_FRONT,
                   rise=1.36,overhang=plan.roof_overhang,material=plan.roof_material),
                   (master_x,upper_ceiling+.13,0)),
-        Placement("garage_roof",pitched_roof(width=garage_width,back=HOUSE_BACK,front=HOUSE_FRONT,
+        Placement("garage_roof",pitched_roof(width=garage_width,back=HOUSE_BACK,front=bay_front,
                   rise=.92,section_front=2.43,overhang=plan.roof_overhang,material=plan.roof_material),
                   (garage_x,GRADE+room_height+.13,0)),
     )
@@ -740,7 +758,7 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
     width=right-lab_x
     rack_row=lab_rack_row(width,HOUSE_FRONT,lab_front)
     racks={key:(lab_x+rack_row[key][0],rack_row[key][1])
-           for key in ("scope_cabinet","fabricator_rack")} if plan.finish_basement else {}
+           for key in ("fabricator_rack",)} if plan.finish_basement else {}
     if omitted & {"generator", "equipment"}:
         omitted.add("basement_services")
     placements = (

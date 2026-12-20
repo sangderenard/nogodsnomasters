@@ -96,6 +96,10 @@ def install_services(document, *, photo, signal,lab_signal=False):
     nodes = {n["identity"]:n for n in document["nodes"]}
     machine = _machine("studio-services","Studio service risers","Wall-mounted PVC and panel-to-fixture cords.")
     links = []
+    # the photo and scope cabinets may be designs not placed yet (2026-12-19): no cabinet, no cords from it
+    photo = photo and any(name.startswith("equipment/contents/photo_cabinet/") for name in nodes)
+    signal = signal and any(name.startswith(("lab_scope_cabinet/scope_cabinet/", "equipment/contents/scope_cabinet/"))
+                            for name in nodes)
     if photo:
         power_hot = _raceway(machine,"dimmed_power",[(7.28,1.02,.26),(7.28,3.75,.26)],"1","dimmed-power")
         power_flash = _raceway(machine,"flash_power",[(7.13,1.02,.29),(7.13,3.75,.29)],"1","flash-power")

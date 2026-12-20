@@ -359,10 +359,12 @@ def geometry_filter(*, with_los_selector=False, serviceable=False):
     return geometry
 
 
-def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
+def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
+    """The House Map Server's rack. With `ai`, it also carries the resident AI: the Resident, the avatar projector,
+    the AI control, HAL frames and the SpeakToMe bridge (each still a design the fabricators can build)."""
     devices = (("camera", "PLAYER CAMERA", 3, "green"),
-               ("avatar_projector", "AVATAR PROJECTOR", 2, "blue"),
-               ("resident", "RESIDENT", 4, "red"))
+               *((("avatar_projector", "AVATAR PROJECTOR", 2, "blue"),
+                  ("resident", "RESIDENT", 4, "red")) if ai else ()))
     terminal = server_parts.console(name="house-terminal", drawer_out=.10,
                                    lines=["HOUSE MAP", "NODUS CANVAS", "", "RESIDENT TERMINAL", "> _"])
     monitor = next(p for p in terminal.parts if p.part_role == "monitor")
@@ -396,23 +398,26 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
     ), kind="python", state=(pcb.Pin("serial", "in", ticket), pcb.Pin("completed", "state", ticket)))
     plan = [(identity, "net", label) for identity, label, _, _ in devices]
     import hal_panel
-    plan.append(("speaktome-bridge", "net", "SpeakToMe Bridge"))
+    if ai:
+        plan.append(("speaktome-bridge", "net", "SpeakToMe Bridge"))
     plan += [("server", "eth0", "house canvas"), ("terminal", "net", "resident terminal")]
-    plan.append(("hal_frames","net","HAL frames"))
+    if ai:
+        plan.append(("hal_frames","net","HAL frames"))
     frame_switch = network.standard_switch("house-switch", backbone=True)
     for port, (machine, jack, _) in enumerate(plan, 1):
         frame_switch.plug(port, f"{machine}.{jack}")
     switch = server_parts.switch(name=frame_switch.name, profile=frame_switch)
     rows = [[(identity, _device(identity, label, units, colour))] for identity, label, units, colour in devices]
-    avatar, resident = rows[1][0][1], rows[2][0][1]
-    _resident_board(resident, "nodus.canvas_row", (
-        ("order", "out", RESIDENT_ORDER, "resident_order"),
-        ("receipt", "in", RESIDENT_RECEIPT, "resident_receipt"),
-        ("service_request", "out", request, "resident_service_request"),
-        ("service_response", "in", response, "resident_service_response")))
-    hal_panel.fit_resident(resident)
-    _resident_board(avatar, "nodus.studio.avatar_projector", (
-        ("pose", "in", RESIDENT_RECEIPT, "avatar_projector_pose"),))
+    if ai:
+        avatar, resident = rows[1][0][1], rows[2][0][1]
+        _resident_board(resident, "nodus.canvas_row", (
+            ("order", "out", RESIDENT_ORDER, "resident_order"),
+            ("receipt", "in", RESIDENT_RECEIPT, "resident_receipt"),
+            ("service_request", "out", request, "resident_service_request"),
+            ("service_response", "in", response, "resident_service_response")))
+        hal_panel.fit_resident(resident)
+        _resident_board(avatar, "nodus.studio.avatar_projector", (
+            ("pose", "in", RESIDENT_RECEIPT, "avatar_projector_pose"),))
     camera = rows[0][0][1]
     front = next(part for part in camera.parts if part.attributes.get("hull") == "front-panel")
     front_y, face = front.position[1], front.position[2]+front.half_extent_m[2]
@@ -476,35 +481,38 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False):
     rows.insert(2,[("edit_clearance",edit_filter)])
     rows.insert(3,[("game_io",game_io())])
     rows.insert(4,[("joystick_reader",joystick_reader())])
-    ai, (_,ai_y), ai_face = rack.rack_chassis("resident-ai","AI CONTROL","Resident movement control",
+    ai_unit, (_,ai_y), ai_face = rack.rack_chassis("resident-ai","AI CONTROL","Resident movement control",
                                                units=1,depth=.16,cooling="passive")
     from blueprint_machine import fiber_port
 
-    ai_back=next(part for part in ai.parts if part.attributes.get("hull")=="back-panel")
-    fiber_port(ai,"control_out",(.13,ai_y,ai_back.position[2]-ai_back.half_extent_m[2]),
+    ai_back=next(part for part in ai_unit.parts if part.attributes.get("hull")=="back-panel")
+    fiber_port(ai_unit,"control_out",(.13,ai_y,ai_back.position[2]-ai_back.half_extent_m[2]),
                (0,0,-1),"ai_walk")
-    ai.parts.append(print_labels.decal("resident-ai.legend","AI CONTROL",(-.079,ai_y,ai_face+.001),
+    ai_unit.parts.append(print_labels.decal("resident-ai.legend","AI CONTROL",(-.079,ai_y,ai_face+.001),
                                        (1,0,0),(0,0,1),.005,ink="pad-white"))
     drive=pcb.Chip("drive","nodus",(pcb.Pin("control","out",AI_CONTROL),),
                    source="nodus.studio.ai.control")
     board=pcb.Machine("resident-ai",[pcb.Board("main",[drive])],[
         pcb.Connector("control","drive.control","resident-ai.control_out","lc-duplex")])
-    ai.parts.append(_box("resident-ai.main",(-.13,ai_y-.012,-.082),(.14,ai_y-.009,.033),
+    ai_unit.parts.append(_box("resident-ai.main",(-.13,ai_y-.012,-.082),(.14,ai_y-.009,.033),
                          "fr4-laminate",role="circuit-board",pcb_machine=asdict(board)))
-    rows.append([("hal_frames",hal_panel.panel())])
-    rows.append([("speaktome-bridge", bridge)])
+    if ai:
+        rows.append([("hal_frames",hal_panel.panel())])
+        rows.append([("speaktome-bridge", bridge)])
     # Keep the short front jumpers together below the map server's displays.
     rows.extend(([("switch", switch)],
                  [("patch", rack_network.patch_panel(labels=rack_network.labels(plan), name="house-patch"))],
-                 [("resident_ai", ai)],
+                 *([[("resident_ai", ai_unit)]] if ai else ()),
                  [("server", server)],
                  [("terminal", terminal)]))
     rows.append(rows.pop(0))
     return crt_bench.racked_bench("house-resident-rack", "House map and resident rack",
                                  "The canvas host and resident's body, camera and terminal.", 34, rows, [],
                                  rack_style="open", keep_order=True, power_drop=power_drop,
-                                 aux_strips=("wall",),aux_loads={"hal_frames":0,"joystick_reader":0},
-                                 extras=lambda doc: [*rack_network.cabling(doc, plan=plan),hal_panel.harness(doc)])
+                                 aux_strips=("wall",),aux_loads={"hal_frames":0,"joystick_reader":0} if ai
+                                 else {"joystick_reader":0},
+                                 extras=lambda doc: [*rack_network.cabling(doc, plan=plan),
+                                                     *((hal_panel.harness(doc),) if ai else ())])
 
 
 def human_form():

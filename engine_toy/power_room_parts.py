@@ -283,11 +283,10 @@ def _room_racks(*, cutaway=False):
     import fabricator
     import photo_cabinet
     import synth_rack_parts
+    # The scope cabinet and the photo cabinet are designs to build, not placed (2026-12-19): the house holds only what
+    # the game needs to run and the player needs to build the rest.
     return [("synth_rack", synth_rack_parts.synth_rack(cabled=True, remote_wall=True)),
-            ("scope_cabinet", crt_bench.cabinet_bench(cabled=False)),
-            ("fabricator_rack", fabricator.fabricator_rack(cabled=False)),
-            ("photo_cabinet", photo_cabinet.photo_cabinet(
-                remote_wall=True, levels=(0.85, 0.48, 0.30, 1.0) if cutaway else (0.85, 0.60, 0.30, 1.0)))]
+            ("fabricator_rack", fabricator.fabricator_rack(cabled=False))]
 
 
 def _extent(machine):
@@ -450,7 +449,10 @@ def power_room(batteries=4, *, enclosed=False, front_wall=True, cutaway=False, d
     placements.append(Placement("bank", tray, tuple(bank_at)))
     for name, bat, off in bats:
         placements.append(Placement(name, bat, tuple(bank_at + off)))
-    gen = generator()
+    # the generator is planned (2026-12-19): it stands in its place, clear blue, taking its bill until it is built
+    from planned_machine import plan
+
+    gen = plan(generator(), "generator")
     gen_at = np.array((-0.9, 0.0, 1.1))
     placements.append(Placement("generator", gen, tuple(gen_at)))
     # the racks, backs 15 cm off the wall, 10 cm apart
@@ -569,9 +571,9 @@ def power_room(batteries=4, *, enclosed=False, front_wall=True, cutaway=False, d
                                  0.0075, "cable-band-yellow", sides=14, cable={"kind": "10/4 SOOW", "amps": 30}))
     placements.append(Placement("conduit", runs, (0.0, 0.0, 0.0)))
     doc = compose(placements)
-    if cutaway:
+    outlet = next((n for n in doc["nodes"] if n["identity"] == "photo_cabinet/dimmer/dimmer-pack.out_2"), None)
+    if cutaway and outlet is not None:      # the leg lamp's feed is the photo cabinet's dimmer, when it is placed
         lamp_at = next(p for p in placements if p.name == "leg_lamp")
-        outlet = next(n for n in doc["nodes"] if n["identity"] == "photo_cabinet/dimmer/dimmer-pack.out_2")
         socket = np.asarray(outlet["reference_position"], float)
         cord = _machine("leg-lamp-feed", "Tungsten dimmer feed", "Channel 2 of the photo rack to the shaded leg lamp.")
         cord.parts += cbin.nema_plug("leg-lamp-feed.plug", socket - [0,0,.005], (0,0,-1), material="black-nylon")

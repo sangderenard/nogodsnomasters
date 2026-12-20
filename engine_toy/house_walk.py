@@ -44,6 +44,15 @@ FLOORS={
 }
 BASEMENT_FLOORS={name:tuple(f"{name}/shell/{name.replace('_','-')}-shell.floor"+suffix for suffix in FLOOR_SUFFIXES)
                  for name in ("rumpus_room","clinical_lab","cellar","plant_room")}
+# The freight access (freight_access.py): the hall, the elevator's car, the plant stair's bottom landing, middle
+# landing and top landing.
+FREIGHT_FLOORS={
+    "freight_hall":("freight_hall/shell/freight-hall-shell.floor",),
+    "freight_car":("freight_elevator/car/freight-elevator-car.platform",),
+    "plant_stair_bottom":("plant_stairwell/shell/plant-stairwell-shell.floor",),
+    "plant_stair_landing":("plant_stairwell/shell/plant-stairwell-shell.landing",),
+    "plant_stair_top":("stair_head/shell/stair-head-shell.floor",),
+}
 THRESHOLDS=(
     ("generator_equipment","generator","equipment","basement_services/contents/partition/",
      "basement_services/contents/portal/"),
@@ -69,6 +78,10 @@ BASEMENT_THRESHOLDS=tuple((door,first,second,f"{door}/frame/",f"{door}/door/") f
     ("rumpus_entry","laundry","rumpus_room"),("clinical_entry","rumpus_room","clinical_lab"),
     ("cellar_entry","rumpus_room","cellar"),
 ))+(("bay_hall_entry","cellar","clinical_lab","clinical_lab/entry/","clinical_lab/entry/"),)
+FREIGHT_THRESHOLDS=(
+    ("plant_stair_door","cellar","plant_stair_top","cellar/entry/","cellar/entry/"),
+    ("freight_stair_door","freight_hall","plant_stair_bottom","freight_hall/stair_door/frame/","freight_hall/stair_door/door/"),
+)
 STATIC_PARTS=(
     "stairwell/structure/","stairwell/flight/","bedroom_stairwell/shell/",
     "bedroom_stairwell/flight/","bedroom_gallery/","foundation_and_yard/",
@@ -80,7 +93,8 @@ STATIC_PARTS=(
     "bedroom_west/bed/","bedroom_east/bed/","garage/shell/","studio_arch/",
     "master_bedroom/","master_bath/","office/","office_entry/","office_studio_entry/frame/",
     "vestibule/","master_entry/frame/",
-    "rumpus_room/","clinical_lab/","cellar/","plant_room/","driveway_wall/","service_trenches/","garden_shed/shell/",
+    "rumpus_room/","clinical_lab/","cellar/","plant_room/","freight_hall/shell/","freight_hall/stair_door/frame/",
+    "freight_elevator/shaft/","plant_stairwell/","stair_head/","driveway_wall/","service_trenches/","garden_shed/shell/",
     "rumpus_entry/frame/","clinical_entry/frame/","cellar_entry/frame/","stairwell/workbench/",
     "stairwell/fridge_freezer/","stairwell/chest_freezer/","water/laundry-sink.",
     "dark_entry/frame/","stair_portal/frame/","bathroom_entry/frame/","kitchen_entry/frame/",
@@ -183,7 +197,8 @@ def house_walk(graph):
     """Return floor polygons, stairs and openable thresholds for the full house."""
     nodes={n["identity"]:n for n in graph["nodes"]}
     finished_basement="rumpus_room" in graph["rooms"]
-    floor_parts={**FLOORS,**BASEMENT_FLOORS} if finished_basement else FLOORS
+    freight="freight_hall" in graph["rooms"]
+    floor_parts={**FLOORS,**BASEMENT_FLOORS,**(FREIGHT_FLOORS if freight else {})} if finished_basement else FLOORS
     segments=defaultdict(list)
     for node in nodes.values():
         if source:=node.get("trench_floor_piece"):
@@ -226,7 +241,8 @@ def house_walk(graph):
                 return
         raise ValueError(f"{name}: its two approaches need floor support")
 
-    for name,a,b,prefix,leaf in (*THRESHOLDS,*(BASEMENT_THRESHOLDS if finished_basement else ())):
+    for name,a,b,prefix,leaf in (*THRESHOLDS,*(BASEMENT_THRESHOLDS if finished_basement else ()),
+                                 *(FREIGHT_THRESHOLDS if finished_basement and freight else ())):
         port=_port(nodes,prefix)
         normal=np.asarray(port["direction"])
         seat=port["port_role"]=="door-frame-seat"
@@ -319,18 +335,42 @@ def house_walk(graph):
          "current_pose":g["pose"],"openness":g["openness"],"hinges_xy_m":gate_poses,
          "track":panel_tracks,"span_z_m":[z0,z1],"panels":panel_members})
 
-    for name,a,b,prefix in (
-        ("basement_stair","laundry","entry_gallery","stairwell/flight/straight-flight.tread_"),
+    if "freight_hall" in floors:
+        # the plant room's rear wall is open to the hall; the hall's end is open to the elevator's car
+        def span(room):
+            points=np.concatenate([surface["polygon_m"] for surface in floors[room]])
+            return points.min(axis=0),points.max(axis=0)
+        (h0,h1),(p0,_),(c0,c1)=span("freight_hall"),span("plant_room"),span("freight_car")
+        x=(h0[0]+h1[0])/2
+        link("freight_hall_entry","plant_room","freight_hall",[x,h1[1],(h1[2]+p0[2])/2],[0,0,1],h1[0]-h0[0],3.6)
+        link("freight_car_entry","freight_hall","freight_car",[x,h1[1],(h0[2]+c1[2])/2],[0,0,1],h1[0]-h0[0],3.45)
+        # the car's ride: from the hall's floor up through the sidewalk doors to the yard at grade
+        grade=graph["site"]["grade_y_m"]
+        top=[x,grade,(c0[2]+c1[2])/2]
+        yard=next((room for room,surfaces in floors.items() if room!="freight_car"
+                   and _supported(surfaces,[c1[0]+.6,grade,top[2]],.08) is not None),None)
+        if yard is None:
+            raise ValueError("freight_lift: the elevator needs yard at grade beside its doors")
+        car, = (n for n in nodes.values() if n["identity"].endswith("freight-elevator-car.platform"))
+        links.append({"id":"freight_lift","kind":"lift","from":"freight_car","to":yard,
+                      "threshold_m":top,"path_m":[[x,h1[1],top[2]],top],"travel_m":grade-h1[1],
+                      "approaches_m":[[x,h1[1],top[2]],[c1[0]+.6,grade,top[2]]],
+                      "car":car["identity"],"car_record":car.get("car"),"clear_width_m":c1[0]-c0[0],"clear_height_m":2.4})
+    for name,a,b,prefix,count in (
+        ("basement_stair","laundry","entry_gallery","stairwell/flight/straight-flight.tread_",16),
         ("bedroom_stair","bedroom_stairs_bottom","bedroom_stairs_top",
-         "bedroom_stairwell/flight/straight-flight.tread_"),
-        *((("plant_stair","plant_room","cellar","plant_room/flight/straight-flight.tread_"),)
-          if "plant_room" in floors else ()),
+         "bedroom_stairwell/flight/straight-flight.tread_",16),
+        *((("plant_stair_lower","plant_stair_bottom","plant_stair_landing",
+            "plant_stairwell/shell/plant-stairwell-shell.flight_a.tread_",None),
+           ("plant_stair_upper","plant_stair_landing","plant_stair_top",
+            "plant_stairwell/shell/plant-stairwell-shell.flight_b.tread_",None))
+          if "plant_stair_bottom" in floors else ()),
     ):
         treads=sorted((n for n in nodes.values() if n["identity"].startswith(prefix)),
                       key=lambda n:int(n["identity"].rpartition("_")[2]))
         surfaces=[_surface(tread) for tread in treads]
-        if len(surfaces)!=16:
-            raise ValueError(f"{name}: expected 16 treads and an upper landing")
+        if len(surfaces)<2 or (count is not None and len(surfaces)!=count):
+            raise ValueError(f"{name}: expected {count or 'its'} treads and an upper landing")
         centers=np.asarray([np.mean(surface["polygon_m"],axis=0) for surface in surfaces])
         stride=centers[1]-centers[0]
         bottom,top=centers[0]-stride,centers[-1]+stride

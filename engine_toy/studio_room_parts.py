@@ -236,10 +236,11 @@ def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, we
 
 
 def straight_flight(rise,*,x0=LOWER_LANDING,z_center=STAIR_Z,going=STAIR_GOING,width=STAIR_WIDTH,
-                    tread_material="studio-oak",frame_material="door-panel"):
-    """Uniform straight stair flight. The upper floor supplies the last tread."""
+                    tread_material="studio-oak",frame_material="door-panel",risers=None):
+    """Uniform straight stair flight of `risers` risers (the house stair's by default). The upper floor supplies the
+    last tread."""
     room=optics._machine("straight-flight","Straight stair flight","Uniform treads, stringers and a guarded edge.")
-    tread,steps=going,STAIR_RISERS
+    tread,steps=going,STAIR_RISERS if risers is None else risers
     z0,z1=z_center-width/2,z_center+width/2
     end=x0+(steps-1)*tread
     for i in range(steps-1):

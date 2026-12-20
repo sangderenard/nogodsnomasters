@@ -360,7 +360,7 @@ def backbone(document, grade):
     # three-phase stub for the grotto chip lab.
     garage = rooms.get("garage")
     if garage:
-        g_at = (garage["at_m"][0]+1.8, -5.9)
+        g_at = (garage["at_m"][0]+7.4, -5.9)   # east of the freight elevator's apron and the plant stair's vault
         riser3 = _riser(m, "pole-3.riser", p3, grade)
         step_up, hv3, lv3 = _padmount(m, "plant-padmount", (g_at[0], 0, g_at[1]), grade, 3, 500,
                                       secondary="480Y/277", secondary_v=480., serves="garage plant",

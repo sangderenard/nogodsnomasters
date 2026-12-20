@@ -40,6 +40,8 @@ class HousePlan:
     lot_depth_scale: float = 3.
     courtyard_width_m: float = 8.60
     lab_extension_m: float = 10.85
+    # the garage's front bay over the lab terrace, for the machine tools: never so far the arbor ends narrower than deep
+    garage_forward_m: float = 3.0
     finish_basement: bool = True
     trench_covers: bool = True
     solar_travel_deg: float = 14.

@@ -74,7 +74,15 @@ def clear_top(document, x, z, reach, *, skip=()):
     return top
 
 
-def cat_plant(document, grade, *, backbone, fuel):
+#: the generating set itself, planned until it is built (planned_machine.plan): everything on the skid. The rest of
+#: the plant (the exchanger, the brine and pond loops, the exhaust and stack, the garage extraction, the air intake,
+#: the 480 V feeder and the diesel line) is installed and waits for it.
+SET_PARTS = ("cat-plant.day_tank", "cat-plant.tank_fill", "cat-plant.rail_l", "cat-plant.rail_r", "cat-plant.engine",
+             "cat-plant.head", "cat-plant.terminal_box", "cat-plant.control_panel", "cat-plant.jacket_out",
+             "cat-plant.jacket_in")
+
+
+def cat_plant(document, grade, *, backbone, fuel, planned=True):
     from engines import get
 
     rooms = document["rooms"]
@@ -216,6 +224,23 @@ def cat_plant(document, grade, *, backbone, fuel):
                 ("plant_diesel", stub_id, "cat_plant/cat-plant.day_tank", "ultra-low-sulfur-diesel",
                  {"constraint": "fuel-line", "transport_domain": "fluid", "fluid": "ultra-low-sulfur-diesel",
                   "line": "cat_plant/cat-plant.diesel_line"})]
+    if planned:
+        # the set stands in its place as a planned machine; nothing joins it until it is built
+        from planned_machine import PlannedMachine, plan
+        import planned_bill
+
+        plan(m, "cat-plant", keep={part.identity for part in p if part.identity not in SET_PARTS})
+        edges = [e for e in edges if not ({e[1], e[2]} & set(SET_PARTS))]
+        external = []
+        site = PlannedMachine("cat_plant/cat-plant", "CAT C18 500 kW generating set", "cat_plant.cat_plant",
+                              planned_bill.CAT_SET)
+        return m, edges, external, {"planned": site.record(), "lv_stub": cap_id, "fuel_stub": stub_id,
+                                    # where the set is built in place: the crank's middle on the floor, the headroom
+                                    "build_at": [float(crank[0]), float(floor), float(zc)],
+                                    "build_height": float(ceiling - floor), "crank_y": float(crank[1] - floor),
+                                    "cooling": brine, "exhaust_stack": "cat_plant/cat-plant.exhaust_stack",
+                                    "air_intake": "cat_plant/cat-plant.air_intake",
+                                    "garage_extraction": "cat_plant/cat-plant.garage_extract_fan"}
     record = {"schema": "estate-cat-plant-v1", "engine_id": ENGINE, "engine": "cat_plant/cat-plant.engine",
               "head": "cat_plant/cat-plant.head", "head_identity": head.identity, "rated_kw": head.rated_w/1e3,
               "day_tank": "cat_plant/cat-plant.day_tank", "day_tank_l": genset.fuel_delivery.tank_capacity_l,

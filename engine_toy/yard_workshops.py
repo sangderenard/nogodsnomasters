@@ -93,6 +93,12 @@ def outbuilding(name, width, depth):
         rack_z=1.70
         rack_x=1.50
         placements.append(Placement("radio_rack",pirate_radio_rack(),(rack_x,.018,rack_z),yaw(pi/2)))
+        # The metal corner (2026-12-19): the MIG welder on its cart front left, clear of the radio rack and the door;
+        # the cold saw against the right wall past the lumber rack, its length stop running toward the door.
+        from plant_makers import cold_saw, welder
+
+        placements.append(Placement("welder",welder(),(.85,.018,max(rack_z+1.0,depth-1.25)),yaw(pi/2)))
+        placements.append(Placement("cold_saw",cold_saw(),(width-.45,.018,min(2.85,depth-1.55)),yaw(-pi/2)))
         mast_x,top=-.36,eaves+1.75
         shell.parts.append(cbin._tube(f"{name}.radio_mast",[(mast_x,-.05,rack_z),(mast_x,top,rack_z)],.025,
                                       "galvanized-steel",role="antenna-mast"))

@@ -183,6 +183,14 @@ FABRICATOR = {
     "brake": "clinical_lab/sheet_brake",
     "woodshop": "woodshop/shell",
     "engine-shop": "garage/engine_shop",
+    # the metal corner and the plant's makers (plant_makers.py, 2026-12-19)
+    "welder": "woodshop/welder",
+    "cold-saw": "woodshop/cold_saw",
+    "coil-winder": "lab_fabricator_rack/fabricator_rack/coil_winder",
+    "heavy-engine-bay": "heavy_engine_bay",
+    # the garage's machine tools in its front bay (garage_machine_tools.py)
+    "lathe": "garage/toolroom_lathe",
+    "cnc": "garage/cnc_5axis",
     "office": "office/purchase",             # the office's catalogue purchases (buy_prebuilt)
     "builders": "estate/builders",          # the house's building trades: shells, roofs, walls, runs of pipe, wire and fibre
 }
@@ -207,6 +215,9 @@ MARKING = {
     "printer": "embossed-lettering", "cutter": "fiber-laser-etch", "brake": "stroke-record", "etcher": "silkscreen-legend",
     "assembler": "rating-plate-qr", "programmer": "top-marking", "winder": "jacket-legend-and-sleeves",
     "woodshop": "branded-mark", "engine-shop": "stamped-engine-number", "office": "vendor-label",
+    "welder": "hard-stamp-by-the-weld", "cold-saw": "paint-pen-on-the-cut", "coil-winder": "coil-tag",
+    "heavy-engine-bay": "stamped-engine-number",
+    "lathe": "number-stamp-set", "cnc": "spindle-engraved-serial",
 }
 #: the product a fabricator's job makes, by the job's name on the machine's card (sheet motion cards' jobs)
 JOB_PRODUCT = {

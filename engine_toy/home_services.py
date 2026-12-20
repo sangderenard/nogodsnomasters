@@ -886,16 +886,24 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
                 raise ValueError(f"The plant's {name} has an unplaced endpoint")
             document["edges"].append({"identity":f"cat-plant/{name}","a":a,"b":b,"in_view":False,
                                       "circuit_identity":medium,**extra})
-        # the capped ends the backbone and the fuel service left for the plant are now joined to it
-        for node in document["nodes"]:
+        # the capped ends the backbone and the fuel service left for the plant are now joined to it, once it is built
+        for node in document["nodes"] if "planned" not in plant_record else ():
             if node["identity"] in (plant_record["lv_stub"],plant_record["fuel_stub"]):
                 node["terminated"]=False
                 node.pop("pending",None)
                 node["joined_to"]=plant_record["head" if node["identity"]==plant_record["lv_stub"] else "day_tank"]
         document["cat_plant"]=plant_record
+        if "planned" in plant_record:
+            # the set is built in place: the heavy engine bay stands over its skid until it is done
+            from plant_makers import heavy_engine_bay
+            bay=compose((Placement("heavy_engine_bay",heavy_engine_bay(height=plant_record["build_height"]-.25,
+                                   crank_y=plant_record["crank_y"]),tuple(plant_record["build_at"])),))
+            document["nodes"].extend(bay["nodes"])
+            document["edges"].extend(bay["edges"])
     from energy_controller import energy_controller
+    # a planned plant is not there to control yet
     controller,controller_edges,controller_record=energy_controller(document,grade,backbone=estate_record,fuel=fuel_record,
-                                                                     plant=plant_record)
+        plant=plant_record if plant_record and "planned" not in plant_record else None)
     placed=compose((Placement("energy_controller",controller,(0,0,0)),))
     document["nodes"].extend(placed["nodes"])
     document["edges"].extend(placed["edges"])

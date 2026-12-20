@@ -59,6 +59,13 @@ def bay_mesh(part):
     at = np.asarray(at, float)
     axes = attrs.get("box_axes")
     meshes = _engine_mesh(bay["engine"])
+    if bay.get("planned"):
+        # a planned engine (planned_machine.plan): its mesh, drawn clear blue
+        from engine_mesh import Material
+        from planned_machine import PLANNED_COLOUR, PLANNED_OPACITY
+
+        blue = Material("planned_blue", "Planned", PLANNED_COLOUR, opacity=PLANNED_OPACITY, roughness=.1)
+        meshes = [(name, v, n, blue) for name, v, n, _ in meshes]
     if axes is None:
         return [(name, v + at, n, m) for name, v, n, m in meshes]
     frame = np.asarray(axes, float)
@@ -80,7 +87,7 @@ def bay_obj(parts, first_vertex=1):
             obj += [f"f {i}//{i} {i + 1}//{i + 1} {i + 2}//{i + 2}" for i in range(k, k + len(v), 3)]
             k += len(v)
     mtl = [f"newmtl engine_{m.name}\nKd {m.albedo[0]:.4f} {m.albedo[1]:.4f} {m.albedo[2]:.4f}\nKs 0.3 0.3 0.3\n"
-           f"Ns {m.shininess:.1f}\nd 1.0\n" for m in mats.values()]
+           f"Ns {m.shininess:.1f}\nd {m.opacity:.2f}\n" for m in mats.values()]
     return "\n".join(obj) + ("\n" if obj else ""), "\n".join(mtl)
 
 

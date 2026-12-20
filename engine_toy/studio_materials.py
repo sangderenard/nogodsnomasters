@@ -61,6 +61,8 @@ BRIDGE = {
     "galvanized-sheet": {"studio": "metal_galvanized", "optical": None, "milspec": None, "em": "steel-plate"},
     "steel-mesh": {"studio": "metal_steel", "optical": None, "milspec": None, "em": "steel-plate"},
     "steel-pipe": {"studio": "metal_steel", "optical": None, "milspec": "a36", "em": "steel-plate"},
+    "steel-shaft": {"studio": "metal_steel", "optical": None, "milspec": "4340qt", "em": "steel-plate"},
+    "pressed-steel": {"studio": "metal_steel", "optical": None, "milspec": "a36", "em": "steel-plate"},
     "unresolved-composite": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},
     "washer-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None, "em": None},
     "dryer-enamel": {"studio": "white_gloss_paint", "optical": None, "milspec": None, "em": None},
@@ -226,6 +228,8 @@ BRIDGE = {
     # a monolight (flash_parts): its quartz flash tube and clear dome, its frosted modelling lamp
     "clear-quartz": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
     "clear-glass": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
+    # a planned machine (planned_machine.py): clear blue, standing in for what is not built yet
+    "planned-blue": {"studio": "planned_blue_glass", "optical": None, "milspec": None, "em": None},
     "frosted-glass": {"studio": "marble_milk_glass", "optical": None, "milspec": None, "em": "glass"},
     "natural-nylon": {"studio": "white_plaster", "optical": None, "milspec": None, "em": None},
     "black-nylon": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},

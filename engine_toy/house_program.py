@@ -83,18 +83,16 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
     # The glass bay runs from the rear wall (the hall's glass door) to past the pit's front edge.
     bay_x0,bay_x1,bay_front=pa-.40,pb+.25,pd+.35
     door_x=bay_x0+.10
-    # The plant stair rises west from the plant room floor to the hall, past the bay door.
-    stair_z,stair_width=-2.83,.90
-    stair_bottom=right-.35
-    stair_top=stair_bottom-16*PLANT_GOING
+    # The plant room is reached by the freight hall (freight_access.py): its code stair from the cellar's rear door,
+    # and its sidewalk freight elevator from the back yard.
+    import freight_access
     plant_x0=.23
     annex=()
     if lab_front>front:
         from blueprint_machine import blueprint_machine, ceiling_projector, projection_wall
         from fabricator import bench_printer
-        from house_compute import compute_rack, timing_rack
+        from house_compute import compute_rack
         from house_resident import resident_rack
-        from learning_rack import learning_rack
         from sheet_metal_parts import brake_station, cutting_station, tone_cover_for_pickup
         from starter_garage import build_loose_machine
         from starter_garage_catalogue import INVENTORY
@@ -113,13 +111,12 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
                Placement("bit_driver",build_loose_machine(driver,0),(bench_x-.10,.935,bench_z)),
                Placement("sheet_cutter",cutting_station(sheet_panels),(.68,0,lab_front-.58),yaw(math.pi)),
                Placement("sheet_brake",brake_station(tone_cover_for_pickup()),(1.72,0,lab_front-.58),yaw(math.pi)),
-               Placement("resident_rack",resident_rack(power_drop=height,geometry_filter_retrofit=any(
+               # The house holds only what the game needs to run and the player needs to build the rest
+               # (2026-12-19): the resident AI, the timing rack and the learning rack are designs to build, not placed.
+               Placement("resident_rack",resident_rack(power_drop=height,ai=False,geometry_filter_retrofit=any(
                    cut.workpiece.blank.pattern.part.startswith("geometry-filter.") for cut in sheet_panels or ())),
                    (resident_x,0,resident_z)),
                Placement("compute_rack",compute_rack(power_drop=height),(compute_x,0,compute_z)),
-               Placement("timing_rack",timing_rack(power_drop=height),(right*.50,0,compute_z)),
-               Placement("learning_rack",learning_rack(power_drop=height),
-                         (right*.36,0,lab_front-1.68)),
                Placement("blueprint_machine",blueprint_machine(),(right*.52,0,lab_front-.64),yaw(math.pi)),
                Placement("ceiling_projector",ceiling_projector(),(right*.78,height,lab_front-3.21)),
                Placement("projection_wall",projection_wall(),(right*.78,1.60,lab_front-.027)))
@@ -140,37 +137,36 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
                   (split_x,0,0)),
         # The cellar is the service hall: the bay's glass door on its front, the plant stair down at its east end.
         Placement("cellar",domestic_room("cellar",right,height=height,back=back,front=divide,
-                  interfaces=("west","front"),rear_window="solid",
-                  floor_aperture=(stair_top-.02,right-.04,stair_z-stair_width/2-.03,stair_z+stair_width/2+.03)),
+                  interfaces=("west","front"),rear_window="solid",rear_entry=freight_access.CELLAR_DOOR_X),
                   (split_x,0,0)),
-        Placement("plant_room",plant_room(right-plant_x0,back+.26,bay_front,stair_bottom_x=stair_bottom-plant_x0,
-                  stair_z=stair_z,stair_width=stair_width),(split_x+plant_x0,-PLANT_DEPTH,0)),
+        Placement("plant_room",plant_room(right-plant_x0,back+.26,bay_front,
+                  hall=(freight_access.HALL_X[0]-plant_x0,freight_access.HALL_X[1]-plant_x0,freight_access.HALL_HEIGHT)),
+                  (split_x+plant_x0,-PLANT_DEPTH,0)),
+        *freight_access.placements(split_x),
     )
 
 
-PLANT_DEPTH=3.20     # the plant room floor, below the basement floor
+PLANT_DEPTH=4.40     # the plant room floor, below the basement floor: 4.05 m clear for the set and its gantry
 PLANT_HEADROOM=.35   # its walls stop under the services run beneath the basement floor
-PLANT_GOING=.20      # a steep plant stair: 16 treads of 0.20 m for 3.2 m of rise
 
 
-def plant_room(width,back,front,*,stair_bottom_x,stair_z,stair_width):
-    """A cast-in-place concrete room under the service bay and the hall, for the generating plant. Its plant
-    stair rises west from the floor into the hall; the hall floor's opening is over the whole flight."""
-    from studio_room_parts import straight_flight
+def plant_room(width,back,front,*,hall):
+    """A cast-in-place concrete room under the service bay and the hall, for the generating plant. Its rear wall is
+    open to the freight hall (`hall`: x0, x1 and the opening's height), which leads to its stair and its elevator."""
     height=PLANT_DEPTH-PLANT_HEADROOM
+    hall_x0,hall_x1,hall_height=hall
     shell=_machine("plant-room-shell","Plant room","Concrete slab and walls under the service bay.")
     shell.parts.append(_box("plant-room-shell.floor",(0,-.25,back),(width,0,front),"concrete",
                             role="floor-slab",room_finish="floor"))
     t=.25
-    for name,lo,hi in (("rear",(-t,-.25,back-t),(width+t,height,back)),
+    for name,lo,hi in (("rear_west",(-t,-.25,back-t),(hall_x0,height,back)),
+                       ("rear_east",(hall_x1,-.25,back-t),(width+t,height,back)),
+                       ("rear_header",(hall_x0,hall_height,back-t),(hall_x1,height,back)),
                        ("front",(-t,-.25,front),(width+t,height,front+t)),
                        ("west",(-t,-.25,back),(0,height,front)),("east",(width,-.25,back),(width+t,height,front))):
         shell.parts.append(_box(f"plant-room-shell.{name}_wall",lo,hi,"concrete",role="room-wall",
                                 home_module="underground-retaining-wall"))
-    flight=straight_flight(PLANT_DEPTH,x0=0,z_center=0,going=PLANT_GOING,width=stair_width,
-                           tread_material="galvanized-steel",frame_material="galvanized-steel")
     parts=[Placement("shell",shell,(0,0,0)),
-           Placement("flight",flight,(stair_bottom_x,0,stair_z),yaw(math.pi)),
            Placement("ceiling_light",room_light("plant-room"),(width*.42,height,(back+front)/2))]
     return assembled("plant-room","Plant room",parts,
                      room={"level":"ground","size_m":[width,height,front-back],"back_m":back,

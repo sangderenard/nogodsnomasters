@@ -604,6 +604,35 @@ def winder(*, loadout="hook-up", spools=None, feeding=2, length_mm=150, tray_out
     return m
 
 
+def coil_winder_module():
+    """The wire winder's coil module, racked under it (4U): a faceplate spindle carrying the winding form out past
+    the rack face, a traverse laying magnet wire from a tensioned spool, the tailstock on its slide, a turn counter.
+    Winds a generator head's stator coils on forms up to 600 mm across, in front of the rack."""
+    ident = "coil_winder"
+    units = 4
+    m, (cx, cy), face = srp.rack_chassis(ident, "Coil winder", "the wire winder's coil module: faceplate spindle, "
+                                         "traverse, tensioner and turn counter", units=units, depth=.30,
+                                         rated_w=400.0, rack=True)
+    m.attributes = dict(getattr(m, "attributes", {}) or {})
+    m.attributes["coil_winder"] = {"max_form_mm": 600, "rpm_max": 600, "wire": "magnet-wire-awg18"}
+    m.parts.append(cbin._lathe(f"{ident}.spindle", (cx - .12, cy, face), (0, 0, 1),
+                               [(0, 0), (0, .028), (.25, .028), (.25, 0)], "steel-plate", role="winding-spindle",
+                               spindle={"max_form_mm": 600, "rpm_max": 600}))
+    m.parts.append(cbin._lathe(f"{ident}.faceplate", (cx - .12, cy, face + .25), (0, 0, 1),
+                               [(0, 0), (0, .09), (.015, .09), (.015, 0)], "steel-plate", role="faceplate"))
+    m.parts.append(_box(f"{ident}.traverse", (cx + .07, cy + .05, face + .06), (.10, .010, .012), "aluminium",
+                        role="wire-traverse"))
+    m.parts.append(_box(f"{ident}.tensioner", (cx + .15, cy - .03, face + .03), (.025, .03, .015),
+                        "black_matte_paint", role="wire-tensioner"))
+    m.parts.append(cbin._lathe(f"{ident}.supply_spool", (cx + .15, cy - .03, face + .05), (0, 0, 1),
+                               [(0, 0), (0, .035), (.05, .035), (.05, 0)], "copper", role="spool",
+                               spool={"wire": "magnet-wire-awg18"}))
+    _controls(m, ident, cx + .05, cy - .05, face, knobs=[("RPM", 0.3)], buttons=[("RUN", False), ("STOP", True)],
+              lcd=["TURNS 00000 / 00042", "FORM  600 MM"])
+    m.parts.append(_label(f"{ident}.name", "COIL", cx - .190, cy - .07, face, 0.0034))
+    return m
+
+
 # ---------------------------------------------------------------------
 #  THE RACK
 # ---------------------------------------------------------------------
@@ -644,7 +673,8 @@ def fabricator_rack(*, cabled=True, server_disk_image=None, power_drop=None):
             [("hoppers", fab_support.hopper_bins())],
             [("server", server_parts.server(job_spooler=True, disk_image=server_disk_image))],
             [("pdu", fab_support.switched_pdu())],
-            [("winder", winder())], [("programmer", chip_programmer.chip_programmer(target="row",live=True))],
+            [("winder", winder())], [("coil_winder", coil_winder_module())],
+            [("programmer", chip_programmer.chip_programmer(target="row",live=True))],
             [("switch", server_parts.switch(profile=switch))],
             [("patch", rack_network.patch_panel(labels=rack_network.labels()))],
             [("console", server_parts.console())]]
@@ -653,7 +683,7 @@ def fabricator_rack(*, cabled=True, server_disk_image=None, power_drop=None):
                                   "solder them, cut and strip wire; their stock in hoppers, their fumes drawn "
                                   "off; a server, a switch, a switched PDU and a console serve them, a lithium "
                                   "UPS supplies it and completed jobs go to its pickup drawer",
-                                  33+fab_support.OUTPUT_BIN_UNITS, rows, [], cabled=cabled, rack_style="open",
+                                  37+fab_support.OUTPUT_BIN_UNITS, rows, [], cabled=cabled, rack_style="open",
                                   keep_order=True, floor_rows=[[("output",fab_support.output_bin())],
                                                                [("ups",ups_parts.ups("ups-1000-lfp"))]],
                                   power_drop=power_drop,
@@ -666,6 +696,7 @@ FABRICATOR_PARTS = {
     "assembler": lambda: assembler(),
     "assembler/solder": lambda: assembler(tool="solder", head=(-0.03, 0.02)),
     "winder": lambda: winder(),
+    "coil-winder": lambda: coil_winder_module(),
     "fabricator-rack": lambda: fabricator_rack(),
 }
 

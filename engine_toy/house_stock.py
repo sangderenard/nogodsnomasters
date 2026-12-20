@@ -57,7 +57,20 @@ def _copper(awg):
 
 
 def materials() -> list[dict]:
-    """Every material the house holds stock of, with its nominals and how far a heat may stray from them."""
+    """Every material the house holds stock of, with its nominals and how far a heat may stray from them. Its key, form
+    and supplier are the records cabinet's tokens (letters, digits, _ + -), as its mill table refuses anything else."""
+    import re
+    rows = _materials()
+    for row in rows:
+        for field in ("key", "form", "supplier"):
+            if not re.fullmatch(r"[0-9A-Za-z_+-]+", row[field]):
+                raise ValueError(f"stock material {row['key']!r}: its {field} {row[field]!r} is not a records token")
+        if len(row["descr"]) >= 32 or len(row["composition"]) > 8:
+            raise ValueError(f"stock material {row['key']!r} does not fit a mill certificate")
+    return rows
+
+
+def _materials() -> list[dict]:
     import em_materials
     import wood_materials
     from cable_factory import AWG
@@ -69,6 +82,9 @@ def materials() -> list[dict]:
         # A36 structural steel (ASTM A36): the chassis sheet, angle and bar
         _metal("a36", "A36 structural steel", "sheet",
                [("Fe", 0.0), ("C", .0026), ("Mn", .0090), ("Si", .0020), ("P", .0004), ("S", .0005), ("Cu", .0020)], 119, 20),
+        # AISI 4130 normalized chromoly: round bar turned into shafts, spindles and boring bars
+        _metal("4130n", "AISI 4130 chromoly, normalized", "round-bar",
+               [("Fe", 0.0), ("C", .0030), ("Mn", .0050), ("Cr", .0095), ("Mo", .0020), ("Si", .0025)], 197, 25),
         # 6061-T6 aluminium: the cutter's sheet
         _metal("6061t6", "6061-T6 aluminium", "sheet",
                [("Al", 0.0), ("Mg", .0100), ("Si", .0060), ("Fe", .0040), ("Cu", .0028), ("Cr", .0020), ("Zn", .0010)], 95, 40),
@@ -83,6 +99,15 @@ def materials() -> list[dict]:
              composition_spread=0.05, composition=[("Cu", 0.0), ("O", .0003), ("Sn", .01)],
              prop=(diameter_m * 1000.0, ohm_per_m, 220.0, 25.0, 100.0, 0, 0, 0), spread=(.005, .01, .05, .1, .01, 0, 0, 0)),
         *(_copper(awg) for awg in (22, 14, 12, 10, 8)),
+        # M19 non-oriented silicon steel (ASTM A677 36F145, transformers.CORE_STEELS): a generator's stator and rotor
+        # laminations, cut on the fiber laser
+        dict(key="m19", form="sheet", supplier=SUPPLIER, descr="M19 electrical steel, 29 ga", family="metal",
+             composition_spread=0.05, composition=[("Fe", 0.0), ("Si", .028), ("Al", .005), ("Mn", .002), ("C", .0003)],
+             prop=(350.0, 470.0, 30.0, 150, 100, 7650.0, 200.0, 0.0), spread=(.06, .04, .08, .04, .15, .002, .01, 0.0)),
+        # enamelled magnet wire (NEMA MW 35-C), a generator's windings: its copper's diameter and resistance
+        dict(key="magnet-wire-awg18", form="spool", supplier=SUPPLIER, descr="magnet wire, 18 AWG, class H",
+             family="wire", composition_spread=0.05, composition=[("Cu", 0.0), ("O", .0003)],
+             prop=(1.024, 0.02095, 220.0, 30.0, 100.0, 0, 0, 0), spread=(.005, .01, .05, .1, .01, 0, 0, 0)),
         dict(key="silicon-p100", form="wafer", supplier=SUPPLIER, descr="silicon, p-type", family="wafer",
              composition_spread=0.1, composition=[("Si", 0.0), ("B", 1.5e-6), ("O", 1.0e-5)],
              prop=(10.0, 525.0, 100.0, 100.0, 15.0, 0, 0, 0), spread=(.2, .02, .001, 0.0, .3, 0, 0, 0)),
@@ -122,6 +147,12 @@ FORMS = {
                           "paint stencil"),
     "a36-flat-0.25x1":  ("a36", "flat bar", {"thickness": 0.00635, "width": 0.0254, "length": 6.096}, "20 ft stick", 41.0,
                          "paint stencil"),
+    "4130-round-2x12":  ("4130n", "round-bar", {"diameter": 0.0508, "length": 3.658}, "12 ft bar", 236.0,
+                         "paint stencil"),
+    "4130-round-1x12":  ("4130n", "round-bar", {"diameter": 0.0254, "length": 3.658}, "12 ft bar", 72.0,
+                         "paint stencil"),
+    "6061-plate-0.5x12": ("6061t6", "plate", {"thickness": 0.0127, "width": 0.3048, "length": 0.3048}, "plate", 64.0,
+                          "ink-jet line marking"),
     "6061-sheet-0.063": ("6061t6", "sheet", {"thickness": 0.0016, "width": 1.219, "length": 2.438}, "sheet", 262.0,
                          "ink-jet line marking"),
     "pine-stud-2x4x8":  (None, "stud", {"thickness": 0.0381, "width": 0.0889, "length": 2.438}, "stud", 4.2, "grade stamp"),
@@ -132,6 +163,10 @@ FORMS = {
     "thhn-awg12-152m":  ("copper-awg12", "spool", {"length": 152.0}, "500 ft spool", 108.0, "print legend"),
     "thhn-awg10-152m":  ("copper-awg10", "spool", {"length": 152.0}, "500 ft spool", 172.0, "print legend"),
     "thhn-awg8-76m":    ("copper-awg8", "spool", {"length": 76.0}, "250 ft spool", 156.0, "print legend"),
+    "m19-sheet-29ga":   ("m19", "sheet", {"thickness": 0.00036, "width": 0.914, "length": 1.829}, "sheet", 95.0,
+                         "ink-jet line marking"),
+    "magnet-wire-awg18-10lb": ("magnet-wire-awg18", "spool", {"length": 704.0, "mass_kg": 4.54}, "10 lb spool", 168.0,
+                               "spool label"),
     "wafer-p100-100mm": ("silicon-p100", "wafer", {"diameter": 0.100, "thickness": 0.000525}, "wafer", 26.0,
                          "laser scribe"),
     "fr4-blank-100x160": ("fr4", "laminate", {"thickness": 0.0016, "width": 0.100, "length": 0.160}, "blank", 3.1,
@@ -144,10 +179,11 @@ def mill_marks(form_key: str, heat: str) -> str:
     paint stencil along a stick, an ink-jet line on a sheet, a grade stamp on a stud, a label on a spool or blank, or
     the laser scribe on a wafer's flat. The text is the mark; the record of the heat is the records cabinet's."""
     material, form, _, _, _, method = FORMS[form_key]
-    grade = {"a36": "ASTM A36", "6061t6": "6061-T6", "polypropylene": "PP", "copper-awg26": "AWG26 CU",
+    grade = {"a36": "ASTM A36", "4130n": "AISI 4130 N", "6061t6": "6061-T6", "polypropylene": "PP", "copper-awg26": "AWG26 CU",
              **{f"copper-awg{g}": f"{g} AWG THHN CU" for g in (14, 12, 10, 8)}, "copper-awg22": "22 AWG CU",
+             "m19": "M19 36F145", "magnet-wire-awg18": "18 AWG MW35-C",
              "silicon-p100": "P<100>", "fr4": "FR-4", None: "KD SPF #2"}[material]
-    return f"{SUPPLIER.upper()} {grade} {form.upper()} HT {heat}"
+    return f"{SUPPLIER.upper()} {grade} {form.replace('-', ' ').upper()} HT {heat}"
 
 
 def deliver_stock_order(mail, order_id: str, lines: dict):
@@ -168,8 +204,8 @@ def deliver_stock_order(mail, order_id: str, lines: dict):
             raise ValueError(f"{key}: order a positive whole quantity")
         material, form, size, unit, _, _ = FORMS[key]
         # The heat number, short enough for a job's lot (23 characters): the order, the material and the form.
-        code = {"a36": "a36", "6061t6": "6061", "polypropylene": "pp", "copper-awg26": "cu26", "silicon-p100": "si",
-                **{f"copper-awg{g}": f"cu{g}" for g in (22, 14, 12, 10, 8)},
+        code = {"a36": "a36", "4130n": "4130", "6061t6": "6061", "polypropylene": "pp", "copper-awg26": "cu26", "silicon-p100": "si",
+                **{f"copper-awg{g}": f"cu{g}" for g in (22, 14, 12, 10, 8)}, "m19": "m19", "magnet-wire-awg18": "mw18",
                 "fr4": "fr4", None: "pine"}[material]
         heat = manufacture.token(f"H{order_id}-{code}-{form}")
         if len(heat) > 23:
