@@ -320,19 +320,26 @@ def _room_enclosure(front_wall):
     return room
 
 
-def _pendant(prefix, cx, cz, height):
+def _pendant(prefix, cx, cz, height, *, opal=False):
     down = (0.0, -1.0, 0.0)
     socket = height - 0.32
+    material = "technical-opal-emitter" if opal else "clear-glass"
+    envelope = ({"role": "emitter", "studio_exposure": {
+        "role": "utility_pendant", "profile": "led_warm_white", "power": .56,
+        "direction": [0, -1, 0], "cone": [.84, .05], "offset_m": .07}}
+        if opal else {"role": "lamp-envelope"})
+    wire = ({"role": "lamp-lead"} if opal else
+            {"role": "emitter", "emitter": {"profile": "tungsten_2800k", "light_group": "pendant"}})
     return [
         _drum(prefix + "pendant_canopy", (cx, height, cz), down, 0.045, 0.016, "black_matte_paint"),
         _drum(prefix + "pendant_cord", (cx, height - 0.016, cz), down, 0.003, 0.304, "black-nylon"),
         _drum(prefix + "pendant_socket", (cx, socket, cz), down, 0.019, 0.045, "black_matte_paint"),
         cbin._lathe(prefix + "bulb_envelope", (cx, socket - 0.035, cz), down,
                     [(0.0, 0.013), (0.015, 0.014), (0.028, 0.025), (0.042, 0.030),
-                     (0.054, 0.027), (0.065, 0.017), (0.070, 0.0)], "clear-glass", role="lamp-envelope"),
+                     (0.054, 0.027), (0.065, 0.017), (0.070, 0.0)], material, **envelope),
         cbin._tube(prefix + "bulb_filament", [(cx - 0.011, socket - 0.070, cz), (cx - 0.006, socket - 0.078, cz),
                    (cx + 0.006, socket - 0.078, cz), (cx + 0.011, socket - 0.070, cz)], 0.00035,
-                   "tungsten-filament", role="emitter", emitter={"profile": "tungsten_2800k", "light_group": "pendant"}),
+                   "steel-plate" if opal else "tungsten-filament", **wire),
     ]
 
 
@@ -372,7 +379,7 @@ def _cutaway(door_open_deg):
         slab(f"utility_ceiling_{name}", x0,x1,h,h+.11,z0,z1,"utility-plaster")
     slab("cut_base_left", left-.11, divider, -.175, -.14, -.115, depth+.017, "door-panel")
     slab("cut_base_right", divider, right+.11, -.175, -.14, -.115, depth+.017, "door-panel")
-    room.parts += _pendant("cutaway-shell.", (left+divider)/2, depth/2, h)
+    room.parts += _pendant("cutaway-shell.", (left+divider)/2, depth/2, h, opal=True)
 
     vent = _machine("exhaust-extractor", "Generator exhaust extractor", "Pickup, riser and roof termination.")
     vent.parts += flex_duct("exhaust-extractor.hose", [(-1.24,.52,1.10),(-1.48,.71,1.10),

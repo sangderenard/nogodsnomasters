@@ -141,10 +141,36 @@ class RayMesh:
             for name, (a, b) in zip(mesh.part_names, mesh.part_ranges):
                 names.extend([name] * (b - a))
             mats.extend(MATERIALS[int(i)].name for i in mesh.material_ids)
-        self.tri = np.concatenate(tv) if tv else np.zeros((0, 3, 3))
-        self.normal = np.concatenate(tn) if tn else np.zeros((0, 3))
-        self.part = np.array(names)
-        self.material = np.array(mats)
+        self._set_geometry(np.concatenate(tv) if tv else np.zeros((0, 3, 3)),
+                           np.concatenate(tn) if tn else np.zeros((0, 3)),
+                           np.array(names), np.array(mats))
+
+    @classmethod
+    def from_triangles(cls, triangles, normals, parts, materials) -> "RayMesh":
+        """Snapshot an already posed collision mesh in the world frame.
+
+        The scene owner supplies the actual triangle and material identity
+        per face. Vertex normals use the same face mean as EngineMesh.
+        All intersections and traversal pairing stay in this class.
+        """
+        posed = np.array(triangles, copy=True)
+        normal = np.array(normals, copy=True)
+        if normal.shape == posed.shape:
+            normal = normal.mean(axis=1)
+        result = cls.__new__(cls)
+        result._set_geometry(posed, normal, np.array(parts, dtype=str, copy=True),
+                             np.array(materials, dtype=str, copy=True))
+        return result
+
+    def _set_geometry(self, triangles, normals, parts, materials) -> None:
+        count = len(triangles)
+        if (triangles.shape != (count, 3, 3) or normals.shape != (count, 3)
+                or parts.shape != (count,) or materials.shape != (count,)):
+            raise ValueError("RayMesh needs triangles, normals, part and material per face")
+        self.tri = triangles
+        self.normal = normals
+        self.part = parts
+        self.material = materials
         self._sdf_cache = {}
         # precompute edges
         self.v0 = self.tri[:, 0]; self.e1 = self.tri[:, 1] - self.v0; self.e2 = self.tri[:, 2] - self.v0

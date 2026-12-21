@@ -180,8 +180,19 @@ def freight_hall():
                         lock={"kind": "spring-applied rail stop, solenoid withdrawn", "withdrawn_when": "car at bottom"}))
     _c(m, "controller", (x0 + .02, FLOOR + 1.20, z1 + 1.55), (x0 + .17, FLOOR + 1.80, z1 + 2.05), "black_matte_paint",
        role="elevator-controller", controller="freight elevator controller", network="rj45")
+    from dataclasses import asdict
+    from freight_lift_control import controller_machine
+    m.parts[-1].attributes["pcb_machine"] = asdict(controller_machine())
     _c(m, "bottom_station", (x0 + .02, FLOOR + 1.10, z1 + 2.20), (x0 + .10, FLOOR + 1.45, z1 + 2.40),
-       "cable-band-yellow", role="control-station", station={"buttons": ["UP", "STOP", "RAIL LOCK"], "keyed": True})
+       "cable-band-yellow", role="control-station", station={"buttons": ["UP", "DOWN", "STOP", "RAIL LOCK"], "keyed": True})
+    # Brass key on a hook at the lower station, picked up as a single inventory entity.
+    _c(m, "lift_key", (x0 + .137, FLOOR + 1.372, z1 + 2.24),
+       (x0 + .143, FLOOR + 1.388, z1 + 2.36), "brass",
+       role="lift-key", freight_lift_key=True)
+    _c(m, "lift_key.bow", (x0 + .135, FLOOR + 1.35, z1 + 2.24),
+       (x0 + .145, FLOOR + 1.41, z1 + 2.28), "brass", role="lift-key")
+    _c(m, "lift_key.tooth", (x0 + .136, FLOOR + 1.35, z1 + 2.34),
+       (x0 + .144, FLOOR + 1.388, z1 + 2.36), "brass", role="lift-key")
     parts = [Placement("shell", m, (0, 0, 0)),
              Placement("lift_cabinet", freight_lift_cabinet(), (x0 + .45, FLOOR, z1 + .75), yaw(math.pi / 2)),
              Placement("stair_door", party_wall("freight-stair-door", d0 - d1, 2.70, (d0 - d1 - 1.04) / 2,
@@ -228,7 +239,7 @@ def freight_elevator(*, car_up=False):
     (cx0, cx1), (cz0, cz1) = CAR_X, CAR_Z
     car.parts.append(_box("freight-elevator-car.platform", (cx0, y - .20, cz1), (cx1, y, cz0), "steel-plate",
                           role="car-platform", car={"rated_kg": 5000, "travel_m": TRAVEL, "speed_m_s": .15,
-                                                    "plunger_mm": 200, "persons": False}))
+                                                    "plunger_mm": 200, "persons": True}))
     plunger = cbin._lathe("freight-elevator-car.plunger", (xc, y - .20, zc), (0, -1, 0),
                           [(0, 0), (0, .10), (TRAVEL, .10), (TRAVEL, 0)], "steel-plate", role="plunger")
     plunger.actuator = freight_plunger()
@@ -259,10 +270,17 @@ def freight_elevator(*, car_up=False):
                                 "withdrawn_when": "car at bottom and the hall's lock withdrawn"}))
     car.parts.append(_box("freight-elevator-car.gate", (cx0, y, cz0 - .02), (cx1, y + 1.10, cz0), "steel-mesh",
                           role="car-gate"))
+    _c(car, "car_station", (cx0 + .10, y + 1.12, cz0 - .34),
+       (cx0 + .27, y + 1.48, cz0 - .12), "cable-band-yellow",
+       role="control-station", station={"buttons": ["UP", "DOWN", "STOP"], "keyed": True})
     # at grade: the frame and the two diamond-plate leaves, hinged on the shaft's long sides, flat while the car is down
     frame = _machine("freight-elevator-doors", "Sidewalk doors", "Two diamond-plate leaves in a curbed steel frame.")
-    frame.parts.append(_box("freight-elevator-doors.frame", (sx0 - .10, GRADE - .05, sz1 - .10), (sx1 + .10, GRADE + .02, sz0 + .10),
-                            "galvanized-steel", role="door-frame"))
+    _c(frame, "frame", (sx0 - .10, GRADE - .05, sz1 - .10), (sx0, GRADE + .02, sz0 + .10),
+       "galvanized-steel", role="door-frame")
+    _c(frame, "frame_east", (sx1, GRADE - .05, sz1 - .10), (sx1 + .10, GRADE + .02, sz0 + .10),
+       "galvanized-steel", role="door-frame")
+    _c(frame, "frame_rear", (sx0, GRADE - .05, sz1 - .10), (sx1, GRADE + .02, sz1),
+       "galvanized-steel", role="door-frame")
     half = (sx1 - sx0) / 2
     for side in (-1, 1):
         hinge_x = sx0 if side < 0 else sx1
@@ -281,6 +299,8 @@ def freight_elevator(*, car_up=False):
                          ("apron_south", (sx0 - .10, GRADE - .15, sz1 - 1.20), (sx1 + .10, GRADE, sz1 - .10))):
         frame.parts.append(_box(f"freight-elevator-doors.{name}", lo, hi, "concrete", role="forklift-apron",
                                 garden_zone="private_garden", apron={"rated_kg_m2": 2500}))
+    _c(frame, "landing_threshold", (cx0, GRADE - .05, CAR_Z[0]), (cx1, GRADE, sz0 + .10),
+       "galvanized-steel", role="forklift-apron", garden_zone="private_garden")
     frame.parts.append(_box("freight-elevator-doors.top_station", (sx1 + .40, GRADE, sz0 + .30), (sx1 + .55, GRADE + 1.10, sz0 + .45),
                             "cable-band-yellow", role="control-station",
                             station={"buttons": ["UP", "DOWN", "STOP"], "keyed": True, "weatherproof": True}))

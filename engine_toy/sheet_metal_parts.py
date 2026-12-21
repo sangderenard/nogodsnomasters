@@ -106,11 +106,51 @@ def brake_station(cover):
     ))
     case = cover.blank.pattern.part.removesuffix(".wrapper").replace("-"," ").capitalize()
     _seat_output(machine,cover,(0.,.856,.1505),f"{case} cover","fold")
+    _seat_cracked_outputs(machine,cover,case)
     _motion_card(machine,5,(-.28,.53,.20))
     return machine
 
 
-def _seat_output(machine, workpiece, anchor, label, recipe, *, flat=False):
+def _seat_cracked_outputs(machine, cover, case):
+    """Lay the possible broken pieces of the supplied job. Only a unit receipt releases one.
+
+    One heat supplies the sheet's ductility. As the die wears the tightest bends
+    still fail first, with equal-radius stations ordered by stroke. This gives
+    one more possible split per susceptible line, without sampling during export.
+    """
+    from material_physics import bend_crack_probability
+    import sheet_metal as sheet
+
+    pattern = cover.blank.pattern
+    patterns, *_ = _tone_cover_recipe()
+    if pattern != patterns.cover:
+        return
+    susceptible = sorted((b.inside_radius_m,i) for i,b in enumerate(pattern.bends)
+                         if bend_crack_probability(pattern.material,pattern.thickness_m,b.inside_radius_m) > 0.)
+    failed = []
+    for _,station in susceptible:
+        failed.append(station)
+        lines = tuple(sorted(failed))
+        recipe = "fold/crack-" + "-".join(str(i+1) for i in lines)
+        pieces = sheet.cracked_cover(patterns,cover.blank,lines)
+        # Keep each fragment's developed coordinates relative to the other pieces.
+        # Separate the broken edges a sheet thickness so the cut can be seen.
+        centre = .5*(np.min(pattern.outline_m,axis=0)+np.max(pattern.outline_m,axis=0))
+        for n,part in enumerate(pieces,1):
+            key = f"{recipe}/{n}"
+            identity = f"{machine.identity}/{key}"
+            part.identity = f"{identity}/sheet"
+            corners = part.attributes["panel_corners_m"]
+            mid = .5*(np.min(corners,axis=0)+np.max(corners,axis=0))
+            dx,dz = mid[:2]-centre
+            gap = pattern.thickness_m if n < len(pieces) else 0.
+            revision = sha256((pattern.svg()+key).encode("utf-8")).hexdigest()
+            piece = sheet.CutPanel(identity,cover.stock_key,cover.blank,(part,),revision)
+            _seat_output(machine,piece,(dx,.856,.1505-dz-gap),
+                         f"{case} cracked sheet {n}/{len(pieces)}",key,flat=True,fragment=True)
+
+
+def _seat_output(machine, workpiece, anchor, label, recipe, *, flat=False, fragment=False):
     """Seat the manufactured mesh on the machine's shelf using its solid bounds."""
     from light_table_scene import _placed
     from vehicle_mesh import _node_solid_geometry
@@ -136,7 +176,9 @@ def _seat_output(machine, workpiece, anchor, label, recipe, *, flat=False):
                                pickup_producer=f"{machine.identity}.motion_board",pickup_recipe=recipe,
                                pickup_fabrication_key=revision,
                                pickup_height=float(high[1]-low[1]))
-    if flat:
+    if fragment:
+        parts[0].attributes["pickup_fragment"] = True
+    elif flat:
         parts[0].attributes.update(panel_mesh_reservation(parts[0].attributes,rotation))
     else:
         parts[0].attributes["pickup_case_part"] = workpiece.blank.pattern.part
@@ -165,7 +207,8 @@ BRAKE_LENGTH_M = .678
 
 
 def brake_wear_law(stock_material="steel-plate", thickness_m=None, *, nose_material="stainless-sheet",
-                   nose_radius_m=BRAKE_NOSE_RADIUS_M, leaf_arm_m=BRAKE_LEAF_ARM_M, length_m=BRAKE_LENGTH_M):
+                   nose_radius_m=BRAKE_NOSE_RADIUS_M, leaf_arm_m=BRAKE_LEAF_ARM_M, length_m=BRAKE_LENGTH_M,
+                   bends=()):
     """The brake's wear law from its materials (material_physics), for the brake_wear row: (wear_per_stroke, metres the
     nose radius grows on a right-angle bend; shortfall_deg_per_wear, degrees a 90-degree bend falls short per metre of it).
 
@@ -199,21 +242,28 @@ def brake_wear_law(stock_material="steel-plate", thickness_m=None, *, nose_mater
 
     h = nose_radius_m * 1e-3
     shortfall = (delivered(nose_radius_m) - delivered(nose_radius_m + h)) / h
+    elongation, spread = mp.bend_ductility(stock_material)
+    stations = [(*((np.asarray(bend.line_m[0])+bend.line_m[1])*.5).tolist(),bend.inside_radius_m)
+                for bend in bends]
     return {"wear_per_stroke": wear_per_stroke, "shortfall_deg_per_wear": shortfall, "force_n": force,
-            "slide_m": slide, "stock": stock_material, "nose": nose_material, "thickness_m": t}
+            "slide_m": slide, "stock": stock_material, "nose": nose_material, "thickness_m": t,
+            "elongation": elongation,"elongation_spread":spread,"nose_radius_m":nose_radius_m,
+            "bend_stations":stations}
 
 
 def tone_cover_for_pickup():
-    """The prepared mesh released to the tray when the supplied cover job finishes."""
+    """The nominal sound cover mesh for the supplied cover job's pickup template."""
     import sheet_metal as sheet
-    from stock import Item, Stock
+    import fab_kpath
 
     patterns, passes, spec, cutting, folding = _tone_cover_recipe()
-    stock = Stock()
-    stock.add(Item("case-steel","Case sheet steel","cutter:sheet-rack",1))
-    shop = sheet.SheetMetalShop("sheet-brake",stock,{"case-steel":spec})
-    identity = shop.cut_cover(patterns,"case-steel",spindle_passes=passes,**cutting)
-    return shop.form_cover(identity,**folding)
+    blank = sheet.cut_sheet(patterns.cover,spindle_passes=passes,stock_size_m=spec.size_m,
+                           stock_material=spec.material,stock_thickness_m=spec.thickness_m,**cutting)
+    identity = "sheet-brake/cover/1"
+    parts = sheet.bent_cover(patterns,blank)
+    for part in parts:
+        part.identity = f"{identity}/{part.identity}"
+    return sheet.FormedCover(identity,"case-steel",blank,fab_kpath.duration(sheet.brake_tape(patterns.cover,**folding)),parts)
 
 
 def _tone_cover_recipe():
@@ -479,8 +529,12 @@ manufacture.declare_catalogue("sheet-machine", ("sheet-cutter", "sheet-brake"), 
                               lot="chassis-sheet-1", batch="0", made_by=manufacture.FABRICATOR["assembler"])
 manufacture.declare("sheet/cut-blank", make="Studio", model="sheet-blank", version="1", lot="aluminium-sheet-1",
                     batch="0", made_by=manufacture.FABRICATOR["cutter"])
-manufacture.declare("sheet/folded-case", make="Studio", model="folded-case", version="1", lot="aluminium-sheet-1",
+manufacture.declare("sheet/cover-blank", make="Studio", model="cover-blank", version="1", lot="chassis-sheet-1",
+                    batch="0", made_by=manufacture.FABRICATOR["cutter"])
+manufacture.declare("sheet/folded-case", make="Studio", model="folded-case", version="1", lot="chassis-sheet-1",
                     batch="0", made_by=manufacture.FABRICATOR["brake"])
+manufacture.declare("sheet/cracked-blank", make="Studio", model="cracked-blank", version="1", lot="chassis-sheet-1",
+                    batch="0", made_by=manufacture.FABRICATOR["brake"],revision="cracked-blank-1")
 # the two-piece shaped iron strap the brake forms around component profiles (fabrication.emit_shaped_iron_strap)
 manufacture.declare("strap/shaped-iron", make="Studio", model="shaped-iron-strap", version="1", lot="iron-bar-1",
                     batch="0", made_by=manufacture.FABRICATOR["brake"])

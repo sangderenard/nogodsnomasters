@@ -89,10 +89,10 @@ class ProjectileState:
 
     @property
     def presented_area_m2(self) -> float:
-        base = math.pi * (self.diameter_m * 0.5) ** 2
-        slenderness = max(1.0, self.length_m / self.diameter_m)
-        yaw_factor = abs(math.cos(self.yaw_rad)) + slenderness * abs(math.sin(self.yaw_rad))
-        return base * min(4.0, max(1.0, yaw_factor))
+        from projectile_laws import presented_area_equations, scalar
+
+        return scalar(presented_area_equations(), diameter_m=self.diameter_m,
+                      length_m=self.length_m, yaw_rad=self.yaw_rad)["presented_area_m2"]
 
 
 @dataclass(frozen=True)
@@ -324,36 +324,49 @@ def resolve_impact(
     normal = _unit(surface_normal)
     incidence_cos = min(1.0, max(0.0, abs(_dot(direction, normal))))
     incidence_angle = math.degrees(math.acos(incidence_cos))
-    effective_thickness = max(0.0, crossed_thickness_m) / max(incidence_cos, 0.15)
-    energy_before = projectile.energy_j
-    speed_before = projectile.speed_m_s
-    area = projectile.presented_area_m2
+    from projectile_laws import impact_equations, scalar
 
-    normal_speed = speed_before * incidence_cos
-    hardness_ratio = target.hardness_pa / max(projectile.hardness_pa, 1e-9)
-    deformation_drive = hardness_ratio * (normal_speed / 800.0) ** 2
-    diameter_factor = 1.0 + min(0.8, max(0.0, deformation_drive - 0.15) * 0.28)
-    diameter_after = projectile.diameter_m * diameter_factor
-    deformation_factor = 1.0 + (diameter_factor - 1.0) * 1.5
-
-    work_required = target.toughness_j_m3 * area * effective_thickness * deformation_factor
-    critical_angle = (
-        target.ricochet_angle_deg
-        + 8.0 * math.log2(max(projectile.hardness_pa / target.hardness_pa, 0.25))
-        - min(10.0, abs(projectile.yaw_rad) * 20.0)
+    values = scalar(
+        impact_equations(),
+        mass_kg=projectile.mass_kg, diameter_m=projectile.diameter_m,
+        length_m=projectile.length_m, speed_m_s=projectile.speed_m_s,
+        yaw_rad=projectile.yaw_rad, tumble_rad_s=projectile.tumble_rad_s,
+        hardness_pa=projectile.hardness_pa, integrity=projectile.integrity,
+        crossed_thickness_m=crossed_thickness_m, incidence_cos=incidence_cos,
+        incidence_angle_deg=incidence_angle, target_toughness_j_m3=target.toughness_j_m3,
+        target_hardness_pa=target.hardness_pa, target_ductility=target.ductility,
+        target_ricochet_angle_deg=target.ricochet_angle_deg,
+        fluid_density_kg_m3=fluid.density_kg_m3 if fluid else 0.0,
+        fluid_drag_coefficient=fluid.drag_coefficient if fluid else 0.0,
+        fluid_pressure_pa=fluid.pressure_pa if fluid else ATMOSPHERIC_PRESSURE_PA,
+        fluid_path_m=fluid_path_m if fluid else 0.0,
     )
-    normal_energy = energy_before * incidence_cos * incidence_cos
-    ricocheted = incidence_angle >= critical_angle and normal_energy < work_required * 1.5
+    return classify_impact(projectile, target, surface_normal, incidence_angle, values)
+
+
+def classify_impact(projectile: ProjectileState, target: MaterialProfile,
+                    surface_normal: Sequence[float], incidence_angle: float, values) -> ImpactResult:
+    """Apply the existing damage decision to one completed numerical impact.
+
+    A native batched law supplies the same named readings as the scalar
+    law; the traversal owner can therefore classify its reply here.
+    """
+    effective_thickness = values["effective_thickness_m"]
+    energy_before = values["energy_before_j"]
+    speed_before = projectile.speed_m_s
+    diameter_after = values["diameter_after_m"]
+    work_required = values["work_required_j"]
+    ricocheted = (incidence_angle >= values["critical_angle_deg"]
+                  and values["normal_energy_j"] < work_required * 1.5)
 
     if ricocheted:
-        energy_spent = min(energy_before, max(work_required * 0.08, energy_before * 0.18))
-        remaining = max(0.0, energy_before - energy_spent)
-        reflected = _reflect(direction, normal)
-        yaw_after = min(math.pi / 2.0, abs(projectile.yaw_rad) + math.radians(20.0))
-        integrity = max(0.0, projectile.integrity - 0.08 - 0.12 * min(1.0, deformation_drive))
+        energy_spent = values["ricochet_energy_spent_j"]
+        reflected = _reflect(_unit(projectile.direction), _unit(surface_normal))
+        yaw_after = values["ricochet_yaw_after_rad"]
+        integrity = values["ricochet_integrity_after"]
         after = replace(
             projectile,
-            speed_m_s=_speed_from_energy(remaining, projectile.mass_kg),
+            speed_m_s=values["ricochet_speed_after_m_s"],
             direction=reflected,
             diameter_m=diameter_after,
             yaw_rad=yaw_after,
@@ -379,39 +392,16 @@ def resolve_impact(
         )
 
     perforated = energy_before >= work_required
-    solid_energy_spent = min(energy_before, work_required)
-    penetration_depth = (
-        effective_thickness
-        if perforated
-        else energy_before / max(target.toughness_j_m3 * area * deformation_factor, 1e-12)
-    )
-    remaining = max(0.0, energy_before - solid_energy_spent)
-
-    fluid_energy = 0.0
-    if perforated and fluid is not None and fluid_path_m > 0.0 and remaining > 0.0:
-        speed_after_solid = _speed_from_energy(remaining, projectile.mass_kg)
-        drag_force = 0.5 * fluid.density_kg_m3 * fluid.drag_coefficient * area * speed_after_solid * speed_after_solid
-        pressure_work = max(0.0, fluid.pressure_pa - ATMOSPHERIC_PRESSURE_PA) * area * fluid_path_m
-        fluid_energy = min(remaining, drag_force * fluid_path_m + pressure_work)
-        remaining -= fluid_energy
-
-    transit_s = max(effective_thickness, 0.0) / max(speed_before, 1e-9)
-    integrity_loss = min(
-        0.85,
-        (solid_energy_spent / max(energy_before, 1e-9))
-        * (0.35 + 0.45 * (1.0 - target.ductility))
-        * max(0.5, hardness_ratio),
-    )
-    integrity = max(0.0, projectile.integrity - integrity_loss)
-    yaw_after = min(
-        math.pi / 2.0,
-        abs(projectile.yaw_rad + projectile.tumble_rad_s * transit_s)
-        + math.radians(incidence_angle) * integrity_loss * 0.15,
-    )
-    tumble_after = projectile.tumble_rad_s + math.radians(incidence_angle) * integrity_loss * 50.0
+    solid_energy_spent = values["solid_energy_spent_j"]
+    penetration_depth = (effective_thickness if perforated else
+                         values["penetration_partial_depth_m"])
+    fluid_energy = values["fluid_energy_spent_j"]
+    integrity = values["penetration_integrity_after"]
+    yaw_after = values["penetration_yaw_after_rad"]
+    tumble_after = values["penetration_tumble_after_rad_s"]
     after = replace(
         projectile,
-        speed_m_s=_speed_from_energy(remaining, projectile.mass_kg),
+        speed_m_s=values["penetration_speed_after_m_s"],
         diameter_m=diameter_after,
         yaw_rad=yaw_after,
         tumble_rad_s=tumble_after,
@@ -461,19 +451,18 @@ def inferred_fluid(part: str, material: str, pressure_pa: float = ATMOSPHERIC_PR
 
 def advance_projectile(projectile: ProjectileState, dt: float, medium: FluidLayer | None = None) -> ProjectileState:
     """Advance yaw and quadratic fluid drag for one inexpensive time step."""
-    elapsed = max(0.0, float(dt))
-    yaw = (projectile.yaw_rad + projectile.tumble_rad_s * elapsed) % math.pi
-    speed = projectile.speed_m_s
-    if medium is not None and speed > 0.0 and elapsed > 0.0:
-        drag_k = (
-            0.5
-            * medium.density_kg_m3
-            * medium.drag_coefficient
-            * projectile.presented_area_m2
-            / max(projectile.mass_kg, 1e-12)
-        )
-        speed = speed / (1.0 + drag_k * speed * elapsed)
-    return replace(projectile, speed_m_s=speed, yaw_rad=yaw)
+    from projectile_laws import scalar, tumble_equations
+
+    values = scalar(
+        tumble_equations(), dt_s=dt, mass_kg=projectile.mass_kg,
+        diameter_m=projectile.diameter_m, length_m=projectile.length_m,
+        speed_m_s=projectile.speed_m_s, yaw_rad=projectile.yaw_rad,
+        tumble_rad_s=projectile.tumble_rad_s,
+        fluid_density_kg_m3=medium.density_kg_m3 if medium else 0.0,
+        fluid_drag_coefficient=medium.drag_coefficient if medium else 0.0,
+    )
+    return replace(projectile, speed_m_s=values["speed_next_m_s"],
+                   yaw_rad=values["yaw_next_rad"])
 
 
 def _speed_from_energy(energy_j: float, mass_kg: float) -> float:

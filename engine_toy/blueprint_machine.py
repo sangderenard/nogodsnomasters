@@ -244,9 +244,7 @@ def install_fiber(document):
     # Only complete, independent snapshots can supersede a pending packet.
     # Layout, pose deltas and commands must remain ordered. Each camera feed has its own Phong view fiber: a view is a
     # snapshot of one feed, and one latest-only fiber for two feeds let each feed's view replace the other's.
-    latest = {"camera_view", "camera_plan", "camera_backup", "walk_override", "camera_groups",
-              "shadow_views", "shadow_masks", "emissive_importance", "phong_view", "phong_studio_view",
-              "phong_importance", *geometry_links}
+    latest = set(geometry_links)
     policies = {name: cable_factory.optical_fifo(latest=True) for name in latest}
 
     def policy(name):

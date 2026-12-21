@@ -1,5 +1,7 @@
 """Free-standing workshops inside the private garden. Units are metres."""
 from math import ceil, pi
+from dataclasses import asdict
+import numpy as np
 
 import connector_bin as cbin
 from house_parts import shop_light
@@ -8,6 +10,44 @@ from light_table_parts import _machine
 from light_table_scene import Placement, compose, yaw
 from modular_assembly import AssembledMachine
 from room_parts import _box
+
+
+def satellite_dish(kind, roof_x, roof_z, roof_height, terminal_z):
+    """A real axisymmetric reflector, feed, roof mount, and coax to its terminal."""
+    from game_io_parts import satellite_circuit
+    identity=f"{kind}-dish"
+    m=_machine(identity,f"{kind.upper()} satellite dish","Roof reflector and its indoor transceiver.")
+    foot=np.array([roof_x,roof_height,roof_z])
+    center=foot+np.array([0.,.63,0.])
+    axis=np.array([0.,2**-.5,2**-.5])
+    radius=.51 if kind=="av" else .63
+    focus=.42 if kind=="av" else .49
+    # The two surfaces of the parabolic steel reflector, closed at the rim.
+    rings=np.linspace(0.,radius,17)
+    profile=[(float(r*r/(4*focus)),float(r)) for r in rings]
+    profile += [(float(r*r/(4*focus)+.006),float(r)) for r in rings[::-1]]
+    m.parts.append(cbin._lathe(identity+".reflector",center,axis,profile,"galvanized-steel",
+        role="satellite-dish",segments=64,satellite_service=kind))
+    m.parts.append(cbin._tube(identity+".mast",[foot,center],.033,"galvanized-steel",role="satellite-mast"))
+    m.parts.append(cbin._tube(identity+".mount",[foot+[-.19,0.,0.],foot,foot+[.19,0.,0.]],.030,
+        "galvanized-steel",role="dish-mount"))
+    feed=center+axis*focus
+    m.parts.append(cbin._tube(identity+".feed_arm",[center+[0.,-.10,0.],feed],.015,"galvanized-steel",
+        role="dish-feed-arm"))
+    m.parts.append(cbin._lathe(identity+".feed",feed-axis*.035,axis,[(0,0),(0,.044),(.095,.044),(.095,0)],
+        "black-nylon",role="satellite-feed"))
+    m.parts.append(_box(identity+".cabinet",(.10,1.38,terminal_z-.16),(.18,1.76,terminal_z+.16),
+        "galvanized-steel",role="satellite-terminal"))
+    m.parts.append(_box(identity+".board",(.18,1.425,terminal_z-.115),(.184,1.715,terminal_z+.115),
+        "fr4-laminate",role="circuit-board",pcb_machine=asdict(satellite_circuit(kind)),
+        **{f"{kind}_dish_board":True}))
+    # Follow the exposed roof slope over the ridge only for the far-side dish.
+    roof_route=[(-.14,2.58,roof_z)]
+    if kind=="data": roof_route.append((roof_x-.92,3.74,roof_z))
+    m.parts.append(cbin._tube(identity+".coax",[(.18,1.42,terminal_z),(.12,2.25,terminal_z),
+        (-.14,2.45,terminal_z),*roof_route,tuple(foot+[0.,.08,0.]),tuple(center),tuple(feed)],
+        .006,"black-nylon",role="coax-feedline"))
+    return m
 
 
 def outbuilding(name, width, depth):
@@ -93,6 +133,12 @@ def outbuilding(name, width, depth):
         rack_z=1.70
         rack_x=1.50
         placements.append(Placement("radio_rack",pirate_radio_rack(),(rack_x,.018,rack_z),yaw(pi/2)))
+        # Separate dishes on the gable, each with a coax to its wall terminal.
+        for kind,dx,fraction,terminal_offset in (("av",-.92,.34,-.22),("data",.92,.70,.22)):
+            terminal_z=depth*.61+terminal_offset
+            x=mid+dx
+            roof_y=eaves+1.12-abs(dx)*1.21/(mid+.23)
+            placements.append(Placement(kind+"_dish",satellite_dish(kind,x,depth*fraction,roof_y,terminal_z),(0,0,0)))
         # The metal corner (2026-12-19): the MIG welder on its cart front left, clear of the radio rack and the door;
         # the cold saw against the right wall past the lumber rack, its length stop running toward the door.
         from plant_makers import cold_saw, welder

@@ -154,7 +154,9 @@ def attach_room_loads(document, branches):
         if not (node.get("studio_exposure") or node.get("emitter")):
             continue
         room = node.get("home_room") or part.split("/",1)[0]
-        if room in STUDIO_ROOMS:
+        if node.get("light_branch") in nominal:
+            circuit = node["light_branch"]
+        elif room in STUDIO_ROOMS:
             circuit = "studio-lighting"
         elif room in by_room:
             circuit = by_room[room]["id"]
@@ -162,7 +164,7 @@ def attach_room_loads(document, branches):
             continue
         scope = part.rpartition("/")[0]
         lights[scope] = circuit
-        nominal[circuit] += 14. if room not in STUDIO_ROOMS else 45.
+        nominal[circuit] += node.get("light_load_w", 14. if room not in STUDIO_ROOMS else 45.)
     for row in branches:
         if nominal[row["id"]]:
             row["meter_w"] = nominal[row["id"]]

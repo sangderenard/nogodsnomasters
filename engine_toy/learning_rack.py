@@ -207,6 +207,25 @@ def learning_rack(*, power_drop=None):
                                   14, [[item] for item in units], [], rack_style="open",
                                   keep_order=True, power_drop=power_drop)
 
+
+def avatar_learning_rack(*, power_drop=None):
+    """Five independent carriers with the same native survival network product."""
+    rows = []
+    for index in range(1, 6):
+        board = carrier()
+        identity = f"NN-{index}"
+        board.chips()["carrier"].settings.update(
+            avatar_identity=identity,
+            product="avatar_learning.reference_product",
+            seed=28 + index,
+        )
+        unit = _unit(board, f"AVATAR {index}", "SURVIVAL VALUE / LEARNING", tall=True)
+        rows.append([(f"avatar-{index}", unit)])
+    return crt_bench.racked_bench("avatar-learning-rack", "Avatar learning rack",
+                                 "Five independently trainable resident carriers.",
+                                 40, rows, [], rack_style="open", keep_order=True,
+                                 power_drop=power_drop)
+
 # ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
 import manufacture  # noqa: E402
 

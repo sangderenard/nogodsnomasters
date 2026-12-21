@@ -166,7 +166,8 @@ def server(*, name="server", job_spooler=False, addressed=True, disk_image=None,
                        pcb.Pin("circuit_request","state",pcb.Signal("bool",rate_hz=60.,
                                                                   meaning="circuit command: 1 fabricate, 2 bench check")),
                        pcb.Pin("stock_request","state",pcb.Signal("bool",384,1,60.,"office stock request")),
-                       pcb.Pin("stock_reply","state",pcb.Signal("bool",384,1,60.,"office stock receipt")))
+                       pcb.Pin("stock_reply","state",pcb.Signal("bool",384,1,60.,"office stock receipt")),
+                       pcb.Pin("stock_arrivals","state",pcb.Signal("bool",2048,1,60.,"mill stock arrival")))
         controller.boards[0].chips.append(pcb.Chip("panel_order","python",order_pins,
                                                   source="fab_chips:fabricator_pickup_row",bus=("disk",)))
         pcb.check_memory(controller)

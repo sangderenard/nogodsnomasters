@@ -13,6 +13,18 @@ from vehicle_mesh import _node_solid_geometry
 VENT = sheet.Vent("top", (.065,.080), (.04,.012))
 
 
+def test_panel_motion_boards_fit_their_own_clock():
+    import board_from_pcb
+    import fab_chips
+
+    for machine in (fab_chips.sheet_motion_machine("sheet-cutter",4,panel=True),
+                    fab_chips.sheet_motion_machine("sheet-brake",5,panel=True),
+                    fab_chips.printer_machine(panel=True,networked=True)):
+        board = board_from_pcb.design(machine, "motion")
+        clocks = [(c.ref, c.value) for c in board.components if c.kind == "crystal"]
+        assert clocks == [("Y1", "16 MHz")], machine.name
+
+
 @pytest.mark.parametrize("style,returns", [("full",3),("slim",4),("lip",3),("bezel",0)])
 def test_case_patterns_follow_selected_back_and_separate_rack_ears(style, returns):
     machine = tone_generator({})
@@ -135,7 +147,7 @@ def test_stock_becomes_a_drilled_cover_with_the_same_mesh_in_living_map_inventor
     from stock import Item, Stock
     from src.compiler.abstract_ui_tools import EntityInventory, InventoryItem
 
-    patterns = sheet.case_patterns(tone_generator({}),k_factor=.4,return_radius_m=.0004,vents=[VENT])
+    patterns = sheet.case_patterns(tone_generator({}),k_factor=.4,return_radius_m=.0024,vents=[VENT])
     stock = Stock()
     stock.add(Item("case-steel","Case sheet steel","cutter:sheet-rack",1))
     stock.add(Item("wrong-steel","Thick sheet steel","cutter:sheet-rack",1))
@@ -236,6 +248,41 @@ def test_stock_becomes_a_drilled_cover_with_the_same_mesh_in_living_map_inventor
         shop.pick_up(identity,carried)
 
 
+def test_brake_cracks_tight_bends_and_releases_the_cut_fragments():
+    from material_physics import bend_crack_probability, bend_ductility
+    from sheet_metal_parts import _tone_cover_recipe
+    from stock import Item, Stock
+    from src.compiler.abstract_ui_tools import EntityInventory
+
+    patterns,passes,spec,cutting,folding = _tone_cover_recipe()
+    elongation,_ = bend_ductility(spec.material)
+    nominal_radius = spec.thickness_m * (1 / elongation - 1) / 2
+    assert bend_crack_probability(spec.material,spec.thickness_m,nominal_radius) == pytest.approx(.5)
+    assert bend_crack_probability(spec.material,spec.thickness_m,.003) == 0
+    assert bend_crack_probability(spec.material,spec.thickness_m,.0004) == 1
+    assert bend_crack_probability("aluminium",spec.thickness_m,.003) > 0
+
+    stock = Stock()
+    stock.add(Item("case-steel","Case sheet steel","cutter:sheet-rack",1))
+    shop = sheet.SheetMetalShop("lab/shop",stock,{"case-steel":spec})
+    identity = shop.cut_cover(patterns,"case-steel",spindle_passes=passes,**cutting)
+    defect = shop.form_cover(identity,**folding)
+    assert defect.cracked_bends == (2,3,4)
+    assert len(defect.parts) == 4
+    assert all(part.part_role == "cracked-sheet" for part in defect.parts)
+    for part in defect.parts:
+        vertices,_ = _node_solid_geometry({**part.attributes,"reference_position":part.position})
+        assert len(vertices) > 0
+    assert sum(len(part.attributes["panel_holes_m"]) for part in defect.parts) == len(patterns.cover.drills)+1
+    drill_passes = tuple(cut for cut in passes if cut.operation == "drill")
+    unbroken = sheet._panel_part("blank",sheet.CutSheet(patterns.cover,0.,drill_passes))
+    assert sum(part.mass_kg for part in defect.parts) == pytest.approx(unbroken.mass_kg)
+    item = shop.pick_up(identity,EntityInventory("repair-inventory","player")).item(f"held:{identity}")
+    assert dict(item.properties)["defect"] == "cracked-bends:3,4,5"
+    assert item.entity == identity
+    assert stock.items["case-steel"].count == 0
+
+
 @pytest.mark.parametrize("face",["front","back"])
 def test_cut_panel_retains_its_openings_and_identity_in_inventory(face):
     from stock import Item, Stock
@@ -311,8 +358,26 @@ def test_brake_output_connects_the_placed_tray_to_the_actual_cover_parts(tmp_pat
                      Placement("other",tone_generator({}),(5.,1.,2.),yaw(np.pi/2))])
     nodes = {node["identity"]:node for node in graph["nodes"]}
     inventory = _workpiece_inventory(nodes)
+    panels = [item for item in inventory if item.get("output_recipe") in ("front","rear")]
+    assert len(panels)==2 and panels[0]["position"]!=panels[1]["position"]
+    for panel in panels:
+        [member] = panel["members"]
+        points,_ = _node_solid_geometry(nodes[member])
+        low,high = points.min(axis=0),points.max(axis=0)
+        np.testing.assert_allclose(panel["position"],[(low[0]+high[0])*.5,high[1],(low[2]+high[2])*.5],atol=1e-12)
     pickup = next(item for item in inventory if item["label"] == "Sheet brake pickup")
     piece = next(item for item in inventory if item.get("output_recipe") == "fold")
+    broken = [item for item in inventory if item.get("output_recipe","").startswith("fold/crack-3-4-5/")]
+    assert len(broken) == 4
+    assert len({part["fabrication_key"] for part in broken}) == 4
+    assert len({tuple(part["position"]) for part in broken}) == 4
+    for item in broken:
+        assert item["pickup_bin"] == pickup["part"] and "formed_wrapper" not in item
+        assert item["fabrication_key"] != piece["fabrication_key"]
+        [name] = item["members"]
+        vertices,_ = _node_solid_geometry(nodes[name])
+        np.testing.assert_allclose(item["position"], (.5*(vertices.min(axis=0)+vertices.max(axis=0))+
+                                   [0,cover.blank.pattern.thickness_m*.5,0]),atol=1e-12)
     assert pickup["label"] == "Sheet brake pickup"
     assert pickup["output_bin"] and piece["pickup_bin"] == pickup["part"]
     assert piece["workpiece"] and piece["part"] == f"brake/{cover.identity}"

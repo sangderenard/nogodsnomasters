@@ -344,18 +344,33 @@ def house_walk(graph):
         x=(h0[0]+h1[0])/2
         link("freight_hall_entry","plant_room","freight_hall",[x,h1[1],(h1[2]+p0[2])/2],[0,0,1],h1[0]-h0[0],3.6)
         link("freight_car_entry","freight_hall","freight_car",[x,h1[1],(h0[2]+c1[2])/2],[0,0,1],h1[0]-h0[0],3.45)
+        link("freight_apron_path","private_garden","rear_path",[x,3.0,-4.885],[0,0,1],5.6,2.4)
         # the car's ride: from the hall's floor up through the sidewalk doors to the yard at grade
         grade=graph["site"]["grade_y_m"]
         top=[x,grade,(c0[2]+c1[2])/2]
         yard=next((room for room,surfaces in floors.items() if room!="freight_car"
-                   and _supported(surfaces,[c1[0]+.6,grade,top[2]],.08) is not None),None)
+                   and _supported(surfaces,[x,grade,c1[2]+.30],.08) is not None),None)
         if yard is None:
             raise ValueError("freight_lift: the elevator needs yard at grade beside its doors")
         car, = (n for n in nodes.values() if n["identity"].endswith("freight-elevator-car.platform"))
+        prefix="freight_elevator/car/"
+        door_prefix="freight_elevator/doors/freight-elevator-doors."
+        hall_prefix="freight_hall/shell/freight-hall-shell."
+        lift={"car_members":[name for name in nodes if name.startswith(prefix) and not name.endswith(".gate")],
+              "gate":prefix+"freight-elevator-car.gate",
+              "leaves":[door_prefix+"leaf_w",door_prefix+"leaf_e"],
+              "stations":[hall_prefix+"bottom_station",door_prefix+"top_station",hall_prefix+"lift_key",
+                          prefix+"freight-elevator-car.car_station"],
+              "controller":hall_prefix+"controller"}
+        centers=[np.asarray(nodes[name]["reference_position"]) for name in lift["stations"]]
+        centers[0]+=np.array([.04,0,0])
+        centers[1]+=np.array([0,.47,-.075])
+        centers[3]+=np.array([.085,0,0])
+        lift["controls_m"]=[center.tolist() for center in centers]
         links.append({"id":"freight_lift","kind":"lift","from":"freight_car","to":yard,
                       "threshold_m":top,"path_m":[[x,h1[1],top[2]],top],"travel_m":grade-h1[1],
-                      "approaches_m":[[x,h1[1],top[2]],[c1[0]+.6,grade,top[2]]],
-                      "car":car["identity"],"car_record":car.get("car"),"clear_width_m":c1[0]-c0[0],"clear_height_m":2.4})
+                      "approaches_m":[[x,h1[1],top[2]],[x,grade,c1[2]+.30]],
+                      "car":car["identity"],"car_record":car.get("car"),"lift":lift,"clear_width_m":c1[0]-c0[0],"clear_height_m":2.4})
     for name,a,b,prefix,count in (
         ("basement_stair","laundry","entry_gallery","stairwell/flight/straight-flight.tread_",16),
         ("bedroom_stair","bedroom_stairs_bottom","bedroom_stairs_top",

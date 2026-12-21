@@ -420,7 +420,8 @@ def _lab_arbor(machine,deck):
             machine.lines.append(_contact(f"{lath.identity}.fixed_{row}",lath.identity,rafter.identity))
 
 
-def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=None, arbor_back=None):
+def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=None, arbor_back=None,
+            freight_apron_x=None):
     """Enclose two side courtyards between the front approach and the rear garden."""
     a,b,c,d=site
     x0,x1,z0,z1=building
@@ -467,6 +468,14 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=Non
                      ("divider_west",(lo,divider),(west_gate-width/2,divider)),
                      ("divider_center",(west_gate+width/2,divider),(east_gate-width/2,divider)),
                      ("divider_east",(east_gate+width/2,divider),(hi,divider))):
+        if freight_apron_x is not None and name.startswith("divider_"):
+            opening_left,opening_right=freight_apron_x
+            if p[0]<opening_right and q[0]>opening_left:
+                if p[0]<opening_left:
+                    _brick_wall(machine,name+"_west",p,(opening_left,divider),wall_height)
+                if opening_right<q[0]:
+                    _brick_wall(machine,name+"_east",(opening_right,divider),q,wall_height)
+                continue
         _brick_wall(machine,name,p,q,wall_height)
     _path(machine,"rear_entry_gallery",[(west_inner,rear_walk_z),(east_inner,rear_walk_z)],1.22,"rear_path")
     junction_z=front_door_z+2.25

@@ -284,10 +284,27 @@ def _map_console(server):
         server.lines.append(_contact(f"{housing.identity}.fixed", f"{name}.walk_board", housing.identity))
     seat = _box(slot, (slot_x-half_x, slot_y, slot_z-opening),
                 (slot_x+half_x, slot_y+.001*SLOT_SEAT, slot_z+opening), "black-nylon", role="pcb-slot",
-                expansion_slot={"board": "walk_collide", "accepts": "pather", "installed": False,
+                expansion_slot={"board": "walk_collide", "accepts": "pather", "installed": True, "card": f"{name}.pather",
                                 "footprint": footprint.name, "contacts": len(footprint.pads),
                                 "card_size_m": [.048, .043, .0016]})
     server.parts.append(seat)
+    # Word counts follow the Nodus FIFO records in house/pather_signals.h.
+    pins = tuple(pcb.Pin(pin, flow, pcb.Signal(dtype, lanes, 1, 120., meaning))
+                 for pin, flow, dtype, lanes, meaning in (
+                     ("walker", "in", "f64", 4, "walker xyz and eye height"),
+                     ("show_signs", "in", "bool", 1, "show door signs"),
+                     ("query", "in", "i64", 3, "ticket, room and portal pair"),
+                     ("answer", "out", "i64", 2, "ticket and distance in metres"),
+                     ("signs", "out", "i64", 385, "door sign page")))
+    chip = pcb.Chip("pather", "nodus", pins, source="pather")
+    card = pcb.Machine("pather", [pcb.Board("main", [chip])],
+                       [pcb.Connector(pin.name, f"pather.{pin.name}", kind="card-edge") for pin in pins])
+    base = slot_y + .001*SLOT_SEAT
+    board = _box(f"{name}.pather", (slot_x-.024, base, slot_z-.0008),
+                 (slot_x+.024, base+.043, slot_z+.0008), "fr4-laminate",
+                 role="circuit-board", pcb_machine=asdict(card), seated_in=slot)
+    server.parts.append(board)
+    server.lines.append(_contact(f"{slot}.seated", slot, board.identity))
     for pad in footprint.pads:
         x = slot_x+.001*pad.x
         z = slot_z+(-opening if pad.y < 0 else opening)
@@ -520,8 +537,10 @@ def human_form():
     body = _machine("resident-avatar", "Resident avatar", "A human form in the walker's metre frame.")
     material = "clear-glass"
     def volume(name, x, y, z, profile):
+        zone = "core" if name in {"pelvis", "torso", "neck", "head"} else "limb"
         body.parts.append(cbin._lathe(f"resident-avatar.{name}", (x, y, z), (0, 1, 0),
-                                     profile, material, role="avatar-body", segments=24))
+                                     profile, material, role="avatar-body", segments=24,
+                                     game_hit_zone=zone, game_damage_weight=1. if zone == "core" else .5))
 
     volume("pelvis", 0, .77, 0, [(0, .11), (.14, .15), (.23, .14), (.23, 0)])
     volume("torso", 0, .94, 0, [(0, .12), (.24, .17), (.41, .19), (.44, .10), (.44, 0)])
@@ -533,7 +552,7 @@ def human_form():
         volume(f"{side}_foot", x, .01, .055, [(0, .063), (.07, .058), (.11, .034), (.11, 0)])
         body.parts.append(cbin._tube(f"resident-avatar.{side}_arm",
             [(sign*.176, 1.34, 0), (sign*.228, 1.12, .011), (sign*.237, .93, .043)],
-            .048, material, role="avatar-body", sides=18))
+            .048, material, role="avatar-body", sides=18, game_hit_zone="limb", game_damage_weight=.5))
         volume(f"{side}_hand", sign*.237, .853, .046, [(0, .02), (.035, .034), (.10, .029), (.10, 0)])
     return body
 

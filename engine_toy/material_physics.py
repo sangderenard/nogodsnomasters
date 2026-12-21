@@ -230,7 +230,7 @@ PHYSICS: dict[str, tuple[str, str | None]] = {
     "entry-door-blue": ("plywood", "door-enamel"), "garage-door-enamel": ("carbon-steel", "door-enamel"),
     "bed-linen": ("cotton", None), "bed-throw": ("cotton", None), "bath-tile": ("porcelain", None),
     "bath-porcelain": ("porcelain", None), "technical-opal-emitter": ("acrylic", None),
-    "fluorescent-envelope": ("soda-lime-glass", None), "box-blue-pvc": ("pvc-rigid", None),
+    "fluorescent-envelope": ("soda-lime-glass", None), "sodium-arc-envelope": ("porcelain", None), "box-blue-pvc": ("pvc-rigid", None),
     "pvc-pipe-white": ("pvc-rigid", None), "pvc-pipe-black": ("pvc-rigid", None), "pvc-pipe-grey": ("pvc-rigid", None),
     "pvc-pipe-violet": ("pvc-rigid", None), "pvc-pipe-blue": ("pvc-rigid", None), "pvc-grey-dark": ("pvc", None),
     "door-enamel": ("plywood", "door-enamel"), "door-panel": ("plywood", None), "studio-carpet": ("carpet", None),
@@ -374,6 +374,33 @@ def substance(key: str) -> Substance:
         s = replace(s, electrical_s_m=e.conductivity_s_m, permittivity=e.relative_permittivity,
                     permeability=e.relative_permeability, loss_tangent=e.loss_tangent)
     return s
+
+
+def bend_ductility(material: str) -> tuple[float, float]:
+    """Nominal tensile fracture strain and its fractional stock variation."""
+    from house_stock import METAL_ELONGATION_SPREAD
+
+    return substance(PHYSICS[material][0]).elongation, METAL_ELONGATION_SPREAD
+
+
+def bend_crack_probability(material: str, thickness_m: float, inside_radius_m: float) -> float:
+    """Outer-fibre strain t/(2R+t) against the mill's uniform elongation spread.
+
+    The nominal fracture radius is t/2*(1/elongation-1), from the
+    engineering strain construction (MIT 2.810, 2015 homework 4(e)).
+    This uses tensile elongation as a proxy for bend ductility; the stock
+    certificate's existing spread supplies the stochastic transition.
+    """
+    from math import isfinite
+
+    if not isfinite(thickness_m) or thickness_m <= 0 or not isfinite(inside_radius_m) or inside_radius_m < 0:
+        raise ValueError("A bend needs positive sheet thickness and a nonnegative radius")
+    elongation, spread = bend_ductility(material)
+    strain = thickness_m / (2 * inside_radius_m + thickness_m)
+    low, high = elongation * (1 - spread), elongation * (1 + spread)
+    if high == low:
+        return float(strain >= high)
+    return max(0., min(1., (strain - low) / (high - low)))
 
 
 def numbers(s: Substance, price: float | None = None) -> list[float]:

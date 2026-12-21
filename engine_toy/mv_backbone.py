@@ -22,6 +22,8 @@ import numpy as np
 
 import connector_bin as cbin
 from light_table_parts import _machine, _port
+from light_table_scene import Placement
+from machines import MachineLine
 from pvc_parts import pipe_route
 
 
@@ -42,6 +44,62 @@ MV_DEPTH = .91
 CAN = {25: (.229, .76), 50: (.254, .89), 75: (.279, 1.02)}
 # kVA, half extents (m) of the cabinet: ANSI pad-mounts, single and three phase
 PADMOUNT = {(1, 50): (.46, .43, .51), (3, 500): (.93, .66, .81)}
+
+POLE_SITES = {"city-pole": (-5.25, -6.85), "pole-1": (-4.0, -15.6),
+              "pole-2": (13.0, -15.6), "pole-3": (24.0, -15.6)}
+
+
+def sodium_luminaire():
+    """S55 cobra-head luminaire with an upward-facing peanut photocontrol."""
+    import sodium_lamp_law
+
+    m = _machine("sodium-s55", "150 W high-pressure sodium luminaire",
+                 "120 V HID ballast, ignitor, power-factor capacitor and dusk photocontrol.")
+    axes = ((1, 0, 0), (0, 1, 0), (0, 0, 1))
+    m.parts.append(cbin._tube("arm", [(0, 0, .12), (0, .12, .75), (0, .40, 1.50)],
+                              .035, "galvanized-steel", role="luminaire-arm"))
+    def box(name, at, half, material, role, **fields):
+        part = cbin._box(name, at, half, axes, material, role=role, **fields)
+        m.parts.append(part)
+        return part
+    box("housing", (0, .44, 1.68), (.185, .085, .32), "aluminium", "luminaire-housing")
+    box("reflector", (0, .35, 1.78), (.155, .008, .22), "aluminium", "reflector")
+    box("ballast", (-.095, .42, 1.49), (.048, .032, .052), "steel-plate", "magnetic-ballast",
+        component={"type":"HX-HPF", "ansi":"S55", "input_v":120, "frequency_hz":60, "rated_w":150})
+    box("capacitor", (.075, .42, 1.48), (.03, .035, .035), "aluminium", "power-factor-capacitor",
+        component={"type":"ACG309", "capacitance_f":14e-6, "rated_v":280})
+    box("ignitor", (.085, .42, 1.57), (.02, .025, .024), "polypropylene-black", "pulse-ignitor",
+        component={"type":"BVS-006-A", "pulse_v_estimate":2500})
+    box("photocontrol_relay", (0, .52, 1.50), (.032, .023, .027), "black-nylon", "photocontrol-relay")
+    box("photoresistor", (0, .548, 1.50), (.016, .003, .012), "porcelain-insulator", "illuminance-sensor",
+        sensor={"quantity":"illuminance_lux", "direction":[0,1,0], "column":"local_illuminance_lux"})
+    box("peanut_cover", (0, .56, 1.50), (.038, .012, .033), "clear-glass", "photocontrol-window")
+    box("socket", (0, .30, 1.58), (.036, .03, .034), "porcelain-insulator", "lamp-socket")
+    m.parts.append(cbin._lathe("arc_tube", (0, .28, 1.62), (0, 0, 1),
+        [(0, 0), (0, .018), (.19, .018), (.19, 0)], "sodium-arc-envelope", role="emitter",
+        emitter={"profile":"sodium_vapor_hps", "light_group":"arc", "column":"light_relative"},
+        lamp={"ansi":"S55", "rated_w":150, "rated_v":55, "rated_lumens":16000},
+        light_load_w=170., light_branch="exterior-receptacles",
+        law={"module":"sodium_lamp_law", "stages":list(sodium_lamp_law.stage_laws()),
+             "rows":"step", "params":sodium_lamp_law.PARAMS.copy()}))
+    for name, a, b in (("switched_line", "photocontrol_relay", "ballast"),
+                       ("arc_feed", "ballast", "socket"), ("arc", "socket", "arc_tube"),
+                       ("capacitor", "ballast", "capacitor"), ("ignition", "ignitor", "socket"),
+                       ("sensor", "photoresistor", "photocontrol_relay")):
+        m.lines.append(MachineLine(name, a, b, constraint="electrical-service", radius=.001,
+                                   circuit_identity="sodium-s55", material="copper",
+                                   attributes={"in_view":False,"transport_domain":"electrical"}))
+    _port(m.parts[0], "supply", "mains", (0,0,.12), (0,0,-1), .008, role="120 V luminaire supply")
+    return m
+
+
+def pole_lamp_placements(grade):
+    for name, (x,z) in POLE_SITES.items():
+        room = "west_courtyard" if name == "city-pole" else "private_garden"
+        lamp = sodium_luminaire()
+        for part in lamp.parts:
+            part.attributes["home_room"] = room
+        yield Placement(f"{name}-sodium", lamp, (x,grade+7.0,z))
 
 
 def _pole(m, key, base, grade, toward, *, owner="estate"):
@@ -285,7 +343,7 @@ def backbone(document, grade):
     m = _machine("estate-mv-backbone", "Estate 12.47 kV backbone",
                  "Medium-voltage service point, backbone poles, transformers and ground boxes.")
     # The city's own pole keeps its place; it now carries the primary to ours.
-    city_at, p1_at, p2_at, p3_at = (-5.25, -6.85), (-4.0, -15.6), (13.0, -15.6), (24.0, -15.6)
+    city_at, p1_at, p2_at, p3_at = POLE_SITES.values()
     city = _pole(m, "city-pole", city_at, grade, p1_at, owner="utility")
     p1 = _pole(m, "pole-1", p1_at, grade, city_at)
     p2 = _pole(m, "pole-2", p2_at, grade, p1_at)

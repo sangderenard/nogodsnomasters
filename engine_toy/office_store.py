@@ -96,16 +96,20 @@ def buy_prebuilt(entry: dict, path: Path | None = None) -> dict:
     return order
 
 
-def buy_stock(lines: dict, order_id: str, path: Path | None = None) -> dict:
+def buy_stock(lines: dict, order_id: str, path: Path | None = None, *, stock_records=()) -> dict:
     """Order raw stock from the mill (house_stock.FORMS), paid from the safe. Refused if the safe cannot cover it.
     Returns the order; house_stock.deliver_stock_order receives it."""
     import house_stock
 
     price = house_stock.stock_order_price(lines)
     orders = load_orders(path)
+    if any(order["owner"] == f"stock order {order_id}" for order in orders):
+        raise ValueError(f"Stock order {order_id} was already purchased")
     if safe_ledger(orders)["currency_usd"] < price:
         raise ValueError(f"The safe cannot cover {price:.2f} USD of stock")
     order = {"owner": f"stock order {order_id}", "kind": "raw stock", "lines": dict(lines), "price_usd": float(price)}
+    if stock_records:
+        order["stock_records"] = list(stock_records)
     orders.append(order)
     save_orders(orders, path)
     return order

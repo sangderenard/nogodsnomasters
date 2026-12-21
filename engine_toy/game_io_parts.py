@@ -20,6 +20,15 @@ SDL_DUMP=pcb.Signal("f64",36,1,120.,"SDL dump: keys, mouse, pads")
 HELD_KEYS=pcb.Signal("i64",8,1,120.,"held keys")
 GAMEPAD=pcb.Signal("f64",8,1,120.,"gamepad state")
 WINDOW_VIDEO=pcb.Signal("i64",8,1,120.,"window video frame")
+FRONT_CONTROLLERS=4
+BOT_CONTROLLERS=8
+TURN_ORDER=pcb.Signal("i64",3,1,120.,"actor action and game energy interval")
+TURN_SPAN=pcb.Signal("i64",4,1,1.,"round mode, connected actors, seed and energy")
+TURN_MEMORY_ORDER=pcb.Signal("i64",6,1,1.,"managed state checkpoint, restore or commit request")
+TURN_MEMORY_RECEIPT=pcb.Signal("i64",2,1,1.,"managed state receipt")
+TURN_PERMIT=pcb.Signal("i64",3,1,120.,"actor action permission")
+TURN_STATUS=pcb.Signal("i64",5,1,120.,"round actor, elapsed time and provisional energy")
+CLOCK_ORDER=pcb.Signal("i64",3,1,120.,"HouseClockOrder")
 
 
 def game_io():
@@ -44,23 +53,40 @@ def game_io():
     ),source="nodus.studio.game.ai_receiver")
     save=pcb.Chip("memory","nodus",tuple(pcb.Pin(channel,"in",state) for channel in
                   ("edition","resident","inventory","soil","water","power","shop"))+
-                  tuple(pcb.Pin(f"card_{i}","out",state) for i in range(1,5)),
+                  tuple(pcb.Pin(f"card_{i}","out",state) for i in range(1,5))+
+                  (pcb.Pin("turn_order","in",TURN_MEMORY_ORDER),pcb.Pin("turn_receipt","out",TURN_MEMORY_RECEIPT)),
                   source="Studio memory card storage")
-    circuit=pcb.Machine(identity,[pcb.Board("controllers",[controller,dispatch],
+    platformer=pcb.Chip("platformer","nodus",(
+        pcb.Pin("span","in",TURN_SPAN),
+        *(pcb.Pin(f"source_{i}","in",TURN_ORDER) for i in range(1,FRONT_CONTROLLERS+BOT_CONTROLLERS+1)),
+        pcb.Pin("memory_receipt","in",TURN_MEMORY_RECEIPT),
+        pcb.Pin("actor_permit","out",TURN_PERMIT),
+        pcb.Pin("memory_order","out",TURN_MEMORY_ORDER),
+        pcb.Pin("world_time","out",CLOCK_ORDER),
+        pcb.Pin("turn_state","out",TURN_STATUS),
+    ),source="game_platformer")
+    circuit=pcb.Machine(identity,[pcb.Board("controllers",[controller,dispatch,platformer],
                                           [pcb.Trace("controllers.event",("actions.event",))]),
                                  pcb.Board("memory",[save],[]),
                                  pcb.Board("ai-receiver",[receiver])],
                         [pcb.Connector("Keyboard / mouse","controllers.input_a",kind="controller"),
                          pcb.Connector("Joystick Reader","controllers.input_b",kind="controller")]+
+                        [pcb.Connector(f"Controller {i}",f"platformer.source_{i}",f"{identity}.control_{i}","controller")
+                         for i in range(1,FRONT_CONTROLLERS+1)]+
+                        [pcb.Connector(f"Bot {i}",f"platformer.source_{FRONT_CONTROLLERS+i}",f"{identity}.bot_{i}","lc-duplex")
+                         for i in range(1,BOT_CONTROLLERS+1)]+
+                        [pcb.Connector("World time","platformer.world_time",kind="clock-socket")]+
                         [pcb.Connector(f"Card {i}",f"memory.card_{i}",kind="memory-card") for i in range(1,5)]+
                         [pcb.Connector(pin,f"ai_receiver.{pin}",f"{identity}.{pin}","lc-duplex")
                          for pin in ("ai_in","ai_out")])
     case.parts.append(_box(f"{identity}.board",(-.16,y-.021,-.10),(.16,y-.017,.050),"fr4-laminate",
-                           role="circuit-board",pcb_machine=asdict(circuit),game_io_ai_board=True))
+                           role="circuit-board",pcb_machine=asdict(circuit),game_io_ai_board=True,game_platformer=True))
     rear=next(part for part in case.parts if part.attributes.get("hull")=="back-panel")
     back=rear.position[2]-rear.half_extent_m[2]
     for pin,x in (("ai_in",-.083),("ai_out",-.039)):
         fiber_port(case,pin,(x,y,back),(0,0,-1),f"game_io_{pin}")
+    for index,x in enumerate((-.175,-.145,-.115,-.008,.025,.058,.091,.124),1):
+        fiber_port(case,f"bot_{index}",(x,y,back),(0,0,-1),f"game_io_bot_{index}")
     case.parts.append(_box(f"{identity}.status",(-.195,y+.018,face),(.18,y+.032,face+.004),
                            "black-nylon",game_io=True))
     case.parts.append(print_labels.decal(f"{identity}.legend","MEMORY     CONTROLLERS",(-.165,y+.025,face+.005),
@@ -70,38 +96,28 @@ def game_io():
         case.parts.append(_box(f"{identity}.bay_{slot}",(x-.027,y-.021,face),(x+.027,y+.006,face+.005),"black-nylon"))
         case.parts.append(_box(f"{identity}.memory_card_{slot}",(x-.022,y-.016,face+.005),(x+.022,y+.001,face+.026),
                                "blackened_steel",memory_bay=slot+1))
-    for index,(x,actor,color) in enumerate(((.085,"resident","orange"),(.161,"player","blue")),1):
-        case.parts.append(_box(f"{identity}.control_{index}",(x-.029,y-.023,face),(x+.029,y+.005,face+.008),
-                               "black-nylon",controller_port=index,ai_receiver_seat=actor))
-        case.parts.append(_box(f"{identity}.receiver_{index}",(x-.023,y-.020,face+.008),(x+.023,y+.002,face+.029),
-                               f"cable-band-{color}",wireless="bluetooth",ai_receiver=actor,ai_receiver_inserted=True))
-        case.parts.append(print_labels.decal(f"{identity}.control_label_{index}",actor.upper(),
+    for index,x in enumerate((.052,.094,.136,.178),1):
+        actor={1:"resident",2:"player"}.get(index)
+        case.parts.append(_box(f"{identity}.control_{index}",(x-.016,y-.023,face),(x+.016,y+.005,face+.008),
+                               "black-nylon",controller_port=index,**({"ai_receiver_seat":actor} if actor else {})))
+        if actor:
+            case.parts.append(_box(f"{identity}.receiver_{index}",(x-.014,y-.020,face+.008),(x+.014,y+.002,face+.029),
+                                   f"cable-band-{'orange' if actor=='resident' else 'blue'}",wireless="bluetooth",ai_receiver=actor,ai_receiver_inserted=True))
+        case.parts.append(print_labels.decal(f"{identity}.control_label_{index}",str(index),
                                              (x,y-.030,face+.001),(1,0,0),(0,0,1),.004,ink="pad-white"))
     return case
 
 
 def antenna_driver():
-    """A 1U Antenna Driver, the house's SDL crossover. Its receiver takes the dump the system-call bridge hands it
-    and sends keys, mouse and both pads on their wires; its transmitter carries the video mixer's one window wire
-    out to SDL. Nothing else in the house touches SDL."""
+    """The 1U in-game wireless video transmitter driving the workshop dipole."""
     identity="antenna-driver"
-    case,(_,y),face=rack_chassis(identity,"Antenna Driver","The house's SDL link: receives input, transmits video.",
+    case,(_,y),face=rack_chassis(identity,"Antenna Driver","The house's in-game wireless programme transmitter.",
                                 units=1,depth=.12,rated_w=2.,cooling="passive")
-    receiver=pcb.Chip("receiver","nodus",(pcb.Pin("dump","in",SDL_DUMP),pcb.Pin("keyboard","out",HELD_KEYS),
-                                          pcb.Pin("mouse","out",MOUSE_HAND),pcb.Pin("pad_1","out",GAMEPAD),
-                                          pcb.Pin("pad_2","out",GAMEPAD)),
-                      source="nodus.studio.sdl.input")
-    transmitter=pcb.Chip("transmitter","nodus",(pcb.Pin("video","in",WINDOW_VIDEO),
-                                                pcb.Pin("sdl_video","out",WINDOW_VIDEO)),
-                         source="nodus.studio.sdl.transmitter")
-    circuit=pcb.Machine(identity,[pcb.Board("driver",[receiver,transmitter])],[
-        pcb.Connector("Antenna","receiver.dump",kind="radio"),
-        pcb.Connector("Game I/O keyboard","receiver.keyboard",kind="controller"),
-        pcb.Connector("Game I/O mouse","receiver.mouse",kind="controller"),
-        pcb.Connector("Joystick Reader pad 1","receiver.pad_1",kind="controller"),
-        pcb.Connector("Joystick Reader pad 2","receiver.pad_2",kind="controller"),
-        pcb.Connector("Video mixer","transmitter.video",kind="dvi"),
-        pcb.Connector("Antenna out","transmitter.sdl_video",kind="radio")])
+    radio=pcb.Chip("broadcast","nodus",(pcb.Pin("video","in",WINDOW_VIDEO),
+                    pcb.Pin("radio_video","out",WINDOW_VIDEO)),source="radio_broadcast")
+    circuit=pcb.Machine(identity,[pcb.Board("driver",[radio])],[
+        pcb.Connector("Programme video","broadcast.video",kind="dvi"),
+        pcb.Connector("Mast","broadcast.radio_video",kind="radio")])
     case.parts.append(_box(f"{identity}.board",(-.14,y-.016,-.07),(.14,y-.013,.030),"fr4-laminate",
                            role="circuit-board",pcb_machine=asdict(circuit),antenna_driver_board=True))
     # The coax jack on the back: its feed line runs up to the wood shop mast (pirate_radio_rack, yard_workshops).
@@ -114,6 +130,33 @@ def antenna_driver():
         case.parts.append(_box(f"{identity}.lamp_{index}",(x-.004,y-.014,face),(x+.004,y-.006,face+.003),
                                f"cable-band-{color}"))
     return case
+
+
+def satellite_circuit(kind):
+    """Pin contracts of the workshop's two separate physical terminals."""
+    if kind=="av":
+        receiver=pcb.Chip("receiver","nodus",(pcb.Pin("dump","in",SDL_DUMP),pcb.Pin("keyboard","out",HELD_KEYS),
+            pcb.Pin("mouse","out",MOUSE_HAND),pcb.Pin("pad_1","out",GAMEPAD),pcb.Pin("pad_2","out",GAMEPAD)),
+            source="nodus.studio.sdl.input")
+        transmitter=pcb.Chip("transmitter","nodus",(pcb.Pin("video","in",WINDOW_VIDEO),
+            pcb.Pin("sdl_video","out",WINDOW_VIDEO)),source="nodus.studio.sdl.transmitter")
+        return pcb.Machine("av-dish",[pcb.Board("terminal",[receiver,transmitter])],[
+            pcb.Connector("Satellite RX","receiver.dump",kind="radio"),
+            pcb.Connector("Satellite TX","transmitter.sdl_video",kind="radio"),
+            pcb.Connector("Window video","transmitter.video",kind="dvi")])
+    if kind!="data":
+        raise ValueError(f"Unknown satellite terminal {kind!r}")
+    signals=(("map_order",15,"MapOrder"),("decision",3,"JourneyRequest"),
+             ("result",7,"RemoteDecisionResult"),("progress",4,"VcrReceipt"),
+             ("bake_camera",8,"RecordedCameraPose"),("geometry",1,"geometry tensor handle"),
+             ("playback_presented",13,"PlaybackPresented"))
+    pins=tuple(pcb.Pin(name+suffix,direction,pcb.Signal("i64",width,1,60.,meaning))
+               for name,width,meaning in signals for suffix,direction in (("_in","in"),("_out","out")))
+    router=pcb.Chip("relay","nodus",pins,source="data_dish")
+    return pcb.Machine("data-dish",[pcb.Board("terminal",[router])],[
+        pcb.Connector("Satellite data RX","relay.map_order_in",kind="radio"),
+        pcb.Connector("Satellite data TX","relay.geometry_out",kind="radio"),
+        pcb.Connector("Playback events","relay.playback_presented_in",kind="rj45")])
 
 
 def linear_amp():
@@ -140,13 +183,13 @@ def linear_amp():
 
 
 def pirate_radio_rack():
-    """The wood shop's open radio rack: the Antenna Driver, the house's SDL link, over a finned linear amp, rigged
+    """The wood shop's open radio rack: the Antenna Driver, the house's wireless programme transmitter, over a finned linear amp, rigged
     like a pirate station. Its coax runs out the wall to the mast beside the shop."""
     import crt_bench
 
     rows=[[("linear_amp",linear_amp())],[("antenna_driver",antenna_driver())]]
     return crt_bench.racked_bench("woodshop-radio-rack","Woodshop radio rack",
-                                  "The house's SDL link, rigged like a pirate radio station.",8,rows,[],
+                                  "In-game A/V broadcast, rigged like a pirate radio station.",8,rows,[],
                                   rack_style="open",keep_order=True,aux_strips=("wall",),
                                   aux_loads={"antenna_driver":0,"linear_amp":0})
 

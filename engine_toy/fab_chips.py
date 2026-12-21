@@ -111,7 +111,7 @@ def fabricator_jobs_row(drive, manifest, period_s, request, reply, circuit=False
 
 
 def fabricator_pickup_row(drive, manifest, period_s, pickup_after, pickup_revision, request, reply, take, circuit_request,
-                          stock_request, stock_reply):
+                          stock_request, stock_reply, stock_arrivals=None):
     """Expose one finished workpiece and acknowledge custody of its exact revision."""
     stock = list(_mail(stock_request))
     status,completed,request,reply = fabricator_jobs_row(drive,manifest,period_s,request,reply,circuit_request,bool(stock))
@@ -145,10 +145,21 @@ def fabricator_pickup_row(drive, manifest, period_s, pickup_after, pickup_revisi
     plan = _panel_jobs.sheet_plan if _panel_jobs is not None else ""
     pcbs = _panel_jobs.pcb_plan if _panel_jobs is not None else ""
     harnesses = _panel_jobs.harness_plan if _panel_jobs is not None else ""
-    return (status,completed,number,pack("identity",96),pack("name",128),pack("fabrication_key",65),
+    result = (status,completed,number,pack("identity",96),pack("name",128),pack("fabrication_key",65),
             taken,order.encode().ljust(65,b"\0"),plan.encode().ljust(2048,b"\0"),
             pcbs.encode().ljust(8192,b"\0"),harnesses.encode().ljust(32768,b"\0"),request,reply,0,0,
             bytes(len(stock_request)),stock_reply)
+    if stock_arrivals is None:    # The original order-card pinout.
+        return result
+    # During backpressure the existing field_mail leaves the packet in its state field.
+    # Offer one full record only when that slot has been drained.
+    if _panel_jobs is not None and _panel_jobs.stock_received and not stock_arrivals.rstrip(b"\0"):
+        from house_stock import arrival_mail
+        packet = arrival_mail(_panel_jobs.stock_received[0])
+        if len(packet) < len(stock_arrivals):
+            stock_arrivals = packet.ljust(len(stock_arrivals), b"\0")
+            _panel_jobs.stock_received.pop(0)
+    return (*result, stock_arrivals)
 
 
 def _lanes(x):
@@ -846,8 +857,11 @@ def sheet_motion_machine(name, axes, *, panel=False) -> pcb.Machine:
     homing_signals = {"seek","switch","homed","seeking","backing","found","fine"}
     motion.pins = tuple(pin for pin in motion.pins if pin.name not in homing_signals) + (pcb.Pin("period_s","in",CTRL),)
     memory = pcb.memory_chip("jobmem",**JOBMEM)
+    if panel and name == "sheet-cutter":
+        memory.source = "sheet_job_memory"
     machine = pcb.Machine(name,[pcb.Board("motion",[motion,memory])])
     if panel:
+        motion.settings.update(xtal=True, clock="16 MHz")
         cutter = name == "sheet-cutter"
         motion.source = "fab_chips:sheet_cutter_cycle" if cutter else "fab_chips:sheet_cycle"
         count = LANES(len(SHEET_JOBS)) if cutter else CTRL
@@ -869,6 +883,7 @@ def printer_machine(*, panel=False, networked=False) -> pcb.Machine:
     memory = pcb.memory_chip("jobmem","flash",1024*1024,part="W25Q80BV carrier")
     if panel:
         name = "filament-printer"
+        memory.source = "sheet_job_memory"
         machine = sheet_motion_machine(name,3,panel=True)
         machine.boards[0].chips[1] = memory
         motion = machine.chips()["motion"]

@@ -396,7 +396,7 @@ def assemble_rooms(placements):
 
 
 def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0, irrigation_plot=None,
-                basement_cuts=(), heave_receivers=None, studio_extension=None):
+                basement_cuts=(), heave_receivers=None, studio_extension=None, freight_shaft=None):
     """Place grade-height lawns around the footprint and across its rear recesses."""
     x0,x1,z0,z1=bounds
     a,b,c,d=site
@@ -462,6 +462,22 @@ def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0
         if not any(part.attributes.get("irrigation_zone") for part in m.parts):
             raise ValueError("The garden shed needs a clear irrigation plot")
         drained = lawn
+    # The elevator's sidewalk doors are the grade surface over its open shaft.
+    # Subdivide both turf and subsoil around the shaft before terrain tiling.
+    if freight_shaft is not None:
+        cut_x0, cut_x1, cut_z0, cut_z1 = freight_shaft
+        opened = []
+        for name,left,right,back,face in drained:
+            xlo,xhi = max(left,cut_x0),min(right,cut_x1)
+            zlo,zhi = max(back,cut_z0),min(face,cut_z1)
+            if xlo>=xhi or zlo>=zhi:
+                opened.append((name,left,right,back,face))
+                continue
+            opened.extend((f"{name}_{edge}",u,v,p,q) for edge,u,v,p,q in (
+                ("shaft_w",left,xlo,back,face),("shaft_e",xhi,right,back,face),
+                ("shaft_n",xlo,xhi,back,zlo),("shaft_s",xlo,xhi,zhi,face))
+                if u<v and p<q)
+        drained = opened
     heave = tuple(surface_heave(basement_cuts,heave_receivers or {},[part[1:] for part in drained]))
     for name,left,right,back,face in drained:
         tiles = list(raise_tiles(yard_tiles(left,right,back,face,terrain_brushes,erosion_passes),heave))
@@ -511,6 +527,7 @@ def basement_footprints(plan):
 def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet_panels=None,studio_front=None):
     """Kitchen, living room, garage and a paired bedroom floor over the living area."""
     from garage_engine_shop import garage_engine_shop
+    from game_reloader import reloader_station
     from garage_machine_tools import cnc_5axis, toolroom_lathe
     plan=HousePlan() if plan is None else plan
     kitchen_width,living_width,bay_width,garage_width=(
@@ -609,8 +626,13 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
             raise ValueError("The private garden needs clear space around both shed doors")
         shed_placement = (Placement("garden_shed", garden_shed(wall_programmer=plan.garden_programmer=="wall",
                             slots=plan.garden_slots,populated=plan.garden_cards), (x,GRADE,z)),)
+    freight_shaft = None
+    if plan.finish_basement:
+        from freight_access import SHAFT_X, SHAFT_Z
+        freight_shaft=(basement_x+SHAFT_X[0],basement_x+SHAFT_X[1],min(SHAFT_Z),max(SHAFT_Z))
+    freight_apron_x=(freight_shaft[0]-1.50,freight_shaft[1]+1.50) if freight_shaft else None
     courtyards=gardens(lot,grounds,street_path_x,facade_z,deck,drive_outer_x,shed_xz=shed_xz,
-                       arbor_back=garage_front(plan,entry_x))
+                       arbor_back=garage_front(plan,entry_x),freight_apron_x=freight_apron_x)
     from yard_workshops import workshops
     yard_buildings=workshops(lot,grounds,GRADE,courtyards)
     piled_front=max([lab_face,*[cut["footprint_m"][3] for cut in plan.basement_cuts if cut["region"]=="lab-front"]])
@@ -621,7 +643,7 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
     site=yard_ground(grounds,lot,deck,courtyards.document["pond_xz_m"],
                      terrain_brushes=plan.terrain_brushes,erosion_passes=plan.terrain_erosion_passes,
                      irrigation_plot=(x + WIDTH + .7, z) if shed_xz is not None else None,
-                     basement_cuts=plan.basement_cuts,heave_receivers=receivers,
+                     basement_cuts=plan.basement_cuts,heave_receivers=receivers,freight_shaft=freight_shaft,
                      studio_extension=(CUTAWAY_DIVIDER,office_x,studio_front) if studio_front else None)
     if plan.finish_basement:
         regions = plan.subsurface_map(receivers)
@@ -704,7 +726,8 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         Placement("garage",garage(garage_width,height=room_height,front=bay_front,door_pose=garage_pose,
                   window=plan.window("garage_rear"),interfaces=("west",),section_front=True,
                   service_pit=pit_bounds(garage_width) if plan.finish_basement else None,
-                  furnishings=(Placement("engine_shop",garage_engine_shop(garage_width),(0,0,0)),)
+                  furnishings=(Placement("engine_shop",garage_engine_shop(garage_width),(0,0,0)),
+                              Placement("game_reloader",reloader_station(),(garage_width*.38,0,-3.10)))
                   + ((Placement("dyno",dyno_train(garage_width),(0,0,0)),) if plan.finish_basement else ())
                   + ((Placement("cnc_5axis",cnc_5axis(),(1.35,0,bay_front-1.15)),
                       Placement("toolroom_lathe",toolroom_lathe(),(garage_width-1.53,0,bay_front-.45)),

@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from math import atan2, cos, hypot, isfinite, pi, radians, sin
+from random import Random
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 import fab_chips
@@ -163,6 +164,7 @@ class FormedCover:
     blank: CutSheet
     bending_s: float
     parts: tuple[MachinePart, ...]
+    cracked_bends: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -757,6 +759,55 @@ def _panel_part(identity, blank):
                                    "panel_thickness_m":pattern.thickness_m})
 
 
+def cracked_cover(patterns, blank, failed):
+    """Release the broken blank as separate sheet pieces along the failed folds.
+
+    The blank's transverse return tabs extend from the rear edge; its other
+    folds run across the body. Work in developed coordinates so the fragments
+    retain the original cutouts and drilled holes, including detached tabs.
+    """
+    from mesh_primitives import _clip_vertical
+
+    pattern = blank.pattern
+    outline = list(pattern.outline_m)
+    fragments = []
+    body_bends = len(pattern.bends) - len(patterns.cover_returns)
+    for index in failed:
+        if index < body_bends:
+            continue
+        tab = patterns.cover_returns[index - body_bends]
+        line = pattern.bends[index].line_m[0][1]
+        outline = [(x, line if x in (tab.a, tab.b) and y == tab.free_edge else y) for x,y in outline]
+        fragments.append(_rect(tab.a,line,tab.b,tab.free_edge))
+    body = [np.asarray(point) for point in outline]
+    boundaries = sorted(pattern.bends[index].line_m[0][0] for index in failed if index < body_bends)
+    edges = [-float("inf"),*boundaries,float("inf")]
+    for left,right in zip(edges,edges[1:]):
+        polygon = _clip_vertical(_clip_vertical(body,left,1),right,-1)
+        fragments.append(tuple(tuple(point) for point in polygon))
+
+    pieces = []
+    for index,polygon in enumerate(fragments):
+        # The developed design keeps its holes and windows clear of each fold.
+        cutouts = tuple(cut for cut in pattern.cutouts_m if _inside(cut[0],polygon))
+        drills = []
+        passes = []
+        for cut in blank.spindle_passes:
+            if cut.operation != "drill":
+                continue
+            hole = pattern.drills[cut.hole]
+            if _inside(hole.center_m,polygon):
+                passes.append(SpindlePass(len(drills),cut.tool_id,cut.operation,cut.depth_m,cut.feed_m_s))
+                drills.append(hole)
+        fragment = Pattern(f"{pattern.part}.fragment-{index+1}",pattern.material,pattern.thickness_m,
+                           polygon,cutouts,tuple(drills))
+        piece = _panel_part("cracked",CutSheet(fragment,blank.cycle_s,tuple(passes)))
+        piece.part_role = "cracked-sheet"
+        piece.attributes["cracked_bends"] = list(failed)
+        pieces.append(piece)
+    return tuple(pieces)
+
+
 class _SheetMotionCard:
     """The placed motion PCB, its tape allocations and its step state."""
 
@@ -917,10 +968,16 @@ class SheetMetalShop:
             return
         identity,seconds = self._forming
         key,patterns,blank = self._cut[identity]
-        parts = bent_cover(patterns,blank)
+        from material_physics import bend_crack_probability
+
+        rng = Random(identity)
+        failed = tuple(index for index,bend in enumerate(blank.pattern.bends)
+                       if rng.random() < bend_crack_probability(blank.pattern.material,
+                                                               blank.pattern.thickness_m,bend.inside_radius_m))
+        parts = cracked_cover(patterns,blank,failed) if failed else bent_cover(patterns,blank)
         for part in parts:
             part.identity = f"{identity}/{part.identity}"
-        self._ready[identity] = FormedCover(identity,key,blank,seconds,parts)
+        self._ready[identity] = FormedCover(identity,key,blank,seconds,parts,failed)
         del self._cut[identity]
         self._forming = None
 
@@ -953,9 +1010,13 @@ class SheetMetalShop:
 
         piece = self._ready[identity]
         properties = [("material",piece.blank.pattern.material)]
+        label = piece.blank.pattern.part
+        if isinstance(piece,FormedCover) and piece.cracked_bends:
+            label = f"{label} (cracked)"
+            properties.append(("defect","cracked-bends:" + ",".join(str(i+1) for i in piece.cracked_bends)))
         if isinstance(piece,CutPanel) and piece.fabrication_key:
             properties.append(("fabrication_key",piece.fabrication_key))
-        carried = inventory.add(InventoryItem(f"held:{identity}",piece.identity,piece.blank.pattern.part,
+        carried = inventory.add(InventoryItem(f"held:{identity}",piece.identity,label,
                                               properties=tuple(properties)))
         self._collected[identity] = piece
         del self._ready[identity]

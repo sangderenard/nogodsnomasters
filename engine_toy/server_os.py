@@ -653,6 +653,13 @@ class PanelJobController:
         self.mail = None
         self.mail_order = 0
         self.dispatched_parcels = {}
+        # The mill certificates are recoverable from the office's paid order book even if a
+        # canvas is loaded after the card was interrupted. The cabinet refuses duplicate heats.
+        import office_store
+        raw_orders = [order for order in office_store.load_orders() if order.get("kind") == "raw stock"]
+        self.stock_received = [record for order in raw_orders for record in order.get("stock_records", ())]
+        self.mail_order = max((int(order["owner"].rsplit(" ", 1)[-1]) for order in raw_orders
+                               if order["owner"].rsplit(" ", 1)[-1].isdigit()), default=0)
 
     def stock_command(self, command):
         """Fulfil office orders and receive dispatched parcels at this rack's placed bins."""
@@ -712,9 +719,12 @@ class PanelJobController:
                 # for the records cabinet's intake.
                 import house_stock, office_store
                 number = self.mail_order+1
-                office_store.buy_stock({key:int(quantity)},str(number))
-                self.mail,records = house_stock.deliver_stock_order(self.mail,str(number),{key:int(quantity)})
-                self.stock_received = [*getattr(self,"stock_received",[]),*records]
+                lines = {key:int(quantity)}
+                mail, records = house_stock.deliver_stock_order(self.mail, str(number), lines,
+                                                               received=self.server.bus.clock)
+                office_store.buy_stock(lines, str(number), stock_records=records)
+                self.mail = mail
+                self.stock_received.extend(records)
                 self.mail_order = number
                 return f"OK Stock order {number} delivered to the office mail tray, heat {records[0]['heat']}"
             case "order",[key,quantity]:

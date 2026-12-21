@@ -526,6 +526,9 @@ def python_ports(chip: Chip):
     ins = [q for p in chip.pins if p.direction == "in" for q in expand(p)]
     ins += [q for p in chip.pins if p.direction == "state" for q in expand(p)]
     for key, value in chip.settings.items():
+        # The fitted oscillator and its marking belong to the board netlist.
+        if chip.settings.get("xtal") is True and key in ("xtal", "clock"):
+            continue
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             raise ValueError(f"chip {chip.name!r}: setting {key!r} is not a number; a Python row's settings are "
                              f"scalar input ports")

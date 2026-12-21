@@ -142,17 +142,19 @@ def roof_weather_station(roof, grade):
     end = center - np.sign(slope[2])*slope*roof["body_half_extent_m"][2]
     x, y, z = end - .07*across
     floor = y-.04
-    deck = _box("roof-weather-station.landing", (x-.64,floor-.10,z-1.30), (x+.64,floor,z+.08),
+    # Leave a climbable approach behind the garden divider, with the deck
+    # reaching the top of the ladder while leaving the centre unobstructed.
+    deck = _box("roof-weather-station.landing", (x-.64,floor-.10,z-1.84), (x+.64,floor,z+.08),
                 "galvanized-steel", role="pv-service-platform", service_platform=True)
     machine.parts.append(deck)
-    ladder_z = z-1.39
+    ladder_z = z-1.91
     for side in (-1,1):
         edge = x+side*.37
         machine.parts.append(cbin._tube(f"roof-weather-station.ladder_rail_{side}",
                              [(edge,grade,ladder_z),(edge,floor+1.0,ladder_z)],.028,
                              "galvanized-steel",role="service-ladder"))
         machine.parts.append(cbin._tube(f"roof-weather-station.guard_{side}",
-                             [(x+side*.60,floor,z-1.23),(x+side*.60,floor+.90,z-1.23),
+                             [(x+side*.60,floor,z-1.77),(x+side*.60,floor+.90,z-1.77),
                               (x+side*.60,floor+.90,z+.03),(x+side*.60,floor,z+.03)],
                              .024,"galvanized-steel",role="platform-guard"))
     for index,rung in enumerate(np.arange(grade+.26,floor+.03,.29)):
@@ -160,7 +162,7 @@ def roof_weather_station(roof, grade):
                              .018,"black-nylon",role="service-ladder-rung"))
     cabinet = _box("roof-weather-station.panel",(x-.25,floor+.72,z-.04),(x+.25,floor+1.26,z+.10),
                    "galvanized-steel",role="roof-weather-panel",garden_control="weather",card_slots=4,
-                   climb_from=[x,grade+1.65,ladder_z-.33],climb_to=[x,floor+1.65,z-.61],
+                   climb_from=[x,grade+1.65,ladder_z-.33],climb_to=[x,floor+1.65,z-1.44],
                    climb_target=[x,grade+1.30,ladder_z])
     machine.parts.append(cabinet)
     for slot, stage in enumerate(STAGES):

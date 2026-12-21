@@ -1,5 +1,7 @@
 """HAL's open card shelf. A source is selected by its physical panel input."""
 from dataclasses import asdict
+import os
+from pathlib import Path
 import numpy as np
 import cable_factory
 import connector_bin as cbin
@@ -24,6 +26,38 @@ BUS=pcb.Signal("i64",1,1,120.,"NN bus frame handle")
 BUTTON=pcb.Signal("i64",1,1,120.,"relative button event")
 
 
+def model_service_settings():
+    """The HAL shelf's saved model storage and process configuration.
+
+    Export from either the canonical workspace or its game authoring
+    checkout. These are installation locations and an account key, not
+    account credentials; selecting a model is a later explicit order.
+    """
+    workspace=Path(__file__).resolve().parents[1]
+    if workspace.parent.name=="repo-cache":
+        workspace=workspace.parent.parent
+    workspace=Path(os.environ.get("NODUS_HAL_WORKSPACE",workspace)).resolve()
+    state=workspace/"studio-game"/"data"/"hal"
+
+    def path(key, default):
+        value=Path(os.environ.get("NODUS_HAL_"+key,default))
+        return (workspace/value).resolve().as_posix()
+
+    state_directory=path("STATE_DIRECTORY",state)
+    return {
+        "python":path("PYTHON",workspace/"srv"/"python"/"python.exe"),
+        "runner":path("RUNNER",workspace/"turing"/"examples"/"meowdoku"/"deploy"/"hermes_agent.py"),
+        "llama":path("LLAMA",workspace/"srv"/"tools"/"llama-cpp"/"b12416"/"llama-server.exe"),
+        "model_directory":path("MODEL_DIRECTORY",workspace/"srv"/"state"/"models"),
+        "state_directory":state_directory,
+        "hermes_home":path("HERMES_HOME",Path(state_directory)/"hermes"),
+        "account":os.environ.get("NODUS_HAL_ACCOUNT","llama"),
+        "device":os.environ.get("NODUS_HAL_DEVICE","CUDA0"),
+        "port":int(os.environ.get("NODUS_HAL_PORT","11437")),
+        "context":int(os.environ.get("NODUS_HAL_CONTEXT","8192")),
+    }
+
+
 def chip_carrier():
     """The same external connector as the training assembly, with one socketed product."""
     chip=pcb.Chip("nn","nodus",tuple(pcb.Pin(name,flow,signal) for name,flow,signal in CARRIER_API),
@@ -36,6 +70,8 @@ def panel_board(manifest):
     pins=[pcb.Pin(s,"in",rest_chip.SIGNALS["i64"] if s=="ethernet" else BUS) for s in SOURCES]
     pins.extend([pcb.Pin("db25","out",BUS),pcb.Pin("sample","out",TENSORS),
                  pcb.Pin("prediction","in",TENSORS)])
+    supply=pcb.Signal("i32",1,1,120.,"HAL supply record")
+    pins.append(pcb.Pin("model_supply","out",supply))
     connectors=[pcb.Connector(s,"frame."+s,NAME+"."+s,"lc-duplex") for s in SOURCES if s!="ethernet"]
     connectors.append(pcb.Connector("net","phy.line",NAME+".net","rj45"))
     connectors.append(pcb.Connector("db25","frame.db25",NAME+".db25","db25"))
@@ -54,8 +90,14 @@ def panel_board(manifest):
             traces.append(pcb.Trace("frame."+pin,(driver+"."+channel,)))
     cpu=pcb.Chip("frame","nodus",tuple(pins),source="nodus.studio.hal.frame",
                  settings={"pinout":PINOUT,"key_order":SOURCES,"card_edge":CARRIER_EDGE})
+    model=pcb.Chip("model_service","nodus",(
+        pcb.Pin("supply","in",supply),
+        pcb.Pin("model_order","in",pcb.Signal("i64",26,1,120.,"HAL model order")),
+        pcb.Pin("model_status","out",pcb.Signal("i64",2,1,120.,"HAL model status"))),
+        source="hal_model_service")
+    traces.append(pcb.Trace("frame.model_supply",("model_service.supply",)))
     traces.append(pcb.Trace("rest.frames",("frame.ethernet",)))
-    return pcb.Machine(NAME,[pcb.Board("main",[cpu,*lamps],traces),rest_chip.network_board(manifest)],
+    return pcb.Machine(NAME,[pcb.Board("main",[cpu,model,*lamps],traces),rest_chip.network_board(manifest)],
         connectors,ribbons=[pcb.Ribbon("nic_link","network","main",4,carries={"rest.frames":2},ground=(1,4),
                                         part=NAME+".nic_link")])
 
@@ -103,7 +145,8 @@ def panel():
     front.attributes["rack"].pop("slides_m",None)
     design=panel_board(mesh.attributes["rest_manifest"])
     mesh.parts.append(_box(NAME+".main",(-.187,y-.046,z-.022),(.187,y+.046,z-.020),"fr4-laminate",
-                      role="circuit-board",pcb_machine=asdict(design),hal_source_table=True))
+                      role="circuit-board",pcb_machine=asdict(design),hal_source_table=True,
+                      hal_model_service=model_service_settings()))
     mesh.parts.append(_box(NAME+".mezzanine",(-.18,y-.033,-.20),(.127,y-.031,z-.023),
                       "fr4-laminate",role="circuit-board",nn_bus_pinout=PINOUT))
     db25(mesh,(-.139,y-.023,-.20))

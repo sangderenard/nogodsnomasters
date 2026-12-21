@@ -479,6 +479,16 @@ def _inventory_parts(nodes):
                           "position":node["reference_position"],"normal":[0,0,-1],"radius":.050,
                           "fabrication_key":card["revision"],"override_interface":card["interface"],
                           "override_card":True})
+        elif node.get("freight_lift_key"):
+            center = np.asarray(node["reference_position"])
+            members=[key for key in groups[scope] if key==name or key.startswith(name+".")]
+            low = np.min([np.asarray(nodes[key]["reference_position"])-nodes[key]["body_half_extent_m"]
+                          for key in members],axis=0)
+            high = np.max([np.asarray(nodes[key]["reference_position"])+nodes[key]["body_half_extent_m"]
+                           for key in members],axis=0)
+            parts.append({"part":name,"label":"Freight lift key","tool":False,"requires_tool":False,
+                          "members":members,"position":center.tolist(),"normal":[0,0,0],"radius":.095,
+                          "portable_bounds":[low.tolist(),high.tolist()]})
         elif label := node.get("portable_label"):
             rest, = (port["position"] for key in groups[scope] for port in nodes[key].get("ports", ())
                      if port["port_role"] == "portable-rest")
@@ -493,6 +503,7 @@ def _inventory_parts(nodes):
                           "members":groups[scope],"position":node["reference_position"],"normal":[0,0,0],
                           "rest_origin":rest,"radius":.16,"portable_bounds":[lower.tolist(),upper.tolist()],
                           "interaction_tool":node.get("interaction_tool",""),
+                          **({"game_item":node["game_item"]} if node.get("game_item") else {}),
                           **({"portable_wall":wall} if wall is not None else {})})
         elif node.get("tool_drive") == "phillips" and node.get("pickable"):
             group = name.rpartition("/")[0] + "/"
@@ -765,6 +776,12 @@ def _workpiece_inventory(nodes):
                                "output_recipe":node.get("pickup_recipe", ""),
                                "rest_origin":origin.tolist(),"position":(origin+[0,node["pickup_height"]+.018,0]).tolist(),
                                "normal":[0,1,0],"radius":.12})
+                if node.get("pickup_fragment") or node.get("sheet_mesh_capacity"):
+                    corners = np.asarray(node["panel_corners_m"])
+                    low,high = corners.min(axis=0),corners.max(axis=0)
+                    centre = np.asarray(node["reference_position"])+.5*(low+high)
+                    pieces[-1]["position"] = (centre+[0,node["pickup_height"]*.5,0]).tolist()
+                    pieces[-1]["radius"] = min(.12,.5*float(np.linalg.norm(high-low)))
                 if case_part := node.get("pickup_case_part"):
                     pieces[-1]["formed_wrapper"] = {"node":name,"case_part":case_part}
                 if capacity := node.get("sheet_mesh_capacity"):
@@ -1101,6 +1118,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     poses.update(node["identity"] for node in graph["nodes"]
                  if node.get("part_role") in {"pond-water","pond-jet","pond-float-ball","pond-floor"})
     poses.update(node["identity"] for node in graph["nodes"] if node.get("memory_bay") or node.get("ai_receiver"))
+    poses.update(node["identity"] for node in graph["nodes"]
+                 if node["identity"].startswith("freight_elevator/car/")
+                 or node["identity"].endswith(("freight-elevator-doors.leaf_w", "freight-elevator-doors.leaf_e")))
     # Exposed ground keeps its identity so the runtime can subdivide just the hit surface.
     poses.update(node["identity"] for node in graph["nodes"]
                  if node.get("part_role") in {"yard-grade","yard-soil"})
@@ -1351,7 +1371,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document["material_physics"] = {name: {**material_physics.profile(name), "studio": studio_materials.BRIDGE[name]["studio"]}
                                     for name in studio_materials.BRIDGE}
     import sheet_metal_parts
-    document["brake_wear"] = sheet_metal_parts.brake_wear_law()
+    brake_patterns,_,brake_stock,_,_ = sheet_metal_parts._tone_cover_recipe()
+    document["brake_wear"] = sheet_metal_parts.brake_wear_law(brake_stock.material,brake_stock.thickness_m,
+                                                            bends=brake_patterns.cover.bends)
     import house_stock
     cabinet = next((row[14] for row in placements if len(row) > 14 and row[14] and "records-cabinet." in row[14]), None)
     if cabinet:
@@ -1393,6 +1415,10 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         document["joystick_reader"]={"board":reader["identity"],"game_io_board":game_io_board}
     if driver := next((node for node in nodes.values() if node.get("antenna_driver_board")),None):
         document["antenna_driver"]={"board":driver["identity"]}
+    for kind in ("av","data"):
+        if dish := next((node for node in nodes.values() if node.get(kind+"_dish_board")),None):
+            document[kind+"_dish"]={"board":dish["identity"]}
+
     if clearance := next((node["identity"] for node in nodes.values() if node.get("edit_clearance")),None):
         document["edit_clearance"] = clearance
     from curtain_parts import export_curtain_poses
@@ -1413,6 +1439,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         keys={n["hal_key"]:{"part":key,"at":n["reference_position"],"mode":n["hal_mode"]}
               for key,n in nodes.items() if n.get("hal_key")}
         document["hal_panel"]={"board":panel,"lead":lead,"seat":seat,"sources":list(SOURCES),"keys":keys}
+        if model_service := nodes[panel].get("hal_model_service"):
+            document["hal_panel"]["model_service"] = model_service
     document["shop_controls"]={n["shop_action"]:n["reference_position"] for n in nodes.values() if n.get("shop_action")}
     document["source_handles"]={n["transfer_handle"]:n["reference_position"] for n in nodes.values() if n.get("transfer_handle")}
     if services:
@@ -1482,6 +1510,16 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if backbone := graph.get("mv_backbone"):
         # the estate's 12.47 kV backbone: the packager bakes it to its ports and compiles its solve
         document["mv_backbone"] = backbone
+    document["sodium_luminaires"] = [
+        {"group": node["identity"].rsplit("/", 1)[0], "profile": node["emitter"]["profile"],
+         "branch": node["light_branch"], "room": node["home_room"], "law": node["law"],
+         "sensor": nodes[node["identity"].rsplit("/", 1)[0]+"/photoresistor"]["reference_position"]}
+        for node in graph["nodes"] if node.get("emitter", {}).get("profile") == "sodium_vapor_hps"
+    ]
+    for lamp in document["sodium_luminaires"]:
+        if lamp["room"] not in walk["floor_surfaces"]:
+            raise ValueError(f"Unplaced sodium luminaire: {lamp['group']}")
+        document["geometry_group_rooms"][lamp["group"]]=lamp["room"]
     # Planned machines (planned_machine.py): each site's parts in place, clear blue, and the bill it takes; the makers
     # it needs that the house does not hold yet, with their own bills (planned_bill.MAKERS, plant_makers.DESIGNS).
     planned_sites = {}

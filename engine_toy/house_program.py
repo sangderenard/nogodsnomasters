@@ -93,6 +93,7 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
         from fabricator import bench_printer
         from house_compute import compute_rack
         from house_resident import resident_rack
+        from learning_rack import avatar_learning_rack
         from sheet_metal_parts import brake_station, cutting_station, tone_cover_for_pickup
         from starter_garage import build_loose_machine
         from starter_garage_catalogue import INVENTORY
@@ -111,11 +112,12 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
                Placement("bit_driver",build_loose_machine(driver,0),(bench_x-.10,.935,bench_z)),
                Placement("sheet_cutter",cutting_station(sheet_panels),(.68,0,lab_front-.58),yaw(math.pi)),
                Placement("sheet_brake",brake_station(tone_cover_for_pickup()),(1.72,0,lab_front-.58),yaw(math.pi)),
-               # The house holds only what the game needs to run and the player needs to build the rest
-               # (2026-12-19): the resident AI, the timing rack and the learning rack are designs to build, not placed.
-               Placement("resident_rack",resident_rack(power_drop=height,ai=False,geometry_filter_retrofit=any(
+               # The resident rack now includes its HAL panel and AI controls (2026-12-21).
+               Placement("resident_rack",resident_rack(power_drop=height,ai=True,geometry_filter_retrofit=any(
                    cut.workpiece.blank.pattern.part.startswith("geometry-filter.") for cut in sheet_panels or ())),
                    (resident_x,0,resident_z)),
+               Placement("avatar_rack",avatar_learning_rack(power_drop=height),
+                   ((resident_x+compute_x)*.5,0,resident_z)),
                Placement("compute_rack",compute_rack(power_drop=height),(compute_x,0,compute_z)),
                Placement("blueprint_machine",blueprint_machine(),(right*.52,0,lab_front-.64),yaw(math.pi)),
                Placement("ceiling_projector",ceiling_projector(),(right*.78,height,lab_front-3.21)),
@@ -129,7 +131,7 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
                   interfaces=("west",),rear_window="solid",section_front=True,
                   rear_entry=door_x,glass_entry=True,entry_open_deg=28 if sectioned else 0,
                   ceiling_aperture=pit,
-                  furnishings=(Placement("lab_bench",utility_workbench(),(1.22,0,1.22)),
+                  furnishings=(Placement("lab_bench",utility_workbench(),(1.22,0,-1.65)),
                                Placement("lab_freezer",cold_storage("chest-freezer"),(2.28,0,2.97)),
                                Placement("service_bay",glazed_bay(bay_x1-bay_x0,bay_front-divide,height,
                                          sectioned=sectioned,pan=(pa-bay_x0,pb-bay_x0,pc-divide,pd-divide)),
@@ -279,14 +281,17 @@ def office_furnishings(width,back,front):
 def wall_clock():
     from dataclasses import asdict
     import pcb
+    from game_io_parts import CLOCK_ORDER
 
     clock = _machine("wall-clock","House clock","Opens the house canvas and its timing controls.")
     position = pcb.Signal("i64", rate_hz=60., meaning="Player place index")
     seconds = pcb.Signal("f64", rate_hz=60., meaning="Room realtime")
     controller = pcb.Chip("clock", "nodus", (
         pcb.Pin("player_place", "in", position), pcb.Pin("room_realtime", "out", seconds),
+        pcb.Pin("orders", "in", CLOCK_ORDER),
     ), source="nodus.studio.house_clock")
-    circuit = pcb.Machine("house-clock", [pcb.Board("main", [controller])])
+    circuit = pcb.Machine("house-clock", [pcb.Board("main", [controller])],
+                          [pcb.Connector("Game world time","clock.orders",kind="clock-socket")])
     clock.parts.extend((
         _box("wall-clock.main", (-.054,-.042,.014), (.054,.042,.016),
              "fr4-laminate", role="circuit-board", pcb_machine=asdict(circuit)),

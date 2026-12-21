@@ -632,7 +632,7 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
                                if room.get("kind")!="outdoor"),*outside])
     feeders=panel_feeders(assignments)
     switched=[f for f in feeders if f["feed"]!="service"]
-    from mv_backbone import backbone
+    from mv_backbone import backbone, pole_lamp_placements
     estate,estate_edges,estate_record=backbone(document,grade)
     from fuel_service import fuel_service
     fuel,fuel_edges,fuel_record,_=fuel_service(document,grade)
@@ -797,7 +797,7 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
                      Placement("solar",panels,(0,0,0)),
                      Placement("electrical",power,(0,0,0)),Placement("outdoor_meter",utility_meter(),meter_pos,yaw(-math.pi/2)),
                      Placement("mv_backbone",estate,(0,0,0)),Placement("fuel",fuel,(0,0,0)),
-                     Placement("network_wiring",network,(0,0,0)),
+                     Placement("network_wiring",network,(0,0,0)),*pole_lamp_placements(grade),
                      branches))
     document["nodes"].extend(modules["nodes"])
     document["edges"].extend((*modules["edges"],*links,*air_links,*branch_links,*signal_links))
@@ -879,7 +879,10 @@ def install_home_services(document,*,grade,solar_travel_deg=14.):
         document["edges"].extend(placed["edges"])
         known|={n["identity"] for n in placed["nodes"]}
         for name,a,b,medium,extra in plant_edges:
-            document["edges"].append({"identity":f"cat-plant/{name}","a":f"cat_plant/{a}","b":f"cat_plant/{b}",
+            a,b=(endpoint if "/" in endpoint else f"cat_plant/{endpoint}" for endpoint in (a,b))
+            if a not in known or b not in known:
+                raise ValueError(f"The plant's {name} has an unplaced endpoint")
+            document["edges"].append({"identity":f"cat-plant/{name}","a":a,"b":b,
                                       "in_view":False,"circuit_identity":medium,**extra})
         for name,a,b,medium,extra in plant_external:
             if a not in known or b not in known:

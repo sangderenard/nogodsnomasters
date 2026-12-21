@@ -222,7 +222,7 @@ MARKING = {
 #: the product a fabricator's job makes, by the job's name on the machine's card (sheet motion cards' jobs)
 JOB_PRODUCT = {
     ("printer", "knob"): "printed/knob", ("printer", "bracket"): "printed/bracket",
-    ("cutter", "cover"): "sheet/cut-blank", ("cutter", "front"): "sheet/cut-blank", ("cutter", "rear"): "sheet/cut-blank",
+    ("cutter", "cover"): "sheet/cover-blank", ("cutter", "front"): "sheet/cut-blank", ("cutter", "rear"): "sheet/cut-blank",
     ("brake", "fold"): "sheet/folded-case",
     # a board of the fabricator server: the panel order card's count of finished boards (one count, both machines)
     ("etcher", "board"): "pcb/etched-board", ("assembler", "board"): "pcb/populated-board",

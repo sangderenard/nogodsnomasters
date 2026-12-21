@@ -145,6 +145,14 @@ def test_house_walk_uses_room_floors_thresholds_and_both_actual_flights():
 
     graph=studio_cutaway().document
     walk=house_walk(graph)
+    apron=next(entry for entry in walk["connections"] if entry["id"]=="freight_apron_path")
+    x=apron["threshold_m"][0]
+    walls=[box for box in walk["collision_boxes"] if "divider_center" in box["part"] and box["role"]=="garden-wall"]
+    assert len(walls)==2
+    for wall in walls:
+        center=np.asarray(wall["center_m"])
+        half=np.asarray(wall["half_extent_m"])@np.abs(wall["axes"])
+        assert center[0]+half[0]<=x-apron["clear_width_m"]/2+1e-6 or center[0]-half[0]>=x+apron["clear_width_m"]/2-1e-6
     assert walk["spawn"]["floor"]=="rear_path"
     assert {"bathroom","garage","bedroom_west","bedroom_east"} <= set(walk["floor_surfaces"])
     assert {entry["id"] for entry in walk["connections"] if entry["kind"]=="stair"} == {
