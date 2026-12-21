@@ -220,6 +220,9 @@ def avatar_learning_rack(*, power_drop=None):
             seed=28 + index,
         )
         unit = _unit(board, f"AVATAR {index}", "SURVIVAL VALUE / LEARNING", tall=True)
+        for part in unit.parts:
+            if part.attributes.get("pcb_machine") or part.attributes.get("nn_action"):
+                part.attributes["avatar_identity"]=identity
         rows.append([(f"avatar-{index}", unit)])
     return crt_bench.racked_bench("avatar-learning-rack", "Avatar learning rack",
                                  "Five independently trainable resident carriers.",

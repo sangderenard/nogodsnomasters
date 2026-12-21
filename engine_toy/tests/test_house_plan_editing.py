@@ -34,3 +34,17 @@ def test_thermal_erosion_conserves_material_and_edited_turf_has_collision():
     colliders = {collider["part"]: collider for collider in _collision_boxes(nodes)}
     assert edited.keys() <= colliders.keys()
     assert any(_surface(node)["polygon_m"][0][1] > .02 for node in edited.values())
+
+
+def test_garden_turf_belongs_to_the_authored_room_without_crossing_its_boundary():
+    rooms={"private_garden":{"bounds_xz_m":(-2,6,-2,-.8)},
+           "east_courtyard":{"bounds_xz_m":(4,6,-.8,4)}}
+    yard=yard_ground((0,4,0,4),(-2,6,-2,6),None,(50,50),garden_rooms=rooms)
+    nodes=yard.build_graph()["nodes"]
+    for room,bounds in ((name,record["bounds_xz_m"]) for name,record in rooms.items()):
+        pieces=[node for node in nodes if node.get("garden_zone")==room]
+        assert pieces
+        for piece in pieces:
+            polygon=np.asarray(_surface(piece)["polygon_m"])
+            assert np.min(polygon[:,0])>=bounds[0]-1e-8 and np.max(polygon[:,0])<=bounds[1]+1e-8
+            assert np.min(polygon[:,2])>=bounds[2]-1e-8 and np.max(polygon[:,2])<=bounds[3]+1e-8

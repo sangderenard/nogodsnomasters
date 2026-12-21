@@ -396,7 +396,8 @@ def assemble_rooms(placements):
 
 
 def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0, irrigation_plot=None,
-                basement_cuts=(), heave_receivers=None, studio_extension=None, freight_shaft=None):
+                basement_cuts=(), heave_receivers=None, studio_extension=None, freight_shaft=None,
+                garden_rooms=None, shed_bounds=None):
     """Place grade-height lawns around the footprint and across its rear recesses."""
     x0,x1,z0,z1=bounds
     a,b,c,d=site
@@ -479,6 +480,13 @@ def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0
                 if u<v and p<q)
         drained = opened
     heave = tuple(surface_heave(basement_cuts,heave_receivers or {},[part[1:] for part in drained]))
+    # The actual lawn is walkable support. Partition its authored solids at
+    # the garden room boundaries, so one turf piece never belongs to two map
+    # places. Preserve the extents removed for the pond and freight shaft.
+    zones={name:tuple(room["bounds_xz_m"]) for name,room in (garden_rooms or {}).items()
+           if name in {"private_garden","west_courtyard","east_courtyard","pond"}}
+    if shed_bounds is not None:zones["garden_shed"]=shed_bounds
+    ordered_zones=sorted(zones.items(),key=lambda item:(item[1][1]-item[1][0])*(item[1][3]-item[1][2]))
     for name,left,right,back,face in drained:
         tiles = list(raise_tiles(yard_tiles(left,right,back,face,terrain_brushes,erosion_passes),heave))
         for index, (x0, x1, z0, z1, rise) in enumerate(tiles):
@@ -486,11 +494,20 @@ def yard_ground(bounds, site, lab, pond, *, terrain_brushes=(), erosion_passes=0
             edited = len(tiles) != 1 or rise != 0
             attributes = {"edited_terrain": True} if edited or irrigation_plot is not None else {}
             bottom = rise - .023
-            m.parts.append(_box(f"house-site.{tile}_turf",(x0,bottom,z0),(x1,rise-.006,z1),
-                                "yard-turf",role="yard-grade",**attributes))
-            if not name.startswith("front") and name!="studio_front_recess":
-                m.parts.append(_box(f"house-site.{tile}_soil",(x0,min(-.18,bottom-.157),z0),
-                                    (x1,bottom,z1),"yard-subsoil",role="yard-soil"))
+            intersecting=[(zone,rect) for zone,rect in ordered_zones if x0<rect[1] and x1>rect[0] and z0<rect[3] and z1>rect[2]]
+            xs=sorted({x0,x1,*(x for _,rect in intersecting for x in rect[:2] if x0<x<x1)})
+            zs=sorted({z0,z1,*(z for _,rect in intersecting for z in rect[2:] if z0<z<z1)})
+            for i,(left_edge,right_edge) in enumerate(zip(xs,xs[1:])):
+                for j,(back_edge,front_edge) in enumerate(zip(zs,zs[1:])):
+                    piece=tile if len(xs)==len(zs)==2 else f"{tile}_room_{i}_{j}"
+                    cx,cz=(left_edge+right_edge)/2,(back_edge+front_edge)/2
+                    zone=next((zone for zone,rect in intersecting if rect[0]<=cx<=rect[1] and rect[2]<=cz<=rect[3]),None)
+                    owned={"garden_zone":zone} if zone in {"private_garden","west_courtyard","east_courtyard"} else {}
+                    m.parts.append(_box(f"house-site.{piece}_turf",(left_edge,bottom,back_edge),(right_edge,rise-.006,front_edge),
+                                        "yard-turf",role="yard-grade",**attributes,**owned))
+                    if not name.startswith("front") and name!="studio_front_recess":
+                        m.parts.append(_box(f"house-site.{piece}_soil",(left_edge,min(-.18,bottom-.157),back_edge),
+                                            (right_edge,bottom,front_edge),"yard-subsoil",role="yard-soil"))
     m.document={"lot_m":[[a,c],[b,c],[b,d],[a,d]],"grade_y_m":GRADE,
                 "lawn_bounds_m":[part[1:] for part in drained]}
     return m
@@ -640,11 +657,16 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
     east_bank=drive_outer_x+piled_right-grounds[1]
     receivers = {"lab-front":(basement_x,grounds[1],piled_front,min(lot[3],piled_front+3.)),
                  "garage-east":(east_bank,min(lot[1],east_bank+3.5),grounds[2],HOUSE_FRONT)}
+    shed_bounds=None
+    if shed_xz is not None:
+        from garden_shed import WIDTH as shed_width, DEPTH as shed_depth
+        shed_bounds=(shed_xz[0],shed_xz[0]+shed_width,shed_xz[1],shed_xz[1]+shed_depth)
     site=yard_ground(grounds,lot,deck,courtyards.document["pond_xz_m"],
                      terrain_brushes=plan.terrain_brushes,erosion_passes=plan.terrain_erosion_passes,
                      irrigation_plot=(x + WIDTH + .7, z) if shed_xz is not None else None,
                      basement_cuts=plan.basement_cuts,heave_receivers=receivers,freight_shaft=freight_shaft,
-                     studio_extension=(CUTAWAY_DIVIDER,office_x,studio_front) if studio_front else None)
+                     studio_extension=(CUTAWAY_DIVIDER,office_x,studio_front) if studio_front else None,
+                     garden_rooms=courtyards.document["rooms"],shed_bounds=shed_bounds)
     if plan.finish_basement:
         regions = plan.subsurface_map(receivers)
         regions["lab-front"]["underground_bounds_m"] = (basement_x,grounds[1],lab_face,lot[3])

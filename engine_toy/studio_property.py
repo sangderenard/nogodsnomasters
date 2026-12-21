@@ -1428,9 +1428,13 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document["rest_work"] = [edge for edge in graph["edges"] if edge.get("rest_work")]
     document["cabinet_doors"] = cabinet_doors
     document["inventory_parts"] = inventory_parts
-    actions = {node["nn_action"]:node["reference_position"] for node in nodes.values() if node.get("nn_action")}
+    # The workshop carrier and individual avatar carriers have different
+    # programs. The workshop's existing front-panel contract is a single rack.
+    workshop_actions = {name:node for name,node in nodes.items()
+                        if node.get("nn_action") and not node.get("avatar_identity")}
+    actions = {node["nn_action"]:node["reference_position"] for node in workshop_actions.values()}
     if actions:
-        owner, = (name for name,node in nodes.items() if node.get("nn_action")=="learn")
+        owner, = (name for name,node in workshop_actions.items() if node.get("nn_action")=="learn")
         document["learning_rack"] = {"owner":owner.rsplit(".",1)[0], "actions":actions}
     if panel := next((key for key,n in nodes.items() if n.get("hal_source_table")),None):
         from hal_panel import SOURCES
@@ -1815,6 +1819,31 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         document["map_occupants"] = [{"identity": "Player", "eye_m": eye, "room": spawn, "local_player": True},
                                      {"identity": "Resident", "eye_m": document["resident"]["spawn_eye_m"],
                                       "room": spawn}]
+        # Each physically authored learning carrier gets its own map occupant
+        # on the spawn room's actual support. The bake camera has no occupant.
+        identities=sorted({node["avatar_identity"] for node in graph["nodes"] if node.get("avatar_identity")})
+        if identities:
+            from house_walk import _supported
+            start=np.asarray(walk["spawn"]["position_m"],float)
+            occupied=[np.asarray(person["eye_m"],float)[[0,2]] for person in document["map_occupants"]]
+            candidates=sorted(((x,z) for x in range(-8,9) for z in range(-4,5)),key=lambda offset:(offset[0]**2+offset[1]**2,offset))
+            for identity in identities:
+                for dx,dz in candidates:
+                    foot=start+np.array([dx*.8,0.,dz*.8])
+                    support=_supported(walk["floor_surfaces"][spawn],foot)
+                    if support is None or any(np.linalg.norm(foot[[0,2]]-other)<.7 for other in occupied):continue
+                    blocked=False
+                    for box in walk["collision_boxes"]:
+                        center=np.asarray(box["center_m"]); half=np.asarray(box["half_extent_m"])
+                        radius=np.abs(np.asarray(box["axes"])).T@half
+                        if center[1]+radius[1]<=support+.202 or center[1]-radius[1]>=support+1.9:continue
+                        if np.all(np.abs(foot[[0,2]]-center[[0,2]])<radius[[0,2]]+.25):blocked=True;break
+                    if blocked:continue
+                    occupied.append(foot[[0,2]])
+                    document["map_occupants"].append({"identity":identity,"room":spawn,
+                        "eye_m":[float(foot[0]),float(support+1.65),float(foot[2])]})
+                    break
+                else:raise ValueError(f"No supported spawn in {spawn} for {identity}")
     projectors = [n for n in graph["nodes"] if n.get("display", {}).get("source") == "blueprint-projection"]
     if projectors and map_boards:
         from blueprint_reference import write_library
