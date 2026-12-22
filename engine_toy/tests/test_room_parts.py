@@ -165,7 +165,7 @@ def test_house_walk_uses_room_floors_thresholds_and_both_actual_flights():
     assert walk["spawn"]["floor"]=="rear_path"
     assert {"bathroom","garage","bedroom_west","bedroom_east"} <= set(walk["floor_surfaces"])
     assert {entry["id"] for entry in walk["connections"] if entry["kind"]=="stair"} == {
-        "basement_stair","bedroom_stair"}
+        "basement_stair","bedroom_stair","plant_stair_lower","plant_stair_upper"}
     garage=next(entry["door"] for entry in walk["connections"] if entry["id"]=="garage_yard")
     assert garage["current_pose"]=="open" and set(garage["hinges_xy_m"])=={"closed","vent","open"}
     assert any("garage_separation/frame/" in box["part"] for box in walk["collision_boxes"])
