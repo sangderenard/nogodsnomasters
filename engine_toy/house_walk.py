@@ -77,8 +77,8 @@ THRESHOLDS=(
 BASEMENT_THRESHOLDS=tuple((door,first,second,f"{door}/frame/",f"{door}/door/") for door,first,second in (
     ("rumpus_entry","laundry","rumpus_room"),("clinical_entry","rumpus_room","clinical_lab"),
     ("cellar_entry","rumpus_room","cellar"),
-))+(("bay_hall_entry","cellar","clinical_service_bay","clinical_lab/entry/","clinical_lab/entry/"),
-    ("bay_lab_entry","clinical_service_bay","clinical_lab","clinical_service_bay/door/","clinical_service_bay/door/"))
+))+(("bay_hall_entry","cellar","clinical_lab","clinical_lab/entry/","clinical_lab/entry/"),)
+BAY_LAB_THRESHOLD=("bay_lab_entry","clinical_service_bay","clinical_lab","clinical_service_bay/door/","clinical_service_bay/door/")
 FREIGHT_THRESHOLDS=(
     ("plant_stair_door","cellar","plant_stair_top","cellar/entry/",None),
     ("freight_stair_door","freight_hall","plant_stair_bottom","freight_hall/stair_door/frame/","freight_hall/stair_door/door/"),
@@ -200,8 +200,6 @@ def house_walk(graph):
     finished_basement="rumpus_room" in graph["rooms"]
     freight="freight_hall" in graph["rooms"]
     floor_parts={**FLOORS,**BASEMENT_FLOORS,**(FREIGHT_FLOORS if freight else {})} if finished_basement else FLOORS
-    if "clinical_service_bay" in graph["rooms"]:
-        floor_parts={**floor_parts,"clinical_service_bay":("clinical_service_bay/frame/dyno-service-bay.floor",)}
     segments=defaultdict(list)
     for node in nodes.values():
         if source:=node.get("trench_floor_piece"):
@@ -215,6 +213,11 @@ def house_walk(graph):
             floors.setdefault(zone,[]).append(_surface(node))
         if room:=node.get("opening_floor"):
             floors.setdefault("bright_studio" if room=="photo_studio" else room,[]).append(_surface(node))
+    if "clinical_service_bay" in graph["rooms"]:
+        # Append new places after all existing rooms so their saved archive
+        # room ordinals, including the garden, retain their identities.
+        part="clinical_service_bay/frame/dyno-service-bay.floor"
+        floors["clinical_service_bay"]=[_surface(node) for node in (nodes[part],*segments[part])]
     if any(not surfaces for surfaces in floors.values()):
         missing=[name for name,surfaces in floors.items() if not surfaces]
         raise ValueError(f"The walk map requires these floors: {', '.join(missing)}")
@@ -244,8 +247,7 @@ def house_walk(graph):
                 return
         raise ValueError(f"{name}: its two approaches need floor support")
 
-    for name,a,b,prefix,leaf in (*THRESHOLDS,*(BASEMENT_THRESHOLDS if finished_basement else ()),
-                                 *(FREIGHT_THRESHOLDS if finished_basement and freight else ())):
+    def threshold_link(name,a,b,prefix,leaf):
         port=_port(nodes,prefix)
         normal=np.asarray(port["direction"])
         seat=port["port_role"]=="door-frame-seat"
@@ -254,6 +256,12 @@ def house_walk(graph):
         framed=seat or leaf is not None
         link(name,a,b,middle,normal,2*float(port["radius_m"])-(.058 if framed else 0.),
              2.147 if framed else 2.18,door=_door_data(nodes,leaf))
+
+    for name,a,b,prefix,leaf in (*THRESHOLDS,*(BASEMENT_THRESHOLDS if finished_basement else ()),
+                                 *(FREIGHT_THRESHOLDS if finished_basement and freight else ())):
+        if name=="bay_hall_entry" and "clinical_service_bay" in floors:
+            b="clinical_service_bay"
+        threshold_link(name,a,b,prefix,leaf)
     collisions=list(_collision_boxes(nodes))
     for opening in graph.get("room_openings",()):
         name=opening["id"]
@@ -401,6 +409,10 @@ def house_walk(graph):
         links.append({"id":name,"kind":"stair","from":a,"to":b,
                       "path_m":[bottom.tolist(),*centers.tolist(),top.tolist()],"treads":surfaces,
                       "risers":[identity for identity in nodes if identity.startswith(riser_prefix)]})
+
+    # Keep every existing portal ordinal stable for the stored traversals.
+    if "clinical_service_bay" in floors:
+        threshold_link(*BAY_LAB_THRESHOLD)
 
     reached={"rear_path"}
     while True:
