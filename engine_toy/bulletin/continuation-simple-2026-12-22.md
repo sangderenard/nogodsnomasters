@@ -297,7 +297,7 @@ Read this before sections 1-6. Where the two disagree, this part is newer.
 
 ## D. Code written this session (Nodus)
 
-**Status: written, not yet proven.** When this was committed the first compile was still running: read `studio-game/logs/graph-policy-build.log`. Treat all of it as untested until step E1 passes. The changes are uncommitted in the `nodus/` working tree, and saved as a commit on the local branch `wip/graph-policy-2026-12-22`. The batching in E2 and E3 is designed but **not written**.
+**Status:** committed as Nodus `9cb6642` (local); compiled; `hook_settings_test` passes (0 failures) and `test_thread_manager_free` still passes, so step E1 is done. On the test's small graph one change takes 0.5 us and an unchanged whole-graph apply 1.4 us; the house's 929 tables are not measured. Not covered by a test: clock 1 and own-period clocks, tree wires, nested canvases, saving and loading `MODULE_FREE_CLOCK`. The projector row and `build_offices.cpp` changes are **not compiled**. Nothing is in the running house. The batching in E2 and E3 is designed but **not written**.
 
 - **`include/graph_policy.h`** (new): fixed-width records for tables (mode, skip, paused, clock) and paths (keep, on_change, empty, plugged). `-2` leaves a setting alone. `current` answers the whole graph in the same shape `apply` takes.
 - **`SetGraphPolicy` = hook op 12** on the root canvas, and `nodus_headless_graph_policy` for a host between ticks. In `src/headless/nodus_headless_abi.cpp`: `PolicyTopology`, `run_graph_policy`, `revert_policy`, `expire_policy_trial`.
