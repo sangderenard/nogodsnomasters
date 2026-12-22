@@ -60,7 +60,8 @@ def living_map(graph, walk):
     """Project the house rooms and named crossings into Living Data's layout layer."""
     return {"schema": "abstract-ui-div-map-v0",
             "identity": graph["identity"], "kind": "map", "name": graph["label"],
-            "regions": [{"identity": room, "kind": "room", "name": room.replace("_", " "), "buildings": []}
+            "regions": [{"identity": room, "kind": "room", "name": room.replace("_", " "), "buildings": [],
+                         **({"parent": parent} if (parent := walk["room_contracts"][room]["parent"]) in walk["floor_surfaces"] else {})}
                         for room in walk["floor_surfaces"]],
             "tracks": [{"source": link["from"], "target": link["to"], "relationship": link["id"]}
                        for link in walk["connections"]]}

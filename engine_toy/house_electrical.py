@@ -73,7 +73,7 @@ def distribution(rooms):
     for key in rooms:
         if key in ("barn","woodshop"):
             panel = key+"-panel"
-        elif key == "clinical_lab":
+        elif key in ("clinical_lab","clinical_service_bay"):
             panel = "clinical-panel"
         else:
             panel = "studio-panel" if key in UTILITY_ROOMS or key=="bedroom_stairwell" else "house-branch-panel"

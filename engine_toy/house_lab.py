@@ -1,6 +1,6 @@
 """Placed Machine Sim lab machines and the shared garage / lab service opening."""
 import connector_bin as cbin
-from house_parts import room_light
+from house_parts import room_light, service_floor
 from light_table_parts import _machine
 from light_table_scene import Placement, compose
 from modular_assembly import AssembledMachine
@@ -58,6 +58,7 @@ def glazed_bay(width,depth,height,*,sectioned=False,pan=None):
     """Glass walls on three sides; the room's own rear wall closes the fourth and carries the hall door.
     `pan` is the drip footprint (x0, x1, z0, z1) under the pit, in the bay's frame."""
     frame=_machine("dyno-service-bay","Glazed maintenance bay","Partitioned service bay below the garage rollers.")
+    service_floor(frame,"floor",width,0,depth)
     for s,x in (("west",0),("east",width)):
         frame.parts.append(_box(f"dyno-service-bay.{s}_glass",(x-.008,0,0),(x+.008,height,depth),
                                 "clear-glass",role="room-wall"))
@@ -81,7 +82,9 @@ def glazed_bay(width,depth,height,*,sectioned=False,pan=None):
             p.material="clear-glass"
     graph=compose([Placement("frame",frame,(0,0,0)),Placement("door",door,(door_x,0,depth)),
                   Placement("task_light",room_light("dyno-service",power=.39),(width*.50,height,depth*.53))])
-    graph.update(automation=False)
+    graph.update(automation=False, room={"level":"ground","parent":"clinical_lab",
+                                        "size_m":[width,height,depth],"back_m":0.,
+                                        "contents":["frame","door","task_light"]})
     return AssembledMachine(frame.identity,frame.label,frame.note,graph)
 
 

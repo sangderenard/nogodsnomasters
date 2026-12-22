@@ -77,7 +77,8 @@ THRESHOLDS=(
 BASEMENT_THRESHOLDS=tuple((door,first,second,f"{door}/frame/",f"{door}/door/") for door,first,second in (
     ("rumpus_entry","laundry","rumpus_room"),("clinical_entry","rumpus_room","clinical_lab"),
     ("cellar_entry","rumpus_room","cellar"),
-))+(("bay_hall_entry","cellar","clinical_lab","clinical_lab/entry/","clinical_lab/entry/"),)
+))+(("bay_hall_entry","cellar","clinical_service_bay","clinical_lab/entry/","clinical_lab/entry/"),
+    ("bay_lab_entry","clinical_service_bay","clinical_lab","clinical_service_bay/door/","clinical_service_bay/door/"))
 FREIGHT_THRESHOLDS=(
     ("plant_stair_door","cellar","plant_stair_top","cellar/entry/",None),
     ("freight_stair_door","freight_hall","plant_stair_bottom","freight_hall/stair_door/frame/","freight_hall/stair_door/door/"),
@@ -93,7 +94,7 @@ STATIC_PARTS=(
     "bedroom_west/bed/","bedroom_east/bed/","garage/shell/","studio_arch/",
     "master_bedroom/","master_bath/","office/","office_entry/","office_studio_entry/frame/",
     "vestibule/","master_entry/frame/",
-    "rumpus_room/","clinical_lab/","cellar/","plant_room/","freight_hall/shell/","freight_hall/stair_door/frame/",
+    "rumpus_room/","clinical_lab/","clinical_service_bay/","cellar/","plant_room/","freight_hall/shell/","freight_hall/stair_door/frame/",
     "freight_elevator/shaft/","plant_stairwell/","stair_head/","driveway_wall/","service_trenches/","garden_shed/shell/",
     "rumpus_entry/frame/","clinical_entry/frame/","cellar_entry/frame/","stairwell/workbench/",
     "stairwell/fridge_freezer/","stairwell/chest_freezer/","water/laundry-sink.",
@@ -199,6 +200,8 @@ def house_walk(graph):
     finished_basement="rumpus_room" in graph["rooms"]
     freight="freight_hall" in graph["rooms"]
     floor_parts={**FLOORS,**BASEMENT_FLOORS,**(FREIGHT_FLOORS if freight else {})} if finished_basement else FLOORS
+    if "clinical_service_bay" in graph["rooms"]:
+        floor_parts={**floor_parts,"clinical_service_bay":("clinical_service_bay/frame/dyno-service-bay.floor",)}
     segments=defaultdict(list)
     for node in nodes.values():
         if source:=node.get("trench_floor_piece"):
@@ -417,7 +420,7 @@ def house_walk(graph):
         walk["terrain_surfaces"] = terrain
     walk["room_contracts"]={name:{"floor_parts":[surface["part"] for surface in surfaces],
           "interfaces":[connection["id"] for connection in links if name in (connection["from"],connection["to"])],
-          "parent":{"laundry":"stairwell","entry_gallery":"stairwell","master_bath":"master_bedroom"}.get(name,"house")}
+          "parent":graph["rooms"].get(name,{}).get("parent",{"laundry":"stairwell","entry_gallery":"stairwell","master_bath":"master_bedroom"}.get(name,"house"))}
           for name,surfaces in floors.items()}
     walk["camera"] = house_cameras(walk)
     if "site" in graph:

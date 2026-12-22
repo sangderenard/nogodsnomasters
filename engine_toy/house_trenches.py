@@ -229,7 +229,7 @@ def _cut_trench_floor(document,covers):
     names=("generator/drain_floor/generator-floor.deck", "equipment/contents/shell/cutaway-shell.floor_right",
            "equipment/contents/shell/cutaway-shell.carpet","stairwell/structure/stair-and-landing.basement_floor",
            "stairwell/structure/stair-and-landing.bottom_landing","rumpus_room/shell/rumpus-room-shell.floor",
-           "clinical_lab/shell/clinical-lab-shell.floor")
+           "clinical_lab/shell/clinical-lab-shell.floor", "clinical_service_bay/frame/dyno-service-bay.floor")
     z0,z1=TRENCH_Z
     additions=[]
     for node in document["nodes"]:
