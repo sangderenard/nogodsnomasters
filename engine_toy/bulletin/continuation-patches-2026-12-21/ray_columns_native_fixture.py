@@ -7,6 +7,7 @@ import inspect
 import ast
 from pathlib import Path
 import numpy as np
+import pytest
 from engine_rays import ray_triangle_columns
 from src.common.tensors.accelerator_backends.c_backend_llvm_ssa import c_backend_repository_ssa_reference
 from src.compiler.extraction_contract import ExtractionContract
@@ -15,7 +16,14 @@ from src.compiler.identity_concordance import CorrelationTable
 from src.compiler.ssa_llvm_backend import emit_ssa_function_to_llvm,compile_artifact,prepare_artifact_execution
 
 
-def test_exact_ray_cross_native(tmp_path):
+@pytest.mark.parametrize("direction,e2", [
+    (np.array((1., 0., 0.)),
+     np.array(((0., 0., 2.), (0., 2., 0.), (1., 0., 0.), (2., 3., 4.)))),
+    (np.array((1., 2., 3.)), np.array((4., 5., 6.))),
+    (np.array(((1., 2., 3.), (2., 3., 4.))),
+     np.array(((4., 5., 6.), (5., 6., 7.)))),
+])
+def test_exact_ray_cross_native(tmp_path, direction, e2):
     # Reduce the exact first authored ray operation, without substituting its
     # numerical implementation, to isolate the missing PlanLine dtype proof.
     source=ast.parse(inspect.getsource(ray_triangle_columns))
@@ -23,7 +31,7 @@ def test_exact_ray_cross_native(tmp_path):
     reduced=ast.parse("def ray_cross(direction, e2):\n    p=None\n    return p\n")
     reduced.body[0].body[0].value=authored.value
     code=ast.unparse(ast.fix_missing_locations(reduced))
-    values={"direction":np.array((1.,0.,0.)),"e2":np.array(((0.,0.,2.),(0.,2.,0.),(1.,0.,0.)))}
+    values={"direction":direction,"e2":e2}
     contract=ExtractionContract(Path('extraction_contracts/program_extraction.yaml')).with_program_abi({
         'records':{},'bindings':[], 'values':[
             {'function':'ray_cross','parameter':name,'storage':'span','dtype':'float64','rank':value.ndim,
