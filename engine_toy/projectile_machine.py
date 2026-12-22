@@ -23,6 +23,8 @@ SHOT_REQUEST_BYTES = Struct("<Q6d32s").size
 FLIGHT_STATE_BYTES = Struct("<QQ32s17d").size
 SHOT_CARTRIDGE = Struct("<32s6d")
 SHOT_LAUNCH_BYTES = 8 + FLIGHT_STATE_BYTES
+ACTOR_SHOT_REQUEST_BYTES = SHOT_REQUEST_BYTES + 16
+ACTOR_SHOT_LAUNCH_BYTES = SHOT_LAUNCH_BYTES + 16
 FLIGHT_ADVANCE_BYTES = FLIGHT_STATE_BYTES + Struct("<7d").size
 FLIGHT_SEGMENT_BYTES = FLIGHT_STATE_BYTES + Struct("<6d").size
 TRAVERSAL_BYTES = Struct("<QQII11d").size
@@ -75,11 +77,15 @@ def controller_machine(batch):
         raise ValueError("A projectile board needs at least one law lane")
     trigger = pcb.Chip("trigger", "nodus",
                        (pcb.Pin("shot_request", "in", _packet(SHOT_REQUEST_BYTES, "shot request")),
-                        pcb.Pin("shot_launch", "out", _packet(SHOT_LAUNCH_BYTES, "shot launch"))),
+                        pcb.Pin("shot_launch", "out", _packet(SHOT_LAUNCH_BYTES, "shot launch")),
+                        pcb.Pin("actor_shot_request", "in", _packet(ACTOR_SHOT_REQUEST_BYTES, "actor shot request")),
+                        pcb.Pin("actor_shot_launch", "out", _packet(ACTOR_SHOT_LAUNCH_BYTES, "actor shot launch"))),
                        source="projectile_trigger")
     boards = [pcb.Board("trigger", [trigger])]
     connectors = [pcb.Connector("shot_request", "trigger.shot_request", kind="board-header"),
-                  pcb.Connector("shot_launch", "trigger.shot_launch", kind="board-header")]
+                  pcb.Connector("shot_launch", "trigger.shot_launch", kind="board-header"),
+                  pcb.Connector("actor_shot_request", "trigger.actor_shot_request", kind="board-header"),
+                  pcb.Connector("actor_shot_launch", "trigger.actor_shot_launch", kind="board-header")]
     for name, law, ip, ib, op, ob in (
         ("trajectory", "projectile_trajectory_step", "advance", FLIGHT_ADVANCE_BYTES, "segment", FLIGHT_SEGMENT_BYTES),
         ("impact", "projectile_impact", "impact", IMPACT_REQUEST_BYTES, "candidates", IMPACT_RESPONSE_BYTES),

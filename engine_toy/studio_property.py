@@ -1694,6 +1694,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document["projectile_boards"] = [dict(node["projectile_board"], board=node["identity"],
                                            circuit=node["pcb_machine"])
                                      for node in graph["nodes"] if node.get("projectile_board")]
+    document["avatar_hit_groups"] = {node["identity"].rsplit("/",1)[-1]:
+                                    {"zone":node["game_hit_zone"], "weight":node["game_damage_weight"]}
+                                    for node in avatar["nodes"] if node.get("game_hit_zone")}
     document["rack_binders"] = []
     for node in graph["nodes"]:
         if node.get("rack_binder"):

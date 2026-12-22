@@ -4,7 +4,22 @@ import numpy as np
 
 from engine_mesh import build_engine_mesh_instances
 from game_reloader import MODES, reloader_station
+from house_resident import human_form
 from studio_property import _face_controls, _inventory_parts, _panel_role
+
+
+def test_avatar_hit_groups_are_actual_mesh_parts():
+    graph=human_form().build_graph()
+    zones={node["identity"].rsplit("/",1)[-1]: (node["game_hit_zone"],node["game_damage_weight"])
+           for node in graph["nodes"] if node.get("game_hit_zone")}
+    meshes=build_engine_mesh_instances(graph)
+    mesh_names={part.name for part in meshes}
+    assert len(zones)==12
+    assert sum(zone==("core",1.) for zone in zones.values())==4
+    assert sum(zone==("limb",.5) for zone in zones.values())==8
+    for node in graph["nodes"]:
+        if node.get("game_hit_zone"):
+            assert "node_"+node["identity"].replace("/","_").replace(".","_") in mesh_names
 
 
 def test_reloader_exports_physical_inventory_and_ordinary_control_face():
