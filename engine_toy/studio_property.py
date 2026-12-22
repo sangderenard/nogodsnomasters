@@ -1436,6 +1436,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if actions:
         owner, = (name for name,node in workshop_actions.items() if node.get("nn_action")=="learn")
         document["learning_rack"] = {"owner":owner.rsplit(".",1)[0], "actions":actions}
+    avatar_carriers={node["avatar_identity"]:name.rsplit(".",1)[0] for name,node in nodes.items()
+                     if node.get("avatar_identity") and node.get("nn_action")=="learn"}
+    if avatar_carriers:
+        document["avatar_learning_racks"]=[{"identity":identity,"owner":owner}
+                                            for identity,owner in sorted(avatar_carriers.items())]
     if panel := next((key for key,n in nodes.items() if n.get("hal_source_table")),None):
         from hal_panel import SOURCES
         lead, = (item["part"] for item in inventory_parts if "/hal_link/" in item["part"] and item.get("lead"))

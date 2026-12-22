@@ -42,6 +42,12 @@ def game_reward_equations():
             sp.Eq(sp.Symbol("training_target"),reward+alive*discount*future_value))
 
 
+def compile_game_reward(directory):
+    """Publish the authored survival/confirmed-hit reward law through the existing native law compiler."""
+    from light_thermal import _compile
+    return _compile(game_reward_equations(),"avatar_game_reward",directory)
+
+
 def survival_value(observation, input_weight, hidden_bias, output_weight, output_bias):
     hidden = (observation @ input_weight + hidden_bias).tanh()
     return hidden @ output_weight + output_bias
