@@ -281,6 +281,17 @@ def profile_for_declared(declared: str) -> MaterialProfile:
     return material_profile(DECLARED_MATERIAL_ROWS.get(str(declared), str(declared)))
 
 
+def declared_terminal_profile(declared: str):
+    """Return the actual authored terminal profile, with its original identity.
+
+    A live material query needs to distinguish an uncharacterized material from
+    the deliberately authored ``other`` material row.
+    """
+    key=DECLARED_MATERIAL_ROWS.get(str(declared),str(declared))
+    profile=MATERIAL_PROFILES.get(key)
+    return (key,profile) if profile is not None else None
+
+
 def mass_of(declared: str, volume_m3: float, *, hollow_fraction: float = 0.0) -> float:
     """Mass from geometry and material, rather than a number somebody
     typed.

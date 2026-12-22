@@ -109,6 +109,26 @@ def _trigger_settings():
     return pack("<4sIQ", b"HPRJ", 1, len(cartridges)) + b"".join(cartridges) + pack("<Q", 1)
 
 
+def write_flight_profiles(out, material_names, capacity=64):
+    """Package explicit Engine Sim terminal profiles for the native material binding row."""
+    from ballistics import declared_terminal_profile
+    profiles=[]
+    for name in sorted(material_names):
+        terminal=declared_terminal_profile(name)
+        if terminal is not None:
+            profiles.append((name,*terminal))
+    def string(value):
+        data=value.encode("utf-8")
+        return pack("<Q",len(data))+data
+    settings=pack("<4sIQQ",b"HPFL",1,capacity,len(profiles))
+    for material,key,profile in profiles:
+        settings+=string(material)+string(key)+pack("<6dIId",profile.toughness_j_m3,profile.yield_strength_pa,
+            profile.hardness_pa,profile.density_kg_m3,profile.ductility,profile.ricochet_angle_deg,
+            int(profile.shell_wall_m is not None),0,profile.shell_wall_m or 0.)
+    (Path(out)/"flight.settings").write_bytes(settings)
+    return profiles
+
+
 def _table_class(law, batch, record_bytes):
     inputs, outputs = _law_columns(law)
     return (
