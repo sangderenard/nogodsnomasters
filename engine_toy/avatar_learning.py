@@ -44,8 +44,15 @@ def game_reward_equations():
 
 def compile_game_reward(directory):
     """Publish the authored survival/confirmed-hit reward law through the existing native law compiler."""
+    import json
+    from pathlib import Path
     from light_thermal import _compile
-    return _compile(game_reward_equations(),"avatar_game_reward",directory)
+    directory=Path(directory)
+    product=_compile(game_reward_equations(),"avatar_game_reward",directory)
+    (directory/"avatar-reward-product.json").write_text(json.dumps({
+        "library":product.library_path.name,"entry":product.name,
+        "inputs":product.input_names,"outputs":product.output_names},indent=2),encoding="utf-8")
+    return product
 
 
 def survival_value(observation, input_weight, hidden_bias, output_weight, output_bias):
