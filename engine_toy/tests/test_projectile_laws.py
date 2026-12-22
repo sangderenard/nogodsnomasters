@@ -9,8 +9,32 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ballistics import FluidLayer, ProjectileState, advance_projectile, material_profile, resolve_impact
+from ballistics import FluidLayer, ProjectileState, advance_projectile, material_profile, resolve_impact, declared_terminal_profile
 from projectile_laws import LAWS, compile_law, scalar
+
+
+def test_explicit_flight_material_profiles_are_native_settings(tmp_path):
+    from struct import unpack_from
+    from projectile_machine import write_flight_profiles
+    from material_physics import PHYSICS
+    profiles=write_flight_profiles(tmp_path,PHYSICS)
+    assert any(name=="steel-plate" and key=="plate" for name,key,_ in profiles)
+    assert declared_terminal_profile("clear-glass") is None
+    assert all(name!="clear-glass" for name,_,_ in profiles)
+    settings=(tmp_path/"flight.settings").read_bytes()
+    magic,version,capacity,count=unpack_from("<4sIQQ",settings)
+    assert (magic,version,capacity,count)==(b"HPFL",1,64,len(profiles))
+    cursor=24
+    for name,key,profile in profiles:
+        for expected in (name,key):
+            size,=unpack_from("<Q",settings,cursor);cursor+=8
+            assert settings[cursor:cursor+size].decode("utf-8")==expected
+            cursor+=size
+        values=unpack_from("<6dIId",settings,cursor);cursor+=64
+        assert values==(profile.toughness_j_m3,profile.yield_strength_pa,profile.hardness_pa,
+            profile.density_kg_m3,profile.ductility,profile.ricochet_angle_deg,
+            int(profile.shell_wall_m is not None),0,profile.shell_wall_m or 0.)
+    assert cursor==len(settings)
 
 
 # Original terminal-ballistics outputs, recorded before adopting the
