@@ -4,7 +4,7 @@ import math
 import numpy as np
 
 import connector_bin as cbin
-from house_parts import assembled, domestic_room, room_light
+from house_parts import assembled, domestic_room, room_light, shop_light
 from house_lab import glazed_bay, lab_equipment, lab_rack_row, pit_bounds, pit_extent
 from light_table_parts import _machine
 from light_table_scene import Placement, yaw
@@ -107,6 +107,9 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
         bench_x, bench_z = right-1.03, lab_front-1.15
         annex=(Placement("retaining_wall",wall,(0,0,0)),
                Placement("annex_light",room_light("clinical-annex",power=.80),(right*.53,height,(front+lab_front)/2)),
+               # Light the front faces of the rear machine racks from the service aisle.
+               Placement("rack_task_light",shop_light(model="4ft-2tube",drop_feet=.15,power=.90),
+                         ((resident_x+compute_x)*.5,height,compute_z+.90)),
                Placement("annex_bench",utility_workbench(machine_service=True),(bench_x,0,bench_z),yaw(math.pi/2)),
                Placement("bench_printer",bench_printer(),(bench_x,.935,bench_z+.60),yaw(-math.pi/2)),
                Placement("bit_driver",build_loose_machine(driver,0),(bench_x-.10,.935,bench_z)),
