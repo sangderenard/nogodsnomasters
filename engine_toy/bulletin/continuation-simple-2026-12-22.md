@@ -329,4 +329,24 @@ The owner has approved building this work and restarting the public house for it
 7. **Free-mode profile:** `rank.py` before and after. Apply with `trial_ticks` so a bad set undoes itself. Tables that advance game time (walker, game controller) need clock 1, or they take a full dt on every greedy pass and run too fast.
 8. Press one door and one routed dial from live mode and record the result.
 
+## F. Done later on 2026-12-22 (Copilot session) — read this first
+
+**Commits (local, not pushed):** Nodus `107e6be` (batching), `08901ce` (live WebSocket and policy port), `4599792` (port name fix); Turing `fc2375d3d` (Apache rule copy).
+
+- **E2, E3 done.** `tcp_byte_stream` drains both directions each visit; Walk / Collide merges each live actor's controls once per tick. `house_use_test` and both TCP tests pass with new cases.
+- **E4 done.** Graph policy port: loopback **18830**, one TCP row on the root canvas cabled to the `graph_policy` hook port (`tools/house_build/policy_port.h`; `nodus_house_load --policy-port` for saved houses). Canvas port names may not contain whitespace.
+- **Web transport (owner: as fast as possible).** `/api/live/ws` (`tools/house_live_socket.py`) takes controls and pushes camera and SGD1 geometry. The page uses it and falls back to HTTP. The gateway relay wakes on house data and on publish instead of a 60 Hz timer. Apache 443 has a WebSocket rule for it in `C:\Apache24\conf\meowdoku-proxy.conf`, reloaded with `httpd -k restart` (works without admin; it restarts meowdoku's backends for about two minutes).
+- **Measured over the public route:** one input to turned camera **46–50 ms median** (was 11.4 s). 60 Hz held input leaves no backlog (stops ~30 ms after release).
+- **E5, E6 done.** Running: canvas `actor-house/studio-house-live-socket-native.canvas`, house PID 54340, gateway PID 35644 (both detached), logs `studio-game/logs/live-socket3-*` and `live-socket-gateway-*`. Rollback canvas: `studio-house-rolling2-native.canvas`. Projector status path set `on_change 1` through the port. About 55 ticks/s (was about 48), projector gone from the profile. The setting lives in the running house only; reapply it after a kill.
+- **E7: Free mode is not usable yet.** Trials with 24 leaf tables, clock 1, reverted fully. A Free table waits on every input, so the power, object, console and `map_state` tables stop running (no camera is published). Setting their inputs to `skip` makes rows skip their work instead. Needs per-machine port settings.
+- **E8 not done.** Use (E) was sent from the spawn with no visible effect. The player walks freely about 5 m ahead, so no door blocks there. No dial tried; reaching one needs door/dial positions and steering.
+- **Helpers** (ignored folder `studio-game/tools-2026-12-22/`): `policy.py`, `latency.py`, `free_trial.py`; `refresh.ps1` now takes `-Rows` and `-PolicyPort`.
+
+### Open problems found (for the owner)
+
+1. **Departed players leave a body where they left,** and new players spawn at the same point. A test run stacked 14 bodies on the spawn. They persist through a graceful save. I cleared today's by killing the house and restarting from the saved canvas; five older ones remain in it.
+2. **Live mode starts with a flat, near-black view.** The spawn faces something non-colliding within about 1 m (likely a curtain). One step forward or a look aside shows the lit house.
+3. **Six tests in `tests/test_house_remote_transport.py` fail** since token admission was removed (`6b18e72`); they expect 401 or pass a token argument. Same failures before this session.
+4. Free disk on C: is **6.9 GB** (14 GB at the start of the session; the pagefile is 34 GB).
+
 **Leave for the owner or a stronger agent:** articulated dials (drag, amount, direction), the 411 unrouted controls, ladders and lift for live players, and putting the dt system into the house.
