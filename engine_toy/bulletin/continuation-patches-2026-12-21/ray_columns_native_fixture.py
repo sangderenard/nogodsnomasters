@@ -4,6 +4,7 @@ The full pose/instance stream and ordered per-part entry/exit owner are delibera
 outside this first native numerical query fixture.
 """
 import inspect
+import ast
 from pathlib import Path
 import numpy as np
 from engine_rays import ray_triangle_columns
@@ -12,6 +13,32 @@ from src.compiler.extraction_contract import ExtractionContract
 from src.compiler.fortran_c_shell import lower_ast_source_to_ssa
 from src.compiler.identity_concordance import CorrelationTable
 from src.compiler.ssa_llvm_backend import emit_ssa_function_to_llvm,compile_artifact,prepare_artifact_execution
+
+
+def test_exact_ray_cross_native(tmp_path):
+    # Reduce the exact first authored ray operation, without substituting its
+    # numerical implementation, to isolate the missing PlanLine dtype proof.
+    source=ast.parse(inspect.getsource(ray_triangle_columns))
+    authored=next(node for node in source.body[0].body if isinstance(node,ast.Assign))
+    reduced=ast.parse("def ray_cross(direction, e2):\n    p=None\n    return p\n")
+    reduced.body[0].body[0].value=authored.value
+    code=ast.unparse(ast.fix_missing_locations(reduced))
+    values={"direction":np.array((1.,0.,0.)),"e2":np.array(((0.,0.,2.),(0.,2.,0.),(1.,0.,0.)))}
+    contract=ExtractionContract(Path('extraction_contracts/program_extraction.yaml')).with_program_abi({
+        'records':{},'bindings':[], 'values':[
+            {'function':'ray_cross','parameter':name,'storage':'span','dtype':'float64','rank':value.ndim,
+             'shape':list(value.shape),'python_type':'numpy.ndarray'} for name,value in values.items()]})
+    module,_,exports=lower_ast_source_to_ssa(code,'ray_cross',name='native_engine_ray_cross',
+        extraction_contract=contract,python_bindings={'np':np},tensor_ssa_reference=c_backend_repository_ssa_reference(),
+        progress=lambda _:None,progress_bars=False)
+    assert not CorrelationTable.build(module).findings(module)
+    artifact=emit_ssa_function_to_llvm(module,exports[0]);assert artifact.complete,artifact.shortfalls
+    native=compile_artifact(artifact,directory=tmp_path/'existing_ray_cross')
+    root=module.functions[exports[0]];names=dict(root.metadata['parameter_names'])
+    outputs=[int(value) for _,value in root.metadata['named_outputs']]
+    run=prepare_artifact_execution(native,{names[name]:value for name,value in values.items()}).run()
+    assert len(outputs)==1
+    np.testing.assert_array_equal(run.buffers[outputs[0]],np.cross(values["direction"],values["e2"]))
 
 
 def test_existing_ray_columns_native(tmp_path):
