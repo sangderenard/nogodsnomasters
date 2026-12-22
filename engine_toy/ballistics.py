@@ -351,7 +351,7 @@ def impact_path_lengths(crossed_m: float, incidence_cos: float,
 
 def impact_incidence(direction: Sequence[float], surface_normal: Sequence[float]) -> tuple[float, float]:
     incidence_cos = min(1.0, max(0.0, abs(_dot(_unit(direction), _unit(surface_normal)))))
-    return incidence_cos, math.degrees(math.acos(incidence_cos))
+    return incidence_cos, math.acos(incidence_cos) * (180.0 / math.pi)
 
 
 def impact_direction_after(direction: Sequence[float], surface_normal: Sequence[float],

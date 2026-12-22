@@ -45,7 +45,10 @@ def test_compiled_preparation_source_retains_ray_and_terminal_geometry(normal,ha
     velocity=(20.,10.,5.)
     expected_path=impact_path_lengths(.5,max(.15,abs(float(np.dot(ray_direction,normal)))),has_shell,.0625)
     np.testing.assert_allclose(impact_path_from_ray(.5,ray_direction,normal,has_shell,.0625),expected_path,rtol=1e-14,atol=1e-15)
-    expected=(*expected_path,*impact_incidence(velocity,normal),*_unit(velocity),*impact_direction_after(velocity,normal,True))
+    expected_cos=min(1.,max(0.,abs(float(np.dot(_unit(velocity),_unit(normal))))))
+    expected_angle=math.degrees(math.acos(expected_cos))
+    np.testing.assert_allclose(impact_incidence(velocity,normal),(expected_cos,expected_angle),rtol=1e-14,atol=1e-13)
+    expected=(*expected_path,expected_cos,expected_angle,*_unit(velocity),*impact_direction_after(velocity,normal,True))
     np.testing.assert_allclose(prepare_impact_geometry_columns(.5,(1.,2.,3.),velocity,normal,has_shell,.0625),expected,rtol=1e-14,atol=1e-15)
 
 
