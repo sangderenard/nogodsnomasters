@@ -1,0 +1,116 @@
+# Handoff — Marble Studio live mode, December 22, 2026, 17:25 local
+
+Written for the next agent. Read this first, then `AGENTS.md` at the workspace root
+(never step the graph from your own code). Background, in order of age:
+[continuation-simple-2026-12-22.md](continuation-simple-2026-12-22.md) (its section F is this session's
+first report; where it disagrees with this file, this file is newer) and
+[continuation-full-2026-12-21.md](continuation-full-2026-12-21.md).
+
+## 1. State right now
+
+| Thing | Value |
+|---|---|
+| Public page | `https://stichka.duckdns.org:8766/marble-studio/` (Apache 443 → `127.0.0.1:8767`), 200 at 17:22 |
+| House | `frontend_shell.exe` PID 21408, `studio-game/actor-house/studio-house-live-socket-native.canvas`, logs `studio-game/logs/live-socket4-headless-*` |
+| Gateway | `house_remote.py` PID 50264, logs `studio-game/logs/live-socket-gateway-*` |
+| Graph policy port | loopback 18830 (works; 931 tables, 1510 paths) |
+| Meowdoku site | 8766/8768 under the Apache service; not ours except for the one WebSocket rule |
+| Disk C: | 4.0 GB free (was 1.7 GB at 17:10) |
+| Geometry log | one open stream, `actor-house/geometry-log/geometry-4353971775351443109`, 11 MB at 17:22 |
+| Commits (none pushed) | Nodus `7fcf3d7`, Turing `fc2375d3d`, outer: this file |
+| Untracked | `speaktome/AGENTS/experience_reports/1797970666_DOC_Studio_Live_Socket_And_Graph_Policy.md` |
+
+### Stop, start, refresh
+
+- Start both **detached**. Processes started by an attached agent shell die when the session ends; that is
+  why the site was down at the start of this session.
+- House: `studio-game/tools-2026-12-22/start-house.ps1 -Canvas <full path> -Label <name>`, then keep the shell
+  alive with `Wait-Process`. Start the house first, then the gateway.
+- Gateway (from `studio-game`, with `PYTHONPATH=nodus/tools` and `NODUS_VCR_FFMPEG` set):
+  `python -u nodus/tools/house_remote.py <canvas> --ports actor-house/data-ports.json --map lit-nn-service-circulation-house/game/studio-property.sdl.txt --port 8767 --public-game`
+- **Graceful stop is not working.** `stop-house.ps1 -Event 1` sends Ctrl+Break, which also kills the stopper.
+  The house starts saving; a second attempt cut the save off (the canvas stayed at 13:50). Send one signal
+  and wait several minutes, or fix the script first. `Stop-Process -Id <pid>` drops unsaved state.
+- Refresh changed rows into a new canvas (house may be running):
+  `tools-2026-12-22/refresh.ps1 -Old <canvas> -New <canvas> -Log <name> -Rows a,b [-PolicyPort]`
+- After any restart from a canvas without it, reapply the projector's delta-only setting: policy path
+  `(38,10)`, `on_change=1` (see `tools-2026-12-22/policy.py`).
+- Build in the existing tree only: `cmake --build studio-game/build-next --config Release --target <name>`.
+  Relinking `nodus_headless`/`frontend_shell` needs the house stopped.
+
+Helpers (ignored by Git, `studio-game/tools-2026-12-22/`): `policy.py`, `latency.py` (public-route timing;
+**each run leaves a body at the spawn**), `free_trial.py`, `rank.py`, `graph.py` (the report file can be
+locked; retry).
+
+## 2. What was done today
+
+| Change | Commit | Proof reached |
+|---|---|---|
+| TCP rows drain every visit; live controls merged and applied once per tick | N `107e6be` | tests passed, running |
+| `/api/live/ws`: controls up, camera and geometry pushed; gateway wakes on data | N `08901ce` | test passed, running, browser used it |
+| Graph policy port (builder and `nodus_house_load --policy-port`) | N `08901ce`, `4599792` | running; builder **compiled, never run in a lay** |
+| Apache WebSocket rule (live config and repo copy), Apache reloaded | T `fc2375d3d` | running |
+| Projector status path set delta-only | runtime setting | running |
+| Geometry log made opt-in, then reverted because readers depend on it | N `5691a2a`, `7fcf3d7` | net change: only a test build fix |
+
+Measured over the public route: one input to turned camera **46–50 ms median** (was 11.4 s); 60 Hz held
+input leaves no backlog. Not re-measured after the 17:20 restart. About 55 ticks/s (was about 48).
+
+Free-mode trial (24 leaf tables, clock 1, reverted): **not usable yet.** A Free table waits on every input,
+so power, object, console and `map_state` tables stop running. Inputs set to `skip` make rows skip their work.
+
+**Geometry log, 17:10–17:22:** it had filled 5 GB. With the owner's OK all recorded `geometry-*` streams were
+deleted (render `packages/` and `assets/` kept). Consequence: recorded views made before 17:20 can no
+longer answer object clicks or be re-rendered.
+
+## 3. Decisions the owner has to make
+
+Do not choose these yourself.
+
+1. **Geometry log lifetime.** Owner's direction, verbatim: "if systems depend on it we need it, however,
+   those systems likely have some limited lifespan, we don't want to retain it long term unless it's in a
+   fifo doing something and then it will be preserved by that means". Readers of the on-disk log:
+   object clicks in recorded views (`pather.cpp`, `object_journey_source`), archive replay and refinement,
+   the volunteer browser preview, and projectile poses. Problem: the 2 GiB cap never trims the open stream,
+   because a segment rolls only when the producer sends a new keyframe, which in practice happens once per
+   house run. It grew about 0.8 GB/h this afternoon (0 in the minute after restart). Open choices:
+   - how long a recording's geometry must stay readable (current view only, N minutes, N recordings);
+   - how to roll: the producer (`phong_raster`) sends periodic keyframes; or the data dish starts segments
+     at its own keyframes (check replay's render inputs); or readers get geometry through FIFOs and the disk
+     log goes away. **Until this is built, watch free disk and restart to close the stream when needed.**
+2. **Departed players leave their body where they left,** and everyone spawns at one point. Remove on leave,
+   spread the spawn, or keep as is? Five older bodies are in the 13:50 canvas.
+3. **Live mode opens on a flat, near-black view.** Something non-colliding within about 1 m of the spawn
+   fills it (probably a curtain; not identified). Change the spawn direction/position, or leave it?
+4. **Free mode:** is it worth choosing port settings per machine, and who decides them?
+5. **Six gateway tests fail** (`tests/test_house_remote_transport.py`) because they still expect access
+   tokens, which the owner had removed. Update them to match?
+6. **Old canvases** (`browser-live-session`, `direct-live`, `rolling`, `rolling2`, `studio-house`, about
+   90 MB each plus `.modules`): which may be deleted? `live-socket` is the running one.
+7. **Push?** Nothing is pushed in any repository.
+8. **Public socket limits:** `/api/live/ws` has no connection limit, idle timeout or Origin check. Add them?
+
+## 4. Next work, in order
+
+1. Ask for decision 1, then bound the geometry log. This is the urgent one.
+2. Fix graceful stop (one signal the stopper survives), then confirm the canvas is rewritten on exit.
+3. Door and dial from live mode (owner: "controls work" means doors, dials and machines). Not done: use (E)
+   from the spawn did nothing visible and nothing blocks the next 5 m. Needs door/dial positions from the
+   walk row's settings, then steering there. Dials take one fixed step per press: no drag or direction.
+4. Re-measure latency after the restart (`latency.py 15`), then clear the body it leaves (decision 2).
+5. Missing tests: Free clock 1 and own-period; policy setter on cables between canvases and nested canvases;
+   saving and loading `MODULE_FREE_CLOCK`.
+6. Unverified in a browser: touch controls and "Return to recorded" over the socket.
+
+Still open from earlier handoffs and untouched today: the 411 unrouted face controls, ladders and lift for
+live players, the dt system in the house, and the uncommitted compiler work at
+`C:/Users/alber/.codex/worktrees/native-ray-cross-diagnostic/turing` (**do not reset, delete or commit it**).
+
+## 5. Traps found today
+
+- Nodus canvas port names cannot contain whitespace; the only symptom is a cabling error.
+- `GeometryArchive::configure({})` is ambiguous; pass `GeometryArchiveSettings{}`.
+- A black live frame proved nothing about bodies or lighting; turn the camera before concluding.
+- Python TLS sockets: read and write from one thread.
+- `httpd -k restart` works without admin and restarts meowdoku's backends for about two minutes.
+  `nodus-ui-mirror` then fails after five restarts; it has done so repeatedly since November.

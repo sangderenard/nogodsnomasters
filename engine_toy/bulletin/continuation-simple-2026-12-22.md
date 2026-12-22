@@ -1,5 +1,7 @@
 # Execution plan for a careful, non-specialist agent — December 22, 2026
 
+> **Newer:** [handoff-2026-12-22-evening.md](handoff-2026-12-22-evening.md) has the current state and the open decisions.
+
 Written 2026-12-22 by Claude after the previous Codex agent ran out of credits at **11:11 local (17:11 UTC)**. It was in the middle of a turn. This document is:
 
 1. an audit of the owner's requests from roughly Dec 21 10:00 to Dec 22 11:11 local, checked against what landed, and
