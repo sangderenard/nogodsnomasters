@@ -236,6 +236,9 @@ BRIDGE = {
     "black-nylon": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},
     # signal_ports.build_signal_jack's body until a jack part is chosen
     "elastomer": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},
+    # Fictional soft-bodied game avatar. Its visual glass remains independent
+    # of the synthetic material used for damage and circulation gameplay.
+    "avatar-sim-tissue": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": None},
     "unresolved-polymer": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                            "em": None},
 }

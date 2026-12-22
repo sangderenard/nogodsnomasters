@@ -259,6 +259,19 @@ MATERIAL_PROFILES.update({
         density_kg_m3=900.0, ductility=1.0, ricochet_angle_deg=88.0),
 })
 
+# Fictional avatar calibration. Its bulk carrier is the already authored
+# elastomer; the existing flexible canvas damage thresholds supply the
+# game response. Unlike the canvas enclosure, the avatar is a bulk material.
+# These are game material values, not biological or clinical measurements.
+from material_physics import SUBSTANCES as _STOCK_SUBSTANCES
+_avatar_substance = _STOCK_SUBSTANCES["elastomer"]
+MATERIAL_PROFILES["avatar_sim_tissue"] = replace(
+    MATERIAL_PROFILES["canvas"],
+    density_kg_m3=_avatar_substance.density_kg_m3,
+    yield_strength_pa=_avatar_substance.yield_pa,
+    shell_wall_m=None,
+)
+
 # What a DECLARED material is called, versus the render row it draws
 # with. A part says "armour-plate"; the mesh draws it as "armour"; the
 # ballistics looks up "armour". One mapping, so the three can never
@@ -273,6 +286,7 @@ DECLARED_MATERIAL_ROWS = {
     "steel-pipe": "pipe",
     "steel-shaft": "shaft",
     "nylon-airline": "airline",
+    "avatar-sim-tissue": "avatar_sim_tissue",
 }
 
 
@@ -314,11 +328,35 @@ def material_profile(name: str, toughness_override_j_m3: float | None = None) ->
     return replace(profile, toughness_j_m3=max(float(toughness_override_j_m3), 1e-9))
 
 
-def resisting_thickness(profile: MaterialProfile, crossed_m: float) -> float:
+def resisting_thickness_columns(crossed_m: float, has_shell: bool, shell_wall_m: float) -> float:
     crossed = max(0.0, float(crossed_m))
-    if profile.shell_wall_m is None:
+    if not has_shell:
         return crossed
-    return min(crossed, 2.0 * profile.shell_wall_m)
+    return min(crossed, 2.0 * shell_wall_m)
+
+
+def resisting_thickness(profile: MaterialProfile, crossed_m: float) -> float:
+    return resisting_thickness_columns(
+        crossed_m, profile.shell_wall_m is not None, profile.shell_wall_m or 0.0)
+
+
+def impact_path_lengths(crossed_m: float, incidence_cos: float,
+                        has_shell: bool, shell_wall_m: float) -> tuple[float, float]:
+    """The traversal's solid normal thickness and remaining fluid path."""
+    normal_crossed_m = crossed_m * incidence_cos
+    normal_resisting_m = resisting_thickness_columns(normal_crossed_m, has_shell, shell_wall_m)
+    fluid_path_m = max(0.0, crossed_m - normal_resisting_m / incidence_cos)
+    return normal_resisting_m, fluid_path_m
+
+
+def impact_incidence(direction: Sequence[float], surface_normal: Sequence[float]) -> tuple[float, float]:
+    incidence_cos = min(1.0, max(0.0, abs(_dot(_unit(direction), _unit(surface_normal)))))
+    return incidence_cos, math.degrees(math.acos(incidence_cos))
+
+
+def impact_direction_after(direction: Sequence[float], surface_normal: Sequence[float],
+                           ricocheted: bool) -> Sequence[float]:
+    return _reflect(_unit(direction), _unit(surface_normal)) if ricocheted else direction
 
 
 def resolve_impact(
@@ -331,10 +369,7 @@ def resolve_impact(
     fluid_path_m: float = 0.0,
 ) -> ImpactResult:
     """Resolve one wall traversal and return the next projectile state."""
-    direction = _unit(projectile.direction)
-    normal = _unit(surface_normal)
-    incidence_cos = min(1.0, max(0.0, abs(_dot(direction, normal))))
-    incidence_angle = math.degrees(math.acos(incidence_cos))
+    incidence_cos, incidence_angle = impact_incidence(projectile.direction, surface_normal)
     from projectile_laws import impact_equations, scalar
 
     values = scalar(
@@ -355,90 +390,76 @@ def resolve_impact(
     return classify_impact(projectile, target, surface_normal, incidence_angle, values)
 
 
+def impact_classification_columns(
+    incidence_angle: float, critical_angle: float, normal_energy: float,
+    work_required: float, energy_before: float, ductility: float,
+    effective_thickness: float, partial_depth: float,
+    ricochet_energy_spent: float, ricochet_speed: float, ricochet_yaw: float,
+    ricochet_integrity: float, solid_energy_spent: float, fluid_energy: float,
+    penetration_speed: float, penetration_yaw: float, penetration_tumble: float,
+    penetration_integrity: float, tumble_before: float,
+) -> tuple:
+    """The authored terminal decision, exposed as numerical result columns.
+
+    Mode codes follow DamageMode's declaration order. The same branch owns
+    the energy, depth, velocity, yaw, tumble and integrity outcome.
+    """
+    ricocheted = incidence_angle >= critical_angle and normal_energy < work_required * 1.5
+    if ricocheted:
+        return (4, False, True, 0.0, ricochet_energy_spent, 0.0,
+                ricochet_speed, ricochet_yaw, tumble_before,
+                ricochet_integrity, ricochet_integrity <= 0.1)
+    perforated = energy_before >= work_required
+    penetration_depth = effective_thickness if perforated else partial_depth
+    if perforated:
+        mode = 3 if ductility < 0.35 and energy_before > work_required * 1.4 else 2
+    else:
+        mode = 1 if penetration_depth >= effective_thickness * 0.2 else 0
+    return (mode, perforated, False, penetration_depth, solid_energy_spent + fluid_energy,
+            fluid_energy, penetration_speed, penetration_yaw, penetration_tumble,
+            penetration_integrity, penetration_integrity <= 0.1)
+
+
 def classify_impact(projectile: ProjectileState, target: MaterialProfile,
                     surface_normal: Sequence[float], incidence_angle: float, values) -> ImpactResult:
-    """Apply the existing damage decision to one completed numerical impact.
-
-    A native batched law supplies the same named readings as the scalar
-    law; the traversal owner can therefore classify its reply here.
-    """
+    """Apply the existing damage decision to one completed numerical impact."""
     effective_thickness = values["effective_thickness_m"]
     energy_before = values["energy_before_j"]
     speed_before = projectile.speed_m_s
     diameter_after = values["diameter_after_m"]
-    work_required = values["work_required_j"]
-    ricocheted = (incidence_angle >= values["critical_angle_deg"]
-                  and values["normal_energy_j"] < work_required * 1.5)
-
-    if ricocheted:
-        energy_spent = values["ricochet_energy_spent_j"]
-        reflected = _reflect(_unit(projectile.direction), _unit(surface_normal))
-        yaw_after = values["ricochet_yaw_after_rad"]
-        integrity = values["ricochet_integrity_after"]
-        after = replace(
-            projectile,
-            speed_m_s=values["ricochet_speed_after_m_s"],
-            direction=reflected,
-            diameter_m=diameter_after,
-            yaw_rad=yaw_after,
-            integrity=integrity,
-        )
-        return ImpactResult(
-            mode=DamageMode.RICOCHET,
-            perforated=False,
-            ricocheted=True,
-            incidence_angle_deg=incidence_angle,
-            effective_thickness_m=effective_thickness,
-            penetration_depth_m=0.0,
-            energy_before_j=energy_before,
-            energy_spent_j=energy_spent,
-            fluid_energy_spent_j=0.0,
-            speed_before_m_s=speed_before,
-            speed_after_m_s=after.speed_m_s,
-            diameter_after_m=diameter_after,
-            yaw_after_rad=yaw_after,
-            integrity_after=integrity,
-            projectile_disrupted=integrity <= 0.1,
-            projectile_after=after,
-        )
-
-    perforated = energy_before >= work_required
-    solid_energy_spent = values["solid_energy_spent_j"]
-    penetration_depth = (effective_thickness if perforated else
-                         values["penetration_partial_depth_m"])
-    fluid_energy = values["fluid_energy_spent_j"]
-    integrity = values["penetration_integrity_after"]
-    yaw_after = values["penetration_yaw_after_rad"]
-    tumble_after = values["penetration_tumble_after_rad_s"]
+    (mode, perforated, ricocheted, penetration_depth, energy_spent, fluid_energy,
+     speed_after, yaw_after, tumble_after, integrity, disrupted) = impact_classification_columns(
+        incidence_angle, values["critical_angle_deg"], values["normal_energy_j"],
+        values["work_required_j"], energy_before, target.ductility,
+        effective_thickness, values["penetration_partial_depth_m"],
+        values["ricochet_energy_spent_j"], values["ricochet_speed_after_m_s"],
+        values["ricochet_yaw_after_rad"], values["ricochet_integrity_after"],
+        values["solid_energy_spent_j"], values["fluid_energy_spent_j"],
+        values["penetration_speed_after_m_s"], values["penetration_yaw_after_rad"],
+        values["penetration_tumble_after_rad_s"], values["penetration_integrity_after"],
+        projectile.tumble_rad_s)
+    direction = impact_direction_after(projectile.direction, surface_normal, ricocheted)
     after = replace(
-        projectile,
-        speed_m_s=values["penetration_speed_after_m_s"],
-        diameter_m=diameter_after,
-        yaw_rad=yaw_after,
-        tumble_rad_s=tumble_after,
-        integrity=integrity,
+        projectile, speed_m_s=speed_after, direction=direction,
+        diameter_m=diameter_after, yaw_rad=yaw_after,
+        tumble_rad_s=tumble_after, integrity=integrity,
     )
-
-    if perforated:
-        mode = DamageMode.SPALLING_PUNCTURE if target.ductility < 0.35 and energy_before > work_required * 1.4 else DamageMode.PUNCTURE
-    else:
-        mode = DamageMode.CRATER if penetration_depth >= effective_thickness * 0.2 else DamageMode.DENT
     return ImpactResult(
-        mode=mode,
+        mode=tuple(DamageMode)[mode],
         perforated=perforated,
-        ricocheted=False,
+        ricocheted=ricocheted,
         incidence_angle_deg=incidence_angle,
         effective_thickness_m=effective_thickness,
         penetration_depth_m=penetration_depth,
         energy_before_j=energy_before,
-        energy_spent_j=solid_energy_spent + fluid_energy,
+        energy_spent_j=energy_spent,
         fluid_energy_spent_j=fluid_energy,
         speed_before_m_s=speed_before,
         speed_after_m_s=after.speed_m_s,
         diameter_after_m=diameter_after,
         yaw_after_rad=yaw_after,
         integrity_after=integrity,
-        projectile_disrupted=integrity <= 0.1,
+        projectile_disrupted=disrupted,
         projectile_after=after,
     )
 

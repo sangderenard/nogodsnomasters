@@ -41,6 +41,7 @@ from ballistics import (
     material_profile,
     resolve_impact,
     resisting_thickness as ballistic_resisting_thickness,
+    impact_path_lengths,
 )
 
 TOUGHNESS_J_PER_M3 = {name: profile.toughness_j_m3 for name, profile in MATERIAL_PROFILES.items()}
@@ -145,6 +146,11 @@ def ray_triangle_columns(v0, e1, e2, origin, direction, t_min):
     t = np.einsum("ij,ij->i", e2, q) * inv
     mask = ok & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t > t_min)
     return t, mask
+
+
+def impact_path_from_ray(crossed_m, direction, normal, has_shell, shell_wall_m):
+    incidence_cos = max(0.15, abs(float(np.dot(direction, normal))))
+    return impact_path_lengths(crossed_m, incidence_cos, has_shell, shell_wall_m)
 
 
 class RayMesh:
@@ -316,10 +322,9 @@ class RayMesh:
                 break
             profile = material_profile(tr.material, tough.get(tr.material, tough["other"]))
             normal = tr.normal_in if tr.normal_in is not None else -ray.direction
-            incidence_cos = max(0.15, abs(float(np.dot(ray.direction, normal))))
-            normal_crossed_m = tr.thickness_m * incidence_cos
-            normal_resisting_m = ballistic_resisting_thickness(profile, normal_crossed_m)
-            fluid_path_m = max(0.0, tr.thickness_m - normal_resisting_m / incidence_cos)
+            normal_resisting_m, fluid_path_m = impact_path_from_ray(
+                tr.thickness_m, ray.direction, normal, profile.shell_wall_m is not None,
+                profile.shell_wall_m or 0.0)
             if fluid_by_part is None:
                 fluid = inferred_fluid(tr.part, tr.material)
             elif callable(fluid_by_part):

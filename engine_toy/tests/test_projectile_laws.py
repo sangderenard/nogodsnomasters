@@ -9,8 +9,31 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ballistics import FluidLayer, ProjectileState, advance_projectile, material_profile, resolve_impact, declared_terminal_profile
+from ballistics import (FluidLayer, ProjectileState, advance_projectile,
+                        material_profile, resolve_impact, declared_terminal_profile,
+                        impact_classification_columns, impact_path_lengths)
 from projectile_laws import LAWS, compile_law, scalar
+
+
+@pytest.mark.parametrize("angle,normal_energy,energy,ductility,partial,expected", [
+    (70., 50., 120., .5, .5, (4, False, True, 0.)),
+    (20., 50., 100., .5, .5, (2, True, False, 1.)),
+    (20., 50., 141., .2, .5, (3, True, False, 1.)),
+    (20., 50., 90., .5, .5, (1, False, False, .5)),
+    (20., 50., 90., .5, .1, (0, False, False, .1)),
+])
+def test_terminal_classification_columns(angle,normal_energy,energy,ductility,partial,expected):
+    outcome = impact_classification_columns(
+        angle,60.,normal_energy,100.,energy,ductility,1.,partial,
+        13.,70.,.3,.9,30.,5.,40.,.2,8.,.08,2.)
+    assert outcome[:4] == expected
+    assert outcome[4:] == ((13.,0.,70.,.3,2.,.9,False) if expected[2]
+                           else (35.,5.,40.,.2,8.,.08,True))
+
+
+def test_impact_path_lengths_preserves_shell_wall():
+    assert impact_path_lengths(.5,.5,False,0.) == (.25,0.)
+    assert impact_path_lengths(.5,.5,True,.0625) == (.125,.25)
 
 
 def test_explicit_flight_material_profiles_are_native_settings(tmp_path):
@@ -21,6 +44,13 @@ def test_explicit_flight_material_profiles_are_native_settings(tmp_path):
     assert any(name=="steel-plate" and key=="plate" for name,key,_ in profiles)
     assert declared_terminal_profile("clear-glass") is None
     assert all(name!="clear-glass" for name,_,_ in profiles)
+    from material_physics import SUBSTANCES
+    key, avatar = declared_terminal_profile("avatar-sim-tissue")
+    assert key == "avatar_sim_tissue"
+    assert avatar.shell_wall_m is None
+    assert avatar.density_kg_m3 == SUBSTANCES["elastomer"].density_kg_m3
+    assert avatar.yield_strength_pa == SUBSTANCES["elastomer"].yield_pa
+    assert any(name=="avatar-sim-tissue" and name_key==key for name,name_key,_ in profiles)
     settings=(tmp_path/"flight.settings").read_bytes()
     magic,version,capacity,count=unpack_from("<4sIQQ",settings)
     assert (magic,version,capacity,count)==(b"HPFL",1,64,len(profiles))

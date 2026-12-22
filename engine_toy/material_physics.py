@@ -262,6 +262,7 @@ PHYSICS: dict[str, tuple[str, str | None]] = {
     "clear-polycarbonate": ("polycarbonate", None), "clear-quartz": ("quartz", None),
     "clear-glass": ("soda-lime-glass", None), "planned-blue": ("air-gap", None), "frosted-glass": ("soda-lime-glass", None),
     "natural-nylon": ("nylon", None), "black-nylon": ("nylon", None), "elastomer": ("elastomer", None),
+    "avatar-sim-tissue": ("elastomer", None),  # authored fictional soft-body game material
     "unresolved-polymer": ("abs", None),
 }
 
