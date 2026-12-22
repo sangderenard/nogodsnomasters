@@ -79,7 +79,7 @@ BASEMENT_THRESHOLDS=tuple((door,first,second,f"{door}/frame/",f"{door}/door/") f
     ("cellar_entry","rumpus_room","cellar"),
 ))+(("bay_hall_entry","cellar","clinical_lab","clinical_lab/entry/","clinical_lab/entry/"),)
 FREIGHT_THRESHOLDS=(
-    ("plant_stair_door","cellar","plant_stair_top","cellar/entry/","cellar/entry/"),
+    ("plant_stair_door","cellar","plant_stair_top","cellar/entry/",None),
     ("freight_stair_door","freight_hall","plant_stair_bottom","freight_hall/stair_door/frame/","freight_hall/stair_door/door/"),
 )
 STATIC_PARTS=(
@@ -248,8 +248,9 @@ def house_walk(graph):
         seat=port["port_role"]=="door-frame-seat"
         across=np.cross(normal,UP) if seat else np.cross(UP,normal)
         middle=np.asarray(port["position"])+float(port["radius_m"])*across
-        link(name,a,b,middle,normal,2*float(port["radius_m"])-(.058 if leaf else 0.),
-             2.147 if leaf else 2.18,door=_door_data(nodes,leaf))
+        framed=seat or leaf is not None
+        link(name,a,b,middle,normal,2*float(port["radius_m"])-(.058 if framed else 0.),
+             2.147 if framed else 2.18,door=_door_data(nodes,leaf))
     collisions=list(_collision_boxes(nodes))
     for opening in graph.get("room_openings",()):
         name=opening["id"]

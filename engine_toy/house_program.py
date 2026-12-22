@@ -142,7 +142,8 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
                   (split_x,0,0)),
         # The cellar is the service hall: the bay's glass door on its front, the plant stair down at its east end.
         Placement("cellar",domestic_room("cellar",right,height=height,back=back,front=divide,
-                  interfaces=("west","front"),rear_window="solid",rear_entry=freight_access.CELLAR_DOOR_X),
+                  interfaces=("west","front"),rear_window="solid",rear_entry=freight_access.CELLAR_DOOR_X,
+                  entry_frame_only=True),
                   (split_x,0,0)),
         Placement("plant_room",plant_room(right-plant_x0,back+.26,bay_front,
                   hall=(freight_access.HALL_X[0]-plant_x0,freight_access.HALL_X[1]-plant_x0,freight_access.HALL_HEIGHT)),
@@ -164,6 +165,13 @@ def plant_room(width,back,front,*,hall):
     shell.parts.append(_box("plant-room-shell.floor",(0,-.25,back),(width,0,front),"concrete",
                             role="floor-slab",room_finish="floor"))
     t=.25
+    # Carry the finished floor through the thickness of the rear opening to the hall slab.
+    shell.parts.append(_box("plant-room-shell.floor_rear",(hall_x0,-.25,back-t),(hall_x1,0,back),"concrete",
+                            role="floor-slab",room_finish="floor"))
+    # A ceiling deck closes the plant room below the services cavity without
+    # changing its designed clear height or the freight opening.
+    shell.parts.append(_box("plant-room-shell.ceiling",(-t,height,back-t),(width+t,height+.12,front+t),"concrete",
+                            role="roof-slab",room_finish="ceiling"))
     for name,lo,hi in (("rear_west",(-t,-.25,back-t),(hall_x0,height,back)),
                        ("rear_east",(hall_x1,-.25,back-t),(width+t,height,back)),
                        ("rear_header",(hall_x0,hall_height,back-t),(hall_x1,height,back)),

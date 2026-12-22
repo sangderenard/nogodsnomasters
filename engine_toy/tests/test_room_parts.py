@@ -175,6 +175,35 @@ def test_house_walk_uses_room_floors_thresholds_and_both_actual_flights():
     assert np.subtract(player["target_m"],player["eye_m"])==pytest.approx([1,0,0])
 
 
+def test_plant_stair_opening_and_service_hall_clearance():
+    from building_parts import studio_cutaway
+    from house_walk import house_walk
+
+    graph=studio_cutaway().document
+    walk=house_walk(graph)
+    nodes={node["identity"]:node for node in graph["nodes"]}
+    opening=next(connection for connection in walk["connections"] if connection["id"]=="plant_stair_door")
+    assert opening["kind"]=="opening" and opening["door"] is None
+    assert opening["clear_width_m"]==pytest.approx(1.04-.058)
+    assert not any(node.get("part_role")=="door-leaf" for name,node in nodes.items()
+                   if name.startswith("cellar/entry/"))
+    threshold=next(surface for surface in walk["floor_surfaces"]["plant_room"]
+                   if surface["part"].endswith(".floor_rear"))
+    hall=walk["floor_surfaces"]["freight_hall"][0]
+    assert min(point[2] for point in threshold["polygon_m"])==pytest.approx(max(point[2] for point in hall["polygon_m"]))
+    assert "plant_room/shell/plant-room-shell.ceiling" in nodes
+    stack=nodes[graph["cat_plant"]["exhaust_stack"]]
+    points=np.asarray(stack["sweep_points_m"])+stack["reference_position"]
+    cellar=graph["rooms"]["cellar"]
+    rear=cellar["at_m"][2]+cellar["back_m"]
+    expected=rear+stack["sweep_radius_m"]+.03
+    riser=next((a,b) for a,b in zip(points[:-1],points[1:])
+               if a[1]<cellar["at_m"][1] and b[1]>cellar["at_m"][1]+cellar["size_m"][1] and a[0]==pytest.approx(b[0]))
+    assert riser[0][2]==pytest.approx(expected)
+    assert riser[1][2]==pytest.approx(expected)
+    assert stack["insulation"]=="calcium silicate lagging"
+
+
 def test_house_recipe_builds_a_matching_walk_map_and_site():
     from building_parts import GRADE, STUDIO_HEIGHT, studio_cutaway
     from house_blueprint import blueprint

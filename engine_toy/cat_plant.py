@@ -141,13 +141,21 @@ def cat_plant(document, grade, *, backbone, fuel, planned=True):
     # up the hall's west end and the garage's back corner, along under the garage ceiling, then out through the
     # roof 2 m clear of the bedroom stair bay, and above that wall: a stack leaves above everything within 3 m
     rise_x, stack_x, stack_z = 27.48, 29.55, -3.05
+    stack_radius=.17
+    cellar=rooms["cellar"]
+    cellar_rear=cellar["at_m"][2]+cellar["back_m"]
+    # Offset under the cellar floor, inside the plant service cavity, so the
+    # vertical run hugs the rear wall and leaves the hall's walking aisle clear.
+    rise_z=cellar_rear+stack_radius+.03
+    cavity_y=(ceiling+cellar["at_m"][1])*.5
     g_ceiling = gy+garage["size_m"][1]
     run_y = g_ceiling-.39
     stack_top = max(roof_top(document, "garage_roof/", stack_x, stack_z)+1.20,
                     clear_top(document, stack_x, stack_z, 3.0, skip=("garage_roof/", "garage/", "cat_plant/"))+.60)
     stack = [(out[0]-.90, sil_y, out[2]), (26.95, sil_y, out[2]), (26.95, sil_y, stack_z), (rise_x, sil_y, stack_z),
+             (rise_x, cavity_y, stack_z), (rise_x, cavity_y, rise_z), (rise_x, run_y, rise_z),
              (rise_x, run_y, stack_z), (stack_x, run_y, stack_z), (stack_x, stack_top, stack_z)]
-    p.append(cbin._tube("cat-plant.exhaust_stack", stack, .17, "aluminium", role="exhaust-stack",
+    p.append(cbin._tube("cat-plant.exhaust_stack", stack, stack_radius, "aluminium", role="exhaust-stack",
                         bore_m=.254, insulation="calcium silicate lagging", leaves="garage roof"))
     p.append(cbin._lathe("cat-plant.stack_cap", (stack_x, stack_top, stack_z), (0, 1, 0),
                          [(0, 0), (0, .19), (.04, .19), (.04, 0)], "steel-pipe", role="rain-cap"))

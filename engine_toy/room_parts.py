@@ -96,7 +96,8 @@ def stud_wall_sheet():
             "required_tool":"screwdriver","rough_opening":opening}
 
 
-def hung_door(*, width=ROUGH_WIDTH, height=ROUGH_HEIGHT, open_deg=0.0, swing=1, finish_faces=None):
+def hung_door(*, width=ROUGH_WIDTH, height=ROUGH_HEIGHT, open_deg=0.0, swing=1, finish_faces=None,
+              frame_only=False):
     """Jamb, stops, a hung leaf, hardware and a revolute pose about the hinge pin."""
     if not 0 <= open_deg <= 102:
         raise ValueError("Door angle is outside its hinge travel")
@@ -113,6 +114,10 @@ def hung_door(*, width=ROUGH_WIDTH, height=ROUGH_HEIGHT, open_deg=0.0, swing=1, 
                             ("head", jamb, width - jamb, height - jamb)):
         m.parts.append(_box(f"{m.identity}.jamb_{name}", (x0, y0, -depth), (x1, height, depth), "door-enamel"))
     _port(m.parts[0], "seat", "door-frame", (0, 0, 0), (0, 0, -1), width / 2, role="door-frame-seat")
+    if frame_only:
+        m.label = "Framed doorway"
+        m.document = {"opening_m": [width, height]}
+        return m
 
     def jamb_box(name, x0, x1, y0, y1, z0, z1, material):
         low, high = sorted((swing*z0, swing*z1))

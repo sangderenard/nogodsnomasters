@@ -267,7 +267,7 @@ def domestic_room(name,width,*,height=2.76,back=HOUSE_BACK,front=HOUSE_FRONT,
                   level="ground",interfaces=(),section_front=False,hide_front_wall=False,
                   rear_window="twin",front_window="twin",entry_open_deg=0.,
                   rear_entry=None,glass_entry=False,bed_width=1.43,furnishings=(),ceiling_aperture=None,
-                  floor_aperture=None):
+                  floor_aperture=None,entry_frame_only=False):
     """`rear_entry` True puts a hung door in the rear wall at its usual place, a number puts it at that x."""
     upper=level=="upper"
     rear_entry=upper if rear_entry is None else rear_entry
@@ -278,8 +278,8 @@ def domestic_room(name,width,*,height=2.76,back=HOUSE_BACK,front=HOUSE_FRONT,
     light=shop_light(model="2ft-2tube",drop_feet=.15,power=.32) if name=="kitchen" else room_light(name)
     parts=[Placement("shell",shell,(0,0,0)),Placement("ceiling_light",light,(width*.5,height,(back+front)/2))]
     if rear_entry:
-        door=glass_door(entry_open_deg) if glass_entry else \
-             hung_door(open_deg=entry_open_deg,finish_faces=("white-stucco","white-stucco"))
+        door=glass_door(entry_open_deg) if glass_entry and not entry_frame_only else \
+             hung_door(open_deg=entry_open_deg,finish_faces=("white-stucco","white-stucco"),frame_only=entry_frame_only)
         parts.append(Placement("entry",door,(_entry_x(rear_entry),0,back)))
     if upper:
         parts.append(Placement("bed",bed(width=bed_width),(width*.55,0,1.36)))
