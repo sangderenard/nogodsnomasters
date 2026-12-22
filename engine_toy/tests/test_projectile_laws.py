@@ -36,6 +36,19 @@ def test_impact_path_lengths_preserves_shell_wall():
     assert impact_path_lengths(.5,.5,True,.0625) == (.125,.25)
 
 
+@pytest.mark.parametrize("normal",[(1.,0.,0.),(.6,.8,0.),(.1,.9,math.sqrt(.18))])
+@pytest.mark.parametrize("has_shell",[False,True])
+def test_compiled_preparation_source_retains_ray_and_terminal_geometry(normal,has_shell):
+    from engine_rays import impact_path_from_ray, prepare_impact_geometry_columns
+    from ballistics import _unit, impact_incidence, impact_direction_after
+    ray_direction=_unit((1.,2.,3.))
+    velocity=(20.,10.,5.)
+    expected_path=impact_path_lengths(.5,max(.15,abs(float(np.dot(ray_direction,normal)))),has_shell,.0625)
+    np.testing.assert_allclose(impact_path_from_ray(.5,ray_direction,normal,has_shell,.0625),expected_path,rtol=1e-14,atol=1e-15)
+    expected=(*expected_path,*impact_incidence(velocity,normal),*_unit(velocity),*impact_direction_after(velocity,normal,True))
+    np.testing.assert_allclose(prepare_impact_geometry_columns(.5,(1.,2.,3.),velocity,normal,has_shell,.0625),expected,rtol=1e-14,atol=1e-15)
+
+
 def test_explicit_flight_material_profiles_are_native_settings(tmp_path):
     from struct import unpack_from
     from projectile_machine import write_flight_profiles

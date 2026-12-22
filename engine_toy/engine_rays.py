@@ -42,6 +42,10 @@ from ballistics import (
     resolve_impact,
     resisting_thickness as ballistic_resisting_thickness,
     impact_path_lengths,
+    impact_incidence,
+    impact_direction_after,
+    _dot,
+    _unit,
 )
 
 TOUGHNESS_J_PER_M3 = {name: profile.toughness_j_m3 for name, profile in MATERIAL_PROFILES.items()}
@@ -149,8 +153,20 @@ def ray_triangle_columns(v0, e1, e2, origin, direction, t_min):
 
 
 def impact_path_from_ray(crossed_m, direction, normal, has_shell, shell_wall_m):
-    incidence_cos = max(0.15, abs(float(np.dot(direction, normal))))
+    # Ray directions and triangle normals are three-coordinate vectors, as
+    # are the direction and normal used by the shared terminal impact law.
+    incidence_cos = max(0.15, abs(_dot(direction, normal)))
     return impact_path_lengths(crossed_m, incidence_cos, has_shell, shell_wall_m)
+
+
+def prepare_impact_geometry_columns(crossed_m, segment_direction, projectile_velocity, normal, has_shell, shell_wall_m):
+    """Expose the existing ray and terminal geometry laws to native columns."""
+    resisting, fluid_path = impact_path_from_ray(crossed_m, _unit(segment_direction), normal, has_shell, shell_wall_m)
+    direction = _unit(projectile_velocity)
+    incidence_cos, incidence_angle = impact_incidence(direction, normal)
+    reflected = impact_direction_after(direction, normal, True)
+    return (resisting, fluid_path, incidence_cos, incidence_angle,
+            direction[0], direction[1], direction[2], reflected[0], reflected[1], reflected[2])
 
 
 class RayMesh:
