@@ -43,6 +43,8 @@ def test_exact_ray_cross_native(tmp_path, direction, e2):
     artifact=emit_ssa_function_to_llvm(module,exports[0]);assert artifact.complete,artifact.shortfalls
     native=compile_artifact(artifact,directory=tmp_path/'existing_ray_cross')
     root=module.functions[exports[0]];names=dict(root.metadata['parameter_names'])
+    assert not any(value.accounting.get("native_type_tag_for_value_id") is not None
+                   for value in root.args)
     outputs=[int(value) for _,value in root.metadata['named_outputs']]
     run=prepare_artifact_execution(native,{names[name]:value for name,value in values.items()}).run()
     assert len(outputs)==1
@@ -72,6 +74,8 @@ def test_existing_ray_columns_native(tmp_path):
     native=compile_artifact(artifact,directory=tmp_path/'existing_ray_columns')
     root=module.functions[exports[0]]
     names=dict(root.metadata['parameter_names'])
+    assert not any(value.accounting.get("native_type_tag_for_value_id") is not None
+                   for value in root.args)
     output_ids=[int(value) for _,value in root.metadata['named_outputs']]
     expected=ray_triangle_columns(**values)
     run=prepare_artifact_execution(native,{names[name]:value for name,value in values.items()}).run()
