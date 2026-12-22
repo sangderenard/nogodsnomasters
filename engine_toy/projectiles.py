@@ -37,6 +37,8 @@ from pathlib import Path
 
 import numpy as np
 
+PROJECTILE_GRAVITY_M_S2 = 9.80665
+
 # the batched law and its backend live in turing, same as symbolic_parts
 _TURING_ROOT = Path(__file__).resolve().parents[1] / "turing"
 if str(_TURING_ROOT) not in sys.path:
@@ -221,7 +223,7 @@ class ProjectileField:
                                       for r, c in zip(self.rounds, cals)]),
             "drag_coefficient": AT.tensor([self.drag_coefficient] * n),
             "air_density_kg_m3": AT.tensor([self.air_density_kg_m3] * n),
-            "gravity_m_s2": AT.tensor([9.80665] * n),
+            "gravity_m_s2": AT.tensor([PROJECTILE_GRAVITY_M_S2] * n),
             "wind_x_m_s": AT.tensor([float(self.wind[0])] * n),
             "wind_y_m_s": AT.tensor([float(self.wind[1])] * n),
             "wind_z_m_s": AT.tensor([float(self.wind[2])] * n),

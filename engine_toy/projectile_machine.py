@@ -14,7 +14,7 @@ import pcb
 
 from calibres import CALIBRES
 from projectile_laws import LAWS
-from projectiles import ProjectileField
+from projectiles import ProjectileField, PROJECTILE_GRAVITY_M_S2
 import timing_card
 
 
@@ -109,7 +109,7 @@ def _trigger_settings():
     return pack("<4sIQ", b"HPRJ", 1, len(cartridges)) + b"".join(cartridges) + pack("<Q", 1)
 
 
-def write_flight_profiles(out, material_names, capacity=64):
+def write_flight_profiles(out, material_names, capacity=64, max_flight_s=None):
     """Package explicit Engine Sim terminal profiles for the native material binding row."""
     from ballistics import declared_terminal_profile
     profiles=[]
@@ -120,13 +120,22 @@ def write_flight_profiles(out, material_names, capacity=64):
     def string(value):
         data=value.encode("utf-8")
         return pack("<Q",len(data))+data
-    settings=pack("<4sIQQ",b"HPFL",1,capacity,len(profiles))
+    settings=pack("<4sIQQ",b"HPFL",2 if max_flight_s is not None else 1,capacity,len(profiles))
     for material,key,profile in profiles:
         settings+=string(material)+string(key)+pack("<6dIId",profile.toughness_j_m3,profile.yield_strength_pa,
             profile.hardness_pa,profile.density_kg_m3,profile.ductility,profile.ricochet_angle_deg,
             int(profile.shell_wall_m is not None),0,profile.shell_wall_m or 0.)
+    if max_flight_s is not None:
+        settings+=pack("<d",max_flight_s)
     (Path(out)/"flight.settings").write_bytes(settings)
     return profiles
+
+
+def write_projectile_clock(out):
+    """The native clock's authored integration period and default atmosphere."""
+    (Path(out)/"clock.settings").write_bytes(pack("<4sI7d",b"HPCK",1,
+        ProjectileField.ballistic_dt_s,ProjectileField.air_density_kg_m3,
+        ProjectileField.drag_coefficient,PROJECTILE_GRAVITY_M_S2,*ProjectileField.wind))
 
 
 def _table_class(law, batch, record_bytes):
