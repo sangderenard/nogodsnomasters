@@ -22,6 +22,70 @@ def test_avatar_hit_groups_are_actual_mesh_parts():
             assert "node_"+node["identity"].replace("/","_").replace(".","_") in mesh_names
 
 
+def test_avatar_circulation_uses_the_actual_body_local_mesh():
+    from src.compiler.machine_studio_property_target import _package_avatar_circulation
+
+    graph=human_form().build_graph()
+    parts={node["identity"]:node for node in graph["nodes"]}
+    lines=[line for node in parts.values() for line in node["game_circulation_lines"]]
+    junctions={}
+    forward,reverse={},{}
+
+    def contains(node,point,radius):
+        centre=np.asarray(node["reference_position"])
+        if node["shape"]=="lathe":
+            relative=point-centre
+            profile=node["lathe_profile_m"]
+            sizes=[r0+(r1-r0)*(relative[1]-h0)/(h1-h0)
+                   for (h0,r0),(h1,r1) in zip(profile,profile[1:])
+                   if h0<=relative[1]<=h1 and h1>h0]
+            return bool(sizes) and np.hypot(relative[0],relative[2])+radius<=max(sizes)+1e-8
+        points=np.asarray(node["sweep_points_m"])+centre
+        distances=[]
+        for a,b in zip(points,points[1:]):
+            axis=b-a
+            t=np.clip(np.dot(point-a,axis)/np.dot(axis,axis),0.,1.)
+            distances.append(np.linalg.norm(point-a-t*axis))
+        return min(distances)+radius<=node["sweep_radius_m"]+1e-8
+
+    assert {line["class"] for line in lines}=={"arterial","venous","exchange","pump"}
+    assert sum(line["class"]=="pump" for line in lines)==1
+    for node in parts.values():
+        assert node["physical_material"]=="avatar-sim-tissue"
+        assert node["material"]=="clear-glass"
+    for line in lines:
+        part=parts[line["region"]]
+        a,b=np.asarray(line["start_m"]),np.asarray(line["end_m"])
+        assert np.isclose(np.linalg.norm(a-b),line["length_m"]) and line["diameter_m"]>0.
+        for t in np.linspace(0.,1.,9):
+            assert contains(part,a+t*(b-a),line["diameter_m"]*.5),line["identity"]
+        assert junctions.setdefault(line["from"],tuple(a))==tuple(a)
+        assert junctions.setdefault(line["to"],tuple(b))==tuple(b)
+        forward.setdefault(line["from"],set()).add(line["to"])
+        reverse.setdefault(line["to"],set()).add(line["from"])
+
+    def reached(edges,root):
+        seen={root}
+        pending=[root]
+        while pending:
+            for item in edges.get(pending.pop(),()):
+                if item not in seen:
+                    seen.add(item)
+                    pending.append(item)
+        return seen
+
+    assert reached(forward,"core.arterial")==set(junctions)
+    assert reached(reverse,"core.venous")==set(junctions)
+    groups={node["identity"].rsplit("/",1)[-1]:
+            {"zone":node["game_hit_zone"],"weight":node["game_damage_weight"]} for node in parts.values()}
+    declarations=[]
+    regions=_package_avatar_circulation({"avatar_hit_groups":groups,"avatar_circulation_lines":lines},
+                                        lambda *row:declarations.append(row),str)
+    assert regions==set(groups)
+    assert len(declarations)==len(lines)
+    assert all(row[0]=="map_avatar_vessel" and len(row)==13 for row in declarations)
+
+
 def test_reloader_exports_physical_inventory_and_ordinary_control_face():
     graph = reloader_station().build_graph()
     nodes = {node["identity"]: node for node in graph["nodes"]}

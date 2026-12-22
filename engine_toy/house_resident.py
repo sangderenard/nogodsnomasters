@@ -1,6 +1,7 @@
 """The house's rack, its named network devices, and the projector's body mesh."""
 
 from dataclasses import asdict
+from math import dist
 
 import connector_bin as cbin
 import crt_bench
@@ -540,6 +541,7 @@ def human_form():
         zone = "core" if name in {"pelvis", "torso", "neck", "head"} else "limb"
         body.parts.append(cbin._lathe(f"resident-avatar.{name}", (x, y, z), (0, 1, 0),
                                      profile, material, role="avatar-body", segments=24,
+                                     physical_material="avatar-sim-tissue",
                                      game_hit_zone=zone, game_damage_weight=1. if zone == "core" else .5))
 
     volume("pelvis", 0, .77, 0, [(0, .11), (.14, .15), (.23, .14), (.23, 0)])
@@ -552,9 +554,109 @@ def human_form():
         volume(f"{side}_foot", x, .01, .055, [(0, .063), (.07, .058), (.11, .034), (.11, 0)])
         body.parts.append(cbin._tube(f"resident-avatar.{side}_arm",
             [(sign*.176, 1.34, 0), (sign*.228, 1.12, .011), (sign*.237, .93, .043)],
-            .048, material, role="avatar-body", sides=18, game_hit_zone="limb", game_damage_weight=.5))
+            .048, material, role="avatar-body", sides=18, physical_material="avatar-sim-tissue",
+            game_hit_zone="limb", game_damage_weight=.5))
         volume(f"{side}_hand", sign*.237, .853, .046, [(0, .02), (.035, .034), (.10, .029), (.10, 0)])
+    _avatar_circulation(body)
     return body
+
+
+def _avatar_circulation(body):
+    """A closed fictional game circulation on the existing posed body.
+
+    Follow the stylized solid centrelines and their overlaps, using relative
+    bore sizes from those solids. These are game conduits, not a clinical
+    anatomical model. Their coordinates are in the avatar's metre frame.
+    """
+    parts={part.identity.rsplit(".",1)[-1]:part for part in body.parts}
+    radii={name:(part.attributes["sweep_radius_m"] if part.attributes["shape"]=="swept-tube"
+                 else max(radius for _,radius in part.attributes["lathe_profile_m"]))
+           for name,part in parts.items()}
+    offset=min(radii.values())*.15
+    junctions={}
+
+    def height_range(region):
+        part=parts[region]
+        heights=[p[0] for p in part.attributes["lathe_profile_m"]]
+        return part.position[1]+min(heights),part.position[1]+max(heights)
+
+    def centre(region):
+        part=parts[region]
+        low,high=height_range(region)
+        return (part.position[0],(low+high)/2,part.position[2])
+
+    def join(first,second):
+        a,b=parts[first],parts[second]
+        low0,high0=height_range(first)
+        low1,high1=height_range(second)
+        return ((a.position[0]+b.position[0])/2,(max(low0,low1)+min(high0,high1))/2,
+                (a.position[2]+b.position[2])/2)
+
+    def add_junction(name,position):
+        x,y,z=position
+        junctions[name+".arterial"]=(x,y,z-offset)
+        junctions[name+".venous"]=(x,y,z+offset)
+
+    def line(region,kind,first,last):
+        a,b=junctions[first],junctions[last]
+        part=parts[region]
+        part.attributes.setdefault("game_circulation_lines",[]).append({
+            "identity":f"{region}.{kind}.{first}.{last}",
+            "region":part.identity, "class":kind, "from":first, "to":last,
+            "start_m":list(a), "end_m":list(b),
+            "diameter_m":radii[region]*.08, "length_m":dist(a,b),
+        })
+
+    def branch(region,first,last):
+        line(region,"arterial",first+".arterial",last+".arterial")
+        line(region,"venous",last+".venous",first+".venous")
+
+    def exchange(region,at):
+        line(region,"exchange",at+".arterial",at+".venous")
+
+    add_junction("core",centre("torso"))
+    add_junction("pelvis",join("torso","pelvis"))
+    add_junction("neck",join("torso","neck"))
+    add_junction("collar",join("neck","head"))
+    add_junction("head",centre("head"))
+    line("torso","pump","core.venous","core.arterial")
+    branch("torso","core","pelvis")
+    branch("torso","core","neck")
+    branch("neck","neck","collar")
+    branch("head","collar","head")
+    exchange("pelvis","pelvis")
+    exchange("neck","neck")
+    exchange("head","head")
+
+    for side in ("left","right"):
+        leg,foot,arm,hand=(f"{side}_{region}" for region in ("leg","foot","arm","hand"))
+        hip,ankle,tip=(f"{side}_{name}" for name in ("hip","ankle","foot_end"))
+        add_junction(hip,join("pelvis",leg))
+        add_junction(ankle,join(leg,foot))
+        add_junction(tip,centre(foot))
+        branch("pelvis","pelvis",hip)
+        branch(leg,hip,ankle)
+        branch(foot,ankle,tip)
+        exchange(leg,ankle)
+        exchange(foot,tip)
+
+        arm_part=parts[arm]
+        arm_points=[tuple(at+delta for at,delta in zip(arm_part.position,point))
+                    for point in arm_part.attributes["sweep_points_m"]]
+        shoulder,elbow,wrist=(f"{side}_{name}" for name in ("shoulder","elbow","wrist"))
+        # Place the shared junctions just inside the swept tube's end caps,
+        # where the authored torso and hand overlap it.
+        add_junction(shoulder,tuple(.96*a+.04*b for a,b in zip(arm_points[0],arm_points[1])))
+        add_junction(elbow,arm_points[1])
+        add_junction(wrist,tuple(.96*a+.04*b for a,b in zip(arm_points[-1],arm_points[-2])))
+        hand_end=f"{side}_hand_end"
+        add_junction(hand_end,centre(hand))
+        branch("torso","core",shoulder)
+        branch(arm,shoulder,elbow)
+        branch(arm,elbow,wrist)
+        branch(hand,wrist,hand_end)
+        exchange(arm,elbow)
+        exchange(hand,hand_end)
 
 # ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
 import manufacture  # noqa: E402

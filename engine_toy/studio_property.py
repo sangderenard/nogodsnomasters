@@ -1266,6 +1266,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 made_of = (office_store.finish_for(identity, bought_finishes) if not moving else None) or \
                           authored.get("material") or "steel-plate"
                 material=entry(made_of)["studio"]
+                physical_material=authored.get("physical_material",made_of) if moving else made_of
                 # Keep the paired blades and grip addressable even though the
                 # cabinet itself is fixed in the generator room.
                 owned=identity if identity in poses or authored.get("part_role") in {
@@ -1304,7 +1305,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                                    (authored.get("studio_exposure") or {}).get("profile") or
                                    authored.get("material"),
                                    identity,  # the part this mesh is, posed or not
-                                   made_of]  # what it is made of (material_physics), a bought finish over its own
+                                   physical_material]  # actual material physics, independent of avatar presentation
                 placements.append(placement)
                 if not moving and identity in preview_members:
                     preview_meshes[identity] = placement
@@ -1703,6 +1704,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document["avatar_hit_groups"] = {node["identity"].rsplit("/",1)[-1]:
                                     {"zone":node["game_hit_zone"], "weight":node["game_damage_weight"]}
                                     for node in avatar["nodes"] if node.get("game_hit_zone")}
+    document["avatar_circulation_lines"] = [line for node in avatar["nodes"]
+                                            for line in node.get("game_circulation_lines",())]
     document["rack_binders"] = []
     for node in graph["nodes"]:
         if node.get("rack_binder"):
