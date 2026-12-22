@@ -10,6 +10,10 @@ from studio_property import _face_controls, _inventory_parts, _panel_role
 def test_reloader_exports_physical_inventory_and_ordinary_control_face():
     graph = reloader_station().build_graph()
     nodes = {node["identity"]: node for node in graph["nodes"]}
+    controllers=[node for node in nodes.values() if node.get("projectile_board")]
+    assert {node["projectile_board"]["kind"] for node in controllers} == {"trigger","trajectory","impact","tumble","area"}
+    assert all(len(node["pcb_machine"]["boards"])==1 and node["projectile_board"]["batch"]==4
+               for node in controllers)
     pickups = [item for item in _inventory_parts(nodes) if item.get("game_item")]
     for kind in ("pistol", "case", "slug"):
         entries = [item for item in pickups if item["game_item"]["kind"] == kind]

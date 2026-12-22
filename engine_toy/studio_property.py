@@ -1691,6 +1691,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     orphaned = []
     bindings = placed_panel_controls(graph["nodes"], orphaned=orphaned)
     document["faceplates"] = _face_controls(graph["nodes"], control_meshes, board_controls=bindings)
+    document["projectile_boards"] = [dict(node["projectile_board"], board=node["identity"],
+                                           circuit=node["pcb_machine"])
+                                     for node in graph["nodes"] if node.get("projectile_board")]
     document["rack_binders"] = []
     for node in graph["nodes"]:
         if node.get("rack_binder"):

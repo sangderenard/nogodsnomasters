@@ -108,7 +108,7 @@ def _table_class(law, batch, record_bytes):
     return (
         f"nodus.table-class.v1\nclass {law}\n"
         "field batch_count int64 1\nfield batch_sent int64 1\n"
-        "field batch_computed int64 1\nfield batch_ready float64 1\n"
+        "field batch_computed int64 1\nfield batch_ready float64 1\nfield batch_many float64 1\n"
         f"field batch_records uint8 {batch * record_bytes}\n"
         + "".join(f"field {field} float64 {batch}\n" for field in (*inputs, *outputs))
     )

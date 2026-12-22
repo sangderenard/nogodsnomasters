@@ -5,6 +5,7 @@ from light_table_parts import _machine, _port
 from light_table_scene import Placement
 from room_parts import _box
 from print_labels import decal
+from dataclasses import asdict
 
 
 # Game tool modes, matching the existing ballistic test gun catalogue.
@@ -51,6 +52,20 @@ def reloader_station():
         _box("game-reloader.primer-tray",(-.16,.91,-.19),(.08,.935,-.115),"black-nylon",game_bin="components"),
         decal("game-reloader.label","RELOAD",(.25,1.04,.151),(1,0,0),(0,0,1),.022,ink="pad-white"),
     ))
+    # The actual existing projectile controller's five board designs occupy
+    # individual shelves inside the station, with their declared native chips.
+    import pcb
+    from projectile_machine import controller_machine
+    controller=controller_machine(4)
+    for index, card in enumerate(controller.boards):
+        chips={chip.name for chip in card.chips}
+        contacts=[connector for connector in controller.connectors
+                  if connector.pin.split(".",1)[0] in chips]
+        design=pcb.Machine("projectile-"+card.name,[card],contacts,klass=controller.klass)
+        y=.12+.085*index
+        machine.parts.append(_box(f"game-reloader.projectile-{card.name}",(-.27,y,-.16),(.27,y+.005,.16),
+                                  "fr4-laminate",role="circuit-board",pcb_machine=asdict(design),
+                                  projectile_board={"kind":card.name,"batch":4}))
     placements=[Placement("station",machine,(0,0,0))]
     for i,(mode,finish) in enumerate(MODES):
         x=-.27+.25*i
