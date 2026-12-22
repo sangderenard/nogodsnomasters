@@ -79,6 +79,47 @@ exceptions. All other child projects retain their own Git histories and
 local-only files; this repository documents how they relate but does not own
 or back up their contents.
 
+## Build products and scratch: put them where they belong, clean up after yourself
+
+On 2026-12-22 the C: drive was down to 2.9 GB free, and about 11 GB of
+leftovers from a single day of agent work had to be deleted by hand. The same
+leftovers keep coming back, so:
+
+- **One saved house per refresh is not a history.** Every
+  `nodus_house_load --plugin-source=... --save=<new>.canvas` writes about
+  90 MB plus a `.modules` folder under `studio-game/actor-house/`. Lay
+  checkpoints (`*.canvas.checkpoints`) are 350–460 MB each. Once a newer
+  house is running and verified, keep the running one and **one** rollback,
+  and ask the owner to remove the rest. Do not name throwaway refreshes as if
+  they were releases.
+- **Superseded packages** (`studio-game/lit-*-house/`) are 0.5–1 GB each.
+  The running canvas names exactly one package; check which with
+  `grep -ao 'studio-game/[a-z-]*-house/game'` on it. Archive takes keep their
+  own hard-linked copies under `actor-house/geometry-log/packages`.
+- **Logs go in `studio-game/logs` or your scratch folder**, never the repo
+  root. `nodus/` currently has about 60 stray `build_*.log`,
+  `build-bridging-*.log` and `build-*.out` files at its top level, and about
+  ten one-off `build-*` trees. Use the existing `build`/`build-next` trees;
+  do not create a new build directory per experiment.
+- **Generated bindings are build output.** Do not leave `*_cpython.cpp` /
+  `*.pyabi` files in `nodus/module_library/source/tools/` (19 are there now,
+  untracked). They are regenerated on lay and point at absolute local paths.
+- **`nodus/module_library/bin`** holds every hashed row build (5,000+ files,
+  up to 61 versions of one row). Saved canvases load through their own
+  `.modules` folder; old hashes in `bin` can go together with the canvases
+  that used them, not before.
+- **Workspace root**: `_desktop_*_temp.py`, `*.stackdump`, `*.obj` probes and
+  similar scratch belong in your session scratchpad.
+- **Traversal recordings roll on their own** since Nodus `8ec2435`: the
+  geometry log keeps at most 2 GiB in 256 MiB segments and the VCR keeps at
+  most 1 GiB of finished takes. Do not add another cleanup mechanism for them.
+- **Before deleting anything, read the start command of the running host and
+  gateway.** They can name files you would not expect: the gateway's
+  `--token-file` was inside the old `ordered-house/` recordings folder and was
+  lost with it on 2026-12-22. Keep credentials outside data folders.
+- Deleting needs the owner's OK. Bring them a list with sizes and what still
+  references each item.
+
 ## Where agent behavior guidance actually lives
 
 This file is a map, not a style guide. If you're an agent looking for rules
