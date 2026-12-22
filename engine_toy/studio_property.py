@@ -169,7 +169,7 @@ def _face_controls(nodes, meshes, *, board_controls=None):
             control["setting"] = node.get("setting") or node.get("law_column") or identity.rsplit("/",1)[-1]
         control["interaction"] = machine_region_interaction(control,owner)
         for key in ("map_control", "blueprint_control", "light_control", "geometry_control", "phong_control",
-                    "hdr_control", "clock_control", "divider_control", "joystick_control"):
+                    "hdr_control", "clock_control", "divider_control", "joystick_control", "game_control"):
             if key in node:
                 control.update(machine=key.removesuffix("_control"), action=node[key])
         if binding := board_controls.get(identity):
