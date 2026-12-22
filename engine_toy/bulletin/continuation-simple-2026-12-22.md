@@ -255,3 +255,78 @@ For each, write one line: **result, ticket or take id, timestamp**.
 2. **Disk cleanup (C1):** may I delete the listed obsolete canvases, packages and logs (total shown in the CSV)?
 3. **llama-server (PID 37600)** is running again. Should it stay up, given RAM is about 2.9 GB free?
 4. **Restarts and lays:** the owner said earlier that restarts are fine on updates. Is that still true for this agent, or ask each time?
+
+---
+
+# ADDENDUM, later on 2026-12-22: live mode, controls latency and the graph policy setter
+
+Read this before sections 1-6. Where the two disagree, this part is newer.
+
+## A. Changed since the plan above
+
+- **A1 (Phong in live mode) is done.** Live mode uses the Marble Studio page's own Phong fragment with the house lights and a sun shadow. Turing `655c08bdd`, Nodus `6b18e72`. Not covered: sky light, lighting-board mix, in-house screens.
+- **Token admission is removed**, by owner order. Do not add it back. HAL and admin endpoints are therefore reachable on the public route.
+- **C1 cleanup is done** (owner approved). Geometry log and VCR now roll on their own: 2 GiB and 1 GiB, Nodus `8ec2435`. `studio-house-rolling-native.canvas` (about 90 MB) can also go, with the owner's OK. C: has about 3.9 GB free.
+- **Nothing is pushed.**
+- **Running, unchanged by the work below:** house PID 16228 on `actor-house/studio-house-rolling2-native.canvas`, gateway PID 19128, logs `studio-game/logs/phong-live-*`. A new gateway answers 202 until the house publishes at its own start, so restart the house first, then the gateway.
+- **Helper scripts** are in `studio-game/tools-2026-12-22/` (ignored by Git): `stop-house.ps1 -Target <pid> -Event 1`, `start-house.ps1 -Canvas -Label`, `refresh.ps1 -Old -New -Log`, and `graph.py` / `rank.py`, which rank tables by ms per tick.
+
+## B. What was measured
+
+| Thing | Value |
+|---|---|
+| House rate | about 48 ticks/s, 21 ms per tick |
+| Blueprint projector `main display` | 7.4 ms per tick |
+| `walk_board` | 1.5-1.7 ms |
+| Power boards, three | 1.7 ms together |
+| Object directory | 0.8 ms |
+| One look input until it showed in `/api/live/state` | **11.4 s** |
+
+- **Why controls are late:** the page sends 60 controls a second. `tcp_byte_stream` moves one packet per tick each way, and Walk / Collide applies one control per tick for *all* live players. The queues fill and never empty.
+- **No `dt_system` row is in the running house.** The host passes a fixed 1/60 s per tick, so game time runs at about 80% speed at 48 ticks/s.
+- **Interaction map:** 500 `face_control`s, 411 name no machine. By reading the build code, about 57 of the other 89 are routed. A press sends one fixed step: no drag, amount or direction. Ladders and the freight lift refuse live players. **No door or dial press has been tested.**
+
+## C. Owner decisions from this session
+
+1. Rows must drain their queue and batch (sum the looks), not take one packet per tick.
+2. The blueprint projector updates only when its data changes and only makes a texture. Its feed is delta-only by its cable setting.
+3. Build a robust, fast way to deploy run modes and edge and port contracts to the running graph. It will later be driven by network weights, so it is numbers in and numbers out.
+4. A Free table's dt must be delivered so it can do frame-based work. A per-table clock is wanted as an *optional* contract, as long as waiting costs no compute. Greedy stays the default; do not change what greedy tables receive.
+5. "Controls work" means doors, dials and machines, not only walking.
+6. Profile again with all relevant machines in Free mode.
+
+## D. Code written this session (Nodus)
+
+**Status: written, not yet proven.** When this was committed the first compile was still running: read `studio-game/logs/graph-policy-build.log`. Treat all of it as untested until step E1 passes. The changes are uncommitted in the `nodus/` working tree, and saved as a commit on the local branch `wip/graph-policy-2026-12-22`. The batching in E2 and E3 is designed but **not written**.
+
+- **`include/graph_policy.h`** (new): fixed-width records for tables (mode, skip, paused, clock) and paths (keep, on_change, empty, plugged). `-2` leaves a setting alone. `current` answers the whole graph in the same shape `apply` takes.
+- **`SetGraphPolicy` = hook op 12** on the root canvas, and `nodus_headless_graph_policy` for a host between ticks. In `src/headless/nodus_headless_abi.cpp`: `PolicyTopology`, `run_graph_policy`, `revert_policy`, `expire_policy_trial`.
+  - Checks every record first. Refuses stale numbering, out-of-range values and contradictions, and names the bad record.
+  - Changes only what differs. Stops Free workers only on the canvases it reaches. Puts settings back if one fails.
+  - `trial_ticks` undoes the change unless a `confirm` arrives in time.
+- **Free table clock** (`gp_canvas_set_module_free_clock`, saved as `MODULE_FREE_CLOCK`): 0 greedy; 1 once per frame with the sum of the frames' dt since its last run; 100-10000000 its own period in microseconds with measured dt. Worker loops are in `src/thread_manager.cpp`.
+- **Projector:** `house/blueprint_display.cpp` draws once per data change; `tools/house_build/build_offices.cpp` sets `on_change 1` on its status cable (new lays only).
+- **Tests:** `graph_policy()` in `tests/hook_settings_test.cpp`. It prints the cost of one change and of an unchanged whole-graph apply. There is **no test for clocks 1 and period yet**; add one to `tests/thread_manager_free_test.cpp` (sum of delivered dt equals the frames' dt, and few runs while idle).
+
+## E. Next steps, in order
+
+The owner has approved building this work and restarting the public house for it.
+
+1. Get `hook_settings_test` and `test_thread_manager_free` passing. Build in the existing tree: `cmake --build studio-game/build-next --config Release --target <name>`.
+2. **Batch `module_library/source/tools/tcp_byte_stream.cpp`** `execute_stack`:
+   - Send: loop while the outbound queue has room and `consume` gives a packet.
+   - Receive: loop while `inbound` holds packets and `can_publish`.
+   - `poll()` reads at most 8 steps per visit, and a packet takes two. Bound it by bytes instead (512 KiB is what 8 steps allow today).
+3. **Batch the live controls in `house/walk_collide.h`.** Replace the single `keyed_pending_` (lines 366, 959-972, 1172, 1294-1322, 1404) with work kept per actor:
+   - Drain the edit queue. Merge controls with the existing `merge_control`, as the local player already does at line 485, including its per-shot aim (`fire_looks`).
+   - Apply each actor once per tick, then publish its latest move. A blocked publish must not stop other actors.
+   - Keep the `vertical_pending()` rule: return, and carry on in the same tick's next pass.
+   - Order: a control before a leave is applied first. A seat that arrives while that actor is still leaving must wait, not be dropped.
+   - Extend `keyed_live_actor_controls` in `tests/house_use_test.cpp`: many controls in one tick give one move with the summed look.
+4. **Give the running house a policy port.** Its canvas has no hook port. No new row is needed: one `tcp_byte_stream` row with `send_bytes=-1, receive_bytes=-1` carries U8 tensors both ways. Cable `receive` to a root hook port and the hook's result to `send`. Lay it in `lay_data_dish` (`build_offices.cpp`), which listens on loopback only. For the *saved* house, add an option to `nodus_house_load` that makes the same table. Never edit the canvas text by hand, and do not expose this port through the gateway.
+5. Stop the house, build `nodus_headless`, `frontend_shell`, `nodus_house_load`, refresh the changed rows (extend the list in `refresh.ps1`: `tcp_byte_stream`, the walk row, the projector row), start the house, then the gateway.
+6. Set the projector's status path to `on_change 1` through the policy port. Measure control latency again; about one tick is the aim.
+7. **Free-mode profile:** `rank.py` before and after. Apply with `trial_ticks` so a bad set undoes itself. Tables that advance game time (walker, game controller) need clock 1, or they take a full dt on every greedy pass and run too fast.
+8. Press one door and one routed dial from live mode and record the result.
+
+**Leave for the owner or a stronger agent:** articulated dials (drag, amount, direction), the 411 unrouted controls, ladders and lift for live players, and putting the dt system into the house.
