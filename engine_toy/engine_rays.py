@@ -127,6 +127,26 @@ class Penetration:
     projectile: ProjectileState | None = None
 
 
+def ray_triangle_columns(v0, e1, e2, origin, direction, t_min):
+    """The exact existing per-triangle intersection before hit ordering.
+
+    Inputs are the posed scene's triangle origins and edges. Keep the hit
+    mask and distance as columns so a native compiler can retain every
+    candidate's triangle identity before the existing traversal pairing.
+    """
+    p = np.cross(direction, e2)
+    det = np.einsum("ij,ij->i", e1, p)
+    ok = np.abs(det) > 1e-12
+    inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+    s = origin - v0
+    u = np.einsum("ij,ij->i", s, p) * inv
+    q = np.cross(s, e1)
+    v = np.einsum("j,ij->i", direction, q) * inv
+    t = np.einsum("ij,ij->i", e2, q) * inv
+    mask = ok & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t > t_min)
+    return t, mask
+
+
 class RayMesh:
     """The static and moving meshes flattened for ray tests, with each
     triangle's part name and material label."""
@@ -214,16 +234,7 @@ class RayMesh:
         if self.tri.shape[0] == 0:
             return []
         d = ray.direction
-        p = np.cross(d, self.e2)
-        det = np.einsum("ij,ij->i", self.e1, p)
-        ok = np.abs(det) > 1e-12
-        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
-        s = ray.origin - self.v0
-        u = np.einsum("ij,ij->i", s, p) * inv
-        q = np.cross(s, self.e1)
-        v = np.einsum("j,ij->i", d, q) * inv
-        t = np.einsum("ij,ij->i", self.e2, q) * inv
-        mask = ok & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t > t_min)
+        t, mask = ray_triangle_columns(self.v0,self.e1,self.e2,ray.origin,d,t_min)
         idx = np.nonzero(mask)[0]
         out = []
         for i in idx[np.argsort(t[idx])]:
@@ -254,16 +265,7 @@ class RayMesh:
         if self.tri.shape[0] == 0:
             return None
         d = ray.direction
-        p = np.cross(d, self.e2)
-        det = np.einsum("ij,ij->i", self.e1, p)
-        ok = np.abs(det) > 1e-12
-        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
-        s = ray.origin - self.v0
-        u = np.einsum("ij,ij->i", s, p) * inv
-        q = np.cross(s, self.e1)
-        v = np.einsum("j,ij->i", d, q) * inv
-        t = np.einsum("ij,ij->i", self.e2, q) * inv
-        mask = ok & (u >= 0.0) & (v >= 0.0) & (u + v <= 1.0) & (t > 1e-6)
+        t, mask = ray_triangle_columns(self.v0,self.e1,self.e2,ray.origin,d,1e-6)
         indices = np.nonzero(mask)[0]
         if indices.size == 0:
             return None

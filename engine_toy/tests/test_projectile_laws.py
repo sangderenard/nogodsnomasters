@@ -140,6 +140,10 @@ def test_posed_triangle_entry_matches_engine_mesh():
             actual.t, actual.part, actual.material, actual.entering)
         np.testing.assert_array_equal(reference.point, actual.point)
         np.testing.assert_array_equal(reference.normal, actual.normal)
+    picked = scene.pick(ray)
+    assert picked is not None
+    assert (picked.t,picked.part,picked.material,picked.entering) == (
+        posed_hits[0].t,posed_hits[0].part,posed_hits[0].material,posed_hits[0].entering)
     traversals = original.traversals(ray)
     posed_traversals = scene.traversals(ray)
     assert [(x.part, x.material, x.thickness_m) for x in traversals] == [
