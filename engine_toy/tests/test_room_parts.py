@@ -195,8 +195,8 @@ def test_plant_stair_opening_and_service_hall_clearance():
     stack=nodes[graph["cat_plant"]["exhaust_stack"]]
     points=np.asarray(stack["sweep_points_m"])+stack["reference_position"]
     cellar=graph["rooms"]["cellar"]
-    rear=cellar["at_m"][2]+cellar["back_m"]
-    expected=rear+stack["sweep_radius_m"]+.03
+    front=cellar["at_m"][2]+cellar["back_m"]+cellar["size_m"][2]
+    expected=front-stack["sweep_radius_m"]-.03
     riser=next((a,b) for a,b in zip(points[:-1],points[1:])
                if a[1]<cellar["at_m"][1] and b[1]>cellar["at_m"][1]+cellar["size_m"][1] and a[0]==pytest.approx(b[0]))
     assert riser[0][2]==pytest.approx(expected)
