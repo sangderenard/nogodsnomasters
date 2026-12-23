@@ -78,6 +78,7 @@ BASEMENT_THRESHOLDS=tuple((door,first,second,f"{door}/frame/",f"{door}/door/") f
     ("rumpus_entry","laundry","rumpus_room"),("clinical_entry","rumpus_room","clinical_lab"),
     ("cellar_entry","rumpus_room","cellar"),
 ))+(("bay_hall_entry","cellar","clinical_lab","clinical_lab/entry/","clinical_lab/entry/"),)
+LAB_THRESHOLD=("lab_entry","rumpus_room","clinical_lab","lab_entry/frame/","lab_entry/door/")
 BAY_LAB_THRESHOLD=("bay_lab_entry","clinical_service_bay","clinical_lab","clinical_service_bay/door/","clinical_service_bay/door/")
 FREIGHT_THRESHOLDS=(
     ("plant_stair_door","cellar","plant_stair_top","cellar/entry/",None),
@@ -96,7 +97,7 @@ STATIC_PARTS=(
     "vestibule/","master_entry/frame/",
     "rumpus_room/","clinical_lab/","clinical_service_bay/","cellar/","plant_room/","freight_hall/shell/","freight_hall/stair_door/frame/",
     "freight_elevator/shaft/","plant_stairwell/","stair_head/","driveway_wall/","service_trenches/","garden_shed/shell/",
-    "rumpus_entry/frame/","clinical_entry/frame/","cellar_entry/frame/","stairwell/workbench/",
+    "rumpus_entry/frame/","clinical_entry/frame/","lab_entry/frame/","cellar_entry/frame/","stairwell/workbench/",
     "stairwell/fridge_freezer/","stairwell/chest_freezer/","water/laundry-sink.",
     "dark_entry/frame/","stair_portal/frame/","bathroom_entry/frame/","kitchen_entry/frame/",
     "kitchen_living_portal/frame/","living_stairs_portal/frame/","garage_separation/frame/",
@@ -259,7 +260,7 @@ def house_walk(graph):
 
     for name,a,b,prefix,leaf in (*THRESHOLDS,*(BASEMENT_THRESHOLDS if finished_basement else ()),
                                  *(FREIGHT_THRESHOLDS if finished_basement and freight else ())):
-        if name=="bay_hall_entry" and "clinical_service_bay" in floors:
+        if name in ("bay_hall_entry","clinical_entry") and "clinical_service_bay" in floors:
             b="clinical_service_bay"
         threshold_link(name,a,b,prefix,leaf)
     collisions=list(_collision_boxes(nodes))
@@ -413,6 +414,7 @@ def house_walk(graph):
     # Keep every existing portal ordinal stable for the stored traversals.
     if "clinical_service_bay" in floors:
         threshold_link(*BAY_LAB_THRESHOLD)
+        threshold_link(*LAB_THRESHOLD)
 
     reached={"rear_path"}
     while True:

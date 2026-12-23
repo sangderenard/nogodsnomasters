@@ -8,6 +8,7 @@ from room_parts import _box, hung_door
 
 PIT_Z=(-.94,1.26)          # the roller well, across the car
 TRENCH_Z=(-.24,.56)        # the open service trench, between the wheel tracks
+WHEELBASE=2.60             # rear axle to front axle, a mid-size four-wheel-drive car
 ROLLER_HALF=(.57,.62)      # the well, west and east of the roller pair's centre
 
 
@@ -18,9 +19,14 @@ def roller_x(garage_width):
 
 
 def pit_bounds(garage_width):
-    """The garage floor's openings: the roller well at the door end and the open trench running west from it."""
-    x=roller_x(garage_width)
-    return [(x-ROLLER_HALF[0],x+ROLLER_HALF[1],*PIT_Z),(garage_width*.17,x-ROLLER_HALF[0],*TRENCH_Z)]
+    """The garage floor's openings: the rear axle's roller well at the door end, the front axle's well a wheelbase west
+    of it, and the open service trench joining them."""
+    rear=roller_x(garage_width)
+    front=rear-WHEELBASE
+    if front-ROLLER_HALF[0]<.6:
+        raise ValueError("The garage is too narrow for both axles' roller wells")
+    return [(rear-ROLLER_HALF[0],rear+ROLLER_HALF[1],*PIT_Z),(front+ROLLER_HALF[1],rear-ROLLER_HALF[0],*TRENCH_Z),
+            (front-ROLLER_HALF[0],front+ROLLER_HALF[1],*PIT_Z)]
 
 
 def pit_extent(pit):
@@ -28,49 +34,50 @@ def pit_extent(pit):
 
 
 def dyno_train(garage_width):
-    """One axle's roller cradle in the well. The rear drum pair shares one shaft with the eddy-current absorber
-    between the wheel tracks: Engine Sim's dyno_brakes.EddyCurrentBrake, sized for a road car at the wheels."""
+    """A four-wheel-drive roller dynamometer: one cradle of four rollers under each axle. In each, the drum pair away
+    from the car's middle shares one shaft with its own eddy-current absorber between the wheel tracks: Engine Sim's
+    dyno_brakes.EddyCurrentBrake, sized for a road car at the wheels. The two are held to one road speed electrically."""
     from dataclasses import asdict
 
     from dyno_brakes import EddyCurrentBrake
-    _,b,c,d=pit_bounds(garage_width)[0]
-    m=_machine("garage-dyno","Garage roller dynamometer","An axle cradle of four rollers, the rear pair "
-               "on the absorber's shaft, at the door end of the service trench.")
-    x=roller_x(garage_width)
-    absorber=EddyCurrentBrake(identity="chassis-dyno-eddy-current",peak_torque_nm=3000.,critical_rpm=1200.)
-    for i,dx in enumerate((-.31,.31)):
-        for side,z0,z1 in (("left",c+.11,-.19),("right",.39,d-.11)):
-            m.parts.append(cbin._lathe(f"garage-dyno.drum_{i}_{side}",(x+dx,-.226,z0),(0,0,1),
-                [(0,.17),(0,.225),(z1-z0,.225),(z1-z0,.17),(0,.17)],"steel-plate",role="dyno-roller",
-                joint={"type":"revolute","axis":[0,0,1],"action":"spin","origin_offset":[0,0,0]},
-                **({"shaft":"garage-dyno.absorber"} if i==0 else {})))
-    m.parts.append(cbin._lathe("garage-dyno.absorber",(x-.31,-.226,-.18),(0,0,1),
-        [(0,0),(0,.20),(.56,.20),(.56,0)],"blackened_steel",role="dyno-absorber",
-        absorber={"class":"dyno_brakes.EddyCurrentBrake",**asdict(absorber)},
-        couples=["garage-dyno.drum_0_left","garage-dyno.drum_0_right"],
-        joint={"type":"revolute","axis":[0,0,1],"action":"spin","origin_offset":[0,0,0]}))
-    for side,p,q in (("middle",x-.05,x+.05),("right",x+ROLLER_HALF[0],b)):
-        m.parts.append(_box(f"garage-dyno.apron_{side}",(p,-.08,c),(q,-.009,d),"blackened_steel"))
+    m=_machine("garage-dyno","Garage 4WD roller dynamometer","A cradle of four rollers under each axle, each with its "
+               "own eddy-current absorber, over the service trench.")
+    rear=roller_x(garage_width)
+    wells=pit_bounds(garage_width)
+    for axle,x,well,braked in (("rear",rear,wells[0],1),("front",rear-WHEELBASE,wells[2],-1)):
+        a,b,c,d=well
+        absorber=EddyCurrentBrake(identity=f"chassis-dyno-eddy-current-{axle}",peak_torque_nm=3000.,critical_rpm=1200.)
+        shaft=f"garage-dyno.{axle}_absorber"
+        for i,dx in enumerate((.31*braked,-.31*braked)):
+            for side,z0,z1 in (("left",c+.11,-.19),("right",.39,d-.11)):
+                m.parts.append(cbin._lathe(f"garage-dyno.{axle}_drum_{i}_{side}",(x+dx,-.226,z0),(0,0,1),
+                    [(0,.17),(0,.225),(z1-z0,.225),(z1-z0,.17),(0,.17)],"steel-plate",role="dyno-roller",axle=axle,
+                    joint={"type":"revolute","axis":[0,0,1],"action":"spin","origin_offset":[0,0,0]},
+                    **({"shaft":shaft} if i==0 else {})))
+        m.parts.append(cbin._lathe(shaft,(x+.31*braked,-.226,-.18),(0,0,1),
+            [(0,0),(0,.20),(.56,.20),(.56,0)],"blackened_steel",role="dyno-absorber",axle=axle,
+            absorber={"class":"dyno_brakes.EddyCurrentBrake",**asdict(absorber)},
+            couples=[f"garage-dyno.{axle}_drum_0_left",f"garage-dyno.{axle}_drum_0_right"],
+            joint={"type":"revolute","axis":[0,0,1],"action":"spin","origin_offset":[0,0,0]}))
+        for side,p,q in (("middle",x-.05,x+.05),("east",x+.57,b)):
+            m.parts.append(_box(f"garage-dyno.{axle}_apron_{side}",(p,-.08,c),(q,-.009,d),"blackened_steel"))
     return m
 
 
-def glazed_bay(width,depth,height,*,sectioned=False,pan=None):
-    """Glass walls on three sides; the room's own rear wall closes the fourth and carries the hall door.
+def glazed_bay(width,depth,height,*,sectioned=False,pan=None,furnishings=()):
+    """The lab's back office, wall to wall under the garage's service opening: one glass front with its door to the lab.
+    The rumpus room's wall, the house's end wall and the lab's rear wall, with the hall door, are its other three sides.
     `pan` is the drip footprint (x0, x1, z0, z1) under the pit, in the bay's frame."""
     frame=_machine("dyno-service-bay","Glazed maintenance bay","Partitioned service bay below the garage rollers.")
     service_floor(frame,"floor",width,0,depth)
-    for s,x in (("west",0),("east",width)):
-        frame.parts.append(_box(f"dyno-service-bay.{s}_glass",(x-.008,0,0),(x+.008,height,depth),
-                                "clear-glass",role="room-wall"))
     door_x=(width-1.04)/2
     for name,a,b,y in (("left",0,door_x,0),("right",door_x+1.04,width,0),
                        ("head",door_x,door_x+1.04,2.18)):
         frame.parts.append(_box(f"dyno-service-bay.glass_{name}",(a,y,depth-.009),(b,height,depth+.008),
             "clear-glass",role="room-wall"))
-    for x in (0,width):
-        for z in (0,depth):
-            frame.parts.append(_box(f"dyno-service-bay.post_{x:.2f}_{z:.2f}",(x-.024,0,z-.024),
-                                    (x+.024,height,z+.024),"aluminium"))
+    for x in (.024,width-.024):
+        frame.parts.append(_box(f"dyno-service-bay.post_{x:.2f}_{depth:.2f}",(x-.024,0,depth-.024),
+                                (x+.024,height,depth+.024),"aluminium"))
     a,b,c,d=pan if pan is not None else (.17,width-.17,.15,depth-.24)
     frame.parts.append(_box("dyno-service-bay.catch_pan",(a,.006,c),(b,.040,d),
                             "galvanized-steel",role="fluid-collection",home_module="dyno-catch-pan"))
@@ -81,10 +88,11 @@ def glazed_bay(width,depth,height,*,sectioned=False,pan=None):
         if p.part_role=="door-leaf":
             p.material="clear-glass"
     graph=compose([Placement("frame",frame,(0,0,0)),Placement("door",door,(door_x,0,depth)),
-                  Placement("task_light",room_light("dyno-service",power=.39),(width*.50,height,depth*.53))])
+                  Placement("task_light",room_light("dyno-service",power=.39),(width*.50,height,depth*.53)),
+                  *furnishings])
     graph.update(automation=False, room={"level":"ground","parent":"clinical_lab",
                                         "size_m":[width,height,depth],"back_m":0.,
-                                        "contents":["frame","door","task_light"]})
+                                        "contents":["frame","door","task_light",*(p.name for p in furnishings)]})
     return AssembledMachine(frame.identity,frame.label,frame.note,graph)
 
 

@@ -155,7 +155,11 @@ def test_house_walk_uses_room_floors_thresholds_and_both_actual_flights():
     front=next(c for c in walk["connections"] if c["id"]=="bay_lab_entry")
     assert (rear["from"],rear["to"])==("cellar",bay) and rear["door"]
     assert (front["from"],front["to"])==(bay,"clinical_lab") and front["door"]
-    assert walk["connections"][-1]==front
+    assert walk["connections"][-2]==front
+    lab=walk["connections"][-1]
+    assert (lab["id"],lab["from"],lab["to"])==("lab_entry","rumpus_room","clinical_lab") and lab["door"]
+    office=next(c for c in walk["connections"] if c["id"]=="clinical_entry")
+    assert (office["from"],office["to"])==("rumpus_room",bay)
     apron=next(entry for entry in walk["connections"] if entry["id"]=="freight_apron_path")
     x=apron["threshold_m"][0]
     walls=[box for box in walk["collision_boxes"] if "divider_center" in box["part"] and box["role"]=="garden-wall"]

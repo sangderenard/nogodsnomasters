@@ -38,6 +38,7 @@ GRADE = CUTAWAY_HEIGHT + .16
 STUDIO_HEIGHT = 3.14
 DWELLING_X = CUTAWAY_RIGHT+DARK_WIDTH+LANDING_WIDTH
 STUDIO_FRONT_EXTENSION = 2.35
+LAB_ENTRY_WALL = 1.30          # where the rumpus room's wall divides between the control room's door and the lab's
 PHOTO_SLEEVE = (4.54,4.96,.032,.365)
 SIGNAL_SLEEVE = (1.47,1.69,.035,.24)
 HOUSE_SUN = {"direction":[-.32,-.88,-.35],"color_linear":[1.55,1.42,1.22]}
@@ -685,8 +686,11 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
                               garage_width,lab_front=lab_face,sectioned=sectioned,sheet_panels=sheet_panels),
             Placement("rumpus_entry",party_wall("rumpus-entry",HOUSE_FRONT-HOUSE_BACK,CUTAWAY_HEIGHT,
                       1.76-HOUSE_BACK,open_deg=30 if sectioned else 0,finishes=white),(entry_x,0,HOUSE_BACK)),
-            Placement("clinical_entry",party_wall("clinical-entry",HOUSE_FRONT+2.16,CUTAWAY_HEIGHT,
+            Placement("clinical_entry",party_wall("clinical-entry",LAB_ENTRY_WALL+2.16,CUTAWAY_HEIGHT,
                       2.28,open_deg=24 if sectioned else 0,finishes=white),(basement_x,0,-2.16)),
+            # The lab's own door: open, its leaf lies along the back office's glass front.
+            Placement("lab_entry",party_wall("lab-entry",HOUSE_FRONT-LAB_ENTRY_WALL,CUTAWAY_HEIGHT,
+                      .42,open_deg=90 if sectioned else 0,swing=-1,finishes=white),(basement_x,0,LAB_ENTRY_WALL)),
             Placement("cellar_entry",party_wall("cellar-entry",-2.16-HOUSE_BACK,CUTAWAY_HEIGHT,
                       .156,open_deg=0,finishes=white),(basement_x,0,HOUSE_BACK)),
         )

@@ -5,6 +5,7 @@ import numpy as np
 
 import connector_bin as cbin
 from house_parts import assembled, domestic_room, room_light, shop_light
+import dyno_desk
 from house_lab import glazed_bay, lab_equipment, lab_rack_row, pit_bounds, pit_extent
 from light_table_parts import _machine
 from light_table_scene import Placement, yaw
@@ -80,9 +81,9 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
     offset=right-garage_width
     pit=[(a+offset,b+offset,c,d) for a,b,c,d in pit_bounds(garage_width)]
     pa,pb,pc,pd=pit_extent(pit)
-    # The glass bay runs from the rear wall (the hall's glass door) to past the pit's front edge.
-    bay_x0,bay_x1,bay_front=pa-.40,pb+.25,pd+.35
-    door_x=bay_x0+.10
+    # The office takes the lab's back end from wall to wall, to past the pit's front edge.
+    bay_front=pd+.35
+    door_x=pa-.30
     # The plant room is reached by the freight hall (freight_access.py): its code stair from the cellar's rear door,
     # and its sidewalk freight elevator from the back yard.
     import freight_access
@@ -133,14 +134,15 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
         Placement("clinical_lab",domestic_room("clinical-lab",right,height=height,back=divide,front=lab_front,
                   interfaces=("west",),rear_window="solid",section_front=True,
                   rear_entry=door_x,glass_entry=True,entry_open_deg=28 if sectioned else 0,
-                  ceiling_aperture=pit,floor_aperture=(bay_x0,bay_x1,divide,bay_front),
-                  furnishings=(Placement("lab_bench",utility_workbench(),(1.22,0,-1.65)),
-                               Placement("lab_freezer",cold_storage("chest-freezer"),(2.28,0,2.97)),
+                  ceiling_aperture=pit,floor_aperture=(0,right,divide,bay_front),
+                  furnishings=(Placement("lab_freezer",cold_storage("chest-freezer"),(2.28,0,2.97)),
                                *lab_equipment(right),*annex)),
                   (split_x,0,0)),
-        Placement("clinical_service_bay",glazed_bay(bay_x1-bay_x0,bay_front-divide,height,
-                  sectioned=sectioned,pan=(pa-bay_x0,pb-bay_x0,pc-divide,pd-divide)),
-                  (split_x+bay_x0,0,divide)),
+        Placement("clinical_service_bay",glazed_bay(right,bay_front-divide,height,
+                  sectioned=sectioned,pan=(pa,pb,pc-divide,pd-divide),
+                  furnishings=(Placement("lab_bench",utility_workbench(),(1.22,0,-1.65-divide)),
+                               *dyno_desk.placements(right-dyno_desk.LENGTH-.04,.03))),
+                  (split_x,0,divide)),
         # The cellar is the service hall: the bay's glass door on its front, the plant stair down at its east end.
         Placement("cellar",domestic_room("cellar",right,height=height,back=back,front=divide,
                   interfaces=("west","front"),rear_window="solid",rear_entry=freight_access.CELLAR_DOOR_X,

@@ -209,6 +209,8 @@ def _deck_skin(machine,name,width,back,front,bottom,top,material,aperture,**attr
             over=[(c,d) for a,b,c,d in holes if a<=x0 and x1<=b]
             faces.extend((f"_{len(faces)}",x0,x1,z0,z1) for z0,z1 in _open_spans(back,front,over))
     for suffix,x0,x1,z0,z1 in faces:
+        if x1-x0<1e-9 or z1-z0<1e-9:   # an opening that reaches the deck's edge
+            continue
         machine.parts.append(_box(f"{name}{suffix}",(x0,bottom,z0),(x1,top,z1),material,**attributes))
 
 

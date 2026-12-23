@@ -61,8 +61,8 @@ LANDING = .94
 FLIGHT_A = 12                   # bottom flight: 12 risers up to the middle landing (2.30 m of rise)
 FLIGHT_B = RISERS - FLIGHT_A    # top flight: 11 risers up to the top landing (2.10 m)
 STRIP_A = (SHAFT_X[1] + WALL, SHAFT_X[1] + WALL + STAIR_W)   # the bottom flight, against the shaft and hall walls
-STRIP_B = (STRIP_A[1] + .04, STRIP_A[1] + .04 + STAIR_W)
 VAULT_EAST = 6.95                                 # the vault's east wall: the cellar door's whole width lands
+STRIP_B = (STRIP_A[1] + .04, VAULT_EAST)         # the top flight, wall to wall
 TOP_Z = (-3.71, -3.71 - 1.30)                    # the top landing, outside the cellar's rear wall (1.30 m deep)
 MID_Z0 = TOP_Z[1] - (FLIGHT_B - 1) * GOING       # where the top flight starts, the middle landing's edge
 MID_Z = (MID_Z0, MID_Z0 - LANDING)
@@ -70,7 +70,7 @@ BOTTOM_Z0 = MID_Z[0] + (FLIGHT_A - 1) * GOING    # the bottom flight's foot (it 
 BOTTOM_Z = (BOTTOM_Z0, BOTTOM_Z0 + LANDING)      # the bottom landing, toward the house
 VAULT_ROOF = 2.20                                # under 0.8 m of yard
 HANDRAIL = .90
-assert RISE <= .1969 and GOING >= .254 and STAIR_W >= .914 and LANDING >= .914
+assert RISE <= .1969 and GOING >= .254 and STAIR_W >= .914 and STRIP_B[1] - STRIP_B[0] >= .914 and LANDING >= .914
 assert FLIGHT_A * RISE <= 3.835 and FLIGHT_B * RISE <= 3.835
 assert VAULT_ROOF - 0 >= 2.03 and VAULT_ROOF - (FLOOR + FLIGHT_A * RISE) >= 2.03
 
@@ -354,9 +354,12 @@ def plant_stairwell():
        home_module="underground-retaining-wall")
     _c(m, "rear_wall", (x0 - .20, FLOOR - .25, zback), (x1 + WALL, VAULT_ROOF, MID_Z[1]), role="room-wall")
     _c(m, "roof", (x0 - .20, VAULT_ROOF, zback), (x1 + WALL, VAULT_ROOF + .30, zfront), role="roof-slab")
-    # the wall between the flights, below the top flight (a guard: the drop is more than 0.76 m)
-    _c(m, "divider", (xa1, FLOOR, BOTTOM_Z[1]), (xb0, FLOOR + FLIGHT_A * RISE + .95, MID_Z[0]), "concrete",
-       role="room-wall")
+    # the wall between the flights, floor to roof: the drop beside the top flight is up to 4.2 m
+    _c(m, "divider", (xa1, FLOOR, BOTTOM_Z[1]), (xb0, VAULT_ROOF, MID_Z[0]), "concrete", role="room-wall")
+    # the vault's front under the top landing, closing the bottom landing toward the house
+    _c(m, "front_wall", (x0, FLOOR - .25, BOTTOM_Z[1]), (x1, -.20, zfront), role="room-wall")
+    # over the freight hall, whose wall stops at its own roof
+    _c(m, "west_wall", (x0 - .20, FLOOR + HALL_HEIGHT, SHAFT_Z[0] + WALL), (x0, VAULT_ROOF, TOP_Z[1]), role="room-wall")
     _flight(m, "flight_a", STRIP_A, BOTTOM_Z[0], FLOOR, FLIGHT_A, -1)
     _flight(m, "flight_b", STRIP_B, MID_Z[0], FLOOR + FLIGHT_A * RISE, FLIGHT_B, +1)
     m.parts.append(_box("plant-stairwell-shell.light", (x0 + .6, VAULT_ROOF - .06, MID_Z[1] + .3),
