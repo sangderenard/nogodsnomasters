@@ -167,3 +167,42 @@ live players, the dt system in the house, and the uncommitted compiler work at
 - **House:** restarted on this build (label `link-hub`), page up, one input to camera 14 ms. Its canvas has no cable to a worker yet, and its library is still the version saved with it.
 - **Rendering steps that suit CPU laws, from reading `base_material.frag.glsl` (not timed):** the light sum (done, unshadowed); display tone curve and sRGB encoding (`pluck_display`, pure per pixel, but moving whole frames may cost more than it saves); thermal emission and thin-film colour (`thermal_emission`, `thin_film_fringe`: small tables per material, worked out once and reused). Keep on the GPU: rasterizing, shadow map reads, texture reads.
 - **Then:** Modal workers (costs money: ask), shadowed light sum.
+
+## December 23, evening: Oracle joined, fusing, budding (Nodus d7cd132 to 9b5906d and after, not pushed)
+
+This section wins over the ones above where they differ.
+
+- **Running house:** `actor-house/studio-house-memory-native.canvas`, head `native-head/studio-house-memory-head-native.head.canvas`.
+  Start everything with `tools-2026-12-22/restart-all.ps1 -Label <label> [-Build <bash script run while it is down>]`
+  (gateway first, then house; the owner does not want to be asked about restarts). The older canvas names above are stale.
+- **Oracle is joined.** A worker unit `nodus-worker` runs on Oracle (`tools/linux/worker_host.sh`, service account `nodus`,
+  `/srv/nodus-worker`, CPU only, never GPU). `start-house.ps1` joins it over UDP through a broker this session runs on
+  port 47710 (`turing/examples/meowdoku/link_broker.py`, state in the session scratchpad). **If that broker is not
+  running, the house and Oracle do not find each other**: start it before the house. The line above that says no worker
+  runs there is out of date. Oracle's clone is at Nodus `e0ba1fb1`, older than here; it still works.
+- **Public graph page** shows every linked instance, read only (`house_remote.py --public-peer all`). Editing and row
+  source stay on this machine (`http://127.0.0.1:8767/graph`).
+- **Geometry log:** off by default now; geometry is kept in memory by the data dish. Section 4 item 1 is done.
+- **Fusing** (`include/fused_rows.h`, `fuse_source.h`, `nodus_headless_fuse_tables` / `unfuse_tables`, `tests/fuse_test.cpp`):
+  nine tables in a chain, apart 102-108 us a tick and 9 ticks from in to out; as one compiled row 84 us and 1 tick;
+  compiled in 11 s; put back with nothing lost. It refuses fan-out, wires to other canvases, shared table objects,
+  tables with other run settings, and cables that delay or send only changes. **There is no way yet to fuse from the
+  page or the head**: a hook request and the gateway's build step are still to write (the gateway must build with
+  `nodus_row_build`, outside the tick, and check the rows' source is the one they run).
+- **Groups** (`include/graph_cluster.h`): any metered snapshot gives the units there are and the groups that could be
+  one; the report writes them as `"groups"`, the head calls the same function. On the live house only the place tables
+  of the map server qualify so far (room-to-room chains nothing passes along); most tables are wired across canvases or
+  fan out. Why so few tables are flagged joinable was not traced.
+- **Budding** (page `include/nodus_graph_buds_page.h`, head `house/graph_view_buds.h`, shaders `nodus_graph_buds_*.inc`):
+  a group grows off the sphere as its own branches in mirror, cut cables stand open in a ring, the best one bends over
+  to the linked machine and its roots end at that machine's `nodus.row.worker` table; a unit is the bud made small in a
+  gold sphere, and the paths of its tables wear gold bands in the part of the stripe red never uses.
+- **Rows on Oracle** (`tests/row_travel_test.cpp` with a real worker): rows compile there on ARM and give right answers;
+  71-74 ms a job there against 3.4 ms here, about 45 ms of it the round trip; compression cut the bytes to a sixth at
+  the same speed. Worth it only for large or batched work.
+- **Owner's order for what is next:** fuse from the live graph; tensor library quality levels; Play's head drawing for
+  itself with anticipators; exhaustive paths into a finite set of views; then the lab lay (outer `fa96309`, needs the
+  owner's OK for a full lay), solid soil outside the map, rear power switches as a fabricated power card with HAL's
+  off, and the dyno desk on Engine Sim's dyno.
+- **Memory:** the `SpeakToMe gemma` scheduled task is disabled by the owner; with it on, the house fell to 2-7 ticks a second.
+- **Not tested:** doors, dials and machines in live mode; the new graph controls in a real Play window.
