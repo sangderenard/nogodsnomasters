@@ -158,3 +158,12 @@ live players, the dt system in the house, and the uncommitted compiler work at
 - **Seen once:** right after a house restart the page can show a joined instance's last reading from before it, for up to 30 s.
 - `restart-all.ps1` now picks only the house's process; it used to take every `frontend_shell`.
 - **Next:** option B (crossing edges as real cables) when the owner says so, then the end goal in the audit: workers on this PC, Oracle (CPU only) and Modal (GPU and CPU), with rendering steps moved from GPU to CPU kernels.
+
+## December 23, afternoon: cables between machines, the hub, CPU law workers (Nodus a0f758b, 497eb19, not pushed)
+- **Read:** `nodus/docs/SUPER_CANVAS_AUDIT_2026-12-23.md`, "B, as built". Names: `nodus/docs/TENSOR_NAMES.md` (tensor law, tensor row, row program; never bare "abstract tensor").
+- **Built:** a cable to another instance is a link of its own over ws, wss or UDP; a hub on any link carries credentials and state for the others; the tensor state library can send law orders to workers. Tested on this PC only.
+- **UDP:** Nodus's own broker and hole punching. The site's broker (47702) needs a peer grant from a service account in the site's database: ask the owner. For tests, run a second `link_broker.py --state-dir <scratch> --port 47710`, whose `secrets/nodus_link.key` is the key of both `udp-host` links.
+- **Oracle:** `/srv/nodus-worker` (ours, apart from the site) holds Nodus `42d7ee6f` built for ARM, the light-sum law and `work.key`. It predates the hub. **No worker runs there**: starting one was refused by the session's permission check on 2026-12-23.
+- **House:** restarted on this build (label `link-hub`), page up, one input to camera 14 ms. Its canvas has no cable to a worker yet, and its library is still the version saved with it.
+- **Rendering steps that suit CPU laws, from reading `base_material.frag.glsl` (not timed):** the light sum (done, unshadowed); display tone curve and sRGB encoding (`pluck_display`, pure per pixel, but moving whole frames may cost more than it saves); thermal emission and thin-film colour (`thermal_emission`, `thin_film_fringe`: small tables per material, worked out once and reused). Keep on the GPU: rasterizing, shadow map reads, texture reads.
+- **Then:** Modal workers (costs money: ask), shadowed light sum.
