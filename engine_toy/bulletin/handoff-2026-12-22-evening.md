@@ -114,3 +114,11 @@ live players, the dt system in the house, and the uncommitted compiler work at
 - Python TLS sockets: read and write from one thread.
 - `httpd -k restart` works without admin and restarts meowdoku's backends for about two minutes.
   `nodus-ui-mirror` then fails after five restarts; it has done so repeatedly since November.
+
+## Later the same evening: the live graph view in the head and on the page (Nodus c5d3c47 and the commit after it, not pushed)
+- **Head:** F9 opens the full-screen view. **Page:** `http://127.0.0.1:8767/graph` edits; the public address only looks.
+- Both: set A and B (live marked), "Update every", "Average over", run mode, skip, pause, Free clock, path contracts, a table with everything inside it and its input/output paths, "Load default", "Load all defaults". Every change is a 15 s trial until kept.
+- Kept changes are saved with the house. The settings it was built with are saved beside them (`BUILT_SETTING` records), so defaults can still be loaded after a restart.
+- `graph_view_peer_run` drives the head's own canvas against the live house without a window.
+- Restart with `studio-game/tools-2026-12-22/restart-all.ps1` (gateway, then house). The house runs on `studio-house-graph-head-native.canvas`.
+- **Findings, not acted on:** `woodshop/av_dish/av-dish.board/receiver` spins at 10,000 to 31,000 runs a tick while a head is attached; "once a frame" makes it one. With all 929 House tables Free, only one reading came in about 18 s.
