@@ -324,3 +324,48 @@ too. Everything was built beside the running house (`alt7.sh`, `alt9.sh` in the 
 - **Checkouts:** `kit-nested-canvas`, `kit-local-twin`, `shift-by-queue-depth` are committed in the checkout system
   and merged here; `kit-whole-instance` was not used (the copy was written in the main checkout).
 
+## December 23, late night, later: why nothing in the running house can be a kit yet, and what is being built (Nodus b865a9f, not pushed)
+
+**Running now:** house and gateway on Nodus `b725321` (restart label `copies`); Oracle's worker `nodus-worker` on the same
+commit, joined, started with `SHARE_GRAPH=1 ... work <laws> rowwork` as before. Head canvas
+`native-head/studio-house-copies-head-native.head.canvas` (`active-peer.json` names it). `b865a9f` (the game view's copy
+drawing, whole paths for a copy's programs) is committed and not in the running house.
+
+**Tried on the running house and refused, with the reasons (2026-12-23):**
+- The four groups the house suggests (page: "N tables would do as one") are room tables in canvas 2, each holding a
+  canvas row. They cannot be fused: `row_cannot` should say "holds a canvas" but asks a freshly made canvas row, which
+  holds none yet, so the tables are wrongly marked joinable and suggested. **Fault to fix** (`row_cannot`,
+  `nodus_headless_abi.cpp`).
+- Every row library the house runs was built before version records: `nodus_row_build <source> --adopt=<library>`
+  ("found running") starts one; `tools/house_rows.py adopt` does it for the row editor. `tools/house_kits.py make` does
+  not, so a kit of house rows fails with "<row>: the row has no version record". **To add:** adopt on that answer.
+- Nearly every table in the house begins `power_latch, flow_break, flow_if, flow_end`: flow rows are refused by fusing
+  ("steers the table's flow"), as are rows that take the table's used-up tensors (`packet_returns` tables).
+- The house is joined by **387 direct wires between nested canvases** (`tree_wire_ends`); every canvas that does
+  anything has some leaving it. Fusing and kits refuse a table "wired to another canvas".
+
+**Owner's direction for it (2026-12-23, his words):** "nodus can fuse canvases, all the problems we have can be shifted
+to the right ports"; "not all ports are the same so we must be elegant and careful because to not have a canvas to
+canvas port may be seriously worse if it's replaced with canvas frame to table ports which run on different schedules,
+we'll have to test our implementations against their alternatives and then end up recognizing when to keep all
+configuration options as a contract"; "make sure fusing handles cross nested fifo".
+
+**Design being built (mine, from that direction; nothing of it exists yet):** a kit of a canvas, in two forms that are
+one contract option and are timed against each other before either is a default.
+1. *Carried whole:* the kit is the holder table as it stands: its declared rows and the canvas row's state, which holds
+   the whole nested canvas. Nothing is compiled together and nothing inside changes schedule. The other instance
+   builds each row library the canvas uses from its version parcel (as `copy_instance` does), lays the table, sets the
+   state. Needs: several parcels a kit (`kit_records.h`, `kit_plant.cpp`, `row_worker.cpp`), `lay_kit` laying declared
+   rows, and **a root for every wire that crosses the canvas's edge**: at home the wire's outside end is plugged onto a
+   root link instead; there the root is wired to the same table and contact inside the carried canvas.
+2. *Fused:* the canvas's tables compiled as one row, its ports table ports (today's kits). Needs flow rows and returns
+   rows inside `FusedRow` (`table_flow.h` is the scheduler's own logic), and the same roots for wires.
+Small canvases in the house to try first (canvas number in a reading, holder, wires leaving): `solar` 98 (1,15) 3;
+`estate_garden` 97 (1,14) 12; `freight_hall/shell` 68 (67,0) 3; `City service` 92 (1,1) 1.
+
+**Also asked for and not built:** every link's network connection drawn in the graph views (today only the link an
+instance's graph is read over has its edge; work cables and kit roots outside a bud have none), "some attractive way
+that shows they're different and glowingly/showingly, attaches surfaces". Plan: the timing snapshot lists each link
+with its connection id (`Link::id`, the 16 bytes both ends hold), transport and state; the views pair them across
+instances and draw a tie from surface to surface. A copy's canvas still carries the original's link tables: to remove.
+
