@@ -586,3 +586,32 @@ or leave them as dead parts there.
   check that refused code 9 was only found live.
 - The status page drew a kit's count only when its bud's shape changed (fixed `1503218`), and an open page now reloads
   itself when the house serves a newer page (`045b9b6`).
+
+## What the next full lay needs from the four prepared pieces (2026-12-24, branch `claude/house-next-lay`)
+
+None of this has been laid or compiled. In order:
+
+1. **Lab changes (`fa96309`).** Lay as they are. `tests/test_room_parts.py`: the walk, plant stair and enclosed
+   house tests pass; three fail on subjects `fa96309` did not touch (no `sync` raceway edges, `freight_lift`
+   counted as a garden link, the plant stub to the day tank), judged by reading the commits, not by running the
+   older one. `python house_floor_edges.py` is the floor-edge audit: the plant stairwell has no open edge left.
+2. **Floor edges still open** (audit, places and deepest drop): freight hall to car at the bottom, a 0.40 m gap
+   over the pit with no sill (the top has `landing_threshold`); the freight shaft top in the yard, 7.4 m; the
+   garage service pit, 12 edges, no guard; the basement stair's open side (rails are swept tubes and do not
+   collide); the dark studio floor sleeve under the patch stand; one gap at the generator's `deck_front`; two
+   service court edges. Close these with sills, walls or rails before the lay; none is written yet.
+3. **Soil.** The owner: soil is only needed where the ground is reached properly. Nine dig banks exist in the
+   package; no Nodus file reads `excavation_site`, `excavation_cell` or `excavation_spoil` (only the old Turing
+   scene does), so in the laid house their cells are not placed or dug. `house_build` needs a reader before any
+   bank counts. The freight hall, vault, stair head and shaft get no bank (their room boxes sit at the wrong y).
+   Waits on the owner: how far the dig banks extend.
+4. **Power.** Written: HAL's rear rocker starts OFF (`hal_panel.py`, `control_position`). Not written: the
+   package does not carry a rocker's position or its boards, no rocker reaches any `power_latch`, and the power
+   card (a `pcb.Machine` and law after `timing_card.py`, with `ground_block`'s earth and common) does not exist.
+   Until the card is laid HAL's board still comes on with the rack's mains. The card's native table is a Turing
+   compile: owner's OK first. Waits on the owner: what the card's circuit contains.
+5. **Dyno desk.** Engine Sim's dyno is one drum. The desk names ten things Engine Sim does not have
+   (`axle_sync`, `release_targets`, `emergency_stop`, the per-axle torque, speed and absorber temperature
+   readings). Missing: a chip and powered board for the cell (the pattern is `generator_engine_chip.py`), a
+   `pcb_machine` with `panel-control` connectors on the console, a `house_build` branch, a display for the
+   readout. Waits on the owner: which controls and readings sit on the desk.

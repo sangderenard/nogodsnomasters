@@ -140,6 +140,9 @@ def panel():
           ("wrapper","wrapper-flange","wrapper-screw","back-panel","shell-screw")}
     mesh.parts[:]=[p for p in mesh.parts if p.identity not in gone]
     mesh.lines[:]=[edge for edge in mesh.lines if edge.a not in gone and edge.b not in gone]
+    # HAL starts with its rear rocker OFF: its boards have no supply, so its model service cannot be ordered to load.
+    rocker=next(p for p in mesh.parts if p.attributes.get("power_switch"))
+    rocker.attributes["control_position"]="OFF"
     front=next(p for p in mesh.parts if p.attributes.get("hull")=="front-panel")
     front.attributes["caseless"]=True
     front.attributes["rack"].pop("slides_m",None)
