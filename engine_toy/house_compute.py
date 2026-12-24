@@ -65,6 +65,13 @@ PROFILE_FIELDS = (
 )
 
 PHONG_UNITS = 5
+#: the SHADER switch's positions, in the order the panel chip counts them (nodus phong_board.h PhongShader)
+PHONG_SHADERS = ("Studio","Base","Cartoon")
+#: the LAYERS switch's positions, in the panel chip's order: (the position's name, the layer it turns off, by the
+#: name the raster row's own switches have; "" turns none off). nodus phong_board.h phong_layer_names is the same list.
+PHONG_LAYERS = (("All",""),("No lamps","direct"),("No shadows","shadows"),("No specular","specular"),
+                ("No sky light","skylight"),("No backdrop","background"),("No sky","sky"),("No blur","blur"),
+                ("No lens","optics"),("No glass","glass"),("No glow","emission"),("Colour only","lighting"))
 #: the Phong renderer's still spool board, its chips in stack order: (chip, the Nodus catalogue row the programmer burns)
 STILL_SPOOL_CHIPS = (("spool","still_spool"),("bmp","frame_bmp"),("clone","tensor_clone"),("save","file_write"),
                      ("result","still_result"))
@@ -106,7 +113,11 @@ def phong_renderer():
     controls = []
     # The FEED LANE switch: which video feed's settings the knobs show and set. Each feed (player, studio, map,
     # slime) keeps its own settings; on a switch the knobs' servos turn them to that feed's.
+    # The SHADER switch above it: which scene shader draws that feed, and so which buffers its frame needs.
+    # Studio is Marble Studio Phong; Base and Cartoon are the live shaders (spectral-analyzer live_*.glsl), there
+    # only when the house's package carries them.
     for key, label, x, y, marks, detents in (
+        ("shader","SHADER",.190,cy+.076,("STU","CEL"),PHONG_SHADERS),
         ("lane","FEED LANE",.190,cy+.030,("PLR","SLM"),("Player","Studio","Map","Slime")),
     ):
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"law_column":key,"control_label":label,
@@ -120,10 +131,13 @@ def phong_renderer():
         panel_print(f"{key}_right",marks[1],x+.023,y,.0035)
     for key, label, x, marks, detents in (
         ("ev","PREVIEW EV",-.180,("-","+"),()),
-        ("coverage","SHADOWS",-.108,("FAST","FULL"),("Fast","Full")),
-        ("softness","SHADOW FILTER",-.036,("HARD","SOFT"),()),
-        ("aa","ANTIALIASING",.036,("OFF","8X"),("Off","2x","4x","8x")),
-        ("renderer","RENDERER",.108,("SDL","LIB"),("SDL","Library")),
+        ("coverage","SHADOWS",-.120,("FAST","FULL"),("Fast","Full")),
+        ("softness","SHADOW FILTER",-.060,("HARD","SOFT"),()),
+        ("aa","ANTIALIASING",.000,("OFF","8X"),("Off","2x","4x","8x")),
+        # The frame's layers, flipped through one at a time: all of them, then each one off in turn, then the
+        # surfaces' colour alone. Every shader takes the same switches (PHONG_LAYERS).
+        ("layers","LAYERS",.060,("ALL","COLR"),tuple(label for label, _ in PHONG_LAYERS)),
+        ("renderer","RENDERER",.120,("SDL","LIB"),("SDL","Library")),
         # A camera feed is drawn only when its change key moved: FULL keys on everything the draw
         # reads, NARROW on the camera, the scene-change flag and the in-scene screens only.
         ("redraw","REDRAW KEY",.180,("FULL","NARR"),("Full","Narrow")),
@@ -181,7 +195,7 @@ def phong_renderer():
                      pcb.Pin("slime_scene","in",slime_machine.GEOMETRY)),
                      source="nodus.studio.phong.scene")
     panel_signal = pcb.Signal("f64",1,1,120.,"render control")
-    settings = ("ev","coverage","softness","aa","renderer","redraw","lane")
+    settings = ("ev","coverage","softness","aa","renderer","redraw","lane","shader","layers")
     shade = pcb.Chip("shade","nodus",(pcb.Pin("context","in",TENSOR),pcb.Pin("linear","out",TENSOR),
                      pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
