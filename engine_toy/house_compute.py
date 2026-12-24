@@ -72,6 +72,9 @@ PHONG_SHADERS = ("Studio","Base","Cartoon")
 PHONG_LAYERS = (("All",""),("No lamps","direct"),("No shadows","shadows"),("No specular","specular"),
                 ("No sky light","skylight"),("No backdrop","background"),("No sky","sky"),("No blur","blur"),
                 ("No lens","optics"),("No glass","glass"),("No glow","emission"),("Colour only","lighting"))
+#: the MARKS switch's positions, in the panel chip's order: what the cartoon shader draws its shade with
+#: (nodus phong_board.h phong_mark_mixes is the same list)
+PHONG_MARKS = ("Dots","Fine dots","Big dots","Strokes","Leopard","Cheetah","Zebra","Tiger","Giraffe","Menagerie","Plain")
 #: the Phong renderer's still spool board, its chips in stack order: (chip, the Nodus catalogue row the programmer burns)
 STILL_SPOOL_CHIPS = (("spool","still_spool"),("bmp","frame_bmp"),("clone","tensor_clone"),("save","file_write"),
                      ("result","still_result"))
@@ -118,6 +121,8 @@ def phong_renderer():
     # only when the house's package carries them.
     for key, label, x, y, marks, detents in (
         ("shader","SHADER",.190,cy+.076,("STU","CEL"),PHONG_SHADERS),
+        # The MARKS switch, across from it: what the cartoon shader draws its shade with (PHONG_MARKS).
+        ("marks","MARKS",-.190,cy+.076,("DOT","OFF"),PHONG_MARKS),
         ("lane","FEED LANE",.190,cy+.030,("PLR","SLM"),("Player","Studio","Map","Slime")),
     ):
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"law_column":key,"control_label":label,
@@ -195,7 +200,7 @@ def phong_renderer():
                      pcb.Pin("slime_scene","in",slime_machine.GEOMETRY)),
                      source="nodus.studio.phong.scene")
     panel_signal = pcb.Signal("f64",1,1,120.,"render control")
-    settings = ("ev","coverage","softness","aa","renderer","redraw","lane","shader","layers")
+    settings = ("ev","coverage","softness","aa","renderer","redraw","lane","shader","layers","marks")
     shade = pcb.Chip("shade","nodus",(pcb.Pin("context","in",TENSOR),pcb.Pin("linear","out",TENSOR),
                      pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
