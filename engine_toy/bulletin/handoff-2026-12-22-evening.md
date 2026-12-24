@@ -542,3 +542,47 @@ expect a clone that is laid but hollow where rows need their files. Not yet seen
 22 ms a frame in a test tab against 50 to 83 ms; not in the game (needs a second program in `phong_raster`); files in
 its notes folder; it asks whether lamp light per vertex or screens come first. "Static-linked Python callouts": about
 3.3 MB larger per node and no faster; it asks which of seven other lanes to take.
+
+## 2026-12-24, later morning: the House laid on Oracle, and cleared from here (Nodus 1503218 to 261123f, not pushed)
+
+**What happened on the live system**
+- The House was planted for Oracle. Packing its 182 row sources on the Free table took about 2 minutes with the house
+  at 59 ticks a second throughout. Oracle built them in about 9 minutes on ARM (171 built, 11 absent), and a second
+  time, from its kept rows, in about 1 minute.
+- Oracle then held **101 canvases and 964 tables**, running (its worker at about 380% of 4 cores, niced; the site on
+  the same machine answered in 0.15 s throughout). The kit was **refused** at the 75th of 387 inner wires: blueprint
+  projector's "mesh fan" into the geometry filter. That wire's contract asks for Vulkan memory, Oracle has no GPU, and
+  `configure_table_edge` refuses. Fixed in `1f954f8` (such a wire stays unlaid, the tables at its ends stand stopped,
+  the answer counts them), **built nowhere but this PC's test tree and not yet tried on Oracle**: the owner asked for
+  the clear to be shown first.
+- **Clear** (`9eeeb36`, `261123f`): gateway `{"do":"lift"}` then `{"do":"clear"}`. Proved live at 07:57 CST: "cleared
+  there: 1 table taken out", Oracle back to 1 canvas and 21 tables, its worker idle. Oracle's worker runs the branch
+  `clear-demo` (= `d45c566` + the clear commit) on purpose, so the wire fix was not in play. **Put it back on
+  `nogodsnomasters` before the regrow:** `cd /srv/nodus-worker/nodus && sudo -u nodus git checkout -q nogodsnomasters`,
+  fetch the newest bundle, build, restart the worker.
+- The kit is still planted at home, lifted. `{"do":"hand"}` lays it on Oracle again from nothing.
+
+**Taking a table out of a canvas** exists now, for the last table only (`nodus_headless_remove_last_module`). A
+table's index is part of its rows' keys and its readers' keys (`(module << 32) | (contact << 16)`), so one taken from
+the middle would move every later table out from under its cables. The GUI's table delete (`canvas_destroy_module`)
+had left five per-table records behind, the row instances among them; fixed.
+
+**The 11 rows Oracle could not build are all interpreted Python rows** (the fabricator chips, the freight lift
+controller, the SpeakToMe bridge, sampled visibility). Three separate lacks:
+1. Their version record holds only the `.py`. What is compiled here is a generated `*_cpython.cpp` binding, made at lay
+   and never recorded, and the `.pyabi` description it is generated from is not recorded either.
+2. The binding has the `.py`'s absolute path on this PC compiled in, and loads it by that path at run time.
+3. The `.py` imports this PC's Python workspace. `fab_chips.py` imports `pcb` from `engine_toy`, which reaches roughly
+   360 files across `engine_toy` and `turing/src` and wants numpy, scipy, sympy and torch.
+Oracle does have Python 3.12 with headers and `libnodus_python_row.so`. Not decided: ship the Python (1 and 2 are small
+to fix; 3 is the real cost), compile those laws with Turing instead (the `.pyabi` has a MODE field, `INTERPRETED` today),
+or leave them as dead parts there.
+
+**Found, not fixed**
+- A **lifted** kit's Free tables keep running on the other side: lifting pauses the kit's table, and the Free workers of
+  the canvases under it go on (Oracle stayed near 290% after the lift, until the clear). A paused table that holds a
+  canvas should park the workers below it.
+- The gateway's kit requests are not covered by a test that goes through the canvas's hook (`run_kit_hook`): the range
+  check that refused code 9 was only found live.
+- The status page drew a kit's count only when its bud's shape changed (fixed `1503218`), and an open page now reloads
+  itself when the house serves a newer page (`7c2c8f6`... see `git log`).
