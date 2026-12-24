@@ -654,3 +654,15 @@ shaders). python-callout-link is idle and waits for the owner's choice of lane.
 coordinator; the clone is already there, so a group needs only its boundary wires moved to roots and the clone's own
 wires at that boundary unplugged, `NodusCableContract::plugged`); hand over with items waiting and measure the delay
 through Oracle; link state and reason on the graph page; the drawing pass.
+
+**After that (Nodus `75da3e4`, committed, `kit_test` passes beside the house, not in the running house or on Oracle):**
+the kit code reads a row's saved state once (`gp_canvas_row_state_take`), which should halve the planting stop. The
+36 s itself is not explained yet. What is known: a canvas row's state is made by `CanvasRow::snapshot()`
+(`canvas_row.cpp`), which saves the canvas it holds to a file in the temporary folder with its `.modules` folder,
+reads both back and deletes them, and that happens again at every level of nesting. The House's file is 94 MB with
+145,000 `MODULE_CLASS_FIELD` / `MODULE_OBJECT_FIELD` lines and 2,207 `ROW_STATE_BYTES` records. Measure before
+changing anything: time `snapshot()` per canvas.
+
+**Modal** was started in its own session (modal-worker) at the owner's word: build a worker in a Modal container,
+find which transport reaches home, join as a third sphere, CPU then GPU. It may not store this PC's keys on Modal or
+leave anything running without the owner's OK.
