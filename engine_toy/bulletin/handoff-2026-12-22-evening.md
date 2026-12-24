@@ -719,3 +719,33 @@ to 12 words and whether level and budget go on the graph policy. `grounds-power-
 **Disk.** C: about 3 GB free. The largest growth found: session checkouts under `srv/state/content/checkouts/17`
 (14 of them between 420 and 840 MB), this session's scratch folder 1.2 GB. Nothing deleted.
 
+## 2026-12-24, 18:20 UTC: Modal on the page, lamp shadows built, Python rows 4 of 15
+
+**Running now.** House restarted 12:17 local with label `lamps` (gateway 60980, house 14940), Nodus `d50c749`:
+twin duty with `1fea67f`, the lamp-shadow renderer, the Modal branch. kit, fuse, canvas tests 0 failures.
+`phong_raster_test` did not relink in that build only because its exe was open; the 12:07 exe has the lamp code.
+After the restart Oracle's copy was told its duty again by itself and stands at 7% of one processor.
+
+**Modal.** `start-house.ps1` has a `$modal` line: links `modal` (prefix `nodus-modal`) and `modalrows`, a hub offer and
+`--view-graph modal:2000:Modal`. Modal needs links of its own: a link holds one peer and the broker pairs one host
+with one dialer for a name. Both pages listed a peer "Modal" with 14 tables beside Oracle within a minute of the
+restart. The Modal session (`modal-worker`, Nodus `tools/modal/nodus_worker.py`) proved the build there (x86-64,
+g++ 13.3) and the UDP hole punch; its CPU and short T4 runs and its report are still to come. No law library exists
+for x86-64 Linux, so rows only.
+
+**Lamp shadows for the live shaders** (owner asked the shader session): Nodus `ea41317`, spectral-analyzer `cbac23c`,
+merged and built. Rack view 640x360, each with its load, one sample: base 2267 ms, base with SHADOWS FULL 3653 ms,
+Studio with FULL 3043 ms. Not on the running house's knobs until a full lay.
+
+**Python rows** (`chip-rows-turing`, turing branch `python-rows-compiled`, head `fd7f5ec60`, not merged): 4 of 15
+descriptors compile and are built for windows-amd64 and linux-arm64 (`energy_strategy.strategy`, the three
+`fab_chips.printer_wifi_frame`); the ARM files are not run. Two compiler lacks stop the rest:
+1. dataclass instances that store into themselves (a pinned, deliberate refusal: `_class_schema_from_ast`,
+   `tests/test_class_construction_refusals.py`). Every engine_toy object the rows reach is one. Needs its own
+   compiler session; the app refused to start it on a turn the owner did not begin, so the owner must ask again.
+2. bytes read as words (`struct.pack`, `iter_unpack`, `np.frombuffer`, `tobytes`). The rows session has this now.
+Three rows cannot compile by what they are: the fabricator pickup (a module-global job controller and server), the
+studio sampled visibility (a scene read from disk), the bridge (HTTP).
+
+**Not merged:** Nodus `claude/tensor-library-levels` (9 commits behind, unbuilt), waiting on the owner's two answers.
+
