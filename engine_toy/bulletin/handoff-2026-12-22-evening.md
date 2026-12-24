@@ -256,7 +256,17 @@ This section wins over the ones above where they differ.
   instead: 565, 566, 428 and 225 us a tick. **Read it as:** fusing here saves ticks of delay, not time; a kit takes
   nearly all the work off this PC's tick but every item then pays the round trip, and at 8 kB an item one root
   carried only 24 a second (0.2 MB/s) where the work shift, which keeps what does not fit away running here, did 68.
-  Why the root is that slow at 8 kB was not looked into. Pages with a reading per way: the tool's `--page`.
+  The 24 a second is Oracle's processor, not the root: its kit table took 48 ms an item (13 ms here) and takes one
+  item a run, on one thread; the row worker that the work shift uses has four. Pages with a reading per way: `--page`.
+- **Owner, 2026-12-23 night:** work should spill to the other instance by queue depth ("if a node is 5ms and there's 10
+  items deep in its fifo the next item ought to go out to the other server"), and all of this is to be driven by a
+  shadow GNN that decides load-balancing strategy, so every routing rule is a number that can be set live and every
+  input to it is published. Four pieces were started in checkouts made by the checkout system
+  (`srv/state/content/checkouts/17/nodus/claude__*`, each fast-forwarded to local `dd915bd` because the system's base
+  is the pushed `db8aee9`): `kit-nested-canvas` (kits for tables inside nested canvases, and a waiting hand-over that
+  drains first), `kit-local-twin` (a kit placed in its own instance: fusing by way of a kit), `shift-by-queue-depth`
+  (the rule above in `work_shift.cpp`), `kit-whole-instance` (an instance copies its whole self to another, from source).
+  Subagents write there without building; the main checkout merges, builds and tests.
 - **Oracle** is at Nodus `3628c25` now (`/srv/nodus-worker`), unit `nodus-worker` restarted on it; a second unit
   `nodus-worker-proof` (prefix `nodus-proof`, folder `/srv/nodus-worker/proof`) is what the timing tool talks to and
   can be stopped with `sudo WORKER_UNIT=nodus-worker-proof nodus/tools/linux/worker_host.sh stop`.
