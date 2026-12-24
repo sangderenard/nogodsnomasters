@@ -171,14 +171,21 @@ def choose_supply(rated_w, height, width, *, kind="auto"):
 #: The supply is good at `on_fraction` of the inlet's nominal volts and failed below `off_fraction`,
 #: and must stay good `good_turns` turns before the latch closes. On the turn the machine comes on
 #: from off its power board runs its BIOS procedure once: every setup step of the machine's boards.
+#: The switch is the machine's rear rocker (lab_instrument.power_switch), which is on this board: a machine
+#: that has one is "restore" unless told otherwise, on from the start when the rocker's `control_position` is
+#: ON (the default) and off until it is pressed when it is OFF.
 LATCH_MODES = ("auto", "push-on", "restore", "always-on")
 LATCH_DEFAULT = {"mode": "auto", "on_fraction": 0.90, "off_fraction": 0.80, "good_turns": 2}
 MAINS_NOMINAL_V = 120.0
 
 
 def power_latch(m, *, latch=None):
-    """The latch options of `m`'s power board, with its supply's volts: `latch` over LATCH_DEFAULT."""
+    """The latch options of `m`'s power board, with its supply's volts and its switch (the rear rocker's
+    identity, None without one): `latch` over LATCH_DEFAULT."""
     opts = {**LATCH_DEFAULT, **(latch or {})}
+    rocker = next((p for p in m.parts if p.attributes.get("power_switch")), None)
+    if rocker is not None and "mode" not in (latch or {}):
+        opts["mode"] = "restore"
     if opts["mode"] not in LATCH_MODES:
         raise ValueError(f"latch mode {opts['mode']!r} is not one of {LATCH_MODES}")
     if not 0.0 < opts["off_fraction"] <= opts["on_fraction"]:
@@ -187,7 +194,8 @@ def power_latch(m, *, latch=None):
     params = ((inlet.attributes.get("law") or {}).get("parameters") or {}) if inlet else {}
     nominal = float(params.get("mains_v", MAINS_NOMINAL_V))
     return {"mode": opts["mode"], "on_v": opts["on_fraction"] * nominal, "off_v": opts["off_fraction"] * nominal,
-            "good_turns": int(opts["good_turns"]), "nominal_v": nominal}
+            "good_turns": int(opts["good_turns"]), "nominal_v": nominal,
+            "switch": rocker.identity if rocker is not None else None}
 
 
 def fit_power(m, *, kind="auto", right_margin=0.004, latch=None):

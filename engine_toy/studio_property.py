@@ -173,6 +173,10 @@ def _face_controls(nodes, meshes, *, board_controls=None):
                     "hdr_control", "clock_control", "divider_control", "joystick_control", "game_control"):
             if key in node:
                 control.update(machine=key.removesuffix("_control"), action=node[key])
+        if node.get("power_switch"):
+            # A rear rocker is on its machine's power board (the latch's switch): its action is the position it
+            # starts in, "on" or "off".
+            control.update(machine="power", action=str(node.get("control_position", "ON")).lower())
         if binding := board_controls.get(identity):
             control.update(machine=binding["firmware"],action=binding["pin"],board_control=binding)
         if pointer := node.get("control_pointer"):
