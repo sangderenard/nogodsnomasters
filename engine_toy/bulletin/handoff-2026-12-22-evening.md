@@ -586,3 +586,71 @@ or leave them as dead parts there.
   check that refused code 9 was only found live.
 - The status page drew a kit's count only when its bud's shape changed (fixed `1503218`), and an open page now reloads
   itself when the house serves a newer page (`045b9b6`).
+
+## 2026-12-24, midday: the House regrown on Oracle with every wire, the link that would not come back, shaders folded in (Nodus 513b7c7 to 1a804a5, Turing 8296a50a9, not pushed)
+
+**State now.** House pid 30236, gateway 41264, label `names`, log `studio-game/logs/names-headless-err.log`. Oracle's
+worker runs `1a804a5` (restarted 16:41 UTC). The House kit `6d181328f85e0a13` is at stage 4 (laid there), not handed
+over: Oracle shows 101 canvases, 964 tables, 914 of them running, **387 of 387 inner wires laid** (it was 341). Both
+pages show it. speaktome.dev answers in 0.04-0.08 s with Oracle's worker at about 100% of one core, nice 19.
+**Never send a second `{"do":"hand"}` for this kit**: on a laid kit that hands the work over and pauses the House here.
+
+**Why 46 wires found "a table at its end is not here" (fixed, `a8653fe`).** A table's label holds 63 characters
+(`GP_CanvasModuleDesc::label[64]`). 27 tables of the House have longer names that share those 63 with another table of
+their canvas (`...blueprint-projector.structure_integrity.board` and `.../packet_returns`, the eight
+`...body route clinical_lab/resident_rack/...` tables). A kit's plan named tables by label, so those places were
+ambiguous on the other side. A place's segment may now be `@<identity>` (the whole name, `module_identity`), and a
+kit writes that wherever a table has one. `kit_test` has two such tables. Both sides need the build.
+
+**Why Oracle stayed off the page for an hour and a half after only its worker restarted (fixed on both sides).** A
+keyed UDP end said hello to the broker for 15 s, gave up, paused up to 30 s, and tried again. The broker kept the
+abandoned attempt's slot and introduced the other end to it when that one came. With both ends on the same 45 s
+period and their 15 s windows not overlapping, each was introduced to the other's dead attempt every time (the
+broker's `pairs` rose every 45 s, Oracle's capture showed 30 packets out and 1 in per cycle). It ended only when the
+phases drifted.
+- Nodus `1a804a5`: the 15 s limit runs from the introduction (the punch). Before it, a side says hello until its
+  rendezvous expires (`UdpTarget::expires_at`, 240 s for a keyed end), then redials. `link_udp_test` `waits()`.
+- Turing `8296a50a9`: the broker introduces a waiting side only if it was heard within four hellos (2 s).
+  `tests/test_link_broker.py`, run with `srv/python/python.exe` (it needs `cryptography`).
+- Proof: Oracle's worker restarted alone at 16:41:03 UTC, on the page at 16:41:23. The home house ran the old link
+  code at that moment, so one fixed side is enough. My broker (port 47710, background task of this session) runs the
+  fixed file. The service's own broker on 47702 was not restarted and has the old rule until it is.
+
+**Planting the whole House stops the house for about 70 s (found, not fixed).** `nodus_headless_plant_canvas_kit`
+reads the House row's saved state with the workers held, which is a full save of the tree (36 s, the same as
+"House saved in 36 s" at every restart), and it asks twice (once for the size). The graph page said "timed out", the
+gateway's job said `failed: timed out` although the kit was planted, and both UDP links died (30 s of silence) and
+came back by themselves. Two things to do: read the state once, and find why a save of this tree takes 36 s.
+
+**The packer no longer spins** (`a8653fe`): its orders port is an "any" port (`kPortEmptyAny`), so its Free worker
+sleeps until an order waits or a part has room. Measured on the house: 0 runs in a reading where it had 590 million.
+
+**A paused table parks the Free workers of the canvases under it** (`a8653fe`,
+`nodus_headless_free_workers_running`, `canvas_row_test` `pause_case`). They start again at that canvas's next tick.
+Not yet shown on Oracle with a lifted kit.
+- Found while testing it, not a defect of the parking: a scheduled table with no loopback whose lossless output cable
+  is full still runs, and the scalar it could not write is dropped (`gp_edge_publish` after `pop_value`). A paused
+  reader fills its writer's cable in as many ticks as it has slots. Tables that must not lose what they wrote need
+  `stack_loopback`, where an Output row refuses and carries.
+
+**Shader selector folded in.** Four branches `claude/phong-shader-selector` merged twice (Nodus `513b7c7` then
+fast-forward to `c7022e0`, spectral-analyzer `50a4523`, Turing `7f16efcf2`, workspace `10f006c`). Compiles with no
+change. `phong_raster_test <package> <out.f32> --view ex ey ez dx dy dz fov shader marks w h` (`35a784b`) draws one
+picture; with no option and a package folder that holds `live_base.frag.glsl` it also draws base and cartoon and
+fails if either equals Studio's. Seen at eye (0,4,9): base keeps the brown wall now; cartoon is clean at 1280x720
+apart from one hard arc across the floor, and at 320x180 its floor breaks into large curved blobs. The shader session
+has the tool and the test package (`scratchpad/livepkg`) to iterate GLSL without a build. **The running house has the
+old package and old PhongStack column sizes: the SHADER, LAYERS and MARKS knobs do nothing there until a package
+re-lay and a fresh house, which is a full lay and needs the owner's OK.**
+- `video_routing_test` fails at its line 83 (no PhongWorkState after the second request). It fails the same with the
+  board files from before the merge. Not fixed.
+
+**Sessions running in parallel** (all in `C:\dev\Powershell`, through the checkout system, none builds):
+chip-rows-turing (compile the 15 Python rows' callables with Turing), tensor-levels (contract levels the library can
+strip under stress), grounds-power-dyno (soil outside, power card, HAL switch, dyno desk), fast-base-shader (the live
+shaders). python-callout-link is idle and waits for the owner's choice of lane.
+
+**Next, in the owner's order:** quiet tables switched off here and left running on Oracle (a mask per instance and a
+coordinator; the clone is already there, so a group needs only its boundary wires moved to roots and the clone's own
+wires at that boundary unplugged, `NodusCableContract::plugged`); hand over with items waiting and measure the delay
+through Oracle; link state and reason on the graph page; the drawing pass.
