@@ -666,3 +666,39 @@ changing anything: time `snapshot()` per canvas.
 **Modal** was started in its own session (modal-worker) at the owner's word: build a worker in a Modal container,
 find which transport reaches home, join as a third sphere, CPU then GPU. It may not store this PC's keys on Modal or
 leave anything running without the owner's OK.
+
+## 2026-12-24, afternoon: everything unfinished in one list; twin duty
+
+**The list.** `engine_toy/bulletin/unfinished-2026-12-24.md` (outer `6e3c2f9`) holds every open item: this session's own
+in Part 1, and 246 gathered from the continuation documents and experience reports in Part 2 (21 marked "may be done";
+Part 2 is not checked against the code). An item leaves it only when done and checked, or when the owner drops it.
+
+**Twin duty** (owner: "figure out the twin coordination for sharing duty by isolation and by doubling up"). Design:
+`nodus/docs/TWIN_DUTY.md`. A table carried whole and laid on another instance is a twin; each of its tables has a duty:
+here, there or both.
+
+Built and committed, Nodus `1003231`; kit_test 0 failures on this PC:
+- **Duty by isolation, for tables with no traffic across their boundary.** `nodus_headless_kit_duty` names the tables the
+  other instance runs (a table that holds a canvas stands for all under it; none = the whole copy stands stopped there).
+  The planter sends order `kDutyKit`; the worker asks its canvas (hook `StandKit`), which stops every other table of the
+  kit that holds no canvas. It refuses, changing nothing, when a table named is not there or was laid stopped for rows
+  or wires that machine lacks. `nodus_headless_settle_kit_duty` then stops the named tables here, only after the other
+  side has answered. Link lost or canvas loaded: they run here again (`duty_home`).
+- Gateway: `POST /api/graph/kit` `{"do":"duty","kit","link","tables":[[canvas,table],..]}` and `{"do":"settle",..}`.
+- A kit laid from nothing runs whole there, so its duty is sent again after any re-lay.
+
+Not built: roots for a group whose boundary carries traffic (the "twin kit" in the design); doubling up (split and join
+at a group's ports, the work shift's proof and route rule moved to ports); the coordinator row on the hub; key frames
+for copies that keep state; duty shown on the graph page. Not tested: duty coming home on a lost link.
+
+**Shader round 3** merged (spectral-analyzer `78f6cab`, GLSL only). My earlier sheet converted live-shader pictures
+twice; `f32png.py` in the scratch folder now takes the shader number and leaves live pictures as they are.
+
+**Sessions.** `tensor-levels`: Nodus branch `claude/tensor-library-levels` (`e25becf`, `cb4df9a`: levels and a time
+budget per program), syntax-checked only, not merged or built; it asks the owner whether the batch slot goes from 10
+to 12 words and whether level and budget go on the graph policy. `grounds-power-dyno` and `chip-rows-turing` and
+`modal-worker`: working, no report read yet.
+
+**Disk.** C: about 3 GB free. The largest growth found: session checkouts under `srv/state/content/checkouts/17`
+(14 of them between 420 and 840 MB), this session's scratch folder 1.2 GB. Nothing deleted.
+
