@@ -369,3 +369,63 @@ that shows they're different and glowingly/showingly, attaches surfaces". Plan: 
 with its connection id (`Link::id`, the 16 bytes both ends hold), transport and state; the views pair them across
 instances and draw a tie from surface to surface. A copy's canvas still carries the original's link tables: to remove.
 
+## 2026-12-23 late: a real kit on the running house, Oracle driving it
+
+State when written: house and gateway restarted on Nodus `1bdc04a` (label `ports`), Oracle's worker rebuilt and
+restarted on the same commit. Nothing pushed.
+
+**What runs now.** The Avatar Projector board (holder table `avatar_projector.main` in the clinical lab canvas, the
+board in its own canvas) is planted as a kit carried whole for link `rowwork`, laid on Oracle (rows built there from
+source on ARM), and **handed over**: the board at home is paused, the map state goes to Oracle over root 0
+(about 9 tensors a second, 160 kB/s), Oracle's copy makes the walk output and it comes back into the house's walk
+board. Counted over several minutes: every tensor sent arrived and every output came back. Take it back through the
+gateway on this machine: `POST /api/graph/kit {"do":"back","kit":"f5da2ceb08c69309","link":"rowwork"}` (the kit's name
+is in `/api/graph` under `kits`). Not measured: the delay the round trip adds to the board's output.
+
+**Kits carried whole (Nodus `9974b4f`).** A table that holds a canvas goes as it stands: its rows and the canvas
+row's state, each row library as its own parcel, built where it lands. Each cable at the holder is a root; each wire
+crossing the canvas's edge is a root already and is taken over in place (`wire_end_to`: the FIFO stays, the writer is
+released or the reader's place passed). A wire of bytes crosses as byte-string tensors (`nodus.bytes.as_tensor`).
+Fusing takes wires between nested canvases the same way (`move_wires`); a table holding a canvas is carried, not fused.
+
+**Three faults found on the live house and fixed, each with a test case in `tests/kit_test.cpp`:**
+- `5ef563e`: the gateway adopted a row only when its source had no history; the running library can lack a version
+  record while the source has one. It now always asks the builder, which leaves a recorded library alone.
+- `e8a8b5e`: a kit's second root read a link record that opening the first root had moved (roots > 1 never worked
+  over a brokered link). Records are held by copy.
+- `ea62327`: where a kit is laid, a wire from a root's link table to a row's own port was hidden by the link table's
+  declared port, so every tensor arrived at Oracle's link and none at the board. The table's own cable now shares the
+  wire's FIFO (`wire_shares_own_cable`).
+
+**Corrections to the earlier section.** The house's 387 wires between nested canvases are all direct
+(`connect_across`), none joined. FIFO facts that cost time: a FIFO keeps its first writer until released; a reader
+subscribed "at head" starts after what waits; a table numbers cables by position and positions move when a cable is
+removed (look a joined wire's cable up by key).
+
+**Known gaps.**
+- Nodus has no operation that closes a link and removes its tables. A failed plant, a lifted kit and a finished copy
+  leave their link tables behind. After the failed plant the house was restarted from the save made before it
+  (`studio-house-memory-native.canvas`; I kept a copy of the clean one in my scratch folder, which a reboot clears).
+  The house saves on exit, so the next restart will save the planted kit with it: this has not been tried.
+- After the failed plant Oracle disappeared from both pages until the house was restarted; its worker stayed up. The
+  cause was not found. It did not happen on the successful plants.
+- Handing over with items waiting still waits or refuses; the FIFO snapshot calls
+  (`gp_table_edge_transaction_snapshot_*`, `gp_meta_edge_snapshot_capture_to_edge`) are the owner's suggested way to
+  carry them and are not used yet.
+- The fused form of a whole board needs its flow rows; the owner: they are lowered to C in the Turing compiler, "use
+  that or copy it". Not located yet.
+- Drawing: nothing was changed for kits this stretch and no bud was seen growing on the page for the live kit; not
+  checked in a Play window. Owner's drawing notes are in memory (`project-kits-cloning-and-wire-roots`): a wholly
+  compiled canvas is one closed body ("encysted"), pores only where the shell's ports and links attach.
+
+**Graph page on a phone (`1bdc04a`).** Viewport set, pinch zooms about the fingers, two fingers slide, a Full screen
+button (the browser's own where there is one, the picture alone filling the window otherwise). Checked at phone size
+with made-up touch events in the built-in browser, not on a phone.
+
+**Tests at `1bdc04a` on this PC:** kit_test, kit_local_test, fuse_test, instance_copy_test, graph_peer_test,
+test_house_kits.py, test_house_rows.py: 0 failures. Oracle (at `9974b4f`): fuse_test and kit_test 0 failures; the two
+later fixes were built there but its tests were not rerun.
+
+**A separate session** (`python-callout-link`) is exploring static linking of Python libraries through the Turing
+compiler's callout contract, against nodes that call Python the ordinary way: size, load time, time per call.
+
