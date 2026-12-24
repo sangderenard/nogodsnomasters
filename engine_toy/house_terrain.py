@@ -13,6 +13,39 @@ PRESS_SPEED = {"loam": .035, "sand": .05, "clay": .018}
 BASEMENT_SOIL_REGIONS = ("lab-front", "garage-east")
 TOPSOIL_DEPTH_M = .60
 
+# What the lot's ground is made of, by depth below the grade it is dug from: topsoil over stone, the same two that
+# excavate() counts. A stratum runs from its depth down to the next one's. A vein is another material scattered through
+# a stratum in pockets (an ore, a pocket of oil): none is declared yet, and one is added by naming it here.
+GROUND_STRATA = (
+    {"material": "topsoil", "depth_m": 0.},
+    {"material": "stone", "depth_m": TOPSOIL_DEPTH_M},
+)
+
+
+def ground_materials(strata=GROUND_STRATA):
+    """Every material the ground holds, each once, in the order the dug cells count them."""
+    names = []
+    for row in strata:
+        for name in (row["material"], row.get("vein")):
+            if name is not None and name not in names:
+                names.append(name)
+    return tuple(names)
+
+
+def ground_strata(strata=GROUND_STRATA):
+    """The strata as the ground machine takes them: depth, material, vein and the vein's share, by material number."""
+    names = ground_materials(strata)
+    rows = []
+    for row in strata:
+        share = float(row.get("vein_fraction", 0.))
+        if not 0. <= share < 1. or (share > 0.) != ("vein" in row):
+            raise ValueError("A vein has a material and a share between none and all of its stratum")
+        if rows and row["depth_m"] <= rows[-1][0] or not rows and row["depth_m"] != 0.:
+            raise ValueError("Strata start at the grade and go down")
+        rows.append((float(row["depth_m"]), names.index(row["material"]),
+                     names.index(row["vein"]) if "vein" in row else names.index(row["material"]), share))
+    return tuple(rows)
+
 
 def rectangle_overlap(a, b):
     left, right = max(a[0], b[0]), min(a[1], b[1])

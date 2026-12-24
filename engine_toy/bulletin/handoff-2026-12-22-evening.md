@@ -600,7 +600,10 @@ compiler at all. The owner's answers of 2026-12-24 are quoted where they decide 
    desk, 4WD rollers, the lab's rumpus door, the closed plant stairwell) and everything below.
 3. **Check after the lay**: HAL's panel is dark and its model service does not load until its rear rocker is
    pressed; the fabricator rack's sheet machines and server come on as before and go off at their rockers; the
-   nine soil banks stand behind their walls; the freight hall and plant stairwell cannot be stepped off.
+   nine soil banks stand behind their walls; the freight hall and plant stairwell cannot be stepped off; no
+   box of soil stands at the world's origin; with the garden shovel held, a use on the lawn cuts the turf, a
+   use on the soil under it digs a cell that can be stepped into, the trigger puts it back, and no soil shows
+   inside a basement room.
 
 ### Power: the rear rocker is the power board's switch
 
@@ -636,7 +639,7 @@ The owner: "add the second drum for the garage and if drums get geared together 
   with `panel-control` connectors on the console, the `house_build` branch that cables them, a `display` for
   the readout. Engine Sim has no absorber temperature (`dyno_desk.PER_AXLE`).
 
-### Soil: what the owner wants and what is there
+### Soil: one ground for the lot, dug and filled by the shovel
 
 The owner: "the soil system should be universal to ground/earth volume in the map, the walls have a system
 prototype to work out consequences for wall moving, but every wall should interface with the soil outside it,
@@ -644,30 +647,69 @@ everything outside the house should be diggable. if our soil system is unable to
 or fill it's not finished. if it only has the demo region in the garden, we should make that one extra nice
 ... we want to eventually have minerals and have the land volume increase below".
 
-What is there, in Nodus: the ground machine `pond_ground` (`module_library/source/tools/house/pond_ground.cpp`,
-laid by `build_outdoors.cpp` as the table `Pond ground`). It is a lattice of 0.6 m cells (soil mass, height,
-pore and standing water) in leaves of 4 by 4 columns and 12 layers, allocated on demand at any x and z and
-downward in depth bands, so the volume already grows outward and below. It takes a `dig` order per cell, runs
-slump and water laws, and publishes each region's solid and sealed masks to the Geometry board.
+**What was found.** The ground machine is the Nodus row `pond_ground` (table `Pond ground`): a lattice of 0.6 m
+cells in leaves of 4 by 4 columns and 12 layers, added on demand at any x and z and downward. In the Nodus
+house it has never had a ground: the old Turing shell built the model from the package and sent it with a
+`restore` order, chose the dug cell from the walker's ray, and showed and collided the ground through pools of
+boxes it placed by pose. Nothing in the canvas did any of that, so the row sat without a model, and the pools'
+boxes (3,072 soil and water pairs, 384 turf pieces, 24 timbers) are unit boxes on identity poses, which puts
+them at the world's origin in the house as laid today (read from the package and the builder, not seen).
 
-What is missing against the owner's words (none of it written):
+**What is written** (Nodus, branch `claude/house-next-lay`; never compiled):
 
-1. **Nothing digs.** The ground's order pin is the House port `ground_order`, which the old shell fed and
-   nothing feeds now (`nodus/docs/HOUSE_PORTS_THE_OLD_SHELL_SERVED_2026-12-19.md`). A shovel in the canvas has
-   to send the orders on a cable.
-2. **No fill.** `GroundOrder` has `dig` and no order that puts soil back; spoil is one number, not cells.
-3. **The lattice does not know the house.** A new leaf is solid soil everywhere but the aquarium, so a leaf
-   that reaches a basement room, the freight shaft or the stair vault fills it. Rooms have to be kept out of
-   the lattice (as `Aquarium::intersects` keeps the tank out) before every wall can meet the soil outside it.
-4. **The walker does not touch it.** Walk / Collide reads no ground geometry; only `terrain_bottom` lowers the
-   world's floor. A dug hole cannot be walked into and soil cannot be stood on.
-5. **One material.** A cell has no material of its own (strength and porosity are the whole model's), so
-   minerals need a field per cell.
-6. **The wall banks are a second, separate cell system** (`house_excavation.py`, the package's
-   `excavation_cell`): the owner's "prototype to work out consequences for wall moving". This branch only
-   places its cells (`build_walk.cpp`); it does not dig them.
+- `module_library/source/tools/house/pond_ground.h/.cpp`. The ground is born from the survey in the row's own
+  settings (no restore order needed) and saves itself with them (settings version 2; version 1 still loads).
+  It is the whole lot's: leaves are added anywhere inside the lot's bounds and down to a lowest level; a cell
+  past either is solid and sealed. The house is kept out: a cell that overlaps a kept volume starts empty and
+  sealed, so soil never enters a room and nothing slumps or is filled into one. A `fill` order puts soil from
+  the spoil back into a cell (refused with standing water, in a sealed cell, or where the walker stands); a
+  top cell made whole takes its turf back. `dig` refuses sealed cells. Each cell has a material from strata by
+  depth, with veins as scattered two-cell pockets, and the ground counts what was dug of each.
+- **The hand**, five new pins on the row after the cards' pins: `use ray` in, `unclaimed use` out, `hand item`
+  in, `walker edits` out, `trigger` in. With the garden shovel in the hand, a use aimed at a soil box digs its
+  cell, a use aimed at turf cuts the column under the aimed point (anywhere on the lot outside the house), a
+  use aimed at the pond's floor opens the liner, and a pull of the trigger fills the empty cell in front of
+  the aimed soil. Any other use goes on to the walker's doors as before.
+- **The face**: the row places the pool's boxes itself by `WalkEdit` pose edits to Walk / Collide (the cells
+  that show, each one's soil and water height, the turf and subsoil pieces round the cuts, the walker's
+  world floor as the ground deepens). These are ports of the shell's `refresh_terrain`, `update_pond_cell` and
+  `layout_grade`. The boxes are the walker's colliders, so soil is stood on and a hole is walked into.
+- `module_library/source/tools/house/inventory.cpp/.h`: pin 15 `selected item` (the item in the pickup actor's
+  hand) and pin 16 `unclaimed fire` (a pull of the trigger with no pistol in the hand).
+- `tools/house_build/build_outdoors.cpp` `read_ground`: the survey, pools, clocks, aquarium, shovel, lot
+  bounds, strata and kept volumes from the package. A kept volume is the air over each floor laid in the
+  world (a `surface` on no pose) below the ground's top, from the floor up to the ground's top: 88 in the
+  package as laid. The lowest level is eight survey depths (57.6 m) below the survey.
+- `tools/house_build/build_walk.cpp`: the pools' boxes start buried, the soil boxes block sideways as well as
+  holding the feet up, and the ground's edits are cabled to the walker.
+- `tools/house_build/build_objects.cpp`: inventory `unclaimed use` goes to the ground and the ground's
+  `unclaimed use` to the walker; the inventory's `selected item` and `unclaimed fire` are cabled to the ground.
 
-These are changes to Nodus rows that need builds to try, which this branch could not do.
+**What is written in `engine_toy`** (tested): `house_terrain.py` `GROUND_STRATA` (topsoil over stone, the two
+that `excavate()` already counts), `ground_materials()` and `ground_strata()`; `tests/test_ground_strata.py`.
+A vein (an ore, oil) is added by naming it in that table.
+
+**What it still needs**:
+
+1. A Nodus build, then a lay. Nothing here has been through a compiler.
+2. One line in the package writer (Turing `machine_studio_property_target.py`, beside `garden_soil`), which
+   this branch does not touch: `add("ground_stratum", depth, material, vein, share)` for each row of
+   `house_terrain.ground_strata()`. Until then every cell is one soil; the builder reads the line when it is
+   there.
+3. A saved house from before this does not carry the ground; the row takes its ground at a lay.
+
+**Not covered**:
+
+- A kept volume runs from a floor to the ground's top because the package gives floors, not ceilings: the
+  soil over a deep room's ceiling (the freight hall, the vault) is not ground, and the turf over it cannot be
+  cut. A cell that only partly overlaps a room is kept out whole, so soil begins up to 0.6 m outside a wall.
+- The wall banks (`house_excavation.py`, `excavation_cell`) are still their own cells, placed but not dug.
+  They overlap the lattice's ground outside the same walls; one of the two has to give way there.
+- The shovel's other duties in the old shell: installing the aquarium (the builder refuses a package with the
+  aquarium already installed), setting the shoring timbers, the wheelbarrow's soil cards.
+- Nothing shows the materials: every soil box is drawn the same, and the count of what was dug is in the
+  ground's state only. The pool is 3,072 boxes; when more cells show, the nearest to the walker have them.
+- Filling is the shovel's trigger because the use is its dig; the owner may want another control.
 
 ### Floor edges
 
@@ -682,7 +724,7 @@ landing.
 ### Tests
 
 New: `tests/test_power_switch.py`, `tests/test_dyno_desk.py`, `tests/test_dyno_two_drums.py`,
-`tests/test_house_floor_edges.py`; a rocker test in `tests/test_cooling_parts.py`. Still passing with these
+`tests/test_house_floor_edges.py`, `tests/test_ground_strata.py`; a rocker test in `tests/test_cooling_parts.py`. Still passing with these
 changes: `tests/test_engine_state_span.py`, `tests/test_cycle_engine_snapshot.py`, `tests/test_wot_dyno_pull.py`
 and the walk, plant stair and enclosed-house tests of `tests/test_room_parts.py`. Three other tests of that file
 fail on subjects neither `fa96309` nor this branch touches (no `sync` raceway edges; `freight_lift` counted as a
