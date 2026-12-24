@@ -691,6 +691,23 @@ Not built: roots for a group whose boundary carries traffic (the "twin kit" in t
 at a group's ports, the work shift's proof and route rule moved to ports); the coordinator row on the hub; key frames
 for copies that keep state; duty shown on the graph page. Not tested: duty coming home on a lost link.
 
+**On the running pair, 18:00 UTC** (house on `1003231`, label `duty`, gateway 59588, house 47460; Oracle on `1fea67f`):
+- The House copy on Oracle with duty none: 843 tables stopped and 100 canvases not ticked. Oracle's worker went from
+  about 215% of one processor to 7%. Stopping the tables alone had changed nothing: every canvas was still handed 200
+  ticks a second and each ticked canvas wakes its own scheduler thread (97 `ThreadManager::run_loop` and 66 pool
+  threads, seen with gdb). `1fea67f` stops a canvas-holding table when nothing under it runs. It was not the link.
+- After a worker restart the house laid the copy again in about a minute (rows cached there) and sent its duty again
+  by itself.
+- Trial: garage, office, private garden and west courtyard (26 tables, measured: nothing in or across them) ran on
+  Oracle and stood stopped here; asked and settled in under a second each way; then brought home. House tick rate
+  53.4 and 53.6 a second with them away, 52.5 after: a gain no larger than the noise of single 12 s samples.
+- Measured with `quiet.py` (scratch, a reading of `/api/graph`): 71 outermost parts of the House had nothing cross
+  their boundary in 1,971 ticks and cost 11.9 ms a tick together. The large ones are busy inside: blueprint machine
+  5.6 ms (580 tables), lab VCR 1.1 ms, the three power boards 2.1 ms, solar 0.4 ms. Whether those may leave is the
+  owner's call: a table can do work outside the graph that no cable shows.
+- The house here does not have `1fea67f` yet (a stopped room's canvases are still ticked here); next rebuild.
+- `a24f4b5`: `canvas_abi.h` needed `stddef.h` for GCC (from `75da3e4`).
+
 **Shader round 3** merged (spectral-analyzer `78f6cab`, GLSL only). My earlier sheet converted live-shader pictures
 twice; `f32png.py` in the scratch folder now takes the shader number and leaves live pictures as they are.
 

@@ -12,14 +12,16 @@ Where the parts disagree, Part 1 is newer.
 
 ### Building now
 - Twin duty (sharing work between an instance and the copy of it on another): design in `nodus/docs/TWIN_DUTY.md`.
-  Being built: the standing rule (a laid copy stands stopped until given duty) and duty by isolation for groups with
-  no traffic across their boundary. Not built: roots for a group whose boundary carries traffic (the twin kit),
-  doubling up (split and join at a group's ports), the coordinator row, key frames for copies that keep state.
+  Built, tested and tried on the running pair (`1003231`, `1fea67f`): a copy stands stopped until given duty, and
+  duty by isolation for tables with nothing across their boundary. Not built: the coordinator row (until it exists
+  nothing brings a room home when someone walks in, so no room is left away), roots for a group whose boundary
+  carries traffic (the twin kit), doubling up (split and join at a group's ports), key frames for copies that keep
+  state, duty shown on the graph page. Not tested: duty coming home on a lost link.
 - Python rows compiled with Turing, and the engine core they call (session `chip-rows-turing`). No report yet.
 
 ### Kits, copies, Oracle
-- The whole House is laid on Oracle (964 tables, 387 of 387 wires) and NOT handed over: it runs there on its own, about
-  2.5 processors at low priority, read by nobody. The standing rule above is the fix.
+- The whole House is laid on Oracle (964 tables, 387 of 387 wires) with duty none: it stands stopped there at about
+  7% of one processor (it had run on its own at over two).
 - Planting the whole House freezes the house about 70 s. Half fixed (`75da3e4`, a row's state is read once; not in the
   running house or on Oracle). The 36 s save itself is not measured: time `CanvasRow::snapshot()` per canvas first.
 - Hand over with items waiting on the cables; measure the delay through Oracle. Not started.
