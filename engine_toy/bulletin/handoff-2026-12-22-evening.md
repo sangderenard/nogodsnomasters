@@ -206,3 +206,65 @@ This section wins over the ones above where they differ.
   off, and the dyno desk on Engine Sim's dyno.
 - **Memory:** the `SpeakToMe gemma` scheduled task is disabled by the owner; with it on, the house fell to 2-7 ticks a second.
 - **Not tested:** doors, dials and machines in live mode; the new graph controls in a real Play window.
+
+## December 23, night: kits (Nodus 3628c25, dd915bd and after, not pushed)
+
+This section wins over the ones above where they differ.
+
+- **What a kit is** (`include/kit_records.h` says it in full): a group of tables of one canvas compiled as one row
+  (the fuse source), sent as source to the row worker at the far end of a link, built there, and laid there as a
+  table of its own named `kit <16 hex>`. Each root is one real link opened over the same hub as the worker's link; a
+  root carries one input to the kit, one output back, or both (input i and output i share root i, so unequal counts
+  give one-way roots; **only one in and one out has been run**). The home planter table `kits to <link>` holds row
+  `nodus.kit.plant`, whose settings are the kit's whole record and which keeps asking the worker until the kit is there.
+- **Calls:** `nodus_headless_plant_kit`, `kit_count`, `kit_state`, `hand_kit` (1 hand over, 0 take back, 2 take back
+  and lift); hook ops `LayKit`, `LiftKit` (a row worker's, through its hook port `<link>.kits`) and `Kit` (the top
+  canvas's). Gateway: `tools/house_kits.py`, `POST /api/graph/kit`, loopback only (public answers 403). The page's
+  table editor has "Make a kit for", "Hand it over", "Take it back", "Take back and lift".
+- **Rules found the hard way:** planting changes nothing in the group. A kit changes hands only when the cables that
+  move are empty (a moved cable starts empty); it is refused otherwise and says how many wait. **A running stream is
+  never empty, so the next step is to pinch supply, let the group drain, then switch, the way `serve_replacement`
+  does for rows; and for taking back, to have the far side confirm it is empty.** Taking back does not see what is
+  still inside the other instance. A worker's link answers to one asker at a time (a work shift or a kit planter):
+  a second is refused, and a shift taken out is unplugged from its link.
+- **Kits work only for a group in the top canvas.** Root links live in the top canvas and are cabled with ordinary
+  edges. On the live house every candidate group is inside the House canvas, so **no kit can be made on the live house
+  yet**; `nodus_headless_join` (a cable between nested canvases) is the existing piece to build that on, but its wires
+  are not saved with the canvas and it takes row ports only.
+- **Drawing** (page `nodus_graph_buds_page.h`, head `house/graph_view_buds.h`): a bud is drawn only as far as its kit
+  has really got (compiled here, source sent, built there, laid there), a root only once its link is open, gold with
+  moving heads once handed over; a group that could become a kit has a label and no bud. The snapshot carries
+  `kits` (flag `timing_kits`), the report JSON too.
+- **Timed** with `nodus_kit_time` (two tables, the same work four ways; 128 bytes an item each way):
+
+  | 128 bytes an item, Oracle as the other instance | this PC's tick | one item, in to out | items a second |
+  |---|---|---|---|
+  | apart, here | 647 us | 0.8 ms | 1,810 |
+  | one row here, beside them (`fuse_tables`) | 674 us | 0.7 ms | 1,782 |
+  | costly rows on Oracle over the worker's shared link (work shift) | 552 us | 50 ms | 522 |
+  | kit on Oracle, on a root of its own, handed over | 372 us | 43 ms | 602 |
+
+  | 8.2 kB an item, heavier rows | this PC's tick | one item, in to out | items a second |
+  |---|---|---|---|
+  | apart, here | 27.3 ms | 28 ms | 37 |
+  | one row here, beside them | 27.3 ms | 28 ms | 37 |
+  | work shift to Oracle | 15.1 ms | 86 ms | 68 |
+  | kit on Oracle | 0.44 ms | 81 ms | 24 |
+
+  Oracle built the kit from source in 3.7 s the first time (0.2 s once it had it) and its root linked 0.2 s later;
+  every item came back right (7,494 and 6,759). Round trip 46-63 ms. With the second instance in this process
+  instead: 565, 566, 428 and 225 us a tick. **Read it as:** fusing here saves ticks of delay, not time; a kit takes
+  nearly all the work off this PC's tick but every item then pays the round trip, and at 8 kB an item one root
+  carried only 24 a second (0.2 MB/s) where the work shift, which keeps what does not fit away running here, did 68.
+  Why the root is that slow at 8 kB was not looked into. Pages with a reading per way: the tool's `--page`.
+- **Oracle** is at Nodus `3628c25` now (`/srv/nodus-worker`), unit `nodus-worker` restarted on it; a second unit
+  `nodus-worker-proof` (prefix `nodus-proof`, folder `/srv/nodus-worker/proof`) is what the timing tool talks to and
+  can be stopped with `sudo WORKER_UNIT=nodus-worker-proof nodus/tools/linux/worker_host.sh stop`.
+- **Head canvas:** `native-head/studio-house-kits-head-native.head.canvas` (`active-peer.json` names it);
+  `studio-house-buds-head-native` is the one rollback; `studio-house-memory-head-native` and older ones can go on the
+  owner's word.
+- **Seen once, not explained:** `row_travel_test` failed once in a full run because the in-process worker could not
+  build `chain_odd` (the reason was not kept); it passed when run again alone.
+- **Owner's ideas not built:** kits rooted back into the same sphere, as parallel fused replacements with routing kept
+  and the original optionally taken apart and regrown from the record (today `fuse_tables` is the one local form);
+  several kits or a shift and a kit sharing one worker link.
