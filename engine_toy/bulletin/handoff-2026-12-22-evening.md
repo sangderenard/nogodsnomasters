@@ -278,3 +278,49 @@ This section wins over the ones above where they differ.
 - **Owner's ideas not built:** kits rooted back into the same sphere, as parallel fused replacements with routing kept
   and the original optionally taken apart and regrown from the record (today `fuse_tables` is the one local form);
   several kits or a shift and a kit sharing one worker link.
+
+## December 23, late night: the four checkout pieces merged, and an instance copied whole (Nodus ea185b6, 17a2108 and the merge after them, not pushed)
+
+Nothing in this section is on the running house yet: the house is still the build of `3628c25`. Oracle is at `3628c25`
+too. Everything was built beside the running house (`alt7.sh`, `alt9.sh` in the session scratchpad) and tested there.
+
+- **Work shift by queue depth** (`ea185b6`, checkout `shift-by-queue-depth`): `route` 1 keeps an item here while it
+  would finish here sooner; with n kept in this run, the next goes away when `(n+1) * here_ms * lean > away_ms`. `route`
+  and `lean` are set live with `nodus_headless_set_shift_route` without the shift forgetting what it has learned, and
+  its state port also says how many were waiting, kept and sent. Measured in the test: 3.4 ms here, 63 ms away, 16
+  waiting: 10 ran here, 6 went away. `route` 0 (the default) is as before.
+- **A kit of this instance** (`17a2108`, checkout `kit-local-twin`): `plant_kit` with no link lays the group's one row as
+  a table beside the group, cabled to nothing; handing it over moves the group's outside cables onto it and stops the
+  originals, taking it back reverses that. `fuse_tables` still works without a kit and shares the same two helpers
+  (`lay_group_table`, `move_ports`). Its planter is "kits here". The rows no link owns are now registered by
+  `register_shared_rows`, so this works where no link was ever opened.
+- **Kits for tables inside nested canvases, and a hand-over that waits** (the merge of checkout `kit-nested-canvas`):
+  the group may be in any canvas of the tree; its root links stand in that canvas (link tables in a nested canvas no
+  longer declare host ports). `hand_kit` returns 2 when tensors are still on the cables that move: it pinches their
+  supply, and `serve_kits` changes hands at the first boundary after they are empty, or refuses after 600 ticks
+  (`kit_state` hand state: 0 apart, 1 handed, 2 waiting to hand over, 3 waiting to take back).
+- **Found by that merge, fixed in the core:** a table whose Output cable is pinched kept running and threw away what it
+  could not write (a table not in stack loopback clears its stack every tick). Now a table that writes a pinched cable
+  stands still that tick (`thread_manager.cpp`, one atomic load when nothing is pinched). This also makes the pinch of
+  row replacement lossless. In the test's first form every item queued behind the pinch (27 of them) was lost.
+- **A whole instance copied** (`nodus_headless_copy_instance`, `src/headless/nodus_headless_copy.inl`, stages in
+  `kit_records.h CopyStage`): each library the instance's rows come from is built again from its recorded source
+  under the copy's folder (one with no version record is carried as built, and counted so); at a boundary its canvas
+  is written as it stands, without this instance's links, hub offers and contract ports; `start.args` holds what
+  starts it. It dials back over a link `copy.<name>` hosted here on loopback, and its graph is looked at under its
+  name. Owner's success condition, both met in `instance_copy_test`: as a **child** process (started here, ends with
+  this process; seen as an instance after 9 to 19 s, both libraries from source) and as an **independent** process
+  (only written; started by someone else with `start.args`; it dialled in on 127.0.0.1 and was seen). The host has
+  `--row-library PATH` so a copy's rows come from the libraries built for it.
+  **Limits:** a row that listens on a fixed port or holds an absolute path in its own state takes that with it, so a
+  copy of the house would fight the house for its ports and start a second renderer: not tried on the house. The
+  copy's canvas still holds the original's link tables, with no rows in them. No hook request or page button yet.
+- **Drawn:** the snapshot carries the copies (`timing_copies`), and the page draws one as a shell budding off the
+  whole sphere: a meridian for each library done, closed when written, tied by its link, round its own sphere once
+  seen. The head's twin of this drawing is not written yet.
+- **Owner's direction, not built (2026-12-23):** once there is a twin, each instance has a node mask and a coordinator
+  works out which nodes to shut off on which side: hard work doubled on both, quiet nodes kept on one only, and where
+  a running node's neighbour is off on its own side the link is made through the kit's roots.
+- **Checkouts:** `kit-nested-canvas`, `kit-local-twin`, `shift-by-queue-depth` are committed in the checkout system
+  and merged here; `kit-whole-instance` was not used (the copy was written in the main checkout).
+
