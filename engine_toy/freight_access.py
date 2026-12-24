@@ -212,6 +212,9 @@ def freight_elevator(*, car_up=False):
     (sx0, sx1), (sz0, sz1) = SHAFT_X, SHAFT_Z
     pit = FLOOR - .60
     _c(m, "pit_floor", (sx0, pit - .30, sz1), (sx1, pit, sz0), role="pit-floor")
+    # the bottom landing's sill: the hall's floor carried through the shaft's front wall to the car, over the pit
+    _c(m, "landing_sill", (CAR_X[0], FLOOR - .05, CAR_Z[0]), (CAR_X[1], FLOOR, sz0 + WALL), "galvanized-steel",
+       role="landing-sill")
     for name, lo, hi in (("west", (sx0 - WALL, pit - .30, sz1 - WALL), (sx0, GRADE - .05, sz0 + WALL)),
                          ("east", (sx1, pit - .30, sz1 - WALL), (sx1 + WALL, GRADE - .05, sz0 + WALL)),
                          ("rear", (sx0, pit - .30, sz1 - WALL), (sx1, GRADE - .05, sz1)),

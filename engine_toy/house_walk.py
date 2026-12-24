@@ -47,7 +47,7 @@ BASEMENT_FLOORS={name:tuple(f"{name}/shell/{name.replace('_','-')}-shell.floor"+
 # The freight access (freight_access.py): the hall, the elevator's car, the plant stair's bottom landing, middle
 # landing and top landing.
 FREIGHT_FLOORS={
-    "freight_hall":("freight_hall/shell/freight-hall-shell.floor",),
+    "freight_hall":("freight_hall/shell/freight-hall-shell.floor","freight_elevator/shaft/freight-elevator.landing_sill"),
     "freight_car":("freight_elevator/car/freight-elevator-car.platform",),
     "plant_stair_bottom":("plant_stairwell/shell/plant-stairwell-shell.floor",),
     "plant_stair_landing":("plant_stairwell/shell/plant-stairwell-shell.landing",),

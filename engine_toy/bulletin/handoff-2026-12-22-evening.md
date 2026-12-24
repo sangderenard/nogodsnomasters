@@ -587,31 +587,49 @@ or leave them as dead parts there.
 - The status page drew a kit's count only when its bud's shape changed (fixed `1503218`), and an open page now reloads
   itself when the house serves a newer page (`045b9b6`).
 
-## What the next full lay needs from the four prepared pieces (2026-12-24, branch `claude/house-next-lay`)
+## What the next full lay needs from the four prepared pieces (2026-12-24)
 
-None of this has been laid or compiled. In order:
+Written on branch `claude/house-next-lay` in two checkouts: the workspace (`engine_toy`) and Nodus
+(`tools/house_build/build_walk.cpp`). None of it has been laid, built or compiled; the Nodus change has not been
+through a compiler at all. In order:
 
-1. **Lab changes (`fa96309`).** Lay as they are. `tests/test_room_parts.py`: the walk, plant stair and enclosed
-   house tests pass; three fail on subjects `fa96309` did not touch (no `sync` raceway edges, `freight_lift`
-   counted as a garden link, the plant stub to the day tank), judged by reading the commits, not by running the
-   older one. `python house_floor_edges.py` is the floor-edge audit: the plant stairwell has no open edge left.
-2. **Floor edges still open** (audit, places and deepest drop): freight hall to car at the bottom, a 0.40 m gap
-   over the pit with no sill (the top has `landing_threshold`); the freight shaft top in the yard, 7.4 m; the
-   garage service pit, 12 edges, no guard; the basement stair's open side (rails are swept tubes and do not
-   collide); the dark studio floor sleeve under the patch stand; one gap at the generator's `deck_front`; two
-   service court edges. Close these with sills, walls or rails before the lay; none is written yet.
-3. **Soil.** The owner: soil is only needed where the ground is reached properly. Nine dig banks exist in the
-   package; no Nodus file reads `excavation_site`, `excavation_cell` or `excavation_spoil` (only the old Turing
-   scene does), so in the laid house their cells are not placed or dug. `house_build` needs a reader before any
-   bank counts. The freight hall, vault, stair head and shaft get no bank (their room boxes sit at the wrong y).
-   Waits on the owner: how far the dig banks extend.
-4. **Power.** Written: HAL's rear rocker starts OFF (`hal_panel.py`, `control_position`). Not written: the
-   package does not carry a rocker's position or its boards, no rocker reaches any `power_latch`, and the power
-   card (a `pcb.Machine` and law after `timing_card.py`, with `ground_block`'s earth and common) does not exist.
-   Until the card is laid HAL's board still comes on with the rack's mains. The card's native table is a Turing
-   compile: owner's OK first. Waits on the owner: what the card's circuit contains.
-5. **Dyno desk.** Engine Sim's dyno is one drum. The desk names ten things Engine Sim does not have
-   (`axle_sync`, `release_targets`, `emergency_stop`, the per-axle torque, speed and absorber temperature
-   readings). Missing: a chip and powered board for the cell (the pattern is `generator_engine_chip.py`), a
-   `pcb_machine` with `panel-control` connectors on the console, a `house_build` branch, a display for the
-   readout. Waits on the owner: which controls and readings sit on the desk.
+1. **Merge both branches**, then build Nodus `house_build` (the main session's `studio-game/build-next`). The
+   Nodus change is one reader in `read_scene`: `excavation_cell` places a dig bank's cell (a unit box its pose
+   sizes and places) and `excavation_spoil` hides the lawn's spoil tiles. Before it, no Nodus file read either
+   record, so all 3688 cells and 81 tiles kept an identity pose: unit boxes at the world's origin.
+2. **Lay the package from `engine_toy`** (a full lay: the owner's OK). It brings `fa96309` (control room and
+   desk, 4WD rollers, the lab's rumpus door, the closed plant stairwell) and from this branch:
+   - the freight elevator's bottom `landing_sill`, the hall's floor carried to the car over the pit (the hall
+     floor ended 0.40 m short of the car), named as a `freight_hall` floor in `house_walk.FREIGHT_FLOORS`;
+   - HAL's rear rocker starting OFF (`hal_panel.panel`, `control_position`);
+   - the dyno desk naming only what Engine Sim has (`dyno_desk.py`: STOP is `stop()`, RELEASE clears
+     `brake_target_rpm` and `throttle_target_rpm`, the readout shows `EngineCycleState`'s dyno readings).
+3. **Check after the lay**: the soil banks stand behind their walls (generator front, equipment front, rumpus
+   rear, lab east and front, cellar east, plant room west and front, service bay west); the plant stairwell and
+   the freight hall cannot be stepped off. `python house_floor_edges.py` is the audit that says so for the
+   design; `tests/test_house_floor_edges.py` holds the list of places still open.
+4. **Floor edges still open** (audit; none closed, each needs a rail, wall or cover that is a choice):
+   the freight shaft's top in the yard (7.4 m, when the sidewalk doors are open); the garage service pit (12
+   edges); the basement stair's open side (its rails are swept tubes, which `house_walk` leaves out of
+   collision); the dark studio's floor sleeve under the patch stand; one gap at the generator's `deck_front`;
+   the service court's edges at the generator's front; the pond's rim (the pond's own ground is another
+   machine's); the roof weather station's landing.
+5. **Power, not ready to lay.** `power_card.py` is the card's design as far as the owner's words fix it: the
+   rear rocker in series with the line (`supply_v`, `inlet_admittance_s`), the inlet's earth and the filter's
+   leak to CHASSIS (`chassis_leak_s`), COMMON through the ground mode (`chassis_mode`); its board routes. Still
+   to do, after the owner says what else is on the card: its native table (`tools.build_machine_table`, a
+   Turing compile: the owner's OK), fitting it to each machine's power board (`cooling_parts.fit_power`), the
+   package lines for it, and `house_build` cabling `supply_v` to each board's `power_latch:supply` in place of
+   `wire_mains`. Until then every rocker, HAL's included, reaches nothing and HAL's board comes on with the
+   rack's mains: **the llama server is not yet off by default in a laid house.**
+6. **Dyno desk, not ready to lay as a working desk.** The desk is geometry. Engine Sim's dyno is one drum;
+   4WD SYNC and the six per-axle readings (`dyno_desk.PER_AXLE`) name nothing in it. Still to do, after the
+   owner says which controls and readings sit on the desk: a chip and a powered, timed board for the cell (the
+   pattern is `generator_engine_chip.py`, laid by `build_power.cpp`'s `lay_generator_card`), a `pcb_machine`
+   with `panel-control` connectors on the console, the `house_build` branch that cables them, and a `display`
+   for the readout.
+
+Tests: `tests/test_power_card.py`, `tests/test_dyno_desk.py`, `tests/test_house_floor_edges.py` (new) and the
+walk, plant stair and enclosed-house tests of `tests/test_room_parts.py`. Three other tests of that file fail on
+subjects neither `fa96309` nor this branch touches (no `sync` raceway edges; `freight_lift` counted as a garden
+link; the plant stub to the day tank), judged by reading the commits.
