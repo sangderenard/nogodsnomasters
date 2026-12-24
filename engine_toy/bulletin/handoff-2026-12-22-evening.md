@@ -585,4 +585,4 @@ or leave them as dead parts there.
 - The gateway's kit requests are not covered by a test that goes through the canvas's hook (`run_kit_hook`): the range
   check that refused code 9 was only found live.
 - The status page drew a kit's count only when its bud's shape changed (fixed `1503218`), and an open page now reloads
-  itself when the house serves a newer page (`7c2c8f6`... see `git log`).
+  itself when the house serves a newer page (`045b9b6`).
