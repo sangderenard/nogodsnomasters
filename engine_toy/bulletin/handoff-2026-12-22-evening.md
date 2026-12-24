@@ -486,3 +486,59 @@ before each row, flow results carried out of `run_row`), and give each fused tab
 field conditions and commits read `ctx.object`; `run` clears the stack every turn, but a Break with no Loop keeps it;
 an Input or Output inside a block; a `Run` loop that never breaks.
 
+
+## 2026-12-24 morning: boards fuse, the whole House as a kit, the packer row, capacity (Nodus 6d79490 to d45c566, not pushed)
+
+**Fusing boards** (`6d79490`, built and tested, running on the house). A fused row now walks each table's flow rows with
+`TableFlow` as the scheduler does and keeps each table's object inside; objects and rows' settings are written back at
+unfuse. Measured in `fuse_test`: two boards with flow rows and objects, apart 23 to 31 us a tick, as one row 29 to 36 us:
+**no gain in time**, one tick of delay saved (2 to 1). The first chain of plain rows still gains 1.4x. Trap found:
+`nodus_headless_get_module_class(g, m, nullptr, 0, &needed)` returns 0 by design while filling `needed`, so a test of
+its return never ran; the old "has an object its rows share" refusal had never fired for the same reason.
+
+**The whole House as one kit carried to Oracle** (owner: "move the whole clone up to next"). The top canvas's table 0
+"House" holds every canvas of the house and has no cable, so it is one carried kit with zero roots. What the first try
+showed, each now fixed:
+- *The house stood for 45 seconds* while the canvas read 182 row libraries' sources out of Git inside the request, and
+  the gateway reported "timed out" although the plant had worked. Now (`4e7fbb8`) the canvas plants with only the list
+  of what is needed, and a **packer row** (`kit_pack.cpp`, `nodus.kit.pack`) on a **Free table** beside the planter
+  ("kits packed for <link>") reads them one at a time. Packing here and building there go on together.
+- *Nothing showed on the status page.* A kit's status now carries its libraries, how many are packed and how many are
+  built there (`"parts":[all,packed,built]`); the page's bud and the head's grow with those counts, and a table carried
+  whole buds with one thread for each canvas it holds. **Not yet looked at on the live page.**
+- *Oracle refused it at the first row* with a text that was the tail of the build log. Real error: GCC does not search
+  the main source's own folder for `"house/pose_change.h"`; fixed in `src/plugin_manager.cpp` (`2045ace`). A refusal
+  now carries the compiler's error lines.
+- *A laid kit was sent its whole plan every 15 seconds*, which for the House is its whole canvas state, 94 MB. Now the
+  plan's head goes with "only if it stands" (`a58f46d`), also once before the first whole plan.
+- A lifted kit can be **forgotten** (hook Kit b = 8, gateway `"do":"forget"`): its record, sources and state leave the
+  planter. The refused House kit and the old board kit were forgotten on the live house.
+
+**Capacity** (`d45c566`; owner: "capacity based contracts that become compensated parts or dead portions of the graph").
+A row library the other side cannot build no longer refuses the kit: the plan names it (`KitPlan::absent`), the kit is
+laid without it, and each table there that holds such a row is laid stopped; the answer says how many. `kit_test` 8b
+proves it with `tests/fixtures/chain_local.cpp`, a row that builds only where the checkout is. **Not built yet:** a row
+declaring what it needs before it is sent (GPU, a display, files of this machine), the "compensated" half (keeping
+those tables lit at home while the rest runs there), and the cooperative masks the owner wants next: "shutting off all
+quiet tables on the local and letting them run in their relative silence on oracle".
+
+**A fault this found, in the core.** The packer was the first Free table of a top canvas. From then on, any table or
+cable laid in that canvas by anyone killed the process, because a Free table's worker reads the canvas's tables and
+cables all the time (`kit_test` died twice at the next `add_edge`). The structural calls now stop the canvas's workers
+themselves for the change (`WorkersStand` in `nodus_headless_abi.cpp`). `set_row_state` is **not** guarded: it is
+called often, and stopping workers for it would cost every caller.
+
+**Oracle facts.** All 173 house rows that are in the checkout build there on ARM except `graph_view` (`localtime_s`,
+fixed). Generated rows (14 fused sources, 3 compiled laws) are not in the checkout and were not tried that way; the
+kit's parcels carry them. Oracle already has CPU OpenGL and CPU Vulkan (Mesa llvmpipe and lavapipe, EGL), and Nodus has
+`include/opengl_egl_context_owner.h`, so GL rows may run there on the CPU; not tried. The worker's memory limit is now
+a setting (`WORKER_MEMORY`, 12G in use). House rows read files of this PC at load; on Oracle those are not there, so
+expect a clone that is laid but hollow where rows need their files. Not yet seen.
+
+**Saving** (`d45c566`). A canvas whose canvas-holding row gives no state is not written at all, and
+`nodus_headless_save_file` writes beside the file and renames over it. `canvas_save_whole_test`: 0 failures.
+
+**Sessions started for the owner.** "Fast base-case shader": a from-scratch shader pair drawing the real house at 10 to
+22 ms a frame in a test tab against 50 to 83 ms; not in the game (needs a second program in `phong_raster`); files in
+its notes folder; it asks whether lamp light per vertex or screens come first. "Static-linked Python callouts": about
+3.3 MB larger per node and no faster; it asks which of seven other lanes to take.
