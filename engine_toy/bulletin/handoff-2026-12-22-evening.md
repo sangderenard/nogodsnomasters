@@ -429,3 +429,60 @@ later fixes were built there but its tests were not rerun.
 **A separate session** (`python-callout-link`) is exploring static linking of Python libraries through the Turing
 compiler's callout contract, against nodes that call Python the ordinary way: size, load time, time per call.
 
+## 2026-12-24 early: recovery for kits, and a save that would not load
+
+The owner: "take it back, work on recovery from that kind of thing automatically so it's not a liability".
+Nodus `1bdc04a` -> `ecb554e` plus what follows it (see `git log`); nothing pushed. Oracle is on `4b0ea04`.
+
+**State of the running house when written:** the Avatar Projector board runs at home. Its kit (`f5da2ceb08c69309`) is
+planted and **lifted** (stage 6): both ends of its two roots are closed, nothing dials. Handing it over again reopens
+them and has it laid on Oracle again.
+
+**What now happens by itself**
+- *A root loses its link while a kit is handed over* (`942ceac`): at the next boundary the kit's cables go back to the
+  group and its tables run, with no wait. `nodus_headless_kit_state` and the page say so. `hand = 3` (gateway
+  `"stay": true`) hands a kit over to stay instead. kit_test destroys the other instance mid hand-over: home at the
+  next tick, 0 failures, here and on Oracle's ARM.
+- *A plant that is refused part way* closes the roots it opened; *a lifted kit* closes its roots at home and where it
+  was laid (`4b0ea04`, `nodus_headless_close_link`). A canvas cannot take a table out, so a closed link's tables stay,
+  stopped, and are found by label when a link of that name is opened again.
+- *A house saved with a kit handed over* comes home when it is loaded: cables moved back from the roots, tables
+  started; its wires need nothing, since a load lays them at their own ends. Proven on the running house.
+- *A root's hub offer* that a load cannot make yet (the root is a link of a canvas inside, which is not there until its
+  holder row has taken its canvas) waits and is made at the first boundary it can be; it is saved meanwhile.
+- *The restart script* (`studio-game/tools-2026-12-22/restart-all.ps1`) keeps one rollback, `<canvas>.lastgood`: the
+  save the running house was loaded from. If the house exits while loading the new save, the script keeps that save
+  as `<canvas>.refused`, puts the rollback back and starts again, and says so in capitals. Not yet exercised by a real
+  failure since it was written.
+
+**The outage (about 00:00 to 00:05, then the avatar projector alone until about 00:38).** A restart saved the house
+with the kit planted, and the save would not load: `cannot restore TREE_WIRE ... lab-tv.main screen input`. The file
+was missing the lab TV's inner canvas. Cause: a canvas row holding a tensor it could no longer read
+(`CanvasRow::write_held`) refused to save, and the canvas file is then simply written without that row's state, so
+the canvas it holds is gone from the file. That rule was deliberate (canvas_row_test, "review eba4505a: ... or the save
+fails") but nothing made the *file's* save fail. Fixed in `ecb554e`: such a port is saved as holding nothing, never a
+stale handle or zeros, and a host row that cannot save its canvas says so. Whether the kit caused the dead tensor is
+**not known**; the board destroys what it reads and so does the link's trash, so ownership looks the same either way.
+It may be a matter of which tick the save lands on. I put the clean save back by hand that time.
+Then a second fault: started from a save made while the kit was handed over, the kit could not come home (a wire's
+give-back expects a taken wire) and its root offers were dropped by the load, so the board stood still until I
+started its table through the page's setting editor. Both are fixed (above) and the restart after the fix brought it
+home by itself.
+
+**Still open here**
+- A canvas file save that loses any row's state should fail as a whole and leave the old file. Today only the row
+  complains. The restart script's rollback is the net under it.
+- Why Oracle left both pages after the first failed plant is not found. A failed plant can no longer leave a root open,
+  which was the only thing different about that run.
+- A closed link's tables stay in the canvas (stopped). Taking a table out of a canvas does not exist.
+- Hand-over still waits for cables to empty; the FIFO snapshot calls are not used.
+
+**Fusing a whole board** (researched, not built). `plan_fuse` refuses a board for two reasons, not one: its flow rows
+(`row_cannot`, "steers the table's flow") and "has an object its rows share": every powered board's flow rows read
+named fields (`powered`, `boot`) of the table's object. Turing's `control_source.py` renders its own control IR to C
+and does not take a table's flow rows; `include/table_flow.h` is Nodus's implementation of the same blocks and says so.
+The least invasive route: keep `TableFlow` and run it inside `FusedRow::run` (stepping by `after()`, `arrival_at()`
+before each row, flow results carried out of `run_row`), and give each fused table its own object. Risks to test:
+field conditions and commits read `ctx.object`; `run` clears the stack every turn, but a Break with no Loop keeps it;
+an Input or Output inside a block; a `Run` loop that never breaks.
+
