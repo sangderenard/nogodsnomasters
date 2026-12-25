@@ -443,7 +443,8 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
         "focal_mm": [24,35,50,85,135],
         # Spectral's lens products (configs/lenses). Each sets how wide its iris opens and how near it focuses.
         "lenses": ["wide_24mm","standard_35mm","macro_50mm","portrait_85mm","tele_135mm"],
-        "focus_m": [.45,1.,2.,4.,8.],
+        # 2.7 and 3.5 m are the open studio set's oblique and stage cameras (building_parts.STUDIO_SETS).
+        "focus_m": [.45,1.,2.,2.7,3.5,4.,8.],
         "f_numbers": [1.4,2.,2.8,4.,5.6,8.,11.],
         "backs": ["micro_four_thirds","aps_c","full_frame","medium_44x33"],
     }
