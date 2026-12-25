@@ -940,3 +940,37 @@ package) and lamps whose light follows their stand (`phong_raster.cpp`). Then th
 machine, camera and lights go and publishes those orders. For the dials: `dimmer_law.py` / `hot_light_rows.py` (a four-channel
 dimmer pack and tungsten head) and the sync distributor (`sync_rows.py`) exist and were never placed in the house; the light board
 takes a gain a lamp on `light_in:11`. The two key lights' focus knobs are wired to nothing.
+
+## 2026-12-25, before the photo house was laid: everything the photo desk needs (Nodus 459802c to 0c3b6ac, Turing 99df0cea4 to the room commit, workspace ea7269e to a6f9836, not pushed)
+
+None of this is in the running house yet; it comes with `lit-photo-house` / `studio-house-photo-native.canvas`.
+
+**The desk.** Row `photo_desk` (server and screen on the small desk in Bright Studio; buttons: rack, machine, side, find, place,
+shoot, all, clear) plans where the machine, camera, table and key lights stand and publishes `WalkEdit::pose` orders. The
+photograph is of a *second drawing* of the machine: the real one never leaves its rack. The renderer row takes the order on pins
+49/50, one picture, lit by the studio's lamps only (`PhotoOrder::studio` box). Pictures go to row `photo_album` (own Free table),
+which writes `<home>/photos/<name>.<side>.png` with name, title, side, place, metres per pixel and camera distance as PNG text.
+
+**Lamps.** The eight photographic heads shine; row `studio_lights` gives each an intensity dial (seven stops, 1/32 to 1), times its
+circuit's level. Each is plugged into a strip on the wall receptacle (`engine_toy/studio_cords.py`). A floor cord is two posed runs
+(`studio_cord` lines) and pays out to where its stand goes. The lamps moved from the breaker `studio-lighting` to the
+receptacle's, at the house's 45 W a lamp; the heads' own ratings add up to 3200 W, too much for one 15 A circuit, so a real
+second circuit is owed before those figures are booked.
+
+**Monitors** name their source (`panel_screen`): the desk's screen and the dyno console are drawn by the renderer (pins 51-58).
+**Viewfinder**: E or stepping away leaves it; wheel is the lens, I the aperture, O the focus, Shift reverses.
+
+**The graphics card.** Windows gives OpenGL to the card of the primary monitor, here the AMD chip inside the processor: the live
+house draws there, and whole-house test pictures reset that chip many times on 12-25. `NODUS_FAST_GL` (on by default) exports the
+two driver hints from the program file, which moves its OpenGL to the RTX 3060. In force for a program once it is rebuilt and
+restarted. The head (`studio_shell`) does not have it.
+
+**One object list.** The package's `photo_subject` lines (every machine side with controls, every rack) now end with the room they
+are worked from. The pather takes "the object with this number" as a journey (`ObjectJourneyRequest::object`), the gateway serves
+the list at `/api/objects` and the album, with each control's place in each picture, at `/api/photos`.
+- Recorded play: a text line on the page: `look`, `go <room or machine>`, `examine <machine>` (its photograph and controls), `list`.
+  It walks door by door with the ordinary journeys, so recorded ones are reused.
+- Live play: V opens the work view, the photographs of the rack in front, scrolled. A click on a control turns the player to it and
+  uses it in one input, so reach and obstruction are decided by the house as for any press.
+- Still to do: the same in the head (`studio_shell`), and tying the verbs to the Dungeon Master's map (turing
+  `docs/LIVING_DATA_STATIC_DM_API.md`).
