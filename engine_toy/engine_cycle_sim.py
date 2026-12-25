@@ -671,6 +671,14 @@ class EngineCycleState:
     dyno_absorbed_kw: float = 0.0     # real power the brake is actually absorbing right now: brake_load_nm * dyno_omega
     dyno_kinetic_energy_j: float = 0.0  # real rotational KE currently stored in the spinning drum, 0.5*I*omega^2
     dyno_torque_nm: float = 0.0       # real instantaneous torque actually reaching the drum this tick (post-gear)
+    # with a drum under each axle (EngineCycleSim.dyno_drums 2): each drum's own speed, the torque reaching it and
+    # the power its brake absorbs. All zero with one drum, whose readings are the ones above.
+    dyno_rear_rpm: float = 0.0
+    dyno_front_rpm: float = 0.0
+    dyno_rear_torque_nm: float = 0.0
+    dyno_front_torque_nm: float = 0.0
+    dyno_rear_absorbed_kw: float = 0.0
+    dyno_front_absorbed_kw: float = 0.0
     dyno_pull_state: str | None = None  # None | "settle" | "shift" | "pulling" -- see EngineCycleSim.start_wot_dyno_pull
     dyno_pull_complete_flag: bool = False  # one-tick pulse when a pull finishes -- for event-log consumers
     dyno_pull_peak_torque_nm: float = 0.0
@@ -798,6 +806,16 @@ class EngineCycleSim:
     # on regardless -- that's not what this toggle ever controlled.
     engine_brake_enabled: bool = False
     compression_brake_enabled: bool = False        # engine.compression_release_brake only -- the Jake switch
+    # A chassis dyno with a drum under each axle (the garage's, house_lab.dyno_train). dyno_drums 2 puts a second,
+    # front drum, the same size as the first, on the load shaft through a centre differential: the shaft's torque
+    # is split between the drums (transfer_front_frac of it to the front) and the shaft turns at the same weighted
+    # mean of their two speeds, so power is conserved. Each drum has its own brake: brake_load_nm is the rear's,
+    # front_brake_load_nm the front's. axle_sync gears the two drums together: one speed, their inertias and brakes
+    # summed. With one drum (the default) none of this is read.
+    dyno_drums: int = 1
+    front_brake_load_nm: float = 0.0
+    axle_sync: bool = False
+    transfer_front_frac: float = 0.5
     brake_target_rpm: float | None = None  # None = manual brake_load_nm control (E/D).
                                              # Set = a real PI dyno controller drives
                                              # brake_load_nm itself to hold this rpm --
@@ -973,6 +991,8 @@ class EngineCycleSim:
         self._electric_fan_cmd = 0.0
         self._block_thermal_cache: tuple[float, float, float, float] | None = None
         self._load_omega = 0.0
+        self._rear_drum_omega = 0.0     # the two drums' own speeds, read only with dyno_drums 2
+        self._front_drum_omega = 0.0
         self._torque_ms = 0.0   # mean-square accumulators for RMS
         self._power_ms = 0.0
         self.ecu.reset()
@@ -2309,6 +2329,56 @@ class EngineCycleSim:
             if self.clutch_frac >= 1.0:
                 self._quick_shift_state = None
 
+    def _advance_two_drums(self, dyno_torque_nm: float, load_inertia_kg_m2: float, dt: float) -> float:
+        """One step of the two drums (dyno_drums 2) under the load shaft's torque; the load shaft's new speed.
+
+        Geared together (axle_sync) they are one body: the torque less both brakes on both inertias. Apart, a
+        centre differential shares the torque, `transfer_front_frac` of it to the front drum, and each drum
+        answers to its own brake; the shaft turns at the same weighted mean of the two speeds. A drum's brake
+        only takes energy out, so neither drum is driven backward. The front drum is the size of the rear.
+        """
+        front_inertia_kg_m2 = self._dyno_inertia_kg_m2
+        front = min(max(float(self.transfer_front_frac), 0.0), 1.0)
+        if self.axle_sync:
+            # joined by a shaft they first come to one speed, the one that keeps their angular momentum
+            together = ((load_inertia_kg_m2 * self._rear_drum_omega + front_inertia_kg_m2 * self._front_drum_omega)
+                        / (load_inertia_kg_m2 + front_inertia_kg_m2))
+            brakes = self.brake_load_nm + self.front_brake_load_nm
+            together = max(0.0, together + (dyno_torque_nm - brakes)
+                           / (load_inertia_kg_m2 + front_inertia_kg_m2) * dt)
+            self._rear_drum_omega = self._front_drum_omega = together
+            share = load_inertia_kg_m2 / (load_inertia_kg_m2 + front_inertia_kg_m2)
+            rear_torque_nm, front_torque_nm = dyno_torque_nm * share, dyno_torque_nm * (1.0 - share)
+        else:
+            rear_torque_nm, front_torque_nm = dyno_torque_nm * (1.0 - front), dyno_torque_nm * front
+            self._rear_drum_omega = max(0.0, self._rear_drum_omega
+                                        + (rear_torque_nm - self.brake_load_nm) / load_inertia_kg_m2 * dt)
+            self._front_drum_omega = max(0.0, self._front_drum_omega
+                                         + (front_torque_nm - self.front_brake_load_nm) / front_inertia_kg_m2 * dt)
+        st = self.state
+        st.dyno_rear_rpm = self._rear_drum_omega / RPM_TO_RAD_S
+        st.dyno_front_rpm = self._front_drum_omega / RPM_TO_RAD_S
+        st.dyno_rear_torque_nm, st.dyno_front_torque_nm = rear_torque_nm, front_torque_nm
+        st.dyno_rear_absorbed_kw = self.brake_load_nm * self._rear_drum_omega / 1000.0
+        st.dyno_front_absorbed_kw = self.front_brake_load_nm * self._front_drum_omega / 1000.0
+        if self.axle_sync:
+            return self._rear_drum_omega
+        return (1.0 - front) * self._rear_drum_omega + front * self._front_drum_omega
+
+    def _dyno_absorbed_kw(self) -> float:
+        """The power the dyno's brake, or its two brakes, are absorbing."""
+        if self.dyno_drums < 2:
+            return self.brake_load_nm * self._load_omega / 1000.0
+        return (self.brake_load_nm * self._rear_drum_omega
+                + self.front_brake_load_nm * self._front_drum_omega) / 1000.0
+
+    def _dyno_kinetic_energy_j(self) -> float:
+        """The rotational energy stored in the drum, or in the two drums."""
+        if self.dyno_drums < 2:
+            return 0.5 * self._dyno_inertia_kg_m2 * self._load_omega * self._load_omega
+        return 0.5 * self._dyno_inertia_kg_m2 * (self._rear_drum_omega * self._rear_drum_omega
+                                                 + self._front_drum_omega * self._front_drum_omega)
+
     def start_wot_dyno_pull(self) -> None:
         """One button: neutral -> settle -> first gear, then make a real
         quick-shift through every transmission ratio at WOT and run the final
@@ -2559,6 +2629,7 @@ class EngineCycleSim:
         self._dyno_pull_saved_drum_inertia: float | None = None
         self._time_since_start_s = 0.0
         self._load_omega = 0.0
+        self._rear_drum_omega = self._front_drum_omega = 0.0
         self._brake_junction = self._build_brake_junction()
         self._drivetrain = self._build_drivetrain()
         # a different engine is a different machine: the holes, missing
@@ -2728,6 +2799,7 @@ class EngineCycleSim:
         # procedure. Start matched to idle instead; real slip still
         # happens the moment throttle or brake_load_nm actually changes.
         self._load_omega = self._omega
+        self._rear_drum_omega = self._front_drum_omega = self._load_omega
         self._drivetrain = self._build_drivetrain()
         self._waste_heat_kw = 0.0
         self._intake_supply_pressure_pa = 101_325.0
@@ -4042,7 +4114,8 @@ class EngineCycleSim:
                 else:
                     dyno_torque_nm = 0.0
                     domega_load = -self.brake_load_nm / load_inertia_kg_m2 * j_dt
-                self._load_omega = max(0.0, self._load_omega + domega_load)
+                self._load_omega = (max(0.0, self._load_omega + domega_load) if self.dyno_drums < 2 else
+                                    self._advance_two_drums(dyno_torque_nm, load_inertia_kg_m2, j_dt))
             self._last_dyno_torque_nm = dyno_torque_nm
 
             self.state.current_torque_nm = net_torque + pumping_loss + junction_torque
@@ -4054,8 +4127,8 @@ class EngineCycleSim:
         self.state.torque_rms_nm = math.sqrt(max(0.0, self._torque_ms))
         self.state.power_rms_kw = math.sqrt(max(0.0, self._power_ms))
         self.state.dyno_rpm = self._load_omega / RPM_TO_RAD_S
-        self.state.dyno_absorbed_kw = self.brake_load_nm * self._load_omega / 1000.0
-        self.state.dyno_kinetic_energy_j = 0.5 * self._dyno_inertia_kg_m2 * self._load_omega * self._load_omega
+        self.state.dyno_absorbed_kw = self._dyno_absorbed_kw()
+        self.state.dyno_kinetic_energy_j = self._dyno_kinetic_energy_j()
         self.state.dyno_torque_nm = self._last_dyno_torque_nm
         self.state.brake_clutch_locked = self._brake_junction.locked
         c = getattr(self, "coupling", None)
@@ -4519,13 +4592,14 @@ class EngineCycleSim:
             # the dyno drum's own real mechanical floor -- a passive
             # absorber only removes energy, it can't drive its own drum
             # backward
-            self._load_omega = max(0.0, self._load_omega + domega_load)
+            self._load_omega = (max(0.0, self._load_omega + domega_load) if self.dyno_drums < 2 else
+                                self._advance_two_drums(dyno_torque_nm, load_inertia_kg_m2, sub_dt))
 
         self.state.rpm = self._omega / RPM_TO_RAD_S
         self.state.crank_angle_deg = self._total_crank_deg % 360.0
         self.state.dyno_rpm = self._load_omega / RPM_TO_RAD_S
-        self.state.dyno_absorbed_kw = self.brake_load_nm * self._load_omega / 1000.0
-        self.state.dyno_kinetic_energy_j = 0.5 * self._dyno_inertia_kg_m2 * self._load_omega * self._load_omega
+        self.state.dyno_absorbed_kw = self._dyno_absorbed_kw()
+        self.state.dyno_kinetic_energy_j = self._dyno_kinetic_energy_j()
         self.state.dyno_torque_nm = dyno_torque_nm
         self.state.brake_clutch_locked = self._brake_junction.locked
 
@@ -4712,12 +4786,13 @@ class EngineCycleSim:
             else:
                 dyno_torque_nm = 0.0
                 domega_load = -self.brake_load_nm / load_inertia_kg_m2 * sub_dt
-            self._load_omega = max(0.0, self._load_omega + domega_load)
+            self._load_omega = (max(0.0, self._load_omega + domega_load) if self.dyno_drums < 2 else
+                                self._advance_two_drums(dyno_torque_nm, load_inertia_kg_m2, sub_dt))
 
         self.state.rpm = self._omega / RPM_TO_RAD_S
         self.state.dyno_rpm = self._load_omega / RPM_TO_RAD_S
-        self.state.dyno_absorbed_kw = self.brake_load_nm * self._load_omega / 1000.0
-        self.state.dyno_kinetic_energy_j = 0.5 * self._dyno_inertia_kg_m2 * self._load_omega * self._load_omega
+        self.state.dyno_absorbed_kw = self._dyno_absorbed_kw()
+        self.state.dyno_kinetic_energy_j = self._dyno_kinetic_energy_j()
         self.state.dyno_torque_nm = dyno_torque_nm
         self.state.brake_clutch_locked = self._brake_junction.locked
         self.state.current_torque_nm = engine_torque_nm
@@ -4938,12 +5013,13 @@ class EngineCycleSim:
             else:
                 dyno_torque_nm = 0.0
                 domega_load = -self.brake_load_nm / load_inertia_kg_m2 * sub_dt
-            self._load_omega = max(0.0, self._load_omega + domega_load)
+            self._load_omega = (max(0.0, self._load_omega + domega_load) if self.dyno_drums < 2 else
+                                self._advance_two_drums(dyno_torque_nm, load_inertia_kg_m2, sub_dt))
 
         self.state.rpm = self._omega / RPM_TO_RAD_S
         self.state.dyno_rpm = self._load_omega / RPM_TO_RAD_S
-        self.state.dyno_absorbed_kw = self.brake_load_nm * self._load_omega / 1000.0
-        self.state.dyno_kinetic_energy_j = 0.5 * self._dyno_inertia_kg_m2 * self._load_omega * self._load_omega
+        self.state.dyno_absorbed_kw = self._dyno_absorbed_kw()
+        self.state.dyno_kinetic_energy_j = self._dyno_kinetic_energy_j()
         self.state.dyno_torque_nm = dyno_torque_nm
         self.state.brake_clutch_locked = self._brake_junction.locked
 

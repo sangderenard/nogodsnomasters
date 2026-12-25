@@ -127,6 +127,15 @@ def test_every_power_board_carries_its_latch(key, mode):
     assert board.attributes["nodus_row"]["row"] == "power_latch"
 
 
+def test_a_power_board_with_a_rear_rocker_is_switched_by_it():
+    m = UNITS[sorted(UNITS)[0]]()
+    rocker = next((p for p in m.parts if p.attributes.get("power_switch")), None)
+    latch = cp.power_latch(m)
+    assert latch["switch"] == (rocker.identity if rocker else None)
+    assert latch["mode"] == ("restore" if rocker else "auto")
+    assert cp.power_latch(m, latch={"mode": "auto"})["mode"] == "auto"
+
+
 def test_a_latch_with_its_volts_backwards_is_refused():
     m = UNITS[sorted(UNITS)[0]]()
     with pytest.raises(ValueError):
