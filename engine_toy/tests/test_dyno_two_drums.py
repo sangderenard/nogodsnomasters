@@ -71,3 +71,48 @@ def test_a_running_cell_with_two_drums_turns_both():
     st = sim.state
     assert st.dyno_rear_rpm > 0.0 and st.dyno_front_rpm == pytest.approx(st.dyno_rear_rpm)
     assert st.dyno_rpm == pytest.approx(st.dyno_rear_rpm)
+
+
+def test_holding_a_speed_works_both_brakes_and_letting_go_releases_both():
+    sim = _cell(brake_target_rpm=1500.0, transfer_front_frac=0.4)
+    sim.state.rpm = 1900.0
+    sim._update_dyno_controllers(1e-2)
+    both = sim.brake_load_nm + sim.front_brake_load_nm
+    one = EngineCycleSim(get("ldt465-multifuel-deuce"))
+    one.brake_target_rpm, one.state.rpm = 1500.0, 1900.0
+    one._update_dyno_controllers(1e-2)
+    assert both > 0.0 and both == pytest.approx(one.brake_load_nm)     # the pair brakes as the one drum does
+    assert sim.front_brake_load_nm == pytest.approx(both * 0.4)
+    sim.brake_target_rpm = None
+    sim._update_dyno_controllers(1e-2)
+    assert sim.brake_load_nm == sim.front_brake_load_nm == 0.0
+    # with no speed held each brake keeps what it is set to
+    sim.brake_load_nm, sim.front_brake_load_nm = 30.0, 70.0
+    sim._update_dyno_controllers(1e-2)
+    assert (sim.brake_load_nm, sim.front_brake_load_nm) == (30.0, 70.0)
+
+
+def test_a_pull_frees_both_drums_and_gives_both_brakes_back():
+    sim = _cell(brake_load_nm=30.0, front_brake_load_nm=70.0)
+    sim.start_wot_dyno_pull()
+    assert sim.brake_load_nm == sim.front_brake_load_nm == 0.0
+    sim._dyno_pull_state = "pulling"
+    sim.gear_index = len(sim.engine.transmission.gear_ratios)
+    sim.state.rpm = sim.engine.redline_rpm
+    sim._update_dyno_pull(1e-3)
+    assert sim.state.dyno_pull_complete_flag and (sim.brake_load_nm, sim.front_brake_load_nm) == (30.0, 70.0)
+
+
+def test_another_engine_comes_to_a_released_cell_that_still_has_two_drums():
+    sim = _cell(brake_load_nm=30.0, front_brake_load_nm=70.0, axle_sync=True)
+    sim.set_engine(get("ldt465-multifuel-deuce"))
+    assert sim.dyno_drums == 2 and not sim.axle_sync
+    assert sim.brake_load_nm == sim.front_brake_load_nm == 0.0
+
+
+def test_the_front_brake_alone_can_stall_the_engine():
+    for drums, stalls in ((2, True), (1, False)):
+        sim = EngineCycleSim(get("ldt465-multifuel-deuce"))
+        sim.dyno_drums, sim.front_brake_load_nm = drums, sim.engine.peak_torque_nm
+        sim.step(1.0 / 120.0)
+        assert sim.state.rpm == 0.0 and sim.state.stalled == stalls

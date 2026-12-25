@@ -39,14 +39,14 @@ def dyno_train(garage_width):
     dyno_brakes.EddyCurrentBrake, sized for a road car at the wheels. The two are held to one road speed electrically."""
     from dataclasses import asdict
 
-    from dyno_brakes import EddyCurrentBrake
+    from dyno_cell_chip import absorber as absorber_on
     m=_machine("garage-dyno","Garage 4WD roller dynamometer","A cradle of four rollers under each axle, each with its "
                "own eddy-current absorber, over the service trench.")
     rear=roller_x(garage_width)
     wells=pit_bounds(garage_width)
     for axle,x,well,braked in (("rear",rear,wells[0],1),("front",rear-WHEELBASE,wells[2],-1)):
         a,b,c,d=well
-        absorber=EddyCurrentBrake(identity=f"chassis-dyno-eddy-current-{axle}",peak_torque_nm=3000.,critical_rpm=1200.)
+        absorber=absorber_on(axle)
         shaft=f"garage-dyno.{axle}_absorber"
         for i,dx in enumerate((.31*braked,-.31*braked)):
             for side,z0,z1 in (("left",c+.11,-.19),("right",.39,d-.11)):

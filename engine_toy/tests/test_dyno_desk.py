@@ -8,7 +8,7 @@ def test_every_engine_sim_name_on_the_desk_is_engine_sims():
     console = dyno_desk.dyno_console()
     named = [p.attributes["engine_sim"] for p in console.parts if p.attributes.get("engine_sim")]
     cell = [n for n in named if n["object"] == "EngineCycleSim"]
-    assert len(named) == len(cell) == len(dyno_desk.KNOBS) + len(dyno_desk.BUTTONS) + 1 == 9
+    assert len(named) == len(cell) == len(dyno_desk.KNOBS) + len(dyno_desk.BUTTONS) + 1 == 11
     assert EngineCycleSim.dyno_drums == 1 and dyno_desk.CELL == {"object": "EngineCycleSim", "dyno_drums": 2}
     for name in cell:
         for setting in (name["setting"],) if "setting" in name else name.get("clear", ()):

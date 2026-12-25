@@ -1003,7 +1003,7 @@ class EngineCycleSim:
         self._last_dyno_torque_nm = 0.0
         self._dyno_pull_state: str | None = None   # None | "settle" | "shift" | "pulling"
         self._dyno_pull_timer_s = 0.0
-        self._dyno_pull_saved: tuple[float, float, int] | None = None  # (throttle, brake_load_nm, gear_index)
+        self._dyno_pull_saved: tuple[float, float, float, int] | None = None  # (throttle, brake_load_nm, front_brake_load_nm, gear_index)
         self._dyno_pull_torque_ema = 0.0
         self._dyno_pull_power_ema = 0.0
         self._dyno_pull_saved_drum_inertia: float | None = None
@@ -2365,6 +2365,10 @@ class EngineCycleSim:
             return self._rear_drum_omega
         return (1.0 - front) * self._rear_drum_omega + front * self._front_drum_omega
 
+    def _dyno_brake_nm(self) -> float:
+        """The torque the dyno's brake, or its two brakes together, are set to."""
+        return self.brake_load_nm + (self.front_brake_load_nm if self.dyno_drums >= 2 else 0.0)
+
     def _dyno_absorbed_kw(self) -> float:
         """The power the dyno's brake, or its two brakes, are absorbing."""
         if self.dyno_drums < 2:
@@ -2394,9 +2398,9 @@ class EngineCycleSim:
         (or a quick-shift) is already in progress."""
         if self._dyno_pull_state is not None or self._quick_shift_state is not None:
             return
-        self._dyno_pull_saved = (self.throttle, self.brake_load_nm, self.gear_index)
+        self._dyno_pull_saved = (self.throttle, self.brake_load_nm, self.front_brake_load_nm, self.gear_index)
         self.throttle = 0.0
-        self.brake_load_nm = 0.0
+        self.brake_load_nm = self.front_brake_load_nm = 0.0
         self.gear_index = 0   # straight to neutral -- no clutch choreography needed to get there
         self.state.dyno_pull_peak_torque_nm = 0.0
         self.state.dyno_pull_peak_torque_rpm = 0.0
@@ -2467,21 +2471,25 @@ class EngineCycleSim:
                     self._dyno_pull_state = "shift"
                     self.state.dyno_pull_state = "shift"
                     return
-                _saved_throttle, saved_brake, _saved_gear = self._dyno_pull_saved or (0.0, 0.0, self.gear_index)
-                self.throttle = 0.0
-                self.brake_load_nm = saved_brake
-                # a finished pull hands the engine back in NEUTRAL, the
-                # way a cell operator lets it drop to idle unloaded --
-                # not silently left in the pull's last gear against a
-                # spinning drum
-                self.gear_index = 0
-                self._dyno_pull_saved = None
-                if self._dyno_pull_saved_drum_inertia is not None:
-                    self._dyno_inertia_kg_m2 = self._dyno_pull_saved_drum_inertia
-                    self._dyno_pull_saved_drum_inertia = None
-                self._dyno_pull_state = None
-                self.state.dyno_pull_state = None
+                self._end_dyno_pull()
                 self.state.dyno_pull_complete_flag = True
+
+    def _end_dyno_pull(self) -> None:
+        """Put back what start_wot_dyno_pull took: the brakes and the drum's own inertia."""
+        _saved_throttle, saved_brake, saved_front, _saved_gear = self._dyno_pull_saved or (0.0, 0.0, 0.0, 0)
+        self.throttle = 0.0
+        self.brake_load_nm, self.front_brake_load_nm = saved_brake, saved_front
+        # a finished pull hands the engine back in NEUTRAL, the
+        # way a cell operator lets it drop to idle unloaded --
+        # not silently left in the pull's last gear against a
+        # spinning drum
+        self.gear_index = 0
+        self._dyno_pull_saved = None
+        if self._dyno_pull_saved_drum_inertia is not None:
+            self._dyno_inertia_kg_m2 = self._dyno_pull_saved_drum_inertia
+            self._dyno_pull_saved_drum_inertia = None
+        self._dyno_pull_state = None
+        self.state.dyno_pull_state = None
 
     def _idle_coupled_inertia_kg_m2(self) -> float:
         """What the ECU's neutral switch (and its calibration) tells it
@@ -2593,7 +2601,8 @@ class EngineCycleSim:
         if engine.load_resistor_frac is not None:
             self.electrical_load_frac = engine.load_resistor_frac
         self.throttle = 0.0
-        self.brake_load_nm = 0.0
+        self.brake_load_nm = self.front_brake_load_nm = 0.0
+        self.axle_sync = False
         self.brake_target_rpm = None
         self.throttle_target_rpm = None
         self.dyno.reset()
@@ -2623,7 +2632,7 @@ class EngineCycleSim:
         self._last_dyno_torque_nm = 0.0
         self._dyno_pull_state: str | None = None   # None | "settle" | "shift" | "pulling"
         self._dyno_pull_timer_s = 0.0
-        self._dyno_pull_saved: tuple[float, float, int] | None = None  # (throttle, brake_load_nm, gear_index)
+        self._dyno_pull_saved: tuple[float, float, float, int] | None = None  # (throttle, brake_load_nm, front_brake_load_nm, gear_index)
         self._dyno_pull_torque_ema = 0.0
         self._dyno_pull_power_ema = 0.0
         self._dyno_pull_saved_drum_inertia: float | None = None
@@ -2664,7 +2673,12 @@ class EngineCycleSim:
         self.stop()
 
     def stop(self) -> None:
+        if self._dyno_pull_state is not None:
+            self._end_dyno_pull()   # a stopped engine's pull is over
         self._omega = 0.0
+        # what the crank drives (camshaft, pumps, fan, alternator) comes to rest with it, or it turns the crank again
+        for shaft in getattr(getattr(self, "_drivetrain", None), "omega", ()):
+            self._drivetrain.omega[shaft] = 0.0
         self.starter.reset()
         self._crank_assist_nm = 0.0
         self.state.cranking = False
@@ -2972,8 +2986,15 @@ class EngineCycleSim:
         dyno_controller.DynoController (not vehicle hardware) -- this
         just hands them the cell's readings and applies their commands."""
         eng = self.engine
-        self.brake_load_nm = self.dyno.brake_load_nm(eng, self.brake_target_rpm, self.state.rpm,
-                                                     self.brake_load_nm, dt)
+        set_nm = self._dyno_brake_nm()
+        held_nm = self.dyno.brake_load_nm(eng, self.brake_target_rpm, self.state.rpm, set_nm, dt)
+        if self.dyno_drums < 2:
+            self.brake_load_nm = held_nm
+        elif self.brake_target_rpm is not None or held_nm != set_nm:
+            # Holding a speed, or letting go of it, is one command for both brakes. It is shared as the centre
+            # differential shares the torque, so the drums are slowed alike. Between, each keeps its own setting.
+            front = min(max(float(self.transfer_front_frac), 0.0), 1.0)
+            self.brake_load_nm, self.front_brake_load_nm = held_nm * (1.0 - front), held_nm * front
         self.throttle = self.dyno.throttle(eng, self.throttle_target_rpm, self.state.rpm, self.throttle, dt)
 
     # the idle governors (_idle_map_target / _idle_fuel_quantity /
@@ -4156,7 +4177,7 @@ class EngineCycleSim:
         if new_rpm <= 0.5 and self._crank_assist_nm <= 0.0:
             self.state.rpm = 0.0
             self._omega = 0.0
-            if self.brake_load_nm > eng.peak_torque_nm * 0.35:
+            if self._dyno_brake_nm() > eng.peak_torque_nm * 0.35:
                 self.state.stalled = True
         else:
             # a real, honest value -- not min(new_rpm, redline*1.12), an

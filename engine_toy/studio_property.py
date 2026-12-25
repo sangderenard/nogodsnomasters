@@ -1631,6 +1631,10 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
 
         generator["card"] = export_generator_card(
             generator["engine"], generator["bake"].rpartition("/")[0] + "/generator.panel/engine_card", destination)
+    if console := next((node["identity"] for node in graph["nodes"] if node.get("dyno_cell")),None):
+        from dyno_cell_chip import export_cell_card
+
+        document["dyno_cell"] = export_cell_card(console,destination)
     from server_parts import export_panel_order_board
     if panel_order := export_panel_order_board(graph["nodes"],destination):
         document["fabricator_panel_order"] = panel_order
