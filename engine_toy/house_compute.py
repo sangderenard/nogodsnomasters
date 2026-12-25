@@ -66,7 +66,7 @@ PROFILE_FIELDS = (
 
 PHONG_UNITS = 5
 #: the SHADER switch's positions, in the order the panel chip counts them (nodus phong_board.h PhongShader)
-PHONG_SHADERS = ("Studio","Base","Cartoon")
+PHONG_SHADERS = ("Studio","Base","Cartoon","Auto")
 #: the LAYERS switch's positions, in the panel chip's order: (the position's name, the layer it turns off, by the
 #: name the raster row's own switches have; "" turns none off). nodus phong_board.h phong_layer_names is the same list.
 PHONG_LAYERS = (("All",""),("No lamps","direct"),("No shadows","shadows"),("No specular","specular"),
@@ -120,7 +120,7 @@ def phong_renderer():
     # Studio is Marble Studio Phong; Base and Cartoon are the live shaders (spectral-analyzer live_*.glsl), there
     # only when the house's package carries them.
     for key, label, x, y, marks, detents in (
-        ("shader","SHADER",.190,cy+.076,("STU","CEL"),PHONG_SHADERS),
+        ("shader","SHADER",.190,cy+.076,("STU","AUT"),PHONG_SHADERS),
         # The MARKS switch, across from it: what the cartoon shader draws its shade with (PHONG_MARKS).
         ("marks","MARKS",-.190,cy+.076,("DOT","OFF"),PHONG_MARKS),
         ("lane","FEED LANE",.190,cy+.030,("PLR","SLM"),("Player","Studio","Map","Slime")),
@@ -142,7 +142,8 @@ def phong_renderer():
         # The frame's layers, flipped through one at a time: all of them, then each one off in turn, then the
         # surfaces' colour alone. Every shader takes the same switches (PHONG_LAYERS).
         ("layers","LAYERS",.060,("ALL","COLR"),tuple(label for label, _ in PHONG_LAYERS)),
-        ("renderer","RENDERER",.120,("SDL","LIB"),("SDL","Library")),
+        # How much of a room's lamp light the live shaders give every facing, as light off the room's own surfaces.
+        ("bounce","LAMP BOUNCE",.120,("0","MAX"),()),
         # A camera feed is drawn only when its change key moved: FULL keys on everything the draw
         # reads, NARROW on the camera, the scene-change flag and the in-scene screens only.
         ("redraw","REDRAW KEY",.180,("FULL","NARR"),("Full","Narrow")),
@@ -200,7 +201,7 @@ def phong_renderer():
                      pcb.Pin("slime_scene","in",slime_machine.GEOMETRY)),
                      source="nodus.studio.phong.scene")
     panel_signal = pcb.Signal("f64",1,1,120.,"render control")
-    settings = ("ev","coverage","softness","aa","renderer","redraw","lane","shader","layers","marks")
+    settings = ("ev","coverage","softness","aa","bounce","redraw","lane","shader","layers","marks")
     shade = pcb.Chip("shade","nodus",(pcb.Pin("context","in",TENSOR),pcb.Pin("linear","out",TENSOR),
                      pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
@@ -784,5 +785,5 @@ def installed_compute(graph):
 import manufacture  # noqa: E402
 
 # the compute and timing racks' machines
-manufacture.declare_catalogue("compute-rack", ('cpu_worker', 'gpu_worker_0', 'gpu_worker_1', 'gpu_worker_2', 'hdr', 'hdr-monitor', 'hdr-monitors', 'linear-monitor', 'lab-tv', 'lab-vcr', 'light', 'phong-renderer', 'video-mixer', 'dt-system', 'dt-video-mixer', 'slime-core', 'slime-geometry', 'tensor_library'), make="Studio", version="1", lot="chassis-sheet-1",
+manufacture.declare_catalogue("compute-rack", ('cpu_worker', 'gpu_worker_0', 'gpu_worker_1', 'gpu_worker_2', 'hdr', 'hdr-monitor', 'hdr-monitors', 'linear-monitor', 'lab-tv', 'lab-vcr', 'light', 'phong-renderer', 'video-mixer', 'dt-system', 'dt-video-mixer', 'slime-core', 'slime-geometry', 'tensor_library'), make="Studio", version="2", lot="chassis-sheet-1",
                               batch="0", made_by=manufacture.FABRICATOR["assembler"])
