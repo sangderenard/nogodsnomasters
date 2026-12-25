@@ -913,3 +913,30 @@ both, keep only what is faster (two boards fused measured no faster in `fuse_tes
 it, and a scrolling still-photo view of a rack face for working on it, its photos shot in the house's Bright Studio by the old
 machine-page method. `hal_navigation` knows rooms only; `ObjectJourneyRequest` needs a recorded picture and a direction.
 HAL's rear switch starts off, and the text side refuses `go` while it is off.
+
+## 2026-12-25 morning: the live house fuses itself; the gold shell; the photo desk begun (Nodus 7f7130e, not pushed)
+
+**Live since 03:55.** The keeper row `nodus.fuse.keeper` (table "fuses itself") waits for a quiet graph, plans, compiles at low
+priority, times before and after, keeps or undoes. First run on the live house: 721 tables as one row, 73.80 ms of processor a
+tick against 99.01, 60 ticks a second both ways; a second group of 66 was no gain and was taken apart again. In the clone, saved
+and started again: the same unit came back in seconds from its library, nothing compiled. Key to movement: clone 25 ms, public
+address 45 ms. A setting changed on a sleeping table takes the unit apart first; the keeper makes it again (0.4 s, no compile).
+On and off: the graph page with nothing selected (this PC only), or `POST /api/graph/kit {"do":"itself","on":false}`; a unit by
+hand: `{"do":"unfuse","table":[canvas,table]}`. The head's F9 view draws the shell but has no switch yet.
+Part of the first saving is tables running less often, not cheaper runs. A group that was no gain ends the keeper's search, so
+smaller groups after it are not looked at.
+A save with the unit in it is about 165 MB, steady from save to save. A save now waits up to 10 s for a scanner to let go of the
+file; before, one try, and the save was lost.
+Oracle runs the same build (all six `fuse_test` parts pass on ARM). Tests passed here: fuse, kit, row travel, row replace,
+instance copy, the scheduler, the head's graph view, four page tests.
+
+**Switched off by hand on the live house** (contract editor, reversible): four cards that nothing feeds, `structure_planner.board`
+and the roof's sun, season and moon cards: 28.3 packets a tick became 21.8. What the old shell fed them
+(`studio_property_scene.cpp` `proposal_status`, `step_weather`) has still to be wired.
+
+**Photo desk in Bright Studio (begun).** A `WalkEdit::pose` order already moves any part with its own pose number, body and
+picture. Being added: pose numbers for the studio's stands, lights, stage and cameras (`studio_set`, `light_pose` lines of the
+package) and lamps whose light follows their stand (`phong_raster.cpp`). Then the desk's server row, which works out where the
+machine, camera and lights go and publishes those orders. For the dials: `dimmer_law.py` / `hot_light_rows.py` (a four-channel
+dimmer pack and tungsten head) and the sync distributor (`sync_rows.py`) exist and were never placed in the house; the light board
+takes a gain a lamp on `light_in:11`. The two key lights' focus knobs are wired to nothing.
