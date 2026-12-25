@@ -1,0 +1,37 @@
+exit=0 wall=23.519006406 s
+== two static nodes, global
+      1 start rss=1004 kB
+      1 node 1 ok=1 out=1 own Py_IsInitialized=1 in ship_static/callout_node.so rss=9572 kB
+      1 node 2 ok=1 out=1 own Py_IsInitialized=1 in static_b/callout_node_b.so rss=11976 kB
+== two static nodes, local
+      1 private CPython runtime: /root/callout-link/ship_static/libpython3.12.so.1.0: cannot open shared object file: No such file or directory
+      1 start rss=1160 kB
+      1 node 1 ok=1 out=1 own Py_IsInitialized=0 in ship_static/callout_node.so rss=4920 kB
+      1 node 2 ok=1 out=1 own Py_IsInitialized=0 in static_b/callout_node_b.so rss=16856 kB
+== bridge row, static interpreter
+run status=0
+import ok; refusal: b'{"error":"Invalid service request or Resident account configuration"}'
+extension files ['_bz2.cpython-312-x86_64-linux-gnu.so', '_hashlib.cpython-312-x86_64-linux-gnu.so', '_json.cpython-312-x86_64-linux-gnu.so', '_lzma.cpython-312-x86_64-linux-gnu.so', '_ssl.cpython-312-x86_64-linux-gnu.so']
+== fab_chips row without numpy
+  File "/mnt/c/dev/Powershell/engine_toy/fab_kpath.py", line 31, in <module>
+    import numpy as np
+ModuleNotFoundError: No module named 'numpy'
+run status=-1
+== fab_chips row with numpy shared modules beside it
+run status=0
+import ok True 2.3.5
+== sampled_visibility row, numpy but no torch
+  File "/mnt/c/dev/Powershell/nodus/module_library/source/tools/_nodus_studio_sampled_visibility.py", line 8, in <module>
+    from _spectral_kernels import RayTracer
+ModuleNotFoundError: No module named '_spectral_kernels'
+run status=-1
+form            runs              dlopen ms          first call ms          load+first ms            per call ns
+dyn               10       0.16 (0.12-0.39)     11.17 (9.83-39.99)     11.33 (9.96-40.38)   479.00 (452.20-512.20)
+static_needed     10       1.01 (0.82-1.11)     10.58 (9.08-15.68)     11.68 (9.91-16.80)   520.50 (501.80-557.50)
+static_frozen     10       0.87 (0.79-5.77)      3.93 (3.29-11.90)      4.85 (4.13-17.67)   514.45 (501.50-527.10)
+225488 /usr/lib/python3.12/lib-dynload/_ssl.cpython-312-x86_64-linux-gnu.so
+696512 /lib/x86_64-linux-gnu/libssl.so.3
+5305304 /lib/x86_64-linux-gnu/libcrypto.so.3
+0
+venv/lib/python3.12/site-packages/numpy/random/lib/libnpyrandom.a
+venv/lib/python3.12/site-packages/numpy/_core/lib/libnpymath.a

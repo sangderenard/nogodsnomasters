@@ -70,26 +70,38 @@ def floor_opening(machine, name, bounds, aperture, material):
                                   (left,y0,rear), (right,y1,front), material))
 
 
-def fixture_source(machine, role, *, profile, power, cone):
-    """Attach a photographic source to the existing lens or diffuser."""
+LIT = {"diffusion-fabric": "diffusion-fabric-lit", "clear-glass": "fresnel-lens-lit"}
+
+
+def fixture_source(machine, role, *, profile, power, cone, full=None, level=None):
+    """Attach a photographic source to the existing lens or diffuser.
+
+    With `full` the fixture shines in the game: its front gives `full` times a lit surface's own light at the top of its
+    dial, and starts at `level`, a photographer's stop (1, 1/2, 1/4 ...)."""
     local = machine.document if isinstance(machine, AssembledMachine) else None
+    exposure = {"role":role, "profile":profile, "power":power, "cone":list(cone)}
     if local is None:
         part = next(p for p in machine.parts if p.part_role == "emitter")
-        axis = part.attributes.get("lathe_axis", [0,0,1])
-        part.attributes["studio_exposure"] = {"role":role, "profile":profile, "power":power,
-                                              "cone":list(cone), "direction":axis}
+        exposure["direction"] = part.attributes.get("lathe_axis", [0,0,1])
+        front, material = part.attributes, part.material
     else:
-        node = next(n for n in local["nodes"] if n["identity"].endswith(".front_diffuser"))
-        node["studio_exposure"] = {"role":role, "profile":profile, "power":power,
-                                   "cone":list(cone), "direction":[0,-1,0]}
+        front = next(n for n in local["nodes"] if n["identity"].endswith(".front_diffuser"))
+        exposure["direction"], material = [0,-1,0], front["material"]
+    front["studio_exposure"] = exposure
+    if full is not None:
+        front["studio_dial"] = {"full": float(full), "level": float(level)}
+        if local is None:
+            part.material = LIT[material]
+        else:
+            front["material"] = LIT[material]
     return machine
 
 
-def studio_flash(role, channel, at, rotation, *, size, depth, power, stand=None):
+def studio_flash(role, channel, at, rotation, *, size, depth, power, stand=None, power_stops=-2, full=None, level=None):
     """A monolight and gridded speed-ring modifier aimed in one fixture frame."""
     modifier = softbox(size=size, depth=depth, grid_cell=.075, grid_depth=.060, studio_light=channel)
-    fixture_source(modifier, role, profile="xenon_flash", power=power, cone=(.93,.48))
-    placements = [Placement("head", monolight(studio_light=channel, power_stops=-2), (0,0,0)),
+    fixture_source(modifier, role, profile="xenon_flash", power=power, cone=(.93,.48), full=full, level=level)
+    placements = [Placement("head", monolight(studio_light=channel, power_stops=power_stops), (0,0,0)),
                   Placement("modifier", modifier, (0,0,0))]
     graph = compose(placements)
     graph.update(identity=role, label=role.replace("_"," "), automation=False)

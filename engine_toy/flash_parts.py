@@ -390,7 +390,7 @@ def monolight(*, studio_light=0, power_stops=0.0, model=True, channel=1, slave=F
         return {"center_m": [x, y, face - 0.0035], "half_extent_m": list(tone.LABEL_HALF), **panel}
     k = cbin._lathe(f"{identity}.power", rp(-0.020, 0.018), tuple(back),
                     [[0.0, 0.0], [0.0, 0.012], [0.004, 0.0125], [0.016, 0.011], [0.018, 0.009], [0.018, 0.0]],
-                    "black-nylon", segments=40, lathe_lobes=[0.0118, 0.94], role="control", control_role="power",
+                    "black-nylon", segments=40, lathe_lobes=[0.0118, 0.94], role="control-knob", control_role="power",
                     control_label="POWER", law_column="power_stops", control_value=float(power_stops),
                     control_range=[-6.0, 0.0], control_step=0.1, label_region=label(-0.020, -0.002))
     m.parts.append(k)

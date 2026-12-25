@@ -185,6 +185,11 @@ def fresnel(*, studio_light=None, label="FRESNEL 650", tilt_deg=0.0, flood=0.5):
                                [[0.0, 0.0], [0.0, 0.004], [0.010, 0.004], [0.010, 0.012], [0.026, 0.012],
                                 [0.028, 0.0]], "black-nylon", segments=12, role="control-knob",
                                control_role="focus", control_value=float(flood)))
+    # the dimmer, on the lamphouse's back: its dial in stops, down to off
+    m.parts.append(cbin._lathe(f"{identity}.dimmer", tuple(back + v * 0.02), -a,
+                               [[0.0, 0.0], [0.0, 0.004], [0.012, 0.004], [0.012, 0.014], [0.024, 0.014],
+                                [0.026, 0.0]], "white-enamel", segments=12, role="control-knob",
+                               control_role="dimmer", control_label="DIMMER", law_column="dimmer"))
     for side in (-1.0, 1.0):
         arm_top = centre + u * side * (HOUSE_R + 0.016)
         m.parts.append(cbin._box(f"{identity}.yoke_{'l' if side < 0 else 'r'}", arm_top - [0.0, 0.06, 0.0],

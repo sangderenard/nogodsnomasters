@@ -32,6 +32,14 @@ def idling():
     return {k: list(v) for k, v in state.items()}
 
 
+def test_the_card_carries_the_crystal_its_timing_card_counts():
+    console = dyno_desk.dyno_console()
+    card, = (p.identity for p in console.parts if p.attributes.get("dyno_cell"))
+    crystal, = (p for p in console.parts if p.attributes.get("timing_crystal"))
+    assert crystal.identity.rpartition(".")[0] == card
+    assert crystal.attributes["timing_crystal"]["frequency"] == cell.CRYSTAL == CHIP.settings["clock"]
+
+
 def test_the_card_takes_its_pinout_and_every_control_of_the_console_is_wired_to_it():
     pcb.check_python_chips(cell.cell_card())
     console = dyno_desk.dyno_console()
@@ -64,6 +72,32 @@ def test_the_starter_starts_it_and_stop_brings_it_to_rest_in_neutral(idling):
     assert r["gear_index"] == 1. and r["dyno_rpm"] > 0.
     r = turn(state, "stop")
     assert r["rpm"] == 0. and r["gear_index"] == 0. and not r["running"]
+
+
+def test_a_cell_at_rest_is_given_back_without_being_unpacked_and_wakes_at_a_press(idling, monkeypatch):
+    import engine_state
+
+    unpack, calls = engine_state.unpack, []
+    monkeypatch.setattr(engine_state, "unpack", lambda *a, **k: (calls.append(1), unpack(*a, **k))[1])
+    state = fresh()
+    turn(state), turn(state)                     # as built, then as given back
+    del calls[:]
+    bits = lambda: [np.asarray(state[pin], dtype="<f8").tobytes() for pin in ("engine", "held")]    # noqa: E731
+    rest, readings = bits(), turn(state)
+    for period in (PERIOD, 0., .1):
+        assert turn(state, period=period) == readings and bits() == rest
+    assert not calls
+    cell._REST.clear()                           # the whole way round gives the same bits
+    assert turn(state) == readings and bits() == rest and len(calls) == 1
+    with pytest.raises(ValueError, match="period"):
+        turn(state, period=float("nan"))
+    r = turn(state, "load")
+    assert r["brake_load_nm"] == 100. and len(calls) == 2
+    turn(state, "start")
+    assert turn(state)["rpm"] > 0.
+    moving = dict(idling)                        # an engine that turns is never taken for one at rest
+    del calls[:]
+    assert turn(moving)["rpm"] > 0. and turn(moving)["rpm"] > 0. and len(calls) == 2
 
 
 def test_the_brake_loads_the_drums_and_heats_its_absorber(idling):

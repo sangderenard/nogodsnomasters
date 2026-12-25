@@ -23,43 +23,36 @@ So `pack` and `unpack` are honest about coverage: `coverage()` reports
 which slots are carried and which are holes, and a caller that needs the
 holes has to close them at the sim, not here.
 
-WHERE THIS STANDS, AND THE ONE THING STILL OPEN.
+WHERE THIS STANDS (2026-12-24).
 
-    stride            3156 doubles per lane, 46 spans, zero holes
-    round trip        exact
-    restore           exact -- every declared slot returns after the sim
-                      has been stepped away and brought back
-    replay divergence 8.96e-06 rpm, from 18.8 when this began
+    restore           exact for every engine in the catalogue: packing a
+                      new sim that was given a span returns the same bytes
+    continuation      exact for the two generator engines, in another
+                      process with another string hash seed, while cranking,
+                      under load and running down after a stop
+                      (tests/test_generator_engine_pin.py)
+    still drifting    13 of the 40 catalogue engines differ within five
+                      steps of a restore, so something of theirs is not
+                      declared yet: the two gas turbines, the two
+                      Otto-Langens, the steam engine, the four Pratt &
+                      Whitney radials, the Merlin, the 4.0 flat six, the
+                      7.4 radical-cam V8 and the plain C18
 
-That last number is the acceptance test and it is not yet zero. Replaying
-twice from one span gives trajectories that first differ at STEP ONE, in
-the cylinder path -- `cyl_valve_factor`, the per-cylinder lists, and two
-state scalars -- so something feeding combustion is not being restored.
+NOT CARRIED, on purpose: caches the sim fills again from its engine
+(`_circuit_base`, `_block_thermal_cache`), the captions for a reader
+(`starter_note`, an emitter's `regime` and `character`), the queues of
+firings and backfires for a listener, and battle damage -- punctures,
+missing parts, fires, spills -- which changes the machine rather than its
+state.
 
-Ruled out, each by measurement rather than by reasoning:
-
-  * the object graph          a deep diff of the sim after two restores
-                              reports zero unrestored values
-  * module-level containers   nothing in engine_toy's modules mutates
-                              during a run
-  * the behaviour singletons  `node_effects.BEHAVIOURS` holds no state;
-                              an earlier "it mutates" reading was a diff
-                              comparing deepcopies of objects that define
-                              no equality
-  * both generators           `sim._rng` and the numpy generators on
-                              `bursts` and `ordnance` all round-trip, and
-                              draws after a restore match exactly
-  * part damage and wear      no numeric field mutates during a run
-  * the engine spec           does not mutate during a run
-  * first-call lazy setup     four successive replays all differ, so it
-                              is not a one-time initialisation
-
-The divergence is about 3e-8 relative and shrinks slightly with each
-successive replay, which suggests an accumulator converging rather than
-noise. It is small enough to live with and specific enough to find.
+TWO THINGS A SLOT MUST NOT DEPEND ON. The order of a set of names, which
+differs in every process; and whether the sim has stepped yet, since it
+makes its air, its catalyst and its published readings on the first step.
+A value that is not there is NaN (`ABSENT`), never a zero.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Callable
 
 import numpy as np
@@ -71,7 +64,12 @@ from engine_abi import (EngineGraphABI, engine_graph_abi,
                         EMITTER_SCALARS, EMITTER_BANK_SCALARS,
                         CATALYST_SCALARS, ELECTRICAL_READING_SCALARS,
                         DRIVETRAIN_OUT_KEYS, NUMPY_RNG_PATHS,
-                        NUMPY_RNG_LIMBS, NUMPY_RNG_SLOTS)
+                        NUMPY_RNG_LIMBS, NUMPY_RNG_SLOTS, STATE_FLAGS,
+                        ACTIVE_EVENT_FIELDS, CIRCUIT_FIELDS,
+                        FLUID_INPUT_SCALARS, DEBRIS_SCALARS, DEBRIS_ARRAYS,
+                        VALVE_ARRAYS, CRANKCASE_ARRAYS, OCCUPANT_SCALARS,
+                        ECU_SCALARS, STARTER_SCALARS, STARTER_PHASES,
+                        STARTER_READING_SCALARS, GENERATOR_READING_SCALARS)
 
 #: Declared in the ABI, with no live home on `EngineCycleSim`.
 #:
@@ -94,6 +92,73 @@ from engine_abi import (EngineGraphABI, engine_graph_abi,
 #: Searching by name found none of these; searching by what moved found
 #: all of them.
 UNMAPPED: tuple[str, ...] = ()
+
+
+#: A slot whose value is not there: a burn that is not happening, a reading
+#: nothing has published yet, a target nobody has set. NaN says so in a span
+#: of doubles, as it already does for the generator's spare gaussian; a zero
+#: would be a plausible value for every one of them.
+ABSENT = float("nan")
+
+
+def _get(value) -> float:
+    return ABSENT if value is None else float(value)
+
+
+def _put(current, value: float):
+    """`value` as the kind of thing `current` is."""
+    if value != value:
+        return None
+    if isinstance(current, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(current, int):
+        return int(value)
+    return float(value)
+
+
+def _fields(resolve, names: tuple[str, ...]):
+    """Named scalars of the object `resolve(sim)` gives, each kept its kind."""
+    def read(sim):
+        target = resolve(sim)
+        return [ABSENT if target is None else _get(getattr(target, name))
+                for name in names]
+
+    def write(sim, values):
+        target = resolve(sim)
+        if target is None:
+            return
+        for name, value in zip(names, values):
+            setattr(target, name, _put(getattr(target, name), value))
+    return read, write
+
+
+def _arrays(resolve, names: tuple[str, ...], size):
+    """Named arrays of one object, `size(target)` doubles each."""
+    def read(sim):
+        target = resolve(sim)
+        out = []
+        for name in names:
+            array = getattr(target, name, None)
+            out.extend([ABSENT] * size(target) if array is None
+                       else (float(v) for v in array))
+        return out
+
+    def write(sim, values):
+        target = resolve(sim)
+        count = size(target)
+        for index, name in enumerate(names):
+            chunk = np.array(values[index * count:(index + 1) * count], np.float64)
+            if not np.isnan(chunk).any():
+                setattr(target, name, chunk)
+            elif getattr(target, name, None) is not None:
+                delattr(target, name)
+    return read, write
+
+
+def _cylinders(sim) -> list[int]:
+    """The cylinder numbers, in the order their slots are laid out."""
+    arch = getattr(sim.engine, "architecture", None)
+    return sorted(arch.firing_order) if arch is not None else []
 
 
 def _state_scalar(attribute: str, scale: float = 1.0):
@@ -137,7 +202,7 @@ def _circuit_field(attribute: str):
 
     def write(sim, values):
         for circuit, value in zip(sim._drivetrain.fluid_circuits, values):
-            setattr(circuit, attribute, float(value))
+            setattr(circuit, attribute, _put(getattr(circuit, attribute, 0.0), value))
     return read, write
 
 
@@ -156,22 +221,57 @@ def _sim_per_cylinder(attribute: str):
     in every process.
     """
     def read(sim):
-        collection = getattr(sim, attribute, None) or {}
-        if isinstance(collection, dict):
-            return [float(collection[key]) for key in sorted(collection)]
-        return [float(v) for v in collection]
+        collection = getattr(sim, attribute)
+        return [_get(collection.get(key)) for key in _cylinders(sim)]
 
     def write(sim, values):
-        collection = getattr(sim, attribute, None)
-        if collection is None:
-            return
-        if isinstance(collection, dict):
-            for key, value in zip(sorted(collection), values):
-                collection[key] = float(value)
-            return
-        for index in range(min(len(collection), len(values))):
-            collection[index] = float(values[index])
+        collection = getattr(sim, attribute)
+        for key, value in zip(_cylinders(sim), values):
+            if value != value:
+                collection.pop(key, None)
+            else:
+                collection[key] = _put(collection.get(key), value)
     return read, write
+
+
+def _active_events():
+    """The burn in progress in each cylinder; a cylinder between burns has none."""
+    def read(sim):
+        out = []
+        for key in _cylinders(sim):
+            event = sim._active_event.get(key)
+            out.extend(ABSENT if event is None else float(getattr(event, name))
+                       for name in ACTIVE_EVENT_FIELDS)
+        return out
+
+    def write(sim, values):
+        from engine_cycle_sim import IgnitionEvent
+        width = len(ACTIVE_EVENT_FIELDS)
+        sim._active_event.clear()
+        for index, key in enumerate(_cylinders(sim)):
+            chunk = values[index * width:(index + 1) * width]
+            if chunk[0] == chunk[0]:
+                held = dict(zip(ACTIVE_EVENT_FIELDS, chunk))
+                sim._active_event[key] = IgnitionEvent(
+                    cylinder=key, position_key=int(held["position_key"]),
+                    strength=held["strength"], knock=bool(held["knock"]),
+                    knock_intensity=held["knock_intensity"],
+                    misfire=bool(held["misfire"]), preignition=bool(held["preignition"]))
+    return read, write
+
+
+def _air(sim):
+    """The air the machine sits in. The sim builds it on its first step from
+    its own graph; a sim that has not stepped needs it before it can be
+    given one back."""
+    return sim._ensure_air_stack()
+
+
+def _exhaust_chemistry(name: str):
+    def resolve(sim):
+        sim._ensure_exhaust_chemistry()
+        return getattr(sim, name)
+    return resolve
 
 
 def _air_volumes():
@@ -179,7 +279,7 @@ def _air_volumes():
     def read(sim):
         out = []
         for volume in AIR_VOLUMES:
-            target = getattr(getattr(sim, "_air", None), volume, None)
+            target = getattr(_air(sim), volume, None)
             out.extend(float(getattr(target, name, 0.0) or 0.0)
                        for name in AIR_VOLUME_SCALARS)
         return out
@@ -187,7 +287,7 @@ def _air_volumes():
     def write(sim, values):
         cursor = 0
         for volume in AIR_VOLUMES:
-            target = getattr(getattr(sim, "_air", None), volume, None)
+            target = getattr(_air(sim), volume, None)
             for name in AIR_VOLUME_SCALARS:
                 if target is not None and cursor < len(values):
                     setattr(target, name, float(values[cursor]))
@@ -197,14 +297,12 @@ def _air_volumes():
 
 def _air_stack():
     def read(sim):
-        stack = getattr(sim, "_air", None)
+        stack = _air(sim)
         return [float(getattr(stack, name, 0.0) or 0.0)
                 for name in AIR_STACK_SCALARS]
 
     def write(sim, values):
-        stack = getattr(sim, "_air", None)
-        if stack is None:
-            return
+        stack = _air(sim)
         for name, value in zip(AIR_STACK_SCALARS, values):
             setattr(stack, name, float(value))
     return read, write
@@ -233,45 +331,69 @@ def _object_scalars(path: tuple[str, ...], names: tuple[str, ...]):
     return read, write
 
 
+def _nodes(sim) -> list[str]:
+    """The graph's nodes in name order. `_node_ids` is a set of names, and a
+    set of names iterates in a different order in every process."""
+    held = sim._drivetrain.__dict__.get("_node_order")
+    if held is None:
+        held = sim._drivetrain.__dict__["_node_order"] = sorted(sim._drivetrain._node_ids)
+    return held
+
+
 def _net_torque():
     def read(sim):
         table = sim._drivetrain._net_torque
-        return [float(table.get(node, 0.0)) for node in sim._drivetrain._node_ids]
+        return [float(table.get(node, 0.0)) for node in _nodes(sim)]
 
     def write(sim, values):
         table = sim._drivetrain._net_torque
-        for node, value in zip(sim._drivetrain._node_ids, values):
+        for node, value in zip(_nodes(sim), values):
             table[node] = float(value)
     return read, write
 
 
 def _drivetrain_out():
+    """The solver's last published readings. Before the first solve there are
+    none, and the step that reads them falls back to its own defaults."""
     def read(sim):
         out = sim._drivetrain_out or {}
-        return [float(out.get(key, 0.0) or 0.0) for key in DRIVETRAIN_OUT_KEYS]
+        return [_get(out.get(key)) for key in DRIVETRAIN_OUT_KEYS]
 
     def write(sim, values):
         out = sim._drivetrain_out
-        if not isinstance(out, dict):
-            return
         for key, value in zip(DRIVETRAIN_OUT_KEYS, values):
-            if isinstance(out.get(key), bool):
-                continue
-            out[key] = float(value)
+            if value != value:
+                out.pop(key, None)
+            else:
+                out[key] = bool(value) if key == "dyno_locked" else float(value)
+        # the one published reading that is a name: the reserve's own drive
+        if values[0] != values[0]:
+            out.pop("pneumatic_compressor_drive", None)
+        else:
+            out["pneumatic_compressor_drive"] = next(
+                (c.compressor_drive for c in sim._drivetrain.fluid_circuits
+                 if c.kind_class == "high-pressure-liquid-supply"
+                 and c.circuit_identity == "pneumatic-reserve"), "none")
     return read, write
 
 
 def _out_circuit(field: str):
-    """One field of the solve's published per-circuit readings."""
+    """One field of the solve's published per-circuit readings, in the
+    solver's own circuit order."""
     def read(sim):
-        table = (sim._drivetrain_out or {}).get("fluid_circuits") or {}
-        return [float(table[key].get(field, 0.0) or 0.0)
-                for key in sorted(table)]
+        table = sim._drivetrain_out.get("fluid_circuits") or {}
+        return [_get(table.get(c.published_name, {}).get(field))
+                for c in sim._drivetrain.fluid_circuits]
 
     def write(sim, values):
-        table = (sim._drivetrain_out or {}).get("fluid_circuits") or {}
-        for key, value in zip(sorted(table), values):
-            table[key][field] = float(value)
+        circuits = sim._drivetrain.fluid_circuits
+        if any(value != value for value in values[:len(circuits)]):
+            sim._drivetrain_out.pop("fluid_circuits", None)
+            return
+        table = sim._drivetrain_out.setdefault("fluid_circuits", {})
+        for circuit, value in zip(circuits, values):
+            table.setdefault(circuit.published_name,
+                             {"kind_class": circuit.kind_class})[field] = float(value)
     return read, write
 
 
@@ -345,21 +467,19 @@ def _slot_records():
 
 
 def _node_omega():
-    """The torque solver's own shaft speeds, one per graph node.
+    """The torque solver's own shaft speeds, one per graph node, in name order.
 
-    `DrivetrainSolver.omega` is a mapping keyed by node identity, and a
-    mapping has no slot order. `_node_ids` is the solver's own ordering
-    and is what the stride has to be built from -- taking `omega.keys()`
-    instead would make the layout depend on insertion order, which is a
-    different stride on a different day.
+    `DrivetrainSolver.omega` is a mapping keyed by node identity, and
+    neither a mapping nor the solver's set of nodes has a slot order that
+    another process would share.
     """
     def read(sim):
         omega = sim._drivetrain.omega
-        return [float(omega.get(node, 0.0)) for node in sim._drivetrain._node_ids]
+        return [float(omega.get(node, 0.0)) for node in _nodes(sim)]
 
     def write(sim, values):
         omega = sim._drivetrain.omega
-        for node, value in zip(sim._drivetrain._node_ids, values):
+        for node, value in zip(_nodes(sim), values):
             omega[node] = float(value)
     return read, write
 
@@ -392,9 +512,7 @@ def _sim_scalars():
 
     def write(sim, values):
         for name, value in zip(SIM_SCALARS, values):
-            current = getattr(sim, name, 0.0)
-            setattr(sim, name, int(value) if isinstance(current, int)
-                    and not isinstance(current, bool) else float(value))
+            setattr(sim, name, _put(getattr(sim, name, 0.0), value))
     return read, write
 
 
@@ -489,23 +607,115 @@ def _state_scalars():
 
 
 def _state_lists():
-    """The per-cylinder lists, concatenated in declared order."""
+    """The per-cylinder lists, one after another in declared order. A list
+    the sim has not filled yet is absent, and still takes its own slots: a
+    fresh engine has five of them empty, and skipping those would shift
+    every list after them."""
+    def width(sim):
+        arch = getattr(sim.engine, "architecture", None)
+        return max(int(arch.cylinders), 0) if arch is not None else 0
+
     def read(sim):
-        out = []
+        out, count = [], width(sim)
         for name in STATE_LISTS:
-            out.extend(float(v) for v in (getattr(sim.state, name, None) or ()))
+            held = [float(v) for v in getattr(sim.state, name)[:count]]
+            out.extend(held + [ABSENT] * (count - len(held)))
         return out
 
     def write(sim, values):
-        cursor = 0
-        for name in STATE_LISTS:
-            current = getattr(sim.state, name, None)
-            if not current:
-                continue
-            for index in range(len(current)):
-                if cursor < len(values):
-                    current[index] = float(values[cursor])
-                cursor += 1
+        count = width(sim)
+        for index, name in enumerate(STATE_LISTS):
+            chunk = values[index * count:(index + 1) * count]
+            getattr(sim.state, name)[:] = [float(v) for v in chunk if v == v]
+    return read, write
+
+
+def _wear():
+    """The wear ledger, in component name order."""
+    def read(sim):
+        return [float(sim.state.wear[name]) for name in sorted(sim.state.wear)]
+
+    def write(sim, values):
+        for name, value in zip(sorted(sim.state.wear), values):
+            sim.state.wear[name] = float(value)
+    return read, write
+
+
+def _wear_vector_last():
+    """The damage the debris ledger has already debited; None before the first."""
+    def read(sim):
+        from wear_debris import OIL_WETTED_COMPONENTS
+        last = sim._wear_vector_last
+        return ([ABSENT] * len(OIL_WETTED_COMPONENTS) if last is None
+                else [float(v) for v in last])
+
+    def write(sim, values):
+        sim._wear_vector_last = (None if values[0] != values[0]
+                                 else np.array(values, np.float64))
+    return read, write
+
+
+def _crankcase_arrays():
+    """The crankcase's per-cylinder arrays. `apply_ring_wear` keeps the leak
+    the rings were BUILT with the first time it runs; a restored engine has to
+    keep it before its worn rings are put back, or it wears from there."""
+    read, put = _arrays(lambda sim: sim._crankcase_state, CRANKCASE_ARRAYS,
+                        lambda case: max(1, int(case.n_cyl)))
+
+    def write(sim, values):
+        case = sim._crankcase_state
+        if getattr(case, "_built_ring_leak", None) is None:
+            case._built_ring_leak = case.ring_leak.copy()
+        put(sim, values)
+    return read, write
+
+
+def _rev_limiter():
+    def read(sim):
+        return [float(active) for active in sim.ignition._stage_active]
+
+    def write(sim, values):
+        sim.ignition._stage_active = [bool(value) for value in values]
+    return read, write
+
+
+def _fluid_inputs():
+    """What the engine last handed its fluid circuits: a frozen record, so it
+    is replaced whole, as the engine itself does."""
+    def read(sim):
+        inputs = sim._drivetrain.fluid_system.inputs
+        return [_get(getattr(inputs, name)) for name in FLUID_INPUT_SCALARS]
+
+    def write(sim, values):
+        system = sim._drivetrain.fluid_system
+        system.inputs = replace(system.inputs, **{
+            name: _put(getattr(system.inputs, name), value)
+            for name, value in zip(FLUID_INPUT_SCALARS, values)})
+    return read, write
+
+
+def _starters():
+    """Each starting system: its scalars, its phase and its last reading."""
+    width = len(STARTER_SCALARS) + 1 + len(STARTER_READING_SCALARS)
+
+    def read(sim):
+        out = []
+        for system in sim.starter.systems:
+            out.extend(float(getattr(system, name)) for name in STARTER_SCALARS)
+            out.append(float(STARTER_PHASES.index(system.phase)))
+            out.extend(float(getattr(system.reading, name))
+                       for name in STARTER_READING_SCALARS)
+        return out
+
+    def write(sim, values):
+        for index, system in enumerate(sim.starter.systems):
+            chunk = values[index * width:(index + 1) * width]
+            for name, value in zip(STARTER_SCALARS, chunk):
+                setattr(system, name, _put(getattr(system, name), value))
+            system.phase = STARTER_PHASES[int(chunk[len(STARTER_SCALARS)])]
+            for name, value in zip(STARTER_READING_SCALARS,
+                                   chunk[len(STARTER_SCALARS) + 1:]):
+                setattr(system.reading, name, float(value))
     return read, write
 
 
@@ -545,11 +755,14 @@ SOURCES: dict[str, tuple[Callable[[Any], list[float]],
     "cyl_burned_frac": _sim_per_cylinder("_burned_frac"),
     "cyl_flame_radius_m": _sim_per_cylinder("_flame_radius_m"),
     "slot_record": _slot_records(),
+    "cyl_knocked": _sim_per_cylinder("_knocked_this_burn"),
+    "active_event": _active_events(),
     "battery_soc_frac": _battery_soc(),
     "air_volume": _air_volumes(),
     "air_stack": _air_stack(),
     "emitter": _emitters(),
-    "catalyst": _object_scalars(("_catalyst_state",), CATALYST_SCALARS),
+    "catalyst": _fields(_exhaust_chemistry("_catalyst_state"), CATALYST_SCALARS),
+    "occupant": _fields(_exhaust_chemistry("_occupant"), OCCUPANT_SCALARS),
     "electrical_reading": _object_scalars(
         ("electrical", "reading"), ELECTRICAL_READING_SCALARS),
     "net_torque": _net_torque(),
@@ -577,6 +790,26 @@ SOURCES: dict[str, tuple[Callable[[Any], list[float]],
     "sim_scalar": _sim_scalars(),
     "rng_word": _rng_words(),
     "numpy_rng": _numpy_rngs(),
+    **{span: _circuit_field(attribute) for span, attribute, _unit in CIRCUIT_FIELDS},
+    "fluid_input": _fluid_inputs(),
+    "state_flag": _fields(lambda sim: sim.state, STATE_FLAGS),
+    "wear": _wear(),
+    "wear_vector_last": _wear_vector_last(),
+    "debris_scalar": _fields(lambda sim: sim._oil_debris, DEBRIS_SCALARS),
+    "debris_array": _arrays(lambda sim: sim._oil_debris, DEBRIS_ARRAYS,
+                            lambda ledger: len(ledger.fine)),
+    "valve_array": _arrays(lambda sim: sim._valve_state, VALVE_ARRAYS,
+                           lambda valves: len(valves.cylinder)),
+    "valve_flow_factor": _arrays(lambda sim: sim, ("_cyl_valve_factor",),
+                                 lambda sim: len(sim._cyl_valve_factor)),
+    "crankcase_array": _crankcase_arrays(),
+    "ecu_scalar": _fields(lambda sim: sim.ecu, ECU_SCALARS),
+    "rev_limiter_stage": _rev_limiter(),
+    "starter": _starters(),
+    "starter_reading": _fields(lambda sim: sim.starter.reading,
+                               STARTER_READING_SCALARS),
+    "generator_reading": _fields(lambda sim: sim.generator_head.reading,
+                                 GENERATOR_READING_SCALARS),
 }
 
 

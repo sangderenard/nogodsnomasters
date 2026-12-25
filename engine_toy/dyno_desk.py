@@ -16,7 +16,8 @@ from dataclasses import asdict
 
 import connector_bin as cbin
 import lab_instrument as lab
-from dyno_cell_chip import (BUTTONS, CELL, CONTROLS, KNOBS, PER_AXLE, READINGS, READOUT, STOP,  # noqa: F401
+import print_labels
+from dyno_cell_chip import (BUTTONS, CELL, CONTROLS, CRYSTAL, KNOBS, PER_AXLE, READINGS, READOUT, STOP,  # noqa: F401
                             cell_card)
 from light_table_parts import _machine
 from room_parts import _box
@@ -52,6 +53,13 @@ def dyno_console():
                                [(0, 0), (0, .016), (.022, .020), (.026, 0)], "cable-band-red", role="control-button",
                                control_role="dyno-command", setting="stop", control_label="STOP",
                                engine_sim=dict(STOP)))
+    printed = [(name, label, x, .020) for (name, label, *_), x in zip((*KNOBS, *BUTTONS), spots)]
+    printed.append(("stop", "STOP", spots[-1], .034))
+    for name, label, x, below in printed:
+        m.parts.append(print_labels.decal(f"{identity}.{name}_label", label, (x, y - below, face + .0004),
+                                          (1, 0, 0), (0, 0, 1), .0042))
+    m.parts.append(print_labels.decal(f"{identity}.title", "DYNO CELL", (spots[0] - .018, y + .044, face + .0004),
+                                      (1, 0, 0), (0, 0, 1), .009, align="left"))
     part = {name: next(p.identity for p in m.parts if p.attributes.get("control_role") and
                        p.identity in (f"{identity}.knob_{name}", f"{identity}.button_{name}", f"{identity}.{name}"))
             for name in CONTROLS}
@@ -59,18 +67,24 @@ def dyno_console():
     board.identity = f"{identity}.card"
     board.attributes = {"pcb_machine": asdict(cell_card(parts=part)), "dyno_cell": True}
     m.parts.append(board)
+    x, y, z = board.position
+    top = y + board.half_extent_m[1]
+    m.parts.append(_box(f"{board.identity}.Y1", (x - .1055, top, z - .0023), (x - .0945, top + .0035, z + .0023),
+                        "nickel-plate", role="pcb-component", component=CRYSTAL,
+                        timing_crystal={"reference": "Y1", "frequency": CRYSTAL}))
     return m
 
 
-def readout(identity, label, shows, *, width=.29, height=.18):
-    """A monitor on its foot. `shows` says what is meant to be on it; its glass is dark until something draws there."""
+def readout(identity, label, shows, *, pixels, width=.29, height=.18):
+    """A monitor on its foot. `shows` says what is meant to be on it, `pixels` how finely; its glass is dark until
+    something draws there."""
     m = _machine(identity, label, "Monitor on a weighted foot.")
     m.parts.extend((
         _box(f"{identity}.foot", (-.12, 0, -.09), (.12, .012, .09), "blackened_steel"),
         _box(f"{identity}.post", (-.02, .012, -.055), (.02, .20, -.03), "blackened_steel"),
         _box(f"{identity}.case", (-width - .015, .10, -.03), (width + .015, .13 + 2 * height, .012), "black-nylon"),
         _box(f"{identity}.glass", (-width, .115, .012), (width, .115 + 2 * height, .015), "black-nylon",
-             role="monitor-glass", monitor_shows=shows)))
+             role="monitor-glass", monitor_shows=shows, monitor_pixels=list(pixels))))
     return m
 
 
@@ -105,9 +119,10 @@ def placements(x, z):
         Placement("dyno_console", dyno_console(), (x + 1.12, TOP, z + .42)),
         Placement("dyno_readout", readout("dyno-readout", "Dyno readout", {"object": "EngineCycleSim",
                                                                          "readings": list(READINGS),
-                                                                         "per_axle": list(PER_AXLE)}),
+                                                                         "per_axle": list(PER_AXLE)}, pixels=(928, 576)),
                   (x + 1.12, TOP, z + .14)),
-        Placement("desk_terminal", readout("desk-terminal", "Desk terminal", {"terminal": True}, width=.24, height=.15),
+        Placement("desk_terminal", readout("desk-terminal", "Desk terminal", {"terminal": True}, width=.24, height=.15,
+                                           pixels=(960, 600)),
                   (x + LENGTH - .14, TOP, z + 1.23), yaw(-math.pi / 2)),
         Placement("desk_stool", movable_stool(), (x + 1.05, 0, z + 1.02)),
     )

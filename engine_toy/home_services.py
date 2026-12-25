@@ -408,13 +408,55 @@ def available_solar_inputs(document, *, sun_elevation_deg, sun_azimuth_deg, ambi
     return {"pv_available_a":power["delivered_w"]/max(bank_v,1.),"pv_delivered_w":power["delivered_w"]}
 
 
+#: the bedroom floor's rooms with a cable each, by its place in the chase
+UPPER_ROOMS=("bedroom_west","bedroom_east","master_bedroom","master_bath")
+#: the wall between kitchen and living room, and the one that stands on it between the hall and the master bedroom
+CHASE_WALLS=("kitchen_living_portal/frame/stud-wall.","master_entry/frame/stud-wall.")
+
+
+def riser_chase(document):
+    """The widest stud bay that runs through both CHASE_WALLS, clear of their doorways: (x, z from, z to)."""
+    open_z,middle=[(-math.inf,math.inf)],[]
+    for wall in CHASE_WALLS:
+        studs,skin=[],[]
+        for node in document["nodes"]:
+            if not node["identity"].startswith(wall) or "body_half_extent_m" not in node:
+                continue
+            at=np.asarray(node["reference_position"],float)
+            half=np.abs(np.asarray(node.get("box_axes",np.eye(3)),float)).T@np.asarray(node["body_half_extent_m"],float)
+            if half[1]<1.:
+                continue
+            (skin if ".skin_1_" in node["identity"] else studs if ".skin_" not in node["identity"] else []).append(
+                (at[2]-half[2],at[2]+half[2]))
+            if ".skin_" not in node["identity"]:
+                middle.append(at[0])
+        gaps=[]
+        for low,high in skin:                    # a doorway has no skin
+            edges=[low,*sorted(z for lo,hi in studs for z in (lo,hi) if low<z<high),high]
+            gaps+=[(a,b) for a,b in zip(edges,edges[1:]) if not any(lo<(a+b)/2<hi for lo,hi in studs)]
+        open_z=[(max(a,c),min(b,d)) for a,b in open_z for c,d in gaps if min(b,d)>max(a,c)]
+    if not open_z or max(b-a for a,b in open_z)<.2:
+        raise ValueError("No stud bay runs from the crawl space to the attic")
+    low,high=max(open_z,key=lambda bay:bay[1]-bay[0])
+    return float(np.mean(middle)),low,high
+
+
+def upper_route(chase,slot,start,crawl_y,x,wall_z,floor_y,ceiling):
+    """A cable from under the ground floor to a bedroom wall: up the chase, over the ceilings, down inside that wall.
+    `slot` is its own place in the chase, `ceiling` the bedrooms' height."""
+    cx,low,high=chase
+    cz=low+.04+slot*min(.04,(high-low-.08)/6)
+    attic=floor_y+ceiling+.17+slot*.007
+    return [(cx,crawl_y,start[2]),(cx,crawl_y,cz),(cx,attic,cz),(x,attic,cz),(x,attic,wall_z+.40),
+            (x,floor_y+ceiling+.03,wall_z)]
+
+
 def _branch_outlets(document,grade,panels,breakers):
     rooms=document["rooms"]
     outlet_rooms=("photo_studio","dark_studio","kitchen","living_room","bedroom_west",
                   "bedroom_east","master_bedroom","garage","office","vestibule","master_bath","clinical_lab",
                   "exterior")
-    upper={"bedroom_west","bedroom_east","master_bedroom","master_bath"}
-    ridge,_=ridge_datum(document)
+    chase=riser_chase(document) if any(room in rooms for room in UPPER_ROOMS) else None
     placements,connections=[],[]
     for index,name in enumerate(outlet_rooms):
         if name not in rooms and name!="exterior":
@@ -459,13 +501,11 @@ def _branch_outlets(document,grade,panels,breakers):
         path=[anchor,anchor+[.16,-.13,0.],(anchor[0]+.16,track_y,anchor[2]),
               (anchor[0]+.16,track_y,channel_z),(at[0],track_y,channel_z),
               (at[0],at[1]+.10,channel_z),at+[0,.043,0],at]
-        if name in upper:
-            riser_x=at[0]-.38
-            tray_y=ridge[1]+RIDGE_TRAY_Y+index*.0018
-            tray_z=ridge[2]-.026
-            path=[anchor,(anchor[0]+.16,grade-.11,anchor[2]),(riser_x,grade-.11,anchor[2]),
-                  (riser_x,grade-.11,tray_z),(riser_x,tray_y,tray_z),(at[0],tray_y,tray_z),
-                  (at[0],y+2.40,tray_z),(at[0],y+2.40,channel_z),
+        if name in UPPER_ROOMS:
+            slot=UPPER_ROOMS.index(name)
+            crawl_y=grade-.11-slot*.012
+            path=[anchor,(anchor[0]+.16,crawl_y,anchor[2]),
+                  *upper_route(chase,slot,anchor,crawl_y,at[0],channel_z,y,rooms[name]["size_m"][1]),
                   (at[0],at[1]+.10,channel_z),at+[0,.043,0],at]
         if name=="clinical_lab":
             entrance=anchor+[.16,-.13,0.]
@@ -524,7 +564,8 @@ def _network(document,grade):
         "utility-coax","black-nylon","site_and_shared")
     run("coax_feed",demarcation,patch,[demarc,(2.39,grade-.112,2.34),(hub_x,grade-.112,2.34),
         (hub_x,grade-.112,hub[2]),hub],"office-coax","black-nylon","office")
-    ridge,_=ridge_datum(document)
+    chase=riser_chase(document) if any(room in rooms for room in UPPER_ROOMS) else None
+    hub_z=hub[2]-.15                 # inside the office wall
     for index,room in enumerate(("office","photo_studio","dark_studio","clinical_lab","master_bedroom",
                                  "bedroom_west","bedroom_east")):
         if room not in rooms:
@@ -541,16 +582,17 @@ def _network(document,grade):
             part.attributes["home_room"]=room
         machine.parts.extend(jack)
         route_y=grade-.11-index*.008
-        if room in {"master_bedroom","bedroom_west","bedroom_east"}:
-            rz=ridge[2]+.105
-            ry=ridge[1]+RIDGE_TRAY_Y+index*.002
-            riser=x-.40
-            path=[hub,(hub_x,route_y,hub[2]),(riser,route_y,hub[2]),(riser,route_y,rz),
-                  (riser,ry,rz),(x,ry,rz),(x,y+2.26,rz),(x,y+2.26,z),at]
+        inside=z-.09                 # its cable is behind the plaster, its plate on it
+        if room in UPPER_ROOMS:
+            path=[hub,(hub_x,hub[1],hub_z),(hub_x,route_y,hub_z),
+                  *upper_route(chase,4+UPPER_ROOMS.index(room),(hub_x,route_y,hub_z),route_y,x,inside,y,
+                               rooms[room]["size_m"][1]),
+                  (x,at[1],inside),at]
         elif room=="clinical_lab":
             path=floor_service_route(document,hub,at,"data")
         else:
-            path=[hub,(hub_x,route_y,hub[2]),(x,route_y,hub[2]),(x,route_y,z),at]
+            path=[hub,(hub_x,hub[1],hub_z),(hub_x,route_y,hub_z),(x,route_y,hub_z),(x,route_y,inside),
+                  (x,at[1],inside),at]
         run(f"{room}_data",patch,f"{identifier}.jack",path,"ethernet","pvc-pipe-blue",room)
     if "clinical_lab" in rooms:
         x=rooms["clinical_lab"]["at_m"][0]+1.20

@@ -109,6 +109,9 @@ BRIDGE = {
     "bath-tile": {"studio": "ceramic_porcelain", "optical": None, "milspec": None, "em": None},
     "bath-porcelain": {"studio": "white_gloss_paint", "optical": None, "milspec": None, "em": None},
     "technical-opal-emitter": {"studio": "rack_lamp_white", "optical": None, "milspec": None, "em": None},
+    # a lit softbox's front cloth and a lit fresnel's lens: what shines at the set
+    "diffusion-fabric-lit": {"studio": "rack_lamp_white", "optical": None, "milspec": None, "em": None},
+    "fresnel-lens-lit": {"studio": "rack_lamp_white", "optical": None, "milspec": None, "em": None},
     "fluorescent-envelope": {"studio": "rack_lamp_white", "optical": None, "milspec": None, "em": None},
     "sodium-arc-envelope": {"studio": "sodium_arc_envelope", "optical": None, "milspec": None, "em": None},
     "box-blue-pvc": {"studio": "cable_band_blue", "optical": None, "milspec": None, "em": None},

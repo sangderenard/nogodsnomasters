@@ -8,7 +8,7 @@ import re
 
 import numpy as np
 
-from building_parts import studio_house
+from building_parts import studio_house, studio_units
 from engine_mesh import build_engine_mesh_instances
 from house_compute import installed_compute
 from house_blueprint import console_blueprint
@@ -108,6 +108,25 @@ def _panel_role(node):
     return None
 
 
+def studio_lamps(nodes):
+    """The photographic lamps that shine (studio_room_parts.fixture_source): each one's light group and profile, its light
+    at the top of its dial, the level it starts at and that dial: the lamp's own dimmer, or its flash head's POWER knob."""
+    knobs = {}
+    for node in nodes:
+        scope = node["identity"].rpartition("/")[0]
+        if node.get("control_role") == "dimmer":
+            knobs[scope] = node["identity"]
+        elif node.get("law_column") == "power_stops":
+            # "<fixture>/head" beside "<fixture>/modifier", or "<fixture>_head" beside "<fixture>_modifier"
+            knobs[scope.removesuffix("head") + "modifier"] = node["identity"]
+    lamps = []
+    for node in nodes:
+        if dial := node.get("studio_dial"):
+            group = node["identity"].rpartition("/")[0]
+            lamps.append({"group": group, "profile": node["emitter"]["profile"], **dial, "control": knobs[group]})
+    return lamps
+
+
 def _face_controls(nodes, meshes, *, board_controls=None):
     from pcb import placed_panel_controls
     from src.compiler.abstract_ui_machine_page import machine_region_interaction
@@ -115,6 +134,7 @@ def _face_controls(nodes, meshes, *, board_controls=None):
     faces = {}
     if board_controls is None:
         board_controls = placed_panel_controls(nodes)
+    lamps = {lamp["control"]: lamp["group"] for lamp in studio_lamps(nodes)}
     for node in nodes:
         display = node.get("display", {}).get("source")
         owner = node["identity"].rpartition("/")[0]
@@ -170,7 +190,8 @@ def _face_controls(nodes, meshes, *, board_controls=None):
             control["setting"] = node.get("setting") or node.get("law_column") or identity.rsplit("/",1)[-1]
         control["interaction"] = machine_region_interaction(control,owner)
         for key in ("map_control", "blueprint_control", "light_control", "geometry_control", "phong_control",
-                    "hdr_control", "clock_control", "divider_control", "joystick_control", "game_control"):
+                    "hdr_control", "clock_control", "divider_control", "joystick_control", "game_control",
+                    "photo_rack_control"):
             if key in node:
                 control.update(machine=key.removesuffix("_control"), action=node[key])
         if node.get("power_switch"):
@@ -179,6 +200,11 @@ def _face_controls(nodes, meshes, *, board_controls=None):
             control.update(machine="power", action=str(node.get("control_position", "ON")).lower())
         if binding := board_controls.get(identity):
             control.update(machine=binding["firmware"],action=binding["pin"],board_control=binding)
+        if unit := lamps.get(identity):
+            control.update(machine="studio_lights", action=unit)
+        if action := node.get("photo_desk_control"):
+            # wired to its card like the rest, and named for the desk, whose row takes its orders
+            control.update(machine="photo_desk", action=action)
         if pointer := node.get("control_pointer"):
             control["pointer"] = f"{owner}/{pointer}"
         controls.setdefault(owner, []).append(control)
@@ -1107,6 +1133,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 write(board,face_dir/revision)
     plan = plan or HousePlan()
     graph=studio_house(cable_paths=cable_paths,sheet_panels=flat_cuts,rear_draft=draft,plan=plan).build_graph()
+    from print_contrast import legible_inks
+
+    legible_inks(graph["nodes"])
     from aquarium_parts import POND_SECTION_ID, append_aquarium_walk, install_pond_aquarium, pond_aquarium_survey
 
     aquarium_layout=None
@@ -1219,6 +1248,12 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     poses.update(node["identity"] for node in tone_segments)
     poses.update(f"{node['identity'].rpartition('/')[0]}/{node['control_pointer']}"
                  for node in graph["nodes"] if node.get("control_pointer"))
+    # The bright studio's movable equipment keeps its part identities, so each unit can be posed.
+    units = studio_units(graph)
+    poses.update(name for unit in units for name in unit["members"])
+    # and the two floor links a row re-poses between the mains strip and each stand's foot
+    cords = graph.get("studio_cords", [])
+    poses.update(name for cord in cords for link in cord["links"] for name in link)
     shapes={}
     detail_pool = _GeometryPool()
     placements=[]
@@ -1371,6 +1406,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
               "float_count":offset,"sun":graph["outdoor_sun"],
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
     document["units"] = ledger.records
+    document["studio_units"] = units
+    document["studio_cords"] = cords
     import material_physics, studio_materials
     material_physics.check()
     # Every bridge material's physics, for the material library (its render record is its Studio material's).
@@ -1640,6 +1677,15 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         from dyno_cell_chip import export_cell_card
 
         document["dyno_cell"] = {"card": export_cell_card(console,destination)}
+    from photo_desk import panel_screens, survey
+
+    if board := next((node["identity"] for node in graph["nodes"] if node.get("photo_desk")),None):
+        document["photo_desk"] = {"board": board, **survey(graph)}
+    document["panel_screens"] = panel_screens(graph)
+    document["studio_lamps"] = studio_lamps(graph["nodes"])
+    import photo_rack
+    if rack := photo_rack.survey(graph, document["studio_lamps"]):
+        document["photo_rack"] = rack
     from server_parts import export_panel_order_board
     if panel_order := export_panel_order_board(graph["nodes"],destination):
         document["fabricator_panel_order"] = panel_order

@@ -69,6 +69,8 @@ HELD = ("pull", "shift", "saved", "saved_throttle", "saved_brake_nm", "saved_fro
         "throttle_integral", "throttle_was_active", "idle_map_integral")
 
 _CELL: list = []
+#: the last cell at rest that a call gave back as it was handed: its two state pins and its readings
+_REST: list = []
 
 
 def absorber(axle: str):
@@ -101,9 +103,10 @@ def _cell():
     """The chip's own sim object, the engine's span layout and the two absorbers."""
     if not _CELL:
         from engine_abi import engine_graph_abi
+        from engines import get
 
-        sim = _stepped_sim()
-        _CELL[:] = [sim, engine_graph_abi(sim.engine), {axle: absorber(axle) for axle in ("front", "rear")}]
+        abi = engine_graph_abi(get(CELL_ENGINE))     # before the sim: see generator_engine_chip._sim
+        _CELL[:] = [_stepped_sim(), abi, {axle: absorber(axle) for axle in ("front", "rear")}]
     return _CELL
 
 
@@ -192,9 +195,17 @@ def dyno_cell(period_s, target, load, front_load, throttle, throttle_target, gea
     """The cell, one period on."""
     import engine_state
 
+    seconds = float(period_s)
+    if not (math.isfinite(seconds) and seconds >= 0.):
+        raise ValueError("Invalid dyno cell period")
+    pressed = dict(zip(CONTROLS, (target, load, front_load, throttle, throttle_target, gear, start, sync, pull, release,
+                                  stop)))
+    engine, held, touched = bytes(engine), bytes(held), any(pressed.values())
+    if _REST and not touched and _REST[0][:2] == (engine, held):
+        return _REST[0][2], engine, held      # the same cell at rest: nothing in it to unpack, step or pack
     _sim, abi, absorbers = _cell()
-    span = np.frombuffer(bytes(engine), dtype="<f8").copy()
-    kept = np.frombuffer(bytes(held), dtype="<f8")
+    span = np.frombuffer(engine, dtype="<f8").copy()
+    kept = np.frombuffer(held, dtype="<f8")
     if span.size != abi.state_stride or kept.size != len(HELD):
         raise ValueError(f"the dyno cell's state pins hold {span.size} and {kept.size} doubles, "
                          f"not {abi.state_stride} and {len(HELD)}")
@@ -204,20 +215,22 @@ def dyno_cell(period_s, target, load, front_load, throttle, throttle_target, gea
         _hold(sim, kept)
     else:
         sim = _CELL[0] = _new_sim()      # an empty card: the cell as built, its engine stopped
-    seconds = float(period_s)
-    if not (math.isfinite(seconds) and seconds >= 0.):
-        raise ValueError("Invalid dyno cell period")
-    pressed = dict(zip(CONTROLS, (target, load, front_load, throttle, throttle_target, gear, start, sync, pull, release,
-                                  stop)))
     for name in CONTROLS:
         if pressed[name]:
             _press(sim, name)
     turning = sim.state.rpm > 0. or sim.starter.engaged or sim._rear_drum_omega > 0. or sim._front_drum_omega > 0.
-    if seconds > 0. and (turning or sim._dyno_pull_state or sim._quick_shift_state):
+    moving = turning or sim._dyno_pull_state or sim._quick_shift_state
+    if seconds > 0. and moving:
         sim.step(min(seconds, .1))
     out = np.zeros(abi.state_stride, dtype="<f8")
     engine_state.pack(sim, abi, out)
-    return _readout(sim, absorbers).tobytes(), out.tobytes(), _held(sim).tobytes()
+    results = _readout(sim, absorbers).tobytes(), out.tobytes(), _held(sim).tobytes()
+    if not touched and not moving and results[1:] == (engine, held):
+        _REST[:] = [(engine, held, results[0])]
+    return results
+
+
+CRYSTAL = "16 MHz"      # fitted on the card: the reference its timing card counts
 
 
 def cell_card(name: str = "dyno-cell", parts: dict | None = None):
@@ -230,7 +243,8 @@ def cell_card(name: str = "dyno-cell", parts: dict | None = None):
             pcb.Pin("readings", "out", f64(len(READOUT), "dyno readings")),
             pcb.Pin("engine", "state", f64(state_doubles(), "engine state span")),
             pcb.Pin("held", "state", f64(len(HELD), "pull and hold state")))
-    chip = pcb.Chip("cell", "python", pins, source="dyno_cell_chip:dyno_cell")
+    chip = pcb.Chip("cell", "python", pins, source="dyno_cell_chip:dyno_cell",
+                    settings={"xtal": True, "clock": CRYSTAL})
     return pcb.Machine(name, [pcb.Board("card", [chip])],
                        [pcb.Connector(control, f"cell.{control}", part, "panel-control")
                         for control, part in (parts or {}).items()])

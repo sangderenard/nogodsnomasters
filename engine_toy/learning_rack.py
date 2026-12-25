@@ -208,8 +208,9 @@ def learning_rack(*, power_drop=None):
                                   keep_order=True, power_drop=power_drop)
 
 
-def avatar_learning_rack(*, power_drop=None):
-    """Five independent carriers with the same native survival network product."""
+def avatar_learning_rack(*, power_drop=None, switched_on=(1,)):
+    """Five independent carriers with the same native survival network product. `switched_on`: whose rear rockers start ON
+    (HousePlan.network_players)."""
     rows = []
     for index in range(1, 6):
         board = carrier()
@@ -223,6 +224,8 @@ def avatar_learning_rack(*, power_drop=None):
         for part in unit.parts:
             if part.attributes.get("pcb_machine") or part.attributes.get("nn_action"):
                 part.attributes["avatar_identity"]=identity
+        rocker = next(part for part in unit.parts if part.attributes.get("power_switch"))
+        rocker.attributes["control_position"] = "ON" if index in switched_on else "OFF"
         rows.append([(f"avatar-{index}", unit)])
     return crt_bench.racked_bench("avatar-learning-rack", "Avatar learning rack",
                                  "Five independently trainable resident carriers.",

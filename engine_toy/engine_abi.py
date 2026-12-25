@@ -186,9 +186,11 @@ SIM_SCALARS = (
     '_pneumatic_idle_assist_trip_rpm', '_power_ms', '_prev_throttle',
     '_quick_shift_target_gear', '_quick_shift_timer_s', '_rear_drum_omega', '_ring_escalation',
     '_ring_escalation_ticks', '_rpm_rate_per_s', '_surge_timer',
+    '_idle_assist_latched',
     '_time_since_last_ignition_s', '_time_since_start_s', '_torque_ms',
     '_total_crank_deg', '_waste_heat_kw', 'axle_sync', 'brake_load_nm', 'cell_fan_m3_s',
     'clutch_frac', 'dyno_drums', 'electrical_load_frac', 'external_crank_torque_nm',
+    'generator_demand_var', 'generator_demand_w',
     'front_brake_load_nm', 'gear_index', 'hydraulic_flow_frac', 'hydraulic_load_frac',
     'known_accessory_shaft_load_w', 'throttle', 'transfer_front_frac',
 )
@@ -273,6 +275,83 @@ STATE_SCALARS = (
     'spark_energy_frac', 'starter_current_a', 'sump_oil_l',
     'supercharger_drag_nm', 'throttle_plate_angle_deg', 'torque_rms_nm',
     'turbo_spool_frac', 'valve_float_risk',
+    'oil_debris_captured_g', 'oil_soot_frac',
+)
+
+#: The state record's switches. A crank being turned by the starter, a cut
+#: ignition and a stall are state as much as a speed is: an engine restored
+#: without them goes on from the same crank angle as a different machine.
+STATE_FLAGS = (
+    'backfire_flag', 'boiler_failed', 'brake_clutch_locked', 'brakes_lost',
+    'bus_regulating', 'compression_brake_active', 'coupling_locked',
+    'coupling_slipping', 'cranking', 'dyno_pull_complete_flag',
+    'exhaust_valve_held_open', 'expander_drain_cocks_open',
+    'gasholder_flammable_hazard', 'ignition_cut', 'junction_ringing',
+    'knock_flag', 'misfire_flag', 'preignition_flag', 'rev_limiter_active',
+    'spark_lost', 'stalled', 'startable', 'surge_flag', 'valve_float_flag',
+    'wastegate_flutter',
+)
+
+#: A burn in progress, per cylinder (`sim._active_event`, an IgnitionEvent
+#: held until its burn ends). Absent between burns.
+ACTIVE_EVENT_FIELDS = ('position_key', 'strength', 'knock', 'knock_intensity',
+                       'misfire', 'preignition')
+
+#: The engine controller's integrals. The idle governor's is what holds a
+#: generator at its speed.
+ECU_SCALARS = ('_idle_map_integral', '_idle_governor_was_active',
+               '_idle_fuel_integral', '_idle_fuel_governor_was_active',
+               '_knock_retard_deg')
+
+#: Each starting system: whether it is in mesh, for how long, and which
+#: stroke of its own cycle it is in (an index into STARTER_PHASES).
+STARTER_SCALARS = ('engaged', 'timer_s', 'catch_timer_s', 'ring_gear_damage',
+                   'grinding', '_engaged_mismatch', '_flywheel_omega',
+                   '_flywheel_energy_j', '_rope_left_s', '_bar_bump_left_s',
+                   '_bar_reset_left_s')
+STARTER_PHASES = ('', 'winding', 'pulling', 'bumping', 'cranking', 'engaged')
+STARTER_READING_SCALARS = ('assist_torque_nm', 'bus_current_a', 'air_kg_s')
+
+#: What the generator head last delivered and asked of the crank.
+GENERATOR_READING_SCALARS = ('phase_v', 'line_v', 'frequency_hz',
+                             'phase_current_a', 'output_w', 'output_var',
+                             'shaft_w', 'shaft_torque_nm')
+
+#: What came off the engine and where it is now (wear_debris.DebrisLedger);
+#: the two pools are vectors over wear_debris.ELEMENTS.
+DEBRIS_SCALARS = ('entered_g', 'captured_g', 'deposited_g', 'drained_g',
+                  'estimated_g', 'soot_fine_g', 'soot_coarse_g')
+DEBRIS_ARRAYS = ('fine', 'coarse')
+
+#: Per valve (valve_state.ValveState) and per cylinder
+#: (crankcase_state.CrankcaseState): what has aged.
+VALVE_ARRAYS = ('sag', 'shim', 'recession', 'carbon')
+CRANKCASE_ARRAYS = ('film_kg', 'burn_kg_s', 'blowby_kg_s', 'ring_leak',
+                    'valve_leak')
+
+#: The occupant breathing the room's air.
+OCCUPANT_SCALARS = ('cohb_pct', 'exposure_min', 'peak_ppm',
+                    'respiratory_minute_volume_l')
+
+#: What the engine last handed its fluid circuits.
+FLUID_INPUT_SCALARS = (
+    'waste_heat_kw', 'intake_demand_kg_s', 'exhaust_demand_kg_s',
+    'fuel_demand_kg_s', 'exhaust_brake_frac', 'fuel_cooler_target_k',
+    'exhaust_system_restriction_frac', 'pneumatic_compressor_delivered_w',
+    'starting_air_kg_s', 'pneumatic_idle_assist_active',
+    'pneumatic_idle_assist_port_area_m2', 'regulator_map_frac',
+    'fuel_production_kg_s', 'fuel_production_composition_frac',
+)
+
+#: The rest of a FluidCircuit's own state, beside the spans declared by
+#: name below.
+CIRCUIT_FIELDS = (
+    ("circuit_thermostat_open_frac", "thermostat_open_frac", "frac"),
+    ("circuit_composition_frac", "composition_frac", "frac"),
+    ("circuit_valve_open", "valve_open", "flag"),
+    ("circuit_compressor_loaded", "compressor_loaded", "flag"),
+    ("circuit_compressor_running_w", "compressor_running_w", "W"),
+    ("circuit_idle_assist_kg_s", "idle_assist_delivered_kg_s", "kg/s"),
 )
 
 #: The per-cylinder lists, each `n_cyl` long.
@@ -282,7 +361,7 @@ STATE_LISTS = (
 
 #: The crankcase's own two masses, the only sub-object scalars measured
 #: to move during a run.
-CRANKCASE_SCALARS = ('oil_kg', 'case_gas_kg')
+CRANKCASE_SCALARS = ('oil_kg', 'case_gas_kg', 'fuel_in_oil_kg')
 
 #: The bay and the room the machine sits in. Air is state: it holds heat,
 #: oxygen and carbon monoxide between steps, and a restore that leaves it
@@ -330,11 +409,12 @@ ELECTRICAL_READING_SCALARS = (
     'battery_soc_frac', 'load_current_a', 'load_w', 'voltage_v',
 )
 
-#: The solver's last published readings. Numeric entries only: the
-#: mapping also carries booleans and nested dicts, and a span holds
+#: The solver's last published readings. Numeric entries and one switch:
+#: the mapping also carries a name and nested dicts, and a span holds
 #: doubles. Also consumed by the following step, not merely reported.
 DRIVETRAIN_OUT_KEYS = (
     'ac_compressor_load_w', 'alternator_delivered_w', 'auxiliary_injection_delivered_kg_s', 'auxiliary_injection_fill_frac', 'cam_phase_lag_rad', 'cam_timing_slack_frac', 'coolant_flow_lpm', 'coolant_temp_k', 'cooling_fan_flow_m3_s', 'crank_reaction_torque_nm', 'dyno_absorber_omega', 'exhaust_backpressure_frac', 'exhaust_flow_capacity_kg_s', 'exhaust_temp_k', 'friction_heat_w', 'fuel_availability_frac', 'fuel_composition_frac', 'fuel_delivered_kg_s', 'fuel_fill_frac', 'fuel_pump_flow_capacity_kg_s', 'fuel_temp_k', 'intake_charge_temp_k', 'intake_flow_capacity_kg_s', 'intake_manifold_pressure_pa', 'nitrous_delivered_kg_s', 'nitrous_fill_frac', 'oil_flow_lpm', 'oil_pressure_pa', 'oil_temp_k', 'pneumatic_compressor_delivered_w', 'pneumatic_compressor_running_w', 'pneumatic_idle_assist_delivered_kg_s', 'pneumatic_reserve_fill_frac', 'pneumatic_reserve_pressure_pa', 'supercharger_belt_slack_frac',
+    'dyno_locked',
 )
 
 
@@ -426,6 +506,9 @@ def engine_graph_abi(engine, *, lanes: int = 1) -> EngineGraphABI:
     # than split into names whose meaning this file cannot verify.
     add("cyl_flame_radius_m", n_cyl, "m", "the kernel front, mid-burn")
     add("slot_record", n_cyl * 4, "mixed", "state.slot_records, flattened")
+    add("cyl_knocked", n_cyl, "flag", "this burn has already knocked")
+    add("active_event", n_cyl * len(ACTIVE_EVENT_FIELDS), "mixed",
+        "the burn in progress, in ACTIVE_EVENT_FIELDS order")
     add("battery_soc_frac", 1, "frac")
     add("air_volume", len(AIR_VOLUMES) * len(AIR_VOLUME_SCALARS), "mixed",
         "bay then garage, in AIR_VOLUME_SCALARS order")
@@ -458,6 +541,9 @@ def engine_graph_abi(engine, *, lanes: int = 1) -> EngineGraphABI:
     add("circuit_supply_pressure_pa", n_circ, "Pa")
     add("circuit_target_pressure_pa", n_circ, "Pa")
     add("circuit_delivered_flow_kg_s", n_circ, "kg/s")
+    for span_name, _attribute, unit in CIRCUIT_FIELDS:
+        add(span_name, n_circ, unit)
+    add("fluid_input", len(FLUID_INPUT_SCALARS), "mixed")
 
     # ---- per graph node ---------------------------------------------
     add("node_omega", n_node, "rad/s", "the torque solver's own shaft speeds")
@@ -474,6 +560,34 @@ def engine_graph_abi(engine, *, lanes: int = 1) -> EngineGraphABI:
     add("state_list", len(STATE_LISTS) * n_cyl, "mixed",
         "the per-cylinder lists, in STATE_LISTS order")
     add("crankcase_scalar", len(CRANKCASE_SCALARS), "kg")
+    add("state_flag", len(STATE_FLAGS), "flag",
+        "the state record's switches, in STATE_FLAGS order")
+
+    # ---- what has aged, and the controllers ---------------------------
+    if arch is not None:
+        import wear
+        import wear_debris
+        from valve_state import ValveState
+
+        n_valve = len(ValveState.from_engine(engine).cylinder)
+        add("wear", len(wear.new_wear_state(engine)), "frac",
+            "state.wear, in component name order")
+        add("wear_vector_last", len(wear_debris.OIL_WETTED_COMPONENTS), "frac",
+            "the damage the debris ledger has already debited")
+        add("debris_scalar", len(DEBRIS_SCALARS), "g")
+        add("debris_array", len(DEBRIS_ARRAYS) * len(wear_debris.ELEMENTS), "g")
+        add("valve_array", len(VALVE_ARRAYS) * n_valve, "mixed")
+        add("valve_flow_factor", max(n_cyl, 1), "frac")
+        add("crankcase_array", len(CRANKCASE_ARRAYS) * max(n_cyl, 1), "mixed")
+        add("occupant", len(OCCUPANT_SCALARS), "mixed")
+        add("ecu_scalar", len(ECU_SCALARS), "mixed")
+        add("rev_limiter_stage", len(engine.rev_limiter.stages), "flag")
+        add("starter", len(engine.starting_systems or ("",)) * (
+            len(STARTER_SCALARS) + 1 + len(STARTER_READING_SCALARS)), "mixed",
+            "per starting system: STARTER_SCALARS, its phase, its reading")
+        add("starter_reading", len(STARTER_READING_SCALARS), "mixed")
+        if getattr(engine, "generator_head", None) is not None:
+            add("generator_reading", len(GENERATOR_READING_SCALARS), "mixed")
 
     # ---- the sim's own scalars, and its generator --------------------
     add("sim_scalar", len(SIM_SCALARS), "mixed",

@@ -587,6 +587,168 @@ or leave them as dead parts there.
 - The status page drew a kit's count only when its bud's shape changed (fixed `1503218`), and an open page now reloads
   itself when the house serves a newer page (`045b9b6`).
 
+## 2026-12-24, midday: the House regrown on Oracle with every wire, the link that would not come back, shaders folded in (Nodus 513b7c7 to 1a804a5, Turing 8296a50a9, not pushed)
+
+**State now.** House pid 30236, gateway 41264, label `names`, log `studio-game/logs/names-headless-err.log`. Oracle's
+worker runs `1a804a5` (restarted 16:41 UTC). The House kit `6d181328f85e0a13` is at stage 4 (laid there), not handed
+over: Oracle shows 101 canvases, 964 tables, 914 of them running, **387 of 387 inner wires laid** (it was 341). Both
+pages show it. speaktome.dev answers in 0.04-0.08 s with Oracle's worker at about 100% of one core, nice 19.
+**Never send a second `{"do":"hand"}` for this kit**: on a laid kit that hands the work over and pauses the House here.
+
+**Why 46 wires found "a table at its end is not here" (fixed, `a8653fe`).** A table's label holds 63 characters
+(`GP_CanvasModuleDesc::label[64]`). 27 tables of the House have longer names that share those 63 with another table of
+their canvas (`...blueprint-projector.structure_integrity.board` and `.../packet_returns`, the eight
+`...body route clinical_lab/resident_rack/...` tables). A kit's plan named tables by label, so those places were
+ambiguous on the other side. A place's segment may now be `@<identity>` (the whole name, `module_identity`), and a
+kit writes that wherever a table has one. `kit_test` has two such tables. Both sides need the build.
+
+**Why Oracle stayed off the page for an hour and a half after only its worker restarted (fixed on both sides).** A
+keyed UDP end said hello to the broker for 15 s, gave up, paused up to 30 s, and tried again. The broker kept the
+abandoned attempt's slot and introduced the other end to it when that one came. With both ends on the same 45 s
+period and their 15 s windows not overlapping, each was introduced to the other's dead attempt every time (the
+broker's `pairs` rose every 45 s, Oracle's capture showed 30 packets out and 1 in per cycle). It ended only when the
+phases drifted.
+- Nodus `1a804a5`: the 15 s limit runs from the introduction (the punch). Before it, a side says hello until its
+  rendezvous expires (`UdpTarget::expires_at`, 240 s for a keyed end), then redials. `link_udp_test` `waits()`.
+- Turing `8296a50a9`: the broker introduces a waiting side only if it was heard within four hellos (2 s).
+  `tests/test_link_broker.py`, run with `srv/python/python.exe` (it needs `cryptography`).
+- Proof: Oracle's worker restarted alone at 16:41:03 UTC, on the page at 16:41:23. The home house ran the old link
+  code at that moment, so one fixed side is enough. My broker (port 47710, background task of this session) runs the
+  fixed file. The service's own broker on 47702 was not restarted and has the old rule until it is.
+
+**Planting the whole House stops the house for about 70 s (found, not fixed).** `nodus_headless_plant_canvas_kit`
+reads the House row's saved state with the workers held, which is a full save of the tree (36 s, the same as
+"House saved in 36 s" at every restart), and it asks twice (once for the size). The graph page said "timed out", the
+gateway's job said `failed: timed out` although the kit was planted, and both UDP links died (30 s of silence) and
+came back by themselves. Two things to do: read the state once, and find why a save of this tree takes 36 s.
+
+**The packer no longer spins** (`a8653fe`): its orders port is an "any" port (`kPortEmptyAny`), so its Free worker
+sleeps until an order waits or a part has room. Measured on the house: 0 runs in a reading where it had 590 million.
+
+**A paused table parks the Free workers of the canvases under it** (`a8653fe`,
+`nodus_headless_free_workers_running`, `canvas_row_test` `pause_case`). They start again at that canvas's next tick.
+Not yet shown on Oracle with a lifted kit.
+- Found while testing it, not a defect of the parking: a scheduled table with no loopback whose lossless output cable
+  is full still runs, and the scalar it could not write is dropped (`gp_edge_publish` after `pop_value`). A paused
+  reader fills its writer's cable in as many ticks as it has slots. Tables that must not lose what they wrote need
+  `stack_loopback`, where an Output row refuses and carries.
+
+**Shader selector folded in.** Four branches `claude/phong-shader-selector` merged twice (Nodus `513b7c7` then
+fast-forward to `c7022e0`, spectral-analyzer `50a4523`, Turing `7f16efcf2`, workspace `10f006c`). Compiles with no
+change. `phong_raster_test <package> <out.f32> --view ex ey ez dx dy dz fov shader marks w h` (`35a784b`) draws one
+picture; with no option and a package folder that holds `live_base.frag.glsl` it also draws base and cartoon and
+fails if either equals Studio's. Seen at eye (0,4,9): base keeps the brown wall now; cartoon is clean at 1280x720
+apart from one hard arc across the floor, and at 320x180 its floor breaks into large curved blobs. The shader session
+has the tool and the test package (`scratchpad/livepkg`) to iterate GLSL without a build. **The running house has the
+old package and old PhongStack column sizes: the SHADER, LAYERS and MARKS knobs do nothing there until a package
+re-lay and a fresh house, which is a full lay and needs the owner's OK.**
+- `video_routing_test` fails at its line 83 (no PhongWorkState after the second request). It fails the same with the
+  board files from before the merge. Not fixed.
+
+**Sessions running in parallel** (all in `C:\dev\Powershell`, through the checkout system, none builds):
+chip-rows-turing (compile the 15 Python rows' callables with Turing), tensor-levels (contract levels the library can
+strip under stress), grounds-power-dyno (soil outside, power card, HAL switch, dyno desk), fast-base-shader (the live
+shaders). python-callout-link is idle and waits for the owner's choice of lane.
+
+**Next, in the owner's order:** quiet tables switched off here and left running on Oracle (a mask per instance and a
+coordinator; the clone is already there, so a group needs only its boundary wires moved to roots and the clone's own
+wires at that boundary unplugged, `NodusCableContract::plugged`); hand over with items waiting and measure the delay
+through Oracle; link state and reason on the graph page; the drawing pass.
+
+**After that (Nodus `75da3e4`, committed, `kit_test` passes beside the house, not in the running house or on Oracle):**
+the kit code reads a row's saved state once (`gp_canvas_row_state_take`), which should halve the planting stop. The
+36 s itself is not explained yet. What is known: a canvas row's state is made by `CanvasRow::snapshot()`
+(`canvas_row.cpp`), which saves the canvas it holds to a file in the temporary folder with its `.modules` folder,
+reads both back and deletes them, and that happens again at every level of nesting. The House's file is 94 MB with
+145,000 `MODULE_CLASS_FIELD` / `MODULE_OBJECT_FIELD` lines and 2,207 `ROW_STATE_BYTES` records. Measure before
+changing anything: time `snapshot()` per canvas.
+
+**Modal** was started in its own session (modal-worker) at the owner's word: build a worker in a Modal container,
+find which transport reaches home, join as a third sphere, CPU then GPU. It may not store this PC's keys on Modal or
+leave anything running without the owner's OK.
+
+## 2026-12-24, afternoon: everything unfinished in one list; twin duty
+
+**The list.** `engine_toy/bulletin/unfinished-2026-12-24.md` (outer `6e3c2f9`) holds every open item: this session's own
+in Part 1, and 246 gathered from the continuation documents and experience reports in Part 2 (21 marked "may be done";
+Part 2 is not checked against the code). An item leaves it only when done and checked, or when the owner drops it.
+
+**Twin duty** (owner: "figure out the twin coordination for sharing duty by isolation and by doubling up"). Design:
+`nodus/docs/TWIN_DUTY.md`. A table carried whole and laid on another instance is a twin; each of its tables has a duty:
+here, there or both.
+
+Built and committed, Nodus `1003231`; kit_test 0 failures on this PC:
+- **Duty by isolation, for tables with no traffic across their boundary.** `nodus_headless_kit_duty` names the tables the
+  other instance runs (a table that holds a canvas stands for all under it; none = the whole copy stands stopped there).
+  The planter sends order `kDutyKit`; the worker asks its canvas (hook `StandKit`), which stops every other table of the
+  kit that holds no canvas. It refuses, changing nothing, when a table named is not there or was laid stopped for rows
+  or wires that machine lacks. `nodus_headless_settle_kit_duty` then stops the named tables here, only after the other
+  side has answered. Link lost or canvas loaded: they run here again (`duty_home`).
+- Gateway: `POST /api/graph/kit` `{"do":"duty","kit","link","tables":[[canvas,table],..]}` and `{"do":"settle",..}`.
+- A kit laid from nothing runs whole there, so its duty is sent again after any re-lay.
+
+Not built: roots for a group whose boundary carries traffic (the "twin kit" in the design); doubling up (split and join
+at a group's ports, the work shift's proof and route rule moved to ports); the coordinator row on the hub; key frames
+for copies that keep state; duty shown on the graph page. Not tested: duty coming home on a lost link.
+
+**On the running pair, 18:00 UTC** (house on `1003231`, label `duty`, gateway 59588, house 47460; Oracle on `1fea67f`):
+- The House copy on Oracle with duty none: 843 tables stopped and 100 canvases not ticked. Oracle's worker went from
+  about 215% of one processor to 7%. Stopping the tables alone had changed nothing: every canvas was still handed 200
+  ticks a second and each ticked canvas wakes its own scheduler thread (97 `ThreadManager::run_loop` and 66 pool
+  threads, seen with gdb). `1fea67f` stops a canvas-holding table when nothing under it runs. It was not the link.
+- After a worker restart the house laid the copy again in about a minute (rows cached there) and sent its duty again
+  by itself.
+- Trial: garage, office, private garden and west courtyard (26 tables, measured: nothing in or across them) ran on
+  Oracle and stood stopped here; asked and settled in under a second each way; then brought home. House tick rate
+  53.4 and 53.6 a second with them away, 52.5 after: a gain no larger than the noise of single 12 s samples.
+- Measured with `quiet.py` (scratch, a reading of `/api/graph`): 71 outermost parts of the House had nothing cross
+  their boundary in 1,971 ticks and cost 11.9 ms a tick together. The large ones are busy inside: blueprint machine
+  5.6 ms (580 tables), lab VCR 1.1 ms, the three power boards 2.1 ms, solar 0.4 ms. Whether those may leave is the
+  owner's call: a table can do work outside the graph that no cable shows.
+- The house here does not have `1fea67f` yet (a stopped room's canvases are still ticked here); next rebuild.
+- `a24f4b5`: `canvas_abi.h` needed `stddef.h` for GCC (from `75da3e4`).
+
+**Shader round 3** merged (spectral-analyzer `78f6cab`, GLSL only). My earlier sheet converted live-shader pictures
+twice; `f32png.py` in the scratch folder now takes the shader number and leaves live pictures as they are.
+
+**Sessions.** `tensor-levels`: Nodus branch `claude/tensor-library-levels` (`e25becf`, `cb4df9a`: levels and a time
+budget per program), syntax-checked only, not merged or built; it asks the owner whether the batch slot goes from 10
+to 12 words and whether level and budget go on the graph policy. `grounds-power-dyno` and `chip-rows-turing` and
+`modal-worker`: working, no report read yet.
+
+**Disk.** C: about 3 GB free. The largest growth found: session checkouts under `srv/state/content/checkouts/17`
+(14 of them between 420 and 840 MB), this session's scratch folder 1.2 GB. Nothing deleted.
+
+## 2026-12-24, 18:20 UTC: Modal on the page, lamp shadows built, Python rows 4 of 15
+
+**Running now.** House restarted 12:17 local with label `lamps` (gateway 60980, house 14940), Nodus `d50c749`:
+twin duty with `1fea67f`, the lamp-shadow renderer, the Modal branch. kit, fuse, canvas tests 0 failures.
+`phong_raster_test` did not relink in that build only because its exe was open; the 12:07 exe has the lamp code.
+After the restart Oracle's copy was told its duty again by itself and stands at 7% of one processor.
+
+**Modal.** `start-house.ps1` has a `$modal` line: links `modal` (prefix `nodus-modal`) and `modalrows`, a hub offer and
+`--view-graph modal:2000:Modal`. Modal needs links of its own: a link holds one peer and the broker pairs one host
+with one dialer for a name. Both pages listed a peer "Modal" with 14 tables beside Oracle within a minute of the
+restart. The Modal session (`modal-worker`, Nodus `tools/modal/nodus_worker.py`) proved the build there (x86-64,
+g++ 13.3) and the UDP hole punch; its CPU and short T4 runs and its report are still to come. No law library exists
+for x86-64 Linux, so rows only.
+
+**Lamp shadows for the live shaders** (owner asked the shader session): Nodus `ea41317`, spectral-analyzer `cbac23c`,
+merged and built. Rack view 640x360, each with its load, one sample: base 2267 ms, base with SHADOWS FULL 3653 ms,
+Studio with FULL 3043 ms. Not on the running house's knobs until a full lay.
+
+**Python rows** (`chip-rows-turing`, turing branch `python-rows-compiled`, head `fd7f5ec60`, not merged): 4 of 15
+descriptors compile and are built for windows-amd64 and linux-arm64 (`energy_strategy.strategy`, the three
+`fab_chips.printer_wifi_frame`); the ARM files are not run. Two compiler lacks stop the rest:
+1. dataclass instances that store into themselves (a pinned, deliberate refusal: `_class_schema_from_ast`,
+   `tests/test_class_construction_refusals.py`). Every engine_toy object the rows reach is one. Needs its own
+   compiler session; the app refused to start it on a turn the owner did not begin, so the owner must ask again.
+2. bytes read as words (`struct.pack`, `iter_unpack`, `np.frombuffer`, `tobytes`). The rows session has this now.
+Three rows cannot compile by what they are: the fabricator pickup (a module-global job controller and server), the
+studio sampled visibility (a scene read from disk), the bridge (HTTP).
+
+**Not merged:** Nodus `claude/tensor-library-levels` (9 commits behind, unbuilt), waiting on the owner's two answers.
+
 ## What the next full lay needs from the four prepared pieces (2026-12-24)
 
 Written on branch `claude/house-next-lay` in two checkouts: the workspace (`engine_toy`) and Nodus
@@ -729,3 +891,173 @@ changes: `tests/test_engine_state_span.py`, `tests/test_cycle_engine_snapshot.py
 and the walk, plant stair and enclosed-house tests of `tests/test_room_parts.py`. Three other tests of that file
 fail on subjects neither `fa96309` nor this branch touches (no `sync` raceway edges; `freight_lift` counted as a
 garden link; the plant stub to the day tank), judged by reading the commits.
+
+## 2026-12-24 night: the house can be cloned; what fusing by itself needs; one object list (Nodus ecfef20, not pushed)
+
+**A running house copies itself.** `POST /api/graph/kit {"do":"copy","name":"..","child":true,"as_built":true}` (this PC only;
+hook `CopyInstance`), `{"do":"copies"}` says how far. Done on the live house: 18 s, 1,018 tables, 185 libraries used as
+built, its own process, seen on the status page. The copy's fixed ports are moved by 1000 (host `--port-shift`, or
+`NODUS_PORT_SHIFT` for any Nodus process: a lay beside a running house needs it for the programmer's 47711). It needed
+`tcp_byte_stream` rebuilt with the new listener; `start-house.ps1 -RowLibrary` gave it to the house once and its save keeps it.
+A copy's page: `house_remote.py <copy.canvas> --ports <data-ports.json with every port + 1000> --port 8777`. There is no
+request to end a copy yet: a child ends with the house, or stop its process. With a copy AND a lay running the live house
+fell from 59 to about 47 ticks a second.
+
+**Fusing by itself (asked for, not built).** One metered snapshot of the live house with nobody playing: 777 of 1,012 tables
+can be fused, 133 of those are on a wire between canvases, 34 of 1,199 cables carried anything, and `graph_cluster::found_in`
+proposes no group at quiet >= 0.5. `found_in` still leaves out every table on a wire, though fusing takes such wires now. So:
+let the finder follow wires; look for groups while people play, not at rest; plant the kit in this instance, hand over, time
+both, keep only what is faster (two boards fused measured no faster in `fuse_test`), and keep the choice for the next start.
+
+**One object list** (owner: keep together): the text adventure, the Dungeon Master, choosing an object from a list and going to
+it, and a scrolling still-photo view of a rack face for working on it, its photos shot in the house's Bright Studio by the old
+machine-page method. `hal_navigation` knows rooms only; `ObjectJourneyRequest` needs a recorded picture and a direction.
+HAL's rear switch starts off, and the text side refuses `go` while it is off.
+
+## 2026-12-25 morning: the live house fuses itself; the gold shell; the photo desk begun (Nodus 7f7130e, not pushed)
+
+**Live since 03:55.** The keeper row `nodus.fuse.keeper` (table "fuses itself") waits for a quiet graph, plans, compiles at low
+priority, times before and after, keeps or undoes. First run on the live house: 721 tables as one row, 73.80 ms of processor a
+tick against 99.01, 60 ticks a second both ways; a second group of 66 was no gain and was taken apart again. In the clone, saved
+and started again: the same unit came back in seconds from its library, nothing compiled. Key to movement: clone 25 ms, public
+address 45 ms. A setting changed on a sleeping table takes the unit apart first; the keeper makes it again (0.4 s, no compile).
+On and off: the graph page with nothing selected (this PC only), or `POST /api/graph/kit {"do":"itself","on":false}`; a unit by
+hand: `{"do":"unfuse","table":[canvas,table]}`. The head's F9 view draws the shell but has no switch yet.
+Part of the first saving is tables running less often, not cheaper runs. A group that was no gain ends the keeper's search, so
+smaller groups after it are not looked at.
+A save with the unit in it is about 165 MB, steady from save to save. A save now waits up to 10 s for a scanner to let go of the
+file; before, one try, and the save was lost.
+Oracle runs the same build (all six `fuse_test` parts pass on ARM). Tests passed here: fuse, kit, row travel, row replace,
+instance copy, the scheduler, the head's graph view, four page tests.
+
+**Switched off by hand on the live house** (contract editor, reversible): four cards that nothing feeds, `structure_planner.board`
+and the roof's sun, season and moon cards: 28.3 packets a tick became 21.8. What the old shell fed them
+(`studio_property_scene.cpp` `proposal_status`, `step_weather`) has still to be wired.
+
+**Photo desk in Bright Studio (begun).** A `WalkEdit::pose` order already moves any part with its own pose number, body and
+picture. Being added: pose numbers for the studio's stands, lights, stage and cameras (`studio_set`, `light_pose` lines of the
+package) and lamps whose light follows their stand (`phong_raster.cpp`). Then the desk's server row, which works out where the
+machine, camera and lights go and publishes those orders. For the dials: `dimmer_law.py` / `hot_light_rows.py` (a four-channel
+dimmer pack and tungsten head) and the sync distributor (`sync_rows.py`) exist and were never placed in the house; the light board
+takes a gain a lamp on `light_in:11`. The two key lights' focus knobs are wired to nothing.
+
+## 2026-12-25, before the photo house was laid: everything the photo desk needs (Nodus 459802c to 0c3b6ac, Turing 99df0cea4 to the room commit, workspace ea7269e to a6f9836, not pushed)
+
+None of this is in the running house yet; it comes with `lit-photo-house` / `studio-house-photo-native.canvas`.
+
+**The desk.** Row `photo_desk` (server and screen on the small desk in Bright Studio; buttons: rack, machine, side, find, place,
+shoot, all, clear) plans where the machine, camera, table and key lights stand and publishes `WalkEdit::pose` orders. The
+photograph is of a *second drawing* of the machine: the real one never leaves its rack. The renderer row takes the order on pins
+49/50, one picture, lit by the studio's lamps only (`PhotoOrder::studio` box). Pictures go to row `photo_album` (own Free table),
+which writes `<home>/photos/<name>.<side>.png` with name, title, side, place, metres per pixel and camera distance as PNG text.
+
+**Lamps.** The eight photographic heads shine; row `studio_lights` gives each an intensity dial (seven stops, 1/32 to 1), times its
+circuit's level. Each is plugged into a strip on the wall receptacle (`engine_toy/studio_cords.py`). A floor cord is two posed runs
+(`studio_cord` lines) and pays out to where its stand goes. The lamps moved from the breaker `studio-lighting` to the
+receptacle's, at the house's 45 W a lamp; the heads' own ratings add up to 3200 W, too much for one 15 A circuit, so a real
+second circuit is owed before those figures are booked.
+
+**Monitors** name their source (`panel_screen`): the desk's screen and the dyno console are drawn by the renderer (pins 51-58).
+**Viewfinder**: E or stepping away leaves it; wheel is the lens, I the aperture, O the focus, Shift reverses.
+
+**The graphics card.** Windows gives OpenGL to the card of the primary monitor, here the AMD chip inside the processor: the live
+house draws there, and whole-house test pictures reset that chip many times on 12-25. `NODUS_FAST_GL` (on by default) exports the
+two driver hints from the program file, which moves its OpenGL to the RTX 3060. In force for a program once it is rebuilt and
+restarted. The head (`studio_shell`) does not have it.
+
+**One object list.** The package's `photo_subject` lines (every machine side with controls, every rack) now end with the room they
+are worked from. The pather takes "the object with this number" as a journey (`ObjectJourneyRequest::object`), the gateway serves
+the list at `/api/objects` and the album, with each control's place in each picture, at `/api/photos`.
+- Recorded play: a text line on the page: `look`, `go <room or machine>`, `examine <machine>` (its photograph and controls), `list`.
+  It walks door by door with the ordinary journeys, so recorded ones are reused.
+- Live play: V opens the work view, the photographs of the rack in front, scrolled. A click on a control turns the player to it and
+  uses it in one input, so reach and obstruction are decided by the house as for any press.
+- Still to do: the same in the head (`studio_shell`), and tying the verbs to the Dungeon Master's map (turing
+  `docs/LIVING_DATA_STATIC_DM_API.md`).
+
+## 2026-12-25 afternoon: machine photographs, the map's places, the photo rack (Nodus aa0ccf9 to 367a784, Turing 71c70e934, workspace 604bcbf to 04034f0; none of it pushed)
+
+**Running in the house `full10`** (house pid 41440, package `lit-full-house`, canvas `studio-house-full-native.canvas`):
+- *The path map fills itself at start.* The thinned map has 389 places; the house takes each one's 2048x1024 panorama itself
+  (`actor-house/vcr/places`), all 389 in a few minutes at 50 to 58 ticks a second. Two faults were in the way: the path tables waited
+  for ports nobody feeds (`build_walk.cpp`), and the recorder's machine `lab-vcr.main` ran only when a frame arrived, so nobody
+  looked whether an encoder had finished (`build_cables.cpp`, now Free on its own frame clock with every input on skip).
+- *The photo rack* (`engine_toy/photo_rack.py`, row `photo_sync`): sync distributor with its card and crystal, and an eight-switch
+  power unit, at the west wall of Bright Studio. A photo order goes through it: shutter, lamps, picture, answer.
+- *ALL on the photo desk* photographs everything on the object list, one after another: 326 pictures in about four minutes, pressed
+  once from a browser player. `/api/photos` serves them and the page's work view (R) shows them with every control clickable.
+
+**Written, tested, not running yet** (comes with the next lay):
+- Legends in readable ink (`engine_toy/print_contrast.py`): 5,000 white prints on bare aluminium become black.
+- A front for the 23 machines whose controls and sockets are all at the back (`photo_subjects`).
+- Sharp shadows on stills: the rack's 25 indicator lamps had pushed the studio over 48 lamps, and every lamp got the coarsest map.
+- A Python row's bytes port carries a table field of any number type (`src/python_row_tool.cpp`). The dyno desk's card had never run a
+  turn in the house: its chip was refused on every tick ("missing or incompatible table input engine").
+
+**The tuner is off and stays off.** Owner, 12-25: "the tune can work on a clone or entirely different thing i asked for a specific
+conversation about it because it's all noise until we properly make the gnn intelligence ourselves". `start-house.ps1` starts it only
+with `-Tuner`. The subject belongs to the conversation "Graph network and network timing from first principles"; nothing is tried on
+the running house.
+
+**Elsewhere:** soil packing (loose fill at the basement walls, dug soil lands loose) is with the grounds session; the fifteen Python
+rows (native, then with call-outs, else as they are) are with the chip-rows session. The house as a map for the Dungeon Master is
+served at `/api/objects/map` (`tools/house_objects.py` `living_map`), but no world has been registered with the service yet.
+
+### Later the same afternoon (Nodus 367a784 to 03da3ed, Turing to the shadow commit, workspace to the dyno labels; none pushed)
+
+Everything listed above as "written, not running yet" is running, in the house laid at 14:12 (`full13`, same package and canvas names).
+
+- *Machine photographs*: 353 pictures, taken with one press of ALL. Black legends on aluminium, white on dark; every machine has a
+  front. Shadows: the studio's lamps get the fine maps, indicator lamps the coarse ones (`capture_hdr`), and the nine shadow samples
+  are weighted by a quadratic B-spline (`studioCompareDepth`), at the same cost, in live play too.
+- *The dyno console works*: START and STOP were pressed from a browser player. Its card takes 2.8 ms a turn at rest and 13 ms with the
+  engine running (Engine Sim is still Python there). Its keys now have printed names. Aim at the front of a key: from beside the stool
+  the base of it is 2 cm off.
+- *Walking to a machine* ends at the nearest place that can be reached, beside a chair if one is in the way
+  (`pather.h standing_places`, `first_destination`). It used to take the shortest walk to any place with a view, which for the dyno
+  console was outside the control room.
+- *The house keeps itself fused*: a unit stays unless it is worse by more than `slack` (5 percent); off the tick it stays when the
+  ticks gain more than the processor pays. Measured: 823 tables as one row, 25.9 ms of processor a tick instead of 38.9; off the tick
+  55.9 ticks a second instead of 46.4, the unit once a tick at 7.5 ms. The numbers can be set live:
+  `POST /api/graph/kit {"do":"itself","on":true,"set":{"slack":5}}`.
+- *"The journey ended without a recording"*: Windows refused the recorder a file's final name for a moment and the journey was lost.
+  It now tries again for up to a second and says so in the log if it still cannot (`vcr_capture.cpp give_name`).
+- *Oracle* runs its worker on b44c266 and has rejoined; graph_peer_test and pather_test pass there.
+- *Dungeon Master*: the house's map registers unchanged in a local copy of its service (`living_data_static.StaticWorlds`) and answers
+  about rooms and machines in both layers. Registering it on the live service needs an account for the house: the owner's decision.
+
+Open: machine screens are dark in the browser's live view (they show in the head and in recorded play); a pane that is not looked at
+stops drawing, so a recorded walk waits there; the VCR's format legend is half behind its knob.
+
+- *Soil packing* (`claude/house-next-lay`) is merged in all three repositories (workspace 2e5b2d3, nodus 0bcee92, turing 53d2c55a3).
+  `pond_ground_dig_test` 0 failures, soil packing and strata tests 22 passed. (Written before it was laid: see the next section.) **The next property export
+  compiles the law `excavation_water_press` with Turing: do not run `export-only.sh` before the owner has said yes to that compile.**
+  An export was started at 14:15 without that yes and stopped within half a minute; nothing was compiled. The move of the lab VCR's
+  legend (1d48259) comes with the same export. Nothing in the house sends wheel or wall presses yet (grounds-power-dyno has that).
+- *Python rows*: 3 of 15 are native, none works with call-outs, 12 stay Python (`python-rows-compiled` fd1af59bd). Not in Nodus yet:
+  the native ones are to be compared with Python first, and call-out libraries must take Python's lock.
+
+### 2026-12-25 17:00: the soil packs in the running house; Python rows are cached builds (Nodus bb886a0, Turing 01fdefabd; not pushed)
+
+- *The owner's word*: Python rows are "cached builds that leave the python as the informational authority"; the compiler work goes on;
+  graph timing (`claude/timing-withdraws` and the gnn-timing session) is quarantined until it proves something: not merged, not pushed,
+  not run on the live house; the rest is merged and taken to the isolated checkouts.
+- *Laid and running* since 16:53 (house label full15). The package has `ground_soil` 3, `ground_backfill` 1, `ground_press_law` 1.
+  The compiled `excavation_water_press` agrees with `soil_press()` on 50,673 values (worst 2.2e-07 relative, `water_on_l`).
+  All 43 drawn cables lie exactly where they lay before. One journey was made; digging and packing have not been tried by hand in it.
+  Nothing presses the soil in play yet: the Room Edit wall press row is grounds-power-dyno's next piece.
+- *A fault that came with the merge*: `for material, soil in ...` in `machine_studio_property_target.py` overwrote the garden's `soil`,
+  which the irrigation line reads later, and the package failed; `relay.sh` then laid the old package. Fixed in 01fdefabd; `relay.sh`
+  now stops when the package fails.
+- *Native Python rows*: `energy_strategy` and the two printers' `fab_chips` run compiled in the house, same bits as Python.
+  Today any new Turing commit sends them back to Python: rebuild them last. python-rows is changing that to the compiler modules that
+  took part (`PieceCompilerRecord`).
+- *After a compiler change* the first package run rebuilds the avatar circulation law: 939 s, against about 130 s otherwise.
+- *After a new package* the house works out its path map again on a quarter of the cores (6 threads, about 4 minutes) and takes its 340
+  places again. The keeper measured fusing meanwhile, so its figures of this start (157 and 140 ms of processor a tick) are not
+  comparable with the earlier 25.9 and 38.9.
+- *"Archive GL replay did not produce an exact resident source"* appears since the package changed. Probably older recordings being
+  refined against a package that is not theirs, which `ReplayCursor` refuses; not proven, the message does not carry the status.
+- *Oracle* runs its worker on bb886a0, has rejoined, graph_peer_test 0 failures. Moved forward to the merged line: the checkouts
+  python-row-order, modal-worker, phong-shader-selector (both), tensor-library-levels, python-callout-fixes. row-compiler-gaps takes it
+  at its own safe point.
