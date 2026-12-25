@@ -68,6 +68,8 @@ class HousePlan:
     garden_programmer: str = "wall"
     garden_slots: int = 20
     garden_cards: tuple = (1,)
+    # The network players in the lab's avatar rack (1 to 5) whose rear rockers start ON; the others start OFF.
+    network_players: tuple = (1,)
 
     def __post_init__(self):
         for key,minimum in (("kitchen_width",3.23),("living_width",4.65),("stair_width",1.32),
@@ -142,6 +144,8 @@ class HousePlan:
             raise ValueError("A garden card needs a slot in the programmer")
         if len(set(self.garden_cards)) != len(self.garden_cards):
             raise ValueError("Only one garden card fits in each slot")
+        if any(type(i) is not int or not 1 <= i <= 5 for i in self.network_players):
+            raise ValueError("The avatar rack holds network players 1 to 5")
         for x, z, radius, rise, *shape in self.terrain_brushes:
             if not all(isfinite(value) for value in (x, z, radius, rise)) or radius <= 0:
                 raise ValueError("A terrain brush needs a finite position, positive radius and signed rise")

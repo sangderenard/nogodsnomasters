@@ -683,7 +683,8 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
     if plan.finish_basement:
         basement=(
             *basement_program(entry_x,basement_x,garage_x+garage_width,HOUSE_BACK,HOUSE_FRONT,CUTAWAY_HEIGHT,
-                              garage_width,lab_front=lab_face,sectioned=sectioned,sheet_panels=sheet_panels),
+                              garage_width,lab_front=lab_face,sectioned=sectioned,sheet_panels=sheet_panels,
+                              network_players=plan.network_players),
             Placement("rumpus_entry",party_wall("rumpus-entry",HOUSE_FRONT-HOUSE_BACK,CUTAWAY_HEIGHT,
                       1.76-HOUSE_BACK,open_deg=30 if sectioned else 0,finishes=white),(entry_x,0,HOUSE_BACK)),
             Placement("clinical_entry",party_wall("clinical-entry",LAB_ENTRY_WALL+2.16,CUTAWAY_HEIGHT,
