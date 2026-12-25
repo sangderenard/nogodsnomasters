@@ -1028,3 +1028,11 @@ Everything listed above as "written, not running yet" is running, in the house l
 
 Open: machine screens are dark in the browser's live view (they show in the head and in recorded play); a pane that is not looked at
 stops drawing, so a recorded walk waits there; the VCR's format legend is half behind its knob.
+
+- *Soil packing* (`claude/house-next-lay`) is merged in all three repositories (workspace 2e5b2d3, nodus 0bcee92, turing 53d2c55a3).
+  `pond_ground_dig_test` 0 failures, soil packing and strata tests 22 passed. It is NOT in the running house. **The next property export
+  compiles the law `excavation_water_press` with Turing: do not run `export-only.sh` before the owner has said yes to that compile.**
+  An export was started at 14:15 without that yes and stopped within half a minute; nothing was compiled. The move of the lab VCR's
+  legend (1d48259) comes with the same export. Nothing in the house sends wheel or wall presses yet (grounds-power-dyno has that).
+- *Python rows*: 3 of 15 are native, none works with call-outs, 12 stay Python (`python-rows-compiled` fd1af59bd). Not in Nodus yet:
+  the native ones are to be compared with Python first, and call-out libraries must take Python's lock.
