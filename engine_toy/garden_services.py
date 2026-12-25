@@ -157,6 +157,14 @@ def roof_weather_station(roof, grade):
                              [(x+side*.60,floor,z-1.77),(x+side*.60,floor+.90,z-1.77),
                               (x+side*.60,floor+.90,z+.03),(x+side*.60,floor,z+.03)],
                              .024,"galvanized-steel",role="platform-guard"))
+        # mesh under the tubes, from the deck up: the sides, and the front either side of the ladder
+        machine.parts.append(_box(f"roof-weather-station.guard_mesh_{side}",(x+side*.60-.005,floor,z-1.80),
+                                  (x+side*.60+.005,floor+.93,z+.06),"steel-mesh",role="platform-guard"))
+        a,b=sorted((x+side*.40,x+side*.60))
+        machine.parts.append(_box(f"roof-weather-station.guard_mesh_front_{side}",(a,floor,z-1.80),
+                                  (b,floor+.93,z-1.79),"steel-mesh",role="platform-guard"))
+    machine.parts.append(_box("roof-weather-station.guard_mesh_rear",(x-.60,floor,z+.05),(x+.60,floor+.93,z+.06),
+                              "steel-mesh",role="platform-guard"))
     for index,rung in enumerate(np.arange(grade+.26,floor+.03,.29)):
         machine.parts.append(cbin._tube(f"roof-weather-station.rung_{index}",[(x-.37,rung,ladder_z),(x+.37,rung,ladder_z)],
                              .018,"black-nylon",role="service-ladder-rung"))

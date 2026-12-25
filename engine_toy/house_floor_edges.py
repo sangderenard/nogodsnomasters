@@ -53,6 +53,10 @@ def _surfaces(walk):
         if link["kind"] == "stair":
             for surface in link["treads"]:
                 yield link["id"], surface["part"], np.asarray(surface["polygon_m"], float)
+        for surface in link.get("lift", {}).get("leaf_surfaces", ()):
+            yield link["id"], surface["part"], np.asarray(surface["polygon_m"], float)
+    for surface in walk.get("pond_floor", ()):
+        yield "pond", surface["part"], np.asarray(surface["polygon_m"], float)
     for surface in walk.get("terrain_surfaces", ()):
         yield "terrain", surface["part"], np.asarray(surface["polygon_m"], float)
 

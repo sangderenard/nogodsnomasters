@@ -314,6 +314,17 @@ def _pond(machine,x,z):
         cbin._lathe("garden.pond.water",(x,-.073,z),axis,[(0,0),(0,1.86),(.022,1.86),(.022,0)],
                     "garden-water",segments=56,role="pond-water",fluid="water",fluid_volume_l=2100.),
     ))
+    # What a walker stands on round the water: the concrete rim out to the turf, and a step down on the basin's
+    # sloping side. The round basin is drawn above; these are its walk surfaces, four strips and four across the corners.
+    for name,top,strip,corner in (("rim",-.017,(1.76,2.18,2.18),(1.80,2.50,.75)),
+                                      ("step",-.137,(1.55,1.86,.95),(1.55,1.88,.80))):
+        for i in range(4):
+            u,v=(1,0,-1,0)[i],(0,1,0,-1)[i]
+            for kind,a,b,half,(p,q) in (("strip",*strip,(u,v)),("corner",*corner,((u-v)*2**-.5,(u+v)*2**-.5))):
+                r=(a+b)/2
+                machine.parts.append(cbin._box(f"garden.pond.{name}_{kind}_{i}",(x+r*p,top-.01,z+r*q),
+                    ((b-a)/2,.01,half),((p,0,q),(0,1,0),(-q,0,p)),"reference-gray",role="pond-step",
+                    render_primitive=False,garden_zone="pond"))
     from dataclasses import asdict
     from blueprint_machine import fiber_port
     from garden_services import timing_button

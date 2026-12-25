@@ -28,6 +28,7 @@ from power_room_parts import (
     power_room,
 )
 from room_parts import _box
+from studio_service_parts import install_services, photo_cords
 from studio_room_parts import (
     DARK_BACK, DARK_DEPTH, DARK_FRONT, DARK_WIDTH, LANDING_WIDTH, dark_studio, fixture_source,
     floor_opening, party_wall, product_stage, stairs_and_landing, straight_flight, studio_flash,
@@ -114,7 +115,9 @@ def basement_rooms(*, door_open_deg=78.0, cable_paths=None, stair_access=False, 
                          for key, value in source["lamp_feed"].items()} if source.get("lamp_feed") else None
             if stair_access:
                 removed.add("shell/cutaway-shell.return_right")
-            if studio_service:
+            sleeve = studio_service and photo_cords(f"{name}/contents/{n['identity']}" for n in nodes
+                                                    if n["identity"] not in removed)
+            if sleeve:
                 removed.add("shell/cutaway-shell.studio_ceiling")
             for side in ("left","right"):
                 removed.update(n["identity"] for n in nodes
@@ -162,7 +165,7 @@ def basement_rooms(*, door_open_deg=78.0, cable_paths=None, stair_access=False, 
                                         (2.56, CUTAWAY_HEIGHT-.035, 2.74)))
             placements.append(Placement("technical_pendant",technical_pendant(work_mode=technical_work),
                                         (3.07,CUTAWAY_HEIGHT,1.48)))
-            if studio_service:
+            if sleeve:
                 ceiling = _machine("equipment-ceiling","Equipment ceiling","Slab with an aligned service sleeve.")
                 floor_opening(ceiling,"section",(0,width,CUTAWAY_HEIGHT,CUTAWAY_HEIGHT+.11,-.115,CUTAWAY_DEPTH),
                               PHOTO_SLEEVE,"white-stucco")
@@ -207,6 +210,15 @@ def rear_yard():
 
     for prefix,y0,y1,material in (("soil",-.104,-.025,"yard-subsoil"),("turf",-.025,0,"yard-turf")):
         _hub_stack_openings(m,prefix,width,y0,y1,-.11,CUTAWAY_DEPTH,material)
+    # the court's turf is the generator room's roof: floor of the path the court opens on
+    for part in m.parts:
+        if part.identity.startswith("rear-yard.turf_"):
+            part.attributes["garden_zone"]="front_path"
+    # a flange round each pipe that comes up through it, over the turf's hole
+    for i,(x,z) in enumerate(HUB_STACKS):
+        x-=CUTAWAY_LEFT
+        slab(f"pipe_collar_{i}",(x-.075,-.004,z-.075),(x+.075,.004,z+.075),"galvanized-steel")
+        m.parts[-1].attributes.update(role="pipe-collar",garden_zone="front_path")
     utility_court(m,width)
     return m
 
@@ -912,11 +924,15 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
            for key in ("fabricator_rack",)} if plan.finish_basement else {}
     if omitted & {"generator", "equipment"}:
         omitted.add("basement_services")
+    basement = tuple(basement_rooms(door_open_deg=door_open_deg,cable_paths=cable_paths,stair_access=stair,
+                                    studio_service=together,technical_work=technical_work,lab_racks=racks,
+                                    rear_draft=rear_draft))
+    sleeve = together and photo_cords(f"{p.name}/{node['identity']}" for p in basement
+                                      for node in p.machine.document["nodes"])
     placements = (
-        *basement_rooms(door_open_deg=door_open_deg,cable_paths=cable_paths,stair_access=stair,
-                        studio_service=together,technical_work=technical_work,lab_racks=racks,rear_draft=rear_draft),
+        *basement,
         Placement("yard", rear_yard(), (CUTAWAY_LEFT,GRADE,0)),
-        Placement("photo_studio",photo_studio(east_wall=not dark,studio_service=together,inset_panel=utilities,
+        Placement("photo_studio",photo_studio(east_wall=not dark,studio_service=sleeve,inset_panel=utilities,
                                              front_extension=front_extension,back=DARK_BACK if dark else 0.),
                   (CUTAWAY_DIVIDER,GRADE,0)),
         Placement("dark_studio",dark_studio(STUDIO_HEIGHT,SIGNAL_SLEEVE,east_wall=not stair,west_shared=photo,west_open=photo,
@@ -965,8 +981,6 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
          "plane_z_m":HOUSE_FRONT+plan.vestibule_depth-plan.clip_depth_m
              if sectioned and plan.clip_depth_m is not None else None,
          "service_layers":list(plan.service_layers)}
-    from studio_service_parts import install_services
-
     install_services(building.document, photo=together, signal=dark and "equipment" not in omitted,
                      lab_signal=bool(racks))
     from blueprint_machine import install_fiber, install_projection_cable

@@ -111,6 +111,39 @@ def test_house_makes_every_room_it_has_and_mates_every_service():
     assert not ({e["raceway"] for e in sync} & {e["raceway"] for e in power})
 
 
+@pytest.mark.parametrize("cabinet", (False, True))
+def test_the_photo_sleeve_is_cut_in_both_slabs_only_for_the_cabinets_cords(monkeypatch, cabinet):
+    """The hole's middle, in plan, is slab in the bright studio's floor and in the equipment room's ceiling unless the
+    photo cabinet is placed to send cords up through it."""
+    import power_room_parts
+    from building_parts import CUTAWAY_DIVIDER, CUTAWAY_HEIGHT, GRADE, PHOTO_SLEEVE, studio_cutaway
+    from photo_cabinet import photo_cabinet
+
+    if cabinet:
+        racks = power_room_parts._room_racks
+        monkeypatch.setattr(power_room_parts, "_room_racks",
+                            lambda **options: [*racks(**options), ("photo_cabinet", photo_cabinet())])
+    nodes = studio_cutaway().document["nodes"]
+    a, b, c, d = PHOTO_SLEEVE
+    x, z = CUTAWAY_DIVIDER + (a+b)/2, (c+d)/2
+
+    def slab_at(y, prefixes):
+        """The slab's parts, and how many of them stand at the sleeve's middle."""
+        parts = [n for n in nodes if n["identity"].startswith(prefixes) and n.get("body_half_extent_m")]
+        return len(parts), sum(all(abs(p-q) < h for p, q, h in zip((x, y, z), n["reference_position"],
+                                                                   n["body_half_extent_m"])) for n in parts)
+    floor, over = slab_at(GRADE-.08, ("photo_studio/shell/photo-studio-shell.deck_left",
+                                      "photo_studio/shell/photo-studio-shell.deck_right",
+                                      "photo_studio/shell/photo-studio-shell.deck_rear",
+                                      "photo_studio/shell/photo-studio-shell.deck_front") if cabinet
+                          else "photo_studio/shell/photo-studio-shell.deck")
+    ceiling, above = slab_at(CUTAWAY_HEIGHT+.05, "equipment/ceiling/" if cabinet else
+                             "equipment/contents/shell/cutaway-shell.studio_ceiling")
+    assert (ceiling, above) == ((4, 0) if cabinet else (1, 1))
+    assert floor >= (4 if cabinet else 1) and over == (0 if cabinet else 1)
+    assert any(n["identity"].startswith("studio_services/") for n in nodes) or not cabinet
+
+
 def test_pvc_bore_and_atmospheric_vent_use_the_engine_fluid_circuits():
     from drivetrain_graph import DrivetrainSolver, FluidCircuitInputs
     from pvc_parts import drain_and_vent
