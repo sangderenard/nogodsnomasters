@@ -1002,3 +1002,29 @@ the running house.
 **Elsewhere:** soil packing (loose fill at the basement walls, dug soil lands loose) is with the grounds session; the fifteen Python
 rows (native, then with call-outs, else as they are) are with the chip-rows session. The house as a map for the Dungeon Master is
 served at `/api/objects/map` (`tools/house_objects.py` `living_map`), but no world has been registered with the service yet.
+
+### Later the same afternoon (Nodus 367a784 to 03da3ed, Turing to the shadow commit, workspace to the dyno labels; none pushed)
+
+Everything listed above as "written, not running yet" is running, in the house laid at 14:12 (`full13`, same package and canvas names).
+
+- *Machine photographs*: 353 pictures, taken with one press of ALL. Black legends on aluminium, white on dark; every machine has a
+  front. Shadows: the studio's lamps get the fine maps, indicator lamps the coarse ones (`capture_hdr`), and the nine shadow samples
+  are weighted by a quadratic B-spline (`studioCompareDepth`), at the same cost, in live play too.
+- *The dyno console works*: START and STOP were pressed from a browser player. Its card takes 2.8 ms a turn at rest and 13 ms with the
+  engine running (Engine Sim is still Python there). Its keys now have printed names. Aim at the front of a key: from beside the stool
+  the base of it is 2 cm off.
+- *Walking to a machine* ends at the nearest place that can be reached, beside a chair if one is in the way
+  (`pather.h standing_places`, `first_destination`). It used to take the shortest walk to any place with a view, which for the dyno
+  console was outside the control room.
+- *The house keeps itself fused*: a unit stays unless it is worse by more than `slack` (5 percent); off the tick it stays when the
+  ticks gain more than the processor pays. Measured: 823 tables as one row, 25.9 ms of processor a tick instead of 38.9; off the tick
+  55.9 ticks a second instead of 46.4, the unit once a tick at 7.5 ms. The numbers can be set live:
+  `POST /api/graph/kit {"do":"itself","on":true,"set":{"slack":5}}`.
+- *"The journey ended without a recording"*: Windows refused the recorder a file's final name for a moment and the journey was lost.
+  It now tries again for up to a second and says so in the log if it still cannot (`vcr_capture.cpp give_name`).
+- *Oracle* runs its worker on b44c266 and has rejoined; graph_peer_test and pather_test pass there.
+- *Dungeon Master*: the house's map registers unchanged in a local copy of its service (`living_data_static.StaticWorlds`) and answers
+  about rooms and machines in both layers. Registering it on the live service needs an account for the house: the owner's decision.
+
+Open: machine screens are dark in the browser's live view (they show in the head and in recorded play); a pane that is not looked at
+stops drawing, so a recorded walk waits there; the VCR's format legend is half behind its knob.
