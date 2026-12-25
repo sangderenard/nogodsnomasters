@@ -85,11 +85,11 @@ def fixture_source(machine, role, *, profile, power, cone):
     return machine
 
 
-def studio_flash(role, channel, at, rotation, *, size, depth, power, stand=None):
+def studio_flash(role, channel, at, rotation, *, size, depth, power, stand=None, power_stops=-2):
     """A monolight and gridded speed-ring modifier aimed in one fixture frame."""
     modifier = softbox(size=size, depth=depth, grid_cell=.075, grid_depth=.060, studio_light=channel)
     fixture_source(modifier, role, profile="xenon_flash", power=power, cone=(.93,.48))
-    placements = [Placement("head", monolight(studio_light=channel, power_stops=-2), (0,0,0)),
+    placements = [Placement("head", monolight(studio_light=channel, power_stops=power_stops), (0,0,0)),
                   Placement("modifier", modifier, (0,0,0))]
     graph = compose(placements)
     graph.update(identity=role, label=role.replace("_"," "), automation=False)

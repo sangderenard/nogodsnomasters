@@ -211,14 +211,40 @@ def rear_yard():
     return m
 
 
+# Where the photo set stands: (x, z) on the room's floor, z from the rear wall.
+# CLOSE is the set as it fits the 4.48 m deep room on its own.  OPEN is the same
+# set in the house's 10.4 m room, laid out by the Marble Studio's own rule
+# (marble_light_placement.js, marble_room.js): the subject 3.1/7.1 of the way
+# up the room, the keys 25 degrees either side of the camera and well out in
+# front, the kickers 45 degrees behind, the background light on the floor behind
+# the stage climbing the wall.  Yaw is each light's bearing to the subject.
+# `throw` is what the longer distances ask of the lights: the keys' lens towards
+# spot, and the flashes a stop up.
+STUDIO_SETS = {
+    "close": {"stage":(3.12,1.60),"camera":(3.12,3.29),"oblique":(4.39,2.94,44),
+              "key_left":(1.19,2.26,109),"key_right":(5.08,2.26,-109),"fill":(4.85,1.10,-54),
+              "kicker_left":(1.61,.57,66),"kicker_right":(4.60,.57,-66),
+              "background":(1.45,1.27,133,11),"background_mast":.94,"background_y":1.135,
+              "sweep":(1.70,4.50),"sweep_run":1.56,"overhead":.16,
+              "key_tilt":-13,"key_flood":.57,"flash_stops":-2,"key_y":1.963},
+    "open": {"stage":(3.12,4.46),"camera":(3.12,7.96),"oblique":(4.99,6.40,44),
+             "key_left":(1.60,7.72,155),"key_right":(4.64,7.72,-155),"fill":(1.10,6.60,137),
+             "kicker_left":(1.17,2.51,45),"kicker_right":(5.07,2.51,-45),
+             "background":(3.12,2.56,180,29),"background_mast":.32,"background_y":.515,
+             "sweep":(1.345,4.895),"sweep_run":3.95,"overhead":.16,
+             "key_tilt":-13,"key_flood":.20,"flash_stops":-1,"key_y":2.10},
+}
+
+
 def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, front_extension=None, back=0.):
     """Room-local Marble Studio equipment, with room dimensions in metres.
 
     `back` is the rear wall's datum (0, or negative to run the room further
-    back); the set stands against that wall, so the room's extra depth opens
-    in front of the camera."""
+    back).  With a front extension the set is spread over the whole room
+    (STUDIO_SETS["open"]); without one it is the close set."""
     width = CUTAWAY_RIGHT - CUTAWAY_DIVIDER
     depth, height = CUTAWAY_DEPTH, STUDIO_HEIGHT
+    stand = STUDIO_SETS["close" if front_extension is None else "open"]
     shell = _machine("photo-studio-shell", "Photo studio shell", "Studio deck and enclosing plaster walls.")
 
     def slab(name, low, high, material, **attributes):
@@ -282,19 +308,24 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
         slab("extension_fascia", (-.092,-.16,extension_front),
              (extension_width,-.045,extension_front+.016), "white-stucco", cutaway_hidden=True)
         add_bay_window(shell,"front",extension_width,extension_front,height,cutaway_hidden=True)
-    slab("sweep", (1.70,0,.018), (4.50,2.57,.043), "studio-sweep")
-    slab("sweep_floor", (1.70,.002,.035), (4.50,.004,1.56), "studio-sweep")
+    paper_left,paper_right = stand["sweep"]
+    slab("sweep", (paper_left,0,back+.018), (paper_right,2.57,back+.043), "studio-sweep")
+    slab("sweep_floor", (paper_left,.002,back+.035), (paper_right,.004,back+stand["sweep_run"]), "studio-sweep")
+    stage_x,stage_z = stand["stage"]
+    camera_x,camera_z = stand["camera"]
+    oblique_x,oblique_z,oblique_yaw = stand["oblique"]
+    stops = stand["flash_stops"]
     placements = [
         Placement("shell", shell, (0,0,0)),
-        Placement("product_stage", product_stage(), (3.12,0,1.60)),
-        Placement("camera_tripod",tripod_light_stand(mast_height_m=1.27,unit_m=.18),(3.12,0,3.29)),
-        Placement("studio_camera",studio_camera_head(),(3.12,1.397,3.29)),
-        Placement("oblique_tripod",tripod_light_stand(mast_height_m=1.46,unit_m=.18),(4.39,0,2.94)),
-        Placement("oblique_camera",studio_camera_head(),(4.39,1.587,2.94),yaw(math.radians(44))),
+        Placement("product_stage", product_stage(), (stage_x,0,stage_z)),
+        Placement("camera_tripod",tripod_light_stand(mast_height_m=1.27,unit_m=.18),(camera_x,0,camera_z)),
+        Placement("studio_camera",studio_camera_head(),(camera_x,1.397,camera_z)),
+        Placement("oblique_tripod",tripod_light_stand(mast_height_m=1.46,unit_m=.18),(oblique_x,0,oblique_z)),
+        Placement("oblique_camera",studio_camera_head(),(oblique_x,1.587,oblique_z),yaw(math.radians(oblique_yaw))),
         Placement("branch_receptacle", in_wall_branch(separation=box_spacing), (box_x,outlet_height,0)),
         Placement("ceiling_fixture", hung_head(modifier="softbox", studio_light=6, power_stops=-1.0,
                                               size=(1.50,.96), grid_cell=.09, depth=.34),
-                  (3.12,height-.068,1.76)),
+                  (stage_x,height-.068,stage_z+stand["overhead"])),
     ]
     if front_extension is not None:
         from curtain_parts import curtain
@@ -302,32 +333,37 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
         extension_width, extension_front = front_extension
         placements.append(Placement("bay_curtain",curtain(extension_width-.78,height-.74),
                                     (extension_width/2,height-.23,extension_front-.43)))
-    for name, x, z, angle in (("key_left", 1.19, 2.26, 109), ("key_right", 5.08, 2.26, -109)):
-        fixture = fresnel(tilt_deg=-13, flood=.57)
-        placements.extend((Placement(f"{name}_stand", tripod_light_stand(mast_height_m=1.77,unit_m=.27),
-                                     (x,0,z)), Placement(name, fixture, (x,1.963,z), yaw(math.radians(angle)))))
-    monolight_at = (4.85,1.62,1.10)
-    rotation = yaw(math.radians(-54))
+    key_y = stand["key_y"]
+    for name in ("key_left", "key_right"):
+        x, z, angle = stand[name]
+        fixture = fresnel(tilt_deg=stand["key_tilt"], flood=stand["key_flood"])
+        placements.extend((Placement(f"{name}_stand", tripod_light_stand(mast_height_m=key_y-.193,unit_m=.27),
+                                     (x,0,z)), Placement(name, fixture, (x,key_y,z), yaw(math.radians(angle)))))
+    fill_x, fill_z, fill_yaw = stand["fill"]
+    monolight_at = (fill_x,1.62,fill_z)
+    rotation = yaw(math.radians(fill_yaw))
     placements.extend((
-        Placement("fill_stand", tripod_light_stand(mast_height_m=1.46,unit_m=.24), (4.85,0,1.10)),
-        Placement("fill_head", monolight(studio_light=8,power_stops=-2), monolight_at, rotation),
+        Placement("fill_stand", tripod_light_stand(mast_height_m=1.46,unit_m=.24), (fill_x,0,fill_z)),
+        Placement("fill_head", monolight(studio_light=8,power_stops=stops), monolight_at, rotation),
         Placement("fill_modifier", softbox(size=(.75,.52),depth=.24,grid_cell=.095,studio_light=8),
                   monolight_at, rotation),
     ))
-    for name, channel, x, angle in (("kicker_left",2,1.61,66),("kicker_right",3,4.60,-66)):
-        placements.extend(studio_flash(name,channel,(x,1.72,.57),yaw(math.radians(angle)),
-                                       size=(.34,.81),depth=.25,power=.22,stand=1.55))
-    spot = fixture_source(fresnel(tilt_deg=11,flood=.32),"background",profile="tungsten_2800k",power=.33,cone=(.99,.82))
-    placements.extend((Placement("background_stand",tripod_light_stand(mast_height_m=.94,unit_m=.21),(1.45,0,1.27)),
-                       Placement("background",spot,(1.45,1.135,1.27),yaw(math.radians(133)))))
+    for name, channel in (("kicker_left",2),("kicker_right",3)):
+        x, z, angle = stand[name]
+        placements.extend(studio_flash(name,channel,(x,1.72,z),yaw(math.radians(angle)),
+                                       size=(.34,.81),depth=.25,power=.22,stand=1.55,power_stops=stops))
+    spot_x, spot_z, spot_yaw, spot_tilt = stand["background"]
+    spot = fixture_source(fresnel(tilt_deg=spot_tilt,flood=.32),"background",profile="tungsten_2800k",power=.33,cone=(.99,.82))
+    placements.extend((Placement("background_stand",tripod_light_stand(mast_height_m=stand["background_mast"],unit_m=.21),(spot_x,0,spot_z)),
+                       Placement("background",spot,(spot_x,stand["background_y"],spot_z),yaw(math.radians(spot_yaw)))))
     up = ((1,0,0),(0,0,1),(0,-1,0))
-    placements.extend(studio_flash("underlight",10,(3.12,.34,1.60),up,size=(1.02,1.98),depth=.42,power=.22))
+    placements.extend(studio_flash("underlight",10,(stage_x,.34,stage_z),up,size=(1.02,1.98),depth=.42,power=.22))
     pedestal = _machine("underlight-stand","Under-table light cradle","Short support below the glazing.")
     pedestal.parts.append(_box("underlight-stand.base",(-.17,0,-.16),(.17,.045,.16),"black_anodize"))
     pedestal.parts.append(_box("underlight-stand.post",(-.024,.045,-.030),(.024,.24,.030),"aluminium"))
-    placements.append(Placement("underlight_support",pedestal,(3.12,0,1.60)))
-    # The set stands against the rear wall wherever it is; the shell and the
-    # bay's curtain stay where they were built.
+    placements.append(Placement("underlight_support",pedestal,(stage_x,0,stage_z)))
+    # The set is measured from the rear wall; the shell and the bay's curtain
+    # stay where they were built.
     placements = [p if p.name in ("shell", "bay_curtain") else
                   replace(p, at_m=(p.at_m[0], p.at_m[1], p.at_m[2]+back)) for p in placements]
     return _assembled("marble-photo-studio", "Marble Studio photo room", compose(placements),
