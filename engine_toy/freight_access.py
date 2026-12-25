@@ -279,19 +279,23 @@ def freight_elevator(*, car_up=False):
     # at grade: the frame and the two diamond-plate leaves, hinged on the shaft's long sides, flat while the car is down
     frame = _machine("freight-elevator-doors", "Sidewalk doors", "Two diamond-plate leaves in a curbed steel frame.")
     _c(frame, "frame", (sx0 - .10, GRADE - .05, sz1 - .10), (sx0, GRADE + .02, sz0 + .10),
-       "galvanized-steel", role="door-frame")
+       "galvanized-steel", role="door-frame", garden_zone="private_garden")
     _c(frame, "frame_east", (sx1, GRADE - .05, sz1 - .10), (sx1 + .10, GRADE + .02, sz0 + .10),
-       "galvanized-steel", role="door-frame")
+       "galvanized-steel", role="door-frame", garden_zone="private_garden")
     _c(frame, "frame_rear", (sx0, GRADE - .05, sz1 - .10), (sx1, GRADE + .02, sz1),
-       "galvanized-steel", role="door-frame")
+       "galvanized-steel", role="door-frame", garden_zone="private_garden")
+    # the front sill's two ends, beside the landing threshold
+    for side, a, b in (("w", sx0, cx0), ("e", cx1, sx1)):
+        _c(frame, f"frame_front_{side}", (a, GRADE - .05, sz0), (b, GRADE, sz0 + .10),
+           "galvanized-steel", role="door-frame", garden_zone="private_garden")
     half = (sx1 - sx0) / 2
     for side in (-1, 1):
         hinge_x = sx0 if side < 0 else sx1
         if car_up:
             lo, hi = (hinge_x - .02, GRADE, sz1), (hinge_x + .02, GRADE + half, sz0)
         else:
-            lo, hi = ((sx0, GRADE, sz1), (sx0 + half - .01, GRADE + .02, sz0)) if side < 0 else \
-                     ((sx1 - half + .01, GRADE, sz1), (sx1, GRADE + .02, sz0))
+            lo, hi = ((sx0, GRADE, sz1), (sx0 + half, GRADE + .02, sz0)) if side < 0 else \
+                     ((sx1 - half, GRADE, sz1), (sx1, GRADE + .02, sz0))
         frame.parts.append(_box(f"freight-elevator-doors.leaf_{'w' if side < 0 else 'e'}", lo, hi, "galvanized-steel",
                                 role="sidewalk-door", sidewalk_door={"hinge_x_m": hinge_x, "opened_by": "bow iron",
                                                                      "rated_kg_m2": 1500}))

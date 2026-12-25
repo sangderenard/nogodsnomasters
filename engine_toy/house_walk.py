@@ -85,7 +85,7 @@ FREIGHT_THRESHOLDS=(
     ("freight_stair_door","freight_hall","plant_stair_bottom","freight_hall/stair_door/frame/","freight_hall/stair_door/door/"),
 )
 STATIC_PARTS=(
-    "stairwell/structure/","stairwell/flight/","bedroom_stairwell/shell/",
+    "stairwell/structure/","stairwell/flight/","bedroom_stairwell/shell/","solar/roof-weather-station.guard_mesh_",
     "bedroom_stairwell/flight/","bedroom_gallery/","foundation_and_yard/",
     "photo_studio/shell/","dark_studio/shell/","bathroom/shell/","bathroom/fixtures/",
     "kitchen/shell/","living_room/shell/","bedroom_west/shell/","bedroom_east/shell/",
@@ -172,12 +172,12 @@ def _collision_boxes(nodes):
                 or not (name.startswith(STATIC_PARTS) or role in
                         {"door-leaf","door-panel","opening-frame","room-wall","exterior-wall","garden-wall","gate-post",
                          "lab-structural-deck","sculpture-plinth","arbor-post","arbor-girder","arbor-rafter","arbor-lath",
-                         "yard-bin","garden-tool-rack","pv-service-platform","wheelbarrow-tub"}
+                         "yard-bin","garden-tool-rack","pv-service-platform","wheelbarrow-tub","sidewalk-door"}
                         or node.get("house_item") or node.get("edited_terrain"))):
             continue
         yield {"part":name,"center_m":node["reference_position"],"half_extent_m":half,
                "axes":node.get("box_axes",np.eye(3).tolist()),
-               "moves":role in {"door-leaf","door-panel"},"role":role,
+               "moves":role in {"door-leaf","door-panel","sidewalk-door"},"role":role,
                "material":node.get("physical_material",node.get("material")),"item":node.get("house_item")}
     # The tripod feet and modifiers stay visible. Walking contact follows
     # the narrow mast with a reduced player margin so the gaps remain usable.
@@ -377,6 +377,8 @@ def house_walk(graph):
               "stations":[hall_prefix+"bottom_station",door_prefix+"top_station",hall_prefix+"lift_key",
                           prefix+"freight-elevator-car.car_station"],
               "controller":hall_prefix+"controller"}
+        # shut, the two leaves carry whoever walks over them; they are boxes on the lift's own poses, not room floor
+        lift["leaf_surfaces"]=[_surface(nodes[name]) for name in lift["leaves"]]
         centers=[np.asarray(nodes[name]["reference_position"]) for name in lift["stations"]]
         centers[0]+=np.array([.04,0,0])
         centers[1]+=np.array([0,.47,-.075])
@@ -434,6 +436,14 @@ def house_walk(graph):
           "spawn":{"floor":"rear_path","position_m":entry["approaches_m"][0]}}
     if terrain := [_surface(node) for node in nodes.values() if node.get("edited_terrain") or node.get("service_platform")]:
         walk["terrain_surfaces"] = terrain
+    if pond := next((n for n in nodes.values() if n.get("part_role")=="pond-floor"),None):
+        # the pond's bottom, out to the step on the basin's side (house_garden._pond): the package lays it on the round
+        # tile's own pose, so it goes when the pond is dug
+        x,y,z=np.asarray(pond["reference_position"],float)
+        y+=max(at for at,_ in pond["lathe_profile_m"])
+        walk["pond_floor"]=[{"part":pond["identity"],"polygon_m":
+                             [[x+i*a,y,z+j*b] for i,j in ((-1,-1),(1,-1),(1,1),(-1,1))]}
+                            for a,b in ((1.17,1.17),(1.65,1.),(1.,1.65))]
     walk["room_contracts"]={name:{"floor_parts":[surface["part"] for surface in surfaces],
           "interfaces":[connection["id"] for connection in links if name in (connection["from"],connection["to"])],
           "parent":graph["rooms"].get(name,{}).get("parent",{"laundry":"stairwell","entry_gallery":"stairwell","master_bath":"master_bedroom"}.get(name,"house"))}

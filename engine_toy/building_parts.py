@@ -207,6 +207,15 @@ def rear_yard():
 
     for prefix,y0,y1,material in (("soil",-.104,-.025,"yard-subsoil"),("turf",-.025,0,"yard-turf")):
         _hub_stack_openings(m,prefix,width,y0,y1,-.11,CUTAWAY_DEPTH,material)
+    # the court's turf is the generator room's roof: floor of the path the court opens on
+    for part in m.parts:
+        if part.identity.startswith("rear-yard.turf_"):
+            part.attributes["garden_zone"]="front_path"
+    # a flange round each pipe that comes up through it, over the turf's hole
+    for i,(x,z) in enumerate(HUB_STACKS):
+        x-=CUTAWAY_LEFT
+        slab(f"pipe_collar_{i}",(x-.075,-.004,z-.075),(x+.075,.004,z+.075),"galvanized-steel")
+        m.parts[-1].attributes.update(role="pipe-collar",garden_zone="front_path")
     utility_court(m,width)
     return m
 

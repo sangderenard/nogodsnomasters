@@ -61,8 +61,10 @@ def _waterwork(grade,eave,eave_z,bath_origin,garden_meter=None,beds=(),pond=None
                           "galvanized-steel",role="floor-drain",fluid="water",fluid_volume_l=.6)
     for i in range(-3,4):
         x=dx+i*.012
+        # the strainer is walked on as one, over the slab's whole opening: its middle bar bears for all of them
         machine.parts.append(_box(f"{key}.grate_{i}",(x-.002,.003,dz-.039),(x+.002,.008,dz+.039),
-                                  "blackened_steel",role="drain-grate"))
+                                  "blackened_steel",role="drain-grate",
+                                  **({"opening_floor":"generator","walk_half_extent_m":[.044,.0025,.044]} if i==0 else {})))
     vent_body=cbin._lathe(f"{key}.vent_terminal",vent,(0,1,0),
                          [(0,.0381),(0,.046),(.028,.046),(.028,.0381),(0,.0381)],
                          "pvc-pipe-white",role="atmospheric-vent",fluid="air",pressure_pa=101325,

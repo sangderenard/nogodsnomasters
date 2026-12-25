@@ -169,6 +169,10 @@ def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, we
     floor_opening(shell,"deck",(0,DARK_WIDTH,-.16,0,DARK_BACK-.115,DARK_FRONT),riser_aperture,"studio-oak")
     floor_opening(shell,"felt",(0,DARK_WIDTH,0,.014,DARK_BACK,DARK_FRONT),
                   riser_aperture,"darkroom-felt")
+    # the cables come up through a felt-covered plate that fills the opening, under the patch stand's foot
+    a,b,c,d=riser_aperture
+    shell.parts.append(_box("dark-studio-shell.riser_plate",(a,.002,c),(b,.014,d),"darkroom-felt",
+                            role="riser-plate",opening_floor="dark_studio"))
     shell.parts.extend((
         _box("dark-studio-shell.rear",(0,0,DARK_BACK-.115),(DARK_WIDTH,height,DARK_BACK),"darkroom-felt"),
         _box("dark-studio-shell.roof",(0,height,DARK_BACK-.115),
@@ -236,9 +240,9 @@ def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, we
 
 
 def straight_flight(rise,*,x0=LOWER_LANDING,z_center=STAIR_Z,going=STAIR_GOING,width=STAIR_WIDTH,
-                    tread_material="studio-oak",frame_material="door-panel",risers=None):
+                    tread_material="studio-oak",frame_material="door-panel",risers=None,open_rear=0):
     """Uniform straight stair flight of `risers` risers (the house stair's by default). The upper floor supplies the
-    last tread."""
+    last tread. The rear side's first `open_rear` treads stand in the open: balusters, two to a tread, under a rail."""
     room=optics._machine("straight-flight","Straight stair flight","Uniform treads, stringers and a guarded edge.")
     tread,steps=going,STAIR_RISERS if risers is None else risers
     z0,z1=z_center-width/2,z_center+width/2
@@ -265,6 +269,16 @@ def straight_flight(rise,*,x0=LOWER_LANDING,z_center=STAIR_Z,going=STAIR_GOING,w
         top=rise/steps+.92+t*(rise-rise/steps)
         room.parts.append(_box(f"straight-flight.guard_{i}",(x-.009,y,rail_z-.009),
                                (x+.009,top,rail_z+.009),"black_anodize"))
+    if open_rear:
+        rear_z=z0+.052
+        head=lambda x:rise/steps+.93+(x-x0)/(end-x0)*(rise-rise/steps)
+        last=x0+(open_rear-.25)*tread
+        room.parts.append(cbin._tube("straight-flight.rear_rail",[(x0,head(x0),rear_z),(last,head(last),rear_z)],
+                                     .020,frame_material))
+        for i in range(open_rear*2):
+            x=x0+(i+.5)*tread/2
+            room.parts.append(_box(f"straight-flight.rear_guard_{i}",(x-.009,(i//2+1)*rise/steps,rear_z-.009),
+                                   (x+.009,head(x),rear_z+.009),"black_anodize"))
     room.document={"rise_m":rise,"riser_m":rise/steps,"going_m":tread,"width_m":width,
                    "first_riser_x_m":x0,"upper_riser_x_m":end,"tread_nosing_m":.022}
     return room
@@ -274,7 +288,7 @@ def stairs_and_landing(rise, height, basement_depth, *, entry_open_deg=0., west_
                        west_upper_shared=False, east_upper_shared=False,east_lower_shared=False):
     """Open stair well, deep rear entry gallery, and laundry below the landing."""
     room=optics._machine("stair-and-landing","Entry and stairwell","Turned basement approach and a clear landing.")
-    flight=straight_flight(rise)
+    flight=straight_flight(rise,open_rear=14)     # the laundry is beside it, up to the gallery's deck
     end=flight.document["upper_riser_x_m"]
     z0=STAIR_Z-STAIR_WIDTH/2
     x1=DARK_WIDTH+LANDING_WIDTH
