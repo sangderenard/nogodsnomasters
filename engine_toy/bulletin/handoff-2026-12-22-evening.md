@@ -1030,9 +1030,34 @@ Open: machine screens are dark in the browser's live view (they show in the head
 stops drawing, so a recorded walk waits there; the VCR's format legend is half behind its knob.
 
 - *Soil packing* (`claude/house-next-lay`) is merged in all three repositories (workspace 2e5b2d3, nodus 0bcee92, turing 53d2c55a3).
-  `pond_ground_dig_test` 0 failures, soil packing and strata tests 22 passed. It is NOT in the running house. **The next property export
+  `pond_ground_dig_test` 0 failures, soil packing and strata tests 22 passed. (Written before it was laid: see the next section.) **The next property export
   compiles the law `excavation_water_press` with Turing: do not run `export-only.sh` before the owner has said yes to that compile.**
   An export was started at 14:15 without that yes and stopped within half a minute; nothing was compiled. The move of the lab VCR's
   legend (1d48259) comes with the same export. Nothing in the house sends wheel or wall presses yet (grounds-power-dyno has that).
 - *Python rows*: 3 of 15 are native, none works with call-outs, 12 stay Python (`python-rows-compiled` fd1af59bd). Not in Nodus yet:
   the native ones are to be compared with Python first, and call-out libraries must take Python's lock.
+
+### 2026-12-25 17:00: the soil packs in the running house; Python rows are cached builds (Nodus bb886a0, Turing 01fdefabd; not pushed)
+
+- *The owner's word*: Python rows are "cached builds that leave the python as the informational authority"; the compiler work goes on;
+  graph timing (`claude/timing-withdraws` and the gnn-timing session) is quarantined until it proves something: not merged, not pushed,
+  not run on the live house; the rest is merged and taken to the isolated checkouts.
+- *Laid and running* since 16:53 (house label full15). The package has `ground_soil` 3, `ground_backfill` 1, `ground_press_law` 1.
+  The compiled `excavation_water_press` agrees with `soil_press()` on 50,673 values (worst 2.2e-07 relative, `water_on_l`).
+  All 43 drawn cables lie exactly where they lay before. One journey was made; digging and packing have not been tried by hand in it.
+  Nothing presses the soil in play yet: the Room Edit wall press row is grounds-power-dyno's next piece.
+- *A fault that came with the merge*: `for material, soil in ...` in `machine_studio_property_target.py` overwrote the garden's `soil`,
+  which the irrigation line reads later, and the package failed; `relay.sh` then laid the old package. Fixed in 01fdefabd; `relay.sh`
+  now stops when the package fails.
+- *Native Python rows*: `energy_strategy` and the two printers' `fab_chips` run compiled in the house, same bits as Python.
+  Today any new Turing commit sends them back to Python: rebuild them last. python-rows is changing that to the compiler modules that
+  took part (`PieceCompilerRecord`).
+- *After a compiler change* the first package run rebuilds the avatar circulation law: 939 s, against about 130 s otherwise.
+- *After a new package* the house works out its path map again on a quarter of the cores (6 threads, about 4 minutes) and takes its 340
+  places again. The keeper measured fusing meanwhile, so its figures of this start (157 and 140 ms of processor a tick) are not
+  comparable with the earlier 25.9 and 38.9.
+- *"Archive GL replay did not produce an exact resident source"* appears since the package changed. Probably older recordings being
+  refined against a package that is not theirs, which `ReplayCursor` refuses; not proven, the message does not carry the status.
+- *Oracle* runs its worker on bb886a0, has rejoined, graph_peer_test 0 failures. Moved forward to the merged line: the checkouts
+  python-row-order, modal-worker, phong-shader-selector (both), tensor-library-levels, python-callout-fixes. row-compiler-gaps takes it
+  at its own safe point.
