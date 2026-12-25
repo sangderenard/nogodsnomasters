@@ -171,9 +171,9 @@ def choose_supply(rated_w, height, width, *, kind="auto"):
 #: The supply is good at `on_fraction` of the inlet's nominal volts and failed below `off_fraction`,
 #: and must stay good `good_turns` turns before the latch closes. On the turn the machine comes on
 #: from off its power board runs its BIOS procedure once: every setup step of the machine's boards.
-#: The switch is the machine's rear rocker (lab_instrument.power_switch), which is on this board: a machine
-#: that has one is "restore" unless told otherwise, on from the start when the rocker's `control_position` is
-#: ON (the default) and off until it is pressed when it is OFF.
+#: The machine's rear rocker (lab_instrument.power_switch) is part of this board's circuit (`switch_circuit`): a
+#: contact in series between the inlet's line and the latch's supply (Nodus row `power_switch`), so the latch needs
+#: no order from it: open, there is no supply. It is closed when its `control_position` is ON (the default).
 LATCH_MODES = ("auto", "push-on", "restore", "always-on")
 LATCH_DEFAULT = {"mode": "auto", "on_fraction": 0.90, "off_fraction": 0.80, "good_turns": 2}
 MAINS_NOMINAL_V = 120.0
@@ -184,8 +184,6 @@ def power_latch(m, *, latch=None):
     identity, None without one): `latch` over LATCH_DEFAULT."""
     opts = {**LATCH_DEFAULT, **(latch or {})}
     rocker = next((p for p in m.parts if p.attributes.get("power_switch")), None)
-    if rocker is not None and "mode" not in (latch or {}):
-        opts["mode"] = "restore"
     if opts["mode"] not in LATCH_MODES:
         raise ValueError(f"latch mode {opts['mode']!r} is not one of {LATCH_MODES}")
     if not 0.0 < opts["off_fraction"] <= opts["on_fraction"]:
@@ -196,6 +194,44 @@ def power_latch(m, *, latch=None):
     return {"mode": opts["mode"], "on_v": opts["on_fraction"] * nominal, "off_v": opts["off_fraction"] * nominal,
             "good_turns": int(opts["good_turns"]), "nominal_v": nominal,
             "switch": rocker.identity if rocker is not None else None}
+
+
+SWITCH_WIRES = (("line", "black_matte_paint"), ("common", "white-enamel"), ("ground", "pvc-green"))
+SWITCH_PIN_PITCH = 0.00396      # a 3-way mains header (JST VH)
+
+
+def switch_circuit(m, x1, z0, top):
+    """The rear rocker's wiring to `m`'s power board, whose bay ends at x1 on the right, with its rear edge at z0 and
+    its top at `top`: the circuit's record and its parts, or (None, []) for a machine with no rocker. Three conductors
+    end on one header on the board: the inlet's line through the rocker, and the common and the ground straight from
+    the inlet."""
+    rocker = next((p for p in m.parts if p.attributes.get("power_switch")), None)
+    inlet = next((p for p in m.parts if p.part_role == "power-inlet"), None)
+    if rocker is None or inlet is None:
+        return None, []
+    import connector_bin as cbin
+    ident = m.identity
+    back = interior(m)["z_back"]
+    hx, hy = x1 - 0.016, top + 0.004
+    header = f"{ident}.switch_header"
+    parts = [_box(header, (hx, hy, z0 + 0.0022), (1.5 * SWITCH_PIN_PITCH, 0.004, 0.0022), "natural-nylon", "pin-housing",
+                  connector="JST VH 1x3", pinout=[{"label": name} for name, _ in SWITCH_WIRES])]
+    rx, ry = rocker.position[:2]
+    ix, iy = inlet.position[:2]
+    conductors = []
+    for k, (name, material) in enumerate(SWITCH_WIRES):
+        pin = (hx + (k - 1) * SWITCH_PIN_PITCH, hy, z0)
+        out = z0 - 0.005 - 0.003 * k                 # each wire crosses to the header in its own plane
+        start = (rx + 0.003, ry, back + 0.004) if name == "line" else (ix + (k - 1.5) * 0.014, iy, back + 0.012)
+        parts.append(cbin._tube(f"{ident}.switch_{name}", [start, (start[0], start[1], out), (pin[0], pin[1], out), pin],
+                                0.0009, material, conductor=name))
+        conductors.append({"name": name, "from": inlet.identity, "to": header, "pin": k + 1, "wire": parts[-1].identity,
+                           **({"through": rocker.identity} if name == "line" else {})})
+    parts.append(cbin._tube(f"{ident}.switch_feed", [(ix - 0.007, iy, back + 0.012), (ix - 0.007, iy, back + 0.018),
+                            (rx - 0.003, ry, back + 0.018), (rx - 0.003, ry, back + 0.004)],
+                            0.0009, SWITCH_WIRES[0][1], conductor="line"))
+    return {"switch": rocker.identity, "contact": "series, in the line", "row": "power_switch",
+            "conductors": conductors}, parts
 
 
 def fit_power(m, *, kind="auto", right_margin=0.004, latch=None):
@@ -222,13 +258,15 @@ def fit_power(m, *, kind="auto", right_margin=0.004, latch=None):
     board_y = room["y0"] + BOARD_STANDOFF + 0.5 * BOARD_T
     top = board_y + 0.5 * BOARD_T
     pan = _hull(m, "bottom-pan")
+    circuit, wiring = switch_circuit(m, x1, z0, top)
     parts = [_box(f"{ident}.power_board", (0.5 * (x0 + x1), board_y, 0.5 * (z0 + z1)),
                   (0.5 * bw, 0.5 * BOARD_T, 0.5 * bd), "fr4-laminate", "power-supply",
                   supply={"kind": name, "va": va, "efficiency": eff, "rated_w": rated},
                   thermal={"heat_w": heat},
                   power_latch=power_latch(m, latch=latch),
+                  **({"switch_circuit": circuit} if circuit else {}),
                   nodus_row={"row": "power_latch", "bios": "every setup step of the machine's boards",
-                             "flow": ["power_latch", "flow_break powered=0", "flow_if boot", "<BIOS>", "flow_end"]})]
+                             "flow": [*(["power_switch"] if circuit else []), "power_latch", "flow_break powered=0", "flow_if boot", "<BIOS>", "flow_end"]})]
     for k, (sx, sz) in enumerate(((x0 + 0.004, z0 + 0.004), (x1 - 0.004, z0 + 0.004),
                                   (x0 + 0.004, z1 - 0.004), (x1 - 0.004, z1 - 0.004))):
         parts.append(_drum(f"{ident}.power_standoff_{k}", (sx, room["y0"] + 0.5 * BOARD_STANDOFF, sz),
@@ -285,7 +323,7 @@ def fit_power(m, *, kind="auto", right_margin=0.004, latch=None):
                           thermal={"heat_w": 0.5 * heat}))
     parts.append(_drum(f"{ident}.fuse", (x1 - 0.004, top + 0.003, 0.5 * (z0 + z1)), (0.0, 0.0, 1.0),
                        0.0025, 0.020, "crt-glass", "power-dress"))
-    _contact_all(m, pan, parts)
+    _contact_all(m, pan, parts + wiring)
     _trim_law_board(m, x0 - (tx + 0.012 if name in ON_PAN else 0.0) - 0.004, z1)
     return x0, x1, z0, z1
 

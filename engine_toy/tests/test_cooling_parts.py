@@ -1,4 +1,5 @@
 """Power and cooling fitted to a case (cooling_parts)."""
+import numpy as np
 import pytest
 
 import connector_grid as cg
@@ -132,8 +133,22 @@ def test_a_power_board_with_a_rear_rocker_is_switched_by_it():
     rocker = next((p for p in m.parts if p.attributes.get("power_switch")), None)
     latch = cp.power_latch(m)
     assert latch["switch"] == (rocker.identity if rocker else None)
-    assert latch["mode"] == ("restore" if rocker else "auto")
-    assert cp.power_latch(m, latch={"mode": "auto"})["mode"] == "auto"
+    assert latch["mode"] == "auto"                    # the rocker breaks the latch's supply, it does not order it
+    board = next(p for p in m.parts if p.part_role == "power-supply").attributes
+    circuit = board["switch_circuit"]
+    assert circuit["switch"] == rocker.identity
+    assert board["nodus_row"]["flow"][:2] == ["power_switch", "power_latch"]
+    parts = {p.identity: p for p in m.parts}
+    inlet = next(p for p in m.parts if p.part_role == "power-inlet")
+    assert [(c["name"], c["pin"]) for c in circuit["conductors"]] == [("line", 1), ("common", 2), ("ground", 3)]
+    assert [c.get("through") for c in circuit["conductors"]] == [rocker.identity, None, None]
+    header, = {c["to"] for c in circuit["conductors"]}
+    for c in circuit["conductors"]:
+        wire = parts[c["wire"]]
+        ends = np.asarray(wire.attributes["sweep_points_m"])[[0, -1]] + wire.position
+        source = rocker if c.get("through") else inlet
+        assert np.all(np.abs(ends[0] - source.position)[:2] <= 0.015)
+        assert np.all(np.abs(ends[1] - parts[header].position) <= np.asarray(parts[header].half_extent_m) + 1e-6)
 
 
 def test_a_latch_with_its_volts_backwards_is_refused():

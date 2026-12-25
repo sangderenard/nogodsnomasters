@@ -233,18 +233,115 @@ def service_floor(machine,name,width,back,front,*,finish="studio-oak",aperture=N
                                      (x+STUD/2,-.020,z1),"pine-framing",role="floor-joist"))
 
 
+SLAB=CORE+.007              # the concrete garage floor, from its top to the ceiling skins below it
+TOPPING,RIB=.075,.051       # over the service bay: concrete over the flutes, and a 2 in composite steel deck
+FLUTE=.3048                 # that deck's pitch, half of it trough
+BEAM=(.201,.165,.010,.006)  # W8 beams: depth, flange width, flange and web thickness
+
+
+def concrete_floor(machine,name,width,back,front,*,aperture,service):
+    """A cast concrete floor on nominal service_floor's levels, and the steel that carries it over a service bay.
+
+    `service` is (z0, z1, depth): the bay's span under the floor and how far down its own floor is. There the slab is
+    composite, on a corrugated deck whose flutes span between beams that trim every opening; the rest is solid. Every
+    opening's edge is a cast-in steel nosing with a gasket on it, so what is spilt on the floor stays on it."""
+    frame=f"{machine.identity}.{name}"
+    holes=_apertures(aperture)
+    z0,z1,depth=service
+    _deck_skin(machine,frame,width,back,front,-TOPPING,0,"concrete",holes,room_finish="floor")
+    # past the house front the lab's own structural deck is under the topping
+    for part,a,b in (("rear",back,z0),("front",z1,min(front,HOUSE_FRONT))):
+        machine.parts.append(_box(f"{machine.identity}.slab_{part}",(0,-SLAB,a),(width,-TOPPING,b),"concrete",role="floor-slab"))
+    for i,hole in enumerate(holes):
+        x0,x1,c,d=hole
+        for side,lo,hi in (("west",(x0,c),(x0,d)),("east",(x1,c),(x1,d)),("rear",(x0,c),(x1,c)),("front",(x0,d),(x1,d))):
+            along=2 if side in ("west","east") else 0
+            inward=1 if side in ("west","rear") else -1
+            across=x0 if side=="west" else x1 if side=="east" else c if side=="rear" else d
+            # where another opening goes on past this edge there is no slab to hold: the edge is what is left of it
+            spans=_open_spans(lo[along//2],hi[along//2],[(o[2],o[3]) if along else (o[0],o[1]) for o in holes
+                if o is not hole and ((o[0]<=across+inward*-1e-6<=o[1]) if along else (o[2]<=across+inward*-1e-6<=o[3]))])
+            for j,(p,q) in enumerate(spans):
+                for kind,near,far,bottom,material in (("nosing",0,.007,-TOPPING-RIB,"steel-plate"),
+                                                       ("gasket",.007,.013,-.040,"black-nylon")):
+                    u,v=sorted((across+inward*near,across+inward*far))
+                    low=(u,bottom,p) if along else (p,bottom,u)
+                    high=(v,0,q) if along else (q,0,v)
+                    machine.parts.append(_box(f"{machine.identity}.opening_{i}_{side}_{kind}_{j}",low,high,material,
+                                              role="opening-seal"))
+
+
+def service_deck(width,openings,service):
+    """The steel under a concrete_floor's service bay: composite deck, beams, trimmers round the openings, and posts."""
+    m=_machine("garage-steel","Garage floor steel","Corrugated steel deck on wide-flange beams over the service bay.")
+    z0,z1,depth=service
+    holes=_apertures(openings)
+    under=-TOPPING-RIB
+    def box(name,lo,hi,material,role):
+        m.parts.append(_box(f"garage-steel.{name}",lo,hi,material,role=role))
+    # the deck: crests under the topping, troughs full of concrete, cut where the slab is
+    edges=sorted({0.,width,*(v for a,b,_,_ in holes for v in (a,b))})
+    count=0
+    for x0,x1 in zip(edges,edges[1:]):
+        over=[(c,d) for a,b,c,d in holes if a<=x0 and x1<=b]
+        for a,b in _open_spans(z0,z1,over):
+            for k in range(int(x0/FLUTE)-1,int(x1/FLUTE)+2):
+                crest=(max(x0,k*FLUTE),min(x1,(k+.5)*FLUTE))
+                trough=(max(x0,(k+.5)*FLUTE),min(x1,(k+1)*FLUTE))
+                if crest[1]-crest[0]>1e-6:
+                    box(f"crest_{count}",(crest[0],-TOPPING-.0012,a),(crest[1],-TOPPING,b),"galvanized-steel","steel-deck")
+                if trough[1]-trough[0]>1e-6:
+                    p,q=trough
+                    box(f"trough_{count}",(p,under,a),(q,under+.0012,b),"galvanized-steel","steel-deck")
+                    box(f"web_{count}_0",(p,under+.0012,a),(p+.0012,-TOPPING-.0012,b),"galvanized-steel","steel-deck")
+                    box(f"web_{count}_1",(q-.0012,under+.0012,a),(q,-TOPPING-.0012,b),"galvanized-steel","steel-deck")
+                    box(f"fill_{count}",(p+.0012,under+.0012,a),(q-.0012,-TOPPING,b),"concrete","floor-slab")
+                count+=1
+    h,flange,tf,tw=BEAM
+    def beam(name,axis,a,b,at):
+        for piece,half,lo,hi in (("top",flange/2,-tf,0.),("bottom",flange/2,-h,-h+tf),("web",tw/2,-h+tf,-tf)):
+            low,high=(a,under+lo,at-half),(b,under+hi,at+half)
+            if axis=="z":
+                low,high=(at-half,under+lo,a),(at+half,under+hi,b)
+            box(f"{name}_{piece}",low,high,"steel-plate","floor-beam")
+    half=flange/2
+    x0,x1,c,d=(min(o[0] for o in holes),max(o[1] for o in holes),min(o[2] for o in holes),max(o[3] for o in holes))
+    mains=(c-half,d+half)
+    for side,z in zip(("rear","front"),mains):
+        beam(f"main_{side}","x",0,width,z)
+    for side,x in (("west",x0-half),("east",x1+half)):
+        beam(f"header_{side}","z",mains[0]+half,mains[1]-half,x)
+    posts=[(half,z) for z in mains]
+    # the trench: between two wells, narrower than they are, its slab edges trimmed and posted at the corners
+    for i,(a,b,p,q) in enumerate(holes):
+        if (p,q)==(c,d):
+            continue
+        for side,z,main in (("rear",p-half,mains[0]+half),("front",q+half,mains[1]-half)):
+            beam(f"trimmer_{i}_{side}","x",a+flange,b-flange,z)
+            for end,x in (("west",a+half),("east",b-half)):
+                lo,hi=sorted((main,z+(half if side=="rear" else -half)))
+                beam(f"stub_{i}_{side}_{end}","z",lo,hi,x)
+                posts.append((x,z))
+    for k,(x,z) in enumerate(posts):
+        box(f"post_{k}",(x-.05,-depth,z-.05),(x+.05,under-h,z+.05),"steel-plate","floor-post")
+    return m
+
+
 def _entry_x(rear_entry):
     return .35 if rear_entry is True else float(rear_entry)
 
 
 def _shell(name,width,height,back,front,*,floor="studio-oak",interfaces=(),section_front=False,
            hide_front_wall=False,rear_entry=False,rear_window="twin",front_window="solid",
-           floor_aperture=None,ceiling_aperture=None):
+           floor_aperture=None,ceiling_aperture=None,service=None):
     shared=set(interfaces)
     if shared-ROOM_FACES or (rear_entry and "rear" in shared):
         raise ValueError("Room interfaces must take the place of a specific wall")
     m=_machine(f"{name}-shell",name.replace("-"," ").title(),"Enclosed room shell with authored openings.")
-    service_floor(m,"floor",width,back-.14,front,finish=floor,aperture=floor_aperture)
+    if service:
+        concrete_floor(m,"floor",width,back-.14,front,aperture=floor_aperture,service=service)
+    else:
+        service_floor(m,"floor",width,back-.14,front,finish=floor,aperture=floor_aperture)
     if rear_entry:
         at=_entry_x(rear_entry)
         for label,x0,x1,y in (("left",0,at,0),("right",at+1.04,width,0),("head",at,at+1.04,2.18)):
@@ -459,11 +556,13 @@ def sectional_garage_door(pose="open"):
 
 
 def garage(width,height=2.76,back=HOUSE_BACK,front=HOUSE_FRONT,*,door_pose="closed",window="twin",
-           interfaces=(),section_front=False,service_pit=None,furnishings=()):
+           interfaces=(),section_front=False,service_pit=None,service_bay=None,furnishings=()):
+    """`service_pit` is the floor's openings and `service_bay` the room under them, (z0, z1, depth): with one the floor is
+    concrete, on steel over that room."""
     from construction_sheet import stock_rack
 
     shell=_shell("garage",width,height,back,front,floor="reference-gray",rear_window=window,
-                 interfaces=(*interfaces,"east"),section_front=section_front,floor_aperture=service_pit)
+                 interfaces=(*interfaces,"east"),section_front=section_front,floor_aperture=service_pit,service=service_bay)
     z0,z1=GARAGE_SPAN
     post=.12
     for name,a,b in (("left",back,z0),("right",z1,front)):
@@ -471,7 +570,8 @@ def garage(width,height=2.76,back=HOUSE_BACK,front=HOUSE_FRONT,*,door_pose="clos
     shell.parts.append(_box("garage-shell.header",(width,2.28,z0),(width+post,height,z1),"house-plaster"))
     parts=[Placement("shell",shell,(0,0,0)),Placement("yard_door",sectional_garage_door(door_pose),(width,0,0)),
            Placement("shop_light",shop_light(model="8ft-2tube",drop_feet=.19,power=.66),(width*.46,height,.64)),
-           Placement("construction_stock",stock_rack(),(.31,0,-.85)),
+           Placement("construction_stock",stock_rack(),(.31,0,2.36 if service_pit else -.85)),
+           *((Placement("floor_steel",service_deck(width,service_pit,service_bay),(0,0,0)),) if service_bay else ()),
            *furnishings]
     return assembled("garage","Garage",parts,room={"level":"ground","size_m":[width,height,front-back],"back_m":back,
                       "contents":[p.name for p in parts],"yard_exit_direction":[1,0,0]})

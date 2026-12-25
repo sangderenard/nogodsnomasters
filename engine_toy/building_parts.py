@@ -13,7 +13,7 @@ from house_config import HousePlan, customize_room
 from house_program import (basement_program, ensuite, front_drive, office_furnishings, vestibule)
 from house_terrain import TOPSOIL_DEPTH_M, graded_heights, raise_tiles, surface_heave, yard_tiles
 import numpy as np
-from house_lab import dyno_train, lab_rack_row, pit_bounds
+from house_lab import BAY_BACK, BAY_FRONT, dyno_train, lab_rack_row, pit_bounds
 from house_parts import (
     FLOOR_DEPTH, HOUSE_BACK, HOUSE_FRONT, add_bay_window, add_room_wall, bathroom, bedroom_partition, domestic_room,
     bookcase, dining_table, exterior_wall, garage, pitched_roof, room_light, service_floor, shop_light,
@@ -752,9 +752,10 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         Placement("garage",garage(garage_width,height=room_height,front=bay_front,door_pose=garage_pose,
                   window=plan.window("garage_rear"),interfaces=("west",),section_front=True,
                   service_pit=pit_bounds(garage_width) if plan.finish_basement else None,
+                  service_bay=(BAY_BACK,BAY_FRONT,GRADE) if plan.finish_basement else None,
                   furnishings=(Placement("engine_shop",garage_engine_shop(garage_width),(0,0,0)),
                               Placement("game_reloader",reloader_station(),(garage_width*.38,0,-3.10)))
-                  + ((Placement("dyno",dyno_train(garage_width),(0,0,0)),) if plan.finish_basement else ())
+                  + ((Placement("dyno",dyno_train(garage_width,depth=GRADE),(0,0,0)),) if plan.finish_basement else ())
                   + ((Placement("cnc_5axis",cnc_5axis(),(1.35,0,bay_front-1.15)),
                       Placement("toolroom_lathe",toolroom_lathe(),(garage_width-1.53,0,bay_front-.45)),
                       Placement("front_bay_light",shop_light(model="8ft-2tube",drop_feet=.19,power=.66),

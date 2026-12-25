@@ -104,7 +104,9 @@ def test_house_makes_every_room_it_has_and_mates_every_service():
     routes = [edge for edge in doc["edges"] if edge.get("raceway")]
     assert all(nodes[edge["raceway"]]["pipe_run"]["material"]=="PVC" and edge["length_m"]>0 for edge in routes)
     sync = [edge for edge in routes if edge["circuit_identity"]=="sync"]
-    assert len(sync) == len(FLASH_CONTROLS)
+    # the sync runs start at the photo cabinet, which the stripped house leaves out
+    cabinet = any(name.startswith("equipment/contents/photo_cabinet/") for name in nodes)
+    assert len(sync) == (len(FLASH_CONTROLS) if cabinet else 0)
     power = [edge for edge in routes if edge["circuit_identity"] in ("dimmed_power","flash_power")]
     assert not ({e["raceway"] for e in sync} & {e["raceway"] for e in power})
 
@@ -278,7 +280,7 @@ def test_house_recipe_builds_a_matching_walk_map_and_site():
     assert all(n["material"]=="pine-framing" for n in nodes.values()
                if n.get("part_role","").startswith("arbor-"))
     assert {c["id"] for c in walk["connections"] if c["to"]=="private_garden"}=={
-        "west_garden_gate","east_garden_gate"}
+        "west_garden_gate","east_garden_gate","freight_lift"}
     gates={c["id"]:c["door"] for c in walk["connections"] if c.get("door") and "_court_entry" in c["id"]}
     assert len(gates)==2 and all(gate["current_deg"]>=90 for gate in gates.values())
     assert sum(n.get("home_module")=="master-bath-vanity" for n in nodes.values())==2
@@ -513,7 +515,7 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
     assert any(e["b"].endswith("generator.cap") for e in fuel_edges)
     # the diesel line waits capped for a plant room, or fills the plant's day tank
     plant=doc.get("cat_plant")
-    if plant is None:
+    if plant is None or "planned" in plant:   # nothing joins a set that is not built yet
         assert nodes[fuel["plant_stub"]]["terminated"]
     else:
         assert any(e["a"]==fuel["plant_stub"] and e["b"]==plant["day_tank"] for e in doc["edges"])

@@ -4,15 +4,20 @@
     that cell it turns or the call of it that it makes (`engine_sim`), and the readout names the readings of it
     (EngineCycleState) that it shows. The garage's cell runs Engine Sim with a drum under each axle
     (`CELL`: dyno_drums 2): BRAKE LOAD is the rear drum's brake, FRONT LOAD the front's, and SYNC gears the two
-    drums together (axle_sync). The absorbers' temperatures (`PER_AXLE`) are not Engine Sim's: its brakes are
-    torques, and house_lab.dyno_train's dyno_brakes.EddyCurrentBrake is run by no simulation yet.
+    drums together (axle_sync). The cell runs on the console's own card (dyno_cell_chip, which holds these tables):
+    each control is wired to the chip's pin of its name. The absorbers' temperatures (`PER_AXLE`) are not Engine
+    Sim's, whose brakes are torques: the chip has them from house_lab.dyno_train's dyno_brakes.EddyCurrentBrake.
   * WRITING: clear top and a notebook, for working something out.
   * TERMINAL: a second screen and a keyboard on the return.
 """
 from __future__ import annotations
 
+from dataclasses import asdict
+
 import connector_bin as cbin
 import lab_instrument as lab
+from dyno_cell_chip import (BUTTONS, CELL, CONTROLS, KNOBS, PER_AXLE, READINGS, READOUT, STOP,  # noqa: F401
+                            cell_card)
 from light_table_parts import _machine
 from room_parts import _box
 
@@ -20,31 +25,6 @@ TOP = .74
 DEPTH = .72
 LENGTH = 2.80
 RETURN = 1.75          # how far the return comes forward from the rear wall
-#: how the garage's cell sets Engine Sim up: a drum under each axle
-CELL = {"object": "EngineCycleSim", "dyno_drums": 2}
-#: the readings of Engine Sim's cell shown at the desk: fields of engine_cycle_sim.EngineCycleState. A drum's road
-#: speed is its rpm on its radius (the readout's sum, not a reading of its own).
-READINGS = ("rpm", "dyno_rpm", "dyno_torque_nm", "dyno_absorbed_kw", "dyno_rear_rpm", "dyno_front_rpm",
-            "dyno_rear_torque_nm", "dyno_front_torque_nm", "dyno_rear_absorbed_kw", "dyno_front_absorbed_kw",
-            "dyno_pull_state", "dyno_pull_peak_torque_nm", "dyno_pull_peak_torque_rpm", "dyno_pull_peak_power_kw",
-            "dyno_pull_peak_power_rpm")
-#: what the desk would read of each absorber and Engine Sim does not have
-PER_AXLE = ("absorber_temperature_front_k", "absorber_temperature_rear_k")
-#: (name, label, the cell's setting, low, high, unit)
-KNOBS = (("target", "HOLD RPM", "brake_target_rpm", 0., 9000., "rpm"),
-         ("load", "BRAKE LOAD", "brake_load_nm", 0., 3000., "N*m"),
-         ("front_load", "FRONT LOAD", "front_brake_load_nm", 0., 3000., "N*m"),
-         ("throttle", "THROTTLE", "throttle", 0., 1., ""),
-         ("throttle_target", "THROTTLE RPM", "throttle_target_rpm", 0., 9000., "rpm"))
-#: (name, label, what it does to the cell, latched). PULL calls the cell; RELEASE sets both held speeds to None,
-#: which is the cell's manual control; SYNC gears the two drums together.
-BUTTONS = (("sync", "4WD SYNC", {"object": "EngineCycleSim", "setting": "axle_sync"}, True),
-           ("pull", "PULL", {"object": "EngineCycleSim", "command": "start_wot_dyno_pull"}, False),
-           ("release", "RELEASE", {"object": "EngineCycleSim", "clear": ["brake_target_rpm", "throttle_target_rpm"]},
-            False))
-#: STOP calls the cell's stop(): the crank is brought to rest and the starter reset.
-STOP = {"object": "EngineCycleSim", "command": "stop"}
-
 
 def dyno_console():
     """The desk console: its case, its knobs (`KNOBS`), its buttons (`BUTTONS`) and the stop, in one row."""
@@ -56,10 +36,11 @@ def dyno_console():
     y, face = front.position[1], front.position[2]
     count = len(KNOBS) + len(BUTTONS) + 1
     spots = [-.252 + .504 * k / (count - 1) for k in range(count)]
-    for (name, label, setting, low, high, unit), x in zip(KNOBS, spots):
+    for (name, label, setting, low, high, detent, unit), x in zip(KNOBS, spots):
         parts, lines = lab.knob(identity, name, x, y, face, {
             "control_role": "dyno-setting", "setting": setting, "control_label": label,
-            "engine_sim": {"object": "EngineCycleSim", "setting": setting, "low": low, "high": high, "unit": unit}})
+            "engine_sim": {"object": "EngineCycleSim", "setting": setting, "low": low, "high": high,
+                           "detent": detent, "unit": unit}})
         m.parts.extend(parts)
         m.lines.extend(lines)
     for (name, label, does, latched), x in zip(BUTTONS, spots[len(KNOBS):]):
@@ -71,6 +52,13 @@ def dyno_console():
                                [(0, 0), (0, .016), (.022, .020), (.026, 0)], "cable-band-red", role="control-button",
                                control_role="dyno-command", setting="stop", control_label="STOP",
                                engine_sim=dict(STOP)))
+    part = {name: next(p.identity for p in m.parts if p.attributes.get("control_role") and
+                       p.identity in (f"{identity}.knob_{name}", f"{identity}.button_{name}", f"{identity}.{name}"))
+            for name in CONTROLS}
+    board = lab.law_board(identity, half, depth, {})
+    board.identity = f"{identity}.card"
+    board.attributes = {"pcb_machine": asdict(cell_card(parts=part)), "dyno_cell": True}
+    m.parts.append(board)
     return m
 
 
