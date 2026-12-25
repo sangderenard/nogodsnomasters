@@ -16,6 +16,7 @@ from dataclasses import asdict
 
 import connector_bin as cbin
 import lab_instrument as lab
+import print_labels
 from dyno_cell_chip import (BUTTONS, CELL, CONTROLS, CRYSTAL, KNOBS, PER_AXLE, READINGS, READOUT, STOP,  # noqa: F401
                             cell_card)
 from light_table_parts import _machine
@@ -52,6 +53,13 @@ def dyno_console():
                                [(0, 0), (0, .016), (.022, .020), (.026, 0)], "cable-band-red", role="control-button",
                                control_role="dyno-command", setting="stop", control_label="STOP",
                                engine_sim=dict(STOP)))
+    printed = [(name, label, x, .020) for (name, label, *_), x in zip((*KNOBS, *BUTTONS), spots)]
+    printed.append(("stop", "STOP", spots[-1], .034))
+    for name, label, x, below in printed:
+        m.parts.append(print_labels.decal(f"{identity}.{name}_label", label, (x, y - below, face + .0004),
+                                          (1, 0, 0), (0, 0, 1), .0042))
+    m.parts.append(print_labels.decal(f"{identity}.title", "DYNO CELL", (spots[0] - .018, y + .044, face + .0004),
+                                      (1, 0, 0), (0, 0, 1), .009, align="left"))
     part = {name: next(p.identity for p in m.parts if p.attributes.get("control_role") and
                        p.identity in (f"{identity}.knob_{name}", f"{identity}.button_{name}", f"{identity}.{name}"))
             for name in CONTROLS}
