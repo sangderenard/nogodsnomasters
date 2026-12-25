@@ -84,9 +84,10 @@ def permeable_port():
 #     own density at field capacity. The cores held 4 to 16 % clay and were loaded with 30 to 180 kPa: the pond liner
 #     clay is outside what was measured;
 #   - densest state: the top of the Standard Proctor maximum dry density range, UFC 3-220-01N table 8-3.1;
-#   - loose fill has carried nothing but its own weight. From there to the pressure undisturbed soil has carried, where the
-#     two lines meet, it is taken to pack evenly with the logarithm of the pressure. The ends are the soil's own numbers;
-#     the straight line between them is our choice and has no source. Without it any touch would pack fill to the full;
+#   - loose fill (packing below 1) has carried nothing but its own weight, and falls from there by Hough's index at its loose
+#     void ratio, until it meets the undisturbed soil's line. Tang et al. (2009, Geoderma 148, 282-290, figure 3) pressed
+#     sieved silty clay loam: from void ratio 0.98 at 22 % water it is within 0.04 of this up to 100 kPa. Drier soil packs
+#     less and looser damp soil more: water is not in this law;
 #   - what a wall can press with: the Rankine-Bell passive earth pressure, and the soil it presses: the passive wedge,
 #     whose plane rises from the wall's foot at 45 - phi/2 degrees;
 #   - what a wheel presses with at a depth: Boussinesq's stress under the middle of a round, evenly loaded patch.
@@ -131,11 +132,12 @@ def soil_packing():
      cell) = sp.symbols(PACKING_INPUTS, nonnegative=True)
     epsilon = sp.Rational(1, 10**12)
     void_now = (1 + natural) / packing - 1
-    weight = sp.Max(resting, 1)
-    carried = sp.Max(resting, past, 1)
-    unmet = sp.Max(0, 1 - sp.log(sp.Max(1, pressure / weight)) / sp.Max(epsilon, sp.log(carried / weight)))
-    line = (natural + ((1 + natural) / loose - 1 - natural) * unmet
-            - index * sp.log(sp.Max(1, pressure / carried)) / sp.log(10))
+    void_loose = (1 + natural) / loose - 1
+    loose_index = index + sp.Rational(3, 10) * (void_loose - natural)       # Hough's line, read at the loose void ratio
+    line = natural - index * sp.log(sp.Max(1, pressure / sp.Max(resting, past, 1))) / sp.log(10)
+    filled = void_loose - loose_index * sp.log(sp.Max(1, pressure / sp.Max(resting, 1))) / sp.log(10)
+    is_fill = sp.Min(1, sp.Max(0, (1 - packing) * 10**6))                   # 0 for ground as dense as it ever lay
+    line += is_fill * sp.Max(0, filled - line)
     void_least = void_now - reach * sp.Max(0, void_now - sp.Max(line, densest))
     most = (1 + natural) / (1 + void_least)
     kept = sp.Min(solid, room * most)
