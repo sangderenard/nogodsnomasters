@@ -440,9 +440,11 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
     front = next(part for part in camera.parts if part.attributes.get("hull") == "front-panel")
     front_y, face = front.position[1], front.position[2]+front.half_extent_m[2]
     camera_settings = {
-        "focal_mm": [28,35,50,85],
+        "focal_mm": [24,35,50,85,135],
+        # Spectral's lens products (configs/lenses). Each sets how wide its iris opens and how near it focuses.
+        "lenses": ["wide_24mm","standard_35mm","macro_50mm","portrait_85mm","tele_135mm"],
         "focus_m": [.45,1.,2.,4.,8.],
-        "f_numbers": [2.8,4.,5.6,8.,11.],
+        "f_numbers": [1.4,2.,2.8,4.,5.6,8.,11.],
         "backs": ["micro_four_thirds","aps_c","full_frame","medium_44x33"],
     }
     selectors = []
@@ -465,6 +467,9 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
     camera.parts = [part for part in camera.parts if not part.identity.startswith("camera.vent_")]
     camera.parts = [part for part in camera.parts if part.identity != "camera.legend"]
     camera.parts.append(server_parts._label("camera.legend","PLAYER CAMERA",-.096,front_y+.035,face+.002,.005))
+    # What the player's own keys do to these dials, and the way out of the camera's view.
+    camera.parts.append(server_parts._label("camera.keys","V VIEW   WHEEL LENS   [ ] FOCUS   , . IRIS",.075,
+                                            front_y+.035,face+.002,.0035))
     back = next(part for part in camera.parts if part.attributes.get("hull") == "back-panel")
     _view_board(camera, "nodus.studio.geometry.camera", (("view","out","camera_view"),("plan","in","camera_plan"),
                 ("backup","in","camera_backup"),("phong","out","camera_phong"),
