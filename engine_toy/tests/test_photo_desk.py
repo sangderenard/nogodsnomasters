@@ -94,6 +94,7 @@ def test_the_screens_name_their_pixels(studio):
     assert np.allclose(screen["half"], (.24, .15)) and np.allclose(screen["right"], (1, 0, 0))
     dyno = photo_desk.panel_screens(compose(dyno_desk.placements(0., 0.)))
     assert [s["pixels"] for s in dyno] == [[928, 576], [960, 600]]
+    assert screen["shows"] == "photo_desk" and dyno[0]["shows"] == "EngineCycleSim"
     assert np.allclose(dyno[1]["right"], (0, 0, 1))          # the terminal is turned to the return
 
 

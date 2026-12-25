@@ -225,7 +225,7 @@ def survey(graph):
 
 
 def panel_screens(graph):
-    """Every monitor glass that names what it shows: its face in the house and its pixels."""
+    """Every monitor glass that names what it shows: its face in the house, its pixels and whose picture it is."""
     screens = []
     for node in graph["nodes"]:
         if node.get("part_role") != "monitor-glass" or not node.get("monitor_shows"):
@@ -235,5 +235,7 @@ def panel_screens(graph):
         centre = np.asarray(node["reference_position"], float) + normal * half[2]
         screens.append({"identity": node["identity"], "center": centre.tolist(), "right": right.tolist(),
                         "up": up.tolist(), "half": [float(half[0]), float(half[1])],
-                        "pixels": list(node["monitor_pixels"])})
+                        "pixels": list(node["monitor_pixels"]),
+                        "shows": "photo_desk" if node["monitor_shows"].get("photo_desk")
+                        else node["monitor_shows"].get("object", "")})
     return screens
