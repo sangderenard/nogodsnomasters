@@ -6,7 +6,7 @@ import numpy as np
 import connector_bin as cbin
 from house_parts import assembled, domestic_room, room_light, shop_light
 import dyno_desk
-from house_lab import glazed_bay, lab_equipment, lab_rack_row, pit_bounds, pit_extent
+from house_lab import BAY_BACK, BAY_FRONT, glazed_bay, lab_equipment, lab_rack_row, pit_bounds, pit_extent
 from light_table_parts import _machine
 from light_table_scene import Placement, yaw
 from room_parts import _box, hung_door
@@ -77,13 +77,14 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
                      sheet_panels=None):
     left=split_x-entry_x
     right=right_x-split_x
-    divide=-2.16
+    divide=BAY_BACK
     offset=right-garage_width
     pit=[(a+offset,b+offset,c,d) for a,b,c,d in pit_bounds(garage_width)]
     pa,pb,pc,pd=pit_extent(pit)
-    # The office takes the lab's back end from wall to wall, to past the pit's front edge.
-    bay_front=pd+.35
-    door_x=pa-.30
+    # The office takes the lab's back end from wall to wall, to past the pit's front edge. Under the garage its ceiling
+    # is the garage floor's own steel deck and beams.
+    bay_front=BAY_FRONT
+    door_x=offset+.64
     # The plant room is reached by the freight hall (freight_access.py): its code stair from the cellar's rear door,
     # and its sidewalk freight elevator from the back yard.
     import freight_access
@@ -134,7 +135,7 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
         Placement("clinical_lab",domestic_room("clinical-lab",right,height=height,back=divide,front=lab_front,
                   interfaces=("west",),rear_window="solid",section_front=True,
                   rear_entry=door_x,glass_entry=True,entry_open_deg=28 if sectioned else 0,
-                  ceiling_aperture=pit,floor_aperture=(0,right,divide,bay_front),
+                  ceiling_aperture=(offset,right,divide,bay_front),floor_aperture=(0,right,divide,bay_front),
                   furnishings=(Placement("lab_freezer",cold_storage("chest-freezer"),(2.28,0,2.97)),
                                *lab_equipment(right),*annex)),
                   (split_x,0,0)),

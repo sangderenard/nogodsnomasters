@@ -92,7 +92,7 @@ STATIC_PARTS=(
     "bedroom_partition/",
     "bedroom_west_exterior/","bedroom_hall_exterior/","site/","generator/facade/","equipment/facade/",
     "generator/drain_floor/","generator/service_chase/","water/water-service.body",
-    "bedroom_west/bed/","bedroom_east/bed/","garage/shell/","studio_arch/",
+    "bedroom_west/bed/","bedroom_east/bed/","garage/shell/","garage/floor_steel/garage-steel.post_","garage/dyno/garage-dyno.stand_","studio_arch/",
     "master_bedroom/","master_bath/","office/","office_entry/","office_studio_entry/frame/",
     "vestibule/","master_entry/frame/",
     "rumpus_room/","clinical_lab/","clinical_service_bay/","cellar/","plant_room/","freight_hall/shell/","freight_hall/stair_door/frame/",
@@ -213,7 +213,9 @@ def house_walk(graph):
         if zone:=node.get("garden_zone"):
             floors.setdefault(zone,[]).append(_surface(node))
         if room:=node.get("opening_floor"):
-            floors.setdefault("bright_studio" if room=="photo_studio" else room,[]).append(_surface(node))
+            # a cover of many pieces is walked on as one: its bearer's half extents, up to the cover's top
+            walked=node if "walk_half_extent_m" not in node else {**node,"body_half_extent_m":node["walk_half_extent_m"]}
+            floors.setdefault("bright_studio" if room=="photo_studio" else room,[]).append(_surface(walked))
     if "clinical_service_bay" in graph["rooms"]:
         # Append new places after all existing rooms so their saved archive
         # room ordinals, including the garden, retain their identities.

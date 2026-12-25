@@ -1596,6 +1596,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         inactive = {slot["part"] for slot in garden["slots"] if not slot["installed"]}
         garden["unseated_meshes"] = [row for row in placements if row[3] in inactive]
         document["placements"] = [row for row in document["placements"] if row[3] not in inactive]
+        from house_terrain import ground_strata
+
+        garden["ground_strata"] = ground_strata()
         document["garden_play"] = garden
         if native_physics:
             from house_terrain import compile_thermal_flux
@@ -1634,7 +1637,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if console := next((node["identity"] for node in graph["nodes"] if node.get("dyno_cell")),None):
         from dyno_cell_chip import export_cell_card
 
-        document["dyno_cell"] = export_cell_card(console,destination)
+        document["dyno_cell"] = {"card": export_cell_card(console,destination)}
     from server_parts import export_panel_order_board
     if panel_order := export_panel_order_board(graph["nodes"],destination):
         document["fabricator_panel_order"] = panel_order
