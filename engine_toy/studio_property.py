@@ -108,6 +108,25 @@ def _panel_role(node):
     return None
 
 
+def studio_lamps(nodes):
+    """The photographic lamps that shine (studio_room_parts.fixture_source): each one's light group and profile, its light
+    at the top of its dial, the level it starts at and that dial: the lamp's own dimmer, or its flash head's POWER knob."""
+    knobs = {}
+    for node in nodes:
+        scope = node["identity"].rpartition("/")[0]
+        if node.get("control_role") == "dimmer":
+            knobs[scope] = node["identity"]
+        elif node.get("law_column") == "power_stops":
+            # "<fixture>/head" beside "<fixture>/modifier", or "<fixture>_head" beside "<fixture>_modifier"
+            knobs[scope.removesuffix("head") + "modifier"] = node["identity"]
+    lamps = []
+    for node in nodes:
+        if dial := node.get("studio_dial"):
+            group = node["identity"].rpartition("/")[0]
+            lamps.append({"group": group, "profile": node["emitter"]["profile"], **dial, "control": knobs[group]})
+    return lamps
+
+
 def _face_controls(nodes, meshes, *, board_controls=None):
     from pcb import placed_panel_controls
     from src.compiler.abstract_ui_machine_page import machine_region_interaction
@@ -115,6 +134,7 @@ def _face_controls(nodes, meshes, *, board_controls=None):
     faces = {}
     if board_controls is None:
         board_controls = placed_panel_controls(nodes)
+    lamps = {lamp["control"]: lamp["group"] for lamp in studio_lamps(nodes)}
     for node in nodes:
         display = node.get("display", {}).get("source")
         owner = node["identity"].rpartition("/")[0]
@@ -179,6 +199,8 @@ def _face_controls(nodes, meshes, *, board_controls=None):
             control.update(machine="power", action=str(node.get("control_position", "ON")).lower())
         if binding := board_controls.get(identity):
             control.update(machine=binding["firmware"],action=binding["pin"],board_control=binding)
+        if unit := lamps.get(identity):
+            control.update(machine="studio_lights", action=unit)
         if action := node.get("photo_desk_control"):
             # wired to its card like the rest, and named for the desk, whose row takes its orders
             control.update(machine="photo_desk", action=action)
@@ -1650,6 +1672,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if board := next((node["identity"] for node in graph["nodes"] if node.get("photo_desk")),None):
         document["photo_desk"] = {"board": board, **survey(graph)}
     document["panel_screens"] = panel_screens(graph)
+    document["studio_lamps"] = studio_lamps(graph["nodes"])
     from server_parts import export_panel_order_board
     if panel_order := export_panel_order_board(graph["nodes"],destination):
         document["fabricator_panel_order"] = panel_order

@@ -236,6 +236,7 @@ PHYSICS: dict[str, tuple[str, str | None]] = {
     "door-enamel": ("plywood", "door-enamel"), "door-panel": ("plywood", None), "studio-carpet": ("carpet", None),
     "acoustic-felt": ("felt", None), "lamp-leg-ivory": ("nylon", None), "lamp-shade-gold": ("cotton", None),
     "lamp-shade-amber": ("cotton", None), "card-stock": ("paper", None), "diffusion-fabric": ("cotton", None),
+    "diffusion-fabric-lit": ("cotton", None), "fresnel-lens-lit": ("soda-lime-glass", None),
     "pvc-insulation": ("pvc", None), "crt-glass": ("soda-lime-glass", None), "smoked-glass": ("soda-lime-glass", None),
     "crt-phosphor": ("phosphor", None), "fr4-laminate": ("fr4", None), "beige-wrinkle-paint": ("carbon-steel", "wrinkle-paint"),
     "lcd-reflector": ("polycarbonate", None), "lcd-segment-ink": ("soda-lime-glass", "silkscreen"),

@@ -377,8 +377,9 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
         Placement("oblique_tripod",tripod_light_stand(mast_height_m=1.46,unit_m=.18),(oblique_x,0,oblique_z)),
         Placement("oblique_camera",studio_camera_head(),(oblique_x,1.587,oblique_z),yaw(math.radians(oblique_yaw))),
         Placement("branch_receptacle", in_wall_branch(separation=box_spacing), (box_x,outlet_height,0)),
-        Placement("ceiling_fixture", hung_head(modifier="softbox", studio_light=6, power_stops=-1.0,
-                                              size=(1.50,.96), grid_cell=.09, depth=.34),
+        Placement("ceiling_fixture", fixture_source(hung_head(modifier="softbox", studio_light=6, power_stops=-1.0,
+                                                              size=(1.50,.96), grid_cell=.09, depth=.34),
+                                                    "overhead", profile="xenon_flash", power=.5, cone=(.93,.48), full=.8, level=1/8),
                   (stage_x,height-.068,stage_z+stand["overhead"])),
     ]
     if front_extension is not None:
@@ -390,7 +391,8 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
     key_y = stand["key_y"]
     for name in ("key_left", "key_right"):
         x, z, angle = stand[name]
-        fixture = fresnel(tilt_deg=stand["key_tilt"], flood=stand["key_flood"])
+        fixture = fixture_source(fresnel(tilt_deg=stand["key_tilt"], flood=stand["key_flood"]), name,
+                                 profile="tungsten_3200k", power=1., cone=(.99,.82), full=16., level=1/2)
         placements.extend((Placement(f"{name}_stand", tripod_light_stand(mast_height_m=key_y-.193,unit_m=.27),
                                      (x,0,z)), Placement(name, fixture, (x,key_y,z), yaw(math.radians(angle)))))
     fill_x, fill_z, fill_yaw = stand["fill"]
@@ -399,19 +401,22 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
     placements.extend((
         Placement("fill_stand", tripod_light_stand(mast_height_m=1.46,unit_m=.24), (fill_x,0,fill_z)),
         Placement("fill_head", monolight(studio_light=8,power_stops=stops), monolight_at, rotation),
-        Placement("fill_modifier", softbox(size=(.75,.52),depth=.24,grid_cell=.095,studio_light=8),
+        Placement("fill_modifier", fixture_source(softbox(size=(.75,.52),depth=.24,grid_cell=.095,studio_light=8),
+                                                  "fill", profile="xenon_flash", power=.5, cone=(.93,.48), full=1.2, level=1/4),
                   monolight_at, rotation),
     ))
     for name, channel in (("kicker_left",2),("kicker_right",3)):
         x, z, angle = stand[name]
         placements.extend(studio_flash(name,channel,(x,1.72,z),yaw(math.radians(angle)),
-                                       size=(.34,.81),depth=.25,power=.22,stand=1.55,power_stops=stops))
+                                       size=(.34,.81),depth=.25,power=.22,stand=1.55,power_stops=stops,
+                                       full=.6, level=1/4))
     spot_x, spot_z, spot_yaw, spot_tilt = stand["background"]
-    spot = fixture_source(fresnel(tilt_deg=spot_tilt,flood=.32),"background",profile="tungsten_2800k",power=.33,cone=(.99,.82))
+    spot = fixture_source(fresnel(tilt_deg=spot_tilt,flood=.32),"background",profile="tungsten_2800k",power=.33,cone=(.99,.82),
+                          full=16.,level=1/2)
     placements.extend((Placement("background_stand",tripod_light_stand(mast_height_m=stand["background_mast"],unit_m=.21),(spot_x,0,spot_z)),
                        Placement("background",spot,(spot_x,stand["background_y"],spot_z),yaw(math.radians(spot_yaw)))))
     up = ((1,0,0),(0,0,1),(0,-1,0))
-    placements.extend(studio_flash("underlight",10,(stage_x,.34,stage_z),up,size=(1.98,1.02),depth=.42,power=.22))
+    placements.extend(studio_flash("underlight",10,(stage_x,.34,stage_z),up,size=(1.98,1.02),depth=.42,power=.22,full=.16,level=1/8))
     pedestal = _machine("underlight-stand","Under-table light cradle","Short support below the glazing.")
     pedestal.parts.append(_box("underlight-stand.base",(-.17,0,-.16),(.17,.045,.16),"black_anodize"))
     pedestal.parts.append(_box("underlight-stand.post",(-.024,.045,-.030),(.024,.24,.030),"aluminium"))

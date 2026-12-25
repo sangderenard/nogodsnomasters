@@ -2,8 +2,8 @@
 
   * DESK: a small top on four legs, its end to the studio's west wall towards the front, so whoever stands at it looks
     down the room at the set.
-  * SERVER: a small case under it (photo-server) holding the card with the one chip, `photo_desk`, a Nodus row
-    (`SOURCE`); its supply is cooling_parts' power bay behind the mains inlet, its cord in the studio's west wall
+  * SERVER: a small case under it (photo-server) holding the card with two chips, both Nodus rows: `photo_desk`
+    (`SOURCE`) and `studio_lights`, the levels of the studio's lamps from their own dials; its supply is cooling_parts' power bay behind the mains inlet, its cord in the studio's west wall
     receptacle (`install_cord`).
   * KEYS: seven push buttons in a row (`BUTTONS`), each wired to the chip's pin of its own setting.
   * SCREEN: the desk's monitor.
@@ -57,12 +57,16 @@ def photo_keys():
 
 
 def server_card(name: str = "photo-server"):
-    """The server's card: one board with the desk's Nodus row, each button on the pin of its setting."""
+    """The server's card: one board with the desk's Nodus row, each button on the pin of its setting, and the lamps'."""
     import pcb
 
     pins = tuple(pcb.Pin(button, "in", pcb.Signal("bool", rate_hz=60., meaning="pressed")) for button, _ in BUTTONS)
     chip = pcb.Chip("photo_desk", "nodus", pins, source=SOURCE, settings={"xtal": True, "clock": CRYSTAL})
-    return pcb.Machine(name, [pcb.Board("card", [chip])],
+    text = lambda meaning: pcb.Signal("bool", 4096, 1, 1., meaning)    # noqa: E731
+    lamps = pcb.Chip("studio_lights", "nodus", (pcb.Pin("circuit_levels", "in", text("what each lamp's circuit delivers")),
+                                                pcb.Pin("lamp_levels", "out", text("the light each lamp gives"))),
+                     source="nodus.studio.lights", settings={"xtal": True, "clock": CRYSTAL})
+    return pcb.Machine(name, [pcb.Board("card", [chip, lamps])],
                        [pcb.Connector(button, f"photo_desk.{button}", f"photo-keys.button_{button}", "panel-control")
                         for button, _ in BUTTONS])
 

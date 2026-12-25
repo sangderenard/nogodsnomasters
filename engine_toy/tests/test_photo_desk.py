@@ -43,11 +43,12 @@ def test_seven_buttons_each_wired_to_the_card_and_named_for_the_desk(studio):
     assert [(c["machine"], c["action"], c["rear"]) for c in faces] == [("photo_desk", name, False) for name in BUTTONS]
 
 
-def test_the_card_has_one_chip_power_and_timing(studio):
+def test_the_card_has_its_two_chips_power_and_timing(studio):
     card, = (n for n in studio["nodes"] if n.get("photo_desk"))
     assert card["identity"] == "photo_desk/photo-server.card"
-    chip, = card["pcb_machine"]["boards"][0]["chips"]
-    assert (chip["name"], chip["kind"], chip["source"]) == ("photo_desk", "nodus", "nodus.studio.photo_desk")
+    chips = card["pcb_machine"]["boards"][0]["chips"]
+    assert [(chip["name"], chip["kind"], chip["source"]) for chip in chips] == [
+        ("photo_desk", "nodus", "nodus.studio.photo_desk"), ("studio_lights", "nodus", "nodus.studio.lights")]
     assert any(n["identity"] == "photo_desk/photo-server.power_board" for n in studio["nodes"])
     assert any(n["identity"] == "photo_desk/photo-server.card.Y1" and n["timing_crystal"] for n in studio["nodes"])
     low, high = span(studio, "photo_desk/photo-server.card")
@@ -56,6 +57,20 @@ def test_the_card_has_one_chip_power_and_timing(studio):
         if other:
             a, c = photo_desk._box_of(other[0])
             assert high[0] <= a[0] or low[0] >= c[0] or high[2] <= a[2] or low[2] >= c[2], name
+
+
+def test_every_studio_lamp_shines_and_has_a_dial(studio):
+    from studio_property import _face_controls, studio_lamps
+
+    lamps = studio_lamps(studio["nodes"])
+    assert {lamp["group"].split("/")[0] for lamp in lamps} == {
+        "ceiling_fixture", "key_left", "key_right", "fill_modifier", "kicker_left", "kicker_right", "background", "underlight"}
+    fronts = {n["identity"].rpartition("/")[0]: n for n in studio["nodes"] if n.get("studio_dial")}
+    assert all(fronts[lamp["group"]]["material"].endswith("-lit") and 0 < lamp["level"] <= 1 for lamp in lamps)
+    knob = next(n for n in studio["nodes"] if n["identity"] == "fill_head/monolight-8.power")
+    corners = np.array([np.add(knob["reference_position"], np.multiply(knob["body_half_extent_m"], s)) for s in (-1, 1)])
+    face, = _face_controls(studio["nodes"], {knob["identity"]: corners})["fill_head"]
+    assert (face["machine"], face["action"]) == ("studio_lights", "fill_modifier")
 
 
 def test_the_desk_is_clear_of_the_camera_line_the_set_and_the_curtain(studio):
