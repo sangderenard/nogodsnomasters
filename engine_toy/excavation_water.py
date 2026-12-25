@@ -84,10 +84,13 @@ def permeable_port():
 #     own density at field capacity. The cores held 4 to 16 % clay and were loaded with 30 to 180 kPa: the pond liner
 #     clay is outside what was measured;
 #   - densest state: the top of the Standard Proctor maximum dry density range, UFC 3-220-01N table 8-3.1;
+#   - loose fill has carried nothing but its own weight. From there to the pressure undisturbed soil has carried, where the
+#     two lines meet, it is taken to pack evenly with the logarithm of the pressure. The ends are the soil's own numbers;
+#     the straight line between them is our choice and has no source. Without it any touch would pack fill to the full;
 #   - what a wall can press with: the Rankine-Bell passive earth pressure, and the soil it presses: the passive wedge,
 #     whose plane rises from the wall's foot at 45 - phi/2 degrees;
 #   - what a wheel presses with at a depth: Boussinesq's stress under the middle of a round, evenly loaded patch.
-# These laws are written and checked as symbols. compile_excavation_water does not build them and no row calls them yet.
+# The ground machine (Nodus pond_ground) calls all three as one product, `soil_press`, for PRESS_LANES cells at a time.
 PROCTOR_DENSEST_KG_M3 = {"SW": 2080., "SM": 2000., "ML": 1920., "CL": 1920., "CH": 1680.}
 
 WALL_PRESS_INPUTS = ("resting_pa", "friction_rad", "cohesion_pa", "distance_m", "rise_m", "cell_m")
@@ -95,7 +98,7 @@ WALL_PRESS_OUTPUTS = ("pressure_pa", "reach")
 WHEEL_PRESS_INPUTS = ("resting_pa", "contact_pa", "contact_radius_m", "depth_m")
 WHEEL_PRESS_OUTPUTS = ("pressure_pa",)
 PACKING_INPUTS = ("solid", "packing", "room", "settle", "reach", "pressure_pa", "resting_pa", "past_pa",
-                  "void_ratio", "compression_index", "densest_void_ratio", "water_l", "cell_l")
+                  "void_ratio", "compression_index", "densest_void_ratio", "loose_packing", "water_l", "cell_l")
 PACKING_OUTPUTS = ("solid_next", "packing_next", "pushed_on", "water_next_l", "water_on_l", "height")
 
 
@@ -124,11 +127,15 @@ def soil_packing():
     `room` is the share of the cell the soil may stand in (less than 1 where a wall has entered it); `solid` is the
     cell's own soil and what the cell before it handed on. `settle` is 1 under a wheel, where the pressure alone packs
     the cell, and 0 before a wall, where it packs only to make room."""
-    (solid, packing, room, settle, reach, pressure, resting, past, natural, index, densest, water, cell) = sp.symbols(
-        PACKING_INPUTS, nonnegative=True)
+    (solid, packing, room, settle, reach, pressure, resting, past, natural, index, densest, loose, water,
+     cell) = sp.symbols(PACKING_INPUTS, nonnegative=True)
     epsilon = sp.Rational(1, 10**12)
     void_now = (1 + natural) / packing - 1
-    line = natural - index * sp.log(sp.Max(pressure, 1) / sp.Max(resting, past, 1)) / sp.log(10)
+    weight = sp.Max(resting, 1)
+    carried = sp.Max(resting, past, 1)
+    unmet = sp.Max(0, 1 - sp.log(sp.Max(1, pressure / weight)) / sp.Max(epsilon, sp.log(carried / weight)))
+    line = (natural + ((1 + natural) / loose - 1 - natural) * unmet
+            - index * sp.log(sp.Max(1, pressure / carried)) / sp.log(10))
     void_least = void_now - reach * sp.Max(0, void_now - sp.Max(line, densest))
     most = (1 + natural) / (1 + void_least)
     kept = sp.Min(solid, room * most)
@@ -137,6 +144,58 @@ def soil_packing():
     held = sp.Min(water * kept / sp.Max(solid, epsilon), pores)
     values = (kept, packed, solid - kept, held, water - held, kept / packed)
     return tuple(sp.Eq(sp.Symbol(name), value) for name, value in zip(PACKING_OUTPUTS, values, strict=True))
+
+
+PRESS_LANES = 64
+PRESS_INPUTS = ("solid", "packing", "room", "settle", "resting_pa", "past_pa", "void_ratio", "compression_index",
+                "densest_void_ratio", "loose_packing", "water_l", "cell_l", "friction_rad", "cohesion_pa", "distance_m",
+                "rise_m", "cell_m", "contact_pa", "contact_radius_m", "depth_m")
+PRESS_OUTPUTS = (*PACKING_OUTPUTS, "reach")
+
+
+def soil_press():
+    """`soil_packing` with its pressure from what presses the cell: a wheel where `settle` is 1, a wall where it is 0.
+
+    A lane of a wall gives a contact radius of 1, which the wheel's half needs to be a number."""
+    settle = sp.Symbol("settle", nonnegative=True)
+    wall = {str(e.lhs): e.rhs for e in wall_press()}
+    wheel, = wheel_press()
+    pressure, reach = (sp.Symbol(name, nonnegative=True) for name in ("pressure_pa", "reach"))
+    held = {pressure: settle * wheel.rhs + (1 - settle) * wall["pressure_pa"], reach: sp.Max(settle, wall["reach"])}
+    return (*(sp.Eq(e.lhs, e.rhs.xreplace(held)) for e in soil_packing()), sp.Eq(sp.Symbol("reach"), held[reach]))
+
+
+# Dug soil swells: how much more room it takes put down loose than it had in the ground, by the soil card it is
+# (house_excavation's packing numbers).
+SWELL = {"clay": .24, "clay-loam-subsoil": .17, "topsoil": .17, "concrete-sand": .09}
+# The ground beside a house was dug out to build its basement and put back: one cell of loose fill against every floor
+# at least this far under the grade. What the hole went through that does not pack was filled with this soil.
+BACKFILL = {"material": "clay-loam-subsoil", "least_depth_m": 1.5}
+GROUND_SOIL = ("density_kg_m3", "void_ratio", "compression_index", "past_pa", "densest_void_ratio", "friction_rad",
+               "cohesion_pa", "loose_packing")
+
+
+def ground_soil(material):
+    """A material's numbers for the ground machine, in GROUND_SOIL's order. Stone is rock without pores: it does not
+    pack, and broken it stands as the table's crushed stone does."""
+    from material_physics import AGGREGATES
+
+    if material == "stone":
+        broken = AGGREGATES["no57-stone"]
+        void_ratio = broken.porosity / (1. - broken.porosity)
+        return (broken.dry_density_kg_m3 / (1. - broken.porosity), 0., 0., 1., void_ratio, 0., 0., 1. - broken.porosity)
+    numbers = packing_settings(material)
+    return (numbers["dry_density_kg_m3"], *(numbers[name] for name in GROUND_SOIL[1:]))
+
+
+def ground_soils(materials):
+    """The soil numbers of each of the ground's materials (house_terrain.ground_materials), and what is filled in
+    beside the basement walls: the material's number, a new one when the strata do not hold it, and the least depth."""
+    names = list(materials)
+    if BACKFILL["material"] not in names:
+        names.append(BACKFILL["material"])
+    return (tuple(ground_soil(name) for name in names),
+            (names.index(BACKFILL["material"]), BACKFILL["least_depth_m"]))
 
 
 def packing_settings(material):
@@ -149,11 +208,13 @@ def packing_settings(material):
     void_ratio = soil.porosity / (1. - soil.porosity)
     grain = soil.dry_density_kg_m3 / (1. - soil.porosity)
     index = .30 * (void_ratio - .27)
+    loose = 1. / (1. + SWELL[material])
     # equation 6: the strain at 120 kPa of the measured soils' median organic matter and clay, at 100 hPa
     strain = 1.02 * 10. ** (.677 + .00524 * 120. - 6.272 * .027 - 1.443 * soil.dry_density_kg_m3 / 1000.
                             - .392 * 2. + .408 * 2. * .107)
     return {"dry_density_kg_m3": soil.dry_density_kg_m3, "void_ratio": void_ratio,
-            "compression_index": index, "past_pa": 120e3 / 10. ** (strain * (1. + void_ratio) / index),
+            "compression_index": index, "loose_packing": loose,
+            "past_pa": 120e3 / 10. ** (strain * (1. + void_ratio) / index),
             "densest_void_ratio": min(void_ratio, grain / PROCTOR_DENSEST_KG_M3[soil.uscs] - 1.),
             "friction_rad": radians(soil.friction_deg), "cohesion_pa": soil.cohesion_pa}
 
@@ -161,8 +222,9 @@ def packing_settings(material):
 def compile_excavation_water(destination):
     """Build the AOT products used by the standalone property."""
     result = {}
-    for name, law in (("balance", water_balance), ("collapse", wet_collapse), ("port", permeable_port)):
-        row = _compile(law(), f"excavation_water_{name}", destination)
+    for name, law, lanes in (("balance", water_balance, 1), ("collapse", wet_collapse, 1), ("port", permeable_port, 1),
+                             ("press", soil_press, PRESS_LANES)):
+        row = _compile(law(), f"excavation_water_{name}", destination, batch=lanes)
         result[name] = {"library": row.library_path.name, "entry": row.name,
-                        "inputs": row.input_names, "outputs": row.output_names}
+                        "inputs": row.input_names, "outputs": row.output_names, "lanes": lanes}
     return result

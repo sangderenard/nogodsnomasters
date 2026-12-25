@@ -8,7 +8,7 @@ import excavation_water as soil
 
 CELL = .6
 CELL_L = 1000. * CELL**3
-STATE = ("past_pa", "void_ratio", "compression_index", "densest_void_ratio")
+STATE = ("past_pa", "void_ratio", "compression_index", "densest_void_ratio", "loose_packing")
 
 
 def _call(law, inputs, outputs):
@@ -75,7 +75,7 @@ def test_loose_fill_takes_a_wall_that_undisturbed_ground_pushes_out():
     def packed(packing):
         closed = .1 / CELL
         return 1. - press_row("topsoil", closed, packing=packing)[-1]["pushed_on"] / (closed * packing)
-    assert packed(1.) < .35
+    assert .02 < packed(1.) < .35                       # little, but not nothing: a wall presses harder than feet have
     assert packed(1. / 1.17) == pytest.approx(1.)       # fill dug out and put back: this project's loam swells by .17
 
 
@@ -120,6 +120,62 @@ def test_the_line_gives_the_strain_measured_at_120_kpa_on_loam():
     assert strain(120e3) == pytest.approx(measured(120.))
     assert strain(180e3) == pytest.approx(measured(180.), abs=.025)
     assert strain(60e3) == pytest.approx(measured(60.), abs=.015)
+
+
+def test_loose_fill_bears_its_own_weight_and_a_faint_pressure_packs_it_faintly():
+    numbers = {name: settings("topsoil")[name] for name in STATE}
+    loose = numbers["loose_packing"]
+
+    def packed(extra):
+        return pack(solid=loose, packing=loose, room=1., settle=1., reach=1., pressure_pa=1.9e4 + extra, resting_pa=1.9e4,
+                    water_l=0., cell_l=CELL_L, **numbers)["packing_next"]
+    assert packed(0.) == pytest.approx(loose)
+    assert loose < packed(1e3) < loose + .01 < packed(1e4) < packed(1e5)
+
+
+def test_loose_and_undisturbed_soil_meet_at_the_pressure_the_ground_has_carried():
+    for material in ("topsoil", "clay-loam-subsoil", "clay", "concrete-sand"):
+        numbers = {name: settings(material)[name] for name in STATE}
+
+        def packed(packing, pressure):
+            return pack(solid=.8, packing=packing, room=1., settle=1., reach=1., pressure_pa=pressure, resting_pa=8e3,
+                        water_l=0., cell_l=CELL_L, **numbers)["packing_next"]
+        loose, past = numbers["loose_packing"], numbers["past_pa"]
+        assert packed(loose, past) == pytest.approx(1.) == packed(1., past)
+        assert packed(loose, 1.5 * past) == pytest.approx(packed(1., 1.5 * past)) and packed(1., 1.5 * past) > 1.
+        assert packed(1., .9 * past) == 1.
+        steps = [packed(loose, 8e3 + (past - 8e3) * i / 20) for i in range(21)]
+        assert steps == sorted(steps) and max(b - a for a, b in zip(steps, steps[1:])) < .06
+
+
+def test_the_one_product_the_ground_calls_is_the_three_laws():
+    press = _call(soil.soil_press, soil.PRESS_INPUTS, soil.PRESS_OUTPUTS)
+    numbers = settings("clay-loam-subsoil")
+    state = {name: numbers[name] for name in STATE}
+    cell = {"solid": 1.1, "packing": .9, "room": .8, "water_l": 30., "cell_l": CELL_L, "resting_pa": 2e4, **state}
+    at = {"distance_m": .4, "rise_m": 1.5, "cell_m": CELL}
+    soil_of = {"friction_rad": numbers["friction_rad"], "cohesion_pa": numbers["cohesion_pa"]}
+    patch = {"contact_pa": 230e3, "contact_radius_m": .12, "depth_m": .3}
+    by_wall = press(settle=0., **cell, **at, **soil_of, **patch)
+    parts = pack(settle=0., **cell, **wall(resting_pa=2e4, **at, **soil_of))
+    assert {name: by_wall[name] for name in parts} == pytest.approx(parts)
+    by_wheel = press(settle=1., **cell, **at, **soil_of, **patch)
+    parts = pack(settle=1., reach=1., **cell, **wheel(resting_pa=2e4, **patch))
+    assert {name: by_wheel[name] for name in parts} == pytest.approx(parts) and by_wheel["reach"] == 1.
+
+
+def test_the_grounds_soils_and_the_fill_beside_the_house():
+    rows, (fill, depth) = soil.ground_soils(("topsoil", "stone"))
+    assert len(rows) == 3 and fill == 2 and depth == 1.5            # clay loam is added when no stratum is made of it
+    assert soil.ground_soils(("topsoil", "clay-loam-subsoil", "stone"))[1] == (1, 1.5)
+    named = [dict(zip(soil.GROUND_SOIL, row, strict=True)) for row in rows]
+    assert named[0]["loose_packing"] == pytest.approx(1. / 1.17)
+    stone = named[1]                                                # it does not pack, whole or broken
+    numbers = {name: stone[name] for name in STATE}
+    for packing in (1., stone["loose_packing"]):
+        cell = pack(solid=packing, packing=packing, room=1., settle=1., reach=1., pressure_pa=1e9, resting_pa=1e4,
+                    water_l=0., cell_l=CELL_L, **numbers)
+        assert cell["packing_next"] == pytest.approx(packing) and cell["pushed_on"] == pytest.approx(0., abs=1e-12)
 
 
 def test_a_wall_reaches_the_wedge_over_its_foot_and_a_wheel_fades_with_depth():
