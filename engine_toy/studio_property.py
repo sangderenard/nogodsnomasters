@@ -1133,6 +1133,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 write(board,face_dir/revision)
     plan = plan or HousePlan()
     graph=studio_house(cable_paths=cable_paths,sheet_panels=flat_cuts,rear_draft=draft,plan=plan).build_graph()
+    from print_contrast import legible_inks
+
+    legible_inks(graph["nodes"])
     from aquarium_parts import POND_SECTION_ID, append_aquarium_walk, install_pond_aquarium, pond_aquarium_survey
 
     aquarium_layout=None
