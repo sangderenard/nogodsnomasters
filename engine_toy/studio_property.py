@@ -8,7 +8,7 @@ import re
 
 import numpy as np
 
-from building_parts import studio_house
+from building_parts import studio_house, studio_units
 from engine_mesh import build_engine_mesh_instances
 from house_compute import installed_compute
 from house_blueprint import console_blueprint
@@ -1219,6 +1219,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     poses.update(node["identity"] for node in tone_segments)
     poses.update(f"{node['identity'].rpartition('/')[0]}/{node['control_pointer']}"
                  for node in graph["nodes"] if node.get("control_pointer"))
+    # The bright studio's movable equipment keeps its part identities, so each unit can be posed.
+    units = studio_units(graph)
+    poses.update(name for unit in units for name in unit["members"])
     shapes={}
     detail_pool = _GeometryPool()
     placements=[]
@@ -1371,6 +1374,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
               "float_count":offset,"sun":graph["outdoor_sun"],
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
     document["units"] = ledger.records
+    document["studio_units"] = units
     import material_physics, studio_materials
     material_physics.check()
     # Every bridge material's physics, for the material library (its render record is its Studio material's).

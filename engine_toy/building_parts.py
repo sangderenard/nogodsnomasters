@@ -235,6 +235,60 @@ STUDIO_SETS = {
              "key_tilt":-13,"key_flood":.20,"flash_stops":-1,"key_y":2.10},
 }
 
+# The set's movable equipment, by placement names.  A stand is two units: "<unit>"
+# is its legs, "<unit>_head" the mast and everything the mast carries.  The stage,
+# its underlight and the underlight's cradle are one unit.
+# unit: (stand, carried, (placement, part) whose centre is the face)
+STUDIO_STANDS = {
+    "camera": ("camera_tripod", ("studio_camera",), ("studio_camera", ".front_glass")),
+    "oblique": ("oblique_tripod", ("oblique_camera",), ("oblique_camera", ".front_glass")),
+    "key_left": ("key_left_stand", ("key_left",), ("key_left", "fresnel.lens")),
+    "key_right": ("key_right_stand", ("key_right",), ("key_right", "fresnel.lens")),
+    "fill": ("fill_stand", ("fill_head", "fill_modifier"), ("fill_modifier", ".front_diffuser")),
+    "kicker_left": ("kicker_left_stand", ("kicker_left",), ("kicker_left", ".front_diffuser")),
+    "kicker_right": ("kicker_right_stand", ("kicker_right",), ("kicker_right", ".front_diffuser")),
+    "background": ("background_stand", ("background",), ("background", "fresnel.lens")),
+}
+STUDIO_STAGE = ("product_stage", "underlight", "underlight_support")
+STUDIO_STAGE_FOOT = ("underlight_support", "underlight-stand.base")
+STUDIO_STAND_FOOT = "light_table.tripod.hub"
+STUDIO_MAST = ("light_table.tripod.mast", "light_table.tripod.mast_top")
+
+
+def studio_units(graph, room="photo_studio/"):
+    """Each movable unit of the set as it stands in `graph`: its parts, its as-built
+    point (a foot on the floor, or a head's face) and its bearing, atan2(x, z) in
+    degrees from the foot to the face.  No set, no units."""
+    nodes = [(n["identity"][len(room):], n) for n in graph["nodes"] if n["identity"].startswith(room)]
+    if not nodes:
+        return []
+    parts = [name for name, _ in nodes]
+    parts += [e["identity"][len(room):] for e in graph.get("edges", ()) if e["identity"].startswith(room)]
+
+    def one(placement, ending):
+        node, = (n for name, n in nodes if name.startswith(placement + "/") and name.endswith(ending))
+        return node
+
+    def foot(node):
+        x, y, z = (float(v) for v in node["reference_position"])
+        return [x, y - float(node["body_half_extent_m"][1]), z]
+
+    def unit(name, members, at, yaw_deg):
+        return {"unit": name, "members": [room + part for part in members], "at": at, "yaw_deg": yaw_deg}
+
+    result = [unit("stage", [p for p in parts if p.split("/")[0] in STUDIO_STAGE],
+                   foot(one(*STUDIO_STAGE_FOOT)), 0.0)]
+    for name, (stand, carried, face) in STUDIO_STANDS.items():
+        mast = {f"{stand}/{part}" for part in STUDIO_MAST}
+        legs = [p for p in parts if p.split("/")[0] == stand and p not in mast]
+        head = [p for p in parts if p.split("/")[0] in carried or p in mast]
+        at = foot(one(stand, STUDIO_STAND_FOOT))
+        front = [float(v) for v in one(*face)["reference_position"]]
+        bearing = round(math.degrees(math.atan2(front[0] - at[0], front[2] - at[2])), 3)
+        result.append(unit(name, legs, at, bearing))
+        result.append(unit(name + "_head", head, front, bearing))
+    return result
+
 
 def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, front_extension=None, back=0.):
     """Room-local Marble Studio equipment, with room dimensions in metres.
