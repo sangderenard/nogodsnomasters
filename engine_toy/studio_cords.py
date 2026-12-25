@@ -1,7 +1,7 @@
 """The Bright Studio's mains cords: a strip on the floor by the west wall, and a cord from every photographic lamp to it.
 
-  * STRIP: eight NEMA 5-15 receptacles and a push-to-reset breaker along the west wall, its own cord in the free socket
-    of the wall receptacle the photo desk's server uses.
+  * STRIP: eight NEMA 5-15 receptacles and a push-to-reset breaker along the west wall, fed by a multicore from the photo
+    rack's switches (photo_rack), whose own cord is in the free socket of the wall receptacle the photo desk's server uses.
   * MAST CORDS: from each standing lamp's plug or inlet down its mast to the floor at the stand's foot. They are parts
     of the lamp's placement, so they turn with the head (building_parts.studio_units).
   * LINKS: from the strip to that foot, two straight runs meeting in a slight elbow. A stand moves and a row lays them
@@ -16,6 +16,7 @@ import connector_bin as cbin
 from light_table_parts import _machine
 from light_table_scene import Placement, compose
 from photo_desk import ROOM, UNIT_MARGIN, studio_floor
+from photo_rack import LOOM_RADIUS, MULTIPIN
 
 STRIP = f"{ROOM}/mains_strip"
 OUTLETS, PITCH = 8, .07
@@ -76,7 +77,7 @@ def _on_floor(nodes, floor, unit):
     boxes = []
     for name, node in nodes.items():
         if "body_half_extent_m" not in node or not name.startswith(
-                tuple(f"{ROOM}/{owner}/" for owner in ("product_stage", "underlight", "photo_desk"))
+                tuple(f"{ROOM}/{owner}/" for owner in ("product_stage", "underlight", "photo_desk", "photo_rack"))
                 + tuple(f"{ROOM}/{other}_stand/" for other, _ in LAMPS if other != unit)):
             continue
         at = np.asarray(node["reference_position"], float)
@@ -193,18 +194,41 @@ def install_cords(document):
                             "links": links})
         service.append((f"{STRIP}/mains-strip.outlet_{k}", lamp["identity"], jacket))
 
-    # the strip's own cord, to the socket above the photo server's
+    # the wall socket above the photo server's
     out = np.asarray(branch["outlet_normal"], float)
     centre = np.asarray(socket["reference_position"], float)
     slot = np.asarray(nodes[socket["identity"] + ".slot_hot"]["reference_position"], float)
     face = centre + out * np.dot(slot - centre, out)
     earth = np.asarray(nodes[socket["identity"] + ".earth_hole"]["reference_position"], float) - face
     up = -(earth - out * np.dot(earth, out))
-    strip += cbin.nema_plug("mains-strip.wall_plug", face, out, up)
     leaves = np.array(((west + face_x) / 2, floor + STRIP_HEIGHT / 2, z_last))
-    strip.append(_cord("mains-strip.cord", [leaves, leaves + (0., 0., .05),
-                                            face + out * .09 + (0., lie + .02 - face[1], 0.), face + out * PLUG_REACH]))
-    service.append((socket["identity"], f"{STRIP}/mains-strip.body", f"{STRIP}/mains-strip.cord"))
+    multipin = nodes.get(f"{ROOM}/photo_rack/photo_power/{MULTIPIN}")
+    if multipin is None:
+        strip += cbin.nema_plug("mains-strip.wall_plug", face, out, up)
+        strip.append(_cord("mains-strip.cord", [leaves, leaves + (0., 0., .05),
+                                                face + out * .09 + (0., lie + .02 - face[1], 0.), face + out * PLUG_REACH]))
+        service.append((socket["identity"], f"{STRIP}/mains-strip.body", f"{STRIP}/mains-strip.cord"))
+    else:
+        # The lamps' eight circuits come from the rack's switches along the foot of the wall, and the rack's supply goes
+        # back the same way to the wall socket.
+        feed = cords.setdefault(f"{ROOM}/photo_rack_cords", [])
+        inlet = nodes[f"{ROOM}/photo_rack/power_strip/power-strip.body"]
+        back = np.asarray(multipin["lathe_axis"], float)
+        tail = np.asarray(multipin["reference_position"], float) + back * .014
+        rear = tail + back * .05
+        along_wall = floor + LOOM_RADIUS
+        feed.append(cbin._tube("photo-rack.multicore", [
+            leaves, leaves + (0., 0., .05), (leaves[0], along_wall, leaves[2] + .12), (leaves[0], along_wall, rear[2] - .10),
+            (rear[0], along_wall, rear[2]), (rear[0], rear[1] - .06, rear[2]), rear, tail], LOOM_RADIUS,
+            "black-nylon", role="mains-cord", sides=12, cable="SOOW 14/18", circuits=8))
+        foot = np.asarray(inlet["reference_position"], float) - (0., inlet["body_half_extent_m"][1] + .004, 0.)
+        beside = leaves[0] + LOOM_RADIUS + 2 * RADIUS
+        feed += cbin.nema_plug("photo-rack.wall_plug", face, out, up)
+        feed.append(_cord("photo-rack.supply", [
+            foot, (foot[0], lie, foot[2]), (beside, lie, foot[2] - .12), (beside, lie, face[2] + .15),
+            face + out * .09 + (0., lie + .02 - face[1], 0.), face + out * PLUG_REACH]))
+        service.append((socket["identity"], inlet["identity"], f"{ROOM}/photo_rack_cords/photo-rack.supply"))
+        service.append((multipin["identity"], f"{STRIP}/mains-strip.body", f"{ROOM}/photo_rack_cords/photo-rack.multicore"))
 
     placements = []
     for name, parts in cords.items():

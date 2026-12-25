@@ -12,13 +12,15 @@ THERMAL_TRANSFER = 1 / 8
 PRESS_SPEED = {"loam": .035, "sand": .05, "clay": .018}
 BASEMENT_SOIL_REGIONS = ("lab-front", "garage-east")
 TOPSOIL_DEPTH_M = .60
+STONE_DEPTH_M = 2.40
 
-# What the lot's ground is made of, by depth below the grade it is dug from: topsoil over stone, the same two that
-# excavate() counts. A stratum runs from its depth down to the next one's. A vein is another material scattered through
+# What the lot's ground is made of, by depth below the grade it is dug from: topsoil, a clay-loam subsoil and stone. (The
+# wall press's excavate() counts topsoil and all that is under it.) A stratum runs from its depth down to the next one's. A vein is another material scattered through
 # a stratum in pockets (an ore, a pocket of oil): none is declared yet, and one is added by naming it here.
 GROUND_STRATA = (
     {"material": "topsoil", "depth_m": 0.},
-    {"material": "stone", "depth_m": TOPSOIL_DEPTH_M},
+    {"material": "clay-loam-subsoil", "depth_m": TOPSOIL_DEPTH_M},
+    {"material": "stone", "depth_m": STONE_DEPTH_M},
 )
 
 

@@ -442,6 +442,9 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
 
         # The desk is measured from the front wall, against the west wall before the curtain.
         placements.extend(photo_desk.placements(photo_desk.END_GAP, front_extension[1]-photo_desk.FROM_FRONT))
+        import photo_rack
+
+        placements.append(photo_rack.placement())
     return _assembled("marble-photo-studio", "Marble Studio photo room", compose(placements),
                       room={"size_m": [room_width,height,room_depth-back], "back_m": back, "level": "ground",
                             "contents": [placement.name for placement in placements]})

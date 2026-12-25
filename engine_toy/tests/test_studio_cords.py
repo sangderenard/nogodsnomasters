@@ -1,4 +1,5 @@
-"""Every Bright Studio lamp is plugged in: parts touching from the lamp to the strip and from the strip to the wall."""
+"""Every Bright Studio lamp is plugged in: parts touching from the lamp to the strip, from the strip to the photo rack's
+switches, and from the rack to the wall."""
 import sys
 from pathlib import Path
 
@@ -17,6 +18,8 @@ ROOM = "photo_studio"
 STANDS = ("stage", "fill", "key_left", "key_right", "kicker_left", "kicker_right", "background")
 SOCKET = f"branch_wiring/{ROOM}_receptacle/recessed-box.socket_1"
 STRIP = f"{ROOM}/mains_strip"
+FEED = f"{ROOM}/photo_rack_cords"
+MULTIPIN = f"{ROOM}/photo_rack/photo_power/photo-power.multipin"
 
 
 @pytest.fixture(scope="module")
@@ -44,7 +47,7 @@ def _by_name(graph):
 
 
 def _is_cord(name):
-    return name.startswith((STRIP + "/", f"{ROOM}/link_")) or "/mains." in name
+    return name.startswith((STRIP + "/", FEED + "/", f"{ROOM}/link_")) or "/mains." in name
 
 
 def _ends(node):
@@ -69,7 +72,7 @@ def _touching(graph, start):
     """Every part reached from `start` through parts that meet, the strip being one body with its receptacles."""
     nodes = _by_name(graph)
     held = {name: _ends(n) for name, n in nodes.items()
-            if _is_cord(name) or name.endswith((".inlet", "fresnel.plug", "recessed-box.socket_1"))}
+            if _is_cord(name) or name.endswith((".inlet", "fresnel.plug", "recessed-box.socket_1", ".multipin"))}
     inside = [name for name in held if ".outlet_" in name] + [f"{STRIP}/mains-strip.body"]
     seen, waiting = {start}, [start]
     while waiting:
@@ -85,14 +88,18 @@ def _touching(graph, start):
 def test_every_lamp_reaches_the_wall(cabled):
     nodes = _by_name(cabled)
     lamps = [n for n in nodes if n.startswith(ROOM + "/") and n.endswith((".inlet", "fresnel.plug"))
-             and "photo_desk" not in n]
+             and "photo_desk" not in n and "photo_rack" not in n]
     assert len(lamps) == 8
-    reached = _touching(cabled, SOCKET)
-    assert not set(lamps) - reached
+    assert not set(lamps) - _touching(cabled, MULTIPIN)
+    # the rack's own supply is in the wall socket, and ends under its power strip's inlet
+    assert f"{FEED}/photo-rack.supply" in _touching(cabled, SOCKET)
+    inlet = _box(nodes[f"{ROOM}/photo_rack/power_strip/power-strip.body"])
+    end = _ends(nodes[f"{FEED}/photo-rack.supply"])[0]
+    assert np.all(end > inlet[0] - .005) and np.all(end < inlet[1])
     cores = [e for e in cabled["edges"] if e["identity"].startswith(f"home-service/{ROOM}/studio_cords/")]
-    assert len(cores) == 27 and {e["circuit_identity"] for e in cores} == {f"{ROOM}-receptacles"}
+    assert len(cores) == 30 and {e["circuit_identity"] for e in cores} == {f"{ROOM}-receptacles"}
     fed = {e["b"] for e in cores}
-    assert fed == {*lamps, f"{STRIP}/mains-strip.body"}
+    assert fed == {*lamps, f"{STRIP}/mains-strip.body", f"{ROOM}/photo_rack/power_strip/power-strip.body"}
     assert all(e["a"] in nodes and e["jacket"] in nodes for e in cores)
 
 
@@ -119,7 +126,7 @@ def test_the_links_lie_on_the_floor_and_meet_at_the_elbow(cabled):
         run = np.linalg.norm(elbow - anchor) + np.linalg.norm(foot - elbow)
         assert run < 1.16 * np.linalg.norm(foot - anchor)
         reach = _touching(cabled, r["links"][0][0])
-        assert r["links"][1][0] in reach and SOCKET in reach
+        assert r["links"][1][0] in reach and MULTIPIN in reach
 
 
 def test_the_links_miss_what_stands_on_the_floor(cabled):
@@ -143,9 +150,10 @@ def _box(node):
 def test_the_strip_and_fixed_cords_are_clear_of_the_furniture(cabled):
     nodes = _by_name(cabled)
     furniture = [_box(n) for name, n in nodes.items() if "body_half_extent_m" in n and not _is_cord(name)
-                 and name.startswith((f"{ROOM}/product_stage/", f"{ROOM}/photo_desk/", f"{ROOM}/photo_screen/",
+                 and n.get("part_role") != "structure" and name != MULTIPIN
+                 and name.startswith((f"{ROOM}/product_stage/", f"{ROOM}/photo_desk/", f"{ROOM}/photo_screen/", f"{ROOM}/photo_rack/",
                                       *(f"{ROOM}/{stand}_stand/" for stand in STANDS)))]
-    fixed = [n for name, n in nodes.items() if name.startswith((STRIP + "/", f"{ROOM}/ceiling_fixture/mains."))]
+    fixed = [n for name, n in nodes.items() if name.startswith((STRIP + "/", f"{ROOM}/ceiling_fixture/mains.", FEED + "/"))]
     assert furniture and fixed
     for node in fixed:
         if node.get("shape") == "swept-tube":

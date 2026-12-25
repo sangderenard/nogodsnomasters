@@ -190,7 +190,8 @@ def _face_controls(nodes, meshes, *, board_controls=None):
             control["setting"] = node.get("setting") or node.get("law_column") or identity.rsplit("/",1)[-1]
         control["interaction"] = machine_region_interaction(control,owner)
         for key in ("map_control", "blueprint_control", "light_control", "geometry_control", "phong_control",
-                    "hdr_control", "clock_control", "divider_control", "joystick_control", "game_control"):
+                    "hdr_control", "clock_control", "divider_control", "joystick_control", "game_control",
+                    "photo_rack_control"):
             if key in node:
                 control.update(machine=key.removesuffix("_control"), action=node[key])
         if node.get("power_switch"):
@@ -1677,6 +1678,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         document["photo_desk"] = {"board": board, **survey(graph)}
     document["panel_screens"] = panel_screens(graph)
     document["studio_lamps"] = studio_lamps(graph["nodes"])
+    import photo_rack
+    if rack := photo_rack.survey(graph, document["studio_lamps"]):
+        document["photo_rack"] = rack
     from server_parts import export_panel_order_board
     if panel_order := export_panel_order_board(graph["nodes"],destination):
         document["fabricator_panel_order"] = panel_order

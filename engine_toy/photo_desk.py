@@ -5,7 +5,7 @@
   * SERVER: a small case under it (photo-server) holding the card with two chips, both Nodus rows: `photo_desk`
     (`SOURCE`) and `studio_lights`, the levels of the studio's lamps from their own dials; its supply is cooling_parts' power bay behind the mains inlet, its cord in the studio's west wall
     receptacle (`install_cord`).
-  * KEYS: seven push buttons in a row (`BUTTONS`), each wired to the chip's pin of its own setting.
+  * KEYS: eight push buttons in a row (`BUTTONS`), each wired to the chip's pin of its own setting.
   * SCREEN: the desk's monitor.
 
 `survey` reads off the placed house what the desk's row needs of its studio: the free floor, the set, and the lens.
@@ -35,7 +35,7 @@ ROOM = "photo_studio"
 UNIT_MARGIN = .25       # a studio unit's middle off a wall, the paper, the curtain or this desk
 # (setting, label), left to right
 BUTTONS = (("prev", "PREV"), ("next", "NEXT"), ("rack", "RACK"), ("side", "SIDE"), ("place", "PLACE"),
-           ("shoot", "SHOOT"), ("clear", "CLEAR"))
+           ("shoot", "SHOOT"), ("all", "ALL"), ("clear", "CLEAR"))
 
 
 def photo_keys():
@@ -47,7 +47,7 @@ def photo_keys():
     front = next(p for p in m.parts if p.identity.endswith(".front_panel"))
     y, face = front.position[1], front.position[2]
     for k, (name, label) in enumerate(BUTTONS):
-        x = -.15 + .05 * k
+        x = .045 * (k - .5 * (len(BUTTONS) - 1))
         m.parts.append(lab.push_button(identity, name, x, y + .006, face, {
             "control_role": "photo-command", "setting": name, "control_label": label,
             "control_positions": ["ready", "sent"], "photo_desk_control": name}))

@@ -11,7 +11,7 @@ import building_parts as b  # noqa: E402
 import photo_desk  # noqa: E402
 
 FRONT, WIDTH = 6.83, 6.96
-BUTTONS = ["prev", "next", "rack", "side", "place", "shoot", "clear"]
+BUTTONS = ["prev", "next", "rack", "side", "place", "shoot", "all", "clear"]
 
 
 @pytest.fixture(scope="module")
@@ -27,7 +27,7 @@ def span(graph, *prefixes):
     return np.min([lo for lo, _ in held], axis=0), np.max([hi for _, hi in held], axis=0)
 
 
-def test_seven_buttons_each_wired_to_the_card_and_named_for_the_desk(studio):
+def test_eight_buttons_each_wired_to_the_card_and_named_for_the_desk(studio):
     from pcb import placed_panel_controls
     from studio_property import _face_controls
 
