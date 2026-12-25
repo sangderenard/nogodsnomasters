@@ -92,7 +92,7 @@ STATIC_PARTS=(
     "bedroom_partition/",
     "bedroom_west_exterior/","bedroom_hall_exterior/","site/","generator/facade/","equipment/facade/",
     "generator/drain_floor/","generator/service_chase/","water/water-service.body",
-    "bedroom_west/bed/","bedroom_east/bed/","garage/shell/","garage/floor_steel/garage-steel.post_","garage/dyno/garage-dyno.stand_","studio_arch/",
+    "bedroom_west/bed/","bedroom_east/bed/","photo_studio/photo_desk/photo-desk.","garage/shell/","garage/floor_steel/garage-steel.post_","garage/dyno/garage-dyno.stand_","studio_arch/",
     "master_bedroom/","master_bath/","office/","office_entry/","office_studio_entry/frame/",
     "vestibule/","master_entry/frame/",
     "rumpus_room/","clinical_lab/","clinical_service_bay/","cellar/","plant_room/","freight_hall/shell/","freight_hall/stair_door/frame/",

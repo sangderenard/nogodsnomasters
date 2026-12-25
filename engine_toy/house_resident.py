@@ -440,9 +440,9 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
     front = next(part for part in camera.parts if part.attributes.get("hull") == "front-panel")
     front_y, face = front.position[1], front.position[2]+front.half_extent_m[2]
     camera_settings = {
-        "focal_mm": [28,35,50,85],
-        "focus_m": [.45,1.,2.,4.,8.],
-        "f_numbers": [2.8,4.,5.6,8.,11.],
+        "focal_mm": [24,28,35,50,85,135,200],
+        "focus_m": [.45,1.,2.,3.,4.,8.],
+        "f_numbers": [1.4,2.,2.8,4.,5.6,8.,11.,16.],
         "backs": ["micro_four_thirds","aps_c","full_frame","medium_44x33"],
     }
     selectors = []

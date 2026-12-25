@@ -179,6 +179,9 @@ def _face_controls(nodes, meshes, *, board_controls=None):
             control.update(machine="power", action=str(node.get("control_position", "ON")).lower())
         if binding := board_controls.get(identity):
             control.update(machine=binding["firmware"],action=binding["pin"],board_control=binding)
+        if action := node.get("photo_desk_control"):
+            # wired to its card like the rest, and named for the desk, whose row takes its orders
+            control.update(machine="photo_desk", action=action)
         if pointer := node.get("control_pointer"):
             control["pointer"] = f"{owner}/{pointer}"
         controls.setdefault(owner, []).append(control)
@@ -1642,6 +1645,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         from dyno_cell_chip import export_cell_card
 
         document["dyno_cell"] = {"card": export_cell_card(console,destination)}
+    from photo_desk import panel_screens, survey
+
+    if board := next((node["identity"] for node in graph["nodes"] if node.get("photo_desk")),None):
+        document["photo_desk"] = {"board": board, **survey(graph)}
+    document["panel_screens"] = panel_screens(graph)
     from server_parts import export_panel_order_board
     if panel_order := export_panel_order_board(graph["nodes"],destination):
         document["fabricator_panel_order"] = panel_order

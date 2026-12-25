@@ -67,15 +67,16 @@ def dyno_console():
     return m
 
 
-def readout(identity, label, shows, *, width=.29, height=.18):
-    """A monitor on its foot. `shows` says what is meant to be on it; its glass is dark until something draws there."""
+def readout(identity, label, shows, *, pixels, width=.29, height=.18):
+    """A monitor on its foot. `shows` says what is meant to be on it, `pixels` how finely; its glass is dark until
+    something draws there."""
     m = _machine(identity, label, "Monitor on a weighted foot.")
     m.parts.extend((
         _box(f"{identity}.foot", (-.12, 0, -.09), (.12, .012, .09), "blackened_steel"),
         _box(f"{identity}.post", (-.02, .012, -.055), (.02, .20, -.03), "blackened_steel"),
         _box(f"{identity}.case", (-width - .015, .10, -.03), (width + .015, .13 + 2 * height, .012), "black-nylon"),
         _box(f"{identity}.glass", (-width, .115, .012), (width, .115 + 2 * height, .015), "black-nylon",
-             role="monitor-glass", monitor_shows=shows)))
+             role="monitor-glass", monitor_shows=shows, monitor_pixels=list(pixels))))
     return m
 
 
@@ -110,9 +111,10 @@ def placements(x, z):
         Placement("dyno_console", dyno_console(), (x + 1.12, TOP, z + .42)),
         Placement("dyno_readout", readout("dyno-readout", "Dyno readout", {"object": "EngineCycleSim",
                                                                          "readings": list(READINGS),
-                                                                         "per_axle": list(PER_AXLE)}),
+                                                                         "per_axle": list(PER_AXLE)}, pixels=(928, 576)),
                   (x + 1.12, TOP, z + .14)),
-        Placement("desk_terminal", readout("desk-terminal", "Desk terminal", {"terminal": True}, width=.24, height=.15),
+        Placement("desk_terminal", readout("desk-terminal", "Desk terminal", {"terminal": True}, width=.24, height=.15,
+                                           pixels=(960, 600)),
                   (x + LENGTH - .14, TOP, z + 1.23), yaw(-math.pi / 2)),
         Placement("desk_stool", movable_stool(), (x + 1.05, 0, z + 1.02)),
     )

@@ -101,7 +101,8 @@ def test_the_set_declares_its_movable_units(studio):
     every = [n["identity"] for n in graph["nodes"]] + [e["identity"] for e in graph["edges"]]
     fixed = {part for part in every if part.split("/")[0] not in
              {*b.STUDIO_STAGE, *(p for stand, carried, _ in b.STUDIO_STANDS.values() for p in (stand, *carried))}}
-    assert {part.split("/")[0] for part in fixed} == {"shell", "ceiling_fixture", "bay_curtain", "branch_receptacle"}
+    assert {part.split("/")[0] for part in fixed} == {"shell", "ceiling_fixture", "bay_curtain", "branch_receptacle",
+                                                    "photo_desk", "photo_screen"}
     assert set(members) == set(every) - fixed
     assert "key_left_stand/light_table.tripod.leg_0" in held["key_left"]
     assert {"key_left_stand/light_table.tripod.mast", "key_left_stand/light_table.tripod.mast_top",

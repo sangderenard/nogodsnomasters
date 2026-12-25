@@ -420,6 +420,11 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
     # stay where they were built.
     placements = [p if p.name in ("shell", "bay_curtain") else
                   replace(p, at_m=(p.at_m[0], p.at_m[1], p.at_m[2]+back)) for p in placements]
+    if front_extension is not None:
+        import photo_desk
+
+        # The desk is measured from the front wall, against the west wall before the curtain.
+        placements.extend(photo_desk.placements(photo_desk.END_GAP, front_extension[1]-photo_desk.FROM_FRONT))
     return _assembled("marble-photo-studio", "Marble Studio photo room", compose(placements),
                       room={"size_m": [room_width,height,room_depth-back], "back_m": back, "level": "ground",
                             "contents": [placement.name for placement in placements]})
@@ -962,6 +967,8 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
     from blueprint_machine import install_fiber, install_projection_cable
     if utilities:
         install_home_services(building.document,grade=GRADE,solar_travel_deg=plan.solar_travel_deg)
+        from photo_desk import install_cord
+        install_cord(building.document)
     if any(node["identity"]=="bedrooms_roof/gable-roof.rear_deck" for node in building.document["nodes"]):
         install_trenches(building.document,covers=plan.trench_covers)
     install_projection_cable(building.document)
