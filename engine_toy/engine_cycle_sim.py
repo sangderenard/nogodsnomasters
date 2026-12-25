@@ -2027,6 +2027,13 @@ class EngineCycleSim:
         self._air.cell_fan_m3_s = self.cell_fan_m3_s
         return self._air
 
+    def _ensure_exhaust_chemistry(self) -> None:
+        """The catalyst brick and the person breathing the room's air."""
+        import emissions
+        if not hasattr(self, "_catalyst_state"):
+            self._catalyst_state = emissions.CatalystState()
+            self._occupant = emissions.Occupant()
+
     def _drivetrain_graph_nodes(self):
         return self._drivetrain.graph.get("nodes", [])
 
@@ -2036,9 +2043,7 @@ class EngineCycleSim:
         import emissions
         eng = self.engine
         air = self._ensure_air_stack()
-        if not hasattr(self, "_catalyst_state"):
-            self._catalyst_state = emissions.CatalystState()
-            self._occupant = emissions.Occupant()
+        self._ensure_exhaust_chemistry()
         ci = getattr(eng, "compression_ignition", False) or eng.identity in getattr(engines, "_COMPRESSION_IGNITION", set())
         running = not self.state.stalled
         exhaust_kg_s = (self._exhaust_demand_kg_s if running else 0.0)
