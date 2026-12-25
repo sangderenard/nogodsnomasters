@@ -113,17 +113,8 @@ def test_the_generator_position_travels_with_the_state():
     assert [sim._rng.random() for _ in range(5)] == first
 
 
-def test_replay_from_one_span_is_nearly_deterministic():
-    """Two replays from one span follow the same trajectory.
-
-    NOT YET EXACT, and deliberately asserted as a bound rather than as
-    equality. Everything reachable in the object graph restores exactly
-    and the residual is something outside it that has not been found; see
-    `engine_state.py` for what has been ruled out. The bound is here to
-    stop it getting worse, and it is tight enough that any of the causes
-    already eliminated would blow through it -- the generator alone was
-    18.8 rpm, the edge state 1.1e-3.
-    """
+def test_replay_from_one_span_is_exact():
+    """Two replays from one span are the same trajectory, bit for bit."""
     sim = _warmed()
     abi = engine_graph_abi(sim.engine)
     saved = pack(sim, abi)
@@ -137,8 +128,7 @@ def test_replay_from_one_span_is_nearly_deterministic():
         return out
 
     first, second = replay(), replay()
-    worst = max(abs(a - b) for a, b in zip(first, second))
-    assert worst < 1.0e-3, worst
+    assert first == second
 
 
 def test_the_class_carries_its_declared_span():

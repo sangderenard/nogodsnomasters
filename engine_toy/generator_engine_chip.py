@@ -42,9 +42,13 @@ def _sim(engine_id: str):
         from engines import get
 
         engine = get(engine_id)
+        # the layout first: laying out the graph measures the intake runners and writes their length on the engine,
+        # and the radiator and water pump are sized from it, so a sim built before that is a slightly smaller engine
+        # than every one built after it, and a saved state would go on in a different machine
+        abi = engine_graph_abi(engine)
         sim = EngineCycleSim(engine)
         sim.stop()
-        held = _SIMS[engine_id] = (sim, engine_graph_abi(engine))
+        held = _SIMS[engine_id] = (sim, abi)
     return held
 
 
@@ -85,6 +89,10 @@ def _step(engine_id, period_s, start, demand_w, engine, requested, demand_var=0.
     sim.generator_demand_var = float(demand_var) if math.isfinite(float(demand_var)) else 0.0
     if seconds > 0.0 and (start or sim.state.rpm > 0.0):
         sim.step(min(seconds, 0.1))
+        # what the engine tells a listener (its firings and backfires) is no part of its state, and nothing
+        # listens to the card: left alone, the two lists grow for as long as the house runs
+        sim.drain_events()
+        sim.drain_backfires()
     state = sim.state
     running = start and not state.cranking and not state.stalled and not state.ignition_cut and state.rpm > 0.0
     head = sim.generator_head.reading

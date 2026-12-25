@@ -2731,6 +2731,17 @@ class FluidCircuit:
         return cached
 
     @property
+    def published_name(self) -> str:
+        """The node this circuit's readings are published under: its pump,
+        or its first node by name. `nodes` is a set, and a set of names has
+        a different first member in every process."""
+        cached = self.__dict__.get("_published_name")
+        if cached is None:
+            cached = self.pump_node or min(self.nodes)
+            self.__dict__["_published_name"] = cached
+        return cached
+
+    @property
     def has_splash(self) -> bool:
         """Whether this circuit is splash-fed (a dipper in a trough)
         rather than pumped. Fixed by topology, like edge_identity -- it
@@ -4179,7 +4190,7 @@ class DrivetrainSolver:
         outputs["pneumatic_idle_assist_delivered_kg_s"] = (
             pneumatic_circuit.idle_assist_delivered_kg_s if pneumatic_circuit else 0.0)
         outputs["fluid_circuits"] = {
-            (c.pump_node or next(iter(c.nodes))): {
+            c.published_name: {
                 "kind_class": c.kind_class, "temp_k": c.temp_k, "pressure_pa": c.pressure_pa,
             }
             for c in self.fluid_circuits

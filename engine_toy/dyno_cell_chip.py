@@ -101,9 +101,10 @@ def _cell():
     """The chip's own sim object, the engine's span layout and the two absorbers."""
     if not _CELL:
         from engine_abi import engine_graph_abi
+        from engines import get
 
-        sim = _stepped_sim()
-        _CELL[:] = [sim, engine_graph_abi(sim.engine), {axle: absorber(axle) for axle in ("front", "rear")}]
+        abi = engine_graph_abi(get(CELL_ENGINE))     # before the sim: see generator_engine_chip._sim
+        _CELL[:] = [_stepped_sim(), abi, {axle: absorber(axle) for axle in ("front", "rear")}]
     return _CELL
 
 
