@@ -891,3 +891,25 @@ changes: `tests/test_engine_state_span.py`, `tests/test_cycle_engine_snapshot.py
 and the walk, plant stair and enclosed-house tests of `tests/test_room_parts.py`. Three other tests of that file
 fail on subjects neither `fa96309` nor this branch touches (no `sync` raceway edges; `freight_lift` counted as a
 garden link; the plant stub to the day tank), judged by reading the commits.
+
+## 2026-12-24 night: the house can be cloned; what fusing by itself needs; one object list (Nodus ecfef20, not pushed)
+
+**A running house copies itself.** `POST /api/graph/kit {"do":"copy","name":"..","child":true,"as_built":true}` (this PC only;
+hook `CopyInstance`), `{"do":"copies"}` says how far. Done on the live house: 18 s, 1,018 tables, 185 libraries used as
+built, its own process, seen on the status page. The copy's fixed ports are moved by 1000 (host `--port-shift`, or
+`NODUS_PORT_SHIFT` for any Nodus process: a lay beside a running house needs it for the programmer's 47711). It needed
+`tcp_byte_stream` rebuilt with the new listener; `start-house.ps1 -RowLibrary` gave it to the house once and its save keeps it.
+A copy's page: `house_remote.py <copy.canvas> --ports <data-ports.json with every port + 1000> --port 8777`. There is no
+request to end a copy yet: a child ends with the house, or stop its process. With a copy AND a lay running the live house
+fell from 59 to about 47 ticks a second.
+
+**Fusing by itself (asked for, not built).** One metered snapshot of the live house with nobody playing: 777 of 1,012 tables
+can be fused, 133 of those are on a wire between canvases, 34 of 1,199 cables carried anything, and `graph_cluster::found_in`
+proposes no group at quiet >= 0.5. `found_in` still leaves out every table on a wire, though fusing takes such wires now. So:
+let the finder follow wires; look for groups while people play, not at rest; plant the kit in this instance, hand over, time
+both, keep only what is faster (two boards fused measured no faster in `fuse_test`), and keep the choice for the next start.
+
+**One object list** (owner: keep together): the text adventure, the Dungeon Master, choosing an object from a list and going to
+it, and a scrolling still-photo view of a rack face for working on it, its photos shot in the house's Bright Studio by the old
+machine-page method. `hal_navigation` knows rooms only; `ObjectJourneyRequest` needs a recorded picture and a direction.
+HAL's rear switch starts off, and the text side refuses `go` while it is off.
