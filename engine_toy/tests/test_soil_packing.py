@@ -133,19 +133,38 @@ def test_loose_fill_bears_its_own_weight_and_a_faint_pressure_packs_it_faintly()
     assert loose < packed(1e3) < loose + .01 < packed(1e4) < packed(1e5)
 
 
-def test_loose_and_undisturbed_soil_meet_at_the_pressure_the_ground_has_carried():
+def test_loose_fill_packs_as_the_measured_tests_did():
+    """Tang et al. 2009, figure 3, test 25: sieved silty clay loam put in at void ratio 0.98 and pressed from 15 kPa. The
+    measured values are read by eye off the figure, to about 0.02."""
+    natural, start = settings("clay-loam-subsoil")["void_ratio"], .98
+    numbers = {name: settings("clay-loam-subsoil")[name] for name in STATE}
+    numbers["loose_packing"] = loose = (1. + natural) / (1. + start)
+    for pressure, measured in ((30e3, .93), (50e3, .875), (100e3, .765)):
+        cell = pack(solid=loose, packing=loose, room=1., settle=1., reach=1., pressure_pa=pressure, resting_pa=15e3,
+                    water_l=0., cell_l=CELL_L, **numbers)
+        assert (1. + natural) / cell["packing_next"] - 1. == pytest.approx(measured, abs=.04)
+
+
+def test_undisturbed_ground_keeps_its_own_line_and_fill_is_done_after_two_presses():
+    """One packing number cannot tell fill packed past its natural density from old ground, so there a second press goes on
+    along the old ground's line, by at most .02 where wheels and walls press. A third adds nothing."""
     for material in ("topsoil", "clay-loam-subsoil", "clay", "concrete-sand"):
         numbers = {name: settings(material)[name] for name in STATE}
-
-        def packed(packing, pressure):
-            return pack(solid=.8, packing=packing, room=1., settle=1., reach=1., pressure_pa=pressure, resting_pa=8e3,
-                        water_l=0., cell_l=CELL_L, **numbers)["packing_next"]
         loose, past = numbers["loose_packing"], numbers["past_pa"]
-        assert packed(loose, past) == pytest.approx(1.) == packed(1., past)
-        assert packed(loose, 1.5 * past) == pytest.approx(packed(1., 1.5 * past)) and packed(1., 1.5 * past) > 1.
-        assert packed(1., .9 * past) == 1.
-        steps = [packed(loose, 8e3 + (past - 8e3) * i / 20) for i in range(21)]
-        assert steps == sorted(steps) and max(b - a for a, b in zip(steps, steps[1:])) < .06
+
+        def packed(packing, pressure, resting=8e3):
+            return pack(solid=.8, packing=packing, room=1., settle=1., reach=1., pressure_pa=pressure, resting_pa=resting,
+                        water_l=0., cell_l=CELL_L, **numbers)["packing_next"]
+        assert packed(1., .9 * past) == 1. < packed(1., 1.5 * past)
+        soil_of = {"friction_rad": settings(material)["friction_rad"], "cohesion_pa": settings(material)["cohesion_pa"]}
+        by_wheel = [(resting, resting + contact) for resting in (2e3, 3e3, 4e3) for contact in (3e4, 1e5, 2.3e5)]
+        by_wall = [(resting, wall(resting_pa=resting, distance_m=.3, rise_m=1., cell_m=CELL, **soil_of)["pressure_pa"])
+                   for resting in (4e3, 1e4, 2e4, 4e4, 7e4)]
+        for resting, pressure in by_wheel + by_wall:
+            once = packed(loose, pressure, resting)
+            twice = packed(once, pressure, resting)
+            assert loose < once <= max(1., packed(1., pressure, resting)) + 1e-9
+            assert once <= twice < once + .02 and packed(twice, pressure, resting) == pytest.approx(twice)
 
 
 def test_the_one_product_the_ground_calls_is_the_three_laws():
