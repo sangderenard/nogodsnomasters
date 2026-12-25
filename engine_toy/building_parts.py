@@ -357,7 +357,7 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
     placements.extend((Placement("background_stand",tripod_light_stand(mast_height_m=stand["background_mast"],unit_m=.21),(spot_x,0,spot_z)),
                        Placement("background",spot,(spot_x,stand["background_y"],spot_z),yaw(math.radians(spot_yaw)))))
     up = ((1,0,0),(0,0,1),(0,-1,0))
-    placements.extend(studio_flash("underlight",10,(stage_x,.34,stage_z),up,size=(1.02,1.98),depth=.42,power=.22))
+    placements.extend(studio_flash("underlight",10,(stage_x,.34,stage_z),up,size=(1.98,1.02),depth=.42,power=.22))
     pedestal = _machine("underlight-stand","Under-table light cradle","Short support below the glazing.")
     pedestal.parts.append(_box("underlight-stand.base",(-.17,0,-.16),(.17,.045,.16),"black_anodize"))
     pedestal.parts.append(_box("underlight-stand.post",(-.024,.045,-.030),(.024,.24,.030),"aluminium"))

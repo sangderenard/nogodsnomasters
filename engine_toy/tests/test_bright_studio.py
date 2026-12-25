@@ -65,6 +65,14 @@ def test_lights_face_the_subject():
         assert abs((toward - yaw + 180) % 360 - 180) < 2, name
 
 
+@pytest.mark.parametrize("light", ("underlight/modifier", "ceiling_fixture/modifier"))
+def test_softboxes_over_and_under_lie_along_the_table(boxes, light):
+    (lo, hi), = [v for k, v in boxes.items() if k.startswith(light) and k.endswith(".front_diffuser")]
+    table_lo, table_hi = boxes["product_stage/product-stage.top"]
+    assert hi[0] - lo[0] > 1.3 * (hi[2] - lo[2])
+    assert table_lo[0] < lo[0] and hi[0] < table_hi[0]
+
+
 def test_the_close_room_keeps_its_set():
     room = b.photo_studio()
     at = {n["identity"]: n["reference_position"] for n in room.document["nodes"]}

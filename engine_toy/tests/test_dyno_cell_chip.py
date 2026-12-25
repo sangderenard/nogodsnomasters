@@ -32,6 +32,14 @@ def idling():
     return {k: list(v) for k, v in state.items()}
 
 
+def test_the_card_carries_the_crystal_its_timing_card_counts():
+    console = dyno_desk.dyno_console()
+    card, = (p.identity for p in console.parts if p.attributes.get("dyno_cell"))
+    crystal, = (p for p in console.parts if p.attributes.get("timing_crystal"))
+    assert crystal.identity.rpartition(".")[0] == card
+    assert crystal.attributes["timing_crystal"]["frequency"] == cell.CRYSTAL == CHIP.settings["clock"]
+
+
 def test_the_card_takes_its_pinout_and_every_control_of_the_console_is_wired_to_it():
     pcb.check_python_chips(cell.cell_card())
     console = dyno_desk.dyno_console()

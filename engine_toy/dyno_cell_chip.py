@@ -220,6 +220,9 @@ def dyno_cell(period_s, target, load, front_load, throttle, throttle_target, gea
     return _readout(sim, absorbers).tobytes(), out.tobytes(), _held(sim).tobytes()
 
 
+CRYSTAL = "16 MHz"      # fitted on the card: the reference its timing card counts
+
+
 def cell_card(name: str = "dyno-cell", parts: dict | None = None):
     """The console's card: one board with the cell chip. `parts` names the panel part of each control."""
     import pcb
@@ -230,7 +233,8 @@ def cell_card(name: str = "dyno-cell", parts: dict | None = None):
             pcb.Pin("readings", "out", f64(len(READOUT), "dyno readings")),
             pcb.Pin("engine", "state", f64(state_doubles(), "engine state span")),
             pcb.Pin("held", "state", f64(len(HELD), "pull and hold state")))
-    chip = pcb.Chip("cell", "python", pins, source="dyno_cell_chip:dyno_cell")
+    chip = pcb.Chip("cell", "python", pins, source="dyno_cell_chip:dyno_cell",
+                    settings={"xtal": True, "clock": CRYSTAL})
     return pcb.Machine(name, [pcb.Board("card", [chip])],
                        [pcb.Connector(control, f"cell.{control}", part, "panel-control")
                         for control, part in (parts or {}).items()])

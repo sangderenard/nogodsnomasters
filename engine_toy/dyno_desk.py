@@ -16,7 +16,7 @@ from dataclasses import asdict
 
 import connector_bin as cbin
 import lab_instrument as lab
-from dyno_cell_chip import (BUTTONS, CELL, CONTROLS, KNOBS, PER_AXLE, READINGS, READOUT, STOP,  # noqa: F401
+from dyno_cell_chip import (BUTTONS, CELL, CONTROLS, CRYSTAL, KNOBS, PER_AXLE, READINGS, READOUT, STOP,  # noqa: F401
                             cell_card)
 from light_table_parts import _machine
 from room_parts import _box
@@ -59,6 +59,11 @@ def dyno_console():
     board.identity = f"{identity}.card"
     board.attributes = {"pcb_machine": asdict(cell_card(parts=part)), "dyno_cell": True}
     m.parts.append(board)
+    x, y, z = board.position
+    top = y + board.half_extent_m[1]
+    m.parts.append(_box(f"{board.identity}.Y1", (x - .1055, top, z - .0023), (x - .0945, top + .0035, z + .0023),
+                        "nickel-plate", role="pcb-component", component=CRYSTAL,
+                        timing_crystal={"reference": "Y1", "frequency": CRYSTAL}))
     return m
 
 
