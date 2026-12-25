@@ -974,3 +974,31 @@ the list at `/api/objects` and the album, with each control's place in each pict
   uses it in one input, so reach and obstruction are decided by the house as for any press.
 - Still to do: the same in the head (`studio_shell`), and tying the verbs to the Dungeon Master's map (turing
   `docs/LIVING_DATA_STATIC_DM_API.md`).
+
+## 2026-12-25 afternoon: machine photographs, the map's places, the photo rack (Nodus aa0ccf9 to 367a784, Turing 71c70e934, workspace 604bcbf to 04034f0; none of it pushed)
+
+**Running in the house `full10`** (house pid 41440, package `lit-full-house`, canvas `studio-house-full-native.canvas`):
+- *The path map fills itself at start.* The thinned map has 389 places; the house takes each one's 2048x1024 panorama itself
+  (`actor-house/vcr/places`), all 389 in a few minutes at 50 to 58 ticks a second. Two faults were in the way: the path tables waited
+  for ports nobody feeds (`build_walk.cpp`), and the recorder's machine `lab-vcr.main` ran only when a frame arrived, so nobody
+  looked whether an encoder had finished (`build_cables.cpp`, now Free on its own frame clock with every input on skip).
+- *The photo rack* (`engine_toy/photo_rack.py`, row `photo_sync`): sync distributor with its card and crystal, and an eight-switch
+  power unit, at the west wall of Bright Studio. A photo order goes through it: shutter, lamps, picture, answer.
+- *ALL on the photo desk* photographs everything on the object list, one after another: 326 pictures in about four minutes, pressed
+  once from a browser player. `/api/photos` serves them and the page's work view (R) shows them with every control clickable.
+
+**Written, tested, not running yet** (comes with the next lay):
+- Legends in readable ink (`engine_toy/print_contrast.py`): 5,000 white prints on bare aluminium become black.
+- A front for the 23 machines whose controls and sockets are all at the back (`photo_subjects`).
+- Sharp shadows on stills: the rack's 25 indicator lamps had pushed the studio over 48 lamps, and every lamp got the coarsest map.
+- A Python row's bytes port carries a table field of any number type (`src/python_row_tool.cpp`). The dyno desk's card had never run a
+  turn in the house: its chip was refused on every tick ("missing or incompatible table input engine").
+
+**The tuner is off and stays off.** Owner, 12-25: "the tune can work on a clone or entirely different thing i asked for a specific
+conversation about it because it's all noise until we properly make the gnn intelligence ourselves". `start-house.ps1` starts it only
+with `-Tuner`. The subject belongs to the conversation "Graph network and network timing from first principles"; nothing is tried on
+the running house.
+
+**Elsewhere:** soil packing (loose fill at the basement walls, dug soil lands loose) is with the grounds session; the fifteen Python
+rows (native, then with call-outs, else as they are) are with the chip-rows session. The house as a map for the Dungeon Master is
+served at `/api/objects/map` (`tools/house_objects.py` `living_map`), but no world has been registered with the service yet.
