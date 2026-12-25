@@ -405,7 +405,7 @@ def lab_vcr():
          "control_role":"switch","control_positions":["APNG","MJPEG"]})
     mesh.parts.extend(parts)
     mesh.lines.extend(lines)
-    mesh.parts.append(label(f"{name}.codec_label","APNG / MJPEG",-.105,y,face+.001,.0038))
+    mesh.parts.append(label(f"{name}.codec_label","APNG / MJPEG",-.127,y-.022,face+.001,.0038))
     controls = [pcb.Connector("codec","recorder.codec",parts[0].identity,"panel-control")]
     for key, legend, x in (("record","REC",.072),("stop","STOP",.133)):
         button = _box(f"{name}.{key}",(x-.012,y-.007,face),(x+.012,y+.007,face+.005),
