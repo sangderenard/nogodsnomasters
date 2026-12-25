@@ -974,6 +974,8 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
         install_home_services(building.document,grade=GRADE,solar_travel_deg=plan.solar_travel_deg)
         from photo_desk import install_cord
         install_cord(building.document)
+        from studio_cords import install_cords
+        install_cords(building.document)
     if any(node["identity"]=="bedrooms_roof/gable-roof.rear_deck" for node in building.document["nodes"]):
         install_trenches(building.document,covers=plan.trench_covers)
     install_projection_cable(building.document)

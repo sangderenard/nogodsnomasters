@@ -1247,6 +1247,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     # The bright studio's movable equipment keeps its part identities, so each unit can be posed.
     units = studio_units(graph)
     poses.update(name for unit in units for name in unit["members"])
+    # and the two floor links a row re-poses between the mains strip and each stand's foot
+    cords = graph.get("studio_cords", [])
+    poses.update(name for cord in cords for link in cord["links"] for name in link)
     shapes={}
     detail_pool = _GeometryPool()
     placements=[]
@@ -1400,6 +1403,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
               "living_map":living_map(graph, walk),"rest_routes":rest_routes(graph)}
     document["units"] = ledger.records
     document["studio_units"] = units
+    document["studio_cords"] = cords
     import material_physics, studio_materials
     material_physics.check()
     # Every bridge material's physics, for the material library (its render record is its Studio material's).

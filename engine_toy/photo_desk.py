@@ -174,14 +174,8 @@ def _box_of(node):
     return centre - extent, centre + extent
 
 
-def survey(graph):
-    """What the desk's row needs of its studio, from the placed house: {"room": photo_room's numbers, "lens":
-    photo_lens's}, in the house's coordinates and metres (the lens in mm).
-
-    The floor a unit's middle may stand on is a rectangle UNIT_MARGIN inside the desk's near end (west), the arch's
-    piers (east), the hung paper (back) and the bay's curtain (front). The set is the stage table's top. The lens and
-    gate are the studio heads' own: they look through the Camera instrument's optics (`camera_optics`), whose gate is
-    the back it starts on."""
+def studio_floor(graph):
+    """survey's "room" alone: the studio's free floor and set, from the placed house."""
     nodes = {node["identity"]: node for node in graph["nodes"]}
 
     def boxes(*prefixes):
@@ -207,12 +201,23 @@ def survey(graph):
     front = float(curtain[0][2]) - UNIT_MARGIN
     stage = .5 * (top[0] + top[1])
     width, depth = float(top[1][0] - top[0][0]), float(top[1][2] - top[0][2])
-    result = {"room": {
+    return {
         "floor": floor, "ceiling": floor + height, "left": left, "right": right, "back": back, "front": front,
         "stage_x": float(stage[0]), "stage_z": float(stage[2]), "table_height": float(top[1][1]) - floor,
         "table_width": width, "table_depth": depth,
         # the table waits in the front corner away from the desk, behind what the camera sees
-        "aside_x": right - width / 2, "aside_z": front - depth / 2}}
+        "aside_x": right - width / 2, "aside_z": front - depth / 2}
+
+
+def survey(graph):
+    """What the desk's row needs of its studio, from the placed house: {"room": photo_room's numbers, "lens":
+    photo_lens's}, in the house's coordinates and metres (the lens in mm).
+
+    The floor a unit's middle may stand on is a rectangle UNIT_MARGIN inside the desk's near end (west), the arch's
+    piers (east), the hung paper (back) and the bay's curtain (front). The set is the stage table's top. The lens and
+    gate are the studio heads' own: they look through the Camera instrument's optics (`camera_optics`), whose gate is
+    the back it starts on."""
+    result = {"room": studio_floor(graph)}
     optics = next((node["camera_optics"] for node in graph["nodes"] if node.get("camera_optics")), None)
     if optics:
         from examples.meowdoku.marble_camera_back import BACK_PRESETS      # turing's, as the packager reads it
