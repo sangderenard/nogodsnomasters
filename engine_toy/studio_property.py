@@ -1633,9 +1633,11 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         inactive = {slot["part"] for slot in garden["slots"] if not slot["installed"]}
         garden["unseated_meshes"] = [row for row in placements if row[3] in inactive]
         document["placements"] = [row for row in document["placements"] if row[3] not in inactive]
-        from house_terrain import ground_strata
+        from excavation_water import ground_soils
+        from house_terrain import ground_materials, ground_strata
 
         garden["ground_strata"] = ground_strata()
+        garden["ground_soils"], garden["ground_backfill"] = ground_soils(ground_materials())
         document["garden_play"] = garden
         if native_physics:
             from house_terrain import compile_thermal_flux
