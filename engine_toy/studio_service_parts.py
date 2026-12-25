@@ -91,20 +91,29 @@ def _cord(machine, name, a, b, trunk, *, lane, kind, start_axis=(0,0,-1), end_ax
     return part, float(np.linalg.norm(np.diff(line,axis=0),axis=1).sum())
 
 
+PHOTO_RACK = "equipment/contents/photo_cabinet/"
+
+
+def photo_cords(names):
+    """Whether the photo cabinet is placed, among a house's part names. Its cords are the only thing that goes through
+    the sleeve in the equipment room's ceiling and the bright studio's floor: without it neither is cut."""
+    return any(name.startswith(PHOTO_RACK) for name in names)
+
+
 def install_services(document, *, photo, signal,lab_signal=False):
     """Install service modules only when their connected rooms are present."""
     nodes = {n["identity"]:n for n in document["nodes"]}
     machine = _machine("studio-services","Studio service risers","Wall-mounted PVC and panel-to-fixture cords.")
     links = []
     # the photo and scope cabinets may be designs not placed yet (2026-12-19): no cabinet, no cords from it
-    photo = photo and any(name.startswith("equipment/contents/photo_cabinet/") for name in nodes)
+    photo = photo and photo_cords(nodes)
     signal = signal and any(name.startswith(("lab_scope_cabinet/scope_cabinet/", "equipment/contents/scope_cabinet/"))
                             for name in nodes)
     if photo:
         power_hot = _raceway(machine,"dimmed_power",[(7.28,1.02,.26),(7.28,3.75,.26)],"1","dimmed-power")
         power_flash = _raceway(machine,"flash_power",[(7.13,1.02,.29),(7.13,3.75,.29)],"1","flash-power")
         sync = _raceway(machine,"flash_sync",[(7.005,1.02,.22),(7.005,3.75,.22)],"3/4","flash-sync")
-        rack = "equipment/contents/photo_cabinet/"
+        rack = PHOTO_RACK
         for lane,(role,channel) in enumerate(HOT_CONTROLS):
             a = _one(nodes,rack,f"/dimmer-pack.out_{channel}")
             b = _one(nodes,f"photo_studio/{role}/",".plug")
