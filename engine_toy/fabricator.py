@@ -138,7 +138,7 @@ def _gantry(m, ident, x0, x1, z0, z1, y, at, *, carriage_drop=0.02):
     return gx, y + 0.012 - 0.016 - carriage_drop, gz + 0.016
 
 
-def bench_printer():
+def bench_printer(*, rack=False):
     """The repair bench's enclosed filament gantry and its own printed-parts tray."""
     import board_layout as bl
     import fab_chips as fc
@@ -146,7 +146,7 @@ def bench_printer():
 
     name = "filament-printer"
     m,(x,y),face = srp.rack_chassis(name,"Bench filament printer",
-        "Print enclosure for repair and finishing parts.",units=5,depth=.255,rated_w=75.,rack=False)
+        "Print enclosure for repair and finishing parts.",units=5,depth=.255,rated_w=75.,rack=rack)
     x0,x1,y0,y1,z0,z1 = _interior(m)
     width,depth,height = fc.PRINT_VOLUME_M
     z = (z0+z1)*.5
@@ -168,7 +168,7 @@ def bench_printer():
     _controls(m,name,x,y-.078,face,[],[("START",False),("PAUSE",False),("SELECT",False)])
     for index,part in enumerate(PARTS.values()):
         m.parts.append(part.mesh(f"{name}.printed_{part.key}",
-            (x+(index-.5)*.080,y0+.014+part.height*.5,face+.010),
+            (x+(index-(len(PARTS)-1)*.5)*.065,y0+.014+part.height*.5,face+.010),
             print_preset=part.key,print_label=part.label,print_tray=f"{name}.tray"))
     m.parts.append(PARTS["bracket"].mesh(f"{name}.printed_custom",(x,y0+.014,face+.04),
         print_preset="custom",print_label="Custom mesh",print_tray=f"{name}.tray"))
@@ -184,6 +184,10 @@ def bench_printer():
     m.parts.append(cbin._lathe(f"{name}.antenna",a,Y,[(0.,.003),(.078,.002),(.084,.0)],
                              "black-nylon",role="antenna",printer_wifi_antenna={"travel_m":.081}))
     m.parts[-2].attributes.update(printer_wifi_peer=True,network_interface={"port":"radio","serves":False})
+    if rack:
+        back = next(part for part in m.parts if part.attributes.get("hull") == "back-panel")
+        m.parts.append(duct_parts.collar(f"{name}.exhaust", (
+            .10, back.position[1] + .025, back.position[2] - back.half_extent_m[2]), -Z, '4"'))
     return m
 
 
@@ -387,7 +391,7 @@ def etcher(*, door_deg=55.0, mode="bath", level=0.7, head=(0.04, 0.0), liquid="e
 # ---------------------------------------------------------------------
 #  ASSEMBLER
 # ---------------------------------------------------------------------
-def assembler(*, head=(0.02, 0.0), tool="pick", down=1.0, spindle=False, reels=None, boards=True):
+def assembler(*, head=(0.02, 0.0), tool="pick", down=1.0, spindle=False, reels=None, boards=True, ring=False):
     """The open-bay gantry: tape-reel feeders at its left, the board clamped on its tooling plate, the head
     at `head` (x, z over the plate) with `tool` lowered (pick, solder or print)."""
     ident = "assembler"
@@ -497,7 +501,9 @@ def assembler(*, head=(0.02, 0.0), tool="pick", down=1.0, spindle=False, reels=N
     duct_parts.fit_vent(m, from_right=0.122)   # its run beside the etcher's
     server_parts.fit_rj45(m)
     if boards:
-        own_boards(m, "assembler")
+        own_boards(m, "assembler", ring=ring)
+        if not ring:
+            _fit_assembler_timing_card(m)
     m.parts.append(_label(f"{ident}.name", "ASSEMBLY", cx - 0.180, cy - half_h + 0.5 * strip, face, 0.0034))
     return m
 
@@ -636,7 +642,8 @@ def coil_winder_module():
 # ---------------------------------------------------------------------
 #  THE RACK
 # ---------------------------------------------------------------------
-def fabricator_rack(*, cabled=True, server_disk_image=None, power_drop=None):
+def fabricator_rack(*, cabled=True, server_disk_image=None, power_drop=None, assembler_ring=False,
+                    rack_printer=False):
     """The fabricator rack, bottom up: finished-work pickup, the lithium UPS (the rack's strip on its
     battery-backed outlets), the etcher, a vented blank over it, the assembler, the fume extractor, the hopper bins,
     the server, the switched PDU, the winder, the chip programmer, the switch, the RJ45 patch panel, the console
@@ -665,11 +672,15 @@ def fabricator_rack(*, cabled=True, server_disk_image=None, power_drop=None):
         if not cabled:
             return mounted
         wired = {**doc,"nodes":[*doc["nodes"],*compose([router])["nodes"]]}
-        return [*mounted,*rack_network.cabling(doc),*duct_parts.fume_run(doc),
+        exhaust = duct_parts.fume_run(wired)
+        if rack_printer:
+            exhaust += duct_parts.fume_run(wired, collar_of="filament_printer", placement="printer_exhaust",
+                                          printed_adapter=True)
+        return [*mounted,*rack_network.cabling(doc),*exhaust,
                 rack_network.peer_cable(wired,"printer_wifi_peer","printer_wifi",peer_port)]
 
     rows = [[("etcher", etcher())], [("vent_blank", fab_support.blank(1, vented=True))],
-            [("assembler", assembler())], [("fume", fab_support.fume_extractor())],
+            [("assembler", assembler(ring=assembler_ring))], [("fume", fab_support.fume_extractor())],
             [("hoppers", fab_support.hopper_bins())],
             [("server", server_parts.server(job_spooler=True, disk_image=server_disk_image))],
             [("pdu", fab_support.switched_pdu())],
@@ -678,16 +689,23 @@ def fabricator_rack(*, cabled=True, server_disk_image=None, power_drop=None):
             [("switch", server_parts.switch(profile=switch))],
             [("patch", rack_network.patch_panel(labels=rack_network.labels()))],
             [("console", server_parts.console())]]
+    if rack_printer:
+        rows.insert(3, [("filament_printer", bench_printer(rack=True))])
     return crt_bench.racked_bench("fabricator-rack", "Fabricator rack",
                                   "the machines that make parts: program chips, etch boards, assemble and "
                                   "solder them, cut and strip wire; their stock in hoppers, their fumes drawn "
                                   "off; a server, a switch, a switched PDU and a console serve them, a lithium "
                                   "UPS supplies it and completed jobs go to its pickup drawer",
-                                  37+fab_support.OUTPUT_BIN_UNITS, rows, [], cabled=cabled, rack_style="open",
+                                  37+fab_support.OUTPUT_BIN_UNITS+5*rack_printer, rows, [], cabled=cabled, rack_style="open",
                                   keep_order=True, floor_rows=[[("output",fab_support.output_bin())],
                                                                [("ups",ups_parts.ups("ups-1000-lfp"))]],
                                   power_drop=power_drop,
                                   extras=accessories)
+
+
+def placeable_fabricator_rack():
+    """The complete rack and its printer, for the Machine Sim object catalogue."""
+    return fabricator_rack(assembler_ring=True, rack_printer=True)
 
 
 FABRICATOR_PARTS = {
@@ -704,6 +722,37 @@ FABRICATOR_PARTS = {
 # ------------------------------------------------------------------------------------------ the machines' own boards
 BOARD_BAKES = pathlib.Path(__file__).with_name("board_bakes")
 _LAID = {}
+
+
+def _fit_assembler_timing_card(machine, job=None):
+    """Mount the standard BIOS and clock card on the rear face of the work-bay bulkhead."""
+    from dataclasses import asdict
+
+    import board_layout
+    import timing_card
+
+    standalone = job is None
+    if standalone:
+        design = timing_card.machine(crystal_hz=16_000_000, boot=True)
+        job = timing_card.layout(design)
+    bulkhead = next(part for part in machine.parts if part.identity == f"{machine.identity}.bulkhead")
+    bx, by, bz = bulkhead.position
+    hx, hy, hz = bulkhead.half_extent_m
+    feet, thickness, margin = .006, .0016, .012
+    rear = bz - hz
+    x = bx - hx + margin + .001 * job.design.width
+    y = by + hy - margin - .001 * job.design.height
+    z = rear - feet - thickness
+    name = f"{machine.identity}.timing_card"
+    normal = (0., 0., -1.)
+    parts = board_layout.board_mesh(job, name, (x, y, z), (-1., 0., 0.), (0., 1., 0.))
+    if standalone:
+        parts[0].attributes["pcb_machine"] = asdict(design)
+    for index, hole in enumerate(part for part in job.design.components if part.kind == "mount-hole"):
+        px, py = x - .001 * hole.at[0], y + .001 * hole.at[1]
+        parts.append(standoff(f"{name}.foot_{index}", (px, py, rear), normal, feet))
+        parts.append(pan_screw(f"{name}.screw_{index}", (px, py, z), normal))
+    machine.parts.extend(parts)
 
 
 #: bump when board_layout or board_from_pcb lays boards out differently, so cached layouts are redone
@@ -735,7 +784,7 @@ def own_job(kind, board, *, machine=None):
     return job
 
 
-def own_boards(m, kind, jobs=None, *, circuit=None):
+def own_boards(m, kind, jobs=None, *, circuit=None, ring=False):
     """Stand the machine's own controller and network boards inside its back, as a card cage does: the network
     board behind its RJ45, the jack on its component side facing the panel (the panel's jack is that jack's
     face), the controller beside it facing the bay, the 10-way ribbon between their J1 headers. The stand-in
@@ -751,14 +800,22 @@ def own_boards(m, kind, jobs=None, *, circuit=None):
         wired = {reader for card in circuit.boards for trace in card.traces for reader in trace.readers}
         inputs = {pin.name for pin in circuit.chips()["firmware"].pins
                   if pin.direction == "in" and f"firmware.{pin.name}" not in wired}
+        controls = {pin: f"firmware.{pin}" for pin in inputs}
+        if kind == "assembler":
+            controls["hold"] = "motion.hold"
+            controls["iron"] = "cam.iron"
         for part in m.parts:
             if part.part_role not in {"control-knob", "control-button"}:
                 continue
             setting = part.attributes.get("setting", "")
             pin = "print_" if setting == "print" else setting
-            if pin in inputs:
-                circuit.connectors.append(pcb.Connector(setting,f"firmware.{pin}",part.identity,"panel-control"))
+            if pin in controls:
+                circuit.connectors.append(pcb.Connector(setting,controls[pin],part.identity,"panel-control"))
     if circuit is not None:
+        if ring:
+            import assembler_ring
+
+            assembler_ring.connect(circuit)
         pcb.plan(pcb.Bench([circuit]))
     port = next(p for p in m.parts if (p.attributes or {}).get("network_interface"))
     stand_in = f"{m.identity}.{port.attributes['network_interface']['port']}_"
@@ -778,8 +835,9 @@ def own_boards(m, kind, jobs=None, *, circuit=None):
     # the network board faces the panel: x along -X, y up, its top face toward -Z
     n_origin = (jx + 1e-3 * j2.at[0], jy - 1e-3 * j2.at[1], gap)
     refs = {c.ref for c in net.design.components} - {j2.ref}
-    m.parts += bl.board_mesh(net, f"{m.identity}.network_board", n_origin, (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
-                             placed=refs, soldered=refs, silkscreen=True)
+    network = bl.board_mesh(net, f"{m.identity}.network_board", n_origin, (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+                            placed=refs, soldered=refs, silkscreen=True)
+    m.parts.extend(network)
     # the controller beside it, toward the left, facing the bay, in front of anything standing off the back
     # inside its outline (a fan, a duct collar) on 12 mm standoffs' worth of clearance
     left = n_origin[0] - 1e-3 * net.design.width - 0.012
@@ -821,6 +879,11 @@ def own_boards(m, kind, jobs=None, *, circuit=None):
                         role="ribbon", axes=((math.cos(ang), math.sin(ang), 0.0), (-math.sin(ang), math.cos(ang), 0.0),
                                              (0.0, 0.0, 1.0)), ribbon={"ways": 10, "from": "network.J1",
                                                                        "to": "controller.J1"}))
+    if ring:
+        stack = own_job(kind, "stack-card", machine=circuit)
+        timing = own_job(kind, "main", machine=circuit)
+        _fit_assembler_timing_card(m, timing)
+        assembler_ring.mount(m, circuit, {"controller": ctl, "network": net, "stack-card": stack, "main": timing})
     return m
 
 

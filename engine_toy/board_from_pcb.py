@@ -1,8 +1,12 @@
 """A machine's boards laid out from its pcb.Machine, procedurally: no board is drawn by hand.
 
+A CARD IS A THING FROM THE FABRICATOR. This module prepares the board layout
+and fabrication files. The Fabricator makes the board that carries the chips.
+A Nodus canvas, table class, or Python row descriptor is a software artifact.
+
 Every chip on a pcb.Board becomes a part the fabricator can build with:
 
-* a programmed chip (python, nodus, rest, sympy, linear) is a DIP socket sized to its conductors: one conductor
+* a programmed chip (python, nodus, rest, sympy, linear, bios) is a DIP socket sized to its conductors: one conductor
   a lane for a scalar pin, three (CLK, DATA, STB) for a serialized one (a tensor, a tape, a frame: a pin whose
   lanes x frame passes SERIAL_ABOVE), the memory bus lines (SCK, MOSI, MISO, /CS) of every memory chip it
   addresses, a clock (the crystal's two pins on the chip that owns it, CLK in on the rest), GND at pin n/2 and VCC
@@ -32,7 +36,7 @@ SERIAL_ABOVE = 8                      # lanes x frame above this: a serialized p
 SERIAL = ("CLK", "DATA", "STB")
 ETHERNET = ("TD+", "TD-", "RD+", "RD-")
 SPI = ("SCK", "MOSI", "MISO", "CS")
-PROGRAMMED = ("python", "nodus", "rest", "sympy", "linear")
+PROGRAMMED = ("python", "nodus", "rest", "sympy", "linear", "bios")
 
 #: memory parts: package pins and the pin of each bus line
 MEMORY_PARTS = {

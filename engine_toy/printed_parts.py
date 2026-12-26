@@ -273,7 +273,19 @@ PARTS = {
     "bracket": PrintedPart("bracket","Printed corner bracket",.005,
                            ((-.018,-.012),(.018,-.012),(.018,-.003),(-.005,.012),(-.018,.012)),
                            (_circle(-.011,.005,.0017),_circle(.011,-.007,.0017))),
+    "board-bracket": PrintedPart("board-bracket","PCB foot with case tab",.006,
+                                 ((-.010,-.007),(.014,-.007),(.014,.007),(-.010,.007)),
+                                 (_circle(-.004,0.,.0016),_circle(.008,0.,.0011))),
+    "fan-bracket": PrintedPart("fan-bracket","Inline fan strap adapter",.005,
+                               ((-.039,-.010),(.039,-.010),(.039,.010),(-.039,.010)),
+                               (_circle(-.030,0.,.0016),_circle(.030,0.,.0016),
+                                _circle(-.019,0.,.0011),_circle(.019,0.,.0011))),
 }
+
+# PCB and fan hardware are serviceable separately. The case seats on the
+# bracket tabs with the same flush M2 joint at each fastening point.
+CASE_BRACKET_SCREW = dict(thread="M2", head="flat", drive="hex-socket", shank_m=.005,
+                          attributes={"service_removable": False})
 
 # ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
 import manufacture  # noqa: E402

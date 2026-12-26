@@ -82,3 +82,32 @@ PARAMS = {"power_stops": 0.0, "trigger": 0.0, "trigger_last": 0.0, "v": 0.0, "i"
 #: the input's sample before this one, kept by the table (a field one sample longer), so an edge is seen as the
 #: input crossing the threshold between the two
 PREVIOUS = {'trigger_last': 'trigger'}
+
+
+def ready_pulse(power_stops, *, sample_s=0.0001, dt=5e-6):
+    """Integrate the charged pack's one X-sync discharge into optical watt bins."""
+    keys = list(PARAMS)
+    outputs = [eq for stage in stage_laws().values() for eq in stage]
+    names = [str(eq.lhs) for eq in outputs]
+    functions = [sp.lambdify([s(k) for k in keys + names[:i]], eq.rhs, "math")
+                 for i, eq in enumerate(outputs)]
+    _, volts = bank(power_stops)
+    state = dict(PARAMS, power_stops=power_stops, v=float(volts), trigger=1., dt=dt)
+    steps_per_bin = round(sample_s / dt)
+    bins = []
+    for _ in range(round(.1 / sample_s)):
+        energy = 0.
+        for _ in range(steps_per_bin):
+            values = [state[k] for k in keys]
+            for function in functions:
+                values.append(float(function(*values)))
+            result = dict(zip(names, values[len(keys):], strict=True))
+            energy += result["light"] * dt
+            state.update(v=result["v_next"], i=result["i_next"], firing=result["firing_next"],
+                         energy=result["energy_next"], trigger_last=state["trigger"])
+            if not state["firing"]:
+                break
+        bins.append(energy / sample_s)
+        if not state["firing"]:
+            return bins
+    raise RuntimeError("The ready flash pack did not extinguish")

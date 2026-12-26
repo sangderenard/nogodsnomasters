@@ -23,4 +23,7 @@ def test_the_survey_pairs_each_switch_with_its_lamp():
     found = photo_rack.survey({"nodes": [{"identity": "card", "photo_rack": True}]}, lamps)
     assert found["board"] == "card" and [row["group"] for row in found["lamps"]] == [lamp["group"] for lamp in lamps]
     assert sorted(row["output"] for row in found["lamps"]) == [0, 0, 0, 1, 2, 3, 4, 5]
+    assert found["fresnel_channels"] == {f"{ROOM}/{name}": k for k, name in
+                                       enumerate(("key_left", "key_right", "background"), start=1)}
+    assert set(found["fresnel_channels"]) == {row["group"] for row in found["lamps"] if row["output"] == 0}
     assert photo_rack.survey({"nodes": []}, lamps) is None

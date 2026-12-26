@@ -210,4 +210,6 @@ def bench_printer_stock():
     stock.add(Item("filament","Polymer filament, measured in cubic millimetres","printer:spool",250000))
     stock.add(Item("knob","Printed control knob","drawer:PRINTED",0))
     stock.add(Item("bracket","Printed mounting bracket","drawer:PRINTED",0))
+    stock.add(Item("board-bracket","PCB foot with case tab","drawer:PRINTED",0))
+    stock.add(Item("fan-bracket","Inline fan strap adapter","drawer:PRINTED",0))
     return stock

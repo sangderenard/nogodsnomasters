@@ -66,8 +66,18 @@ def test_an_overload_trips_and_latches_until_reset():
 
 
 def test_the_machines_build_and_declare_what_studio_reads():
+    import pcb
+
     for build in (*hot_light_parts.HOT_LIGHT_PARTS.values(), *light_modifiers.MODIFIER_PARTS.values()):
         build().build_graph()
+    pack = hot_light_parts.dimmer_pack()
+    board = next(part.attributes["pcb_machine"] for part in pack.parts if "pcb_machine" in part.attributes)
+    circuit = pcb.machine_from_record(board)
+    for outlet in (part for part in pack.parts if part.attributes.get("port_role") == "dimmer-output"):
+        column = outlet.attributes["carries"]
+        pin = circuit.chips()["dimmer"].pin(column)
+        assert pin.direction == "out" and pin.signal.element == "f64"
+        assert any(port.part == outlet.identity and port.pin == f"dimmer.{column}" for port in circuit.connectors)
     lens = next(p for p in hot_light_parts.fresnel().parts if p.part_role == "emitter")
     assert lens.attributes["emitter"]["column"] == "light_relative"
     box = light_modifiers.softbox()

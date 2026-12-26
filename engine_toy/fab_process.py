@@ -187,23 +187,29 @@ class Machine:
         self._clock += dt
         while self._clock >= fc.PERIOD_S - 1e-9:
             self._clock -= fc.PERIOD_S
-            self._panel()
-            before = self.fields.get("firmware.request", 0)
-            real, found = list(self.axes.values()), int(self.fields.get("motion.found", 0) or 0)
-            self.inputs["motion.switch"] = self._switches()
+            panel = self._begin_controller_turn()
             pcb.tick(self.controller, self.fields, self.inputs, self.runners)
-            latched = int(self.fields.get("motion.found", 0) or 0) & ~found
-            if latched:                                     # a counter set on its switch: the motor did not move
-                pos = self.fields.get("motion.pos") or self.fields.get("motion.base")
-                for k in range(len(self.offset)):
-                    if latched >> k & 1:
-                        self.offset[k] = real[k] - pos[k]
-            self.beat += 1
-            self._checkpoint()
-            self.physics(fc.PERIOD_S)
-            if self.fields.get("firmware.request", 0) != before:    # the press was taken: the button lets go
-                for b in self.ops:
-                    self.controls[b] = 0
+            self._finish_controller_turn(*panel)
+
+    def _begin_controller_turn(self):
+        self._panel()
+        self.inputs["motion.switch"] = self._switches()
+        return (self.fields.get("firmware.request", 0), list(self.axes.values()),
+                int(self.fields.get("motion.found", 0) or 0))
+
+    def _finish_controller_turn(self, before, real, found):
+        latched = int(self.fields.get("motion.found", 0) or 0) & ~found
+        if latched:                                     # a counter set on its switch: the motor did not move
+            pos = self.fields.get("motion.pos") or self.fields.get("motion.base")
+            for k in range(len(self.offset)):
+                if latched >> k & 1:
+                    self.offset[k] = real[k] - pos[k]
+        self.beat += 1
+        self._checkpoint()
+        self.physics(fc.PERIOD_S)
+        if self.fields.get("firmware.request", 0) != before:    # the press was taken: the button lets go
+            for b in self.ops:
+                self.controls[b] = 0
 
     # ---- reading the chips
     @property
@@ -403,6 +409,10 @@ class Assembler(Machine):
         self.solder_mm = 0.0
         self.size_mm = (100.0, 100.0)
         self.controls.update(speed=0.5, iron=0.7)
+        self.placed_firmware = False
+        self.firmware_request = b""
+        self._firmware_turn = None
+        self._firmware_ticket = 0
         self.hits, self.parts, self.pads_of = [], [], {}
         # each reel feeder: whether a part sits in its pickup pocket, how long it has been indexing, how many
         # pockets it has fed. A take empties the pocket; the feeder indexes the tape one pitch once the nozzle
@@ -430,10 +440,56 @@ class Assembler(Machine):
         return out
 
     def on_power_loss(self):
+        self._firmware_turn = None
+        self.firmware_request = b""
         if self.carrying:
             self.bus.log.append(f"{self.board.name if self.board else 'assembler'}: power lost: "
                                 f"the {self.carrying} on the nozzle dropped")
             self.carrying = None
+
+    @property
+    def waiting_for_firmware(self):
+        return self._firmware_turn is not None
+
+    def step(self, dt):
+        if not self.placed_firmware or not self.powered or self.hung:
+            super().step(dt)
+            return
+        if self.waiting_for_firmware:
+            return
+        self._clock += dt
+        if self._clock < fc.PERIOD_S - 1e-9:
+            return
+        self._clock -= fc.PERIOD_S
+        from assembler_job_io import send_request
+        from secrets import randbits
+
+        if not self._firmware_ticket:
+            self._firmware_ticket = 1 + randbits(48)
+        self._firmware_ticket += 1
+        panel = self._begin_controller_turn()
+        turn = pcb.controller_turn(self.controller, self.fields, self.inputs, self.runners, remote_chip="firmware")
+        self.firmware_request = send_request(self._firmware_ticket, next(turn))
+        self._firmware_turn = (turn, panel)
+
+    def firmware_reply(self, packet):
+        """Complete the one reserved controller turn on its returned register packet."""
+        if self._firmware_turn is None or not any(packet):
+            return
+        from assembler_job_io import receive_reply
+
+        ticket, outputs = receive_reply(packet)
+        if ticket != self._firmware_ticket:
+            return
+        turn, panel = self._firmware_turn
+        self._firmware_turn = None
+        self.firmware_request = b""
+        try:
+            turn.send(outputs)
+        except StopIteration:
+            self._finish_controller_turn(*panel)
+        else:
+            raise RuntimeError("The assembler sent a second firmware request in a single controller turn")
 
     def home_axes(self):
         return [fc.PARK[0], fc.PARK[1], 0.0]
@@ -457,6 +513,7 @@ class Assembler(Machine):
     def _panel(self):
         super()._panel()
         self.inputs["firmware.speed"] = float(self.controls.get("speed", 0.5))
+        self.inputs["cam.iron"] = min(1.0, max(0.0, float(self.controls.get("iron", 0.7))))
         self.inputs["firmware.vacuum"] = 1 if self.carrying else 0
 
     def load(self, path):

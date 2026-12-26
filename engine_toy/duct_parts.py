@@ -121,7 +121,7 @@ def flex_duct(identity, points, size='4"', *, clamps=(True, True)):
     return parts
 
 
-def inline_fan(identity, at, axis, size='4"', *, speed=0.7):
+def inline_fan(identity, at, axis, size='4"', *, speed=0.7, printed_adapter=False):
     """A mixed-flow inline duct fan centred at `at`, blowing along `axis`: its body, its two collars (inlet,
     outlet), the mounting bracket, its cord and speed controller. Returns (parts, inlet point, outlet point)."""
     body_d, body_l, flow, watts = INLINE_FANS[size]
@@ -144,8 +144,22 @@ def inline_fan(identity, at, axis, size='4"', *, speed=0.7):
                                                                        (0.012, R + 0.0030), (-0.012, R + 0.0030)],
                              "steel-plate", role="bracket"))
     foot = at - v * (R + 0.004)
-    parts.append(cbin._box(f"{identity}_foot", tuple(foot), (0.040, 0.0015, 0.030), np.array([a, v, u]),
-                           "steel-plate", role="bracket"))
+    if printed_adapter:
+        from printed_parts import PARTS
+
+        profile = PARTS["fan-bracket"]
+        foot_part = profile.mesh(f"{identity}_foot", tuple(foot))
+        foot_part.part_role = "bracket"
+        axes = np.array([a, v, -u])
+        attrs = foot_part.attributes
+        attrs["panel_corners_m"] = (np.asarray(attrs["panel_corners_m"]) @ axes).tolist()
+        attrs["panel_holes_m"] = [(np.asarray(loop) @ axes).tolist() for loop in attrs["panel_holes_m"]]
+        attrs["keyed_u"], attrs["keyed_axis"] = a.tolist(), v.tolist()
+        foot_part.half_extent_m = tuple(np.abs(axes).T @ foot_part.half_extent_m)
+        parts.append(foot_part)
+    else:
+        parts.append(cbin._box(f"{identity}_foot", tuple(foot), (0.040, 0.0015, 0.030), np.array([a, v, u]),
+                               "steel-plate", role="bracket"))
     # the cord out of the body and the speed controller on it
     c0 = at + u * R
     c1 = c0 + u * 0.08 - v * 0.05
@@ -194,7 +208,8 @@ def duct_port(identity, at, normal, size='4"', *, flap_open_deg=30.0):
     return parts
 
 
-def fume_run(doc, *, collar_of="fume", ceiling_m=0.75, size='4"'):
+def fume_run(doc, *, collar_of="fume", ceiling_m=0.75, size='4"', placement="fume_ducting",
+             printed_adapter=False):
     """The fume extractor's duct in a composed rack: from its back collar out past the deepest unit, up the
     back of the rack into an inline fan standing above the rack's top, on up to a ceiling port `ceiling_m`
     over the top. [Placement]."""
@@ -213,7 +228,8 @@ def fume_run(doc, *, collar_of="fume", ceiling_m=0.75, size='4"'):
     x = end[0]
     body_l = INLINE_FANS[size][1]
     fan_at = np.array([x, top + 0.06 + 0.030 + 0.5 * body_l, z])
-    fan, inlet, outlet = inline_fan("fume_fan", fan_at, (0.0, 1.0, 0.0), size)
+    fan, inlet, outlet = inline_fan("fume_fan", fan_at, (0.0, 1.0, 0.0), size,
+                                    printed_adapter=printed_adapter)
     ceiling = top + ceiling_m
     port = duct_port("ceiling_port", (x, ceiling, z), (0.0, -1.0, 0.0), size)
     port_end = np.array([x, ceiling - 0.040, z])
@@ -235,4 +251,4 @@ def fume_run(doc, *, collar_of="fume", ceiling_m=0.75, size='4"'):
     m = _machine("fume_ducting", "Fume ducting", f"{size} flex duct from the fume extractor through an inline fan "
                  "to a ceiling port.")
     m.parts = parts + fan + port
-    return [Placement("fume_ducting", m, (0.0, 0.0, 0.0))]
+    return [Placement(placement, m, (0.0, 0.0, 0.0))]

@@ -18,7 +18,8 @@ BLANK_HEAD_PORT = 18920
 COOP_HEAD_PORT = 18940
 
 
-def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS, plant_law=PLANT_LAW):
+def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS, plant_law=PLANT_LAW,
+              mounted_canvases=()):
     import graph_physics  # Make the canonical Turing checkout visible.
     from src.compiler.abstract_ui_physics import (
         compile_symbolic_world_physics_c,
@@ -43,12 +44,14 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
 
     play = PLAY.read_text(encoding="utf-8").splitlines()
 
+    mounts = [f"map_mount_canvas {json.dumps(name)} {json.dumps(Path(path).resolve(strict=True).as_posix())}"
+              for name, path in mounted_canvases]
     def save(name, scene_records, head_port, *, with_coop=False):
         folder = output / f"{name}.render"
         scene_only, render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop, plant_law=plant_law)
         sunlight = next(line for line in render_scene.read_text(encoding="utf-8").splitlines() if line.startswith("sun "))
         scene = output / f"{name}.sdl.txt"
-        scene.write_text("\n".join([*scene_records, *scene_only, sunlight, *play, f"map_native_head_peer {head_port}"]) + "\n",
+        scene.write_text("\n".join([*scene_records, *scene_only, sunlight, *play, *(() if with_coop else mounts), f"map_native_head_peer {head_port}"]) + "\n",
                          encoding="utf-8")
         canvas = output / f"{name}.canvas"
         subprocess.run([str(builder), str(scene), str(folder), str(library), str(canvas), "--blank-map"], check=True)
@@ -78,8 +81,11 @@ def main():
     parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS, help="Marble Studio asset directory")
     parser.add_argument("--studio-cabinet", action="store_true",
                         help="Export the cabinet shell and installed equipment for authoring")
+    parser.add_argument("--mount-canvas", action="append", nargs=2, default=[], metavar=("MACHINE", "CANVAS"),
+                        help="Mount a saved machine canvas in the blank map")
     args = parser.parse_args()
-    save_maps(args.output, args.builder.resolve(), args.library.resolve(), args.coop_canvas, args.assets.resolve())
+    save_maps(args.output, args.builder.resolve(), args.library.resolve(), args.coop_canvas, args.assets.resolve(),
+              mounted_canvases=args.mount_canvas)
     if args.studio_cabinet:
         from machine_obj import part_scene_archive
         from map_service_cabinet import cabinet_shell, map_service_cabinet

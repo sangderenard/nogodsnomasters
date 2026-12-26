@@ -42,7 +42,7 @@ RADIO_LATENCY_S = 0.0003
 #: in a socket, run by nodus's interpreted Python row (python_row_tool.h): its function's arguments are its pins
 #: rest: a network board's REST chip: it holds only its contract YAML (rest_chip: each endpoint and the board pin it
 #: drives or reads), served by nodus's REST server row among every other machine's manifests
-CHIP_KINDS = ("sympy", "linear", "nodus", "python", "rest", "memory")
+CHIP_KINDS = ("sympy", "linear", "nodus", "python", "rest", "memory", "bios")
 
 #: a memory chip's media: volatile (lost at power off), and how it is addressed: a heap of allocations by handle,
 #: or a file system by path (a disk holding an image, as the server's); a mask ROM holds the image it was made
@@ -242,7 +242,7 @@ def placed_panel_controls(nodes, *, orphaned=None):
     for node in nodes:
         if not (record := node.get("pcb_machine")):
             continue
-        if not any(connector["kind"] == "panel-control" for connector in record["connectors"]):
+        if not any(connector["kind"] == "panel-control" for connector in record.get("connectors", ())):
             continue
         owner, separator, _ = node["identity"].rpartition("/")
         for part, spec in machine_from_record(record).panel_controls().items():
@@ -598,6 +598,16 @@ def tick(machine: Machine, fields: dict, inputs: dict, linear: dict) -> dict:
     fields. Python chips run as nodus's Python row would (run_python_chip); a linear chip runs
     linear[name](chip, read, inputs) -> {pin: value}. `fields` ("chip.pin" -> number or list) is updated and
     returned: it is the table."""
+    next(controller_turn(machine, fields, inputs, linear), None)
+    return fields
+
+
+def controller_turn(machine: Machine, fields: dict, inputs: dict, linear: dict, *, remote_chip=None):
+    """Run one PCB turn, yielding the input pins of a chip installed on another table.
+
+    Its caller returns to the scheduler and resumes this turn with the reply's
+    output pins. The synchronous bench uses the same ordering and pin reads.
+    """
     chips = machine.chips()
     writer = {r: t.writer for b in machine.boards for t in b.traces for r in t.readers}
 
@@ -622,7 +632,8 @@ def tick(machine: Machine, fields: dict, inputs: dict, linear: dict) -> dict:
                                                  # stores into them or a request is delivered, not on a tick
         if chip.kind == "python":
             values = {p.name: read(name, p.name) for p in chip.pins if p.direction in ("in", "state")}
-            for pin, value in run_python_chip(chip, values).items():
+            outputs = (yield values) if name == remote_chip else run_python_chip(chip, values)
+            for pin, value in outputs.items():
                 fields[f"{name}.{pin}"] = value
         elif name in linear:
             for pin, value in linear[name](chip, lambda pin, _n=name: read(_n, pin), inputs).items():

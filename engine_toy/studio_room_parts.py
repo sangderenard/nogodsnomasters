@@ -10,14 +10,15 @@ from light_modifiers import hung_head, softbox
 from light_table_scene import Placement, Wire, compose, port_landing, yaw
 
 
-def studio_camera_head():
+def studio_camera_head(*, sync_channel=None, shoe_flash=None):
     """Tripod camera head with a swappable barrel and back, and a pose output board."""
-    from dataclasses import asdict
+    from dataclasses import asdict, replace
     from blueprint_machine import FIBER, fiber_port
     import connector_bin as cbin
     import lab_instrument as lab
     import pcb
     import server_parts
+    from flash_parts import SHOE_FOOT, radio_transmitter
     from room_parts import _box
 
     name = "studio-camera"
@@ -39,7 +40,36 @@ def studio_camera_head():
                          "control_label":"Look through Studio Camera"}),
         server_parts._label(f"{name}.view_label","VIEW",.052,.008,.0545,.004),
     ]
-    pins = (pcb.Pin("pose","out",FIBER),pcb.Pin("view","in",pcb.Signal("i64",1,1,60.,"view pushbutton")))
+    foot_x, foot_y, foot_z = SHOE_FOOT
+    shoe_height = .054
+    shoe = _box(f"{name}.shoe", (-foot_x-.002, .052, -foot_z), (foot_x+.002, shoe_height, foot_z),
+                "black_anodize", role="hot-shoe", connector="hot-shoe-ISO518",
+                connector_gender="female", carries="x_sync", flow="out")
+    camera.parts.append(shoe)
+    for side in (-1, 1):
+        lip = foot_x * side
+        x0, x1 = sorted((lip + side*.002, lip - side*.0008))
+        camera.parts.append(_box(f"{name}.shoe_rail_{side}", (x0, shoe_height + 2*foot_y, -foot_z),
+                                 (x1, shoe_height + 2*foot_y + .001, foot_z), "nickel-plate", role="shoe-rail"))
+    if sync_channel is not None or shoe_flash is not None:
+        from light_table_parts import _contact
+
+        if sync_channel is not None and shoe_flash is not None:
+            raise ValueError("The shoe takes either a transmitter or a flash")
+        accessory = radio_transmitter(channel=sync_channel) if shoe_flash is None else shoe_flash
+        for part in accessory.parts:
+            x, y, z = part.position
+            camera.parts.append(replace(part, position=(x, y + shoe_height, z)))
+        camera.lines.extend(accessory.lines)
+        mount = "transmitter" if shoe_flash is None else "flash"
+        camera.lines.append(_contact(f"{name}.{mount}_mount", shoe.identity, accessory.identity + ".foot"))
+    photo_taken = pcb.Signal("i64", 2, 1, 60., "PhotoTaken: shutter ticket and image tensor handle")
+    pins = (pcb.Pin("pose", "out", FIBER),
+            pcb.Pin("view", "in", pcb.Signal("i64", 1, 1, 60., "view pushbutton")),
+            pcb.Pin("photo_order", "in", pcb.TENSOR_HANDLE),
+            pcb.Pin("shutter", "out", pcb.TENSOR_HANDLE),
+            pcb.Pin("image", "in", photo_taken),
+            pcb.Pin("photo_taken", "out", photo_taken))
     chip = pcb.Chip("native","nodus",pins,source="nodus.studio.camera.head",settings={"prototype":True})
     design = pcb.Machine(name,[pcb.Board("head",[chip],rules="fine")],
                          [pcb.Connector("pose","native.pose",f"{name}.pose","lc-duplex"),

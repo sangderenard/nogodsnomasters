@@ -26,6 +26,7 @@ UNITS, BLANKS = 16, (4, 4, 2)          # blanks under the units bring them to 0.
 AT = (.79, 3.60)                       # the rack's front face and its middle, off the west wall and the front datum
 #: the sync's outputs, in order: the flash heads, by their unit in studio_cords.LAMPS
 FLASHES = ("ceiling", "fill", "kicker_left", "kicker_right", "stage")
+FRESNELS = ("key_left", "key_right", "background")  # dimmer channels 1, 2, 3
 MULTIPIN = "photo-power.multipin"
 LOOM_RADIUS = .011                     # the multicore's jacket
 
@@ -90,9 +91,11 @@ def photo_power():
 def photo_rack():
     import crt_bench
     from fab_support import blank
+    from hot_light_parts import dimmer_pack
 
-    rows = [[(f"blank_{k}", blank(units, name=f"blank-{k}"))] for k, units in enumerate(BLANKS)]
+    rows = [[(f"blank_{k}", blank(units, name=f"blank-{k}"))] for k, units in enumerate(BLANKS[:-1])]
     rows += [[("photo_power", photo_power())], [("photo_sync", photo_sync())]]
+    rows.append([("dimmer", dimmer_pack(levels=[.5, .5, .5, 0.], modes=[1, 1, 1, 0]))])
     return crt_bench.racked_bench(IDENTITY, "Photo rack", "The studio lamps' sync and power.", UNITS, rows, [],
                                   rack_style="open", keep_order=True, mau=False, binder=False, remote_wall=True)
 
@@ -115,4 +118,5 @@ def survey(graph, lamps):
         scope = f"{ROOM}/{placed.removesuffix('_head')}"
         group, = (lamp["group"] for lamp in lamps if lamp["group"] in (scope, f"{scope}/modifier", f"{scope}_modifier"))
         rows.append({"group": group, "output": FLASHES.index(unit) + 1 if unit in FLASHES else 0})
-    return {"board": board, "lamps": rows}
+    return {"board": board, "lamps": rows,
+            "fresnel_channels": {f"{ROOM}/{lamp}": channel for channel, lamp in enumerate(FRESNELS, start=1)}}

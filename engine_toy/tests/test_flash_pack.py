@@ -26,7 +26,7 @@ def _settle(step, st, seconds, dt):
     for _ in range(int(seconds / dt)):
         o = step(st)
         st.update(v=o["v_next"], i=o["i_next"], firing=o["firing_next"], energy=o["energy_next"],
-                  trigger_last=o["trigger_last_next"])
+                  trigger_last=st[fp.PREVIOUS["trigger_last"]])
     return st, o
 
 
@@ -37,7 +37,7 @@ def _flash(step, st, dt=5e-6, limit=0.25):
         o = step(st)
         light.append(o["light"])
         st.update(v=o["v_next"], i=o["i_next"], firing=o["firing_next"], energy=o["energy_next"],
-                  trigger_last=o["trigger_last_next"])
+                  trigger_last=st[fp.PREVIOUS["trigger_last"]])
         if len(light) > 2 and not st["firing"]:
             break
     p = np.array(light)
@@ -85,3 +85,12 @@ def test_the_step_holds_at_a_coarse_substep():
     fine = _flash(step, dict(st), dt=2e-6)[0]["energy"]
     coarse = _flash(step, dict(st), dt=50e-6)[0]["energy"]
     assert abs(fine - coarse) < 0.02 * fine
+
+
+def test_ready_shoe_pulse_preserves_optical_energy():
+    stops = -4.
+    _, voltage = fp.bank(stops)
+    _, light, _ = _flash(_stepper(), dict(fp.PARAMS, power_stops=stops, v=float(voltage)))
+    pulse = fp.ready_pulse(stops)
+    assert np.isclose(sum(pulse) * .0001, light.sum() * 5e-6)
+    assert 0. < len(pulse) * .0001 < .05

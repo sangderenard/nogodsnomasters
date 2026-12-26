@@ -11,6 +11,28 @@ from fabricator import fabricator_rack
 from server_os import Server
 
 
+def test_placed_assembler_waits_for_its_firmware_reply():
+    from assembler_job_io import pack_registers, receive_assembler_frame, unpack_registers
+    from fab_firmware import assembler_firmware
+
+    assembler = FabBus().assembler
+    assembler.placed_firmware = True
+    assembler.step(chips.PERIOD_S)
+    frame = assembler.firmware_request
+    ticket, *inputs = unpack_registers(receive_assembler_frame(frame))
+    assert ticket and assembler.waiting_for_firmware
+    assert unpack_registers(receive_assembler_frame(bytes(len(frame))))[0] == 0
+    outputs = assembler_firmware(*inputs)
+    stale, *_ = pack_registers(ticket - 1, *outputs)
+    assembler.firmware_reply(stale)
+    assembler.step(chips.PERIOD_S)
+    assert assembler.beat == 0 and assembler.firmware_request == frame
+    response, *_ = pack_registers(ticket, *outputs)
+    assembler.firmware_reply(response)
+    assembler.firmware_reply(response)
+    assert assembler.beat == 1 and not assembler.waiting_for_firmware
+
+
 def test_circuit_sketchbook_rotation_teaches_the_router_new_pad_positions():
     import numpy as np
     from workbench import circuit_editor,parse_circuit_draft

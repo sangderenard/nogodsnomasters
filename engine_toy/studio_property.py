@@ -135,6 +135,8 @@ def _face_controls(nodes, meshes, *, board_controls=None):
     if board_controls is None:
         board_controls = placed_panel_controls(nodes)
     lamps = {lamp["control"]: lamp["group"] for lamp in studio_lamps(nodes)}
+    from photo_rack import FRESNELS
+    fresnel_faders = {f"ch_{k}_level": f"photo_studio/{name}" for k, name in enumerate(FRESNELS, start=1)}
     for node in nodes:
         display = node.get("display", {}).get("source")
         owner = node["identity"].rpartition("/")[0]
@@ -201,6 +203,8 @@ def _face_controls(nodes, meshes, *, board_controls=None):
         if binding := board_controls.get(identity):
             control.update(machine=binding["firmware"],action=binding["pin"],board_control=binding)
         if unit := lamps.get(identity):
+            control.update(machine="studio_lights", action=unit)
+        if owner == "photo_studio/photo_rack/dimmer" and (unit := fresnel_faders.get(node.get("law_column"))):
             control.update(machine="studio_lights", action=unit)
         if action := node.get("photo_desk_control"):
             # wired to its card like the rest, and named for the desk, whose row takes its orders
@@ -1102,7 +1106,8 @@ def _add_revised_panel_seats(graph, nodes, inventory, draft, panel, mounted_boar
 def export_property(destination, *, cable_paths=None, native_physics=False, fabricator_outputs=None,
                     programmer_nodus=None, programmer_turing=None, workbench_draft=None, plan=None, authoring_inputs=None,
                     existing_programmer_canvas=None, existing_tone_table=None, rack_photo_source=None,
-                    rack_photos=False):
+                    rack_photos=False, assembler_station=False,
+                    camera_media=False):
     """Write one topology and instanced scene, retaining Machine Sim part identities."""
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
@@ -1132,7 +1137,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 revision = fabrication_key(fabrication_files(board))
                 write(board,face_dir/revision)
     plan = plan or HousePlan()
-    graph=studio_house(cable_paths=cable_paths,sheet_panels=flat_cuts,rear_draft=draft,plan=plan).build_graph()
+    graph=studio_house(cable_paths=cable_paths,sheet_panels=flat_cuts,rear_draft=draft,plan=plan,
+                       assembler_station=assembler_station,camera_media=camera_media).build_graph()
     from print_contrast import legible_inks
 
     legible_inks(graph["nodes"])
@@ -2063,6 +2069,8 @@ def main():
     parser.add_argument("destination",type=Path)
     parser.add_argument("--cable-bake",type=Path)
     parser.add_argument("--native-physics",action="store_true")
+    parser.add_argument("--assembler-station",action="store_true",help="lay the Fabricator's addressed assembler station")
+    parser.add_argument("--camera-media", action="store_true", help="fit the firing Studio camera's rear card stack")
     parser.add_argument("--fabricator-output",type=Path)
     parser.add_argument("--workbench-draft",type=Path)
     parser.add_argument("--programmer-nodus",type=Path)
@@ -2095,7 +2103,8 @@ def main():
                           programmer_turing=args.programmer_turing,workbench_draft=args.workbench_draft,
                           existing_programmer_canvas=args.existing_programmer_canvas,
                           existing_tone_table=args.existing_tone_table,rack_photo_source=args.rack_photo_source,
-                          rack_photos=args.rack_photos,
+                          rack_photos=args.rack_photos,assembler_station=args.assembler_station,
+                          camera_media=args.camera_media,
                           plan=plan,authoring_inputs={key:str(path.resolve()) for key in
                             ("cable_bake","fabricator_output","workbench_draft") if (path:=getattr(args,key)) is not None}))
 

@@ -197,6 +197,8 @@ def export_panel_order_board(nodes, destination):
     """Emit the Python row and REST manifests from the placed Fabricator rack."""
     import json
     import rest_chip
+    from assembler_job_io import FRAME_SIZE, export_board
+    from assembler_ring import job_controller
 
     placed = [node for node in nodes if any(chip["name"] == "panel_order"
               for board in node.get("pcb_machine",{}).get("boards",()) for chip in board["chips"])]
@@ -211,6 +213,7 @@ def export_panel_order_board(nodes, destination):
     endpoints = {name:{"nodes":[n for n in nodes if n["identity"].startswith(f"{prefix}{name}/")]}
                  for name,_,_ in network.FABRICATOR}
     manifests = rest_chip.fabricator_manifests(endpoints)
+    assembler_board = None
     for record in manifests:
         machine = record["machine"]
         if machine == "server":
@@ -226,6 +229,14 @@ def export_panel_order_board(nodes, destination):
         elif machine in {"etcher","assembler"}:
             control, = (n for n in endpoints[machine]["nodes"] if n.get("pcb_machine",{}).get("name") == machine)
             record.update(controller=control["pcb_machine"],board=control["identity"])
+            if machine == "assembler" and any(n.get("stack_card") for n in endpoints[machine]["nodes"]):
+                assembler_board = control["identity"]
+                record.update(placed_firmware=True, controller=job_controller(control["pcb_machine"]))
+    if assembler_board:
+        chip.pins += tuple(pcb.Pin(name, "state", pcb.Signal("bool", lanes=FRAME_SIZE, meaning="Ethernet frame"))
+                           for name in ("assembler_request", "assembler_reply"))
+        chip.source = "fab_chips:fabricator_placed_pickup_row"
+        pcb.check_python_chips(circuit)
     manifest = json.dumps(manifests,separators=(",",":")).encode()
     if len(manifest) >= chip.pin("manifest").signal.lanes:
         raise ValueError("Fabricator REST contracts exceed the panel order board's input")
@@ -239,9 +250,14 @@ def export_panel_order_board(nodes, destination):
     schema.write_text("nodus.table-class.v1\nclass PanelOrder\n"+"\n".join(fields)+"\n",encoding="utf-8")
     routes = folder / "manifest.json"
     routes.write_bytes(manifest)
-    return {"board":node["identity"], "class":schema.relative_to(destination).as_posix(),
+    product = {"board":node["identity"], "class":schema.relative_to(destination).as_posix(),
             "descriptor":descriptor.relative_to(destination).as_posix(),
             "manifest":routes.relative_to(destination).as_posix()}
+    if assembler_board:
+        files = export_board(folder / "assembler")
+        product["assembler"] = {"board": assembler_board,
+                                "files": [path.relative_to(destination).as_posix() for path in files]}
+    return product
 
 
 def switch(*, name="switch", ports=24, lit=(1, 2, 3, 4, 5, 6), profile=None):

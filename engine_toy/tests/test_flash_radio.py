@@ -49,3 +49,40 @@ def test_the_dongle_plugs_into_a_sync_jack_and_the_transmitter_rides_a_hot_shoe(
     for nodes in (rx, tx):
         dip = next(n for n in nodes if n.get("law_column") == "channel" and "control_value" in n)
         assert dip["control_value"] == 2
+
+
+def test_the_front_camera_carries_a_transmitter_on_its_x_sync_shoe():
+    from studio_room_parts import studio_camera_head
+
+    graph = studio_camera_head(sync_channel=1).build_graph()
+    shoe = next(n for n in graph["nodes"] if n["identity"] == "studio-camera.shoe")
+    foot = next(n for n in graph["nodes"] if n["identity"] == "radio-transmitter.foot")
+    assert shoe["carries"] == "x_sync"
+    assert shoe["connector"] == foot["connector"] == "hot-shoe-ISO518"
+    assert np.isclose(shoe["reference_position"][1] + shoe["body_half_extent_m"][1],
+                      foot["reference_position"][1] - foot["body_half_extent_m"][1])
+    assert any({edge["a"], edge["b"]} == {shoe["identity"], foot["identity"]} for edge in graph["edges"])
+
+
+def test_camera_flash_mount_and_its_three_sync_routes():
+    from pcb import Bench, Cable, plan
+    from pcb_studio import camera_board, distributor_board, monolight_board
+    from studio_room_parts import studio_camera_head
+
+    flash = fp.camera_flash(channel=7, yaw_deg=90., tilt_deg=90., snoot=True)
+    mounted = studio_camera_head(shoe_flash=flash).build_graph()
+    window = next(node for node in mounted["nodes"] if node["identity"] == "camera-flash.window")
+    assert np.allclose(window["studio_exposure"]["direction"], [0., 1., 0.])
+    assert sum(node.get("part_role") == "snoot" for node in mounted["nodes"]) == 4
+    assert any({edge["a"], edge["b"]} == {"studio-camera.shoe", "camera-flash.foot"}
+               for edge in mounted["edges"])
+
+    receiver = monolight_board(flash, name="camera_flash")
+    camera = camera_board()
+    for source, destination in (("x_sync", "pc_sync"), ("shoe", "shoe")):
+        routing = plan(Bench([camera, receiver], [Cable(f"camera.{source}", f"camera_flash.{destination}")]))
+        assert len(routing.fifos) == 1
+    distributor = distributor_board(fp.sync_distributor(channels=[7, 2, 3, 4]))
+    routing = plan(Bench([distributor, receiver], []))
+    assert [(f.writer, f.reader, f.radio_channel) for f in routing.fifos] == [
+        ("dist.radio_1", "camera_flash.radio", 7)]

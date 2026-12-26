@@ -43,7 +43,8 @@ def _law(mesh):
 def camera_board(name="camera"):
     shutter = Chip("shutter", "sympy", (Pin("x_sync", "out", CONTACT),), source="camera_shutter",
                    settings={"exposure_s": 1 / 125, "sync": "X"})
-    return Machine(name, [Board("main", [shutter])], [Connector("x_sync", "shutter.x_sync", kind="pc-sync")],
+    return Machine(name, [Board("main", [shutter])], [Connector("x_sync", "shutter.x_sync", kind="pc-sync"),
+                                                     Connector("shoe", "shutter.x_sync", kind="hot-shoe-ISO518")],
                    klass="realtime")
 
 
@@ -84,15 +85,18 @@ def monolight_board(mesh, name=None):
         Pin("sync", "in", CONTACT), Pin("radio", "in", CONTACT),
         Pin("state", "state", PACK_STATE), Pin("light", "out", LIGHT),
     ), source="flash_pack_law", settings=dict(prm))
-    return Machine(name, [Board("main", [pack], [Trace("pack.state", ("pack.state",))])], [
-        Connector("sync", "pack.sync", kind="phone-3.5"),
+    inputs = [Connector("sync", "pack.sync", kind="phone-3.5")]
+    if mesh.identity == "camera-flash":
+        inputs = [Connector("pc_sync", "pack.sync", "camera-flash.pc_sync", "pc-sync"),
+                  Connector("shoe", "pack.sync", "camera-flash.foot", "hot-shoe-ISO518")]
+    return Machine(name, [Board("main", [pack], [Trace("pack.state", ("pack.state",))])], inputs + [
         Connector("radio", "pack.radio", kind="radio", channel=int(prm["channel"])),
         Connector("light", "pack.light", kind="studio-light"),
     ], klass="realtime")
 
 
 def dimmer_board(mesh):
-    """The manual faders, modes and breaker resets on the dimmer pack's RMS controller."""
+    """The controls and the per-outlet RMS feeds of the dimmer pack."""
     params = _law(mesh)["params"]
     channels = sum(key.endswith("_level") for key in params)
     rate = 1.0 / params["dt"]
@@ -103,12 +107,20 @@ def dimmer_board(mesh):
     }
     parts = {part.attributes.get("law_column"): part.identity for part in mesh.parts
              if part.part_role in ("control-fader", "control-knob", "control-button")}
+    outlets = {part.attributes["carries"]: part for part in mesh.parts
+               if part.attributes.get("port_role") == "dimmer-output"}
+    rms_voltage = Signal("f64", rate_hz=rate, meaning="RMS voltage")
     pins, connectors = [], []
     for channel in range(1, channels + 1):
         for setting, signal in signals.items():
             key = f"ch_{channel}_{setting}"
             pins.append(Pin(key, "in", signal))
             connectors.append(Connector(key, f"dimmer.{key}", parts[key], "panel-control"))
+        output = f"ch_{channel}_output_v"
+        outlet = outlets[output]
+        pins.append(Pin(output, "out", rms_voltage))
+        connectors.append(Connector(f"out_{channel}", f"dimmer.{output}", outlet.identity,
+                                    outlet.attributes["connector"]))
     chip = Chip("dimmer", "nodus", tuple(pins),
                 source=f"hot_light_rows.row_request('dimmer_row', batch={channels})",
                 batch=channels, settings=dict(params))

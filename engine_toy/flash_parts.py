@@ -289,6 +289,17 @@ SHOE_FOOT = (0.0090, 0.0010, 0.0090)
 TX_HALF = (0.0200, 0.0175, 0.0150)      # a transmitter's case: 40 x 35 x 30 mm
 
 
+def _shoe_contacts(identity):
+    _, fy, _ = SHOE_FOOT
+    return [
+        cbin._box(f"{identity}.foot", (0.0, fy, 0.0), SHOE_FOOT, np.eye(3), "nickel-plate",
+                  role="hot-shoe-foot", connector="hot-shoe-ISO518", connector_gender="male",
+                  carries="sync_in", flow="in", signal="bool"),
+        cbin._lathe(f"{identity}.x_contact", (0.0, 0.0, 0.0), (0.0, 1.0, 0.0),
+                    [[0.0, 0.0], [0.0, 0.0012], [0.0006, 0.0012], [0.0006, 0.0]], "gold-plate"),
+    ]
+
+
 def radio_transmitter(*, channel=1):
     """The camera's transmitter: it sits in the camera's hot shoe on its ISO 518 foot, the shoe's centre contact
     (the camera's X sync) keying it, and sends on its channel to the sync distributor's receiver (or straight to
@@ -297,14 +308,9 @@ def radio_transmitter(*, channel=1):
     identity = "radio-transmitter"
     m = _machine(identity, f"Radio transmitter (CH {channel})",
                  "Rides the camera's hot shoe and sends its X sync by radio on its channel.")
-    fx, fy, fz = SHOE_FOOT
+    _, fy, _ = SHOE_FOOT
     hx, hy, hz = TX_HALF
-    foot = cbin._box(f"{identity}.foot", (0.0, fy, 0.0), SHOE_FOOT,
-                     [np.array((1.0, 0, 0)), np.array((0, 1.0, 0)), np.array((0, 0, 1.0))], "nickel-plate",
-                     role="hot-shoe-foot", connector="hot-shoe-ISO518", connector_gender="male",
-                     carries="sync_in", flow="in", signal="bool")
-    pin = cbin._lathe(f"{identity}.x_contact", (0.0, 0.0, 0.0), (0.0, 1.0, 0.0),
-                      [[0.0, 0.0], [0.0, 0.0012], [0.0006, 0.0012], [0.0006, 0.0]], "gold-plate")
+    foot, pin = _shoe_contacts(identity)
     stem = cbin._box(f"{identity}.stem", (0.0, 2 * fy + 0.003, 0.0), (0.0070, 0.0030, 0.0070),
                      [np.array((1.0, 0, 0)), np.array((0, 1.0, 0)), np.array((0, 0, 1.0))], "black-nylon")
     y0 = 2 * fy + 0.006
@@ -455,6 +461,62 @@ def _rear_toggle(identity, name, at, on, text, region):
                        role="control-dress", sides=12)]
 
 
+def camera_flash(*, channel=1, power_stops=-4., yaw_deg=0., tilt_deg=0., snoot=False):
+    """Battery flash using the low-power range of the existing xenon pack law."""
+    from dataclasses import asdict
+    from light_table_scene import yaw
+    from pcb_studio import monolight_board
+
+    if not (-6. <= power_stops <= -4. and -180. <= yaw_deg <= 180. and -15. <= tilt_deg <= 90.):
+        raise ValueError("Camera flash power, swivel or tilt is outside its stops")
+    bits = channel_bits(channel)
+    name = "camera-flash"
+    m = _machine(name, "Camera flash", "Shoe, PC sync and radio inputs with a swivelling bounce head.")
+    law = {"module": "flash_pack_law", "stages": ["pack"],
+           "parameters": {"power_stops": float(power_stops), "model": 0., "slave": 0.,
+                          "channel": float(channel), "studio_light": 0.}}
+    body = _case(name, (.033, .038, .022), (0., .044, 0.))
+    body.attributes.update(law=law, battery_powered=True)
+    pc = pc_sync_socket(name + ".pc_sync", (-.033, .034, .004), (-1., 0., 0.))
+    pc[0].attributes.update(carries="trigger", flow="in", signal="bool")
+    m.parts.extend([body, *_shoe_contacts(name), *pc,
+                    _stub_antenna(name + ".antenna", (.028, .077, .008), (0., 1., 0.),
+                                  radio="receiver", channel=channel)])
+    m.parts += adjusters.recessed_dip(name + ".channel", (.033, .040, 0.), (1., 0., 0.), (0., 1., 0.),
+                                      column="channel", label=f"CH {channel}", bits=bits)
+    tilt = math.radians(tilt_deg)
+    c, s = math.cos(tilt), math.sin(tilt)
+    turn = np.asarray(yaw(math.radians(yaw_deg))) @ np.array(((1., 0., 0.), (0., c, -s), (0., s, c)))
+    pivot = np.array((0., .094, 0.))
+    direction = (turn @ (0., 0., -1.)).tolist()
+    head = cbin._box(name + ".head", pivot + turn @ (0., 0., -.021), (.034, .016, .029),
+                     turn.T, "black-nylon", role="flash-head", yaw_deg=yaw_deg, tilt_deg=tilt_deg)
+    m.parts.extend([
+        cbin._box(name + ".swivel", (0., .082, 0.), (.018, .008, .015), np.eye(3), "black_anodize"),
+        head,
+        cbin._box(name + ".window", pivot + turn @ (0., 0., -.050), (.028, .012, .0015),
+                  turn.T, "frosted-glass", role="flash-window",
+                  studio_exposure={"role": name, "profile": "xenon_flash", "direction": direction,
+                                   "power": 2. ** (power_stops + 4.), "cone": [.99, .93] if snoot else [.93, .48]}),
+    ])
+    if snoot:
+        for edge, at, half in (
+            ("top", (0., .015, -.080), (.035, .002, .030)),
+            ("bottom", (0., -.015, -.080), (.035, .002, .030)),
+            ("left", (-.033, 0., -.080), (.002, .013, .030)),
+            ("right", (.033, 0., -.080), (.002, .013, .030)),
+        ):
+            m.parts.append(cbin._box(name + ".snoot_" + edge, pivot + turn @ at, half,
+                                    turn.T, "black_matte_paint", role="snoot"))
+    board = monolight_board(m)
+    m.parts.append(cbin._box(name + ".sync_board", (0., .031, .008), (.026, .001, .014), np.eye(3),
+                            "fr4-laminate", role="circuit-board", pcb_machine=asdict(board)))
+    for part in m.parts[1:]:
+        parent = head if part.identity.startswith(name + ".snoot") or part.identity == name + ".window" else body
+        m.lines.append(_contact(part.identity + ".mount", parent.identity, part.identity))
+    return m
+
+
 FLASH_PARTS = {
     "sync-distributor": sync_distributor,
     "sync-distributor-8": lambda: sync_distributor(outputs=8, channels=[1, 2, 3, 4, 9, 10, 11, 12],
@@ -462,6 +524,7 @@ FLASH_PARTS = {
                                                    delays_ms=[0, 0, 5, 10, 20, 40, 60, 100],
                                                    flashes=[1, 1, 1, 2, 2, 3, 1, 1], analysis_tap=True),
     "monolight": monolight,
+    "camera-flash": camera_flash,
     "radio-receiver": radio_receiver,
     "radio-transmitter": radio_transmitter,
 }

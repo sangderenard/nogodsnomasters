@@ -44,11 +44,12 @@ def equations():
                  zip(OUTPUTS, (due, give_back, run, elapsed, next_cycle, next_frequency, next_run), strict=True))
 
 
-def machine(*, crystal_hz=None):
+def machine(*, crystal_hz=None, boot=False):
     """A populated regional card, or the same circuit with an external clock input.
 
     The regional socket supplies seconds for the channel keyed by its fitted
     crystal. The unpopulated variant uses the carrier's clock reference.
+    Set `boot` to fit the machine's field initialization BIOS on the card.
     """
     if crystal_hz is not None and (type(crystal_hz) is not int or crystal_hz <= 0):
         raise ValueError("The fitted crystal frequency must be a positive integer in Hz")
@@ -74,6 +75,8 @@ def machine(*, crystal_hz=None):
     )]
     card = pcb.Machine("timing-card", [pcb.Board("main", [gate], traces)], connectors,
                        klass="realtime")
+    if boot:
+        card.boards[0].chips.append(pcb.Chip("boot", "bios", (), source="field_init"))
     pcb.plan(pcb.Bench([card]))
     return card
 

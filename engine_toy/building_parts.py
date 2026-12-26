@@ -77,7 +77,7 @@ def _hub_stack_openings(machine,name,width,bottom,top,back,front,material):
 
 
 def basement_rooms(*, door_open_deg=78.0, cable_paths=None, stair_access=False, studio_service=False,
-                   technical_work=False,lab_racks=None,rear_draft=None):
+                   technical_work=False,lab_racks=None,rear_draft=None,assembler_station=False):
     """Package the existing utility, rack and cable assembly at room-local origins."""
     source = power_room(cutaway=True, door_open_deg=door_open_deg, cable_paths=cable_paths).document
     lab_racks=lab_racks or {}
@@ -94,7 +94,7 @@ def basement_rooms(*, door_open_deg=78.0, cable_paths=None, stair_access=False, 
             rack = cabinet_bench(power_drop=CUTAWAY_HEIGHT,speakers=False,binder=True,live_lcd=True,rear_draft=rear_draft)
         else:
             from fabricator import fabricator_rack
-            rack = fabricator_rack(power_drop=CUTAWAY_HEIGHT)
+            rack = fabricator_rack(power_drop=CUTAWAY_HEIGHT,assembler_ring=assembler_station)
         contents = compose([Placement(key,rack,(0,0,0))])
         for node in contents["nodes"]:
             node["home_room"] = "clinical_lab"
@@ -312,7 +312,8 @@ def studio_units(graph, room="photo_studio/"):
     return result
 
 
-def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, front_extension=None, back=0.):
+def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, front_extension=None, back=0.,
+                 camera_media=False):
     """Room-local Marble Studio equipment, with room dimensions in metres.
 
     `back` is the rear wall's datum (0, or negative to run the room further
@@ -391,7 +392,12 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
     camera_x,camera_z = stand["camera"]
     oblique_x,oblique_z,oblique_yaw = stand["oblique"]
     stops = stand["flash_stops"]
-    camera, oblique = studio_camera_head(), studio_camera_head()
+    if camera_media:
+        from camera_exposure_card import studio_camera_with_media
+        camera = studio_camera_with_media()
+    else:
+        camera = studio_camera_head(sync_channel=1)
+    oblique = studio_camera_head()
     placements = [
         Placement("shell", shell, (0,0,0)),
         Placement("product_stage", product_stage(), (stage_x,0,stage_z)),
@@ -919,10 +925,11 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
 
 
 def studio_house(*, omit=(), door_open_deg=0., cable_paths=None, technical_work=False, garage_pose="closed",
-                 plan=None,sheet_panels=None,rear_draft=None):
+                 plan=None,sheet_panels=None,rear_draft=None,assembler_station=False,camera_media=False):
     """Build the complete Machine Sim house from its room and site recipe."""
     return _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan,sectioned=False,
-                         sheet_panels=sheet_panels,rear_draft=rear_draft)
+                         sheet_panels=sheet_panels,rear_draft=rear_draft,assembler_station=assembler_station,
+                         camera_media=camera_media)
 
 
 def studio_cutaway(*, omit=(), door_open_deg=78.0, cable_paths=None, technical_work=False,
@@ -931,7 +938,8 @@ def studio_cutaway(*, omit=(), door_open_deg=78.0, cable_paths=None, technical_w
     return _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan,sectioned=True)
 
 
-def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan,*,sectioned,sheet_panels=None,rear_draft=None):
+def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan,*,sectioned,sheet_panels=None,
+                  rear_draft=None,assembler_station=False,camera_media=False):
     omitted = set(omit)
     plan=HousePlan() if plan is None else plan
     together = not (omitted & {"equipment","photo_studio"})
@@ -953,14 +961,15 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
         omitted.add("basement_services")
     basement = tuple(basement_rooms(door_open_deg=door_open_deg,cable_paths=cable_paths,stair_access=stair,
                                     studio_service=together,technical_work=technical_work,lab_racks=racks,
-                                    rear_draft=rear_draft))
+                                    rear_draft=rear_draft,assembler_station=assembler_station))
     sleeve = together and photo_cords(f"{p.name}/{node['identity']}" for p in basement
                                       for node in p.machine.document["nodes"])
     placements = (
         *basement,
         Placement("yard", rear_yard(), (CUTAWAY_LEFT,GRADE,0)),
         Placement("photo_studio",photo_studio(east_wall=not dark,studio_service=sleeve,inset_panel=utilities,
-                                             front_extension=front_extension,back=DARK_BACK if dark else 0.),
+                                             front_extension=front_extension,back=DARK_BACK if dark else 0.,
+                                             camera_media=camera_media),
                   (CUTAWAY_DIVIDER,GRADE,0)),
         Placement("dark_studio",dark_studio(STUDIO_HEIGHT,SIGNAL_SLEEVE,east_wall=not stair,west_shared=photo,west_open=photo,
                                              lighting=plan.dark_lighting),
