@@ -1,0 +1,14 @@
+c0485bdd03e77123a19187ee7efc69cc031279f9
+16 differing or wrong programs first
+TEST test_frame_aliased_result_concordance exit 0: 4 passed, 1 warning in 2.86s at 8s
+TEST test_native_conditional_call_result exit 0: 1 passed, 1 warning in 32.08s at 46s
+TEST test_python_row_scalar_ports exit 0: 6 passed, 1 warning in 106.54s (0:01:46) at 158s
+TEST test_class_construction_refusals exit 0: 7 passed, 1 warning in 153.22s (0:02:33) at 317s
+TEST test_record_field_rebinding exit 0: 10 passed, 1 warning in 186.15s (0:03:06) at 508s
+TEST test_mapping_get_normalization exit 0: 3 passed, 1 warning in 0.58s at 513s
+TEST test_stored_callable_defaults exit 0: 7 passed, 1 warning in 0.55s at 518s
+TEST test_ssa_optional_values exit 124: .... at 560s
+TEST test_precompile_contract_rows NOT RUN (time)
+PROGRAMS on the merge: 20 at 870s
+
+[exited with code 0]

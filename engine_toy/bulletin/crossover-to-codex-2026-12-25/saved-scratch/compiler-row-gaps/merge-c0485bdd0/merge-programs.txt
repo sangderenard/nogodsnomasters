@@ -1,0 +1,24 @@
+D_uint8_and_not: BUILT and RAN 125 cases, 45 mismatches, 13.6s
+     MISMATCH {'flag': -1.0, 'seen': 0.5, 'x': -1.0}: python (-1.0, 1) native (0.0, 1)
+E_int64_and_not: BUILT and RAN 125 cases, 45 mismatches, 13.2s
+     MISMATCH {'flag': -1.0, 'seen': 0.5, 'x': -1.0}: python (-1.0, 1) native (0.0, 1)
+init_put_plain: BUILT and RAN 16 cases, 12 mismatches, 15.6s
+     MISMATCH {'a': -3, 'b': -3}: python (-603,) native (-303,)
+init_put_return: BUILT and RAN 16 cases, 12 mismatches, 16.3s
+     MISMATCH {'a': -3, 'b': -3}: python (-603,) native (-303,)
+h_merge_kept_put: STOP 3.9s ValueError: an object selected by a branch was stored through one name and is used through another in root: p at line 19; the selected name has no storage in common with it (merged_object_alias)
+h_merge_then_arm: STOP 4.2s ValueError: an object selected by a branch was stored through one name and is used through another in root: acc at line 19; the selected name has no storage in common with it (merged_object_alias)
+h_merge_kept: STOP 4.1s ValueError: an object selected by a branch was stored through one name and is used through another in root: p at line 17; the selected name has no storage in common with it (merged_object_alias)
+h_m_write_name: STOP 3.7s ValueError: a field is written through a name a branch selected an object for in root: acc.total at line 16 (merged_object_write)
+h_m_write_member: STOP 3.8s ValueError: an object selected by a branch was stored through one name and is used through another in root: acc at line 17; the selected name has no storage in common with it (merged_object_alias)
+h_m_loop_after: STOP 4.3s ValueError: an object selected by a branch was stored through one name and is used through another in root: an object; the selected name has no storage in common with it (merged_object_alias)
+h_m_ifexp: STOP 3.8s ValueError: an object selected by a branch was stored through one name and is used through another in root: p at line 14; the selected name has no storage in common with it (merged_object_alias)
+h_m_own_only: STOP 4.0s ValueError: a field is written through a name a branch selected an object for in root: acc.total at line 17 (merged_object_write)
+h_l_ctor: STOP 18.3s SSALoweringIncompleteError: whole-object SSA lowering is incomplete: h_l_ctor__root::root.sequence[1].body::loop_carried (carried update value 7 has no producer inside the loop body; alias_source=None; declared_region_outputs=())
+h_m_write_then_add: STOP 3.9s ValueError: a field is written through a name a branch selected an object for in root: acc.total at line 16 (merged_object_write)
+h_m_write_only: STOP 3.9s ValueError: a field is written through a name a branch selected an object for in root: acc.total at line 16 (merged_object_write)
+h_e_same: STOP 3.8s ValueError: one object is given to two parameters of a call that may store into it: q and q in two(q, q, b) at line 15 (object_given_twice)
+C_through_helper: BUILT and RAN 25 cases, 0 mismatches, 19.7s
+pin_alias: BUILT and RAN 16 cases, 0 mismatches, 15.4s
+dc_seq: BUILT and RAN 16 cases, 0 mismatches, 16.4s
+dc_make_store: BUILT and RAN 16 cases, 0 mismatches, 15.0s

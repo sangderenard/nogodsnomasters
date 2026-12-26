@@ -3,11 +3,13 @@
 Written 2026-12-25, evening, by the session that did this work. Times are local unless marked UTC. "Checked today"
 means a command was run on 2026-12-25 and its output read. "By reading" means nobody ran it.
 
-**The one thing to know first: commit `763ae2e23` is the first one to consider merging.** Nothing before it is safe. It has no known fault that its base `618cfe89a` did not have. It was checked on this branch only: nobody has compiled it merged with `main`.
+**The one thing to know first: `c0485bdd0` is the commit to take.** It is `763ae2e23` with `main` (`785f14616`) merged in. I
+call it safe to merge into `main`: nothing that is right on `main` was found wrong or refused on it. That was checked in part,
+not in full; section 2 gives the counts and what was not run again. Nothing before `763ae2e23` is safe.
 
 In one paragraph: Nodus (the graph program) has rows written in Python. The Turing compiler should turn them into native
 libraries, and stops on most of them. This task repairs the compiler where it stops. The first part, objects made from
-`@dataclass`, is largely working on branch `claude/row-compiler-gaps`. Nothing of it is merged or pushed. No further
+`@dataclass`, is largely working on branch `claude/row-compiler-gaps`. This session merged and pushed nothing itself. No further
 Python row compiles yet because of it: 3 rows are native, 12 are not, the same as before.
 
 ## 1. The task
@@ -122,7 +124,46 @@ The whole task is done when the 12 remaining rows compile, or each has such a re
 
 ## 2. State
 
-The work for O1 to O4 is committed up to `763ae2e23`. All 373 check programs and 16 test files were run on it.
+The work for O1 to O4 is committed up to `763ae2e23`, and all 373 check programs and 16 test files were run on that
+commit. `c0485bdd0` adds `main` to it. Work on this task stopped there on 2026-12-25, on the owner's word. O5 to O23 are not started,
+except that notes and tests exist for O23.
+
+### The check of `c0485bdd0` against `main`
+
+A short check, kept to about 15 minutes on the owner's word to stop. "Main" is `503a33d88`; `785f14616` differs from it in two web files
+only.
+
+| Programs | `763ae2e23` | `c0485bdd0` | `main` |
+|---|---|---|---|
+| all 373 | 235 right, 134 refused, 4 wrong | not all run | not all run |
+| 12 that `main` gets wrong | 12 refused | 12 refused | 12 wrong |
+| the 4 known wrong ones | 4 wrong | 4 wrong | 4 wrong |
+| 47 others refused on the branch | 47 refused | not run | 47 refused |
+| 4 of the 235 right ones | 4 right | 4 right | not run |
+
+So 20 programs ran on `c0485bdd0`, each with the same result as on `763ae2e23`, and 63 ran on `main`, none of them right.
+
+| Test files on `c0485bdd0` | Result |
+|---|---|
+| test_class_construction_refusals | 7 passed |
+| test_record_field_rebinding | 10 passed |
+| test_python_row_scalar_ports | 6 passed |
+| test_native_conditional_call_result | 1 passed |
+| test_frame_aliased_result_concordance | 4 passed |
+| test_mapping_get_normalization | 3 passed |
+| test_stored_callable_defaults | 7 passed |
+
+**Not run again after the merge:**
+- 9 of the 16 test files: `test_row_dataclass_state` (150 tests, 39 min), `test_loop_composer`, `test_precompile_to_ssa`,
+  `test_native_authored_snapshot`, `test_record_return_site_identity`, `test_ssa_object_operations`,
+  `test_precompile_contract_rows`, `test_ir_sequence_tables`, and `test_ssa_optional_values`, which was cut off by the time limit.
+  All ran on `763ae2e23` with no new failure.
+- 353 of the 373 programs on the merge.
+- 75 programs that the branch refuses, on `main`. If one of them is right on `main`, it is now refused. None of the 63 that ran is.
+- The three native rows on the merge.
+
+Why the short check is worth something: apart from the branch's own changes, `main` differs in the compiler only in how the C
+launcher is written and built, the Fortran failure packet, the CPython call-out runtime and the loading of torch, none of which is lowering.
 
 "Refused" below means the compiler stops with a named message instead of building a wrong library.
 
@@ -155,7 +196,8 @@ The work for O1 to O4 is committed up to `763ae2e23`. All 373 check programs and
 Why O5 to O23 are untouched: each repair of O1 to O3 exposed programs that then built and gave wrong answers. Those had
 to be found and repaired or refused first.
 
-Nothing here is merged, running in the house, or played.
+Nothing here is running in the house or played. The coordinator owns the merge into `main`; look in `main`'s log for
+`c0485bdd0` to see whether it happened.
 
 ### The commits
 
@@ -169,14 +211,15 @@ Repository Turing, branch `claude/row-compiler-gaps`, based on `618cfe89a`.
 | `909ec9241` | Direct writes reach the calls that receive the object | no, the same |
 | `76b49f39d` | Objects held by objects | no, the same |
 | `56b347ec4` | Field reads keep their value across a later store | no: a `while` loop whose test reads a stored field never ends |
-| `763ae2e23` | Loop tests load again; returned objects' lists refused; bare `list` and `dict` fields; the four replaced refusal tests | **the first one to consider**, whole branch up to here |
+| `763ae2e23` | Loop tests load again; returned objects' lists refused; bare `list` and `dict` fields; the four replaced refusal tests | not alone: take `c0485bdd0` |
+| `c0485bdd0` | `main` (`785f14616`) merged into the branch; no conflict | **yes**, with the limits listed in this section |
 
 ## 3. Where things are
 
 | What | Full path |
 |---|---|
 | Your checkout (work here) | opened by you, see "Getting the work" below this table |
-| Our checkout (do not work here; uncommitted work may still lie in it) | `F:\nogodsnomasters\srv\state\content\checkouts\17\turing\claude__row-compiler-gaps`, branch `claude/row-compiler-gaps` |
+| Our checkout (do not work here; nothing is uncommitted in it) | `F:\nogodsnomasters\srv\state\content\checkouts\17\turing\claude__row-compiler-gaps`, branch `claude/row-compiler-gaps` |
 | Its repository | `F:\nogodsnomasters\turing` (`C:\dev\Powershell` is a link to `F:\nogodsnomasters`) |
 | Notes on every step, with tables of right and wrong programs | `docs\hazards\20261225T015126Z_claude-row-compiler-gaps.md` in the checkout |
 | Tests | `tests\test_row_dataclass_state.py` (150 tests), `tests\test_class_construction_refusals.py` |
@@ -192,7 +235,7 @@ branches directly. So:
 1. `checkout_open` with repository Turing, branch `codex/row-compiler-gaps`. It starts from the pushed default branch.
 2. `checkout_merge` into it with `from` set to `claude/row-compiler-gaps`. Then look for commit `fc4352d62` and the last
    commit of section 2 in its log.
-3. The branch must contain 763ae2e23. Then look in our folder with git status for later uncommitted work.
+3. The branch must contain c0485bdd0. Nothing is uncommitted in our folder; the unfinished work is in two patches (below).
 
 I have not tried this route with the `operator-codex` account.
 
@@ -201,16 +244,24 @@ set), `sweep-2026-12-25.txt` (their results today), `many.sh`, `names.sh`, `base
 file already had), `formals.py` (lists a function's inputs and who fills them), `row_freight.py`, `mini.py`, `parity.py`,
 `REPROS.md`, and `uncommitted-after-56b347ec4.patch` (an older copy of what became `763ae2e23`; not needed while the branch exists).
 
-Nothing was uncommitted when `763ae2e23` was made. Look at `git status` in our checkout anyway: later work may lie there.
+**Unfinished work, in no commit**, saved beside the tools. Both patches apply cleanly to `c0485bdd0`. They touch different
+files.
+
+| Folder in saved-scratch | What | How far checked |
+|---|---|---|
+| `unfinished-returned-dict\` | A dict returned by a function is read by key; a local dict of floats is read by key | 5 small programs match Python: `g_dict_str_int`, `g_dict_str_ann`, `g_dict_int`, `g_dict_len`, and `d_local` (run with the first of its edits only). Fourteen harder ones were not finished: one is refused (see step 2 of section 6). No test file and no check set has run on it. Do not merge it as it is |
+| `unfinished-class-field-views\` | The `_node_conditions` rule, with its test file | 27 tests pass; the one failure is the one already on `main`. The dyno cell itself was not compiled with it, and no other test file was run |
+
+Also there: `gcases.py` (16 programs for returned lists and dicts), `nodes.py` (prints a program's graph), and
+`merge-c0485bdd0\` (the outputs of the comparison in section 2).
 
 Files changed on the branch: `src\common\tensors\topological_reducer.py`, `src\transmogrifier\graph\graph_express2.py`,
 and in `src\compiler\`: `ast_control_normalization.py`, `control_source.py`, `fortran_c_shell.py`,
 `glsl_deployment_strategy.py`, `loop_composer.py`, `precompile_to_ssa.py`, `ssa_call_input_adapters.py`. Check with
 `git diff --stat 618cfe89a`.
 
-`main` of Turing was 46 commits ahead of the base when checked today. A trial merge of `56b347ec4` with `main`, made
-without touching any folder, had no conflicting text. Both sides change `fortran_c_shell.py`, so the tests must run again
-after a merge. Nobody has compiled the merged code.
+`main` is in the branch since `c0485bdd0`. The only file both sides had changed is `fortran_c_shell.py`; `main` changed there
+only how the C launcher is written and built.
 
 The test runs write logs under `artifacts\identity_logs\` in the checkout: 1.3 GB today. Ask the owner before deleting
 them.
@@ -248,7 +299,7 @@ D="F:/nogodsnomasters/engine_toy/bulletin/crossover-to-codex-2026-12-25/saved-sc
 
 Other options of `o1_probe.py`: `--dump` (print the program's SSA), `--audit` (print the final findings), `--trace`.
 
-Test file results today, on the last step's code:
+Test file results on `763ae2e23`, before `main` was merged in (section 2 says which ran again after it):
 
 | Test file | Result | Same failures as the original |
 |---|---|---|
@@ -372,33 +423,29 @@ only when that view's statements are a strict part of the recorded ones.
 
 ## 6. Next steps, in order
 
-1. **Done:** the last step is committed as `763ae2e23`. Merging it is the coordinator's. After a merge run `test_row_dataclass_state`, `test_class_construction_refusals` and `test_python_row_scalar_ports` on the merged code (about 42 minutes).
-2. **Read a dict by a string key.** Two parts, smallest first.
-   - Local: `s = {"delivered": x * .5, "t": dt * x}` then `s["delivered"]`. The final check refuses it because the key
-     column is typed float64 while the lookup is int64. String keys are 64-bit whole numbers made from the text. Look at
-     `_key_columns_integral` and `_declared_column_dtype` (`fortran_c_shell.py`, near 20729) and
-     `resident_sequence_materialization.py:5860`. The same dict with whole-number values works; use it as the comparison
-     (corpus programs `c99pb_dict_read.py` and `c99pf_dict_strkey_get.py`).
-   - Returned from a function or method: probe case `L_method_dict_result`, then `M_factory_method_dict`. Look at
-     `_authored_output_paths` (near 2592; a returned dict is kept as one storage), `_call_result_bindings` (near 2794) and
-     `_refuse_unsettled_host_scalars` (near 5947) in `glsl_deployment_strategy.py`.
-   - Check: both cases say `BUILT` with no `MISMATCH`; add tests beside the others in `test_row_dataclass_state.py`; run
-     the check set again.
+1. **First, finish the check of `c0485bdd0`** (or of `main`, once it holds it): `test_row_dataclass_state` (39 min), then the other eight
+   test files named in section 2, then the check set. Merging is the coordinator's.
+2. **Read a dict by a string key.** Start from `unfinished-returned-dict\returned-dict.patch`. What it found:
+   - A local dict of floats was refused because the lookup wrote a whole-number 0 for an absent key into a float column
+     (`lower_table_lookup`, `ir_sequence_tables.py`). An earlier version of this document blamed the key column; that was
+     wrong.
+   - A returned dict reached the caller with its class only: no table, no row type and no room for rows. The patch gives it
+     what a returned list already gets (`_returned_mapping_ids`, `_settle_linked_dynamic_sequences`).
+   - Still refused with the patch: `h_mixed`, a dict of floats and one bool, as the freight row's `HydraulicPowerUnit.step`
+     returns. The final check finds the caller's key column without a type; probably because the values have no single class.
+   - Still refused, and older than this branch: parameters without types that hold floats (`d_free`). The same program with a
+     list (`g_list_float`) is refused at `618cfe89a` too.
+   - Next: settle a value class for mixed float and bool values, run the rest of `gcases.py` (`h_...`), then
+     `L_method_dict_result` and `M_factory_method_dict`, add tests, and run the check set and the test files.
 3. **The freight row.** Run `row_freight.py` (section 4). Record the new first stop. It is the row nearest to what this
    branch repairs.
-4. **The `_node_conditions` rule.** The tests are written, by the rows session: Turing commit `584fa5445`, branch
-   `claude/class-field-two-views`, file `tests/test_two_partition_field_declaration_views.py`. No compile, about 25 s;
-   5 pass and 6 are marked as expected failures. Its findings, which I have not checked myself:
-   - The refused view holds one statement, line 1572, after `normalize_destructuring_assignments` split the tuple
-     assignment. The recorded view (the whole class) does not count a tuple target as declaring the field.
-   - `partition_authored_source` keeps `__init__` but not `__post_init__`, where a dataclass declares its fields, so two
-     cut-down views also refuse each other.
-   - The splitter numbers its temporary names from zero in every tree, and the subset check compares keys that include
-     the column. So a statement the recorded view does hold is not recognised.
-
-   Repair the rule in `_class_schema_from_ast` from the source statements on record, not from names. Two different types
-   must still disagree. Then remove the marks. `tests/test_partition_field_declaration_view.py::
-   test_partition_view_then_complete_class_reads_the_annotation` already fails on `main`, at line 55.
+4. **The `_node_conditions` rule.** Written, not committed: `unfinished-class-field-views\`. The rule: an assignment without a
+   type states no type, so it cannot contradict another view of the same class, meaning one whose `class` statement stands at
+   the same place in its module. Two different types still disagree, and so does a class of that name written elsewhere. The test
+   file is the rows session's (`584fa5445`, branch `claude/class-field-two-views`) without its six expected-failure marks,
+   plus one test. Apply it, run `tests/test_two_partition_field_declaration_views.py`,
+   `tests/test_partition_field_declaration_view.py` (one failure already on `main`, at line 55),
+   `tests/test_class_record_identity.py` and the check set, then compile the dyno cell.
 5. **Bytes as words, O5 to O8.** Entries in `PYTHON_IDENTITY_PROGRAMS`
    (`src/transmogrifier/graph/python_identity_programs.py`, near 123), with `bitcast` (near 182, today only 32-bit pairs)
    widened to 64-bit pairs; see `src/common/tensors/abstraction_methods/bit_reinterpretation.py`. Settle O22 first, since
@@ -443,9 +490,9 @@ Read first: F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25
 F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\compiler-row-gaps.md, then turing\AGENTS.md.
 Open your own checkout: checkout_open, repository Turing, branch codex/row-compiler-gaps. Then checkout_merge into it
 from claude/row-compiler-gaps. Check that its log holds the commits of section 2 of the document. Work only there.
-The branch must contain 763ae2e23. Then look in our folder with git status for later uncommitted work.
-Our folder, F:\nogodsnomasters\srv\state\content\checkouts\17\turing\claude__row-compiler-gaps, is only a place
-where uncommitted work may still lie; do not work in it. Then take section 6 from the first step not yet done.
+The branch must contain c0485bdd0. Two unfinished repairs are saved as patches; section 3 says how far each was checked.
+Our folder, F:\nogodsnomasters\srv\state\content\checkouts\17\turing\claude__row-compiler-gaps, holds
+nothing uncommitted; do not work in it. Then take section 6 from the first step not yet done.
 Rules: the only compile entry is src.compiler.fortran_c_shell.lower_ast_source_to_ssa; never the interpreter lane; never
 change a row's Python to get around a refusal; one compile at a time, two minutes at most; no push, no merge into
 main, no deletion. A refusal is better than a wrong answer: after every change compare results with Python.

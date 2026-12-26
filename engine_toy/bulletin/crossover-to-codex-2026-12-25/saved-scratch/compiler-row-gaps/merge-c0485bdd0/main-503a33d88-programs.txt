@@ -1,0 +1,79 @@
+D_uint8_and_not: BUILT and RAN 125 cases, 45 mismatches, 12.5s
+     MISMATCH {'flag': -1.0, 'seen': 0.5, 'x': -1.0}: python (-1.0, 1) native (0.0, 1)
+E_int64_and_not: BUILT and RAN 125 cases, 45 mismatches, 12.7s
+     MISMATCH {'flag': -1.0, 'seen': 0.5, 'x': -1.0}: python (-1.0, 1) native (0.0, 1)
+init_put_plain: BUILT and RAN 16 cases, 12 mismatches, 12.9s
+     MISMATCH {'a': -3, 'b': -3}: python (-603,) native (-303,)
+init_put_return: BUILT and RAN 16 cases, 12 mismatches, 17.9s
+     MISMATCH {'a': -3, 'b': -3}: python (-603,) native (-303,)
+A_branch_const_then_int: STOP 20.4s ValueError: native union Phi has an incoming value without exact type evidence: result=15, incoming=(12, 13), binding='conditional_carried_native_type_tag'
+B_compare_and_assign: STOP 23.8s ValueError: native union Phi has an incoming value without exact type evidence: result=25, incoming=(22, 23), binding='conditional_carried_native_type_tag'
+L_method_dict_result: STOP 5.5s ValueError: local record field read after a call that may store into it has no reloaded value: pack.oil_l at line 24 (record_stored_by_call)
+M_factory_method_dict: STOP 21.8s ValueError: value 10 (Indexed in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+d_free: STOP 19.2s ValueError: value 5 (Indexed in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+d_free_both: STOP 22.0s ConcordanceRefusal: final concordance refused 1 finding(s):
+d_init_method: STOP 20.1s ValueError: value 8 (Indexed in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+d_local: STOP 20.6s ConcordanceRefusal: final concordance refused 1 finding(s):
+dc_put_plain: STOP 5.3s ValueError: local record field read after a call that may store into it has no reloaded value: acc.total at line 15 (record_stored_by_call)
+dc_put_return: STOP 4.4s ValueError: local record field read after a call that may store into it has no reloaded value: acc.total at line 16 (record_stored_by_call)
+R_read_list: STOP 17.6s ValueError: value 5 (Indexed in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+R_len_default: STOP 18.0s ConcordanceRefusal: record constructor requires a complete physical schema, but only an exact projection view is available: record='Machine', fields=('identity', 'hpu')
+R_len_given: STOP 20.1s ConcordanceRefusal: record constructor requires a complete physical schema, but only an exact projection view is available: record='Machine', fields=('identity', 'hpu')
+h_merge_kept_put: BUILT and RAN 16 cases, 16 mismatches, 16.3s
+     MISMATCH {'a': -3, 'b': -3}: python (-301,) native (-306,)
+h_merge_then_arm: BUILT and RAN 16 cases, 16 mismatches, 17.9s
+     MISMATCH {'a': -3, 'b': -3}: python (-603,) native (-598,)
+h_merge_kept: BUILT and RAN 16 cases, 16 mismatches, 17.2s
+     MISMATCH {'a': -3, 'b': -3}: python (-301,) native (-306,)
+h_loop_rebind: STOP 19.9s SSALoweringIncompleteError: whole-object SSA lowering is incomplete: h_loop_rebind__root::root.sequence[0].body::loop_carried (carried update value 11 has no producer inside the loop body; alias_source=None; declared_region_outputs=())
+h_list_for: STOP 18.3s ValueError: region value 11 (Add in function 'root') has no settled dtype in the tensor, specialization, node, descriptor, planned scalar types, its operands, its call actuals or domain
+h_ifexp: STOP 19.7s ValueError: value 7 (GetAttr in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+h_opt_absent: STOP 18.9s ValueError: record constructor child has no native row handle: record='Box', field='acc', value=2305843010213694042, dtype='none'
+h_f_same: STOP 4.9s ValueError: local record field read after a call that may store into it has no reloaded value: p.total at line 15 (record_stored_by_call)
+h_f_same_back: STOP 5.4s ValueError: local record field read after a call that may store into it has no reloaded value: p.total at line 15 (record_stored_by_call)
+h_f_arm_kept: STOP 23.4s ConcordanceRefusal: frame-aliased result operand disagrees with recorded caller storage
+h_f_write_arm: STOP 24.4s ConcordanceRefusal: final concordance refused 3 finding(s):
+h_f_same_write: STOP 5.0s ValueError: local record field read after a call that may store into it has no reloaded value: p.total at line 15 (record_stored_by_call)
+h_m_write_name: BUILT and RAN 16 cases, 16 mismatches, 17.2s
+     MISMATCH {'a': -3, 'b': -3}: python (-301,) native (-306,)
+h_m_write_member: BUILT and RAN 16 cases, 6 mismatches, 15.8s
+     MISMATCH {'a': 0, 'b': -3}: python (500,) native (0,)
+h_m_loop_after: BUILT and RAN 16 cases, 6 mismatches, 21.3s
+     MISMATCH {'a': 0, 'b': -3}: python (12,) native (0,)
+h_m_ifexp: BUILT and RAN 16 cases, 16 mismatches, 18.0s
+     MISMATCH {'a': -3, 'b': -3}: python (-301,) native (-306,)
+h_m_rebind_arm: STOP 19.7s SSALoweringIncompleteError: whole-object SSA lowering is incomplete: h_m_rebind_arm__root::root.sequence[1].body::carried-name-arm-missing (a name-carried conditional arm names a version with no binding in this lowering: arm=3 initial=6 (recorded name_arm_version_missing))
+h_m_own_only: BUILT and RAN 16 cases, 16 mismatches, 15.5s
+     MISMATCH {'a': -3, 'b': -3}: python (-3,) native (-103,)
+h_m_loop_carried: STOP 4.8s ValueError: local record field read after a call that may store into it has no reloaded value: p.total at line 16 (record_stored_by_call)
+h_m_pass_other: STOP 4.9s ValueError: local record field read after a call that may store into it has no reloaded value: p.total at line 18 (record_stored_by_call)
+h_m_carried_read: STOP 19.8s SSALoweringIncompleteError: whole-object SSA lowering is incomplete: h_m_carried_read__root::root.sequence[1].body::loop_carried (carried update value 7 has no producer inside the loop body; alias_source=None; declared_region_outputs=())
+h_m_carried_long: STOP 4.8s ValueError: local record field read after a call that may store into it has no reloaded value: p.total at line 16 (record_stored_by_call)
+h_m_carried_swap: STOP 4.8s ValueError: local record field read after a call that may store into it has no reloaded value: q.total at line 15 (record_stored_by_call)
+h_m_loop_fresh: STOP 4.4s ValueError: local record field read after a call that may store into it has no reloaded value: p.total at line 15 (record_stored_by_call)
+h_m_loop_last: STOP 4.7s ValueError: local record field read after a call that may store into it has no reloaded value: p.total at line 14 (record_stored_by_call)
+h_c_box_k: STOP 4.5s ValueError: local record field read after a call that may store into it has no reloaded value: box.k at line 18 (record_stored_by_call)
+h_l_step_long: STOP 20.6s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_l_step_n: STOP 22.3s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_l_ctor: BUILT and RAN 16 cases, 12 mismatches, 15.4s
+     MISMATCH {'a': -3, 'b': -3}: python (-1203,) native (-603,)
+h_l_ctor_long: STOP 20.7s SSALoweringIncompleteError: whole-object SSA lowering is incomplete: h_l_ctor_long__root::root.sequence[0].body::loop_carried (carried update value 7 has no producer inside the loop body; alias_source=None; declared_region_outputs=())
+h_m_write_then_add: BUILT and RAN 16 cases, 16 mismatches, 15.9s
+     MISMATCH {'a': -3, 'b': -3}: python (-3,) native (-103,)
+h_m_write_only: BUILT and RAN 16 cases, 16 mismatches, 14.8s
+     MISMATCH {'a': -3, 'b': -3}: python (-503,) native (-603,)
+h_m_arm_step: STOP 20.7s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_w_param_twice: STOP 4.4s ValueError: local record field read after a call that may store into it has no reloaded value: box.acc at line 19 (record_stored_by_call)
+h_v_twice: STOP 19.1s ConcordanceRefusal: final concordance refused 4 finding(s):
+h_e_arm_store: STOP 4.8s ValueError: local record field read after a call that may store into it has no reloaded value: q.total at line 16 (record_stored_by_call)
+h_e_arm_read: STOP 4.2s ValueError: local record field read after a call that may store into it has no reloaded value: q.total at line 17 (record_stored_by_call)
+h_e_prev: STOP 4.3s ValueError: local record field read after a call that may store into it has no reloaded value: q.total at line 19 (record_stored_by_call)
+h_e_same: BUILT and RAN 16 cases, 12 mismatches, 15.4s
+     MISMATCH {'a': -3, 'b': -3}: python (-63,) native (-33,)
+h_e_marm: STOP 23.1s ConcordanceRefusal: final concordance refused 3 finding(s):
+h_g_alias_arm: STOP 15.9s RuntimeError: LLVM shortfalls: h_g_alias_arm__wr__specialized_b36f03f280fc__planned_region_1: getattr: operation has no repository LLVM emission
+h_g_two_held: STOP 5.1s ValueError: local record field read after a call that may store into it has no reloaded value: o.box at line 20 (record_stored_by_call)
+h_g_pass_box: STOP 22.4s ValueError: h_g_pass_box__low__specialized_af683f342386 callsite 3: callee h_g_pass_box__add__specialized_161ac8e4f22b formal 2 is member ('value', 0) of declared field 'Acc.total' of record 0, bound to caller record 2, which has no such field
+h_g_ret_held: STOP 19.4s ValueError: h_g_ret_held__root callsite 7: callee h_g_ret_held__add__specialized_7de38586a544 formal 2 is member ('value', 0) of declared field 'Acc.total' of record 0, bound to caller record 6, which has no such field
+h_b_len: STOP 18.3s ConcordanceRefusal: record constructor requires a complete physical schema, but only an exact projection view is available: record='Mac', fields=('n', 'acc')
+h_b_len_empty: STOP 16.8s ConcordanceRefusal: record constructor requires a complete physical schema, but only an exact projection view is available: record='Mac', fields=('n', 'acc')
