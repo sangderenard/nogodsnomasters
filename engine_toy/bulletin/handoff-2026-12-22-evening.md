@@ -1088,3 +1088,14 @@ stops drawing, so a recorded walk waits there; the VCR's format legend is half b
   ("mock: allowed this time") and let these through.
 - *Next with grounds-power-dyno*: the wall press tried with the real chip in its scratch graph; 5/8 inch studs (1/4 and 3/8 threads) on the
   light stands, angle brackets, real tripods with geared head, panoramic mount, lens clamp and wedge plate for the cameras.
+
+### 2026-12-25 19:10: bytes ports for Python rows merged; what the wall test found (Nodus abf4738f, on GitHub)
+
+- *Merged on the owner's word*: `claude/python-row-order` 94522089b. Built; `test_turing_product_adopter`, `python_row_tool_test`,
+  `python_row_results_test` pass, `test_turing_row_tool_compiler.py` 35 passed, 4 skipped. The three native rows were built again: native.
+  `python_row_workflow_test` was stopped by my 90 s limit in the middle of its Turing compile: no result.
+- The running house is not on it. The dyno cell waits for compiler-row-gaps (numpy and bytearray over bytes).
+- *Wall press with the real chip* (grounds-power-dyno, scratch graph): out at 0.0350 m/s, stops at the second pull, use brings it back.
+  **In the live house a pull does nothing**: a taken tool never becomes the selected slot, and nothing sends `inventory_order`. Shovel
+  and pistols read the same field. On the way back in the wall does not stop where it was built.
+- *Studio stands and tripods*: finished on workspace `claude/house-next-lay` 795a619, not merged, not in a package.
