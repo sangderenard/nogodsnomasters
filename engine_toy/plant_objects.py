@@ -7,7 +7,8 @@ what it climbs. A kind is a list of Segments, parents before children.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -42,11 +43,9 @@ def _blade(machine, name, foot, along, face, length, width, material, *, fold=.1
     side = _unit(np.cross(along, face))
     up = np.cross(side, along)
     at = lambda u, v, lift=0.: np.asarray(foot) + length * u * along + width * v * side + (lift + fold * abs(v)) * width * up
-    middle, tip = at(.45, 0., .04), at(1., 0., -.12)
     for hand in (-1, 1):
-        shoulder, belly = at(-heart, .34 * hand), at(.30, .5 * hand)
-        machine.parts.append(_panel(f"{name}_{'lr'[hand > 0]}0", at(0., 0.), shoulder, belly, middle, material, role="plant"))
-        machine.parts.append(_panel(f"{name}_{'lr'[hand > 0]}1", middle, belly, at(.72, .30 * hand), tip, material, role="plant"))
+        machine.parts.append(_panel(f"{name}_{'lr'[hand > 0]}", at(0., 0.), at(-heart, .36 * hand), at(.42, .5 * hand), at(1., 0., -.12),
+                                    material, role="plant"))
 
 
 def clover(origin=(0., 0., 0.), stalks=5):
@@ -109,14 +108,47 @@ def vine(path, *, step=.16, seed=1, grown=.5, leaf=.11, trail=(), stem_radius=.0
     return segments
 
 
-def law_record(product):
+def trained(machine, planting, plants, prefix, **care):
+    """The plants' bodies as parts of a machine that stands somewhere: each names its place in the planting (plantings reads it back).
+
+    ``care`` is what records() is told about the planting: its pace, its shade, how it is watered."""
+    for p, segments in enumerate(plants):
+        for k, s in enumerate(segments):
+            for body in ("stem", "leaf"):
+                for j, part in enumerate(getattr(s, body).parts):
+                    seat = {"planting": planting, "plant": p, "segment": k, "body": body}
+                    if j == 0:
+                        centre = np.asarray(part.position)
+                        seat |= {"parent": s.parent, "base": (s.base - centre).tolist(), "tip": (s.tip - centre).tolist(),
+                                 "droop": s.droop.tolist(), "vigor": s.vigor, "grown": list(s.grown), "care": care}
+                    machine.parts.append(replace(part, identity=f"{prefix}_{p}.{body}_{k}_{j}", attributes={**part.attributes, "plant_seat": seat}))
+
+
+def plantings(nodes):
+    """The plantings among a scene's nodes, where they stand in it: what the package lays their tables from."""
+    found, care = {}, {}
+    for node in nodes:
+        if seat := node.get("plant_seat"):
+            segment = found.setdefault(seat["planting"], {}).setdefault((seat["plant"], seat["segment"]), {"stem": [], "leaf": []})
+            segment[seat["body"]].append(node["identity"])
+            if "base" in seat and seat["body"] == "stem":
+                at = np.asarray(node["reference_position"])
+                segment.update({"parent": seat["parent"], "droop": seat["droop"], "vigor": seat["vigor"], "grown": seat["grown"],
+                            "base": (at + seat["base"]).tolist(), "tip": (at + seat["tip"]).tolist()})
+                care[seat["planting"]] = seat["care"]
+    return [{"owner": owner, "care": care[owner], "plants": [[segments[p, k] for p, k in sorted(segments) if p == plant] for plant in sorted({p for p, _ in segments})]}
+            for owner, segments in found.items()]
+
+
+def law_record(product, base=None):
     """The compiled law (plant_law.compile_law's folder, or its copy in a package) as the build reads it."""
     from pathlib import Path
 
     manifest = json.loads((Path(product) / "plant-law-product.json").read_text(encoding="utf-8"))
     if manifest["lanes"] != plant_law.LANES:
         raise ValueError("The plant law was compiled for other lanes")
-    words = [json.dumps((Path(product) / manifest["library"]).resolve().as_posix()), json.dumps(manifest["entry"]), len(manifest["inputs"]), len(manifest["outputs"]),
+    library = (Path(product) / manifest["library"]).resolve()
+    words = [json.dumps((library.relative_to(Path(base).resolve()) if base else library).as_posix()), json.dumps(manifest["entry"]), len(manifest["inputs"]), len(manifest["outputs"]),
              *map(json.dumps, (*manifest["inputs"], *manifest["outputs"]))]
     return "map_plant_law " + " ".join(map(str, words))
 
@@ -130,5 +162,6 @@ def records(owner, plants, poses, *, interval=.5, days_per_second=.01, shade=0.,
            f"{number((grown, least, buried, *yard, *origin))}")
     for p, (agent, segments) in enumerate(plants):
         for k, s in enumerate(segments):
+            s = SimpleNamespace(**s) if isinstance(s, dict) else s
             yield (f"map_plant_segment {name} {p} {agent} {s.parent} {poses(p, k, 'stem')} {poses(p, k, 'leaf')} "
                    f"{number((*s.base, *s.tip, *s.droop, s.vigor, *s.grown))}")

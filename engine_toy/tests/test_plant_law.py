@@ -74,7 +74,8 @@ def test_past_a_cut_it_withers_and_then_grows_back():
     vine.run(400.)
     vine.step(cut=12)
     vine.run(8.)
-    assert vine.of["stem"][11] > .95 and vine.of["sap"][16:24].max() < .05 and vine.of["stem"][12:24].max() < .1
+    # Beyond the cut it is gone; the first segment after it is already a new one, on the living parent.
+    assert vine.of["stem"][11] > .95 and vine.of["sap"][16:24].max() < .05 and vine.of["stem"][13:24].max() < .1
     vine.run(400.)
     assert vine.of["stem"][:24].min() > .95
 

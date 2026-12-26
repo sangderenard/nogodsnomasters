@@ -1200,6 +1200,10 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     garden = _garden_play(nodes, walk, inventory_parts, graph["edges"])
     bays = [node for node in nodes.values() if node.get("engine_bay")]
     services = _property_services(nodes, bays)
+    from plant_objects import plantings
+
+    plants = plantings(graph["nodes"])
+    poses.update(name for planting in plants for plant in planting["plants"] for segment in plant for body in ("stem","leaf") for name in segment[body])
     if garden:
         poses.update(garden["terrain"])
         poses.update(slot["part"] for slot in garden["slots"])
@@ -1643,6 +1647,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         garden["ground_strata"] = ground_strata()
         garden["ground_soils"], garden["ground_backfill"] = ground_soils(ground_materials())
         document["garden_play"] = garden
+    if plants:
+        document["plants"] = plants
         if native_physics:
             from house_terrain import compile_thermal_flux
 

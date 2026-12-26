@@ -429,6 +429,26 @@ def _lab_arbor(machine,deck):
         for row in (0,len(rafters)//2,len(rafters)-1):
             rafter=rafters[row]
             machine.lines.append(_contact(f"{lath.identity}.fixed_{row}",lath.identity,rafter.identity))
+    _arbor_pothos(machine,prefix,x0,x1,z0,z1,height)
+
+
+def _arbor_pothos(machine,prefix,x0,x1,z0,z1,height):
+    """Two pothos vines on the arbor, each its own plant object: up a front post, along the girder, out over the laths."""
+    from plant_objects import trained, vine
+
+    def climb(x,inward):
+        # Round the post on its outside faces, once and a half on the way up.
+        r=.105
+        return [(x+r*math.cos(t),.03+(height-.08)*u,z1+r*math.sin(t))
+                for u in np.linspace(0.,1.,22) for t in (math.pi/2+inward*3*math.pi*u,)]
+
+    top=height+.355
+    middle=(z0+z1)/2
+    west=climb(x0,1)+[(x0+.10,height+.17,z1+.09),(x0+.16,top,z1-.08),(x0+.55*(x1-x0),top+.01,z1-.32),(x0+.80*(x1-x0),top,middle)]
+    east=climb(x1,-1)+[(x1-.10,height+.17,z1+.09),(x1-.14,top,z1-.10),(x1-.30,top+.01,middle),(x0+.45*(x1-x0),top,z0+.25)]
+    trained(machine,"Arbor pothos",[
+        vine(west,step=.19,seed=1,grown=.62,leaf=.15,trail=((.55,.75),(.70,1.05),(.86,.60))),
+        vine(east,step=.19,seed=2,grown=.40,leaf=.14,trail=((.60,.90),(.80,.70)))],f"{prefix}.pothos",tended=.5)
 
 
 def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=None, coop_bounds=None, arbor_back=None,
