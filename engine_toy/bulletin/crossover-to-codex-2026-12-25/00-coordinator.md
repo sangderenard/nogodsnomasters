@@ -301,7 +301,8 @@ who still names each.
   - workspace: the gimbal joints' actuator canvas. `test_gimbal_actuator_canvas.py` fails: C output lacks `llvm.copysign.f64`.
 - **Built and tested, not laid, not played:** nodus `f259f523` in `studio-game/build-next`. Passed on it: hotbar, rear rockers, power latch, library stress,
   row process, tensor engine compare (80 of 80), calculator bridge, graph solver, edge meter, canvas row, display curve, phong raster with all 5
-  levels, both page tests. Not run on it: `fuse_test`, `thread_manager_free_test`, the sound network.
+  levels, both page tests, `fuse_test` (line, loop, own, wide, boards; run its parts one after another the first time, or they fail building the same
+  fixtures at once) and `test_thread_manager_free`. Not run on it: the sound network and the 16 mock networks (the tuner's document).
 - **The saved house** `studio-house-full-native.canvas` is from lay `full22`, 20:13: older than the rear rockers, the browser
   visitor's own belt, the picture levels 4 and 5 and the lamp shadows. The rear wall of its living room may stand slightly off
   its built place, because I moved it with the Room editor before it was saved.
@@ -315,7 +316,9 @@ who still names each.
   stops Git there. The merge was made without the folder. When the owner agrees, delete that file and run `git merge --ff-only
   origin/nogodsnomasters`; the untracked reports in the folder are the same as GitHub's and may have to be moved aside for it.
 - `engine_toy/bulletin/continuations-2026-12-24/saved-scratch/` (92 MB, mostly Python's own programs) is on this PC only, on purpose.
-- The older branches have been gone through: `leftover-work.md`.
+- The older branches have been gone through: `leftover-work.md`. The workers' branches are deleted, here and on GitHub, except four that a rule of
+  the Turing repository on GitHub protects: `claude/class-field-two-views`, `claude/house-next-lay`, `claude/row-compiler-gaps` and
+  `codex/browser-live-shader`. Their content is in `main`; only the owner can lift the rule.
 
 ### Questions the owner has not answered
 
