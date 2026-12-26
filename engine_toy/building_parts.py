@@ -412,6 +412,13 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
                                                     "overhead", profile="xenon_flash", power=.5, cone=(.93,.48), full=.8, level=1/8),
                   (stage_x,height-.068,stage_z+stand["overhead"])),
     ]
+    if camera_media:
+        handheld = studio_camera_with_media()
+        for part in handheld.parts:
+            part.attributes.pop("camera_head", None)
+            if part.identity == f"{handheld.identity}.body":
+                part.attributes["handheld_camera"] = True
+        placements.append(Placement("handheld_camera", handheld, (stage_x + .65, 1.27, stage_z)))
     if front_extension is not None:
         from curtain_parts import curtain
 

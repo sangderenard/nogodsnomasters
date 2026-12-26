@@ -524,6 +524,10 @@ def _inventory_parts(nodes):
             parts.append({"part":name,"label":"Freight lift key","tool":False,"requires_tool":False,
                           "members":members,"position":center.tolist(),"normal":[0,0,0],"radius":.095,
                           "portable_bounds":[low.tolist(),high.tolist()]})
+        elif node.get("handheld_camera"):
+            parts.append({"part": name, "label": "Spectral camera", "tool": True, "requires_tool": False,
+                          "members": groups[scope], "position": node["reference_position"],
+                          "normal": [0, 0, 0], "radius": .12, "handheld_camera": True})
         elif label := node.get("portable_label"):
             rest, = (port["position"] for key in groups[scope] for port in nodes[key].get("ports", ())
                      if port["port_role"] == "portable-rest")
