@@ -120,6 +120,7 @@ Times are local. Messages without one came while work was running.
 
 28. 21:03, after this lane had called itself closed: "if you did not give codex all the material and all the instructions to finish
     your work, you aren't finished, just pointing that out there"
+29. About 21:15, asked "Should the tensor store lock fix be added to Nodus?": "Add it". (Done, section 3.)
 
 What became of 14 and 15:
 
@@ -244,15 +245,15 @@ When a merge is allowed: `include/graph_policy.h` becomes version 6, 44 bytes a 
 (`tools/house_graph.py`) must go up together, or edits from the page are refused.
 
 Three fixes on the branch are not tuning and may be worth having earlier. That is the coordinator's and the owner's choice:
-- `src/common/tensors/abstraction/in_memory_backend.cpp`: tensor lookups no longer wait for each other (`e2b307c`), and a free no
-  longer wakes the cleaner (`b53e5e2`).
+- `src/common/tensors/abstraction/in_memory_backend.cpp`: that tensor lookups no longer wait for each other (`e2b307c`) **is merged**, on the
+  owner's "Add it" (21:15, `bdb02dd` in `2ae06be`). Only on this branch still: a free no longer wakes the cleaner (`b53e5e2`).
 - A cable call no longer goes through every cable of the graph (`a9d30a2`, `ensure_edge_fifos`).
 - The corrected counts of overwritten and unread packets (`34db5ca`, with fixes in `1e6d79e`).
 The house was not measured with any of them.
 
 ### The merged line has moved: Eigen is in it
 
-`claude/next-lay-together` (seen at `4056047`, 21:04) has the Eigen work (`5321a62`). This branch still stands on `0bcee92`. Tried without
+`claude/next-lay-together` (seen at `2ae06be`, 21:20) has the Eigen work (`5321a62`). This branch still stands on `0bcee92`. Tried without
 writing files: merging the two gives **one conflict, `src/common/tensors/abstraction/tensor_math.cpp`; take the merged line's file
 whole**. This branch only turned the old built-in loops there into vector loops (`e2b307c`), and Eigen replaces those. Everything else
 merges by itself. **That merge has never been built or run.** It is step 1 of section 6.
@@ -260,10 +261,10 @@ merges by itself. **That merge has never been built or run.** It is step 1 of se
 `claude/eigen-base-math` grew out of this branch and is under the quarantine too: never merge it. The Eigen lane is finished apart from
 what its own document lists; it is this lane's child.
 
-**The tensor store lock fix is this lane's file.** The Eigen lane measured one small add with 12 threads calling at once: 56 us before
-Eigen, 72 with it, 9 with `in_memory_backend.cpp` from `e2b307c` too, answers the same to the bit. Nodus as merged does not have it.
-The owner is being asked; see section 7. The file at `b53e5e2` has one more fix (a free no longer wakes the cleaner); that newer one was
-not tried with Eigen.
+**The tensor store lock fix is in the merged line and on GitHub** (`2ae06be`, seen 21:20). The Eigen lane measured one small add with 12
+threads calling at once: 66 us before, 12 with it, answers the same to the bit; its 14 tensor tests pass. It has not run in the house or
+on ARM. This branch has the same file with one more change (`b53e5e2`: a free no longer wakes the cleaner), which merges by itself. That
+change has not been tried with Eigen: step 1 of section 6 is where it first is. `tensor_math.cpp` stays the only conflict.
 
 ## 4. How to work here
 
@@ -421,7 +422,6 @@ and against a plain linear fit. The one candidate so far is the hidden signals o
 | Question | My pick |
 |---|---|
 | Try the demixer on another network's metrics? (asked 18:22, no answer) | yes, after the instance; small and has a fair test |
-| Put the tensor store lock fix (`in_memory_backend.cpp`) into Nodus now? (asked by the Eigen lane, no answer) | yes: many small calls at once are slower since Eigen, and several times faster with it |
 | Take the other fixes in section 3 before the tuner is proven on the house? | yes, on a clean branch; they are not tuning |
 | What is each end of the house due by, in ticks and in ms? | the owner's to say; until then an end is due when its next packet comes |
 

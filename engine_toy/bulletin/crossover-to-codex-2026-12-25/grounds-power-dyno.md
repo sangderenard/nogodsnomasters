@@ -67,25 +67,31 @@ code]:
   - Sending the part it needs: kits (`nodus/src/headless/nodus_headless_kits.inl`) already lay a group of tables in another Nodus
     over an open link, **by order, after the link stands**. New would be that the handshake offers this one kit by itself, so any
     Nodus that connects can hold the text game. It must be self-contained: the map, the verbs and the navigators' places.
-- **Kits and buds, the differences** [read in the code, 12-25]. In the code a "bud" is no system of its own: it is how a kit is
-  drawn, and a copy of a whole Nodus is drawn as a bud of the whole sphere. So the first two columns exist; the third is the
-  owner's idea, not built.
+- **Kits and buds are two things (owner, 12-26):** "can't a kit get fully installed from the root, while a bud shows a unique personal
+  connection, that is already the difference". An earlier version of this note called a bud "a kit"; that was wrong. Read in the code:
 
-  | | Kit | Copy of a whole Nodus (the whole-sphere bud) | Service bud (idea) |
-  |---|---|---|---|
-  | What it is | a group of tables, or one table with its canvas | everything, as a process of its own | a small service, whole in itself |
-  | Where it lives | as a table in the other Nodus's canvas | in its own process; it dials in to home | in a protected Nodus outside the house (Meowdoku's) |
-  | Whose work | home's: home's own tables stop once it is handed over | its own: a second world | home's, also while home is away |
-  | How it is tied | one link for each cable it had ("roots") | one link | one plain, lasting bridge |
-  | Home or link gone | it comes home at once and home's tables run again; what was on the way is lost. Handed over "to stay" (`hand = 3`) it is left, but it still comes home when home is loaded again | a child copy ends with home; an independent one runs on | it keeps answering |
-  | Home is back | home asks whether it still stands and opens its roots again | it is seen again when it dials in | it hooks back in and goes on |
+  | | Kit: what is delivered | Bud: the personal connection |
+  |---|---|---|
+  | What it is | a group of tables with its source, its plan and its state | the tie between one group at home and its counterpart there |
+  | How it gets there | from the root: over the one shared link, to the other Nodus's row worker, which builds and lays all of it | it grows out of the group itself, with a link of its own for each cable the group has |
+  | Where it is | a table in the other Nodus's canvas | between the two; it needs both ends |
+  | What it carries | nothing by itself | what goes out to the kit and back, once the kit is handed over |
+  | Drawn | it has no drawing of its own; the bud grows as far as the kit has got | the group's own branches closing to one stem, a strand for each cable; gold, with the traffic running along it, once handed over |
 
-  Closest existing piece: a kit handed over to stay. To be settled before building: home must not take it back when it loads; which
-  side's state counts after a time apart; it is **non durable**, so losing it may cost nothing that home cannot give again; and it
-  works for home, with only the rights of its bridge, not for the Nodus at whose root it is installed (my reading of the owner's
-  last sentence). Not checked: what the other Nodus does with a kit's table when home is gone, or when that Nodus restarts.
-  First use: the text game. Files: `nodus/include/kit_records.h`, `nodus/src/headless/nodus_headless_kits.inl`,
-  `nodus_headless_copy.inl`, `nodus/docs/TWIN_DUTY.md`.
+  What makes them look like one: in the code each kit is made together with its bud, in one record (`Kit` in `kit_records.h`, with
+  the plan and the ports), and a comment in `nodus_graph_buds_page.h` says "A bud is a kit". A copy of a whole Nodus is drawn as a
+  bud too: a shell of its own, tied to home by one link.
+- **A bud that can let go (owner's idea, not built):** the kit is installed whole, from the root, in a protected Nodus outside the house
+  (Meowdoku's); its bud may disconnect, the service works on for home, and the bud hooks back in when home is online again. For small
+  vital or backup services that may be lost without harm, over a plain bridge that stays live; the text game first. It works for home,
+  not for the Nodus at whose root it is installed (my reading of the owner's words).
+  - Today the two halves cannot come apart: when a bud's link is lost, home takes the work back at once, and what was on the way is
+    lost. A kit handed over "to stay" (`hand = 3`) is left out there, but home still takes it back when home is loaded again. Hooking in
+    again is there in part: home can ask whether a kit still stands and open its links again.
+  - To settle first: home must not take it back when it loads; which side's state counts after a time apart. Not checked: what the
+    other Nodus does with a kit's table when home is gone, or when that Nodus restarts.
+  - Files: `nodus/include/kit_records.h`, `nodus/src/headless/nodus_headless_kits.inl`, `nodus_headless_copy.inl`,
+    `nodus/include/nodus_graph_buds_page.h`, `nodus/docs/TWIN_DUTY.md`.
 - This joins points 4, 5 and 7 of "next" in `00-coordinator.md` (Dungeon Master on the live map; the text boxes that replace HAL;
   whoever is free serves). The rockers do not wait for it.
 

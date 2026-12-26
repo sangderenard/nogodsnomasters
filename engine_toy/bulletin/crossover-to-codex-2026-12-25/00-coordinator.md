@@ -200,7 +200,7 @@ State when this was written; each lane's own document is newer where they differ
 | Lane | Branches | Merged? | Next |
 |---|---|---|---|
 | grounds-power-dyno | `claude/house-next-lay` in workspace, nodus, turing | all of it: stands and tripods, hotbar, browser belt, rear rockers `bf45299` | lay it; look at it; then the rest of its document |
-| gnn-timing | nodus `claude/timing-withdraws` | **no, quarantined**; on GitHub under its own name | the owner looks at the tuner's results and decides about a clone of the house |
+| gnn-timing | nodus `claude/timing-withdraws` | **no, quarantined**; on GitHub under its own name | mock networks, a clone and live turns are done on test graphs, never on the house. First bring the branch level: it conflicts with the main line in `tensor_math.cpp`, where the main line's file is right. Then the owner decides about a clone of the house |
 | eigen-base-math | nodus `claude/eigen-engine`, `claude/tensor-store-lookups` | yes | the ARM check on Oracle, `tools/linux/check_tensor_math.sh`, before Oracle gets the new Nodus |
 | compiler-row-gaps | turing `claude/row-compiler-gaps` | `c0485bdd0`, on a partial check (its section 2) | rerun the 9 test files that were not run on the merge; then the two saved patches |
 | chip-rows-turing | nodus `claude/python-row-order`, turing `claude/class-field-two-views` | yes (`abf47383`, `d2e8c316d`) | 12 rows still Python, waiting on the compiler |
@@ -238,8 +238,11 @@ house before that.
 8. **Quiet tables on Oracle**: "end goal actually will be shutting off all quiet tables on the local and letting them
    'run' in their relative silence on oracle". The parts exist (kits, twins, turning tables off by agreement); the
    coordinator that decides does not.
-9. **Play as a server of its own picture** (the head taking over its own rendering). Idea accepted, not started.
-10. Older open work: `../unfinished-2026-12-24.md` (246 items by area) and `../sessions-parked-2026-12-24.md` (152 items).
+9. **A bud that can let go** (the owner's idea, 2026-12-25, not built): a kit installed whole in a protected Nodus works on for home
+   while home is away, and its bud hooks in again afterwards; the text game first. A kit is what is delivered from the root; a bud
+   is the personal connection to it. `grounds-power-dyno.md` has the note.
+10. **Play as a server of its own picture** (the head taking over its own rendering). Idea accepted, not started.
+11. Older open work: `../unfinished-2026-12-24.md` (246 items by area) and `../sessions-parked-2026-12-24.md` (152 items).
     Some are done since; check before starting one.
 
 Small known faults, none started: a fused group with no cables never runs; no way to end a copy of the house from the
@@ -285,7 +288,7 @@ who still names each.
   pcb, fftfree `9f182dd`, speaktome `eb94093`, amp `3b30c0c`. The lane branches of tonight are there under their own names.
 - **Built and tested, not laid, not played:** nodus `bf45299` in `studio-game/build-next`. Passed on it, and the ones that use tensors again on `2ae06be` (lock fix): hotbar, inventory pick-up,
   house use, carried view, rear rockers, library stress, row process, tensor engine compare (80 operations and types), calculator
-  bridge, pond dig, phong raster with all 5 levels, and both tests of the page's programs.
+  bridge, pond dig, power latch, power delivery, phong raster with all 5 levels, and both tests of the page's programs.
 - **The saved house** `studio-house-full-native.canvas` is from lay `full22`, 20:13: older than the rear rockers, the browser
   visitor's own belt, the picture levels 4 and 5 and the lamp shadows. The rear wall of its living room may stand slightly off
   its built place, because I moved it with the Room editor before it was saved.

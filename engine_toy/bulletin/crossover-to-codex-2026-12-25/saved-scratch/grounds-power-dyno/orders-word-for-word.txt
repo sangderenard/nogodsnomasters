@@ -325,3 +325,6 @@ you can slip in another little note, there's an entity on the nodus graph system
 
 ===== 2026-12-26T03:15Z (the owner, directly)
 suggest the entity thing might have been superceded by our actual machines, kits are great, kits are a great system, so too are buds, we might could use a rundown on the differences, because if buds were allowed to disconnect from their home they'd be doing a kit-like behavior and be able to hook back in whenever the home comes back online, this would allow non durable vital or backup services to be installed on the domain and user protected nodus system outside the house but give a real and simple api bridge that stays live and does it's work for the home, not on the installed in root - or rather at the root, because of that, subtle subtle differences
+
+===== 2026-12-26T03:17Z (the owner, directly)
+hold on, wait, what did you say? a bud is a kit? they do animate differently, it would be the things I described that made buds unique from kits if buds are already exactly kits, but can't a kit get fully installed from the root, while a bud shows a unique personal connection, that is already the difference
