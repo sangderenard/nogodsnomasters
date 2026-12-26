@@ -1,0 +1,377 @@
+A_branch_const_then_int: STOP 14.3s ValueError: native union Phi has an incoming value without exact type evidence: result=15, incoming=(12, 13), binding='conditional_carried_native_type_tag'
+B_compare_and_assign: STOP 15.7s ValueError: native union Phi has an incoming value without exact type evidence: result=25, incoming=(22, 23), binding='conditional_carried_native_type_tag'
+C_through_helper: BUILT and RAN 25 cases, 0 mismatches, 15.1s
+D_uint8_and_not: BUILT and RAN 125 cases, 45 mismatches, 11.2s
+     MISMATCH {'flag': -1.0, 'seen': 0.5, 'x': -1.0}: python (-1.0, 1) native (0.0, 1)
+E_int64_and_not: BUILT and RAN 125 cases, 45 mismatches, 12.2s
+     MISMATCH {'flag': -1.0, 'seen': 0.5, 'x': -1.0}: python (-1.0, 1) native (0.0, 1)
+F_range_unpack: BUILT and RAN 25 cases, 0 mismatches, 11.3s
+G_literal_unpack: BUILT and RAN 25 cases, 0 mismatches, 11.2s
+H_direct_object_fields: BUILT and RAN 25 cases, 0 mismatches, 13.1s
+I_factory_optional_field: BUILT and RAN 25 cases, 0 mismatches, 13.5s
+J_factory_plain_field: BUILT and RAN 25 cases, 0 mismatches, 13.4s
+K_factory_mutated_list: BUILT and RAN 25 cases, 0 mismatches, 13.9s
+L_method_dict_result: STOP 16.4s ValueError: value 11 (Indexed in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+M_factory_method_dict: STOP 16.4s ValueError: value 10 (Indexed in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+O1_min: BUILT and RAN 25 cases, 0 mismatches, 12.9s
+pin_free: BUILT and RAN 16 cases, 0 mismatches, 12.5s
+pin_alias: BUILT and RAN 16 cases, 0 mismatches, 12.4s
+pin_alias_rebound: BUILT and RAN 16 cases, 0 mismatches, 13.1s
+pin_alias_loop: BUILT and RAN 16 cases, 0 mismatches, 14.1s
+pin_method: BUILT and RAN 16 cases, 0 mismatches, 12.5s
+init_free: BUILT and RAN 16 cases, 0 mismatches, 11.3s
+init_alias_loop: BUILT and RAN 16 cases, 0 mismatches, 12.1s
+init_loop: BUILT and RAN 16 cases, 0 mismatches, 12.3s
+dc_loop: BUILT and RAN 16 cases, 0 mismatches, 12.2s
+init_seq: BUILT and RAN 16 cases, 0 mismatches, 14.1s
+dc_seq: BUILT and RAN 16 cases, 0 mismatches, 14.5s
+dc_argkept: BUILT and RAN 16 cases, 0 mismatches, 13.5s
+dc_two: BUILT and RAN 16 cases, 0 mismatches, 14.2s
+dc_const: BUILT and RAN 16 cases, 0 mismatches, 13.0s
+init_argkept: BUILT and RAN 16 cases, 0 mismatches, 13.0s
+init_two: BUILT and RAN 16 cases, 0 mismatches, 11.3s
+init_const: BUILT and RAN 16 cases, 0 mismatches, 10.8s
+d_free: STOP 14.0s ValueError: value 5 (Indexed in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+d_free_both: STOP 15.8s ConcordanceRefusal: final concordance refused 1 finding(s):
+d_init_method: STOP 13.4s ValueError: value 8 (Indexed in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+d_local: STOP 15.7s ConcordanceRefusal: final concordance refused 1 finding(s):
+dc_put_plain: STOP 3.3s ValueError: local record field read after a call that may store into it has no reloaded value: acc.total at line 15 (record_stored_by_call)
+dc_put_noreturn: BUILT and RAN 16 cases, 0 mismatches, 13.7s
+dc_put_return: STOP 3.2s ValueError: local record field read after a call that may store into it has no reloaded value: acc.total at line 16 (record_stored_by_call)
+init_put_plain: BUILT and RAN 16 cases, 12 mismatches, 13.8s
+     MISMATCH {'a': -3, 'b': -3}: python (-603,) native (-303,)
+init_put_noreturn: BUILT and RAN 16 cases, 0 mismatches, 13.1s
+init_put_return: BUILT and RAN 16 cases, 12 mismatches, 13.1s
+     MISMATCH {'a': -3, 'b': -3}: python (-603,) native (-303,)
+R_read_list: STOP 3.4s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 22 (returned_collection_read)
+R_len_default: STOP 3.4s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 22 (returned_collection_read)
+R_len_given: STOP 3.4s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 22 (returned_collection_read)
+dc_make_store: BUILT and RAN 16 cases, 0 mismatches, 13.4s
+dc_make_read: BUILT and RAN 16 cases, 0 mismatches, 13.0s
+dc_nest_read: BUILT and RAN 16 cases, 0 mismatches, 12.4s
+dc_nest_store: BUILT and RAN 16 cases, 0 mismatches, 12.8s
+dc_nest_make: BUILT and RAN 16 cases, 0 mismatches, 13.5s
+init_make_store: BUILT and RAN 16 cases, 0 mismatches, 12.9s
+init_make_read: BUILT and RAN 16 cases, 0 mismatches, 12.5s
+init_nest_read: BUILT and RAN 16 cases, 0 mismatches, 12.4s
+init_nest_store: BUILT and RAN 16 cases, 0 mismatches, 13.6s
+init_nest_make: BUILT and RAN 16 cases, 0 mismatches, 14.7s
+mix_make_store: BUILT and RAN 16 cases, 0 mismatches, 14.5s
+mix_make_read: BUILT and RAN 16 cases, 0 mismatches, 14.0s
+mix_nest_read: BUILT and RAN 16 cases, 0 mismatches, 12.9s
+mix_nest_store: BUILT and RAN 16 cases, 0 mismatches, 12.7s
+mix_nest_make: BUILT and RAN 16 cases, 0 mismatches, 14.1s
+h_merge_kept_put: STOP 3.4s ValueError: an object selected by a branch was stored through one name and is used through another in root: p at line 19; the selected name has no storage in common with it (merged_object_alias)
+h_merge_then_arm: STOP 3.2s ValueError: an object selected by a branch was stored through one name and is used through another in root: acc at line 19; the selected name has no storage in common with it (merged_object_alias)
+h_merge_kept: STOP 3.1s ValueError: an object selected by a branch was stored through one name and is used through another in root: p at line 17; the selected name has no storage in common with it (merged_object_alias)
+h_ifelse_put: BUILT and RAN 16 cases, 0 mismatches, 13.8s
+h_const_arg: BUILT and RAN 16 cases, 0 mismatches, 13.3s
+h_if_store_var: BUILT and RAN 16 cases, 0 mismatches, 12.8s
+h_ifelse_store_var: BUILT and RAN 16 cases, 0 mismatches, 12.6s
+h_ifelse_store: BUILT and RAN 16 cases, 0 mismatches, 12.1s
+h_if_rebind: BUILT and RAN 16 cases, 0 mismatches, 11.5s
+h_if_rebind_stored: BUILT and RAN 16 cases, 0 mismatches, 12.1s
+h_loop_rebind: STOP 14.4s SSALoweringIncompleteError: whole-object SSA lowering is incomplete: h_loop_rebind__root::root.sequence[1].body::loop_carried (carried update value 11 has no producer inside the loop body; alias_source=None; declared_region_outputs=())
+h_if_store_one: BUILT and RAN 16 cases, 0 mismatches, 12.6s
+h_tuple: BUILT and RAN 16 cases, 0 mismatches, 11.4s
+h_list_for: STOP 13.9s ValueError: region value 11 (Add in function 'root') has no settled dtype in the tensor, specialization, node, descriptor, planned scalar types, its operands, its call actuals or domain
+h_ifexp: STOP 13.7s ValueError: value 7 (GetAttr in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+h_ifelse: BUILT and RAN 16 cases, 0 mismatches, 11.6s
+h_ret_pair: BUILT and RAN 16 cases, 0 mismatches, 12.1s
+h_direct_arg: BUILT and RAN 16 cases, 0 mismatches, 11.7s
+h_in_loop: BUILT and RAN 16 cases, 0 mismatches, 11.5s
+h_direct_write: BUILT and RAN 16 cases, 0 mismatches, 13.1s
+h_keyword: BUILT and RAN 16 cases, 0 mismatches, 11.1s
+h_opt_child: BUILT and RAN 16 cases, 0 mismatches, 11.2s
+h_opt_absent: STOP 12.8s ValueError: record constructor child has no native row handle: record='Box', field='acc', value=2305843010213694054, dtype='none'
+h_read_fn: BUILT and RAN 16 cases, 0 mismatches, 11.2s
+h_f_two: BUILT and RAN 16 cases, 0 mismatches, 12.3s
+h_f_two_same: BUILT and RAN 16 cases, 0 mismatches, 12.3s
+h_f_same: STOP 15.1s ValueError: 1 incompatible physical call inputs; storage types are immutable: ('h_f_same__root', 3, 'int64', {'program_abi_record': 'Acc', 'program_abi_mutable': False, 'program_abi_field_written': True, 'program_abi_storage': 'scalar', 'program_abi_rank': 0, 'linked_parameter_provenance': 'exact_call_argume
+h_f_same_back: STOP 15.0s ValueError: 1 incompatible physical call inputs; storage types are immutable: ('h_f_same_back__root', 3, 'int64', {'program_abi_record': 'Acc', 'program_abi_mutable': False, 'program_abi_field_written': True, 'program_abi_storage': 'scalar', 'program_abi_rank': 0, 'linked_parameter_provenance': 'exact_c
+h_f_chain: BUILT and RAN 16 cases, 0 mismatches, 13.4s
+h_f_stored_inside: BUILT and RAN 16 cases, 0 mismatches, 13.1s
+h_f_alias: BUILT and RAN 16 cases, 0 mismatches, 12.1s
+h_f_arm: BUILT and RAN 16 cases, 0 mismatches, 12.2s
+h_f_loop: BUILT and RAN 16 cases, 0 mismatches, 13.3s
+h_f_loop_store: BUILT and RAN 16 cases, 0 mismatches, 12.5s
+h_f_rebound: BUILT and RAN 16 cases, 0 mismatches, 12.3s
+h_f_kept_after: BUILT and RAN 16 cases, 0 mismatches, 12.1s
+h_d_kept_after: BUILT and RAN 16 cases, 0 mismatches, 11.8s
+h_f_loop_read: BUILT and RAN 16 cases, 0 mismatches, 13.1s
+h_f_arm_kept: STOP 14.8s ValueError: record field read is followed by a call that may store into the same record before the read's first use in another block: read %3 (slot 0) in h_f_arm_kept__root, call site 6 (field_reload_across_blocks)
+h_f_write: BUILT and RAN 16 cases, 0 mismatches, 11.6s
+h_d_loop_read: BUILT and RAN 16 cases, 0 mismatches, 12.5s
+h_d_arm_kept: BUILT and RAN 16 cases, 0 mismatches, 11.8s
+h_d_write: BUILT and RAN 16 cases, 0 mismatches, 10.9s
+h_d_loop_read_then_store: BUILT and RAN 16 cases, 0 mismatches, 11.9s
+h_f_loop_read_then_store: BUILT and RAN 16 cases, 0 mismatches, 13.3s
+h_d_nested_loops: BUILT and RAN 16 cases, 0 mismatches, 12.2s
+h_f_nested_loops: BUILT and RAN 16 cases, 0 mismatches, 12.9s
+h_d_after_loop_store: BUILT and RAN 16 cases, 0 mismatches, 12.5s
+h_f_after_loop_store: BUILT and RAN 16 cases, 0 mismatches, 12.9s
+h_d_write_then_store: BUILT and RAN 16 cases, 0 mismatches, 11.9s
+h_f_write_then_store: BUILT and RAN 16 cases, 0 mismatches, 12.3s
+h_f_write_arm: STOP 11.4s RuntimeError: LLVM shortfalls: h_f_write_arm__root__planned_region_1: getattr: operation has no repository LLVM emission
+h_f_same_write: STOP 14.4s ValueError: 1 incompatible physical call inputs; storage types are immutable: ('h_f_same_write__root', 3, 'int64', {'program_abi_record': 'Acc', 'program_abi_mutable': False, 'program_abi_field_written': True, 'program_abi_storage': 'scalar', 'program_abi_rank': 0, 'linked_parameter_provenance': 'exact
+h_d_write_then_peek: BUILT and RAN 16 cases, 0 mismatches, 15.7s
+h_d_peek_write_peek: BUILT and RAN 16 cases, 0 mismatches, 11.3s
+h_d_arm_write_peek: BUILT and RAN 16 cases, 0 mismatches, 11.3s
+h_d_result_kept: BUILT and RAN 16 cases, 0 mismatches, 11.8s
+h_d_two_results: BUILT and RAN 16 cases, 0 mismatches, 11.8s
+h_d_peek_store: BUILT and RAN 16 cases, 0 mismatches, 11.7s
+h_w_alias: BUILT and RAN 16 cases, 0 mismatches, 11.3s
+h_w_loop: BUILT and RAN 16 cases, 0 mismatches, 11.6s
+h_w_loop_after: BUILT and RAN 16 cases, 0 mismatches, 11.7s
+h_w_loop_call_first: BUILT and RAN 16 cases, 0 mismatches, 11.7s
+h_w_both_arms: BUILT and RAN 16 cases, 0 mismatches, 12.1s
+h_w_arm_call_in_arm: BUILT and RAN 16 cases, 0 mismatches, 11.9s
+h_w_two_writes: BUILT and RAN 16 cases, 0 mismatches, 11.8s
+h_w_store_write_store: BUILT and RAN 16 cases, 0 mismatches, 12.1s
+h_w_two_objects: BUILT and RAN 16 cases, 0 mismatches, 11.9s
+h_w_const: BUILT and RAN 16 cases, 0 mismatches, 11.2s
+h_w_port: BUILT and RAN 16 cases, 0 mismatches, 11.4s
+h_w_param: BUILT and RAN 16 cases, 0 mismatches, 12.6s
+h_w_result_loop: BUILT and RAN 16 cases, 0 mismatches, 13.4s
+h_w_param_loop: BUILT and RAN 16 cases, 0 mismatches, 12.8s
+h_w_param_loop_call: BUILT and RAN 16 cases, 0 mismatches, 13.3s
+h_w_long_loop: BUILT and RAN 16 cases, 0 mismatches, 12.0s
+h_w_run_loop: BUILT and RAN 16 cases, 0 mismatches, 14.1s
+h_w_while: BUILT and RAN 16 cases, 0 mismatches, 12.5s
+h_w_loop_arm: BUILT and RAN 16 cases, 0 mismatches, 13.2s
+h_c_flat: BUILT and RAN 16 cases, 0 mismatches, 14.0s
+h_c_peek_between: BUILT and RAN 16 cases, 0 mismatches, 13.3s
+h_c_arg_dep: BUILT and RAN 16 cases, 0 mismatches, 12.9s
+h_c_loop_peek: BUILT and RAN 16 cases, 0 mismatches, 13.1s
+h_n_direct: BUILT and RAN 16 cases, 0 mismatches, 13.1s
+h_n_box_store: BUILT and RAN 16 cases, 0 mismatches, 13.6s
+h_n_box_write: BUILT and RAN 16 cases, 0 mismatches, 13.2s
+h_n_shared: BUILT and RAN 16 cases, 0 mismatches, 12.2s
+h_n_shared_back: BUILT and RAN 16 cases, 0 mismatches, 12.8s
+h_n_loop: BUILT and RAN 16 cases, 0 mismatches, 12.9s
+h_m_write_name: STOP 2.8s ValueError: a field is written through a name a branch selected an object for in root: acc.total at line 16 (merged_object_write)
+h_m_write_member: STOP 2.8s ValueError: an object selected by a branch was stored through one name and is used through another in root: acc at line 17; the selected name has no storage in common with it (merged_object_alias)
+h_m_store_before: BUILT and RAN 16 cases, 0 mismatches, 12.1s
+h_m_loop_after: STOP 3.1s ValueError: an object selected by a branch was stored through one name and is used through another in root: an object; the selected name has no storage in common with it (merged_object_alias)
+h_m_ifexp: STOP 3.1s ValueError: an object selected by a branch was stored through one name and is used through another in root: p at line 14; the selected name has no storage in common with it (merged_object_alias)
+h_m_rebind_arm: STOP 3.8s ValueError: an object selected by a branch was stored through one name and is used through another in root: p at line 15; the selected name has no storage in common with it (merged_object_alias)
+h_m_own_only: STOP 3.2s ValueError: a field is written through a name a branch selected an object for in root: acc.total at line 17 (merged_object_write)
+h_m_arm_built: BUILT and RAN 16 cases, 0 mismatches, 14.2s
+h_m_loop_carried: STOP 3.3s ValueError: 'acc' names another object on a later iteration of the loop at line 13 in root; the loop carries no object identity (loop_carried_object)
+h_m_pass_other: STOP 3.1s ValueError: an object selected by a branch was stored through one name and is used through another in root: p at line 17; the selected name has no storage in common with it (merged_object_alias)
+h_n_arm: BUILT and RAN 16 cases, 0 mismatches, 13.5s
+h_n_touch_shared: BUILT and RAN 16 cases, 0 mismatches, 14.0s
+h_n_two: BUILT and RAN 16 cases, 0 mismatches, 12.8s
+h_n_replace: BUILT and RAN 16 cases, 0 mismatches, 14.3s
+h_n_alias: BUILT and RAN 16 cases, 0 mismatches, 12.4s
+h_m_carried_read: STOP 2.9s ValueError: 'acc' names another object on a later iteration of the loop at line 14 in root; the loop carries no object identity (loop_carried_object)
+h_m_carried_long: STOP 3.0s ValueError: 'acc' names another object on a later iteration of the loop at line 13 in root; the loop carries no object identity (loop_carried_object)
+h_m_carried_swap: STOP 3.0s ValueError: 'p' names another object on a later iteration of the loop at line 12 in root; the loop carries no object identity (loop_carried_object)
+h_m_loop_fresh: STOP 16.1s ConcordanceRefusal: physical structure lacks SSA identity: ('h_m_loop_fresh__root@control:0', 3)
+h_m_loop_last: STOP 15.3s SSALoweringIncompleteError: whole-object SSA lowering is incomplete: h_m_loop_last__root::root.sequence[1].body::loop_carried (carried update value 6 has no producer inside the loop body; alias_source=None; declared_region_outputs=())
+h_c_read_nested: BUILT and RAN 16 cases, 0 mismatches, 12.0s
+h_c_store_read_nested: BUILT and RAN 16 cases, 0 mismatches, 13.2s
+h_c_nested_add: BUILT and RAN 16 cases, 0 mismatches, 12.7s
+h_c_box_k: STOP 2.8s ValueError: local record field read after a call that may store into it has no reloaded value: box.k at line 18 (record_stored_by_call)
+h_c_read_k: BUILT and RAN 16 cases, 0 mismatches, 11.0s
+h_c_set_nested: BUILT and RAN 16 cases, 0 mismatches, 11.3s
+h_c_touch_twice: BUILT and RAN 16 cases, 0 mismatches, 12.6s
+h_c_method_nested: BUILT and RAN 16 cases, 0 mismatches, 12.6s
+h_l_step: BUILT and RAN 16 cases, 0 mismatches, 15.5s
+h_l_step_long: STOP 19.1s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_l_step_n: STOP 17.9s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_l_ctor: STOP 15.8s SSALoweringIncompleteError: whole-object SSA lowering is incomplete: h_l_ctor__root::root.sequence[1].body::loop_carried (carried update value 7 has no producer inside the loop body; alias_source=None; declared_region_outputs=())
+h_l_ctor_long: STOP 15.8s SSALoweringIncompleteError: whole-object SSA lowering is incomplete: h_l_ctor_long__root::root.sequence[1].body::loop_carried (carried update value 7 has no producer inside the loop body; alias_source=None; declared_region_outputs=())
+h_l_step_store: BUILT and RAN 16 cases, 0 mismatches, 15.1s
+h_m_write_then_add: STOP 3.3s ValueError: a field is written through a name a branch selected an object for in root: acc.total at line 16 (merged_object_write)
+h_m_write_only: STOP 3.0s ValueError: a field is written through a name a branch selected an object for in root: acc.total at line 16 (merged_object_write)
+h_m_loop_add: BUILT and RAN 16 cases, 0 mismatches, 13.3s
+h_m_arm_step: STOP 17.4s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_n_loop_named: BUILT and RAN 16 cases, 0 mismatches, 13.8s
+h_n_loop_named_nobox: BUILT and RAN 16 cases, 0 mismatches, 15.0s
+h_n_named_read: BUILT and RAN 16 cases, 0 mismatches, 12.6s
+h_n_named_second: BUILT and RAN 16 cases, 0 mismatches, 13.0s
+h_w_param_then_read: BUILT and RAN 16 cases, 0 mismatches, 13.8s
+h_w_param_store_read: BUILT and RAN 16 cases, 0 mismatches, 14.2s
+h_w_param_twice: STOP 16.9s ConcordanceRefusal: final concordance refused 2 finding(s):
+h_p_read: BUILT and RAN 16 cases, 0 mismatches, 12.3s
+h_p_store: BUILT and RAN 16 cases, 0 mismatches, 12.4s
+h_p_named: BUILT and RAN 16 cases, 0 mismatches, 12.3s
+h_p_named_loop: BUILT and RAN 16 cases, 0 mismatches, 13.2s
+h_p_write: BUILT and RAN 16 cases, 0 mismatches, 11.4s
+h_p_write_add: BUILT and RAN 16 cases, 0 mismatches, 12.6s
+hi_p_two: BUILT and RAN 16 cases, 0 mismatches, 12.6s
+h_p_two: BUILT and RAN 16 cases, 0 mismatches, 14.1s
+h_p_two_makes: BUILT and RAN 16 cases, 0 mismatches, 12.6s
+h_v_write_read: BUILT and RAN 16 cases, 0 mismatches, 12.1s
+h_v_store_read: BUILT and RAN 16 cases, 0 mismatches, 13.1s
+h_v_twice: STOP 15.4s ConcordanceRefusal: final concordance refused 2 finding(s):
+h_v_named: BUILT and RAN 16 cases, 0 mismatches, 11.7s
+h_v_plain: BUILT and RAN 16 cases, 0 mismatches, 13.3s
+h_v_made: BUILT and RAN 16 cases, 0 mismatches, 13.3s
+h_s_self: BUILT and RAN 16 cases, 0 mismatches, 13.3s
+h_s_self_then: BUILT and RAN 16 cases, 0 mismatches, 13.5s
+h_s_held: BUILT and RAN 16 cases, 0 mismatches, 12.7s
+h_v_after: BUILT and RAN 16 cases, 0 mismatches, 12.3s
+h_v_write_store: BUILT and RAN 16 cases, 0 mismatches, 13.2s
+h_v_loop: BUILT and RAN 16 cases, 0 mismatches, 15.5s
+h_v_snap: BUILT and RAN 16 cases, 0 mismatches, 11.9s
+h_v_snap_unread: BUILT and RAN 16 cases, 0 mismatches, 11.7s
+h_r_hpu: BUILT and RAN 16 cases, 0 mismatches, 12.8s
+h_r_run: BUILT and RAN 16 cases, 0 mismatches, 13.7s
+h_r_pass: BUILT and RAN 16 cases, 0 mismatches, 14.6s
+h_r_factory: BUILT and RAN 16 cases, 0 mismatches, 14.7s
+h_e_arm_store: STOP 16.9s ValueError: record field read is followed by a call that may store into the same record before the read's first use in another block: read %2 (slot 0) in h_e_arm_store__wr__specialized_e546d27dd2f9, call site 5 (field_reload_across_blocks)
+h_e_arm_read: STOP 16.9s SSALoweringIncompleteError: whole-object SSA lowering is incomplete: h_e_arm_read__wr__specialized_5550808d1911::root.sequence[1].body::carried-name-arm-missing (a name-carried conditional arm names a version with no binding in this lowering: arm=6 initial=2 (recorded name_arm_version_missing))
+h_e_prev: STOP 17.5s SSALoweringIncompleteError: whole-object SSA lowering is incomplete: h_e_prev__wr__specialized_7e3eb1ac4566::root.sequence[0].body::loop_carried (carried update value 10 has no producer inside the loop body; alias_source=None; declared_region_outputs=())
+h_e_alias: BUILT and RAN 16 cases, 0 mismatches, 14.2s
+h_e_same: STOP 3.5s ValueError: one object is given to two parameters of a call that may store into it: q and q in two(q, q, b) at line 15 (object_given_twice)
+h_e_expr: BUILT and RAN 16 cases, 0 mismatches, 15.0s
+h_e_pass: BUILT and RAN 16 cases, 0 mismatches, 13.3s
+h_e_other: BUILT and RAN 16 cases, 0 mismatches, 13.7s
+h_e_marm: STOP 21.4s ValueError: record field read is followed by a call that may store into the same record before the read's first use in another block: read %2 (slot 0) in h_e_marm__go__specialized_19897433a012, call site 6 (field_reload_across_blocks)
+h_e_mloop: BUILT and RAN 16 cases, 0 mismatches, 19.7s
+h_e_mlong: BUILT and RAN 16 cases, 0 mismatches, 18.6s
+h_e_mprev: BUILT and RAN 16 cases, 0 mismatches, 16.2s
+h_g_ret_inline: BUILT and RAN 16 cases, 0 mismatches, 13.4s
+h_g_ret_named: BUILT and RAN 16 cases, 0 mismatches, 13.0s
+h_g_ret_unused: BUILT and RAN 16 cases, 0 mismatches, 14.4s
+h_g_kept: BUILT and RAN 16 cases, 0 mismatches, 13.7s
+h_g_stmt: BUILT and RAN 16 cases, 0 mismatches, 12.6s
+h_g_named_boxread: BUILT and RAN 16 cases, 0 mismatches, 13.2s
+h_g_touch_inline: BUILT and RAN 16 cases, 0 mismatches, 13.1s
+h_g_direct_inline: BUILT and RAN 16 cases, 0 mismatches, 11.5s
+h_g_alias_write: BUILT and RAN 16 cases, 0 mismatches, 10.4s
+h_g_alias_call: BUILT and RAN 16 cases, 0 mismatches, 13.2s
+h_g_alias_arm: STOP 13.6s RuntimeError: LLVM shortfalls: h_g_alias_arm__wr__specialized_988757ed16d7__planned_region_1: getattr: operation has no repository LLVM emission
+h_g_kw: BUILT and RAN 16 cases, 0 mismatches, 13.7s
+h_g_deep3: BUILT and RAN 16 cases, 0 mismatches, 16.0s
+h_g_readonly: BUILT and RAN 16 cases, 0 mismatches, 13.8s
+h_g_self: BUILT and RAN 16 cases, 0 mismatches, 13.6s
+h_g_deep4: BUILT and RAN 16 cases, 0 mismatches, 17.7s
+h_g_two_held: STOP 3.2s ValueError: local record field read after a call that may store into it has no reloaded value: o.box at line 20 (record_stored_by_call)
+h_g_pass_box: STOP 3.4s ValueError: local record field read after a call that may store into it has no reloaded value: o.box at line 22 (record_stored_by_call)
+h_g_ret_held: STOP 17.1s ValueError: h_g_ret_held__root callsite 7: callee h_g_ret_held__add__specialized_75c36a915b4b formal 2 is member ('value', 0) of declared field 'Acc.total' of record 0, bound to caller record 6, which has no such field
+h_g_loop_pass: BUILT and RAN 16 cases, 0 mismatches, 16.6s
+h_b_len: STOP 3.3s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 22 (returned_collection_read)
+h_b_len_empty: STOP 14.7s ValueError: record constructor child has no native row handle: record='Mac', field='acc', value=2305843010213694082, dtype='none'
+h_b_truth: STOP 3.3s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 22 (returned_collection_read)
+h_b_truth_empty: STOP 14.3s ValueError: record constructor child has no native row handle: record='Mac', field='acc', value=2305843010213694083, dtype='none'
+h_b_index: STOP 2.6s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 22 (returned_collection_read)
+h_b_sum: STOP 2.5s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 23 (returned_collection_read)
+h_b_append: STOP 11.5s ValueError: record constructor child has no native row handle: record='Mac', field='acc', value=2305843010213694113, dtype='none'
+h_b_append_call: STOP 2.6s ValueError: local record field read after a call that may store into it has no reloaded value: m.parts at line 21 (record_stored_by_call)
+h_b_dict_set: STOP 11.5s ValueError: record constructor child has no native row handle: record='Mac', field='acc', value=2305843010213694123, dtype='none'
+h_b_dict_in: STOP 11.5s ValueError: record constructor child has no native row handle: record='Mac', field='acc', value=2305843010213694110, dtype='none'
+h_b_none: STOP 14.5s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_b_none_yes: STOP 11.8s ValueError: record constructor child has no native row handle: record='Mac', field='acc', value=2305843010213694080, dtype='none'
+h_b_eq: STOP 2.6s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 23 (returned_collection_read)
+h_b_local_list: STOP 11.5s ValueError: record constructor child has no native row handle: record='Mac', field='acc', value=2305843010213694135, dtype='none'
+h_b_share: STOP 11.5s ValueError: record constructor child has no native row handle: record='Mac', field='acc', value=2305843010213694165, dtype='none'
+h_b_store: STOP 2.6s ValueError: a field of an object a call returned is written and has no storage in root: m.n at line 23 (returned_object_write)
+h_b_param: STOP 12.8s ValueError: h_b_param__root callsite 2: callee h_b_param__cnt__specialized_282067c27df5 formal 1 is member ('value', 0) of declared field 'Mac.parts' of record 0, bound to caller record 1, which has no such field
+h_bb_len: STOP 2.5s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 21 (returned_collection_read)
+h_bb_len_empty: BUILT and RAN 16 cases, 0 mismatches, 9.2s
+h_bb_truth: STOP 2.6s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 21 (returned_collection_read)
+h_bb_truth_empty: BUILT and RAN 16 cases, 0 mismatches, 9.2s
+h_bb_index: STOP 2.6s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 21 (returned_collection_read)
+h_bb_sum: STOP 2.6s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 22 (returned_collection_read)
+h_bb_append: STOP 9.4s RuntimeError: LLVM shortfalls: h_bb_append__root: sequence: dynamic-growth-unavailable: private sequence 4 of h_bb_append__root has no proven capacity; a caller-provided arena or a static producer extent is required
+h_bb_append_call: STOP 2.6s ValueError: local record field read after a call that may store into it has no reloaded value: m.parts at line 20 (record_stored_by_call)
+h_bb_dict_set: STOP 9.4s RuntimeError: LLVM shortfalls: h_bb_dict_set__root: Call: operation has no repository LLVM emission; h_bb_dict_set__root: sequence: dynamic-growth-unavailable: private sequence 4 of h_bb_dict_set__root has no proven capacity; a caller-provided arena or a static producer extent is required; h_bb_dict_set_
+h_bb_dict_in: STOP 12.8s ConcordanceRefusal: final concordance refused 2 finding(s):
+h_bb_none: STOP 12.5s ValueError: value 3 (GetAttr in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+h_bb_none_yes: STOP 11.4s ValueError: value 4 (GetAttr in function 'root') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+h_bb_eq: STOP 2.7s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 22 (returned_collection_read)
+h_bb_local_list: STOP 11.7s ValueError: 2 incompatible physical call inputs; storage types are immutable: ('h_bb_local_list__root', 3, 'opaque_ref', {'source_execution_receipt': {'node_id': 3, 'construct': 'List', 'source': '[a, b]', 'span': (16, 9, 16, 15), 'aggregate_kind': 'list', 'aggregate_leaf_value_ids': (1, 2), 'planner_
+h_bb_share: STOP 11.9s ValueError: 3 incompatible physical call inputs; storage types are immutable: ('h_bb_share__root', 3, 'opaque_ref', {'source_execution_receipt': {'node_id': 3, 'construct': 'List', 'source': '[a, b]', 'span': (16, 9, 16, 15), 'aggregate_kind': 'list', 'aggregate_leaf_value_ids': (1, 2), 'planner_verdict': 
+h_bb_store: STOP 2.5s ValueError: a field of an object a call returned is written and has no storage in root: m.n at line 22 (returned_object_write)
+h_bb_param: STOP 13.9s ValueError: h_bb_param__root callsite 2: callee h_bb_param__cnt__specialized_366653f5559a formal 1 is member ('value', 0) of declared field 'Mac.parts' of record 0, bound to caller record 1, which has no such field
+h_t_duo: BUILT and RAN 16 cases, 0 mismatches, 11.4s
+h_t_big: BUILT and RAN 16 cases, 0 mismatches, 15.9s
+h_t_big_two: BUILT and RAN 16 cases, 0 mismatches, 22.4s
+h_t_big_write: STOP 3.5s ValueError: a field of an object a call returned is written and has no storage in root: p.k at line 27 (returned_object_write)
+h_t_big_loop: BUILT and RAN 16 cases, 0 mismatches, 21.1s
+h_t_big_pass: BUILT and RAN 16 cases, 0 mismatches, 16.1s
+h_u_plain: BUILT and RAN 16 cases, 0 mismatches, 13.6s
+h_u_const: BUILT and RAN 16 cases, 0 mismatches, 12.5s
+h_u_built: BUILT and RAN 16 cases, 0 mismatches, 14.1s
+h_u_mixed: STOP 3.4s ValueError: a field of an object a call returned is written and has no storage in root: p.k at line 17 (returned_object_write)
+h_u_loop: BUILT and RAN 16 cases, 0 mismatches, 14.1s
+h_u_arm: STOP 16.0s RuntimeError: LLVM shortfalls: h_u_arm__root__planned_region_1: getattr: operation has no repository LLVM emission
+h_u_held_local: BUILT and RAN 16 cases, 0 mismatches, 13.5s
+h_u_held_made: BUILT and RAN 16 cases, 0 mismatches, 13.6s
+h_u_held_alias: BUILT and RAN 16 cases, 0 mismatches, 13.6s
+h_u_see: BUILT and RAN 16 cases, 0 mismatches, 13.8s
+h_u_indirect: BUILT and RAN 16 cases, 0 mismatches, 13.5s
+h_u_noann: STOP 3.3s ValueError: a field of an object a call returned is written and has no storage in root: q.y at line 26 (returned_object_write)
+h_u_loop_read: BUILT and RAN 16 cases, 0 mismatches, 20.4s
+h_u_loop_long: BUILT and RAN 16 cases, 0 mismatches, 18.6s
+h_u_loop_const: BUILT and RAN 16 cases, 0 mismatches, 19.5s
+h_u_loop_before: BUILT and RAN 16 cases, 0 mismatches, 15.1s
+h_u_while: BUILT and RAN 16 cases, 0 mismatches, 14.4s
+h_u_loop_two: BUILT and RAN 16 cases, 0 mismatches, 17.2s
+hi_x_built: BUILT and RAN 16 cases, 0 mismatches, 14.9s
+h_x_built: BUILT and RAN 16 cases, 0 mismatches, 12.9s
+h_x_made: BUILT and RAN 16 cases, 0 mismatches, 13.3s
+hi_x_param: BUILT and RAN 16 cases, 0 mismatches, 12.4s
+h_x_param: BUILT and RAN 16 cases, 0 mismatches, 25.9s
+h_x_param_call: BUILT and RAN 16 cases, 0 mismatches, 21.9s
+h_x_method: STOP 17.6s ValueError: record field read of a loop test is used outside the test's own blocks: read %1 (slot 0) in h_x_method__go__specialized_2c341447d01a, block while_body (loop_test_field_reload)
+h_x_method_call: BUILT and RAN 16 cases, 0 mismatches, 13.9s
+h_x_named: BUILT and RAN 16 cases, 0 mismatches, 20.0s
+h_x_and: BUILT and RAN 16 cases, 0 mismatches, 12.9s
+h_x_break: BUILT and RAN 16 cases, 0 mismatches, 16.9s
+h_x_two: BUILT and RAN 16 cases, 0 mismatches, 12.4s
+h_x_nested: BUILT and RAN 16 cases, 0 mismatches, 13.1s
+h_x_expr: BUILT and RAN 16 cases, 0 mismatches, 16.7s
+h_x_const: BUILT and RAN 16 cases, 0 mismatches, 11.8s
+hi_y_method: STOP 13.4s ValueError: record field read of a loop test is used outside the test's own blocks: read %1 (slot 0) in hi_y_method__go__specialized_686b7ee841ff, block while_body (loop_test_field_reload)
+h_y_method: STOP 18.9s ValueError: record field read of a loop test is used outside the test's own blocks: read %1 (slot 0) in h_y_method__go__specialized_5c2a6e046fd2, block while_body (loop_test_field_reload)
+h_y_method_aug: STOP 18.3s ValueError: record field read of a loop test is used outside the test's own blocks: read %2 (slot 0) in h_y_method_aug__go__specialized_a12d56a13fb5, block while_body (loop_test_field_reload)
+h_y_and: BUILT and RAN 16 cases, 0 mismatches, 12.5s
+h_y_noloopstore: STOP 14.0s ValueError: record field read of a loop test is used outside the test's own blocks: read %3 (slot 0) in h_y_noloopstore__go__specialized_35bec8b26338, block while_exit (loop_test_field_reload)
+h_y_and2: BUILT and RAN 16 cases, 0 mismatches, 13.9s
+h_y_and3: BUILT and RAN 16 cases, 0 mismatches, 12.3s
+h_y_or: BUILT and RAN 16 cases, 0 mismatches, 12.5s
+h_y_innested: BUILT and RAN 16 cases, 0 mismatches, 12.3s
+h_c_len: STOP 15.2s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_c_len_ann: STOP 2.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 23 (returned_collection_read)
+h_c_leni: STOP 15.0s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_c_leni_ann: STOP 3.4s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 23 (returned_collection_read)
+h_c_idx: STOP 15.6s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_c_dc_nested: STOP 2.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in cnt: m.parts at line 20 (returned_collection_read)
+h_c_dc_named: STOP 2.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 20 (returned_collection_read)
+h_c_dc_bool: STOP 2.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 20 (returned_collection_read)
+h_c_dc_noann: STOP 14.8s ConcordanceRefusal: final concordance refused 2 finding(s):
+h_c_dc_ret: STOP 2.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 22 (returned_collection_read)
+h_c_dc_direct: STOP 2.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: made(a).parts at line 19 (returned_collection_read)
+h_c_dc_while: STOP 2.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 21 (returned_collection_read)
+h_d_li: STOP 3.6s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in cnt: m.parts at line 20 (returned_collection_read)
+h_d_dii: STOP 3.4s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in cnt: m.parts at line 20 (returned_collection_read)
+h_d_set: STOP 2.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in cnt: m.parts at line 20 (returned_collection_read)
+h_d_tup: STOP 14.6s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_d_dict: STOP 2.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in cnt: m.parts at line 20 (returned_collection_read)
+h_d_held: STOP 2.9s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: r.lot.parts at line 25 (returned_collection_read)
+h_d_heldname: STOP 2.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in cnt: q.parts at line 25 (returned_collection_read)
+h_d_li_sum: STOP 2.9s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in cnt: m.parts at line 21 (returned_collection_read)
+h_d_opt: STOP 2.9s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in cnt: m.parts at line 20 (returned_collection_read)
+h_d_quoted: STOP 19.5s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_d_init_li: STOP 3.7s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in cnt: m.parts at line 17 (returned_collection_read)
+h_d_init_li_root: STOP 3.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 17 (returned_collection_read)
+h_d_init_li_idx: STOP 3.8s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: m.parts at line 17 (returned_collection_read)
+h_d_init_local: BUILT and RAN 16 cases, 0 mismatches, 15.9s
+h_d_init_meth: STOP 19.2s ConcordanceRefusal: withdrawn sequence descriptor: (('h_d_init_meth__cnt__specialized_4fa95cfdd6e9', 1), 2)
+h_p2_same: STOP 3.1s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: same(m).parts at line 17 (returned_collection_read)
+h_p2_get: STOP 15.0s ValueError: record scalar slot ABI lacks dtype in h_p2_get__get for record 'Bag': field 'lot'; its field operations carry dtypes ()
+h_p2_getidx: STOP 15.5s ValueError: record scalar slot ABI lacks dtype in h_p2_getidx__get for record 'Bag': field 'lot'; its field operations carry dtypes ()
+h_p2_put: STOP 3.5s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: q.parts at line 19 (returned_collection_read)
+h_p2_dcsame: STOP 3.3s ValueError: a list or dict held by an object a call returned is read, and its rows do not cross the return, in root: same(m).parts at line 18 (returned_collection_read)
+h_l1_v1: STOP 16.5s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_l1_c1: STOP 16.2s ConcordanceRefusal: final concordance refused 1 finding(s):
+h_l1_v2: STOP 16.9s ConcordanceRefusal: final concordance refused 2 finding(s):
+h_l1_c2: STOP 19.8s ConcordanceRefusal: final concordance refused 2 finding(s):
+h_l1_none2: STOP 19.3s ConcordanceRefusal: final concordance refused 2 finding(s):
+h_l2_v2: BUILT and RAN 16 cases, 0 mismatches, 16.6s
+h_l2_one: BUILT and RAN 16 cases, 0 mismatches, 16.6s
+h_l2_onek: BUILT and RAN 16 cases, 0 mismatches, 12.2s

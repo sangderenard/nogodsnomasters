@@ -1,0 +1,122 @@
+{
+ "row": "chip.filament-printer.motion",
+ "callable": "fab_chips.printer_cycle.bytes",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "stop",
+   "stopped": "ValueError: function 'run_tape' returns different collections in return slot 0 (values (103, 144)); a returned collection is one storage, and only lists born in the function are copied into the one result",
+   "where": [
+    "_refuse_divergent_collection_returns:2583",
+    "_build_shell_hierarchy_plan:7349",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "__init__:43228"
+   ],
+   "phases": [
+    [
+     120.2,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.250s"
+    ],
+    [
+     120.2,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     120.2,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     120.2,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 120.2,
+   "processor_seconds": 120
+  },
+  {
+   "try": "leaving",
+   "call_outs": {
+    "fab_kpath.fraction": "opaque_ref",
+    "fab_kpath.unpack": "opaque_ref",
+    "numpy.frombuffer": "opaque_ref",
+    "pcb.pack": "opaque_ref",
+    "pcb.unpack": "opaque_ref"
+   },
+   "calls_on_values": [],
+   "outcome": "stop",
+   "stopped": "ValueError: function 'run_tape' returns different collections in return slot 0 (values (105, 146)); a returned collection is one storage, and only lists born in the function are copied into the one result",
+   "where": [
+    "_refuse_divergent_collection_returns:2583",
+    "_build_shell_hierarchy_plan:7349",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "__init__:43228"
+   ],
+   "phases": [
+    [
+     102.7,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.297s"
+    ],
+    [
+     102.7,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     102.7,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     102.7,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 102.7,
+   "processor_seconds": 102
+  },
+  {
+   "try": "direct",
+   "call_outs": {
+    "fab_chips._lanes": "opaque_ref",
+    "fab_chips._slotted_cycle": "opaque_ref"
+   },
+   "calls_on_values": [],
+   "outcome": "stop",
+   "stopped": "ValueError: region value 3 (input 'cost' in function 'printer_cycle') has no settled dtype in the tensor, specialization, node, descriptor, planned scalar types, its operands, its call actuals or domain",
+   "where": [
+    "_decide_value_shape:9511",
+    "_typed_value_shape:9525",
+    "<genexpr>:9535",
+    "<genexpr>:9532",
+    "_build_shell_hierarchy_plan:9532",
+    "_build_shell_hierarchy_plan:7384",
+    "refresh_hierarchy_plan:43566"
+   ],
+   "phases": [
+    [
+     25.8,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.157s"
+    ],
+    [
+     25.8,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     25.8,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     25.8,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 25.8,
+   "processor_seconds": 25
+  }
+ ],
+ "result": "stays Python"
+}

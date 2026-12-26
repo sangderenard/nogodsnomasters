@@ -1,0 +1,21 @@
+2.50 s start: chosen slot 1, slots 0 0 0 0 0 0 0 0 0 0; 1 slot records so far
+PASS  slot 1 is chosen from the start
+PASS  E takes the Room editor in the shed
+3.15 s the Room editor taken: chosen slot 1, slots 384 0 0 0 0 0 0 0 0 0; 2 slot records so far
+PASS  it is in slot 1, the chosen one
+  front wall 0.0000 -> 0.0671 m; stopped at 0.0683, 1 s later 0.0683
+PASS  a pull moves the front wall
+PASS  a second pull stops it
+PASS  E takes the shovel in the shed
+11.45 s the shovel taken: chosen slot 1, slots 384 389 0 0 0 0 0 0 0 0; 3 slot records so far
+PASS  it is in slot 2, slot 1 still chosen
+11.70 s key 2: chosen slot 2, slots 384 389 0 0 0 0 0 0 0 0; 4 slot records so far
+PASS  key 2 chooses the shovel
+  front wall 0.0683 -> 0.0683 m; stopped at 0.0683, 1 s later 0.0683
+PASS  with the shovel in the hand a pull leaves the wall alone
+15.70 s key 1: chosen slot 1, slots 384 389 0 0 0 0 0 0 0 0; 5 slot records so far
+  front wall 0.0683 -> 0.1353 m; stopped at 0.1365, 1 s later 0.1365
+PASS  key 1: the Room editor moves the wall again
+PASS  and stops it
+wrong: 0; failed ticks: 0; refused input records: 0; times behind the clock: 0
+exit 0

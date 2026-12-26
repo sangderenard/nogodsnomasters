@@ -1,0 +1,122 @@
+{
+ "row": "chip.sheet-brake.motion",
+ "callable": "fab_chips.sheet_cycle.bytes",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "stop",
+   "stopped": "ValueError: function 'run_tape' returns different collections in return slot 0 (values (103, 144)); a returned collection is one storage, and only lists born in the function are copied into the one result",
+   "where": [
+    "_refuse_divergent_collection_returns:2583",
+    "_build_shell_hierarchy_plan:7349",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "__init__:43228",
+    "_lower_resolved_process_graph_deployment:68328",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     78.9,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.281s"
+    ],
+    [
+     78.9,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     78.9,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     78.9,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 78.9,
+   "processor_seconds": 78
+  },
+  {
+   "try": "leaving",
+   "call_outs": {
+    "fab_kpath.fraction": "opaque_ref",
+    "fab_kpath.unpack": "opaque_ref",
+    "numpy.frombuffer": "opaque_ref",
+    "pcb.pack": "opaque_ref",
+    "pcb.unpack": "opaque_ref"
+   },
+   "calls_on_values": [],
+   "outcome": "stop",
+   "stopped": "ValueError: function 'run_tape' returns different collections in return slot 0 (values (105, 146)); a returned collection is one storage, and only lists born in the function are copied into the one result",
+   "where": [
+    "_refuse_divergent_collection_returns:2583",
+    "_build_shell_hierarchy_plan:7349",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "__init__:43228",
+    "_lower_resolved_process_graph_deployment:68328",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     58.2,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.250s"
+    ],
+    [
+     58.2,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     58.2,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     58.2,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 58.2,
+   "processor_seconds": 58
+  },
+  {
+   "try": "direct",
+   "call_outs": {
+    "fab_chips.prepared_motion": "opaque_ref",
+    "numpy.frombuffer": "opaque_ref"
+   },
+   "calls_on_values": [],
+   "outcome": "stop",
+   "stopped": "ValueError: value 119 (Indexed in function 'sheet_cycle') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype",
+   "where": [
+    "_refuse_unsettled_host_scalars:6131",
+    "_build_shell_hierarchy_plan:9697",
+    "_build_shell_hierarchy_plan:7384",
+    "refresh_hierarchy_plan:43566",
+    "_class_surface_ssa_program:31080",
+    "_lower_resolved_process_graph_deployment:68479",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     38.3,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.156s"
+    ],
+    [
+     38.3,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     38.3,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     38.3,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 38.3,
+   "processor_seconds": 38
+  }
+ ],
+ "result": "stays Python"
+}

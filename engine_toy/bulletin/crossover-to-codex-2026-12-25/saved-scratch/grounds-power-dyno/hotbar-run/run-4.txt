@@ -1,0 +1,10 @@
+2.50 s start: chosen slot 0, slots 0 0 0 0 0 0 0 0 0 0; 0 slot records so far
+PASS  pictures pass through the head
+PASS  the head has asked and the empty bar is drawn
+PASS  E takes the Room editor
+PASS  E takes the shovel
+PASS  E takes the 9 mm pistol
+PASS  key 2 changes the drawn bar
+PASS  a head that comes later is shown the same bar, nothing having changed
+wrong: 0; failed ticks: 0; refused input records: 0; times behind the clock: 1
+exit 0

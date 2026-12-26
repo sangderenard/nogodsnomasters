@@ -1,0 +1,135 @@
+{
+ "row": "chip.cat_plant.cat-plant.control_panel.engine_card.engine",
+ "callable": "generator_engine_chip.three_phase_plant.bytes",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "limit",
+   "stopped": "not finished in 240 s",
+   "where": [
+    "_reconstruct:259",
+    "deepcopy:172",
+    "_deepcopy_dict:231",
+    "deepcopy:146",
+    "_reconstruct:271",
+    "deepcopy:172",
+    "_deepcopy_dict:231",
+    "deepcopy:146"
+   ],
+   "phases": [
+    [
+     229.1,
+     "\u001b[1m\u001b[38;2;255;255;255m[upward search W375]!!!!!!!!!!!! found 'fuel_stoich_afr' (unbounded"
+    ],
+    [
+     229.2,
+     "[ast-parent] call line=2695 col=49 resolving fuel_latent_heat_j_per_kg -> fuel_latent_heat"
+    ],
+    [
+     229.2,
+     "[ast-parent] discovered definition 'fuel_latent_heat_j_per_kg' from fuel_latent_heat_j_per"
+    ],
+    [
+     229.2,
+     "\u001b[1m\u001b[38;2;255;255;255m[upward search W379]!!!!!!!!!!!! found 'fuel_latent_heat_j_per_kg' "
+    ]
+   ],
+   "seconds": 240.3,
+   "processor_seconds": 238
+  },
+  {
+   "try": "leaving",
+   "call_outs": {
+    "engine_abi.engine_graph_abi": "opaque_ref",
+    "engine_cycle_sim.EngineCycleSim": "opaque_ref",
+    "engine_state.pack": "opaque_ref",
+    "engine_state.unpack": "opaque_ref",
+    "engines.get": "opaque_ref",
+    "numpy.any": "opaque_ref",
+    "numpy.frombuffer": "opaque_ref",
+    "numpy.zeros": "opaque_ref"
+   },
+   "calls_on_values": [
+    "_SIMS.get",
+    "getattr(sim, '_drivetrain_out', {}).get",
+    "np.frombuffer(bytes(engine), dtype='<f8').copy",
+    "out.tobytes",
+    "sim.engage_starter",
+    "sim.starter.release",
+    "sim.step",
+    "sim.stop"
+   ],
+   "outcome": "limit",
+   "stopped": "not finished in 240 s",
+   "where": [
+    "_deepcopy_dict:230",
+    "deepcopy:146",
+    "_reconstruct:271",
+    "deepcopy:172",
+    "_deepcopy_list:206",
+    "deepcopy:146",
+    "_deepcopy_dict:231",
+    "deepcopy:146"
+   ],
+   "phases": [
+    [
+     233.3,
+     "\u001b[1m\u001b[38;2;255;255;255m[upward search W204]!!!!!!!!!!!! found 'throttle_plate_angle_deg' ("
+    ],
+    [
+     237.0,
+     "[ast-parent] call line=75 col=38 resolving _idle_coupled_inertia_kg_m2 -> EngineCycleSim._"
+    ],
+    [
+     237.0,
+     "[ast-parent] discovered definition '_idle_coupled_inertia_kg_m2' from EngineCycleSim._idle"
+    ],
+    [
+     237.0,
+     "\u001b[1m\u001b[38;2;255;255;255m[upward search W209]!!!!!!!!!!!! found '_idle_coupled_inertia_kg_m2"
+    ]
+   ],
+   "seconds": 240.4,
+   "processor_seconds": 239
+  },
+  {
+   "try": "direct",
+   "call_outs": {
+    "generator_engine_chip._step": "opaque_ref"
+   },
+   "calls_on_values": [],
+   "outcome": "stop",
+   "stopped": "ValueError: region value 24 has no settled dtype in the region's value records: function='generator_engine_chip_row__three_phase_plant__specialized_9312919d29a4' scope=(\"lexical_reads:('generator_engine_chip', 'three_phase_plant')|fork\", 4) region='region_0' captures=(23,) occurrences=(('Indexed', (24,), (23, 8)),) recorded=(8,)",
+   "where": [
+    "value:935",
+    "plan_region_to_ssa_instrs:1125",
+    "lower:267",
+    "run:58",
+    "__get_result:401",
+    "result:449",
+    "bounded_compiler_work:152"
+   ],
+   "phases": [
+    [
+     25.5,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.203s"
+    ],
+    [
+     25.5,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     25.5,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     25.5,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 25.5,
+   "processor_seconds": 25
+  }
+ ],
+ "result": "stays Python"
+}

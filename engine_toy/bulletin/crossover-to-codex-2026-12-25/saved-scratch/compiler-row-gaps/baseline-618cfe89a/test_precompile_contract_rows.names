@@ -1,0 +1,1 @@
+FAILED tests/test_precompile_contract_rows.py::test_keyed_tensor_lookup_posts_span_rank_derived_from_its_contract

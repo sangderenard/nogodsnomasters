@@ -1,0 +1,10 @@
+NODUSPYROW 2
+MODE INTERPRETED
+TOOL_ID "scratch.bytes_shifted"
+TOOL_NAME "bytes shifted"
+SOURCE "F:/scratch/python-rows/bytes/bytes_rows.py"
+MODULE "bytes_rows"
+CALLABLE "shifted"
+INPUT "data" bytes
+INPUT "by" int64
+OUTPUT "out" bytes

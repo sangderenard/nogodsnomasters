@@ -1,0 +1,21 @@
+{
+ "row": "chip.filament-printer.radio",
+ "callable": "fab_chips.printer_wifi_frame",
+ "tries": [
+  {
+   "try": "native",
+   "lowered_seconds": 16.5,
+   "entry": "fab_chips_row__row",
+   "buffers": 1,
+   "dtypes": [
+    "i64"
+   ],
+   "outcome": "built",
+   "library": "F:\\scratch\\python-rows\\results\\fab_chips.printer_wifi_frame.native\\fab_chips_row__row.dll",
+   "library_bytes": 187392,
+   "seconds": 16.7,
+   "processor_seconds": 17
+  }
+ ],
+ "result": "native"
+}

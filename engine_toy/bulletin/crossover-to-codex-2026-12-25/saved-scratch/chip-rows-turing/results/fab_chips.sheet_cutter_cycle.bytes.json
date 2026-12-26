@@ -1,0 +1,118 @@
+{
+ "row": "chip.sheet-cutter.motion",
+ "callable": "fab_chips.sheet_cutter_cycle.bytes",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "stop",
+   "stopped": "ValueError: function 'run_tape' returns different collections in return slot 0 (values (103, 144)); a returned collection is one storage, and only lists born in the function are copied into the one result",
+   "where": [
+    "_refuse_divergent_collection_returns:2583",
+    "_build_shell_hierarchy_plan:7349",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "__init__:43228"
+   ],
+   "phases": [
+    [
+     109.0,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.312s"
+    ],
+    [
+     109.0,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     109.0,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     109.0,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 109.0,
+   "processor_seconds": 108
+  },
+  {
+   "try": "leaving",
+   "call_outs": {
+    "fab_kpath.fraction": "opaque_ref",
+    "fab_kpath.unpack": "opaque_ref",
+    "numpy.frombuffer": "opaque_ref",
+    "pcb.pack": "opaque_ref",
+    "pcb.unpack": "opaque_ref"
+   },
+   "calls_on_values": [],
+   "outcome": "stop",
+   "stopped": "ValueError: function 'run_tape' returns different collections in return slot 0 (values (105, 146)); a returned collection is one storage, and only lists born in the function are copied into the one result",
+   "where": [
+    "_refuse_divergent_collection_returns:2583",
+    "_build_shell_hierarchy_plan:7349",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384",
+    "__init__:43228"
+   ],
+   "phases": [
+    [
+     90.5,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.250s"
+    ],
+    [
+     90.5,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     90.5,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     90.5,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 90.5,
+   "processor_seconds": 90
+  },
+  {
+   "try": "direct",
+   "call_outs": {
+    "fab_chips._lanes": "opaque_ref",
+    "fab_chips._slotted_cycle": "opaque_ref"
+   },
+   "calls_on_values": [],
+   "outcome": "stop",
+   "stopped": "ConcordanceRefusal: final concordance refused 12 finding(s):\nfab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 0: accounting.native_type_tag_value_id=2305843010213693977 names no value of this function\nfab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 13: accounting.native_type_tag_value_id=2305843010213693983 names no value of this function\nfab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 2: accounting.native_type_tag_value_id=2305843010213693986 names no value of this function\nfab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 15: accounting.native_type_tag_value_id=2305843010213693971 names no value of this function\nfab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 5: accounting.native_type_tag_value_id=2305843010213693974 names no value of this function\nfab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 1: accounting.native_type_tag_value_id=2305843010213693980 names no value of this function\nfab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 0: entry#0 Call operand 0 is neither a formal nor defined by any instruction\nfab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 13: entry#1 Call operand 0 is neither a formal nor defined by any instruction\nfab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 2: entry#2 Call operand 0 is neither a formal nor defined by any instruction\nfab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 15: entry#3 Call op",
+   "where": [
+    "_run_source_lowering:73168",
+    "lower_ast_source_to_ssa:72771",
+    "attempt:141"
+   ],
+   "phases": [
+    [
+     22.5,
+     "compiler phase: compiler storage release: end wall=0.000s"
+    ],
+    [
+     22.5,
+     "compiler phase: compiler finalization: release planning caches: begin"
+    ],
+    [
+     22.6,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     22.6,
+     "compiler phase: compiler finalization: release planning caches: FAILED wall=0.141s"
+    ]
+   ],
+   "seconds": 22.6,
+   "processor_seconds": 22
+  }
+ ],
+ "result": "stays Python"
+}

@@ -1,0 +1,103 @@
+Output lines kept from the Modal runs of 2026-12-24 (commands in modal-worker-handover-2026-12-24.md). No link id or key is in this file.
+
+==== tests-run3.log
+--- kit_test: /srv/nodus-worker/nodus/build-linux/kit_test /srv/nodus-worker/test /srv/nodus-worker/nodus/build-linux/nodus_row_build (exit 0, 102.2 s)
+--- link_udp_test: /srv/nodus-worker/nodus/build-linux/link_udp_test (exit 0, 26.9 s)
+commit: 13e53e099597ccd976ad49f14cac5195b48cd9a0
+compiler: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+kit_test: 0 failures
+link_udp_test: 0 failures
+machine: x86_64
+processors: 20
+system: Linux-4.19.0-gvisor-x86_64-with-glibc2.39
+✓ App completed. View run at https://modal.com/apps/albert-stichka/main/ap-n1dJVaJGIVMWzyWE8ZCIAe
+
+==== join-proof1.log
+--- what the worker wrote
+commit: 14a7b5f96f794848050db56280a5c0e9a0374d71
+compiler: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+host_exit: 0
+linked: True
+linked_s: 3.1
+machine: x86_64
+processors: 18
+readings: [{"at_s": 1.1, "home": {"state": "waiting", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}, "rows": {"state": "waiting", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 3.1, "home": {"state": "linked", "control_sent": 2, "control_received": 3, "bulk_tensors_sent": 7, "bulk_tensors_received": 7}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 5.1, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 8, "bulk_tensors_received": 8}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 7.1, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 9, "bulk_tensors_received": 9}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 21.2, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 16, "bulk_tensors_received": 16}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 23.3, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 17, "bulk_tensors_received": 17}, "rows": {"state": "linked", "control_se
+ready_s: 1.03
+steps: [{"asked": {"op": "link_udp", "id": "home", "broker_host": "stichka.duckdns.org", "broker_port": 47710, "prefix": "nodus-modal-proof", "role": 2, "expires_at": 1798135358}, "answer": {"handled": true, "revision": 2, "canvas": "worker.canvas"}}, {"asked": {"op": "graph_share", "id": "home"}, "answer": {"handled": true, "revision": 3, "canvas": "worker.canvas"}}, {"asked": {"op": "hub_cable", "id": "home", "cable": "rows", "offered": "modalrows"}, "answer": {"handled": true, "revision": 4, "canvas": "worker.canvas"}}, {"asked": {"op": "rows_offer", "id": "rows", "folder": "/srv/nodus-worker/run/rows", "builder": "/srv/nodus-worker/nodus/build-linux/nodus_row_build"}, "answer": {"handled": true, "revision": 5, "canvas": "worker.canvas"}}]
+system: Linux-4.19.0-gvisor-x86_64-with-glibc2.39
+✓ App completed. View run at https://modal.com/apps/albert-stichka/main/ap-AsmI1CYbfyygI2vSULjT4W
+
+==== join-gpu-proof1.log
+        deviceName         = llvmpipe (LLVM 20.1.2, 256 bits)
+        deviceType         = PHYSICAL_DEVICE_TYPE_CPU
+--- what the worker wrote
+GPU capability “graphics” isn’t supported on Starter or Team plans. Your app may fall back to CPU or fail.
+OpenGL core profile renderer: llvmpipe (LLVM 20.1.2, 256 bits)
+commit: 13e53e099597ccd976ad49f14cac5195b48cd9a0
+compiler: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+gpu: {"nvidia_smi": {"command": "nvidia-smi", "exit": 0, "seconds": 0.3, "output": "Thu Dec 24 18:12:09 2026       \n+-----------------------------------------------------------------------------------------+\n| NVIDIA-SMI 620.70.10              KMD Version: 620.70.10     CUDA UMD Version: 13.5     |\n+-----------------------------------------+------------------------+----------------------+\n| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |\n| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |\n|                                         |                        |               MIG M. |\n|=========================================+========================+======================|\n|   0  Tesla T4                       On  |   00000000:36:00.0 Off |                    0 |\n| N/A   27C    P8             13W /   70W |       4MiB /  15360MiB |      0%      Default |\n|                                         |                        |                  N/A |\n+-----------------------------------------+------------------------+----------------------+\n\n+-----------------------------------------------------------------------------------------+\n| Processes:                                                                              |\n|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |\n|        ID   ID                                                               
+host_exit: 0
+linked: True
+linked_s: 2.4
+machine: x86_64
+processors: 18
+readings: [{"at_s": 0.4, "home": {"state": "waiting", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}, "rows": {"state": "waiting", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 2.4, "home": {"state": "linked", "control_sent": 2, "control_received": 3, "bulk_tensors_sent": 20, "bulk_tensors_received": 20}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 4.4, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 21, "bulk_tensors_received": 21}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 6.4, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 22, "bulk_tensors_received": 22}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 8.5, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 23, "bulk_tensors_received": 23}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 10.5, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 24, "bulk_tensors_received": 24}, "rows": {"state": "linked", "contr
+ready_s: 0.36
+steps: [{"asked": {"op": "link_udp", "id": "home", "broker_host": "stichka.duckdns.org", "broker_port": 47710, "prefix": "nodus-modal-proof", "role": 2, "expires_at": 1798136225}, "answer": {"handled": true, "revision": 2, "canvas": "worker.canvas"}}, {"asked": {"op": "graph_share", "id": "home"}, "answer": {"handled": true, "revision": 3, "canvas": "worker.canvas"}}, {"asked": {"op": "hub_cable", "id": "home", "cable": "rows", "offered": "modalrows"}, "answer": {"handled": true, "revision": 4, "canvas": "worker.canvas"}}, {"asked": {"op": "rows_offer", "id": "rows", "folder": "/srv/nodus-worker/run/rows", "builder": "/srv/nodus-worker/nodus/build-linux/nodus_row_build"}, "answer": {"handled": true, "revision": 5, "canvas": "worker.canvas"}}]
+system: Linux-4.19.0-gvisor-x86_64-with-glibc2.39
+|   0  Tesla T4                       On  |   00000000:36:00.0 Off |                    0 |
+✓ App completed. View run at https://modal.com/apps/albert-stichka/main/ap-TtCzMdKv80ytPUxkqR66Vj
+
+==== join-house-cpu1.log
+--- what the worker wrote
+commit: 13e53e099597ccd976ad49f14cac5195b48cd9a0
+compiler: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+host_exit: 0
+linked: True
+linked_s: 2.1
+machine: x86_64
+processors: 18
+readings: [{"at_s": 0.1, "home": {"state": "waiting", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}, "rows": {"state": "waiting", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 2.1, "home": {"state": "linked", "control_sent": 2, "control_received": 3, "bulk_tensors_sent": 7, "bulk_tensors_received": 7}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 4.1, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 8, "bulk_tensors_received": 8}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 6.1, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 9, "bulk_tensors_received": 9}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 70.7, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 41, "bulk_tensors_received": 41}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 72.7, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 42, "bulk_tensors_received": 42}, "rows": {"state": "linked", "control_se
+ready_s: 0.05
+steps: [{"asked": {"op": "link_udp", "id": "home", "broker_host": "stichka.duckdns.org", "broker_port": 47710, "prefix": "nodus-modal", "role": 2, "expires_at": 1798136551}, "answer": {"handled": true, "revision": 2, "canvas": "worker.canvas"}}, {"asked": {"op": "graph_share", "id": "home"}, "answer": {"handled": true, "revision": 3, "canvas": "worker.canvas"}}, {"asked": {"op": "hub_cable", "id": "home", "cable": "rows", "offered": "modalrows"}, "answer": {"handled": true, "revision": 4, "canvas": "worker.canvas"}}, {"asked": {"op": "rows_offer", "id": "rows", "folder": "/srv/nodus-worker/run/rows", "builder": "/srv/nodus-worker/nodus/build-linux/nodus_row_build"}, "answer": {"handled": true, "revision": 5, "canvas": "worker.canvas"}}]
+system: Linux-4.19.0-gvisor-x86_64-with-glibc2.39
+✓ App completed. View run at https://modal.com/apps/albert-stichka/main/ap-EWGFpSnM4Pg36jAPJiYlUQ
+
+==== join-house-gpu1.log
+        deviceName         = llvmpipe (LLVM 20.1.2, 256 bits)
+        deviceType         = PHYSICAL_DEVICE_TYPE_CPU
+--- what the worker wrote
+GPU capability “graphics” isn’t supported on Starter or Team plans. Your app may fall back to CPU or fail.
+OpenGL core profile renderer: llvmpipe (LLVM 20.1.2, 256 bits)
+commit: 13e53e099597ccd976ad49f14cac5195b48cd9a0
+compiler: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+gpu: {"nvidia_smi": {"command": "nvidia-smi", "exit": 0, "seconds": 0.2, "output": "Thu Dec 24 18:20:40 2026       \n+-----------------------------------------------------------------------------------------+\n| NVIDIA-SMI 620.70.10              KMD Version: 620.70.10     CUDA UMD Version: 13.5     |\n+-----------------------------------------+------------------------+----------------------+\n| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |\n| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |\n|                                         |                        |               MIG M. |\n|=========================================+========================+======================|\n|   0  Tesla T4                       On  |   00000000:00:1E.0 Off |                    0 |\n| N/A   29C    P8             15W /   70W |       3MiB /  15360MiB |      0%      Default |\n|                                         |                        |                  N/A |\n+-----------------------------------------+------------------------+----------------------+\n\n+-----------------------------------------------------------------------------------------+\n| Processes:                                                                              |\n|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |\n|        ID   ID                                                               
+host_exit: 0
+linked: True
+linked_s: 2.1
+machine: x86_64
+processors: 18
+readings: [{"at_s": 0.1, "home": {"state": "waiting", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}, "rows": {"state": "waiting", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 2.1, "home": {"state": "linked", "control_sent": 2, "control_received": 3, "bulk_tensors_sent": 3, "bulk_tensors_received": 3}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 4.1, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 4, "bulk_tensors_received": 4}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 6.1, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 5, "bulk_tensors_received": 5}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 30.3, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 17, "bulk_tensors_received": 17}, "rows": {"state": "linked", "control_sent": 0, "control_received": 0, "bulk_tensors_sent": 0, "bulk_tensors_received": 0}}, {"at_s": 32.3, "home": {"state": "linked", "control_sent": 3, "control_received": 4, "bulk_tensors_sent": 18, "bulk_tensors_received": 18}, "rows": {"state": "linked", "control_se
+ready_s: 0.03
+steps: [{"asked": {"op": "link_udp", "id": "home", "broker_host": "stichka.duckdns.org", "broker_port": 47710, "prefix": "nodus-modal", "role": 2, "expires_at": 1798136734}, "answer": {"handled": true, "revision": 2, "canvas": "worker.canvas"}}, {"asked": {"op": "graph_share", "id": "home"}, "answer": {"handled": true, "revision": 3, "canvas": "worker.canvas"}}, {"asked": {"op": "hub_cable", "id": "home", "cable": "rows", "offered": "modalrows"}, "answer": {"handled": true, "revision": 4, "canvas": "worker.canvas"}}, {"asked": {"op": "rows_offer", "id": "rows", "folder": "/srv/nodus-worker/run/rows", "builder": "/srv/nodus-worker/nodus/build-linux/nodus_row_build"}, "answer": {"handled": true, "revision": 5, "canvas": "worker.canvas"}}]
+system: Linux-4.19.0-gvisor-x86_64-with-glibc2.39
+|   0  Tesla T4                       On  |   00000000:00:1E.0 Off |                    0 |
+✓ App completed. View run at https://modal.com/apps/albert-stichka/main/ap-0Mkm5oekP0ZxZJTELDZSWu
+
+==== gpu-report1.log
+	deviceName         = llvmpipe (LLVM 20.1.2, 256 bits)
+	deviceType         = PHYSICAL_DEVICE_TYPE_CPU
+        deviceName         = llvmpipe (LLVM 20.1.2, 256 bits)
+        deviceType         = PHYSICAL_DEVICE_TYPE_CPU
+--- egl: eglinfo -B (exit 3, 0.3 s)
+--- nvidia_smi: nvidia-smi (exit 0, 0.2 s)
+--- vulkan: vulkaninfo --summary (exit 0, 0.3 s)
+GPU capability “graphics” isn’t enabled for this workspace. Your app may fall back to CPU or fail.
+OpenGL core profile renderer: llvmpipe (LLVM 20.1.2, 256 bits)
+commit: 14a7b5f96f794848050db56280a5c0e9a0374d71
+compiler: g++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0
+machine: x86_64
+processors: 14
+system: Linux-4.19.0-gvisor-x86_64-with-glibc2.39
+|   0  Tesla T4                       On  |   00000000:00:06.0 Off |                    0 |
+✓ App completed. View run at https://modal.com/apps/albert-stichka/main/ap-ngn8irGV6pKrMRbUpRBd3d

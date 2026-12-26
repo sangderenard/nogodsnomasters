@@ -29,3 +29,8 @@ work from your file alone, after reading `00-coordinator.md` beside it.
 
 Plain words, no invented names without an explanation. Never a key, token, password or cookie: say where it is kept.
 Mark what you checked today and what you only remember.
+
+**Added 19:45, for section 3 and the first message.** Codex signs in as another account (operator-codex) and cannot use our
+checkout folders or our `claude/...` branches directly. The first message must therefore say: open your own checkout with
+`checkout_open`, branch `codex/<lane>`, then `checkout_merge` from the `claude/...` branch (see `00-coordinator.md`, section 3).
+Name our folder only as the place where uncommitted work may still lie, to be looked at and not worked in.

@@ -1,0 +1,55 @@
+{
+ "row": "chip.office-paper-wifi.radio",
+ "callable": "fab_chips.printer_wifi_frame.bytes",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "stop",
+   "stopped": "ConcordanceRefusal: final concordance refused 3 finding(s):\nfab_chips_row__row value 2305843010213693952: dtype=int64 accounting_keys=['native_type_alternatives', 'native_type_tag_pending_call_result', 'native_type_tag_pending_for_value_id', 'native_type_tags']\nfab_chips_row__printer_wifi_frame__specialized_044d06b17f43 value 2305843010213693972: dtype=int64 accounting_keys=['native_value_union_alternative', 'native_value_union_parameter', 'native_value_union_source_id', 'program_abi_rank', 'program_abi_storage']\nfab_chips_row__printer_wifi_frame__specialized_044d06b17f43 value 2305843010213693973: dtype=int64 accounting_keys=['native_value_union_alternative', 'native_value_union_parameter', 'native_value_union_source_id', 'program_abi_rank', 'program_abi_storage']",
+   "where": [
+    "_run_source_lowering:73168",
+    "lower_ast_source_to_ssa:72771",
+    "attempt:141"
+   ],
+   "phases": [
+    [
+     20.5,
+     "compiler phase: compiler storage release: end wall=0.000s"
+    ],
+    [
+     20.5,
+     "compiler phase: compiler finalization: release planning caches: begin"
+    ],
+    [
+     20.7,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     20.7,
+     "compiler phase: compiler finalization: release planning caches: FAILED wall=0.125s"
+    ]
+   ],
+   "seconds": 20.7,
+   "processor_seconds": 21
+  },
+  {
+   "try": "leaving",
+   "call_outs": {},
+   "calls_on_values": [],
+   "outcome": "none",
+   "stopped": "no call a call-out rule can name",
+   "seconds": 4.1,
+   "processor_seconds": 4
+  },
+  {
+   "try": "direct",
+   "call_outs": {},
+   "calls_on_values": [],
+   "outcome": "none",
+   "stopped": "no call a call-out rule can name",
+   "seconds": 3.9,
+   "processor_seconds": 4
+  }
+ ],
+ "result": "stays Python"
+}

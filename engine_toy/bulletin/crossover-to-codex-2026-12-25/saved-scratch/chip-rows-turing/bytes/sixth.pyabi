@@ -1,0 +1,9 @@
+NODUSPYROW 2
+MODE INTERPRETED
+TOOL_ID "scratch.bytes_sixth"
+TOOL_NAME "bytes sixth"
+SOURCE "F:/scratch/python-rows/bytes/bytes_rows.py"
+MODULE "bytes_rows"
+CALLABLE "sixth"
+INPUT "data" bytes
+OUTPUT "value" uint8

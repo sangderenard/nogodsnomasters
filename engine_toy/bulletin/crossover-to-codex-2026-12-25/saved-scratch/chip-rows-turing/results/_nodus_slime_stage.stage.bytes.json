@@ -1,0 +1,135 @@
+{
+ "row": "nodus.studio.slime.stage",
+ "callable": "_nodus_slime_stage.stage.bytes",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "stop",
+   "stopped": "ConcordanceRefusal: bytes snapshot before its authored return requires independent storage",
+   "where": [
+    "_immutable_bytes_result_source:24979",
+    "graph_storage_aliases:25246",
+    "<genexpr>:25262",
+    "_settle_linked_dynamic_sequences:25259",
+    "_class_surface_ssa_program:28794",
+    "_lower_resolved_process_graph_deployment:68479",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     27.1,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.140s"
+    ],
+    [
+     27.1,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     27.1,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     27.1,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 27.1,
+   "processor_seconds": 27
+  },
+  {
+   "try": "leaving",
+   "call_outs": {
+    "numpy.ascontiguousarray": "opaque_ref",
+    "numpy.frombuffer": "opaque_ref",
+    "numpy.hypot": "opaque_ref",
+    "numpy.isfinite": "opaque_ref",
+    "numpy.zeros_like": "opaque_ref"
+   },
+   "calls_on_values": [
+    "np.ascontiguousarray(rows, np.float64).tobytes",
+    "np.frombuffer(buffer, np.float64, 5 * lanes).reshape",
+    "np.hypot(*advanced[2:4]).max",
+    "np.hypot(*x0[2:4]).max",
+    "np.isfinite(advanced).all"
+   ],
+   "outcome": "stop",
+   "stopped": "ConcordanceRefusal: bytes snapshot before its authored return requires independent storage",
+   "where": [
+    "_immutable_bytes_result_source:24979",
+    "graph_storage_aliases:25246",
+    "<genexpr>:25262",
+    "_settle_linked_dynamic_sequences:25259",
+    "_class_surface_ssa_program:28794",
+    "_lower_resolved_process_graph_deployment:68479",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     27.9,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.156s"
+    ],
+    [
+     27.9,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     27.9,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     27.9,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.016s"
+    ]
+   ],
+   "seconds": 27.9,
+   "processor_seconds": 28
+  },
+  {
+   "try": "direct",
+   "call_outs": {
+    "_nodus_slime_stage._into": "opaque_ref",
+    "_nodus_slime_stage._rows": "opaque_ref",
+    "numpy.hypot": "opaque_ref",
+    "numpy.isfinite": "opaque_ref",
+    "numpy.zeros_like": "opaque_ref"
+   },
+   "calls_on_values": [
+    "np.hypot(*advanced[2:4]).max",
+    "np.hypot(*x0[2:4]).max",
+    "np.isfinite(advanced).all"
+   ],
+   "outcome": "stop",
+   "stopped": "ConcordanceRefusal: bytes snapshot before its authored return requires independent storage",
+   "where": [
+    "_immutable_bytes_result_source:24979",
+    "graph_storage_aliases:25246",
+    "<genexpr>:25262",
+    "_settle_linked_dynamic_sequences:25259",
+    "_class_surface_ssa_program:28794",
+    "_lower_resolved_process_graph_deployment:68479",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     24.9,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.141s"
+    ],
+    [
+     24.9,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     24.9,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     24.9,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 24.9,
+   "processor_seconds": 25
+  }
+ ],
+ "result": "stays Python"
+}

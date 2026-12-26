@@ -1,0 +1,120 @@
+{
+ "row": "chip.office-laser.laser",
+ "callable": "office_printer.print_packet.bytes",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "stop",
+   "stopped": "ValueError: region value 0 (input 'order' in function 'print_single_sheet') has no settled dtype in the tensor, specialization, node, descriptor, planned scalar types, its operands, its call actuals or domain; no call record reaches formal 'order' of 'print_single_sheet': an unannotated formal is typed by the classes its callers pass, and an entry's caller is its host, so lower the entry with the host's calls as root_calls",
+   "where": [
+    "_decide_value_shape:9511",
+    "_typed_value_shape:9525",
+    "<genexpr>:9535",
+    "<genexpr>:9532",
+    "_build_shell_hierarchy_plan:9532",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384"
+   ],
+   "phases": [
+    [
+     33.3,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.172s"
+    ],
+    [
+     33.3,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     33.3,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     33.3,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 33.3,
+   "processor_seconds": 33
+  },
+  {
+   "try": "leaving",
+   "call_outs": {
+    "pcb.pack": "opaque_ref",
+    "pcb.unpack": "opaque_ref"
+   },
+   "calls_on_values": [],
+   "outcome": "stop",
+   "stopped": "ValueError: region value 0 (input 'order' in function 'print_single_sheet') has no settled dtype in the tensor, specialization, node, descriptor, planned scalar types, its operands, its call actuals or domain; no call record reaches formal 'order' of 'print_single_sheet': an unannotated formal is typed by the classes its callers pass, and an entry's caller is its host, so lower the entry with the host's calls as root_calls",
+   "where": [
+    "_decide_value_shape:9511",
+    "_typed_value_shape:9525",
+    "<genexpr>:9535",
+    "<genexpr>:9532",
+    "_build_shell_hierarchy_plan:9532",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384"
+   ],
+   "phases": [
+    [
+     30.8,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.157s"
+    ],
+    [
+     30.8,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     30.8,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     30.8,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 30.8,
+   "processor_seconds": 31
+  },
+  {
+   "try": "direct",
+   "call_outs": {
+    "office_printer.print_single_sheet": "opaque_ref",
+    "pcb.pack": "opaque_ref",
+    "pcb.unpack": "opaque_ref"
+   },
+   "calls_on_values": [],
+   "outcome": "stop",
+   "stopped": "ValueError: value 7 (Indexed in function 'print_packet') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype",
+   "where": [
+    "_refuse_unsettled_host_scalars:6131",
+    "_build_shell_hierarchy_plan:9697",
+    "_build_shell_hierarchy_plan:7384",
+    "refresh_hierarchy_plan:43566",
+    "_class_surface_ssa_program:31080",
+    "_lower_resolved_process_graph_deployment:68479",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     30.4,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.157s"
+    ],
+    [
+     30.4,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     30.4,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     30.4,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 30.4,
+   "processor_seconds": 30
+  }
+ ],
+ "result": "stays Python"
+}

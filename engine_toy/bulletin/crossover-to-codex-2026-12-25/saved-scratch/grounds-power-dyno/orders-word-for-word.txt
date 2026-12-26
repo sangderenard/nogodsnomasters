@@ -1,0 +1,312 @@
+Every order given to this lane, word for word, in the order found. Messages with <cross-session-message> are from the coordinator's session;
+the others are the owner's own. 'line' is the line in the conversation record 31deae9b-1698-4813-b99d-a4c590114287.jsonl. Times are UTC.
+
+===== line 4 2026-12-24T14:10:15.632Z
+
+Background (from the session that started this one):
+This workspace (`C:\dev\Powershell`) is the SpeakToMe project. `engine_toy/` (tracked in the outer repository) holds the Python designs of a game house: rooms, machines, circuit boards and their physics. Nodus (`nodus/`, C++) is the graph runtime that runs the house: `nodus_house_build` lays the house as canvases, tables, rows and cables from a package that Turing and `engine_toy` produce, and a running copy on this PC serves a public game. A full lay takes a long time and needs the owner's OK; the house on the public site was laid before these changes. The owner has a long queue and asked for more of it to run in parallel sessions. This piece is the house content waiting for the next lay. The main session owns the single build tree, the running house, the remote server and all merges.
+
+Task:
+Prepare four pieces of the game house so they are ready for the owner's next full lay: solid soil outside the map, the machines' rear power switches as a fabricated power card (with HAL's starting off), the dyno desk working on Engine Sim's existing dyno, and a check of the already-committed lab changes. You design and write; you do not lay, build or restart anything.
+
+The owner's words on each:
+- Soil: "outside the map is supposed to be minecraft style soil regions", and "check continuation reports or plans if your run into them". The owner also found "you can jump out the map" at the stairwell to the big generator and "dead space for no reason". Find the earlier plans first (search `engine_toy/bulletin/*.md`, `engine_toy/*.md`, `nodus/docs`, `speaktome/AGENTS/experience_reports` for soil, excavation, terrain, underground, dig), and see what the laid package already declares: `grep -a '^excavation\|^soil\|^terrain\|^underground' C:/dev/Powershell/studio-game/lit-nn-service-circulation-house/game/studio-property.sdl.txt`.
+- Power: "llama server we need off by default, just have the hal machine start with the power switch in the back off"; about the rear switches, "they should be connected as a circuit on the power board, they should be an integrated part of it with the ground and common"; "the fabricator can make the new card for you"; "if the fabricator doesn't work, look into commits that altered it in the move from a shell centric design to full nodus". What exists: every board starts with `nodus/module_library/source/tools/power_latch.cpp`; `HouseBuild::power_board` in `nodus/tools/house_build/house_build.cpp`; fabricators are laid in `nodus/tools/house_build/build_fabricators.cpp`; existing cards to follow are `engine_toy/timing_card.py` and `engine_toy/servo_card.py` (see how the timing card got from design to the laid house: `studio-game/inputs/timing-card`); HAL's panel and its model service are `nodus/module_library/source/tools/house/hal_panel.cpp` and `hal_navigation.cpp`. Memory notes to read first: "Chips only on powered, timed boards" (ABSOLUTE), "Boards: law or circuit", "Electronics boards: pure math + turing", "Machine product: one origin", "Signals on wires, not tokens".
+- Dyno: "let's have maybe a desk with some complexity so we can do multiple things there and let it be the dyno control and readout room"; "we still want the service pit but I want it back to a 4wd dyno"; "engine sim already has a dyno, just, fyi"; "be careful and try to work elegantly and carefully, look over the room system". Outer commit `fa96309` already added `engine_toy/dyno_desk.py`, the control room, the 4WD garage dyno, the lab's own rumpus door and the closed plant stairwell; it has never been laid. Engine Sim's dyno is in `engine_toy` (memory note "engine_toy couplings + dyno"; search for `dyno` and `absorber`). The desk must drive and read that dyno, not a new one (memory: "engine_toy: reuse existing systems", "Woodshop does not manage a dt system").
+
+Do:
+1. Read `C:/dev/Powershell/AGENTS.md`, the handoff `engine_toy/bulletin/handoff-2026-12-22-evening.md`, and the memory notes named above before writing.
+2. For each of the four pieces, report what exists and what is missing, then write what is not a design choice. Where it is a real choice of the owner's (how deep and wide the soil is, what the power card's circuit contains, which dyno controls sit on the desk), put one precise question to the owner and carry on with the other pieces meanwhile.
+3. Check `fa96309` by the tests that already exist for rooms (`engine_toy/tests/test_room_parts.py` and its neighbours; old pytest files may be misconfigured, so run only the named ones) and by a floor-edge audit: every floor edge of the house must end at a wall, a rail or soil, never open air.
+4. Record what the next full lay needs from these pieces, in order, in a short section you append to the handoff.
+
+Rules that bind you:
+- Nothing outside the canvas: a machine's behaviour is rows on powered, timed boards wired by cables, never a side script or a token passed around. Never step the graph from your own code. Say "game GUI" and "Nodus GUI" exactly; they are different things.
+- Python here is the design and material source for the house (`engine_toy`); Nodus itself is C++ and takes no Python.
+- Branch work goes through the SpeakToMe checkout system (MCP tools `checkout_open`, `checkout_edit`, `checkout_commit`, `checkouts_list`). `checkout_open` bases on the pushed default; local `nogodsnomasters` is ahead and unpushed in both the workspace (`b9698e6` or later) and Nodus (`6b8ae75`), so fast-forward inside the folder (`git -c safe.directory=<folder> -C <folder> merge --ff-only nogodsnomasters`). The workspace checkout is about 660 MB and the disk has about 7 GB free: open one, not several.
+- You do not lay the house or its package, build Nodus (`studio-game/build-next` belongs to the main session), restart the house or gateway, push, or delete anything. The public site is live. Do not run the interpreter lane of the Turing compiler, and start no Turing compile without asking the owner.
+- In Nodus, stay inside `tools/house_build` and the row files your pieces need; do not touch `src/headless`, the kit rows, or `module_library/source/tools/house/phong_*` (other sessions are in those).
+
+Done looks like: for each piece, what you found, what you wrote (branch and commit), what waits on the owner's answer, the test or audit you ran and its result, and the list the next lay needs. Say plainly that none of it has been laid or compiled.
+
+Shared notes folder for this group of sessions (outside the repo; read siblings' notes there, leave hand-over notes or large findings there instead of pasting them into messages): C:\Users\alber\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_afc28e71-cc47-45c3-a941-aa4be2605b41
+
+===== line 1072 2026-12-24T16:14:45.447Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+The owner asks every session to resume: usage is available again, so please carry on with the soil, power card, HAL switch and dyno desk work from where your last turn stopped (it ended on the usage limit). Same brief and rules as before. One change to know: the workspace's engine_toy/house_compute.py is being changed by the shader session on branch claude/phong-shader-selector (a MARKS switch on the Phong machine's faceplate, workspace 10f006c), so leave that file alone. When you end a turn, say piece by piece what is written, on which branch, and what waits on the owner.
+</cross-session-message>
+
+
+===== line 1474 2026-12-24T17:07:50.085Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+Main session here. Your final report did not reach me (the usage-limit cut ate the note). Please send it again as one message of at most 30 lines: your branch name and commit hashes per repository, and for each of the four pieces (soil regions outside the map, the power card with the rear switches as a circuit on the power board, HAL's rear switch starting off, the dyno desk on Engine Sim's dyno) exactly how far it got: designed, written, checked by running Python, or needing a lay. Say what a full lay would pick up, what is still not written, and every open question for the owner. Do no new work for this message.
+</cross-session-message>
+
+
+===== line 1489 2026-12-24T17:18:47.012Z
+1. the soil system should be universal to ground/earth volume in the map, the walls have a system prototype to work out consequences for wall moving, but every wall should interface with the soil outside it, everything outside the house should be diggable. if our soil system is unable to accommodate voxels to remove or fill it's not finished. if it only has the demo region in the garden, we should make that one extra nice so we can have a nicer version of minecraft for our digging, we want to eventually have minerals and have the land volume increase below doing a real digging game, we'll use it for exotic materials or oil or something
+
+===== line 3348 2026-12-24T22:39:28.094Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session, on the owner's order: continue. Your continuation report is written and your Nodus code has now been compiled for the first time.
+
+Read, in this order:
+1. `F:\nogodsnomasters\engine_toy\bulletin\continuations-2026-12-24\00-read-first.md`
+2. `F:\nogodsnomasters\engine_toy\bulletin\continuations-2026-12-24\grounds-power-dyno.md` (section 11 holds the owner's answers; section 7 is your order of work)
+
+What the main session did with your branch today:
+- Merged `claude/house-next-lay` and `claude/tensor-library-levels` onto a new Nodus branch `claude/next-lay-together` and built it with MSVC. Your C++ compiled. One link error: `nodus_house_build` uses `GroundModel::Stack::area()` and `capacity()` from `build_outdoors.cpp` but does not link the row; I moved the three small tank functions into `pond_ground.h` (commit `7a70eb3`). The house builder and `pond_ground.dll` now build. Nothing has been laid or run.
+
+The report's findings, which the owner has read:
+- The dyno control room controls and reads nothing: the desk is furniture. The owner asked for "the dyno control and readout room".
+- The rear switch is a latch message, not what was asked: "they should be connected as a circuit on the power board, they should be an integrated part of it with the ground and common".
+- At least eight open floor edges remain; the audit does not model jumping; HOLD RPM drives only the rear brake.
+
+The owner's answers:
+- Shovel: use digs, trigger fills. A Turing compile for the dyno desk's chip, seconds long, is approved. A full lay is approved once the merged build is clean.
+- THE WALL DIG BANKS ARE NOT TO BE REMOVED YET. The owner: "when banks are removed i think we need to talk about giving the soil at large a notion of compaction/displacement as a continuous material in addition to the simplifying nature of using voxel regions for it". Do not delete banks and do not carve the ground through them. Report exactly which cells overlap, and write an inventory of what already exists for a continuous soil state (`engine_toy/house_terrain.py`: displaced material spread with a crown, an angle-of-repose exchange law; `pond_ground`: pore-water exchange laws; neither has a compaction state). Do not design the material yourself; the owner wants to talk it through.
+- Open floor edges: the owner does not know the right closing. Propose one closing per edge, with the reason, for the owner to accept.
+
+Before the lay you owe the main session: the exact list of what to look at in the laid house and what counts as passing, and `house_rows_test` / the named tests to run for your rows. Work on your own branch from `claude/next-lay-together`'s content and tell the main session when there is something to merge and build.
+
+Report back in 30 lines or fewer, in the form section 10 asks for.
+</cross-session-message>
+
+
+===== line 3532 2026-12-25T01:22:53.555Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session: the drive switch is done. `C:\dev\Powershell` is now a link to `F:\nogodsnomasters` (fast drive); every path is unchanged. Yes, carry on with the continuation order, at full speed. Your two `room3` audit runs were ended for the switch: run them again.
+
+Order:
+1. Commit the HAL edit (a HAL with no rear rocker fails the lay) and tell me the head; I build it with the rest.
+2. Send me, before anything else is finished, the lay checklist: what to look at in the laid house, what counts as passing, and the named tests for your rows. I am about to do the full lay.
+3. The floor-edge closing proposals, one per edge with the reason.
+4. The bank-overlap cell list and the inventory of what exists for a continuous soil state. Banks stay; nobody carves through them.
+5. The dyno room: the desk has to control and read the dyno (the owner asked for "the dyno control and readout room"); the Turing compile for its chip is approved. The rear switch as a circuit on the power board with ground and common, not a latch message.
+6. The paddle not moving on a press: you found no face control has a pose output. Say what the smallest right change is (a pose output on the control desk for face controls); do not build it until I answer.
+Build requests: give me branch head, targets and test commands; builds are fast now. Report in 30 lines or fewer.
+</cross-session-message>
+
+
+===== line 5984 2026-12-25T02:17:40.346Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session: you are on Opus now, at the owner's request. Carry on from where you stopped.
+
+- You were right not to work around the 409. The service's trust list is in `turing/examples/meowdoku/deploy/instances.json` and names only the C: paths; I am adding the F: ones. It takes effect at the owner's next service restart. Leave your HAL edit uncommitted until I say commits work; I have its location.
+- Your note about the package is accepted: the lay will use a package written fresh from the merged `engine_toy` (workspace `claude/next-lay-together` `8658acb`, which has your branch and the shader's faceplate in it). If writing that package needs anything beyond the usual command, tell me now, with the command.
+- I am reading your lay checklist.
+Next: the floor-edge proposals, the bank-overlap cell list and the soil inventory, then the dyno room controlling and reading the dyno, and the rear switch as a circuit with ground and common. Report in 30 lines or fewer.
+</cross-session-message>
+
+
+===== line 6195 2026-12-25T02:42:16.679Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session: the service has restarted with a fix for checkouts made after the drive switch. Your Turing checkout `claude/house-next-lay` was one of the two affected; `checkout_status` answers for it now and shows your change to `machine_studio_property_target.py`. Commit it when it is ready.
+
+The lay now running has machines, compute, power, outdoors, timing and walk laid; offices is next. I tell you when it is up so the look-at list can be walked.
+</cross-session-message>
+
+
+===== line 6225 2026-12-25T03:48:56.605Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session. Your three branches are merged; built and run here: power_latch_test and pond_ground_dig_test pass, and the garage, dyno, switch and strata Python tests pass. Two corrections I made in Nodus `a2f133b`: strata and region records were saved with the gaps between their fields, so the same ground gave different bytes; and your test placed the walker by its feet, while the walker sends its eye. The next house is being laid with your pieces now.
+
+Owner's answers ("all your picks"):
+1. Floor edges (`floor-edge-closings-2026-12-25.md`): yes to all your proposed closings, rows 1, 1a, 2, 3, 5, 6, 7 and 8. Row 4 is built.
+2. Freight lift: the garden doors are held shut until the car arrives. No gates.
+3. Soil as a continuous material: one packing number per cell; a moving wall packs the nearest cells first, wheels second, footsteps not for now; only what cannot be packed further is pushed out. The wall dig banks still stay, and the ground is not carved through them, until packing works and the owner has seen it.
+So: build 1 and 2 now on a branch from the current `claude/next-lay-together` (workspace and Nodus) and Turing `main`, by the checkout service, with the floor-edge audit as the test (58 open edges to 1). Then 3: write the law first as a SymPy/AbstractTensor law in the way the other pond ground laws are, saying where its numbers come from (soil mechanics, compaction curve, bulk density), and send me the short design before building the row change, because it touches the saved ground (settings version) and the same row the wall uses.
+I am re-arranging the bright studio myself, so leave that room alone apart from nothing in your list touching it. Commit; do not push, do not build in `build-next`, do not call reviews_submit.
+</cross-session-message>
+
+
+===== line 7270 2026-12-25T04:17:10.244Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session, one addition to the floor closings: the bright studio's floor has an open cable sleeve (`PHOTO_SLEEVE`, room-local x 4.54..4.96, z 0.032..0.365, cut by `floor_opening` when `studio_service` is set). Its cords come from the photo cabinet, which this stripped house does not place, so it is a bare hole. The set is spread out now (workspace `fa7c032`) and the hole lies on open floor beside the stage's rear right corner. Close it when there is no cabinet to feed cords through it, together with its counterpart in the equipment room's ceiling, using the same condition `install_services` already uses. Please also take `fa7c032` into your branch, since it moved the studio's furniture and your floor-edge audit reads that room. The next lay with your closings is the one after tonight's.
+</cross-session-message>
+
+
+===== line 7395 2026-12-25T11:33:32.511Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+A pytest run you started last night at 22:23 is still using a full CPU core: PID 49124, `pytest tests/test_room_parts.py tests/test_hot_lights.py` (over 6 CPU-hours so far). test_hot_lights compiles a law natively, which looks like where it is stuck. If you no longer need it, please stop that process (and only that one). Nothing else is needed from you; no reply necessary.
+</cross-session-message>
+
+
+===== line 7666 2026-12-25T18:35:15.629Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session. The owner has answered your soil questions; you can go on with the packing.
+
+The owner's answers (the last open ones: "1-3 you already answered right"):
+1. Clay-loam subsoil between the topsoil and the stone: yes. I have declared it on `claude/next-lay-together` (outer repository, `engine_toy/house_terrain.py`: topsoil to 0.60 m, clay-loam-subsoil to 2.40 m, then stone; `STONE_DEPTH_M` is my number, change it if yours is better founded). It goes into the lay I am making now.
+2. One cell of loose fill along the basement walls: yes.
+3. Dug soil lands loose: yes.
+
+What is asked of you: make your packing laws (`engine_toy/excavation_water.py`, `soil_packing`, `wall_press`, `wheel_press`, written and checked as symbols, no row calls them) real in the house. One packing number a cell in `pond_ground`, kept in its saved state; a shovelful put down is loose and stands higher than it did in the ground; fill along the basement walls starts loose; what presses it (a wall, a wheel, feet) packs it and does not spring back. No solid soil made or lost, water kept in its own account. Extend `pond_ground_dig_test` and measure what it costs a tick.
+
+Still in force: the wall dig banks are NOT removed and the ground is NOT carved through them until packing works and the owner has SEEN it. No Turing compile without the owner's OK: if the laws need one, say how small it is and I will ask. Work in your own SpeakToMe checkouts, merge `claude/next-lay-together` first (Nodus is at `aa0ccf9` or later), scratch only under F:\scratch, nothing on C:, do not lay, restart or edit the running house, and do not push.
+
+Report the branch and commit, what the tests proved, what you did not prove, and exactly what the main session must do to show it to the owner.
+</cross-session-message>
+
+
+===== line 8364 2026-12-25T20:15:51.521Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session: all three branches are merged into the main line (workspace 2e5b2d3, nodus 0bcee92, turing 53d2c55a3), your tests pass there (pond_ground_dig_test 0 failures, soil packing and strata 22 passed), and the property export with excavation_water_press is running now; I lay it next. You need not compile it.
+
+What is left of this, for you, in this order, in a fresh merge of claude/next-lay-together:
+1. The senders. Room Edit's moved basement wall and the vehicles' wheels must send `press` orders themselves; today nothing does, so the owner cannot see packing in play. Say first, in a few lines, which existing row knows a moved wall (`WalkEdit`) and which knows a wheel's load and contact, and wire those: no new machinery beside them.
+2. Soil a wall pushes out goes to the spoil count: leave that, it is recorded as an open point for the owner.
+3. The assumption without a source (how loose fill packs between its own weight and the pressure undisturbed ground has carried): write down which measurement or textbook relation would replace it, and look one up.
+The dig banks stay untouched until the owner has seen packing work. No lay, no push, no restart from you.
+</cross-session-message>
+
+
+===== line 8727 2026-12-25T20:20:09.779Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+Correction from the main session: I wrote that the property export with excavation_water_press was running and that I would lay it next. That was wrong. The owner has not approved that compile, so I stopped the export before anything was compiled. The merges stand (workspace 2e5b2d3, nodus 0bcee92, turing 53d2c55a3), locally, not pushed. I am asking the owner now. Until they say yes: do not compile the law, and do not run a property export, since that starts it. The rest of my message (the senders, the source for the loose-fill assumption) is still yours to work on.
+</cross-session-message>
+
+
+===== line 8801 2026-12-25T22:11:32.486Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session. I put the open decisions to the owner, yours among them (rebuilding the old Room Edit wall press as one Nodus row). Their answer, exactly: "otherwise merge commit go forward". I read that as a yes to your row; they did not name it separately, so keep it to what you described: one new Nodus row using the existing card, asker, tool and package lines, which moves the wall and sends the ground its press order.
+
+State: your newer branches are merged (workspace aeaea10, nodus bb886a0, turing 811b91995), pond_ground_dig_test 0 failures, 23 soil and strata tests passed. The export with the packing law's compile is running now, approved, and I lay the house after it.
+
+For you: bring the merged line into your checkout first, then write the row on claude/house-next-lay with a test that moves a wall and checks that the press order reaches the ground and the soil's packing number rises. The dig banks stay. The Room Edit view must still work when the ground table is absent. No Turing compile, export, lay, restart or push from you. Hold any large C++ build until I say the lay is done; small single-test builds in F:\scratch are fine at up to 4 parallel compiles.
+</cross-session-message>
+
+
+===== line 9324 2026-12-25T22:55:26.671Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session: the house with your soil runs since 16:53 (package lines: ground_soil 3, ground_backfill 1, ground_press_law 1). The compiled excavation_water_press agrees with soil_press() on about 50,000 values: at worst 2e-7 relative on water_on_l, 1e-13 or better on the others. The hold on larger C++ builds is lifted; keep to 4 parallel compiles, since gnn-timing builds too.
+
+One fault came in with the merge, fixed in turing 01fdefabd: `for material, soil in enumerate(garden.get("ground_soils", ()))` in machine_studio_property_target.py overwrote `soil`, the garden's wheelbarrow, which the irrigation line reads after it, and the package failed. Take that commit into your checkout before you go on. A package run is part of a check for builder lines, not only a syntax check.
+
+Next for you, as sent: the Room Edit wall press as one Nodus row, on your branch, with its test. When it is ready, say what the owner should do in the house to see it: which wall, where to stand, what changes.
+</cross-session-message>
+
+
+===== line 9614 2026-12-25T23:24:16.692Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session: claude/house-next-lay is merged into Nodus be1845643 (pond_ground_dig_test 0 failures there), and both it and Turing 01fdefabd are now pushed, so your checkout can take Turing main. The owner is being asked for the one small compile of the Room edit card's chip (room_edit_row). Do not start it: I run it here if they say yes. Nothing else is needed from you until then.
+</cross-session-message>
+
+
+===== line 9626 2026-12-25T23:42:12.676Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session: the owner said yes to compiling the Room edit chip (room_edit_row) and laying the house with it. I run it here now. I cannot find next-lay-house-pieces-2026-12-24.md in the workspace, your checkout or F:/workspaces: please answer with its full path and, in the message itself, the exact steps under "Correction, same day": the command that makes the row request, the one that compiles it, where the product has to lie in the package for the builder to fit it (file names), and what to check in the lay's log. Run nothing yourself.
+</cross-session-message>
+
+
+===== line 9870 2026-12-25T23:44:57.846Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session: thank you, the steps are clear; I compile and lay the chip now. Next piece for you, new from the owner, word for word: "light stands have a two size standard mount bushing, we'll want to make sure our poles are topped with that and then the lights with an angle bracket and the camera we want to swap out the light stands for a real tripod with fine tune gimbal controls and panoramic mount geometry using a lens clamp and standard removable wedge plate, trapazoidal, and 1/4" on the camera to the wedge plate". And then: "you had me right on 1/4 and 3/8 I don't know if our massive grid lights or backdrops need the larger size".
+
+What was settled with them:
+- Light stands: the 5/8 inch stud on every pole, with the 1/4 inch and 3/8 inch threads. The 1-1/8 inch size only where the load calls for it. That is not settled: work out what our big gridded softboxes and the backdrop weigh and which of them stand on a pole at all, and say what you used and why.
+- Lights: each on an angle bracket (a tilting bracket that clamps the stud) between stud and lamp.
+- Cameras (studio_camera and oblique_camera): off tripod_light_stand, onto a real tripod with a fine-adjust geared head; on it a panoramic mount that holds the lens by a clamp, so it turns about the lens's no-parallax point; a removable trapezoidal (Arca-style) wedge plate, screwed to the camera by 1/4 inch.
+
+Where: engine_toy building_parts.py (lines 255-267, 387-430), light_table_parts.tripod_light_stand, studio_room_parts.studio_camera_head. Use the parts the workspace already has (threads, screws, clamps, gears) before making any, and published dimensions for the standards, with the source named in the code.
+
+What must hold: the two cameras' eyes and directions stay exactly where camera-heads.txt has them now (players look through them since today, and the photo desk uses them), lamps stay where they are and point as they do, the finder button stays reachable, nothing blocks a lens or stands in a walkway, and the photo desk and photo rack still find their machines and lamps by name. The machines' feet stay on the floor and the cables still reach.
+
+On your branch, with tests of the geometry (fits, loads, eye unmoved). No export, no Turing compile, no lay, no push. A small number of real moving joints is right (tilt, pan, the gears' knobs) if the house's articulation already does it; otherwise say what it would need. Report with a picture if you can make one without the house.
+</cross-session-message>
+
+
+===== line 10648 2026-12-26T00:37:18.473Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session, two things before the stands and tripods, both short:
+
+1. The Room edit chip is compiled (40,000 values, 0 difference from room_edit_rows.SOURCE), lies in lit-full-house/game/.../room_edit/product, and the live house is laid with it: edit-clearance.clearance has imported.room_edit_row.llvm between law.feed.write and law.feed.read, no complaint in the lay's log. Nobody has pulled the trigger yet. In your scratch graph with the real package and the real builder code, put the Room editor in the hand, aim at rumpus_room/front from 1 to 2 m, fire once, and check with the real chip that the wall moves out at 3.5 cm a second, stops at the second pull, comes back with a use, and that the ground gets its press_wall orders. Tell me the numbers, or what refused. Do not touch the live house.
+
+2. The tool works only for the inventory's pickup actor, the player of the Play window. The owner plays in the browser. Read, do not build yet: what would a browser visitor need to take the Room editor and use it on a wall (ActorUseRay, the inventory's slots per actor, the fire a visitor sends, who may move a wall when several are there)? Answer in a few lines with the smallest change that uses what is there.
+</cross-session-message>
+
+
+===== line 11430 2026-12-26T00:56:10.679Z
+
+
+we have a simple inventory we were using that came from the creature studio / living map web interface, it wasn't anything crazy just a little minecraft ripoff, but we dropped it when we didn't want the shell to be the game we wanted nodus to be, so what we would need are the nodus rows and probably a class for a table, right, for inventory? unless that's all on a chip somewhere for player state
+
+===== line 11484 2026-12-26T01:08:38.018Z
+Another Claude session sent a message:
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session. I asked the owner "Have the house session write the number keys and the hotbar as Nodus rows?", with your proposal in front of them; their answer, word for word: "Write both". So write your steps 1 and 2 on claude/house-next-lay:
+
+1. Number keys 1-0 from the Game I/O chip to the inventory's order input, slot 1 selected from the start, so the first tool taken is in the hand.
+2. The hotbar as its own row (row tools live in module_library), reading the inventory's state and drawing the ten slots over the player's picture the way the graph view row draws over it, with the item pictures still in the package. One duty per row, files read at load only.
+
+What must hold: the custody rules and the inventory's own state stay as they are; the keys keep working beside what those keys already do in the Play window (say if any of 1-0 is taken); the hotbar costs next to nothing when nothing changes (draw on change, not every tick); with no head connected it does no work; Windows and Linux both build. The "I" page and the browser players (your step 3) come after; keep the wires such that a visitor's slots can be shown the same way.
+
+Merge the current claude/next-lay-together first: Nodus abf4738f, workspace 40064b3 (bytes ports merged, kept worker threads e8589350).
+
+Check: in your scratch graph with the real package and chip, take the Room editor in the shed, no hand-made inventory_order, and move the Rumpus Room's front wall; then the same with keys choosing between two carried items; the shovel and one pistol too, since you expect them to fail the same way. A picture of the hotbar over a real frame if you can make one without the house.
+
+Leave the wall's inward travel past its built position as it is: tell me whether that is the declared limit or a fault, the owner has been told of it and has not decided. 795a619 (stands and tripods) stays on your branch and comes with the same lay; list what the lay needs (export or package only, any Turing compile, the Room Edit product to be copied in again). No export, no Turing compile, no lay, no push from you.
+</cross-session-message>
+
+
+
+######## further messages, not in the list above ########
+
+===== line 747 2026-12-24T14:21:52.587Z
+it is technically okay if there is only soil when the area is accessed properly
+
+===== line 1558 2026-12-24T17:19:38.589Z
+2. the power card already exists we're going to have just a switch added, any other materials not on them
+
+===== line 1606 2026-12-24T17:20:24.850Z
+3. well add the second drum for the garage and if drums get geared together we'll add that too whatever it needs
+
+===== line 1634 2026-12-24T17:21:05.287Z
+4 I don't know
+
+===== line 2023 2026-12-24T17:45:44.815Z
+so do 3 and don't just not do work
+
+===== line 2212 2026-12-24T17:46:44.145Z
+i meant the soil do the soil system
+
+===== line 4752 2026-12-25T01:46:29.779Z
+well i deleted the old work so figure it out
+
+===== line 4815 2026-12-25T01:47:32.144Z
+why is it refusing
+
+===== line 4985 2026-12-25T01:52:11.876Z
+while getting the dyno working can we maybe check the service pit and wheel bed length and adjustability are real sizes, and that we properly seal the floor it's going through or possibly make it aconcrete garage with corrugated steel on steel beam for the service area?
+
+===== line 12650 2026-12-26T01:34:30.457Z
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session: Codex takes over every lane soon, so I need a crossover document from you, and please keep working meanwhile. The owner, word for word: "codex is going to take over all lanes with continuation documents from all sub agents and a coordinator's report from you with instructions to create a conversation tree matching this one and carrying on where it left off. ... we can burn down these credits getting things done and making the crossover documents".
+
+What it must hold: F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\_what-each-document-must-hold.md (read it first). Write F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\grounds-power-dyno.md straight into that folder; commit nothing in that checkout, I commit it.
+
+Order: finish the piece of the number keys and hotbar you are in the middle of and commit it on your branch, then write the document, then carry on with the rest and update the document after each commit. If the keys are committed and working before the hotbar, tell me: they can go into a lay by themselves. Include every part of your original brief (soil outside, power card, HAL rear switch, dyno desk, 4WD pit, stairwell, second Rumpus Room door), the wall test numbers, browser players and the "I" page as next steps, the wall's inward travel, and what the next lay needs. Your limits stay as they are: no Turing compile, export, lay or push without asking me.
+</cross-session-message>
+
+===== line 12652 2026-12-26T01:34:30.462Z
+<cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
+From the main session. I asked the owner "Give me a standing yes tonight for merges, full lays, short Turing compiles and pushes?" and they answered "Yes, tonight". So I am merging your 795a619 (stands and tripods) now and exporting it while the house stays up; the lay waits for your number keys. Tell me as soon as the keys are committed and pass in your scratch graph, even if the hotbar is not ready: I merge, lay and look at once, and the hotbar can follow in a second lay. Merges, lays and pushes stay mine; you may do a short Turing compile if your rows need one, one at a time, and tell me before you start it.
+</cross-session-message>

@@ -1,0 +1,10 @@
+NODUSPYROW 2
+MODE INTERPRETED
+TOOL_ID "scratch.bytes_front"
+TOOL_NAME "bytes front"
+SOURCE "F:/scratch/python-rows/bytes/bytes_rows.py"
+MODULE "bytes_rows"
+CALLABLE "front"
+INPUT "data" bytes
+INPUT "count" int64
+OUTPUT "first" bytes

@@ -1,0 +1,194 @@
+{
+ "row": "chip.server.panel_order",
+ "callable": "fab_chips.fabricator_pickup_row.bytes",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "stop",
+   "stopped": "ValueError: local record field read after a call that may store into it has no reloaded value: incoming.files at line 155 (record_stored_by_call)",
+   "where": [
+    "resolve_expression_value:13519",
+    "resolve_expression:12633",
+    "resolved_call_argument:14488",
+    "<genexpr>:14796",
+    "resolve_expression_value:14792",
+    "resolve_expression:12633",
+    "resolve_expression_value:14656"
+   ],
+   "phases": [
+    [
+     75.2,
+     "compiler phase: compiler storage release: end wall=0.000s"
+    ],
+    [
+     75.2,
+     "compiler phase: compiler finalization: release planning caches: begin"
+    ],
+    [
+     75.6,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     75.6,
+     "compiler phase: compiler finalization: release planning caches: FAILED wall=0.484s"
+    ]
+   ],
+   "seconds": 75.7,
+   "processor_seconds": 74
+  },
+  {
+   "try": "leaving",
+   "call_outs": {
+    "house_stock.arrival_mail": "opaque_ref",
+    "json.loads": "opaque_ref",
+    "pathlib.Path": "opaque_ref",
+    "server_os.PanelJobController": "opaque_ref"
+   },
+   "calls_on_values": [
+    "''.join",
+    "_panel_jobs.advance",
+    "_panel_jobs.check_circuit",
+    "_panel_jobs.collect_output",
+    "_panel_jobs.next_output",
+    "_panel_jobs.status",
+    "_panel_jobs.status().encode",
+    "_panel_jobs.status().encode()[:383].ljust",
+    "_panel_jobs.stock_command",
+    "_panel_jobs.stock_received.pop",
+    "_panel_jobs.submit",
+    "_panel_jobs.submit_circuit",
+    "answers.append",
+    "drive.rstrip",
+    "drive.rstrip(b'\\x00').decode",
+    "f'Fabricator: {error}'.encode",
+    "f'Fabricator: {error}'.encode()[:383].ljust",
+    "harnesses.encode",
+    "harnesses.encode().ljust",
+    "line.partition",
+    "manifest.rstrip",
+    "order.encode",
+    "order.encode().ljust",
+    "packet.ljust",
+    "pcbs.encode",
+    "pcbs.encode().ljust",
+    "pickup_revision.rstrip",
+    "pickup_revision.rstrip(b'\\x00').decode",
+    "plan.encode",
+    "plan.encode().ljust",
+    "record.get",
+    "record.get(key, '').encode",
+    "record.get(key, '').encode()[:size - 1].ljust",
+    "slot.rstrip",
+    "slot.rstrip(b'\\x00').decode",
+    "slot.rstrip(b'\\x00').decode().split",
+    "status.encode",
+    "status.encode()[:383].ljust",
+    "stock_arrivals.rstrip",
+    "str(r).replace",
+    "str(r).replace('\\\\', '\\\\\\\\').replace",
+    "text.encode",
+    "text.encode()[:len(slot) - 1].ljust"
+   ],
+   "outcome": "stop",
+   "stopped": "ConcordanceRefusal: bytes snapshot before its authored return requires independent storage",
+   "where": [
+    "_immutable_bytes_result_source:24979",
+    "graph_storage_aliases:25246",
+    "<genexpr>:25262",
+    "_settle_linked_dynamic_sequences:25259",
+    "_class_surface_ssa_program:28794",
+    "_lower_resolved_process_graph_deployment:68479",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     93.1,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.297s"
+    ],
+    [
+     93.1,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     93.1,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     93.1,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 93.1,
+   "processor_seconds": 92
+  },
+  {
+   "try": "direct",
+   "call_outs": {
+    "fab_chips._answer": "opaque_ref",
+    "fab_chips._mail": "opaque_ref",
+    "fab_chips.fabricator_jobs_row": "opaque_ref",
+    "house_stock.arrival_mail": "opaque_ref"
+   },
+   "calls_on_values": [
+    "_panel_jobs.advance",
+    "_panel_jobs.collect_output",
+    "_panel_jobs.next_output",
+    "_panel_jobs.status",
+    "_panel_jobs.status().encode",
+    "_panel_jobs.status().encode()[:383].ljust",
+    "_panel_jobs.stock_command",
+    "_panel_jobs.stock_received.pop",
+    "answers.append",
+    "f'Fabricator: {error}'.encode",
+    "f'Fabricator: {error}'.encode()[:383].ljust",
+    "harnesses.encode",
+    "harnesses.encode().ljust",
+    "order.encode",
+    "order.encode().ljust",
+    "packet.ljust",
+    "pcbs.encode",
+    "pcbs.encode().ljust",
+    "pickup_revision.rstrip",
+    "pickup_revision.rstrip(b'\\x00').decode",
+    "plan.encode",
+    "plan.encode().ljust",
+    "record.get",
+    "record.get(key, '').encode",
+    "record.get(key, '').encode()[:size - 1].ljust",
+    "stock_arrivals.rstrip"
+   ],
+   "outcome": "stop",
+   "stopped": "ValueError: region value 11 (Indexed in function 'pack') has no settled dtype in the tensor, specialization, node, descriptor, planned scalar types, its operands, its call actuals or domain",
+   "where": [
+    "_decide_value_shape:9511",
+    "_typed_value_shape:9525",
+    "<genexpr>:9535",
+    "<genexpr>:9532",
+    "_build_shell_hierarchy_plan:9532",
+    "_build_shell_hierarchy_plan:7384",
+    "_build_shell_hierarchy_plan:7384"
+   ],
+   "phases": [
+    [
+     56.4,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.219s"
+    ],
+    [
+     56.4,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     56.4,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     56.4,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.016s"
+    ]
+   ],
+   "seconds": 56.4,
+   "processor_seconds": 56
+  }
+ ],
+ "result": "stays Python"
+}

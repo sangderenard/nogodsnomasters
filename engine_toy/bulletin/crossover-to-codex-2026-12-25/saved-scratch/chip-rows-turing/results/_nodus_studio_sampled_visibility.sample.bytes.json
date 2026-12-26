@@ -1,0 +1,129 @@
+{
+ "row": "nodus.studio.geometry.sampled_visibility",
+ "callable": "_nodus_studio_sampled_visibility.sample.bytes",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "stop",
+   "stopped": "ValueError: loop exit state has no ingested control ownership",
+   "where": [
+    "_fold_callsite_structural_values:37158",
+    "_propagate_callsite_tensor_specializations:27027",
+    "<lambda>:46833",
+    "selection_phase:46709",
+    "strategize_shell_deployment:46831",
+    "_lower_resolved_process_graph_deployment:68319",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     87.1,
+     "compiler phase: compiler storage release: end wall=0.000s"
+    ],
+    [
+     87.1,
+     "compiler phase: compiler finalization: release planning caches: begin"
+    ],
+    [
+     87.5,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     87.5,
+     "compiler phase: compiler finalization: release planning caches: FAILED wall=0.438s"
+    ]
+   ],
+   "seconds": 87.5,
+   "processor_seconds": 86
+  },
+  {
+   "try": "leaving",
+   "call_outs": {
+    "_nodus_studio_sampled_visibility.Scene": "opaque_ref",
+    "numpy.frombuffer": "opaque_ref",
+    "pathlib.Path": "opaque_ref"
+   },
+   "calls_on_values": [
+    "_scene.prepare",
+    "_scene.view",
+    "folder.decode"
+   ],
+   "outcome": "stop",
+   "stopped": "ValueError: value 23 (constant '_scene' in function 'sample') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype",
+   "where": [
+    "_refuse_unsettled_host_scalars:6131",
+    "_build_shell_hierarchy_plan:9697",
+    "_build_shell_hierarchy_plan:7384",
+    "refresh_hierarchy_plan:43566",
+    "_class_surface_ssa_program:31080",
+    "_lower_resolved_process_graph_deployment:68479",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     23.7,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.172s"
+    ],
+    [
+     23.7,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     23.7,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     23.7,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 23.7,
+   "processor_seconds": 23
+  },
+  {
+   "try": "direct",
+   "call_outs": {
+    "_nodus_studio_sampled_visibility.Scene": "opaque_ref",
+    "numpy.frombuffer": "opaque_ref",
+    "pathlib.Path": "opaque_ref"
+   },
+   "calls_on_values": [
+    "_scene.prepare",
+    "_scene.view",
+    "folder.decode"
+   ],
+   "outcome": "stop",
+   "stopped": "ValueError: value 23 (constant '_scene' in function 'sample') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype",
+   "where": [
+    "_refuse_unsettled_host_scalars:6131",
+    "_build_shell_hierarchy_plan:9697",
+    "_build_shell_hierarchy_plan:7384",
+    "refresh_hierarchy_plan:43566",
+    "_class_surface_ssa_program:31080",
+    "_lower_resolved_process_graph_deployment:68479",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     23.5,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.157s"
+    ],
+    [
+     23.5,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     23.5,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     23.5,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 23.5,
+   "processor_seconds": 23
+  }
+ ],
+ "result": "stays Python"
+}

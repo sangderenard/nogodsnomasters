@@ -1,0 +1,17 @@
+2.50 s start: chosen slot 1, slots 0 0 0 0 0 0 0 0 0 0; 1 slot records so far
+PASS  slot 1 is chosen from the start
+PASS  E takes the Room editor in the shed
+3.15 s the Room editor taken: chosen slot 1, slots 384 0 0 0 0 0 0 0 0 0; 2 slot records so far
+PASS  it is in slot 1, the chosen one
+PASS  E takes the 9 mm pistol in the garage
+3.80 s the pistol taken: chosen slot 1, slots 384 366 0 0 0 0 0 0 0 0; 3 slot records so far
+4.80 s key 5, an empty slot: chosen slot 5, slots 384 366 0 0 0 0 0 0 0 0; 4 slot records so far
+PASS  an empty slot fires nothing
+5.05 s key 2: chosen slot 2, slots 384 366 0 0 0 0 0 0 0 0; 5 slot records so far
+PASS  key 2, a pull: one shot
+PASS  a second pull: it is empty
+16.30 s 200 key presses, then 0: chosen slot 10, slots 384 366 0 0 0 0 0 0 0 0; 206 slot records so far
+PASS  after 200 presses key 0 still chooses slot 10
+PASS  no slot record while nothing changes
+wrong: 0; failed ticks: 0; refused input records: 0; times behind the clock: 0
+exit 0

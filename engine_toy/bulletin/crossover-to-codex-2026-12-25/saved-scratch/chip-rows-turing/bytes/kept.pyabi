@@ -1,0 +1,12 @@
+NODUSPYROW 2
+MODE INTERPRETED
+TOOL_ID "scratch.bytes_kept"
+TOOL_NAME "bytes kept"
+SOURCE "F:/scratch/python-rows/bytes/bytes_rows.py"
+MODULE "bytes_rows"
+CALLABLE "kept"
+INPUT "state" bytes
+INPUT "add" int64
+INPUT "spare" float64
+OUTPUT "state" bytes
+OUTPUT "length" int64

@@ -1,0 +1,57 @@
+laid: ground
+laid: Room edit card
+laid: walker
+laid: inventory
+laid: wall press, asker
+card rows: power_latch_ver_20261225_185109_e8bf flow_break_ver_20261225_185109_22be flow_if_ver_20261225_185109_4e5b flow_end_ver_20261225_185109_37ea nodus.law.feed.write_ver_20261225_185118 imported.room_edit_row.llvm_ver_20261225 nodus.law.feed.read_ver_20261225_185118_ tensor_returns_ver_20261225_185118_c591
+tool index 383; wall z 4.480, may go out 28.23 in 1.60 at 0.0350 m/s
+2.00 s start: Room editor held by 0, slots 0 0 0 0 0 0 0 0 0 0, selected slot 0
+2.00 s start: out 0.0000 m, told 0.0000; main part at 0.0000; ground: 0 walls, face z 0.0000, spoil 0.0000 cells, 3072 cells
+2.25 s player at 17.60 4.65 -20.60, looking 0.26 -0.67 -0.70
+2.75 s after a use at the tool: Room editor held by 0, slots 0 0 0 0 0 0 0 0 0 0, selected slot 0
+3.00 s player at 17.50 4.65 -20.75, looking 0.39 -0.72 -0.57
+3.50 s after a use at the tool: Room editor held by 0, slots 0 0 0 0 0 0 0 0 0 0, selected slot 0
+3.75 s player at 17.84 4.65 -20.50, looking 0.00 -0.64 -0.77
+4.25 s after a use at the tool: Room editor held by 1, slots 384 0 0 0 0 0 0 0 0 0, selected slot 0
+4.50 s player at 21.30 1.65 2.98, looking 0.00 0.00 1.00
+  4.52 s: the walker sent a pull, eye 21.30 1.65 2.98 direction 0.00 0.00 1.00
+5.50 s 1 s after a pull, slot not selected: out 0.0000 m, told 0.0000; main part at 0.0000; ground: 0 walls, face z 0.0000, spoil 0.0000 cells, 3072 cells
+5.75 s after the order that puts it in the hand (inventory_order, action 5): Room editor held by 1, slots 384 0 0 0 0 0 0 0 0 0, selected slot 1
+--- one pull
+5.75 s before: out 0.0000 m, told 0.0000; main part at 0.0000; ground: 0 walls, face z 0.0000, spoil 0.0000 cells, 3072 cells
+  5.77 s: the walker sent a pull, eye 21.30 1.65 2.98 direction 0.00 0.00 1.00
+6.75 s : out 0.0321 m, told 0.0321; main part at 0.0321; ground: 1 walls, face z 4.6781, spoil 0.1198 cells, 4032 cells
+7.75 s : out 0.0671 m, told 0.0636; main part at 0.0671; ground: 1 walls, face z 4.7096, spoil 0.7864 cells, 5568 cells
+8.75 s : out 0.1021 m, told 0.0951; main part at 0.1021; ground: 1 walls, face z 4.7411, spoil 3.5864 cells, 5568 cells
+9.75 s : out 0.1371 m, told 0.1371; main part at 0.1371; ground: 1 walls, face z 4.7831, spoil 7.7374 cells, 5568 cells
+10.75 s : out 0.1721 m, told 0.1686; main part at 0.1721; ground: 1 walls, face z 4.8146, spoil 10.8838 cells, 5568 cells
+11.75 s : out 0.2071 m, told 0.2001; main part at 0.2071; ground: 1 walls, face z 4.8461, spoil 14.0817 cells, 5568 cells
+12.75 s : out 0.2421 m, told 0.2421; main part at 0.2421; ground: 1 walls, face z 4.8881, spoil 18.4146 cells, 5568 cells
+13.75 s : out 0.2771 m, told 0.2736; main part at 0.2771; ground: 1 walls, face z 4.9196, spoil 21.6552 cells, 5568 cells
+14.75 s : out 0.3121 m, told 0.3051; main part at 0.3121; ground: 1 walls, face z 4.9511, spoil 24.8837 cells, 5568 cells
+15.75 s : out 0.3471 m, told 0.3471; main part at 0.3471; ground: 1 walls, face z 4.9931, spoil 29.2335 cells, 5568 cells
+speed out, 1 s to 10 s: 0.03500 m/s
+--- a second pull
+  15.77 s: the walker sent a pull, eye 21.30 1.65 2.98 direction 0.00 0.00 1.00
+16.00 s stopped: out 0.3483 m, told 0.3483; main part at 0.3483; ground: 1 walls, face z 4.9943, spoil 29.3232 cells, 5568 cells
+19.00 s 3 s later: out 0.3483 m, told 0.3483; main part at 0.3483; ground: 1 walls, face z 4.9943, spoil 29.3232 cells, 5568 cells
+moved while stopped: 0.000000 m
+--- a use
+20.00 s : out 0.3162 m, told 0.3162; main part at 0.3162; ground: 1 walls, face z 4.9622, spoil 29.3232 cells, 5568 cells
+21.00 s : out 0.2812 m, told 0.2847; main part at 0.2812; ground: 1 walls, face z 4.9307, spoil 29.3232 cells, 5568 cells
+22.00 s : out 0.2462 m, told 0.2532; main part at 0.2462; ground: 1 walls, face z 4.8992, spoil 29.3232 cells, 5568 cells
+23.00 s : out 0.2112 m, told 0.2112; main part at 0.2112; ground: 1 walls, face z 4.8572, spoil 29.3232 cells, 5568 cells
+24.00 s : out 0.1762 m, told 0.1797; main part at 0.1762; ground: 1 walls, face z 4.8257, spoil 29.3232 cells, 5568 cells
+25.00 s : out 0.1412 m, told 0.1482; main part at 0.1412; ground: 1 walls, face z 4.7942, spoil 29.3232 cells, 5568 cells
+26.00 s : out 0.1062 m, told 0.1062; main part at 0.1062; ground: 1 walls, face z 4.7522, spoil 29.3232 cells, 5568 cells
+27.00 s : out 0.0712 m, told 0.0747; main part at 0.0712; ground: 1 walls, face z 4.7207, spoil 29.3232 cells, 5568 cells
+28.00 s : out 0.0362 m, told 0.0432; main part at 0.0362; ground: 1 walls, face z 4.6892, spoil 29.3232 cells, 5568 cells
+speed in: -0.03500 m/s
+29.02 s back where it was built: out 0.0000 m, told 0.0012; main part at 0.0000; ground: 1 walls, face z 4.6472, spoil 29.3232 cells, 5568 cells
+38.00 s still going in: out -0.3138 m, told 0.0012; main part at -0.3138; ground: 1 walls, face z 4.6472, spoil 29.3232 cells, 5568 cells
+48.00 s still going in: out -0.6638 m, told 0.0012; main part at -0.6638; ground: 1 walls, face z 4.6472, spoil 29.3232 cells, 5568 cells
+58.00 s still going in: out -1.0138 m, told 0.0012; main part at -1.0138; ground: 1 walls, face z 4.6472, spoil 29.3232 cells, 5568 cells
+68.00 s still going in: out -1.1608 m, told 0.0012; main part at -1.1608; ground: 1 walls, face z 4.6472, spoil 29.3232 cells, 5568 cells
+73.00 s 45 s later, nobody touched it: out -1.1608 m, told 0.0012; main part at -1.1608; ground: 1 walls, face z 4.6472, spoil 29.3232 cells, 5568 cells
+ground reports that changed cells: 0; failed ticks: 0
+exit 0

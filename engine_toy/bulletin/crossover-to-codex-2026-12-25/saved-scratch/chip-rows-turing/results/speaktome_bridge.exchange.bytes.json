@@ -1,0 +1,152 @@
+{
+ "row": "chip.speaktome-bridge.firmware",
+ "callable": "speaktome_bridge.exchange.bytes",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "stop",
+   "stopped": "ValueError: function '_dispatch' returns different collections in return slot 0 (values (37, 96, 131)); a returned collection is one storage, and only lists born in the function are copied into the one result",
+   "where": [
+    "_refuse_divergent_collection_returns:2583",
+    "_build_shell_hierarchy_plan:7349",
+    "_build_shell_hierarchy_plan:7384",
+    "__init__:43228",
+    "_lower_resolved_process_graph_deployment:68328",
+    "_lower_ast_source_to_ssa_impl:71653",
+    "_run_source_lowering:73047"
+   ],
+   "phases": [
+    [
+     185.1,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.422s"
+    ],
+    [
+     185.1,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     185.1,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     185.1,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 185.1,
+   "processor_seconds": 182
+  },
+  {
+   "try": "leaving",
+   "call_outs": {
+    "base64.b64decode": "opaque_ref",
+    "json.dumps": "opaque_ref",
+    "json.loads": "opaque_ref",
+    "speaktome_mcp.rest.Rest": "opaque_ref",
+    "speaktome_mcp.server.Server": "opaque_ref",
+    "urllib.parse.urlencode": "opaque_ref",
+    "urllib.parse.urlsplit": "opaque_ref"
+   },
+   "calls_on_values": [
+    "' '.join",
+    "', '.join",
+    "'\\n'.join",
+    "base64.b64decode(package.get('body_base64', '')).decode",
+    "d.strip",
+    "encoded.ljust",
+    "got.get",
+    "json.dumps(result, ensure_ascii=False, separators=(',', ':')).encode",
+    "lines.append",
+    "mcp.handle",
+    "mcp.outbox.clear",
+    "order.get",
+    "order.keys",
+    "os.environ.get",
+    "os.environ.get('SPEAKTOME_RESIDENT_DRIVERS', '').split",
+    "package.get",
+    "path.startswith",
+    "receipt.get",
+    "request.get",
+    "request.rstrip",
+    "rest.call",
+    "sender.isdigit",
+    "str(receipt.get('to', '')).isdigit"
+   ],
+   "outcome": "stop",
+   "stopped": "ValueError: function '_dispatch' returns different collections in return slot 0 (values (37, 96, 131)); a returned collection is one storage, and only lists born in the function are copied into the one result",
+   "where": [
+    "_refuse_divergent_collection_returns:2583",
+    "_build_shell_hierarchy_plan:7349",
+    "_build_shell_hierarchy_plan:7384",
+    "__init__:43228",
+    "_lower_resolved_process_graph_deployment:68328",
+    "_lower_ast_source_to_ssa_impl:71653",
+    "_run_source_lowering:73047"
+   ],
+   "phases": [
+    [
+     72.4,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.282s"
+    ],
+    [
+     72.4,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     72.4,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     72.4,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 72.5,
+   "processor_seconds": 72
+  },
+  {
+   "try": "direct",
+   "call_outs": {
+    "json.dumps": "opaque_ref",
+    "json.loads": "opaque_ref",
+    "speaktome_bridge._dispatch": "opaque_ref"
+   },
+   "calls_on_values": [
+    "encoded.ljust",
+    "json.dumps(result, ensure_ascii=False, separators=(',', ':')).encode",
+    "request.rstrip"
+   ],
+   "outcome": "stop",
+   "stopped": "ConcordanceRefusal: post ssa_block_geometry ('speaktome_bridge_row__exchange__specialized_2daccc2cb882@control:0', 'speaktome_bridge_row__exchange__specialized_2daccc2cb882', 'if_merge.4'): REVISE without a changed source; every Derived cell is stamped at or before the row's previous revision (40336) and the cell set is the previous revision's; previous_geometry=((('Phi', (61, 90), 100, ('if_true.4', 'if_false.4')), ('Store', (2305843010213694416, 2305843010213693994), None, ()), ('Call', (61, 2305843010213693993, 2305843010213693994, 2305843010213693995, 2305843010213693996, 41, 59), None, ()), ('GetElementPtr', (2305843010213693996, 2305843010213694457), 2305843010213694458, ()), ('Load', (2305843010213694458,), 2305843010213694459, ()), ('Eq', (2305843010213694459, 2305843010213694461), 2305843010213694460, ()), ('CondBr', (2305843010213694460,), None, ())), ('validation_fail', 'validation_pass')); proposed_geometry=((('Phi', (61, 90), 100, ('if_true.4', 'if_false.4')), ('Store', (2305843010213694416, 2305843010213693994), None, ()), ('Call', (100, 2305843010213693993, 2305843010213693994, 2305843010213693995, 2305843010213693996, 41, 59), None, ()), ('GetElementPtr', (2305843010213693996, 2305843010213694457), 2305843010213694458, ()), ('Load', (2305843010213694458,), 2305843010213694459, ()), ('Eq', (2305843010213694459, 2305843010213694461), 2305843010213694460, ()), ('CondBr', (2305843010213694460,), None, ())), ('validation_fail', 'validation_pass'))",
+   "where": [
+    "_post_ssa_block_geometry:27726",
+    "_canonicalize_non_dominating_loop_result_uses:27844",
+    "_settle_late_dominance_repairs:72607",
+    "_run_source_lowering:73065",
+    "lower_ast_source_to_ssa:72771",
+    "attempt:141"
+   ],
+   "phases": [
+    [
+     31.3,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.172s"
+    ],
+    [
+     31.3,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     31.3,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     31.3,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 31.3,
+   "processor_seconds": 31
+  }
+ ],
+ "result": "stays Python"
+}

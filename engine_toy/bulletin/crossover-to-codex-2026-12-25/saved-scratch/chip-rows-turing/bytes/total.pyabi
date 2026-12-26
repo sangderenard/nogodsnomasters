@@ -1,0 +1,10 @@
+NODUSPYROW 2
+MODE INTERPRETED
+TOOL_ID "scratch.bytes_total"
+TOOL_NAME "bytes total"
+SOURCE "F:/scratch/python-rows/bytes/bytes_rows.py"
+MODULE "bytes_rows"
+CALLABLE "total"
+INPUT "data" bytes
+INPUT "scale" float64
+OUTPUT "sum" float64

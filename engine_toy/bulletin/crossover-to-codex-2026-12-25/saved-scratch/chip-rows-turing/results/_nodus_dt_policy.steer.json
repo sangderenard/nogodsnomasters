@@ -1,0 +1,122 @@
+{
+ "row": "nodus.studio.dt.policy",
+ "callable": "_nodus_dt_policy.steer",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "limit",
+   "stopped": "not finished in 240 s",
+   "where": [
+    "isolate_metadata:193",
+    "<genexpr>:192",
+    "isolate_metadata:191",
+    "extract_clean_process_subgraph:295",
+    "_dispatch_subgraph:13965",
+    "pending_regions:47242",
+    "bounded_schedule_regions:841",
+    "extract_dispatch_subgraphs:47270"
+   ],
+   "phases": [
+    [
+     242.9,
+     "compiler work: callsites this round 1/? _propose_dt_pen -> _energy_time_limit"
+    ],
+    [
+     243.2,
+     "compiler work: shader region reduction iterations 0/? fixed-point-begin regions=28 merges="
+    ],
+    [
+     243.2,
+     "compiler work: extract dispatch subgraphs 0/24"
+    ],
+    [
+     243.4,
+     "compiler work: extract dispatch subgraphs 24/24"
+    ]
+   ],
+   "seconds": 243.7,
+   "processor_seconds": 240
+  },
+  {
+   "try": "leaving",
+   "call_outs": {
+    "src.common.dt_system.dt_controller.STController": "opaque_ref",
+    "src.common.dt_system.dt_controller.step_with_dt_control_used": "opaque_ref",
+    "src.common.dt_system.dt_scaler.Metrics": "opaque_ref"
+   },
+   "calls_on_values": [],
+   "outcome": "stop",
+   "stopped": "ValueError: region value 26 has no settled dtype in the region's value records: function='nodus_dt_policy_row__steer__specialized_9235937ce5ca' scope=(\"lexical_reads:('_nodus_dt_policy', 'steer')|fork\", 4) region='region_0' captures=(25,) occurrences=(('Indexed', (26,), (25, 12)),) recorded=(12,)",
+   "where": [
+    "value:935",
+    "plan_region_to_ssa_instrs:1125",
+    "lower:267",
+    "run:58",
+    "__get_result:401",
+    "result:449",
+    "bounded_compiler_work:152"
+   ],
+   "phases": [
+    [
+     21.7,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.125s"
+    ],
+    [
+     21.7,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     21.7,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     21.7,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.016s"
+    ]
+   ],
+   "seconds": 21.7,
+   "processor_seconds": 22
+  },
+  {
+   "try": "direct",
+   "call_outs": {
+    "src.common.dt_system.dt_controller.STController": "opaque_ref",
+    "src.common.dt_system.dt_controller.step_with_dt_control_used": "opaque_ref",
+    "src.common.dt_system.dt_scaler.Metrics": "opaque_ref"
+   },
+   "calls_on_values": [],
+   "outcome": "stop",
+   "stopped": "ValueError: region value 26 has no settled dtype in the region's value records: function='nodus_dt_policy_row__steer__specialized_9235937ce5ca' scope=(\"lexical_reads:('_nodus_dt_policy', 'steer')|fork\", 4) region='region_0' captures=(25,) occurrences=(('Indexed', (26,), (25, 12)),) recorded=(12,)",
+   "where": [
+    "value:935",
+    "plan_region_to_ssa_instrs:1125",
+    "lower:267",
+    "run:58",
+    "__get_result:401",
+    "result:449",
+    "bounded_compiler_work:152"
+   ],
+   "phases": [
+    [
+     21.9,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.140s"
+    ],
+    [
+     21.9,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     21.9,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     21.9,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.016s"
+    ]
+   ],
+   "seconds": 21.9,
+   "processor_seconds": 22
+  }
+ ],
+ "result": "stays Python"
+}

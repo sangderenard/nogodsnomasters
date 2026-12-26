@@ -1,0 +1,20 @@
+load before: 0.69 0.30 0.11
+GNU Fortran (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0
+    5751  encodings
+   12378  encodings.aliases
+    2117  encodings.utf_8
+    2485  encodings.ascii
+    2497  encodings.latin_1
+5.15.153.1-microsoft-standard-WSL2 x86_64
+Python 3.12.3
+17264  dyn/callout_node.so
+10033239  dyn/lib/python312.zip
+9055112  dyn/libpython3.12.so.1.0
+9943128  static/callout_node.so
+form            runs              dlopen ms          first call ms          load+first ms            per call ns
+dyn               10       0.14 (0.12-0.88)     10.57 (9.51-12.99)     10.74 (9.66-13.19)   497.30 (470.00-518.60)
+static            10       1.28 (1.10-1.80)       3.52 (3.18-4.84)       4.87 (4.31-6.08)   478.45 (442.90-568.20)
+0
+load after: 1.12 0.41 0.15
+dyn needs: libm.so.6 libc.so.6 libgcc_s.so.1 
+static needs: libexpat.so.1 libz.so.1 libm.so.6 libgcc_s.so.1 libc.so.6 ld-linux-x86-64.so.2 

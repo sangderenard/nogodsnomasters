@@ -1,0 +1,11 @@
+NODUSPYROW 2
+MODE INTERPRETED
+TOOL_ID "scratch.bytes_tail"
+TOOL_NAME "bytes tail"
+SOURCE "F:/scratch/python-rows/bytes/bytes_rows.py"
+MODULE "bytes_rows"
+CALLABLE "tail"
+INPUT "data" bytes
+INPUT "count" int64
+OUTPUT "first" bytes
+OUTPUT "left" int64

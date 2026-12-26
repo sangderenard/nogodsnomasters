@@ -1,0 +1,17 @@
+2.50 s start: chosen slot 1, slots 0 0 0 0 0 0 0 0 0 0; 1 slot records so far
+PASS  slot 1 is chosen from the start
+PASS  E takes the Room editor in the shed
+3.15 s the Room editor taken: chosen slot 1, slots 384 0 0 0 0 0 0 0 0 0; 2 slot records so far
+PASS  it is in slot 1, the chosen one
+PASS  E takes the shovel in the shed
+7.70 s the shovel taken: chosen slot 1, slots 384 389 0 0 0 0 0 0 0 0; 3 slot records so far
+PASS  it is in slot 2, slot 1 still chosen
+7.95 s key 2: chosen slot 2, slots 384 389 0 0 0 0 0 0 0 0; 4 slot records so far
+PASS  key 2 chooses the shovel
+  at 39.4 -2.6: soil 2820.3761 -> 2818.5214 cells, spoil 0.0000 -> 1.8547, 0 ground reports
+PASS  the shovel digs with E
+  a pull: spoil 1.8547 -> 1.0000 cells
+PASS  the shovel's pull fills
+PASS  with the Room editor in the hand E digs nothing
+wrong: 0; failed ticks: 0; refused input records: 0; times behind the clock: 0
+exit 0

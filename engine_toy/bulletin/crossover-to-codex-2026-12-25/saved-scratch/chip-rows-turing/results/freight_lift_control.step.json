@@ -1,0 +1,127 @@
+{
+ "row": "chip.freight_lift_control.controller",
+ "callable": "freight_lift_control.step",
+ "tries": [
+  {
+   "try": "native",
+   "outcome": "stop",
+   "stopped": "ValueError: value 67 (GetAttr in function 'step') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype",
+   "where": [
+    "_refuse_unsettled_host_scalars:6131",
+    "_build_shell_hierarchy_plan:9697",
+    "_build_shell_hierarchy_plan:7384",
+    "refresh_hierarchy_plan:43566",
+    "_class_surface_ssa_program:31080",
+    "_lower_resolved_process_graph_deployment:68479",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     83.0,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.266s"
+    ],
+    [
+     83.0,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     83.0,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     83.0,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 83.0,
+   "processor_seconds": 83
+  },
+  {
+   "try": "leaving",
+   "call_outs": {
+    "freight_access.freight_lift_cabinet": "opaque_ref",
+    "freight_access.freight_plunger": "opaque_ref"
+   },
+   "calls_on_values": [
+    "pack.step",
+    "ram.friction_n",
+    "ram.step"
+   ],
+   "outcome": "stop",
+   "stopped": "ValueError: value 114 (GetAttr in function 'step') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype",
+   "where": [
+    "_refuse_unsettled_host_scalars:6131",
+    "_build_shell_hierarchy_plan:9697",
+    "_build_shell_hierarchy_plan:7384",
+    "refresh_hierarchy_plan:43566",
+    "_class_surface_ssa_program:31080",
+    "_lower_resolved_process_graph_deployment:68479",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     62.6,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.234s"
+    ],
+    [
+     62.6,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     62.6,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     62.6,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 62.6,
+   "processor_seconds": 62
+  },
+  {
+   "try": "direct",
+   "call_outs": {
+    "freight_access.freight_lift_cabinet": "opaque_ref",
+    "freight_access.freight_plunger": "opaque_ref"
+   },
+   "calls_on_values": [
+    "pack.step",
+    "ram.friction_n",
+    "ram.step"
+   ],
+   "outcome": "stop",
+   "stopped": "ValueError: value 114 (GetAttr in function 'step') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype",
+   "where": [
+    "_refuse_unsettled_host_scalars:6131",
+    "_build_shell_hierarchy_plan:9697",
+    "_build_shell_hierarchy_plan:7384",
+    "refresh_hierarchy_plan:43566",
+    "_class_surface_ssa_program:31080",
+    "_lower_resolved_process_graph_deployment:68479",
+    "_lower_ast_source_to_ssa_impl:71653"
+   ],
+   "phases": [
+    [
+     62.8,
+     "compiler phase: compiler finalization: release planning caches: end wall=0.219s"
+    ],
+    [
+     62.8,
+     "compiler phase: compiler finalization: close region storage: begin"
+    ],
+    [
+     62.8,
+     "compiler storage: completed planning state released"
+    ],
+    [
+     62.8,
+     "compiler phase: compiler finalization: close region storage: FAILED wall=0.000s"
+    ]
+   ],
+   "seconds": 62.9,
+   "processor_seconds": 63
+  }
+ ],
+ "result": "stays Python"
+}
