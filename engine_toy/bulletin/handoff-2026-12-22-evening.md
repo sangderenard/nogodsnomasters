@@ -1077,7 +1077,9 @@ stops drawing, so a recorded walk waits there; the VCR's format legend is half b
 - *House and Meowdoku*: the house dials (`--keep-link meowdoku:ws:127.0.0.1:47642:house:`), Meowdoku's Nodus listens and serves the graph
   page on 47650; Apache falls back to the house's own page (47651). Key only for this link: `srv/state/secrets/nodus-links/house.key`.
   Tested with stand-ins on Meowdoku's own canvas and settings, either side first, one restarted; and the page rule on a private Apache.
-  **Not live**: `C:/Apache24/conf/meowdoku-proxy.conf` is changed (backup `meowdoku-proxy.before-nodus-graph-20261225.conf`) and
+  **Live since the owner's restart at 18:30**: both see each other, and the public page comes from Meowdoku with the house and Oracle as
+  spheres. The link broker stops whenever Meowdoku restarts (its UDP router goes); it has to be started again by hand.
+  How it went in: `C:/Apache24/conf/meowdoku-proxy.conf` is changed (backup `meowdoku-proxy.before-nodus-graph-20261225.conf`) and
   `instances.json` names `products/nodus-native/e8589350`; all of it, and the staged Nodus build, starts with the owner's `stm restart`.
 - *stop-house.ps1* now knows `nodus_still_save` as a helper on the house's console.
 - *Tests that fail and did before*: `thread_manager_affinity_test` ("failure suppresses later plugin rows"); two in
