@@ -113,14 +113,32 @@ and work against the static interpreter once its symbols are global. "No gain in
 copying the library and zip, and `emit_private_cpython_adapter` would take the interpreter from its own library instead
 of `runtime_dll` (both call sites in `fortran_c_shell.py`). Needs the owner's word.
 
-## Request to the main session: Oracle ARM
+## Oracle ARM timing (2026-12-26)
 
-Copy this folder to a scratch directory outside `/srv/nodus-worker`, then:
+The [Oracle timing script](../crossover-to-codex-2026-12-25/saved-scratch/python-callout-link/oracle-arm-timing.sh)
+ran once on Ubuntu ARM64 with CPython 3.12.3 and GNU Fortran 13.3.0. From the remote benchmark directory
+`~/python-callout-timing`, with the kit in `./kit`, the command was:
 
-    bash time_forms.sh callout_node.c callout_node.f90 ./work
+    bash oracle-arm-timing.sh
 
-One core, about 20 s on this PC, writes only `./work`. It stops with "missing ..." if gfortran, libexpat or zlib
-development files are absent; it installs nothing. Send back everything it prints. Tested here on x86-64 only.
+The script unpacked gfortran packages in that directory and ran `time_forms.sh` at nice level 19 on core 3.
+The PC columns below use the same timing kit and are from [the saved x86-64 run](results/times_x86_64.txt).
+Times are medians with the observed range across ten fresh processes per form.
+
+| | PC, Python-calling | PC, static | Oracle, Python-calling | Oracle, static |
+|---|---|---|---|---|
+| Node library | 17,264 B | 9,943,128 B | 71,384 B | 9,992,744 B |
+| Total to ship | 19,105,615 B | 9,943,128 B | 18,986,887 B | 9,992,744 B |
+| Load + first call | 11.74 ms (10.62–13.00) | 5.36 ms (4.46–8.68) | 18.59 ms (18.18–29.66) | 7.67 ms (7.41–19.45) |
+| Per call | 511 ns (488–536) | 519 ns (489–547) | 1,065.80 ns (1,017.90–1,115.90) | 1,196.55 ns (1,183.30–1,266.50) |
+
+The check line was `0`. All 20 processes returned the expected result with Python initialized, and the script completed.
+On Oracle, the static form with frozen start-up modules took 59% less time to load and make the first call by median.
+Its subsequent calls took 12% longer by median, and the observed ranges did not overlap. Oracle's median per-call
+times were 2.09× the PC's for the Python-calling form and 2.31× for the static form.
+
+Both forms use call-out code generated on 2026-12-24, before the failure reporting and Python lock changes.
+Console output and per-process timings are in `F:/scratch/python-callout-timing` on the PC.
 
 ## Commands used here
 
@@ -141,7 +159,6 @@ virtual environment with numpy 2.3.5, sympy 1.13.1, networkx 3.6.1, joblib 1.5.3
 
 - Time inside a running graph: needs a host the main session owns. Asked for here.
 - Static on Windows, static NumPy or torch: refused by the owner.
-- Oracle ARM: the request above.
 
 ## Each thing asked
 
@@ -153,7 +170,7 @@ virtual environment with numpy 2.3.5, sympy 1.13.1, networkx 3.6.1, joblib 1.5.3
 | A4 | Load time, time per call | Done with a timing host; not inside a running graph |
 | A5 | Compare with rows that call Python | Done with Nodus's row support library, two rows; Bytes ports not |
 | A6 | Say what the contract is | Done by reading (note of 2026-12-23) |
-| A7 | What static can mean, Windows and Linux ARM | Linux x86-64 measured, Windows by inventory, ARM not run |
+| A7 | What static can mean, Windows and Linux ARM | Linux x86-64 and Oracle ARM measured, Windows by inventory |
 | A8 | One small existing law or row, both ways | Done: `speaktome_bridge.exchange`, idle path, integer stand-ins |
 | A9 | Exact commands | Done, above; raw output in `results/` |
 | A10 | Approval list | Next table |
@@ -163,6 +180,6 @@ virtual environment with numpy 2.3.5, sympy 1.13.1, networkx 3.6.1, joblib 1.5.3
 | Small compiles | Owner | Yes | Nothing |
 | CPython source build | Owner | No | Static form on Windows |
 | Static NumPy or torch | Owner | No | One-file form of the two rows that need them |
-| Run on Oracle ARM | Main session | Asked here | ARM numbers |
+| Run on Oracle ARM | Owner | Approved and run once on 2026-12-26 | |
 | Time inside a running graph | Main session | Asked here | In-graph cost |
 | Edits to Turing (staging order, failed call-out, static option) | Owner | Not asked before; proposed here | Nothing edited |
