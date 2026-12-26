@@ -24,8 +24,8 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS)
         symbolic_world_physics_equations,
     )
 
-    from blank_map_render import coop_collision_records, package_rendering
-    from chicken_coop import RUN_FLOOR, SPAWNS
+    from blank_map_render import COOP_POSES, coop_collision_records, package_rendering
+    from chicken_coop import RUN_FLOOR
 
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -44,10 +44,10 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS)
 
     def save(name, scene_records, head_port, *, with_coop=False):
         folder = output / f"{name}.render"
-        render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop)
+        scene_only, render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop)
         sunlight = next(line for line in render_scene.read_text(encoding="utf-8").splitlines() if line.startswith("sun "))
         scene = output / f"{name}.sdl.txt"
-        scene.write_text("\n".join([*scene_records, sunlight, *play, f"map_native_head_peer {head_port}"]) + "\n",
+        scene.write_text("\n".join([*scene_records, *scene_only, sunlight, *play, f"map_native_head_peer {head_port}"]) + "\n",
                          encoding="utf-8")
         canvas = output / f"{name}.canvas"
         subprocess.run([str(builder), str(scene), str(folder), str(library), str(canvas), "--blank-map"], check=True)
@@ -57,12 +57,12 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS)
     if coop_canvas is None:
         return blank, None
     coop_file = Path(coop_canvas).resolve(strict=True).as_posix()
-    coop = [f"poses {1 + len(SPAWNS)}" if line.startswith("poses ") else line for line in records]
+    coop = [f"poses {COOP_POSES}" if line.startswith("poses ") else line for line in records]
     coop.extend(coop_collision_records())
     coop.append(f'map_mount_canvas "Chicken coop" {json.dumps(coop_file)}')
     coop.append(f'map_flock_placement "chicken_coop/carrier/nn-training-carrier/flock controls" 0 {RUN_FLOOR} 0')
     coop.append('map_cable "@Chicken coop.*:hen_poses > @Service cabinet/Walk and Collide.walk_collide:edits" '
-                '"bytes 144 slots 32 empty skip"')
+                '"bytes 144 slots 64 empty skip"')
     placed = save("coop-map", coop, COOP_HEAD_PORT, with_coop=True)
     return blank, placed
 

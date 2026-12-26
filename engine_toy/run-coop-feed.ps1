@@ -7,12 +7,12 @@
 param([switch]$Stop, [switch]$Always, [string]$Display = '640x360')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..").Path
-$bin = "$root\studio-game\build-next\Release"; $play = "$root\studio-game\artifacts\blank-map\play"; $here = "$root\studio-game\artifacts\coop-feed"
+$bin = "$root\studio-game\build-next\Release"; $play = "$root\studio-game\artifacts\chicken-coop\map"; $here = "$root\studio-game\artifacts\coop-feed"
 $key = "$root\srv\state\secrets\nodus-links\coop.key"; $pidFile = "$here\running.pid"; $canvas = "$here\coop-map.canvas"
 New-Item -ItemType Directory -Force $here | Out-Null
 if (Test-Path $pidFile) {
     $was = Get-Process -Id (Get-Content $pidFile) -ErrorAction SilentlyContinue
-    if ($was -and $was.ProcessName -eq 'frontend_shell') { $was | Stop-Process -Force; $was.WaitForExit(10000) | Out-Null }
+    if ($was -and $was.ProcessName -like 'frontend_shell*') { $was | Stop-Process -Force; $was.WaitForExit(10000) | Out-Null }
     Remove-Item $pidFile
 }
 if ($Stop) { 'stopped'; return }
@@ -33,7 +33,7 @@ $env:PYTHONPATH = "$root\engine_toy;$root\turing;$root\pcb"      # the hens' con
 $arguments = @('--canvas', $canvas, '--offscreen', '--rate', 60, '--serve-graph', 47664,
                '--keep-link', "coop:ws:127.0.0.1:47665:coop:$($key.Replace('\','/'))", '--share-graph', 'coop', '--share-samples', 'coop')
 if (-not $Always) {
-    foreach ($t in 'Chicken coop', 'Service cabinet', 'Service cabinet/Render rack', 'Native head display', 'Native head display packet') { $arguments += '--rest-unwatched', "`"$t`"" }
+    foreach ($t in 'Chicken coop', 'Coop service rack', 'Service cabinet', 'Service cabinet/Render rack', 'Native head display', 'Native head display packet') { $arguments += '--rest-unwatched', "`"$t`"" }
     $arguments += '--watched-by', '"Native head input"', '--watched-display', "`"@Service cabinet/Player Camera.*:display=$Display`""
 }
 $p = Start-Process "$bin\frontend_shell.exe" -ArgumentList $arguments -WindowStyle Hidden -PassThru -WorkingDirectory $here `

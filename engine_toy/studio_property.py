@@ -191,7 +191,7 @@ def _face_controls(nodes, meshes, *, board_controls=None):
         control["interaction"] = machine_region_interaction(control,owner)
         for key in ("map_control", "blueprint_control", "light_control", "geometry_control", "phong_control",
                     "hdr_control", "clock_control", "divider_control", "joystick_control", "game_control",
-                    "photo_rack_control"):
+                    "photo_rack_control", "creature_view_control"):
             if key in node:
                 control.update(machine=key.removesuffix("_control"), action=node[key])
         if node.get("power_switch"):

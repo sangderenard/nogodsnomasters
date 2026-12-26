@@ -24,6 +24,10 @@ DRINKER = (2.48, 4.65)
 SPAWNS = ((.60, 4.12), (1.38, 4.78), (2.16, 3.68), (2.59, 5.25))
 PLUMAGE = (("white-enamel", "bond-paper"), ("cork-board", "studio-oak"),
            ("black_matte_paint", "reference-gray"), ("bond-paper", "white-enamel"))
+#: the service door in the west wall: z0, z1, y0, y1 of its opening, and how deep the space behind it is clear for a rack
+SERVICE_DOOR, SERVICE_FACE = (.64, 1.53, .36, 1.75), .055
+#: the parts that swing with it
+SERVICE_LEAF = ("service_door", "door_brace", "dark_latch")
 TIMBER, YELLOW, WHITE, ROOF = "coop-treated-pine", "coop-farmhouse-yellow", "white-enamel", "coop-tar-gravel"
 
 
@@ -78,7 +82,7 @@ def _shell(free_roam):
     box("deck", (0, .25, 0), (WIDTH, COOP_FLOOR, DEPTH), TIMBER, "coop-floor")
     eave = 1.91
     siding("rear", (0, 0), (WIDTH, 0), .36, eave)
-    service_start, service_end = .64, 1.53
+    service_start, service_end = SERVICE_DOOR[:2]
     siding("west_rear", (0, service_start), (0, 0), .36, eave)
     siding("west_front", (0, DEPTH), (0, service_end), .36, eave)
     siding("west_header", (0, service_end), (0, service_start), 1.75, eave)
@@ -273,6 +277,15 @@ def coop_site(lot, grounds, free_roam):
     center = (grounds[0] + grounds[1]) / 2
     x, z = center - WIDTH - 1.72, lot[2] + 1.08
     return x, x + WIDTH, z, z + (RANGE_END if free_roam else RUN_END)
+
+
+def service_door_records(pose):
+    """The service door for the walker: a leaf hung on its north jamb, swinging out to the west."""
+    z0, z1 = SERVICE_DOOR[0] + .025, SERVICE_DOOR[1] - .025
+    y0, y1, x = .37, 1.73, -.063
+    yield f'door "coop service door" {x} {(y0 + y1) / 2:.9g} {(z0 + z1) / 2:.9g} {z1 - z0:.9g} 0 104 0'
+    yield f"hinge {pose} 0 -1 0 {x} {(y0 + y1) / 2:.9g} {z0:.9g}"
+    yield f"cabinet_leaf 0 0 1 0 1 0 -1 0 0 {y1 - y0:.9g} 0"
 
 
 def place_coop(bounds, grounds, grade, garden, *, count, free_roam):

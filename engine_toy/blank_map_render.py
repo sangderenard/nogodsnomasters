@@ -4,14 +4,24 @@ import json
 
 import numpy as np
 
-from chicken_coop import DEPTH, RUN_END, RUN_ROOF_HEIGHT, SPAWNS, WIDTH, chicken_coop
+import coop_life
+import creature_view
+from chicken_coop import (COOP_FLOOR, DEPTH, RUN_END, RUN_FLOOR, RUN_ROOF_HEIGHT, SERVICE_DOOR, SERVICE_FACE, SERVICE_LEAF,
+                          SPAWNS, WIDTH, chicken_coop, service_door_records)
+from chicken_ecology import population_counts
 from engine_mesh import build_engine_mesh_instances
 from light_table_parts import _machine
 from light_table_scene import Placement, compose
-from map_service_cabinet import MAP_POSITION, cabinet_shell
+from map_service_cabinet import HEIGHT, MAP_POSITION, cabinet_shell
 from material_physics import profile
 from room_parts import _box
 from studio_materials import entry
+
+
+#: the hens' poses are 1 and on; the service door's leaf is the next one
+DOOR_POSE = 1 + len(SPAWNS)
+LIFE_POSE = DOOR_POSE + 1
+COOP_POSES = LIFE_POSE + sum(population_counts(len(SPAWNS))[1:])
 
 
 def package_rendering(folder, scene, law, defaults, assets, *, with_coop):
@@ -31,11 +41,17 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop):
     placed = [Placement("plane", plane, (0., 0., 0.)), Placement("cabinet", cabinet_shell(), MAP_POSITION)]
     if with_coop:
         placed.append(Placement("coop", chicken_coop(count=len(SPAWNS), free_roam=True), (0., 0., 0.)))
+        x, y, z = MAP_POSITION
+        placed += creature_view.placements((SERVICE_FACE, COOP_FLOOR, sum(SERVICE_DOOR[:2]) / 2), (x + .16, y + HEIGHT + .001, z - .06),
+                                           [coop_life.NAMES[kind] for kind in sorted(coop_life.NAMES)])
+        placed += coop_life.placements(len(SPAWNS), LIFE_POSE)
     graph = compose(placed)
     source = {f"{kind}_{row['identity'].replace('/', '_').replace('.', '_')}": row
               for kind, rows in (("node", graph["nodes"]), ("edge", graph["edges"])) for row in rows}
     placements = []
     owners = {}
+    lives = {scope: pose for scope, _, pose in coop_life.bodies(len(SPAWNS), LIFE_POSE)} if with_coop else {}
+    controls = {}
     materials = {}
     folder.mkdir(parents=True, exist_ok=True)
     document = folder / "studio-property.json"
@@ -48,6 +64,12 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop):
             scope = identity.split("/")[1]
             if identity.startswith("coop/hen_"):
                 owners[identity] = 1 + int(scope.removeprefix("hen_"))
+            elif identity.partition("/")[0] in lives:
+                owners[identity] = lives[identity.partition("/")[0]]
+            elif with_coop and identity.rpartition(".")[2] in SERVICE_LEAF:
+                owners[identity] = DOOR_POSE
+            elif body.get("creature_view_control") or body.get("power_switch"):
+                controls[identity] = np.asarray(part.geometry[0]).reshape(-1, 3) @ part.frame + part.translation
             key = id(part.geometry)
             if key not in shapes:
                 vertices, normals = part.geometry
@@ -87,14 +109,39 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop):
         "native_physics": {"abi": "f64-input-output-arrays", "library": law.library_path.as_posix(),
                            "entry": law.name, "inputs": law.input_names, "outputs": law.output_names, "defaults": defaults},
     }
+    records = []
+    if with_coop:
+        x, y, z = creature_view.HEN_EYE
+        hens = [(f"hen {k + 1}", 0, 1 + k, (sx + x, RUN_FLOOR + y, sz + z), creature_view.HEN_LOOK, creature_view.HEN_FACE_M)
+                for k, (sx, sz) in enumerate(SPAWNS)]
+        living = [*hens, *coop_life.living(len(SPAWNS), LIFE_POSE)]
+        records = [*service_door_records(DOOR_POSE), coop_life.record(len(SPAWNS), LIFE_POSE), *creature_view.records(graph, living), *control_records(graph, controls)]
+        owner = next(node["identity"] for node in graph["nodes"] if node.get("creature_view")).rpartition("/")[0]
+        data["camera_heads"] = [creature_view.camera_head(owner, hens[0])]
     document.write_text(json.dumps(data), encoding="utf-8")
-    return lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
+    return records, lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
+
+
+def control_records(graph, meshes):
+    """The placed buttons a hand can press, as the house's scenes declare them."""
+    from src.compiler.machine_studio_property_target import _package_face_controls
+    from studio_property import _face_controls
+
+    lines = []
+    _package_face_controls(_face_controls(graph["nodes"], meshes, board_controls={}), {}, {},
+                           lambda *words: lines.append(" ".join(map(str, words))), lambda text: json.dumps(str(text)))
+    return [line for line in lines if '"creature_view"' in line or '"power"' in line]
 
 
 def coop_collision_records():
-    """Static henhouse and run envelope at the coop's identity placement."""
+    """Static henhouse and run envelope at the coop's identity placement: solid but for the space behind the service door."""
+    z0, z1, y0, y1 = SERVICE_DOOR
+    top = 1.98
+    spans = (((0., WIDTH), (0., y0), (0., DEPTH)), ((0., WIDTH), (y1, top), (0., DEPTH)), ((0., WIDTH), (y0, y1), (0., z0)),
+             ((0., WIDTH), (y0, y1), (z1, DEPTH)), ((SERVICE_FACE + .006, WIDTH), (y0, y1), (z0, z1)))
+    henhouse = [(tuple((a + b) / 2 for a, b in box), tuple((b - a) / 2 for a, b in box)) for box in spans]
     for centre, half in (
-        ((WIDTH / 2, .99, DEPTH / 2), (WIDTH / 2, .99, DEPTH / 2)),
+        *henhouse,
         ((0., RUN_ROOF_HEIGHT / 2, (DEPTH + RUN_END) / 2), (.04, RUN_ROOF_HEIGHT / 2, (RUN_END - DEPTH) / 2)),
         ((WIDTH, RUN_ROOF_HEIGHT / 2, (DEPTH + RUN_END) / 2), (.04, RUN_ROOF_HEIGHT / 2, (RUN_END - DEPTH) / 2)),
         ((WIDTH / 2, RUN_ROOF_HEIGHT / 2, RUN_END), (WIDTH / 2, RUN_ROOF_HEIGHT / 2, .04)),
