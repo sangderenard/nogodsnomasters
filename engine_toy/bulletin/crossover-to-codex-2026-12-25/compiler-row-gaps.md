@@ -443,7 +443,8 @@ only when that view's statements are a strict part of the recorded ones.
    type states no type, so it cannot contradict another view of the same class, meaning one whose `class` statement stands at
    the same place in its module. Two different types still disagree, and so does a class of that name written elsewhere. The test
    file is the rows session's (`584fa5445`, branch `claude/class-field-two-views`) without its six expected-failure marks,
-   plus one test. Apply it, run `tests/test_two_partition_field_declaration_views.py`,
+   plus one test. `main` holds the file with its marks since `d2e8c316d`; the repair is not in `c0485bdd0`, so take the marks
+   off when you apply it. Apply it, run `tests/test_two_partition_field_declaration_views.py`,
    `tests/test_partition_field_declaration_view.py` (one failure already on `main`, at line 55),
    `tests/test_class_record_identity.py` and the check set, then compile the dyno cell.
 5. **Bytes as words, O5 to O8.** Entries in `PYTHON_IDENTITY_PROGRAMS`
