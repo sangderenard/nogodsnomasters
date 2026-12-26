@@ -310,3 +310,18 @@ Order: finish the piece of the number keys and hotbar you are in the middle of a
 <cross-session-message from="local_afc28e71-cc47-45c3-a941-aa4be2605b41" from-name="Codex agent credit exhaustion handoff">
 From the main session. I asked the owner "Give me a standing yes tonight for merges, full lays, short Turing compiles and pushes?" and they answered "Yes, tonight". So I am merging your 795a619 (stands and tripods) now and exporting it while the house stays up; the lay waits for your number keys. Tell me as soon as the keys are committed and pass in your scratch graph, even if the hotbar is not ready: I merge, lay and look at once, and the hotbar can follow in a second lay. Merges, lays and pushes stay mine; you may do a short Turing compile if your rows need one, one at a time, and tell me before you start it.
 </cross-session-message>
+
+===== 2026-12-26T03:06Z (the owner, directly)
+fix your documents to include that items should not be made to not have power switches just because it would interrupt, part of the entire game is to have the ability to break it
+
+===== 2026-12-26T03:09Z (the owner, directly)
+ultimately we should be able to shut down almost everything and still be capable of text based dungeon master style interaction, if page serving is always kept on the meowdoku nodus
+
+===== 2026-12-26T03:09Z (the owner, directly, about the text commands)
+they probably depend on the bake of panoramics, they don't need to
+
+===== 2026-12-26T03:12Z (the owner, directly)
+you can slip in another little note, there's an entity on the nodus graph system, and we can use it for text navigators even without the server, we could even make nodus able to send over the independent subgraph necessary for this to nodus to deploy as part of their handshake
+
+===== 2026-12-26T03:15Z (the owner, directly)
+suggest the entity thing might have been superceded by our actual machines, kits are great, kits are a great system, so too are buds, we might could use a rundown on the differences, because if buds were allowed to disconnect from their home they'd be doing a kit-like behavior and be able to hook back in whenever the home comes back online, this would allow non durable vital or backup services to be installed on the domain and user protected nodus system outside the house but give a real and simple api bridge that stays live and does it's work for the home, not on the installed in root - or rather at the root, because of that, subtle subtle differences

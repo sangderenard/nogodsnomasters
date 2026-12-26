@@ -1,0 +1,49 @@
+circuit clinical_lab/compute_rack/lab-tv, on: [clinical_lab/compute_rack/lab-tv/lab-tv.main screen input]
+circuit clinical_lab/resident_rack/edit_clearance, on: [clinical_lab/resident_rack/edit_clearance/edit-clearance.clearance mains] [clinical_lab/resident_rack/edit_clearance/edit-clearance.clearance]
+circuit clinical_lab/resident_rack/resident_ai, on: [clinical_lab/resident_rack/resident_ai/resident-ai.main]
+circuit woodshop/radio_rack/antenna_driver, on: [woodshop/radio_rack/antenna_driver/antenna-driver.board]
+circuit photo_studio/photo_desk, on: [photo_studio/photo_desk/photo-server.card] [photo_studio/photo_desk/photo-server.card album]
+circuit photo_studio/photo_rack/photo_sync, on: [photo_studio/photo_rack/photo_sync/sync-distributor-rack.card]
+circuit lab_fabricator_rack/fabricator_rack/etcher, on: [lab_fabricator_rack/fabricator_rack/etcher/output] [lab_fabricator_rack/fabricator_rack/etcher/marks] [lab_fabricator_rack/fabricator_rack/etcher/jobs]
+circuit lab_fabricator_rack/fabricator_rack/assembler, on: [lab_fabricator_rack/fabricator_rack/assembler/output] [lab_fabricator_rack/fabricator_rack/assembler/marks] [lab_fabricator_rack/fabricator_rack/assembler/jobs]
+circuit lab_fabricator_rack/fabricator_rack/winder, on: [lab_fabricator_rack/fabricator_rack/winder/output] [lab_fabricator_rack/fabricator_rack/winder/marks] [lab_fabricator_rack/fabricator_rack/winder/jobs]
+circuit lab_fabricator_rack/fabricator_rack/programmer, on: [lab_fabricator_rack/fabricator_rack/programmer/output] [lab_fabricator_rack/fabricator_rack/programmer/marks] [lab_fabricator_rack/fabricator_rack/programmer/jobs]
+circuit clinical_lab/bench_printer, on: [clinical_lab/bench_printer/output] [clinical_lab/bench_printer/marks] [clinical_lab/bench_printer/jobs]
+circuit lab_fabricator_rack/fabricator_rack/coil_winder, on: [lab_fabricator_rack/fabricator_rack/coil_winder/output] [lab_fabricator_rack/fabricator_rack/coil_winder/marks] [lab_fabricator_rack/fabricator_rack/coil_winder/jobs]
+PASS at least the ten machines have a circuit
+PASS clinical_lab/compute_rack/lab-tv runs from the mains (1 tables)
+PASS clinical_lab/resident_rack/edit_clearance runs from the mains (2 tables)
+PASS clinical_lab/resident_rack/resident_ai runs from the mains (1 tables)
+PASS woodshop/radio_rack/antenna_driver runs from the mains (1 tables)
+PASS photo_studio/photo_desk runs from the mains (2 tables)
+PASS photo_studio/photo_rack/photo_sync runs from the mains (1 tables)
+PASS lab_fabricator_rack/fabricator_rack/etcher runs from the mains (1 tables)
+PASS lab_fabricator_rack/fabricator_rack/assembler runs from the mains (1 tables)
+PASS lab_fabricator_rack/fabricator_rack/winder runs from the mains (3 tables)
+PASS lab_fabricator_rack/fabricator_rack/programmer runs from the mains (2 tables)
+TV: 45 frames, last pixel 200
+PASS the TV shows the programme
+PASS clinical_lab/compute_rack/lab-tv goes dark at its rocker and nothing else does
+PASS the TV is black without power, last pixel 0
+PASS clinical_lab/compute_rack/lab-tv comes back
+PASS the TV shows the programme again
+PASS clinical_lab/resident_rack/edit_clearance goes dark at its rocker and nothing else does
+PASS clinical_lab/resident_rack/edit_clearance comes back
+PASS clinical_lab/resident_rack/resident_ai goes dark at its rocker and nothing else does
+PASS clinical_lab/resident_rack/resident_ai comes back
+PASS woodshop/radio_rack/antenna_driver goes dark at its rocker and nothing else does
+PASS woodshop/radio_rack/antenna_driver comes back
+PASS photo_studio/photo_desk goes dark at its rocker and nothing else does
+PASS photo_studio/photo_desk comes back
+PASS photo_studio/photo_rack/photo_sync goes dark at its rocker and nothing else does
+PASS photo_studio/photo_rack/photo_sync comes back
+PASS lab_fabricator_rack/fabricator_rack/etcher goes dark at its rocker and nothing else does
+PASS lab_fabricator_rack/fabricator_rack/etcher comes back
+PASS lab_fabricator_rack/fabricator_rack/assembler goes dark at its rocker and nothing else does
+PASS lab_fabricator_rack/fabricator_rack/assembler comes back
+PASS lab_fabricator_rack/fabricator_rack/winder goes dark at its rocker and nothing else does
+PASS lab_fabricator_rack/fabricator_rack/winder comes back
+PASS lab_fabricator_rack/fabricator_rack/programmer goes dark at its rocker and nothing else does
+PASS lab_fabricator_rack/fabricator_rack/programmer comes back
+wrong: 0; failed ticks: 0
+exit 0

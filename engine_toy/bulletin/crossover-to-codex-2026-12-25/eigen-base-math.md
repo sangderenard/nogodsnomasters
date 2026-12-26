@@ -49,6 +49,7 @@ compiles; commit only your own files on your own branch."
 - then: "why are there locks in the tensor store" (answered, section 5)
 - to the main session, which passed it on: "sorry you can get everyone's documents finalized and their work stopped and everything
   merged and pushed"
+- later, to "Should the tensor store lock fix be added to Nodus?": "Add it"
 
 From the main session, 19:4x: "Eigen rows replace the old ones only where they measure faster, and results must match." The owner's
 19:03 message goes further where they differ: Eigen is the default, and Python's AbstractTensor decides which answer is right.
@@ -64,10 +65,10 @@ answers; (B) `energy_strategy` runs as a table of Nodus rows, equal to its compi
 | Eigen behind the handles, F32 and F64, matrix product | done | committed, tests pass | nodus `claude/eigen-engine`, `ffa5bbc` |
 | Compared with the old math and with NumPy | done | section 5 | audit document, `2007112` |
 | Eigen the default; built for the processor | done, merged | `5321a62` on nodus `claude/next-lay-together`; pushed 2026-12-25; no house has run it yet | `ffa5bbc` |
-| Many threads making small calls | half | **slower on the merged line than before the merge**, until the owner decides on one file (section 7) | `e2b307c`, not mine |
+| Many threads making small calls | done, merged `2ae06be` | `e2b307c`'s one file, committed alone and tested; faster than before Eigen | nodus `claude/tensor-store-lookups`, `bdb02dd` |
 | Eigen's FFT against the fftfree row | done | measured only | audit document |
 | fftfree's build type | done | merged into `nogodsnomasters` and pushed, its 5 tests pass; the fftfree library has to be built again before it has an effect | fftfree `claude/cmake-build-type`, `9f182dd` |
-| fftfree's library rebuilt for the Nodus row | not started | needs the merge above first | section 6 |
+| fftfree's library rebuilt for the Nodus row | not started | its `build` folder still has the old settings | section 6 |
 | ARM (Oracle) | not tested | the check is written, merged and passes on x64 Linux; **it was never run on Oracle** | `tools/linux/check_tensor_math.sh` |
 | Dual IR to rows: proposal | done | written, sent to the owner | `saved-scratch/eigen-base-math/dual-ir-to-nodus-rows-proposal.md` |
 | Dual IR to rows: anything built | not started | the owner has not said go | section 7 |
@@ -97,7 +98,9 @@ If the timing branch is ever merged now, `tensor_math.cpp` will conflict. The ri
 **`e2b307c` is not timing work**, though it sits on that branch. Its change to `src/common/tensors/abstraction/in_memory_backend.cpp`
 is what this lane needs: threads that only look a tensor up no longer wait for each other. That file is otherwise the same on both
 lines, so `git checkout e2b307c -- src/common/tensors/abstraction/in_memory_backend.cpp` is the whole step. I tried it in scratch
-(same answers, times in section 5) but did not commit it, because it is the gnn-timing lane's work. It is **not** on the merged line: the owner decides (section 7).
+(same answers, times in section 5) but did not commit it, because it is the gnn-timing lane's work. The owner said "Add it", so it is now
+its own commit, `bdb02dd` on `claude/tensor-store-lookups`, made from the merged line at `4056047`: that file and a note in the audit
+document, nothing of the timing work. **Safe to merge.** Folder: `...\17\nodus\claude__tensor-store-lookups`, clean.
 
 Folders:
 - `F:\nogodsnomasters\srv\state\content\checkouts\17\nodus\claude__eigen-engine`: clean, nothing uncommitted.
@@ -164,6 +167,11 @@ whatever is laid as rows of basic operations later, which is what task B would d
 | 12 | 56.2k | 72.4k | 9.0k |
 | 23 | 111k | 124k | 17.7k |
 
+Measured again on the merged line (`4056047`) before and after the fix: 12 threads 66.5k and 11.6k, 23 threads 151k and 24.4k, one
+thread the same. The answers are the same to the bit, all 14 tests of section 4 pass, and so do four of them on Linux. None of those
+tests uses the store from several threads, so I wrote one (`race.cpp`, saved here): 22 threads look up, add, replace and destroy the
+same tensors, also in a store so small that it must grow. Nothing was read wrong and nothing was left over. It was not run in the house.
+
 **Why the store has locks.** All tensors of a process share one memory arena and one table of ids. Freed ids and memory are used
 again, and a full arena is replaced by a larger one, which moves the data. One lock (`g_lifecycle_mu`) keeps a tensor from being
 freed or moved while another thread looks it up; a second (`lease_mu`) guards the list of free memory. The math itself runs outside
@@ -193,14 +201,13 @@ The tests in section 4 were run on the changed code only, not on `57d1c18` befor
 
 ## 6. Next steps, in order
 
-1. When the owner answers the first question of section 7 with yes: one commit on a branch from the merged line, holding only
-   `in_memory_backend.cpp` from `e2b307c`; the many-thread timing before and after (`plain.cpp`); run `tensor_engine_compare_test`
-   and `test_abstract_tensor_pool_torture`; give the coordinator the hash.
+1. **Coordinator: merge `claude/tensor-store-lookups` (`bdb02dd`)** into nodus `claude/next-lay-together`, if that is not done yet.
+   Until then small calls from many threads are slower than they were before Eigen.
 2. **Never done yet:** check the core on Oracle (ARM), before anything built from it goes there. As the owner of `/opt/vcpkg`, with a new folder:
    `bash tools/linux/check_tensor_math.sh <build folder> 2`. Its last line must begin with `PASS`. It builds in that folder only, at
    the lowest priority, and starts or stops nothing. A test named `skip` was not run (one needs a `.ttf` font). It checks answers only: whether Eigen is faster there is not known either.
 3. If a Nodus package is made for other PCs, set `NODUS_TENSOR_CPU=AVX2` where it is configured.
-4. fftfree: with the owner's yes, merge `claude/cmake-build-type`, then configure and build its `build` folder again and run
+4. fftfree (its branch is merged and pushed): configure and build its `build` folder again and run
    `fftfree_tool_test` with the new `fft_cffi.dll`.
 5. When the owner says go: task B, section 4 of the proposal, in its order: operator rows that can name table fields
    (`src/vocabulary_actualizer.cpp`), then the writer in Turing beside `tools/build_machine_table.py`, then the check against the
@@ -210,19 +217,14 @@ The tests in section 4 were run on the changed code only, not on `57d1c18` befor
 
 ## 7. Waiting on the owner
 
-- **Take `in_memory_backend.cpp` from `e2b307c`, the tensor store lock fix?** Asked as "Include the tensor store lock fix in the
-  Eigen merge?"; **not answered**, and the merge went ahead without it. One 3 x 257 add with 12 threads calling at once: 56 us before
-  the merge, 72 now, 9 with that file; the answers are the same to the bit. Recommended: yes. If no, small calls from many threads
-  stay slower than they were. The file belongs to the gnn-timing lane, and only a scratch build has had it together with Eigen.
 - **`energy_strategy` as the first program laid as rows?** Not answered. Recommended: yes, as proof of the route. It will probably run
   slower than its compiled version (my estimate: 10 us a turn against 2); the gain is in large arrays and in programs being changed.
-- **The fftfree branch `claude/cmake-build-type` (`9f182dd`)** is neither merged nor pushed. The owner asked for the fix itself, and has
-  since said "everything merged and pushed"; it is the coordinator's to do. Recommended: yes. Until then it is in this PC's repository only.
 - **Delete** `F:\scratch\nodus-eigen` (about 2.5 GB) and the old checkout's `module_library\test_build` (33 MB)? Not asked yet. Nothing needs
   them now; the small tools are saved here.
 
 Decided, do not ask again: the Eigen merge. Asked "Merge the Eigen branch into nodus?", the owner said "yes but i didn't know there
-were any basic math operators in rows in the house"; there are none (section 5), and the owner has been told so. Also: the operator list is Turing's C kernel table (`TRANSLATIONS` in `c_backend_llvm_ssa.py`); Python's
+were any basic math operators in rows in the house"; there are none (section 5), and the owner has been told so. The tensor store lock fix:
+"Add it". Also: the operator list is Turing's C kernel table (`TRANSLATIONS` in `c_backend_llvm_ssa.py`); Python's
 AbstractTensor decides answers; Eigen is the default on merge; build for the full width of the processor.
 Always needs asking: a push, a deletion, a Turing compile, anything touching the house or `studio-game/build-next`.
 
@@ -239,5 +241,5 @@ Nothing. No process, server or remote job of this lane is running, and nothing i
 > `codex/eigen-base-math`, then `checkout_merge` on it with `from` = `claude/next-lay-together`, which holds all of this lane's work. Do not merge `claude/eigen-base-math`: it
 > carries quarantined timing work. Work in the folder that makes,
 > `F:\nogodsnomasters\srv\state\content\checkouts\18\nodus\codex__eigen-base-math`, and commit with `checkout_commit`. Start at section
-> 6; steps 1, 4 and 5 wait for the owner's answers in section 7. Do not push, do not call `reviews_submit`, do not compile with
+> 6; step 1 is the coordinator's, and step 5 waits for the owner's answer in section 7. Do not push, do not call `reviews_submit`, do not compile with
 > Turing and do not touch the running house without the owner's yes. After each commit update `eigen-base-math.md`: sections 2, 5 and 6.

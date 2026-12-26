@@ -166,7 +166,7 @@ proposed=FieldFact(storage='instance', annotation='', permissions=())
   `main`. Tests only. **It is marked so that `main` stays clean with it, and is safe to merge now:** 5 pass, and the 6 that show the two causes
   are strict expected failures (pytest `xfail`), which do not count as failed. When the rule is repaired those 6 are reported as failed
   until their `@UNREPAIRED` marks are taken off, so the repair and the removal belong in one commit. At the time of writing it was
-  handed to the main session to merge; `git branch --contains 584fa5445` shows whether it is on `main`.
+  merged into `main` as `d2e8c316d` and pushed.
 - `claude/row-compiler-gaps` at `56b347ec4` has changed that function, but not this rule **[checked]**, so expect the same stop there.
 - Behind it are at least two more: the cell reads its state with `np.frombuffer(bytes(...))` and returns three `tobytes()` results.
 - Both call-out tries were refused at once, as for every bytes row.

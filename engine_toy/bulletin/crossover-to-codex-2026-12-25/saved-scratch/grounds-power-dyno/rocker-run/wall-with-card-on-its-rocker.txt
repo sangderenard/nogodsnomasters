@@ -1,0 +1,26 @@
+PASS  the map seats the browser player
+PASS  their camera comes back to the browser's board
+PASS  their E takes the first tool into their own hand
+PASS  and the second
+PASS  slot 1 is chosen for both players
+PASS  their pull moves the front wall
+PASS  a second pull stops it
+PASS  with its card dark the wall stands
+  card dark 0.40 s: 0.0828, 0.0840, then 0.1243 m
+PASS  with the card back the press goes on
+PASS  with its card dark the wall stands
+  card dark 1.50 s: 0.1412, 0.1423, then 0.1826 m
+PASS  with the card back the press goes on
+PASS  key 2 chooses their second slot
+PASS  the window player's slot is left alone
+PASS  with the shovel in their hand a pull leaves the wall alone
+PASS  key 1: the Room editor again
+PASS  putting the tool away stops the wall they set moving
+PASS  the window player's empty hand moves nothing
+PASS  moving again before they leave
+PASS  the shovel asked for by its number is in the hand
+PASS  both tools are back where they are kept
+PASS  the wall they left moving has stopped
+PASS  coming back, they can take it again
+wrong: 0; failed ticks: 0; refused input records: 0; times behind the clock: 0
+exit 0

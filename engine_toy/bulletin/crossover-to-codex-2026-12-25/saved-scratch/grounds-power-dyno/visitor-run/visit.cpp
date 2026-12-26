@@ -146,11 +146,6 @@ int main(int argc, char** argv) try {
         h.cable("@Belongings packet.frame_tensor_packet:tensor out > @" + dish + "/network/data_belongings.tcp_byte_stream:send", "bytes 8 slots 1 keep 1 type abstract-tensor dtype 16 empty skip");
     }
     try_inventory(h); h.lines.erase("map_data_dish"); say("inventory"); h.lines.erase(head_key); try_objects(h); say("wall press, asker");
-    {   // The builder lays these two with the projectile trigger's board, which is left out here; the same words.
-        std::string circuit, board, chip; h.lines_of("map_machine").front() >> std::quoted(circuit) >> std::quoted(board) >> std::quoted(chip);
-        h.cable("@" + circuit + "/" + chip + ".house_map:admitted fire > @" + inventory + ".inventory:admitted fire", "bytes " + std::to_string(sizeof(AdmittedFire)) + " slots 8 empty skip");
-        h.cable("@" + walker + ".walk_collide:live fire > @" + circuit + "/" + chip + ".house_map:live fire", "bytes " + std::to_string(sizeof(LiveFireIntent)) + " slots 8 empty skip");
-    }
     try_finish(h); h.report_doubled_cables();
     const auto press = find(h.top, "Wall press"), walk = find(h.top, walker), inv = find(h.top, inventory), ground = find(h.top, "Pond ground");
     const int press_row = row_named(press, "wall_press"), walk_row = row_named(walk, "walk_collide"), inv_row = row_named(inv, "inventory"),
@@ -178,6 +173,15 @@ int main(int argc, char** argv) try {
                      (!seated.actors.empty() || seated.keyed_live_actors);        // walk_collide.h: aim_pin()
     const int fire_pin = tail + 1 + 1 + 3;                                        // walk_collide.h: live_fire_pin()
     // The inventory reads pulls only while its shot wire has room; the house cables it to the projectile trigger.
+    // The Room edit card is on its machine's rear rocker: this program holds the mains it would have from the house's power.
+    // The last stage's own wiring, from the switch on: the same words as wire_rocker_circuits.
+    { const std::string c = "clinical_lab/resident_rack/edit_clearance/edit-clearance.clearance", w = "bytes 8 slots 2 keep 2 empty skip";
+      h.split(c + " mains", "power_switch", {"load"}, 8, false, true);
+      for (const auto& t : {c + " mains", c}) h.cable("@" + c + " mains.power_switch:load > @" + t + ".power_latch:supply", w); }
+    const auto card = find(h.top, "clinical_lab/resident_rack/edit_clearance/edit-clearance.clearance mains"); const int card_switch = row_named(card, "power_switch");
+    expose(card, card_switch, 0, "card_mains", true, bytes(8, 2));
+    const auto mains = [&](double volts) { if (!nodus_headless_canvas_port_publish(card.g, "card_mains", &volts, 8)) throw std::runtime_error("no mains"); };
+    mains(120.);
     expose(inv, inv_row, 12, "shots", false, bytes(kShot, 64));
     if (part != 4) expose(inv, inv_row, 17, "watched", true, bytes(8, 2));
     if (part != 4) expose(inv, inv_row, 18, "slots", false, bytes(sizeof(HotbarSlots), 8));
@@ -339,6 +343,10 @@ int main(int argc, char** argv) try {
         face(quarter, 0.);
         double m = pull_wall(2.); std::printf("  the wall moved %.4f m\n", m); check(m > .05, "their pull moves the front wall");
         fire(); step(.5); double at = wall().moved; step(1.); check(std::abs(wall().moved - at) < 1e-9, "a second pull stops it");
+        for (double dark : {.4, 1.5}) {   // the card's rocker goes off while the wall moves, and on again
+            fire(); step(.5); const double x = wall().moved; mains(0.); step(dark); const double y = wall().moved; step(.5); check(std::abs(wall().moved - y) < 1e-9, "with its card dark the wall stands");
+            mains(120.); step(1.); const double z = wall().moved; std::printf("  card dark %.2f s: %.4f, %.4f, then %.4f m\n", dark, x, y, z); check(z > y + .01, "with the card back the press goes on");
+            fire(); step(.5); }
         choose(2); tell("key 2"); check(chosen(who) == 2, "key 2 chooses their second slot"); check(chosen(0) == 1, "the window player's slot is left alone");
         m = pull_wall(1.); check(std::abs(m) < 1e-9, "with the shovel in their hand a pull leaves the wall alone");
         choose(1); m = pull_wall(1.); std::printf("  the wall moved %.4f m\n", m); check(m > .02, "key 1: the Room editor again");

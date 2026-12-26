@@ -170,7 +170,8 @@ Its lasting state is `C:\Users\alber\.nodus\link-broker`.
 
 **Everything of ours is switched off** at the changeover, by the owner's order: "it's important when all the workers are done we shut
 down all instances". Still running, because they are not ours to stop: Meowdoku with its own Nodus, Apache, the Oracle machine and
-its web service. Until the house is up again, the public page is served by Meowdoku and says the house is down. To start again, in
+its web service. Until the gateway is up again the public game page `/marble-studio/` answers 503; `/marble-studio/graph` still works, served by
+Meowdoku. `link-test` on Oracle also still runs: it belongs to the web service there, has run for a month, and is not ours to stop. To start again, in
 this order, when the owner wants it:
 
 1. `tools/link-broker.sh` in the background (UDP 47710).
@@ -198,20 +199,21 @@ State when this was written; each lane's own document is newer where they differ
 
 | Lane | Branches | Merged? | Next |
 |---|---|---|---|
-| grounds-power-dyno | `claude/house-next-lay` in workspace, nodus, turing | older parts yes; stands and tripods `795a619` no; hotbar being written | number keys and hotbar, then the lay, then browser players |
-| gnn-timing | nodus `claude/timing-withdraws` | **no, quarantined** | demixer tuned on its clone; report on the tuner |
-| eigen-base-math | nodus `claude/eigen-base-math` | no; sits on the quarantined branch | comparison and timings against the old math |
-| compiler-row-gaps | turing `claude/row-compiler-gaps` | no; nothing on it is safe to merge until its document says so | one clean commit, dict reads, freight row |
-| chip-rows-turing | nodus `claude/python-row-order` | yes (`abf4738f`) | 12 rows still Python, waiting on the compiler |
+| grounds-power-dyno | `claude/house-next-lay` in workspace, nodus, turing | all of it: stands and tripods, hotbar, browser belt, rear rockers `bf45299` | lay it; look at it; then the rest of its document |
+| gnn-timing | nodus `claude/timing-withdraws` | **no, quarantined**; on GitHub under its own name | the owner looks at the tuner's results and decides about a clone of the house |
+| eigen-base-math | nodus `claude/eigen-engine`, `claude/tensor-store-lookups` | yes | the ARM check on Oracle, `tools/linux/check_tensor_math.sh`, before Oracle gets the new Nodus |
+| compiler-row-gaps | turing `claude/row-compiler-gaps` | `c0485bdd0`, on a partial check (its section 2) | rerun the 9 test files that were not run on the merge; then the two saved patches |
+| chip-rows-turing | nodus `claude/python-row-order`, turing `claude/class-field-two-views` | yes (`abf47383`, `d2e8c316d`) | 12 rows still Python, waiting on the compiler |
 | modal-worker | nodus `claude/modal-worker` | yes | path map viewer: talk with the owner first |
-| tensor-levels | nodus `claude/tensor-library-levels` | first four commits yes | levels reaching a running graph, then resolution |
-| fast-base-shader | `claude/phong-shader-selector` in four repositories | yes | faceplate and leftovers |
+| tensor-levels | nodus `claude/tensor-library-levels` | yes (`adc3f3a`) | see it under real stress in the house; pixel precision |
+| fast-base-shader | `claude/phong-shader-selector` in four repositories | yes (`9aa4544`); spectral's `3073878` is a double of `efd7109`, do not merge it | look at the live lamps' shadows in the house; faceplate |
 | python-callout-link | workspace `claude/python-callout-static-link`, turing `claude/python-callout-fixes` | yes | Oracle ARM call-out timing |
+| chicken-coop | none yet: uncommitted files in the three main folders | no | `chicken-coop-guidance.md` |
 
 **The quarantine**, in the owner's words: "graph timing is a mess i want it quarantined until it proves something"; and
 "you should work continuously until you can prove out system in many intentionally tricky mock networks and then show it
 tuning a clone and using the results to tune a live version". Order: mock networks, then a clone, then the live house
-only after the owner has seen results and said yes. It is not merged, not pushed to a default branch, and not run on the
+only after the owner has seen results and said yes. It is not merged, not on a default branch, and not run on the
 house before that.
 
 ## 7. The coordinator's own plan
@@ -272,16 +274,37 @@ who still names each.
 - Number keys and hotbar: "Write both".
 - Branches: nothing is deleted yet ("Not yet").
 
-## 9. State at the last edit
+## 9. State at the changeover
 
-*2026-12-25, 19:35 local. Check before you rely on it.*
+*2026-12-25, 21:16 local.*
 
-- Nodus `abf4738f` and Turing `503a33d88` are on GitHub, default branches included. The workspace has one commit or more
-  (this folder) that may not be.
-- The house runs Nodus `e8589350`'s core from label `full19`, laid with `lit-full-house`. The merge `abf4738f` is built in
-  `studio-game/build-next` but not laid.
-- House, Meowdoku and Oracle see each other; the public page answers.
-- The Claude sessions are still working, and their documents are arriving in this folder. **Changeover has not happened.**
+- **On GitHub, default branches included:** nodus `2ae06be`, turing `672a0eb2e`, the workspace (this folder), spectral-analyzer,
+  pcb, fftfree `9f182dd`, speaktome `eb94093`, amp `3b30c0c`. The lane branches of tonight are there under their own names.
+- **Built and tested, not laid, not played:** nodus `bf45299` in `studio-game/build-next`. Passed on it, and the ones that use tensors again on `2ae06be` (lock fix): hotbar, inventory pick-up,
+  house use, carried view, rear rockers, library stress, row process, tensor engine compare (80 operations and types), calculator
+  bridge, pond dig, phong raster with all 5 levels, and both tests of the page's programs.
+- **The saved house** `studio-house-full-native.canvas` is from lay `full22`, 20:13: older than the rear rockers, the browser
+  visitor's own belt, the picture levels 4 and 5 and the lamp shadows. The rear wall of its living room may stand slightly off
+  its built place, because I moved it with the Room editor before it was saved.
+- **A full lay is the first thing to do with the house**, `next-lay.sh <label> export`. Turing's compiler changed tonight, so the
+  first package makes the avatar law again: about 16 minutes instead of 2. Ask the owner first.
+- **Nothing of ours runs** (section 5 says how to start it).
+- **The Claude sessions have stopped.** The one conversation that writes in the main folders is Codex's own chicken coop: its
+  files there are uncommitted, on purpose. In nodus `tools/house_build/build_compute.cpp` I merged the rockers into its open copy
+  at 21:05; every one of its own lines is still there.
+- `speaktome` in the main folder is behind GitHub, because an old, empty `F:\nogodsnomasters\speaktome\.git\index.lock` (2026-12-22)
+  stops Git there. The merge was made without the folder. When the owner agrees, delete that file and run `git merge --ff-only
+  origin/nogodsnomasters`; the untracked reports in the folder are the same as GitHub's and may have to be moved aside for it.
+- About 80 older branches, most of them Turing's and from before 2026-12-19, exist only on this PC. Nobody has gone through them.
+
+### Questions the owner has not answered
+
+1. Travel through the panoramas: should players hop, move smoothly, or watch finished films? I recommend smooth, with hopping first.
+2. Does the house get a SpeakToMe account of its own for the Dungeon Master? I recommend yes.
+3. Should a wall on its way back in stop at its built place first? I recommend yes.
+4. Pushed soil: a heap, or only a count? I recommend a heap. A raised platform in the service bay? I recommend yes. Rockers on the
+   remaining 19 picture and player machines? I recommend no.
+5. After the tuner's results: may it tune a clone of the house? Never the live house before that.
 
 ## 10. Where each conversation's record is
 

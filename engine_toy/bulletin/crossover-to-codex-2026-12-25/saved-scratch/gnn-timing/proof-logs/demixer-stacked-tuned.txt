@@ -1,0 +1,8 @@
+clone | 20.8 % +- 2.7 in 84 bursts, 454 s | a tick 2.33 -> 2.19 ms, work 10.82 -> 6.45 ms
+state | line 4 threads to its tick
+ear | clone | 16.2 -> 16.2 dB, 0 -> 0 gaps, 50 -> 50 ms later
+turn 1 | live | a tick 2.03 -> 1.90 ms | 15.6 -> 15.1 dB | 0 -> 0 gaps | 50 -> 50 ms later
+turn 2 | live | a tick 2.00 -> 1.64 ms | 16.7 -> 16.3 dB | 0 -> 0 gaps | 50 -> 50 ms later
+turn 3 | live | a tick 1.90 -> 1.73 ms | 15.3 -> 16.7 dB | 0 -> 0 gaps | 50 -> 50 ms later
+turn 4 | live | a tick 2.12 -> 1.82 ms | 15.9 -> 16.1 dB | 0 -> 0 gaps | 50 -> 50 ms later
+proof | open space | live 11.9 % +- 2.5 | as good to the ear in 4 of 4 | a live tick beside the clone +8.5 %

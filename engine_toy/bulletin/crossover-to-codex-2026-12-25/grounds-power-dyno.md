@@ -36,19 +36,90 @@ Every order is word for word in `orders-word-for-word.txt`, with dates (UTC). Th
 | 12-25 | light stands with the standard bushing, angle brackets; cameras on real tripods with geared heads, panoramic mount, lens clamp, wedge plate | yes |
 | 12-25 | the inventory: "what we would need are the nodus rows and probably a class for a table, right"; then to the proposal: "Write both" (number keys and hotbar) | yes |
 | 12-25 | "Yes, tonight" to merges, full lays, short Turing compiles and pushes. Said to the coordinator, for that night only | ends with the night |
+| 12-26 | "items should not be made to not have power switches just because it would interrupt, part of the entire game is to have the ability to break it" | yes; it replaces every earlier line here that spared a machine |
+| 12-26 | "ultimately we should be able to shut down almost everything and still be capable of text based dungeon master style interaction, if page serving is always kept on the meowdoku nodus" | yes, as the goal; not ordered as work yet |
+
+**The rule for power switches (owner, 12-26):** every machine's power switch really switches that machine off and on. That
+switching it off stops the picture, the players, a recording or the controls is part of the game. It is never a reason to leave a
+switch unconnected, to lay a board always on, or to put a guard or a question in front of the switch.
+
+**What is left when nearly everything is off (owner's goal, 12-26):** the text game, in the Dungeon Master's manner, on pages that
+Meowdoku's Nodus always serves. So the picture, the players and the house itself may all go dark. Today it is **not so** [read in the
+code]:
+- The text line exists (`look`, `go`, `examine`, `list` in `nodus/tools/house_remote.html`), but the house's own gateway
+  (`house_remote.py`, port 8767) serves that page. House off: no text game.
+- `go` depends on the baked panoramas: to a machine it replays a recorded walk that has one, or asks the running house to make one.
+  Owner, 12-26: "they probably depend on the bake of panoramics, they don't need to". So moving by text goes by the rooms and doors of the map alone, at
+  once; a panorama or a photo is shown if there is one, and nothing waits for it. `look`, `list` and `examine` use the object list,
+  the current room and the photos already taken.
+- Meowdoku's Nodus runs without the house and serves the graph page (47650 answered with the house off), not the game page.
+- What can be used: the list of rooms, doors and machines comes from the package on disk, not from the running house, and
+  `living_map` in `nodus/tools/house_objects.py` already gives it in the form Meowdoku's Dungeon Master walks and inspects.
+- Missing: Meowdoku's Nodus serves the page and that map; the verbs answer from the map and the stored photos while the house
+  is off, with no panorama needed, and drive the house when it is on. My recommendation: let the text side press a power switch too, so a player who has
+  darkened the picture can bring it back in words.
+- **Without any server (owner, 12-26, an idea, not ordered as work):** "there's an entity on the nodus graph system, and we can use it for text navigators even without the server, we could even make nodus able to send over the independent subgraph necessary for this to nodus to deploy as part of their handshake".
+  - The entity: `nodus/docs/GRAPH_ENTITY_AND_SPRITE_CONTRACT.md` (and `LLM_ENTITY_ENVIRONMENT.md`): an inhabitant of the graph with a
+    lasting identity, a place in it and a controller that can be a person or a model, the same without a picture. **It is a design:
+    the document says so itself, and I found no entity in the code.** **Suggestion (owner, 12-26): our actual
+    machines may have superseded it.** A machine already has a lasting identity, a place, state of its own and a powered board, and
+    it can travel in a kit. A text navigator would then be a small machine, as the "text to player boxes" of point 5 are.
+  - Sending the part it needs: kits (`nodus/src/headless/nodus_headless_kits.inl`) already lay a group of tables in another Nodus
+    over an open link, **by order, after the link stands**. New would be that the handshake offers this one kit by itself, so any
+    Nodus that connects can hold the text game. It must be self-contained: the map, the verbs and the navigators' places.
+- **Kits and buds, the differences** [read in the code, 12-25]. In the code a "bud" is no system of its own: it is how a kit is
+  drawn, and a copy of a whole Nodus is drawn as a bud of the whole sphere. So the first two columns exist; the third is the
+  owner's idea, not built.
+
+  | | Kit | Copy of a whole Nodus (the whole-sphere bud) | Service bud (idea) |
+  |---|---|---|---|
+  | What it is | a group of tables, or one table with its canvas | everything, as a process of its own | a small service, whole in itself |
+  | Where it lives | as a table in the other Nodus's canvas | in its own process; it dials in to home | in a protected Nodus outside the house (Meowdoku's) |
+  | Whose work | home's: home's own tables stop once it is handed over | its own: a second world | home's, also while home is away |
+  | How it is tied | one link for each cable it had ("roots") | one link | one plain, lasting bridge |
+  | Home or link gone | it comes home at once and home's tables run again; what was on the way is lost. Handed over "to stay" (`hand = 3`) it is left, but it still comes home when home is loaded again | a child copy ends with home; an independent one runs on | it keeps answering |
+  | Home is back | home asks whether it still stands and opens its roots again | it is seen again when it dials in | it hooks back in and goes on |
+
+  Closest existing piece: a kit handed over to stay. To be settled before building: home must not take it back when it loads; which
+  side's state counts after a time apart; it is **non durable**, so losing it may cost nothing that home cannot give again; and it
+  works for home, with only the rights of its bridge, not for the Nodus at whose root it is installed (my reading of the owner's
+  last sentence). Not checked: what the other Nodus does with a kit's table when home is gone, or when that Nodus restarts.
+  First use: the text game. Files: `nodus/include/kit_records.h`, `nodus/src/headless/nodus_headless_kits.inl`,
+  `nodus_headless_copy.inl`, `nodus/docs/TWIN_DUTY.md`.
+- This joins points 4, 5 and 7 of "next" in `00-coordinator.md` (Dungeon Master on the live map; the text boxes that replace HAL;
+  whoever is free serves). The rockers do not wait for it.
 
 **Done looks like:** each part laid in the running house and seen working there, or removed by the owner. Committed code is
 not done.
 
 ## 2. State
 
-Branch `claude/house-next-lay` in three repositories. **All of it is merged** into the main line [today] except Nodus
-`a434056` (a visitor's belt, the "I" page): workspace in `89aaa5b`, Nodus up to `502c575` in `8bf7111`, Turing work in `main`
-(`01fdefabd` and earlier). My Nodus branch stands at `c25e0b8`: `a434056` with the main line's `000b2d8` merged in, no
-conflicts, all checks run again on it. The house that runs (label `full19`) has
-everything except the rows marked "next lay".
+Branch `claude/house-next-lay` in three repositories, **final, nothing uncommitted** [2026-12-25 21:03]:
 
-"In the house" means laid and running. "Played" means a person tried it. **As far as I know nobody has played any of this.**
+| Repository | Final hash | Merged? |
+|---|---|---|
+| nodus | `778e1d0` (rear rockers) | merged as `bf45299`, `a434056` and `c25e0b8` before it as `4056047`; built and its test passed on the merge |
+| workspace | `795a619` | yes |
+| turing | `d74b14675` | yes, in `main` |
+
+**Safe to merge: `a434056` yes (merged); `778e1d0` yes.** It merges into `4056047` with no conflict, and Codex's uncommitted edits of
+21:03 to `build_compute.cpp` and `build_walk.cpp` combine with it with no conflict (three-way comparison; the merged code was not
+built). Tests, on this PC:
+
+- `778e1d0`: `rear_rocker_rows_test` (new), `inventory_pickup_test`, `house_use_test`, `carried_view_test`, `hotbar_test` passed; `pond_ground_dig_test` 0 failures. A
+  scratch graph with the real power machine and control desk: 34 checks passed, 0 wrong, 0 failed ticks, also after saving and
+  reloading. The wall press through the card on its rocker: 0 wrong. g++ syntax check: 21 of 22 files; `house_build.cpp` stops at
+  `_putenv_s`, a Windows call that has been there since 2026-12-18.
+- `c25e0b8` (`a434056` with the main line of that hour): `carried_view_test`, `hotbar_test`, `inventory_pickup_test`,
+  `house_use_test` passed; `pond_ground_dig_test` 0 failures; `test_house_remote_transport` 21 passed; g++ syntax check 12 of 12.
+- **Not run on `778e1d0`:** `power_latch_test` and `house_power_delivery_test` (they need the main build; the commit changes none of the
+  rows they test), and a full lay.
+
+Half written code: none. Half done and not started pieces are marked in the table; the next steps are in section 6.
+
+"In the house" means laid and running. "Played" means a person tried it. **Played so far, by the
+main session's report: the hotbar, E and the keys, and the Room editor** (living room's back wall in with E, out with a click, 161
+questions to the card and 161 answers). It rightly refuses the brick garden screens and the outside stair tower.
 
 | Part of the brief | State | How far | Commits (W workspace, N nodus, T turing) |
 |---|---|---|---|
@@ -56,13 +127,14 @@ everything except the rows marked "next lay".
 | Soil up to the wall's face | **half**: starts up to 0.6 m outside a wall, but the loose backfill beside basement walls is laid | in the house | N `b8ce7ef` |
 | Ground over deep rooms (freight hall, vault) | **not started**: the builder keeps the whole column above a floor free of soil | | |
 | Packing number per cell | done | in the house; compiled law agrees with Python on 50,673 values | W `6777dfa`, `a0d595a`, `a949159`; N `b8ce7ef`, `d71dd42`; T `7f540ce79` |
-| Walls press the soil (Room editor) | done | in the house with its chip; works in a test graph; **needs the next lay**, because a tool taken today is never in the hand | N `8395083`, `703f7b0` |
+| Walls press the soil (Room editor) | done | in the house with its chip; the main session moved a wall with it in the Play window. That the soil outside was pressed there has not been looked at | N `8395083`, `703f7b0` |
 | Wheels press the soil | half: the law and the order exist, the house has no vehicle | in the house, nothing sends it | N `b8ce7ef` |
 | Minerals, oil, land growing downward | not started; the owner said "eventually". Cells have a material number and strata lines | | |
 | Aquarium by shovel, shoring timbers, wheelbarrow soil cards | **not started** (lost when the old shell went) | | |
 | Power card | no new card, by the owner | | |
-| Rear rockers | **9 of 57 work**, 18 more have no board to switch [today, counted]: HAL, the Resident, five network players, bench printer, fabricator server | in the house | W `f6b054d`, `ee345ca`; N `c053967a` |
+| Rear rockers | **half: 9 of 57 work in the house, 10 more are committed, 38 are owed.** Working: HAL, the Resident, five network players, bench printer, fabricator server. Owed: the recorder, the 19 machines that make the picture or carry the players, 18 machines without a board | in the house | W `f6b054d`, `ee345ca`; N `c053967a` |
 | Rear rocker as a circuit with line, ground, common | done for those boards: a contact in series before the latch; the wires are drawn on the board | in the house; `power_latch_test` passed at the coordinator's | W `f6b054d`; N `c053967a` |
+| Ten more rear rockers: TV, Room edit card, Resident's AI board, radio mast, photo desk (2 tables), photo rack, winder (3), programmer (2), etcher, assembler | done; each is the contact on its machine's power board, fed from its own outlet. **Half for the etcher and the assembler:** their rockers switch only their marking tables; their finished boards are counted on the Fabricator Server's card and go on | scratch graph: `rear_rocker_rows_test` passed; real power machine and real desk, 34 of 34, 0 failed ticks, also saved and reloaded (`rocker-run/`). **Not laid, not played** | N `778e1d0` |
 | HAL starts off | done | in the house; not looked at there by me | N `c053967a` |
 | Dyno desk controls and reads the dyno | half: card, chip, controls and readout are laid; **its screen stays dark**, because the renderer has no port for it | in the house. The chip runs as Python, waiting for the row compiler lane | W `634168a`, `a4e7ce7`; T `6e3958347` |
 | 4WD dyno, second drum, gearing | done in Engine Sim; the garage's rollers do not turn in the house | tests pass | W `634168a` |
@@ -76,7 +148,7 @@ everything except the rows marked "next lay".
 | Office notebook and terminal that work | **not started**: they are boxes | | |
 | Rockers, wheel bed, gratings, knobs seen moving when pressed | **not started**: no face control has a pose output | | |
 | Number keys and hotbar | done | committed and merged; **next lay** | N `f578c03` |
-| Browser players hold and use their own tools; number keys in the page | done | committed and merged; tests and a test graph pass; **next lay**, and a **gateway restart** (new page) | N `502c575` |
+| Browser players hold and use their own tools; number keys in the page | done | merged and laid, by the main session's report; **not played** | N `502c575` |
 | A visitor sees their own belt; key I shows everything carried, in the browser and in the Play window; a click takes a thing in the hand | done | committed, merged as nodus `4056047`; tests and the test graph pass; the page was opened in a browser against a stand-in, not the house; needs a lay and a gateway restart | N `a434056` |
 | Studio stands, brackets, tripods | done as a design; joints do not move | merged; **next lay, with an export** | W `795a619` |
 | Room edit card has no crystal and no timing board | not done; it runs on the tick's time | | |
@@ -93,7 +165,7 @@ goes into a count and is not a heap.
 | Notes | saved in `notes/`; originals in the Claude notes folder, which you do not need |
 | Room edit chip | `studio-game/inputs/room-edit-chip`; the coordinator's `next-lay.sh` puts it into a new package |
 
-Safe to merge: everything on the branch; Nodus `a434056` was merged as `4056047`. Nothing of mine is uncommitted.
+Safe to merge: everything on the branch (section 2). Nothing of mine is uncommitted.
 `checkout_merge` refuses `claude/next-lay-together` for the **workspace** repository ("must be the default branch or a
 registered branch"); it works for Nodus. The default branch `nogodsnomasters` holds the same work once the coordinator pushes.
 
@@ -211,30 +283,34 @@ with links, and the measurement against Tang et al. 2009: `notes/soil-packing-de
    editor, E; it stands in slot 1 of the bar, chosen. Go to the Rumpus Room, front wall, 1 to 2 m away, left click: the wall
    goes away at 3.5 cm a second; click again: it stops; E at the wall: it comes back; click to stop it. Shovel on the lawn:
    E digs, click fills. If the lay stops, look at the three cables in `lay_inventory`.
-2. **Merge and lay Nodus `claude/house-next-lay` (`c25e0b8`)**: rebuild `nodus_house_build` and the rows `inventory`,
-   `house_map`, `wall_press`, `pond_ground`, `hotbar` and the new `carried_view`; lay the head's peer file again; restart the
+2. **Merge Nodus `778e1d0` and lay it together with `a434056`**: rebuild `nodus_house_build` and the rows `inventory`,
+   `house_map`, `wall_press`, `pond_ground`, `hotbar`, `carried_view`, `pixel_hold` and `card_asker`; first run
+   `power_latch_test` and `house_power_delivery_test`; lay the head's peer file again; restart the
    gateway for the new page. Then with a browser: Play live, E at a tool in the shed: it shows in the belt under the picture; key 1
    or 2, click at a wall; I shows everything carried, a click takes it. The same with I in the Play window. If the page has a belt
    without pictures, look for `items.json` beside `data-ports.json`.
-3. **The other 48 rear rockers** (`rockers.py`; boards counted in the running house [today]). All 48 machines have an outlet on
-   their rack's power strip.
-   - **18 have no board in the house**, so their rocker has nothing to switch: the 11 synth rack machines, the lab's coil
-     winder, fume extractor, power strip (pdu) and network switch, the house network switch, `photo_power`, `linear_amp`.
-   - **11 can be wired without darkening the game**: `lab-tv`, `lab-vcr`, `edit_clearance`, `resident_ai`, `photo_desk`,
-     `photo_sync`, `antenna_driver`, `winder`, `programmer`, `etcher`, `assembler`.
-   - **19 make the picture or carry the players**: the workers, renderer, lights, HDR, mixer, materials, tensor library, server,
-     camera, geometry filter, Game I/O, joystick reader, projector, SpeakToMe bridge. Pressed off, the player sees nothing and
-     cannot press it on again. Ask first (section 7).
-   - A working rocker needs a delivery in `build_power.cpp` (`board_deliveries`), `power_switch` with a mains-fed `power_latch`
-     (`on_mains()`), `wire_mains`, and `rocker_board` naming the board. A machine with several boards needs its one switch's
-     `load` on every latch. Check that a dark board does not hold up the one that feeds it (full queue).
-   - What stands in the way [read today, nothing written]: these boards are laid `always_on()` in three files. `photo_desk` (and its
-     album) and `photo_sync`: `build_objects.cpp`. `antenna_driver`: `lay_player_controls`, `build_offices.cpp`. The fabricators'
-     `/output`, `/marks` and `/jobs` tables: `build_fabricators.cpp`, latch mode 3. The TV, the recorder and the Resident's AI
-     board: `build_compute.cpp` and `build_walk.cpp`. The Room edit card is laid by the timing stage. Several machines have two or
-     three tables, and some are laid before the power machine, the fabricators after the control desk, which lays the paddle cable.
-     So the power cables belong in the last stage (`build_cables`), as `wire_avatar_mains` does it for the players' boards.
-   - Do it **after** the next lay, not with it: a wrong delivery leaves the machine dark.
+3. **The other 38 rear rockers: all of them are to be connected** (rule in section 1; `rockers.py` counts them). Each machine has an
+   outlet on its rack's power strip. 10 of the 48 that did nothing are wired in N `778e1d0`; look at them after the next lay: press
+   the TV's rocker: the TV goes black.
+   - **The recorder (`lab-vcr`), next.** I left it always on because switching it off in a recording can stop the player's picture: its
+     tap (`vcr_tap`) stands in that picture and passes no frames while the recorder's capture board has a full queue. By the rule
+     that is no reason: connect it. The comment "Not the recorder" in `rocker_circuits` (`house_build.cpp`) goes with it.
+   - **The 19 that make the picture or carry the players**: the workers, renderer, lights, HDR, mixer, materials, tensor library,
+     server, camera, geometry filter, Game I/O, joystick reader, projector, SpeakToMe bridge. Connect them all. Test of each: it
+     stops at its own rocker, nothing crashes, and it starts again when its rocker is pressed again. What the player loses
+     meanwhile is the game. Not looked at yet: whether a press still arrives while Game I/O or the server is off.
+   - **The 18 with no board in the house** get the ordinary power board with the switch, not an exception: the 11 synth rack
+     machines, the lab's coil winder, fume extractor, power strip (pdu) and network switch, the house network switch, `photo_power`,
+     `linear_amp`. The power strip and `photo_power` feed other machines: switched off, those go dark too.
+   - **The etcher and the assembler** whole: their rockers must also stop their part of the Fabricator Server's card.
+   - Not checked: whether any powered machine has no rocker at all. Such a machine gets one.
+   - To add one: a line in `rocker_circuits` (`house_build.cpp`) with the machine's tables in laying order, and
+     `machine_power_board` in place of `power_board` where each is laid. The mains outlet, the wires and the paddle follow from it
+     (`build_power`, `wire_rocker_circuits` in the last stage).
+   - A table that waits for its inputs never sees its mains: give it a small table beside it for the switch, as the Room edit card
+     has (`<card> mains`). Its latch's "power good" goes to the asker, which holds questions while the card is off.
+   - Known: with the radio mast off the TV keeps its last picture (no signal is not drawn). Presses made on a control of a dark
+     machine wait on its cable, up to 8, and act when it is on again.
 4. (Done: the "I" page, `a434056`.)
 5. **Ground over deep rooms.** The package gives floors, not ceilings. Write each room's roof height beside its floor in
    Turing `machine_studio_property_target.py`, read it in `read_ground` (`build_outdoors.cpp`) into `GroundModel::Keep::high`.
@@ -243,15 +319,27 @@ with links, and the measurement against Tang et al. 2009: `notes/soil-packing-de
    sentence if a new cell shape is needed.
 7. **The dyno desk's screen** needs a port on the renderer (`phong_*`, the fast-base-shader lane): agree with that lane.
    Then the garage rollers turning at the drums' speeds.
-8. **Pose output for face controls**, so that a pressed rocker or knob is seen to move. The control desk (`control_desk`)
-   would send a pose; asked of the coordinator, never answered.
+8. **A pressed rocker, button or knob seen to move: not started, nothing written.** The coordinator said yes: the control desk
+   (`control_desk`) sends the pose, like the photo desk's stands. What I found [read in the package `lit-full-house`]:
+   - All 190 controls that do something are drawn as a part of their own (`control_parts.py`), but only 2 have a pose of their own.
+     148 share their machine's pose and 40 have none. **So it needs an export**, no Turing compile.
+   - In Turing `machine_studio_property_target.py`, just before `for index,pose,members in chassis_poses`: give each such control the
+     next pose in `owners`. `inventory_chassis_poses` then lists it by itself, so it still travels with a machine pulled out of the
+     rack. Skip controls that already move (`service_pointer_poses`, knob mounts, `shifted_controls`). Write that pose in a **new**
+     record: the last-but-one number in `face_control` is the stand a control is pressed on, a different thing. Codex has
+     uncommitted changes in that file.
+   - In `board_controls.cpp`: a new last output "moved controls" (`WalkEdit::pose`), cabled to the walker's `edits` as the photo
+     desk's "stands" is (`build_objects.cpp`). A button goes in along its normal and comes back; a rocker tilts about its `right`
+     axis and stays, starting where its `power_switch` starts (HAL's starts off); a knob turns a step a press. `ControlDeskSettings`
+     is at version 5; give the new pose version 6.
+   - Open: a control on a photo stand needs the stand's pose and its own combined.
 9. The rest: collars round the pipes; the lab room's purpose and pockets; a working notebook and terminal in the office from
    existing panel rows; the shovel's aquarium, shoring and wheelbarrow (the old handlers are in Turing before `01f1b5fa0`,
    `src/compiler/machine_desktop_runtime/house/studio_property_scene.cpp`); a crystal on the Room edit card; the ground's
    clock; moving joints on the studio stands; more than 3,072 soil boxes.
 
 **What a lay needs from this lane:** `nodus_house_build` and the rows `inventory`, `game_controller`, `sdl_input`, `hotbar`,
-`carried_view`, `house_map`, `wall_press` and `pond_ground` rebuilt; a gateway restart; the head canvas laid with its peer file, because the hotbar and the carried page live there; an **export** for the stands and tripods;
+`carried_view`, `house_map`, `wall_press`, `pond_ground`, `pixel_hold` and `card_asker` rebuilt; a gateway restart; the head canvas laid with its peer file, because the hotbar and the carried page live there; an **export** for the stands and tripods;
 the Room edit chip copied in again; **no Turing compile**.
 
 ## 7. Waiting on the owner
@@ -261,10 +349,10 @@ the Room edit chip copied in again; **no Turing compile**.
 | A wall coming back in goes past its built place, up to 1.60 m. Stop it there first? | Yes: stop at the built place, and only a new pull or use goes further in |
 | Soil a wall pushes out: a heap on the lawn, or a count as now? | A heap; the old shell had one |
 | A raised work platform in the service bay, under the pit? | Yes, about 1.6 m below the garage floor |
-| May the 19 machines that make the picture or carry the players go dark at their rockers while people play? | No; yes for the 11 others |
 | When the owner has seen packing: remove the dig banks and let the ground take their place? | Not to be asked before they have seen it |
 
-Decided, do not ask again: section 8 of `00-coordinator.md`, and the table in section 1. Footsteps do not press soil for now.
+Decided, do not ask again: section 8 of `00-coordinator.md`, and the table in section 1. **Every machine goes off at its own power
+switch, whatever it interrupts** (owner, 12-26). Footsteps do not press soil for now.
 Always needs a yes: merge, push, export or lay, a Turing compile, deleting, anything that restarts the house.
 
 ## 8. Still running
@@ -280,6 +368,7 @@ Nothing. No server, no background process, no remote job.
 > in `claude/house-next-lay` with `checkout_merge`, then the default branch. The folders under `checkouts\17\` belong to the
 > Claude session: look there for uncommitted work only (there was none), do not work in them. Then tell me what the running
 > house has of this lane, and start at the first step of section 6 that is not marked done. Do not lay, push, merge into the
-> main line, delete, restart the house or start a Turing compile without a yes. After each commit bring sections 2, 5 and 6 of
+> main line, delete, restart the house or start a Turing compile without a yes. Every machine gets a power switch that really
+> switches it off, whatever that interrupts: being able to break the game is part of the game. After each commit bring sections 2, 5 and 6 of
 > `grounds-power-dyno.md` up to date. Say of each thing exactly how far it got: committed, test passed, running in the house, or
 > played.

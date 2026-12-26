@@ -3,7 +3,7 @@
 Written 2026-12-25, evening, by the session that did this work. Times are local unless marked UTC. "Checked today"
 means a command was run on 2026-12-25 and its output read. "By reading" means nobody ran it.
 
-**The one thing to know first: `c0485bdd0` is the commit to take.** It is `763ae2e23` with `main` (`785f14616`) merged in. I
+**The one thing to know first: `c0485bdd0` is the commit to take, and it is on `main` since 2026-12-25 (`1e7c6585b`).** It is `763ae2e23` with `main` (`785f14616`) merged in. I
 call it safe to merge into `main`: nothing that is right on `main` was found wrong or refused on it. That was checked in part,
 not in full; section 2 gives the counts and what was not run again. Nothing before `763ae2e23` is safe.
 

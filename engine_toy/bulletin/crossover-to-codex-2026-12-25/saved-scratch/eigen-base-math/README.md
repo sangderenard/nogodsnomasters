@@ -10,3 +10,4 @@ checkout claude__eigen-engine: change both before use.
 - old.cpp, old.bat: a stand-in for a processor older than the build. gcc/: the kernels under GCC in WSL.
 - fft/ff.cpp, cc.cpp: Eigen's FFT against fft_cffi.dll by the row's call, and complex to complex.
 - dual-ir-to-nodus-rows-proposal.md: the proposal for the second task.
+- race.cpp, race.bat: 22 threads looking up, adding, replacing and destroying the same tensors (`race.exe 7`, `race.exe 7 small`). few.cpp: large F64 calls, repeated.
