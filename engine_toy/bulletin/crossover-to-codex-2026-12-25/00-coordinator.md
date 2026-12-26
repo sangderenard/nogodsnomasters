@@ -318,7 +318,8 @@ who still names each.
 - **Known failing, not by the last night's work:** turing `test_tensor_element_read` (its `_int` test), `test_aggregate_call_identity` 2, `test_live_tiles` 1,
   precision pipeline 6, `test_ssa_glsl_compute_backend` 6 errors, `test_fused_program_python_backend` 1, several in `test_dual_ir_math`.
 - **Files in the main folders that belong to someone else's unfinished work** and were left alone: in turing `examples/meowdoku/marble_photo.py`,
-  `web/marble_lens_controls.js`, `web/marble_photo.js` and their two tests; in the workspace `engine_toy/camera_exposure_card.py` and `engine_toy/artifacts/`;
+  `web/marble_lens_controls.js`, `web/marble_photo.js` and their two tests; in spectral-analyzer
+  `camera_designer/marble_preview_worker.py`, `studio_t5_scene.py` and `tests/test_studio_native_emitters.py` (edited 2026-12-26, 01:43 to 01:55, not by me); in the workspace `engine_toy/camera_exposure_card.py` and `engine_toy/artifacts/`;
   in nodus the untracked `_nodus_*`, `dyno_cell_chip.py`, `artifacts/`, `repo-cache/`.
 - **Branches.** The workers' branches are deleted, here and on GitHub, except four that a rule of the Turing repository on GitHub protects:
   `claude/class-field-two-views`, `claude/house-next-lay`, `claude/row-compiler-gaps`, `codex/browser-live-shader`. Their content is in `main`; only the
