@@ -61,6 +61,7 @@ import math
 import numpy as np
 
 from assembly_ports import PartPort
+from armature import ElectricLinearActuator, ServoMotor
 from machines import Machine, MachineLine, MachinePart
 
 #: the Studio's default length unit, marble_fixture_sizes.js unitMm=304.8
@@ -367,6 +368,18 @@ def gimbal_mount(seat_radius_m: float = 0.5 * KIT["gm100_optic_d"][0],
     m = _machine("gimbal-mount", "Gimbal mount",
                  "Yaw turntable, fork and pitch ring. The ring bore seats an optic or a "
                  "housing on the optical axis; pitch is about X through the seat centre.")
+    m.medium = "electric"
+    m.power = "shore-supplied"
+    yaw_motor = ServoMotor(identity="gimbal-yaw-motor", continuous_torque_nm=0.005,
+                           peak_torque_nm=0.015, rated_rpm=600.0,
+                           gear_ratio=50.0, gear_efficiency=0.70,
+                           torque_constant_nm_a=0.005,
+                           back_emf_v_s_rad=0.005)
+    pitch_motor = ServoMotor(identity="gimbal-pitch-motor", continuous_torque_nm=0.005,
+                             peak_torque_nm=0.015, rated_rpm=600.0,
+                             gear_ratio=50.0, gear_efficiency=0.70,
+                             torque_constant_nm_a=0.005,
+                             back_emf_v_s_rad=0.005)
     plate = MachinePart("light_table.gimbal.plate", "structural-member",
                         (0.0, plate_half[1], 0.0), plate_half,
                         mass_kg=_box_mass(plate_half, ALUMINIUM_KG_M3),
@@ -384,9 +397,10 @@ def gimbal_mount(seat_radius_m: float = 0.5 * KIT["gm100_optic_d"][0],
                         (0.0, table_y, 0.0), (table_r, 0.5 * table_len, table_r),
                         mass_kg=_drum_mass(table_r, table_len, ALUMINIUM_KG_M3),
                         material=BENCH_MATERIAL, part_role="bearing",
+                        actuator=yaw_motor,
                         attributes={"shape": "drum", "drum_axis": list(UP),
                                     "drum_radius_m": table_r, "drum_length_m": table_len,
-                                    "motion_group": "yaw"})
+                                    "motion_group": "yaw", "travel_deg": [-180.0, 180.0]})
     _port(table, "yaw", "structural-mount", (0.0, 2.0 * plate_half[1], 0.0), DOWN, table_r,
           joint="pinned-clevis", joint_axis=UP, role="yaw-axis")
     bridge = MachinePart("light_table.gimbal.fork_bridge", "structural-member",
@@ -401,9 +415,11 @@ def gimbal_mount(seat_radius_m: float = 0.5 * KIT["gm100_optic_d"][0],
                        (ring_outer, ring_outer, 0.5 * thick),
                        mass_kg=_annulus_mass(ring_outer, seat, thick, ALUMINIUM_KG_M3),
                        material=BENCH_MATERIAL, part_role="structure",
+                       actuator=pitch_motor,
                        attributes={"shape": "annulus", "annulus_axis": list(AXIS),
                                    "outer_radius_m": ring_outer, "inner_radius_m": seat,
                                    "thickness_m": thick, "motion_group": "pitch",
+                                   "travel_deg": [-90.0, 90.0],
                                    "optical_axis": list(AXIS)})
     _port(ring, "seat", "payload-seat", (0.0, pitch_y, 0.0), AXIS, seat, role="payload-seat")
     # the bore's rim is the edge the beam diffracts on, the whole ring thickness deep
@@ -490,6 +506,8 @@ def post_mount(post_top_m: float = 3.0 * INCH) -> Machine:
     m = _machine("post-mount", "Post mount (BA1 base, PH2 holder, Ø1/2\" post)",
                  "Bolt the base to the table grid; set the post so the fixture's beam is at "
                  "the experiment's beam height.")
+    m.medium = "electric"
+    m.power = "shore-supplied"
     # BA1 is 1" x 3": its long side across the beam (X)
     base_half = (0.5 * bz, 0.5 * bt, 0.5 * bx)
     base = MachinePart("light_table.post_mount.base", "structural-member",
@@ -517,16 +535,20 @@ def post_mount(post_top_m: float = 3.0 * INCH) -> Machine:
     # body; travel keeps its lower end above the base and at least 5 mm held.
     post_bottom = bt + 0.5 * holder_h
     post_len = top - post_bottom
+    travel_low = max(holder_top + 0.005 - top, -0.5 * holder_h)
+    travel_high = 0.5 * holder_h - 0.005
+    actuator = ElectricLinearActuator(
+        identity="post-screw", stroke_m=travel_high - travel_low,
+        lead_m=0.002, motor_torque_nm=0.01, motor_rated_rpm=600.0,
+        screw_kind="acme", position_m=-travel_low)
     post = MachinePart("light_table.post_mount.post", "structural-member",
                        (0.0, post_bottom + 0.5 * post_len, 0.0), (post_r, 0.5 * post_len, post_r),
                        mass_kg=_drum_mass(post_r, post_len, STEEL_KG_M3),
-                       material=BENCH_MATERIAL, part_role="structure",
+                       material=BENCH_MATERIAL, part_role="structure", actuator=actuator,
                        attributes={"shape": "drum", "drum_axis": list(UP),
                                    "drum_radius_m": post_r, "drum_length_m": post_len,
                                    "motion_group": "height",
-                                   "travel_m": [max(holder_top + 0.005 - top,
-                                                     -0.5 * holder_h),
-                                                0.5 * holder_h - 0.005]})
+                                   "travel_m": [travel_low, travel_high]})
     _port(post, "slide", "structural-mount", (0.0, holder_top, 0.0), DOWN,
           post_r, joint="single-axis-slider", joint_axis=UP, role="height-axis")
     _port(post, "fixture", "structural-mount", (0.0, top, 0.0), UP, post_r,
