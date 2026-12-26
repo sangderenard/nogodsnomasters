@@ -263,6 +263,9 @@ who still names each.
   number a cell; walls pack it first, then wheels. The old wall dig banks stay until packing works **and** the owner has
   seen it.
 - Lab: service pit with a 4WD dyno, one drum under each axle, concrete floor on steel; dyno desk in the small office.
+- Every machine gets a power switch that really switches it off, the 19 that make the picture and carry the players too: "items
+  should not be made to not have power switches just because it would interrupt, part of the entire game is to have the ability to
+  break it". Ten more were done tonight; those 19 are next in grounds-power-dyno.
 - One neural player on by default, the others off at the power board's rocker, their bodies left standing.
 - Studio: softboxes parallel to the table; cameras on real tripods with geared heads, panoramic mount, lens clamp and
   wedge plate; lights on 5/8 inch studs with 1/4 and 3/8 threads and angle brackets; a larger stud only where the load
@@ -295,6 +298,7 @@ who still names each.
 - `speaktome` in the main folder is behind GitHub, because an old, empty `F:\nogodsnomasters\speaktome\.git\index.lock` (2026-12-22)
   stops Git there. The merge was made without the folder. When the owner agrees, delete that file and run `git merge --ff-only
   origin/nogodsnomasters`; the untracked reports in the folder are the same as GitHub's and may have to be moved aside for it.
+- `engine_toy/bulletin/continuations-2026-12-24/saved-scratch/` (92 MB, mostly Python's own programs) is on this PC only, on purpose.
 - About 80 older branches, most of them Turing's and from before 2026-12-19, exist only on this PC. Nobody has gone through them.
 
 ### Questions the owner has not answered
@@ -302,8 +306,7 @@ who still names each.
 1. Travel through the panoramas: should players hop, move smoothly, or watch finished films? I recommend smooth, with hopping first.
 2. Does the house get a SpeakToMe account of its own for the Dungeon Master? I recommend yes.
 3. Should a wall on its way back in stop at its built place first? I recommend yes.
-4. Pushed soil: a heap, or only a count? I recommend a heap. A raised platform in the service bay? I recommend yes. Rockers on the
-   remaining 19 picture and player machines? I recommend no.
+4. Pushed soil: a heap, or only a count? I recommend a heap. A raised platform in the service bay? I recommend yes.
 5. After the tuner's results: may it tune a clone of the house? Never the live house before that.
 
 ## 10. Where each conversation's record is

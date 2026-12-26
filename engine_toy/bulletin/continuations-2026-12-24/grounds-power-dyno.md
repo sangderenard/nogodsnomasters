@@ -292,6 +292,7 @@ page those are "committed; not checked".
 - **Why not done:** "those boards have no supply to switch".
 - **Is that a reason?** No blocker: it was not done. The house has a power machine and `wire_mains`; a board with a
   rocker can be given the supply and a switched latch. A rocker that switches nothing is a decoration.
+- **Owner's rule, 2026-12-26 (UTC):** "items should not be made to not have power switches just because it would interrupt, part of the entire game is to have the ability to break it". So all of them, the machines that make the picture and carry the players too.
 - **Done means:** a list of every machine with a `power_switch` part, each pressed in the laid house, each going off and
   coming back.
 - **First step:** enumerate the placements that have a `face_control` of machine `power` in the package, and match each to
