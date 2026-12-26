@@ -20,7 +20,7 @@ from house_parts import (
 )
 from in_wall_parts import BOX_HEIGHT, BOX_WIDTH, in_wall_branch
 from light_modifiers import hung_head, softbox
-from light_table_parts import _machine, tripod_light_stand
+from light_table_parts import _machine
 from light_table_scene import Placement, compose, yaw
 from modular_assembly import AssembledMachine
 from power_room_parts import (
@@ -28,6 +28,7 @@ from power_room_parts import (
     power_room,
 )
 from room_parts import _box
+from studio_mounts import on_stand, on_tripod
 from studio_service_parts import install_services, photo_cords
 from studio_room_parts import (
     DARK_BACK, DARK_DEPTH, DARK_FRONT, DARK_WIDTH, LANDING_WIDTH, dark_studio, fixture_source,
@@ -236,41 +237,44 @@ STUDIO_SETS = {
     "close": {"stage":(3.12,1.60),"camera":(3.12,3.29),"oblique":(4.39,2.94,44),
               "key_left":(1.19,2.26,109),"key_right":(5.08,2.26,-109),"fill":(4.85,1.10,-54),
               "kicker_left":(1.61,.57,66),"kicker_right":(4.60,.57,-66),
-              "background":(1.45,1.27,133,11),"background_mast":.94,"background_y":1.135,
+              "background":(1.45,1.27,133,11),"background_y":1.135,
               "sweep":(1.70,4.50),"sweep_run":1.56,"overhead":.16,
               "key_tilt":-13,"key_flood":.57,"flash_stops":-2,"key_y":1.963},
     "open": {"stage":(3.12,4.46),"camera":(3.12,7.96),"oblique":(4.99,6.40,44),
              "key_left":(1.60,7.72,155),"key_right":(4.64,7.72,-155),"fill":(1.10,6.60,137),
              "kicker_left":(1.17,2.51,45),"kicker_right":(5.07,2.51,-45),
-             "background":(3.12,2.56,180,29),"background_mast":.32,"background_y":.515,
+             "background":(3.12,2.56,180,29),"background_y":.515,
              "sweep":(1.345,4.895),"sweep_run":3.95,"overhead":.16,
              "key_tilt":-13,"key_flood":.20,"flash_stops":-1,"key_y":2.10},
 }
 
 # The set's movable equipment, by placement names.  A stand is two units: "<unit>"
-# is its legs, "<unit>_head" the mast and everything the mast carries.  The stage,
+# is its legs, "<unit>_head" the mast and everything the mast carries: a lamp with its
+# tilting bracket, a camera with its geared head and panoramic mount.  The stage,
 # its underlight and the underlight's cradle are one unit.
 # unit: (stand, carried, (placement, part) whose centre is the face)
 STUDIO_STANDS = {
-    "camera": ("camera_tripod", ("studio_camera",), ("studio_camera", ".front_glass")),
-    "oblique": ("oblique_tripod", ("oblique_camera",), ("oblique_camera", ".front_glass")),
-    "key_left": ("key_left_stand", ("key_left",), ("key_left", "fresnel.lens")),
-    "key_right": ("key_right_stand", ("key_right",), ("key_right", "fresnel.lens")),
-    "fill": ("fill_stand", ("fill_head", "fill_modifier"), ("fill_modifier", ".front_diffuser")),
-    "kicker_left": ("kicker_left_stand", ("kicker_left",), ("kicker_left", ".front_diffuser")),
-    "kicker_right": ("kicker_right_stand", ("kicker_right",), ("kicker_right", ".front_diffuser")),
-    "background": ("background_stand", ("background",), ("background", "fresnel.lens")),
+    "camera": ("camera_tripod", ("camera_geared_head", "camera_panorama", "camera_plate", "studio_camera"), ("studio_camera", ".front_glass")),
+    "oblique": ("oblique_tripod", ("oblique_geared_head", "oblique_panorama", "oblique_plate", "oblique_camera"), ("oblique_camera", ".front_glass")),
+    "key_left": ("key_left_stand", ("key_left_bracket", "key_left"), ("key_left", "fresnel.lens")),
+    "key_right": ("key_right_stand", ("key_right_bracket", "key_right"), ("key_right", "fresnel.lens")),
+    "fill": ("fill_stand", ("fill_bracket", "fill_head", "fill_modifier"), ("fill_modifier", ".front_diffuser")),
+    "kicker_left": ("kicker_left_stand", ("kicker_left_bracket", "kicker_left"), ("kicker_left", ".front_diffuser")),
+    "kicker_right": ("kicker_right_stand", ("kicker_right_bracket", "kicker_right"), ("kicker_right", ".front_diffuser")),
+    "background": ("background_stand", ("background_bracket", "background"), ("background", "fresnel.lens")),
 }
 STUDIO_STAGE = ("product_stage", "underlight", "underlight_support")
 STUDIO_STAGE_FOOT = ("underlight_support", "underlight-stand.base")
 STUDIO_STAND_FOOT = "light_table.tripod.hub"
-STUDIO_MAST = ("light_table.tripod.mast", "light_table.tripod.mast_top")
+STUDIO_MAST = ("light_table.tripod.mast", "light_table.tripod.mast_top", "light_table.tripod.column_tail",
+               "light_table.tripod.column_screw")
 
 
 def studio_units(graph, room="photo_studio/"):
     """Each movable unit of the set as it stands in `graph`: its parts, its as-built
-    point (a foot on the floor, or a head's face) and its bearing, atan2(x, z) in
-    degrees from the foot to the face.  No set, no units."""
+    point (the floor under a stand's pole, or a head's face) and its bearing, atan2(x, z)
+    in degrees from the foot to the face, or along the lens of a camera whose pupil is
+    over the foot.  No set, no units."""
     nodes = [(n["identity"][len(room):], n) for n in graph["nodes"] if n["identity"].startswith(room)]
     if not nodes:
         return []
@@ -294,9 +298,15 @@ def studio_units(graph, room="photo_studio/"):
         mast = {f"{stand}/{part}" for part in STUDIO_MAST}
         legs = [p for p in parts if p.split("/")[0] == stand and p not in mast]
         head = [p for p in parts if p.split("/")[0] in carried or p in mast]
-        at = foot(one(stand, STUDIO_STAND_FOOT))
-        front = [float(v) for v in one(*face)["reference_position"]]
-        bearing = round(math.degrees(math.atan2(front[0] - at[0], front[2] - at[2])), 3)
+        pole = one(stand, STUDIO_STAND_FOOT)["reference_position"]
+        ground = min(foot(n)[1] for part, n in nodes if part.startswith(f"{stand}/light_table.tripod.foot_"))
+        at = [float(pole[0]), ground, float(pole[2])]
+        glass = one(*face)
+        front = [float(v) for v in glass["reference_position"]]
+        out = [front[0] - at[0], front[2] - at[2]]
+        if math.hypot(*out) < .005:
+            out = [glass["lathe_axis"][0], glass["lathe_axis"][2]]
+        bearing = round(math.degrees(math.atan2(*out)), 3)
         result.append(unit(name, legs, at, bearing))
         result.append(unit(name + "_head", head, front, bearing))
     return result
@@ -381,13 +391,15 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
     camera_x,camera_z = stand["camera"]
     oblique_x,oblique_z,oblique_yaw = stand["oblique"]
     stops = stand["flash_stops"]
+    camera, oblique = studio_camera_head(), studio_camera_head()
     placements = [
         Placement("shell", shell, (0,0,0)),
         Placement("product_stage", product_stage(), (stage_x,0,stage_z)),
-        Placement("camera_tripod",tripod_light_stand(mast_height_m=1.27,unit_m=.18),(camera_x,0,camera_z)),
-        Placement("studio_camera",studio_camera_head(),(camera_x,1.397,camera_z)),
-        Placement("oblique_tripod",tripod_light_stand(mast_height_m=1.46,unit_m=.18),(oblique_x,0,oblique_z)),
-        Placement("oblique_camera",studio_camera_head(),(oblique_x,1.587,oblique_z),yaw(math.radians(oblique_yaw))),
+        *on_tripod("camera",camera,(camera_x,1.397,camera_z),None),
+        Placement("studio_camera",camera,(camera_x,1.397,camera_z)),
+        # its legs turned so that none reaches into the way through to the office door
+        *on_tripod("oblique",oblique,(oblique_x,1.587,oblique_z),yaw(math.radians(oblique_yaw)),leg_deg=60.),
+        Placement("oblique_camera",oblique,(oblique_x,1.587,oblique_z),yaw(math.radians(oblique_yaw))),
         Placement("branch_receptacle", in_wall_branch(separation=box_spacing), (box_x,outlet_height,0)),
         Placement("ceiling_fixture", fixture_source(hung_head(modifier="softbox", studio_light=6, power_stops=-1.0,
                                                               size=(1.50,.96), grid_cell=.09, depth=.34),
@@ -405,14 +417,15 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
         x, z, angle = stand[name]
         fixture = fixture_source(fresnel(tilt_deg=stand["key_tilt"], flood=stand["key_flood"]), name,
                                  profile="tungsten_3200k", power=1., cone=(.99,.82), full=16., level=1/2)
-        placements.extend((Placement(f"{name}_stand", tripod_light_stand(mast_height_m=key_y-.193,unit_m=.27),
-                                     (x,0,z)), Placement(name, fixture, (x,key_y,z), yaw(math.radians(angle)))))
+        rotation = yaw(math.radians(angle))
+        placements.extend((*on_stand(name, fixture, (x,key_y,z), rotation), Placement(name, fixture, (x,key_y,z), rotation)))
     fill_x, fill_z, fill_yaw = stand["fill"]
     monolight_at = (fill_x,1.62,fill_z)
     rotation = yaw(math.radians(fill_yaw))
+    fill = monolight(studio_light=8,power_stops=stops)
     placements.extend((
-        Placement("fill_stand", tripod_light_stand(mast_height_m=1.46,unit_m=.24), (fill_x,0,fill_z)),
-        Placement("fill_head", monolight(studio_light=8,power_stops=stops), monolight_at, rotation),
+        *on_stand("fill", fill, monolight_at, rotation),
+        Placement("fill_head", fill, monolight_at, rotation),
         Placement("fill_modifier", fixture_source(softbox(size=(.75,.52),depth=.24,grid_cell=.095,studio_light=8),
                                                   "fill", profile="xenon_flash", power=.5, cone=(.93,.48), full=1.2, level=1/4),
                   monolight_at, rotation),
@@ -420,13 +433,14 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
     for name, channel in (("kicker_left",2),("kicker_right",3)):
         x, z, angle = stand[name]
         placements.extend(studio_flash(name,channel,(x,1.72,z),yaw(math.radians(angle)),
-                                       size=(.34,.81),depth=.25,power=.22,stand=1.55,power_stops=stops,
+                                       size=(.34,.81),depth=.25,power=.22,stand=True,power_stops=stops,
                                        full=.6, level=1/4))
     spot_x, spot_z, spot_yaw, spot_tilt = stand["background"]
     spot = fixture_source(fresnel(tilt_deg=spot_tilt,flood=.32),"background",profile="tungsten_2800k",power=.33,cone=(.99,.82),
                           full=16.,level=1/2)
-    placements.extend((Placement("background_stand",tripod_light_stand(mast_height_m=stand["background_mast"],unit_m=.21),(spot_x,0,spot_z)),
-                       Placement("background",spot,(spot_x,stand["background_y"],spot_z),yaw(math.radians(spot_yaw)))))
+    spot_at, rotation = (spot_x,stand["background_y"],spot_z), yaw(math.radians(spot_yaw))
+    placements.extend((*on_stand("background", spot, spot_at, rotation, spread_m=.30),
+                       Placement("background",spot,spot_at,rotation)))
     up = ((1,0,0),(0,0,1),(0,-1,0))
     placements.extend(studio_flash("underlight",10,(stage_x,.34,stage_z),up,size=(1.98,1.02),depth=.42,power=.22,full=.16,level=1/8))
     pedestal = _machine("underlight-stand","Under-table light cradle","Short support below the glazing.")

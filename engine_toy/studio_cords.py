@@ -173,9 +173,10 @@ def install_cords(document):
                 hub = np.asarray(nodes[f"{stand}/light_table.tripod.hub"]["reference_position"], float)
                 top = float(nodes[f"{stand}/light_table.tripod.mast_top"]["reference_position"][1])
                 mast, = (e for e in document["edges"] if e["identity"] == f"{stand}/light_table.tripod.mast")
+                thick = max(mast["radius"], nodes[f"{stand}/light_table.tripod.hub"].get("column_radius_m", 0.))
                 yaw = np.radians(units[unit]["yaw_deg"])
                 behind = -np.array((np.sin(yaw), 0., np.cos(yaw)))
-                beside = np.array((hub[0], 0., hub[2])) + behind * (mast["radius"] + RADIUS + .001)
+                beside = np.array((hub[0], 0., hub[2])) + behind * (thick + RADIUS + .001)
                 high = min(leaves[1] - .12, top - .02)
                 foot = np.array((hub[0], lie, hub[2])) + behind * FOOT_OUT
                 if high - floor < .1:           # a low stand: its end hangs a hand off the floor already
