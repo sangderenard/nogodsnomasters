@@ -196,6 +196,10 @@ row ... where it's apropriate." I read `src`, `include` and `module_library/sour
 - **Most of the house's math is in compiled Turing programs**, not in loops of its rows. This list cannot speed those up; item 5 is
   the way there.
 
+**Done since (coordinator, 22:40): entries 1 and 2**, nodus `9bd9192`, `house/display_curve.h`. The headers were not needed: the rows call
+`nodus_tensor_scalar(POW)`, which runs on Eigen. A monitor's picture 13.2 to 6.1 ms; 17 of 10.5 million bytes 1 of 255 apart
+(`tests/display_curve_test.cpp`). Not laid yet. Start at entry 3.
+
 The order is my estimate. The house was not running, so I have no time per row from it. The times are of the loop alone, copied into a
 small program, best of many runs on the Ryzen 9 7900X. No row includes Eigen today, and I did not check how a row's build would find
 its headers: **settle that before entry 1**.

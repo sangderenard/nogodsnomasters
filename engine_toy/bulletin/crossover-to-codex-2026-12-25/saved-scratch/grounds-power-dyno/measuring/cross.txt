@@ -1,0 +1,8 @@
+{'camera_tripod': 27, 'oblique_tripod': 27, 'key_left_stand': 24, 'key_right_stand': 24, 'fill_stand': 24, 'kicker_left_stand': 24, 'kicker_right_stand': 24, 'background_stand': 15, 'camera_geared_head': 21, 'camera_panorama': 29, 'camera_plate': 4, 'studio_camera': 14, 'oblique_geared_head': 21, 'oblique_panorama': 29, 'oblique_plate': 4, 'oblique_camera': 14, 'key_left_bracket': 13, 'key_left': 29, 'key_right_bracket': 13, 'key_right': 29, 'fill_bracket': 13, 'fill_head': 36, 'fill_modifier': 29, 'kicker_left': 67, 'kicker_left_bracket': 13, 'kicker_right': 67, 'kicker_right_bracket': 13, 'background_bracket': 13, 'background': 29}
+fill_head_monolight-8_reflector x fill_modifier_softbox-rect-75x52 [103.5 141.6  96.5] overlap [116.7 148.  111.7]
+fill_head_monolight-8_reflector x fill_modifier_softbox-rect-75x52_side_0 [ 4.2 73.5 15.4] overlap [ 18.5 186.   80.2]
+fill_head_monolight-8_reflector x fill_modifier_softbox-rect-75x52_side_1 [87.9 39.7 84. ] overlap [184.8  51.1 182.8]
+fill_head_monolight-8_reflector x fill_modifier_softbox-rect-75x52_side_2 [15.6 73.5  3.2] overlap [ 77.8 186.   20.2]
+fill_head_monolight-8_reflector x fill_modifier_softbox-rect-75x52_side_3 [87.9 39.7 84. ] overlap [184.8  51.1 182.8]
+fill_head_monolight-8_dome x fill_modifier_softbox-rect-75x52_side_1 [23.8  3.1 22.2] overlap [104.    3.1 103.8]
+fill_head_monolight-8_dome x fill_modifier_softbox-rect-75x52_side_3 [23.8  3.1 22.2] overlap [104.    3.1 103.8]

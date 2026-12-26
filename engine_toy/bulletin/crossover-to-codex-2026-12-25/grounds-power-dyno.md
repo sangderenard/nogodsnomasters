@@ -12,6 +12,8 @@ Claude branch, checkout or scratch folder is needed, and the session that wrote 
 | `test-graph/` | the test programs, for any checkout (section 4). **Use these** |
 | `hotbar-run/`, `visitor-run/`, `rocker-run/`, `wall-run/` | outputs and pictures of my runs, with the programs as they were then. Those old programs name folders that will be gone: do not run them |
 | `notes/` | soil packing design, dig banks with their table, floor edges, lay checklist. They name branches as they were then; all of that is merged |
+| `notes/kits-cloning-and-buds-owners-decisions.md` | **the owner's decisions on kits, cloning, roots and budding**, in their words; written down nowhere else in the repositories |
+| `measuring/` | small scripts behind the studio stand checks and the page without a house |
 | `room-edit-chip/` | the Room edit card's compiled chip, 0.4 MB (section 3) |
 | `rockers.py`, `rocker_tables.py`, `control_parts.py` | count the rear switches, their tables, the controls in a laid package |
 
@@ -79,6 +81,7 @@ code]:
   - Sending the part it needs: kits (`nodus/src/headless/nodus_headless_kits.inl`) already lay a group of tables in another Nodus
     over an open link, **by order, after the link stands**. New would be that the handshake offers this one kit by itself, so any
     Nodus that connects can hold the text game. It must be self-contained: the map, the verbs and the navigators' places.
+- Read `notes/kits-cloning-and-buds-owners-decisions.md` (saved) before touching kits, copies or how they are drawn.
 - **Kits and buds are two things (owner, 12-26):** "can't a kit get fully installed from the root, while a bud shows a unique personal
   connection, that is already the difference". An earlier version of this note called a bud "a kit"; that was wrong. Read in the code:
 

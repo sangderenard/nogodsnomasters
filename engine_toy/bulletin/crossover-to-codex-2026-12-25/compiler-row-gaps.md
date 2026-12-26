@@ -6,6 +6,9 @@ means a command was run on 2026-12-25 and its output read. "By reading" means no
 **The one thing to know first: everything is on Turing `main`.** You need no other branch, no folder of ours and nothing
 outside `main` and this crossover folder. Two parts on `main` are **unfinished**: reading a returned dict by key, and two views of one class
 field. Section 3 says what each still gets wrong. Neither has had the check set or the test files run on it.
+(Coordinator, 22:40: both are on `main` now, `17bd579fb` and `f866a75b1`, with the unmarked test file. Run on them: the class-field file and
+`test_class_record_identity` 12 of 12 and 26 of 26; `test_ir_sequence_tables` fails only on names in your list of known failures. Ten more older
+branches came in after them; `leftover-work.md` lists them.)
 
 In one paragraph: Nodus (the graph program) has rows written in Python. The Turing compiler should turn them into native
 libraries, and stops on most of them. This task repairs the compiler where it stops. The first part, objects made from

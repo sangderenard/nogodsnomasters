@@ -34,8 +34,8 @@ This is the tree as it stands. Make the same one, with the same names, one conve
 ```text
 coordinator                    (this page; replaces the main session)
 ├── grounds-power-dyno         House: rooms, soil, power, dyno, inventory, studio stands
-├── gnn-timing                 Timing tuner from first principles (QUARANTINED)
-│   └── eigen-base-math        Nodus's base math on Eigen (branch grew out of gnn-timing's)
+├── gnn-timing                 Timing tuner from first principles
+│   └── eigen-base-math        Nodus's base math on Eigen
 ├── compiler-row-gaps          Turing compiler: objects, bytes, dicts for rows
 ├── chip-rows-turing           Python rows as cached native builds (waits on compiler-row-gaps)
 ├── modal-worker               Nodus on Modal; path maps and panoramas
@@ -60,26 +60,25 @@ How to make it:
    for it. python-callout-link needs a conversation only for its one measurement.
 5. Lanes report to the coordinator. Only the coordinator merges, builds the shared core, lays and restarts the house.
 
-**Before the first Codex edit**: no Claude session may still be working on the same branch. Look at section 9, then check
-for yourself: `git -C <checkout> status --short` in each lane's checkout, and ask the owner whether the Claude sessions
-are stopped. Two writers on one branch is the one accident this changeover can cause.
+**No Claude session comes back to any of this.** The owner: "you don't have a branch anymore, nobody has a branch ... YOU ARE TO LEAVE A JOB
+THAT IS READY TO OCCUPY". Every lane starts from the default branches. Where an old quotation or table in a lane's document names a
+`claude/...` branch, that is history.
 
-## 3. Taking over a branch: the checkout system
+## 3. Working folders: the checkout system
 
 Working folders for branches are made by the SpeakToMe checkout system, never by hand and never with `git worktree add`.
 This rule is the owner's and has no exceptions. Codex has the tools already: the `speaktome` MCP server in
-`~/.codex/config.toml`, signed in as **operator-codex**.
+`~/.codex/config.toml`, signed in as **operator-codex** (account 18).
 
-A branch belongs to the account that opened it. All of ours belong to operator-claude (account 17), so operator-codex
-(account 18) is refused if it opens `claude/...` itself. Instead, per repository the lane uses:
+Per repository a lane uses:
 
-1. `checkout_open` with the repository and a new branch `codex/<lane>`;
-2. `checkout_merge` with `from` = the lane's `claude/...` branch. This is allowed for any registered branch of that
-   repository, and brings in every commit;
-3. work, `checkout_commit`; the folder is `F:\nogodsnomasters\srv\state\content\checkouts\18\<repository>\codex__<lane>`.
+1. `checkout_open` with the repository and a new branch `codex/<lane>`. It starts from the default branch on GitHub, which holds everything.
+   There is nothing to merge first;
+2. work, `checkout_commit`; the folder is `F:\nogodsnomasters\srv\state\content\checkouts\18\<repository>\codex__<lane>`;
+3. finished work goes back to the default branch through the coordinator, so that no branch grows old again.
 
-If `checkout_merge` asks for a Git author identity, declare operator-codex's own with `reviews_identity_set`. Never call
-`reviews_submit` unless the owner asks for a review.
+If a Git author identity is asked for, declare operator-codex's own with `reviews_identity_set`. Never call `reviews_submit` unless the
+owner asks for a review.
 
 The coordinator's own three folders are the main working copies, not checkouts:
 
@@ -112,7 +111,8 @@ in an elevated shell.
 - edit generated files, saved canvases or compiled products by hand;
 - put game names into link, kit or work-sharing code: "linking is strictly to be clean base level nodus";
 - let the public page change anything: it reads everything and edits nothing;
-- run the timing tuner on the live house (quarantined, section 6).
+- start the timing tuner on the house in a form that tries settings on the running house itself. Trying them on a copy is its normal
+  round and needs no permission (the owner, 2026-12-25); `gnn-timing.md` says which form can do that.
 
 **How the owner wants to be answered.** Plain words, short, no invented jargon. Say exactly how far each thing got:
 committed, test passed, running on the public site, or actually played. A thing not done is reported as not done, with
@@ -145,6 +145,9 @@ Scripts I used are in `tools/` here, cleaned of my scratch paths. Run them in Gi
 - `export` is needed when `engine_toy`'s rooms, machines or studio changed. Without it, only the package is made again.
 - `same` lays the package that is there. A stage of the lay is taken from the last lay only while the sources of every row it
   names are the same (`7df7e6b`).
+- Building a Python row by hand (`nodus_row_build <row>.pyabi`) needs the `PYTHONPATH` of `tools/export-env.sh`. Without it the row's helper
+  modules are not found, the compiler refuses with "a Ret in block entry returns none", and the builder **keeps** that answer: later runs say
+  "stays Python" without trying. Remove the newest `...-python` folder of that row under `module_library/products/python_rows/products`.
 - **The running house holds `nodus_headless.dll` open**, so the core and every test linked to it can only be built while the
   house is stopped. A build that fails with LNK1104 leaves the *old* test programs behind, and those then "pass".
 - After the house has fused itself, the original tables sleep and the counts on their cables stand still. Take the unit apart
@@ -195,26 +198,27 @@ than the 90 s I gave it.
 
 ## 6. The lanes at a glance
 
-State when this was written; each lane's own document is newer where they differ.
+Everything is merged; no lane has a branch of its own. Each lane's document is newer where they differ.
 
-| Lane | Branches | Merged? | Next |
-|---|---|---|---|
-| grounds-power-dyno | `claude/house-next-lay` in workspace, nodus, turing | all of it: stands and tripods, hotbar, browser belt, rear rockers `bf45299` | lay it; look at it; then the rest of its document |
-| gnn-timing | nodus `claude/timing-withdraws` | **no, quarantined**; on GitHub under its own name | mock networks, a clone and live turns are done on test graphs, never on the house. First bring the branch level: it conflicts with the main line in `tensor_math.cpp`, where the main line's file is right. Then the owner decides about a clone of the house |
-| eigen-base-math | nodus `claude/eigen-engine`, `claude/tensor-store-lookups` | yes | the ARM check on Oracle, `tools/linux/check_tensor_math.sh`, before Oracle gets the new Nodus |
-| compiler-row-gaps | turing `claude/row-compiler-gaps` | `c0485bdd0`, on a partial check (its section 2) | rerun the 9 test files that were not run on the merge; then the two saved patches |
-| chip-rows-turing | nodus `claude/python-row-order`, turing `claude/class-field-two-views` | yes (`abf47383`, `d2e8c316d`) | 12 rows still Python, waiting on the compiler |
-| modal-worker | nodus `claude/modal-worker` | yes | path map viewer: talk with the owner first |
-| tensor-levels | nodus `claude/tensor-library-levels` | yes (`adc3f3a`) | see it under real stress in the house; pixel precision |
-| fast-base-shader | `claude/phong-shader-selector` in four repositories | yes (`9aa4544`); spectral's `3073878` is a double of `efd7109`, do not merge it | look at the live lamps' shadows in the house; faceplate |
-| python-callout-link | workspace `claude/python-callout-static-link`, turing `claude/python-callout-fixes` | yes | Oracle ARM call-out timing |
-| chicken-coop | none yet: uncommitted files in the three main folders | no | `chicken-coop-guidance.md` |
+| Lane | State | Next |
+|---|---|---|
+| grounds-power-dyno | merged: stands and tripods, hotbar, browser belt, ten rear rockers | lay it; look at it; then the rest of its document |
+| gnn-timing | merged on the owner's word; its last piece, the tuner as an instance that dials in, takes the whole kit and tunes a child, was being finished at 22:20 | what its document says |
+| eigen-base-math | merged; screen brightness on Eigen too | its list of loops from entry 3; the ARM check `tools/linux/check_tensor_math.sh` before Oracle gets the new Nodus |
+| compiler-row-gaps | merged, two repairs unfinished | find out what `main` does now with all of tonight's merges |
+| chip-rows-turing | merged | 12 rows still Python, waiting on the compiler |
+| modal-worker | merged | path map viewer: talk with the owner first |
+| tensor-levels | merged | see it under real stress in the house; the owner's choice of resolution or shadows first |
+| fast-base-shader | merged | look at the live lamps' shadows in the house; faceplate |
+| python-callout-link | merged | Oracle ARM call-out timing |
+| chicken-coop | uncommitted files in the three main folders, Codex's own | `chicken-coop-guidance.md` |
 
-**The quarantine**, in the owner's words: "graph timing is a mess i want it quarantined until it proves something"; and
-"you should work continuously until you can prove out system in many intentionally tricky mock networks and then show it
-tuning a clone and using the results to tune a live version". Order: mock networks, then a clone, then the live house
-only after the owner has seen results and said yes. It is not merged, not on a default branch, and not run on the
-house before that.
+**The tuner**, in the owner's words: first "i want it quarantined until it proves something", then, 2026-12-25 evening, "I do want the tuner material
+folded in now it's doing very well and has eigen work that we also need everything using for speed when it would otherwise have used a basic math
+operator row, you know, as it is apropriate where it's apropriate". The order for running it still stands: mock networks, a clone, then the
+house. A copy is part of the tuner's own round (the owner). With it `include/graph_policy.h` is version 6: the house core and the gateway must go up together.
+
+**What is not on a default branch** is in `leftover-work.md`: older branches, and uncommitted files in old checkouts.
 
 ## 7. The coordinator's own plan
 
@@ -223,7 +227,8 @@ house before that.
 2. **Room editor.** A wall was moved in with E and out with a click in the live house (played, 2026-12-25 20:20). Open: on its
    way back it runs past its built place, up to 1.6 m. I recommend that it stops at the built place first; the owner has not
    decided. Moving a wall while the house is fused was not tried.
-3. **Python rows**: 3 of 15 native. The rest wait on compiler-row-gaps.
+3. **Python rows**: 3 of 15 native, built and compared again with tonight's compiler at 22:11 (0 turns apart, 2 to 6 times as fast as
+   Python). The rest wait on compiler-row-gaps.
 4. **Dungeon Master on the live map.** The owner: "the text adventure thing is supposed to tie onto work on the dungeon
    master in the meowdoku work in the map graph system". Not started. Open question for the owner: does the house get a
    SpeakToMe account of its own for this? I recommend yes, so that its actions are its own.
@@ -251,7 +256,7 @@ resident source"; "cannot update browser-live-native-run.html"; the fusing notic
 row" when it means nothing further can; rows running in their own process are not told about stress; the PDU's button
 lamps do not show their state.
 
-**Disk, for the owner's yes, nothing deleted**: old houses and packages in `studio-game` (keep `lit-photo-house` as the
+**Disk, for the owner's yes**: old houses and packages in `studio-game` (keep `lit-photo-house` as the
 rollback), `*.running-*` files in the build tree, old `fused_*` rows, `srv/state/products/nodus-native/4fd8c84` and
 `be184564` (unused; `e8589350` is in use), and `C:\dev\Powershell-old-20261224` (the old drive's copy). Bring sizes and
 who still names each.
@@ -278,17 +283,25 @@ who still names each.
   faceplate, which is a new product version of the compute rack.
 - The house dials Meowdoku with its own key, and it does not matter who connects first.
 - Number keys and hotbar: "Write both".
-- Branches: nothing is deleted yet ("Not yet").
+- Branches: everything belongs on the default branches, "as incomplete as any of it is"; the workers' branches are deleted once their content is in.
 
 ## 9. State at the changeover
 
-*2026-12-25, 21:16 local.*
+*2026-12-25, 22:25 local.*
 
-- **On GitHub, default branches included:** nodus `2ae06be`, turing `672a0eb2e`, the workspace (this folder), spectral-analyzer,
-  pcb, fftfree `9f182dd`, speaktome `eb94093`, amp `3b30c0c`. The lane branches of tonight are there under their own names.
-- **Built and tested, not laid, not played:** nodus `bf45299` in `studio-game/build-next`. Passed on it, and the ones that use tensors again on `2ae06be` (lock fix): hotbar, inventory pick-up,
-  house use, carried view, rear rockers, library stress, row process, tensor engine compare (80 operations and types), calculator
-  bridge, pond dig, power latch, power delivery, phong raster with all 5 levels, and both tests of the page's programs.
+- **Everything is on GitHub's default branches**: nodus `f259f523`, turing `f86389819`, spectral-analyzer `24ffa31`, speaktome `d2a09d4`, this
+  workspace, and unchanged pcb `30c8eb6`, fftfree `9f182dd`, geometry `9712872`, amp `3b30c0c`. The tuner's last piece follows (section 6).
+- **Merged unfinished, on the owner's word** ("all of it as incomplete as any of it is"). Treat these as suspects first when something breaks:
+  - turing: reading a returned dict by key; two views of one class field; the function splitter for long programs (5 tests pass); compiled exp and log for the eager backends (off by default); the tile cache edits; the Legacy surface engine is gone from
+    Marble Studio's menus. Known failing: `test_tensor_element_read`, two in `test_aggregate_call_identity`, one in `test_live_tiles` (the last two
+    failed before too).
+  - spectral-analyzer: static light, bare and mesh sensors, exposure loops, the wave route, ray differentials. **Its native library has not been rebuilt**
+    since; the C++ passes a syntax check only. First job there: rebuild `_spectral_kernels`, run `test_ray_differentials`, `test_t2_parametric_context`,
+    `test_t2_t4_forward_aperture`, `test_wave_t4_pipeline`, then take one ordinary studio photograph and compare it with an old one.
+  - workspace: the gimbal joints' actuator canvas. `test_gimbal_actuator_canvas.py` fails: C output lacks `llvm.copysign.f64`.
+- **Built and tested, not laid, not played:** nodus `f259f523` in `studio-game/build-next`. Passed on it: hotbar, rear rockers, power latch, library stress,
+  row process, tensor engine compare (80 of 80), calculator bridge, graph solver, edge meter, canvas row, display curve, phong raster with all 5
+  levels, both page tests. Not run on it: `fuse_test`, `thread_manager_free_test`, the sound network.
 - **The saved house** `studio-house-full-native.canvas` is from lay `full22`, 20:13: older than the rear rockers, the browser
   visitor's own belt, the picture levels 4 and 5 and the lamp shadows. The rear wall of its living room may stand slightly off
   its built place, because I moved it with the Room editor before it was saved.
@@ -302,7 +315,7 @@ who still names each.
   stops Git there. The merge was made without the folder. When the owner agrees, delete that file and run `git merge --ff-only
   origin/nogodsnomasters`; the untracked reports in the folder are the same as GitHub's and may have to be moved aside for it.
 - `engine_toy/bulletin/continuations-2026-12-24/saved-scratch/` (92 MB, mostly Python's own programs) is on this PC only, on purpose.
-- About 80 older branches, most of them Turing's and from before 2026-12-19, exist only on this PC. Nobody has gone through them.
+- The older branches have been gone through: `leftover-work.md`.
 
 ### Questions the owner has not answered
 
@@ -310,7 +323,10 @@ who still names each.
 2. Does the house get a SpeakToMe account of its own for the Dungeon Master? I recommend yes.
 3. Should a wall on its way back in stop at its built place first? I recommend yes.
 4. Pushed soil: a heap, or only a count? I recommend a heap. A raised platform in the service bay? I recommend yes.
-5. After the tuner's results: may it tune a clone of the house? Never the live house before that.
+5. Picture levels under stress: the owner's standing choice is "passes and samples drop first, resolution second". After measuring, the
+   tensor-levels session suggests lowering the resolution before dropping shadows. Keep the owner's order until they change it.
+6. May the empty lock file in `speaktome\.git`, the scratch folders and the old houses of section 7 be deleted?
+7. `claude/agent-box` in Turing: the owner held its sandbox step on 2026-11-14. Still on hold?
 
 ## 10. Where each conversation's record is
 
@@ -335,8 +351,8 @@ The running handoff of the main work, newest sections last: `../handoff-2026-12-
 
 > You take over as coordinator of this project from a Claude session. Read
 > `engine_toy/bulletin/crossover-to-codex-2026-12-25/00-coordinator.md` in full, then `AGENTS.md`, then the other lane
-> documents in that folder. Change nothing while you read. Then tell me in a few lines: what is running, which branches
-> hold unmerged work, whether any Claude session still has uncommitted files, and which lanes you will open first. When I
+> documents in that folder. Change nothing while you read. Then tell me in a few lines: what is running, what is
+> not on the default branches yet (`leftover-work.md`), whose uncommitted files are in the main folders, and which lanes you will open first. When I
 > say go, make the conversation tree from section 2, each conversation starting with the first message at the end of its
 > document, and carry on with section 7. Ask me before you delete, push, merge, compile with Turing, do a full lay, touch
 > Apache or spend money.

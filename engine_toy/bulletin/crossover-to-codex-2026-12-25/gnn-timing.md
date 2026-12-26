@@ -17,7 +17,13 @@ Words used here:
 branch and folders are to be deleted, and nothing below needs them. The code is one file beside this one:
 `saved-scratch/gnn-timing/code/graph-tuner.bundle`. Section 3 says how to open it.
 
-**QUARANTINED. Do not merge, push or run any of this on the live house.** Section 3 says what has to be shown first.
+**Correction by the coordinator, 2026-12-25, 22:40: the quarantine is lifted and the code is on nodus's default branch** (`3f56e00`, `f259f52`).
+The owner: "I do want the tuner material folded in now it's doing very well". So: no bundle to open and nothing to merge first; where this page
+still says "quarantined", "not merged" or "open the bundle", this paragraph is the newer word. In `tensor_math.cpp` both sides were kept:
+Eigen for F32 and F64, the branch's vector loops for the other types. On the merged core these passed: tensor engine compare (80, 0 failures),
+library stress, row process, power latch, hotbar, rear rockers, graph solver, edge meter, canvas row, both page tests. One tuner run ("late join")
+was cut off by my time limit at 25 tries, all sound. The 16 mock networks and the demixer have **not** been run again on it: that is step 1 of section 6.
+**Still true: nothing of it runs on the live house until the owner has seen results on a copy and said yes.**
 
 ## 1. The task
 
@@ -456,16 +462,15 @@ Nothing: no process, server or remote job.
 
 ```text
 You take over the lane "gnn-timing" of the SpeakToMe workspace: a tuner that makes a Nodus graph cheaper to run by trying settings
-on a copy of it first. It is QUARANTINED by the owner until it proves something: do not merge it into any other branch, do not
-push it, and run nothing of it on the live house. (Bringing the shared code into your own branch is fine.)
+on a copy of it first. Its code is on nodus's default branch since 2026-12-25; the owner lifted the quarantine. Run nothing of it on the
+live house until the owner has seen results on a copy and said yes.
 
 Read, in this order: F:\nogodsnomasters\AGENTS.md (its first section, never drive the graph as a subroutine, is absolute);
 F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\00-coordinator.md; gnn-timing.md beside it, all of it; then
 docs/GRAPH_TUNER.md and docs/TIMING_ON_LOAN.md, which come with the code.
 
-The code is one file, saved-scratch/gnn-timing/code/graph-tuner.bundle beside that document. Open your own checkout: checkout_open,
-repository nodus, branch codex/gnn-timing; then fetch and merge the file as section 3 shows. No older branch or folder is needed; do not
-look for one. Scratch goes under F:\scratch, never on C:.
+Open your own checkout: checkout_open, repository nodus, branch codex/gnn-timing; it starts from the default branch and holds everything.
+Scratch goes under F:\scratch, never on C:.
 
 The scripts, small programs and measured results are in saved-scratch/gnn-timing beside that document. First build and rerun the mock
 networks as section 4 says, to see that you get the tables of section 5. Then follow section 6 from step 1: it names the files, and what
