@@ -1061,3 +1061,28 @@ stops drawing, so a recorded walk waits there; the VCR's format legend is half b
 - *Oracle* runs its worker on bb886a0, has rejoined, graph_peer_test 0 failures. Moved forward to the merged line: the checkouts
   python-row-order, modal-worker, phong-shader-selector (both), tensor-library-levels, python-callout-fixes. row-compiler-gaps takes it
   at its own safe point.
+
+### 2026-12-25 18:20: Room Edit chip laid, a freeze found and fixed, the house dials Meowdoku (Nodus e8589350, Turing 503a33d8; both on GitHub)
+
+- *Camera in the browser* (0a9cd6d, 1b5260c1a): a used lens menu kept the keyboard, which is why nobody could walk after the camera.
+  The menus give it back, and pressing a standing camera with E shows its view; V, E again or a step leaves it. Played in the browser.
+- *Room Edit chip*: `room_edit_row` compiled alone (21 s); 40,000 values, no difference from `room_edit_rows.SOURCE`. The product lies in
+  `lit-full-house/game/.../room_edit/product`, only there: **a new package loses it, copy it in again** (`F:/scratch/room-edit-chip/product`).
+  Laid; no wall has been moved in play yet. The tool works for the Play window's player only: the browser cannot take it.
+- *The house froze* at 17:51, for good. Metering a cable stops all workers (`request_edge_meter` -> `PolicySuspension` ->
+  `ThreadManager::stop`), and the NVIDIA OpenGL driver waited for its own helper inside a worker's exit, under the Windows loader lock,
+  so nothing could end or start. Opening the status page does that. `include/kept_threads.h`: workers are parked and a table gets its
+  own thread back. 109 meterings in 45 s on the live house: 3 threads ended. The driver's fault itself was not reproduced alone.
+  Way to a frozen house's stacks without debug files: relink with /MAP and compare the code (`F:/scratch/main/stk`: s.cpp, name.py).
+- *House and Meowdoku*: the house dials (`--keep-link meowdoku:ws:127.0.0.1:47642:house:`), Meowdoku's Nodus listens and serves the graph
+  page on 47650; Apache falls back to the house's own page (47651). Key only for this link: `srv/state/secrets/nodus-links/house.key`.
+  Tested with stand-ins on Meowdoku's own canvas and settings, either side first, one restarted; and the page rule on a private Apache.
+  **Not live**: `C:/Apache24/conf/meowdoku-proxy.conf` is changed (backup `meowdoku-proxy.before-nodus-graph-20261225.conf`) and
+  `instances.json` names `products/nodus-native/e8589350`; all of it, and the staged Nodus build, starts with the owner's `stm restart`.
+- *stop-house.ps1* now knows `nodus_still_save` as a helper on the house's console.
+- *Tests that fail and did before*: `thread_manager_affinity_test` ("failure suppresses later plugin rows"); two in
+  `test_meowdoku_route_switch.py` (`pages`, "admin is localhost only"). Not looked into.
+- *The push gate* on this PC says it would refuse direct pushes to the default branches without an accepted review; it is on trial
+  ("mock: allowed this time") and let these through.
+- *Next with grounds-power-dyno*: the wall press tried with the real chip in its scratch graph; 5/8 inch studs (1/4 and 3/8 threads) on the
+  light stands, angle brackets, real tripods with geared head, panoramic mount, lens clamp and wedge plate for the cameras.
