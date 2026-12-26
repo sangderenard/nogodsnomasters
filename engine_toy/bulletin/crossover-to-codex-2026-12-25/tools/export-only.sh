@@ -1,0 +1,3 @@
+R=/f/nogodsnomasters/studio-game/build-next/Release; for f in nodus_tensor_core.dll nodus_headless.dll nodus_house_build.exe; do [ -f $R/$f ] || { echo "STOP missing $f"; exit 1; }; done
+mkdir -p /f/nogodsnomasters/studio-game/lit-full-house/tmp; . $(dirname "$(readlink -f "$0")")/export-env.sh; L=$W/studio-game/lit-full-house
+SECONDS=0; cd /c/dev/Powershell/turing; $PY -B $W/engine_toy/studio_property.py $H/property --native-physics --rack-photos --programmer-nodus $W/nodus --programmer-turing $W/turing --existing-programmer-canvas $W/studio-game/lit-garage-house/property/programmer.nodus.txt --fabricator-output $I/fabricator-output.json > $L/export.log 2>&1; r=$?; echo "export rc=$r in ${SECONDS}s"; tail -3 $L/export.log | cut -c1-300; [ $r = 0 ] || exit 1

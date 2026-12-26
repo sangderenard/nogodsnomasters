@@ -1,0 +1,287 @@
+# Coordinator's report: Codex takes over every lane (2026-12-25)
+
+Written by the main Claude session ("operator-claude") for the Codex conversation that takes its place. Read this whole
+page first. Then read your lane's document beside it. It is kept current until the changeover; section 9 says what was
+true at the last edit.
+
+The owner's order, word for word (2026-12-25): "codex is going to take over all lanes with continuation documents from
+all sub agents and a coordinator's report from you with instructions to create a conversation tree matching this one and
+carrying on where it left off."
+
+---
+
+## 1. What this project is, in one minute
+
+- `C:\dev\Powershell` is a link to `F:\nogodsnomasters`; they are the same files. Use `C:\dev\Powershell` as the project
+  folder: Codex already trusts it, and the build tree and the saved house name it. No scratch files and no checkouts on
+  the real C: drive; scratch goes to `F:\scratch`.
+- **Nodus** (`nodus/`, C++) is a program that runs graphs. A graph is a *canvas* of *tables*; a table is a stack of
+  *rows* (small compiled tools); *cables* are queues between them.
+- **The house** is a live game world that is itself one Nodus graph of about 1,060 tables. It runs on this PC and is
+  public at https://stichka.duckdns.org:8766/marble-studio/ (play) and `/marble-studio/graph` (its own graph, drawn live).
+  **People may be playing on it.**
+- **Turing** (`turing/`, Python) is the compiler that turns Python laws into native code, and also holds the SpeakToMe
+  web service (`examples/meowdoku`).
+- **engine_toy/** holds the machines, rooms and physics the house is made from. **studio-game/** holds packages, saved
+  houses, logs and start scripts, and is not in Git.
+- The rules of the workspace are `AGENTS.md` at its root and `speaktome/AGENTS.md`. Read the root one in full; its first
+  section (never drive the graph as a subroutine) is absolute.
+
+## 2. The conversation tree to make
+
+This is the tree as it stands. Make the same one, with the same names, one conversation per line:
+
+```text
+coordinator                    (this page; replaces the main session)
+├── grounds-power-dyno         House: rooms, soil, power, dyno, inventory, studio stands
+├── gnn-timing                 Timing tuner from first principles (QUARANTINED)
+│   └── eigen-base-math        Nodus's base math on Eigen (branch grew out of gnn-timing's)
+├── compiler-row-gaps          Turing compiler: objects, bytes, dicts for rows
+├── chip-rows-turing           Python rows as cached native builds (waits on compiler-row-gaps)
+├── modal-worker               Nodus on Modal; path maps and panoramas
+├── tensor-levels              Quality levels workers can strip under stress
+├── fast-base-shader           The fast live shader, cartoon ink, faceplate
+└── python-callout-link        Static linking study (finished; one measurement left)
+```
+
+How to make it:
+
+1. The owner opens the coordinator conversation in the Codex app, in the project `C:\dev\Powershell`, with the opening
+   message in section 11.
+2. The coordinator makes the others. This PC's Codex app carries the tools `create_thread`, `send_message_to_thread`,
+   `fork_thread` and `handoff_thread` (seen in its `codex-app-tools` plugin, not tried by me). For each lane:
+   `create_thread` in the same project, named as above, with the text under "First message" at the end of that lane's
+   document. If the tools are not offered in your conversation, ask the owner to open the conversations by hand and give
+   them the nine messages.
+3. `eigen-base-math` belongs under `gnn-timing`: let gnn-timing's conversation open it, or note in both who the parent is.
+4. Start in this order, because of who waits for whom: compiler-row-gaps, grounds-power-dyno, tensor-levels, gnn-timing
+   (and its child), then fast-base-shader and modal-worker. chip-rows-turing starts when compiler-row-gaps has something
+   for it. python-callout-link needs a conversation only for its one measurement.
+5. Lanes report to the coordinator. Only the coordinator merges, builds the shared core, lays and restarts the house.
+
+**Before the first Codex edit**: no Claude session may still be working on the same branch. Look at section 9, then check
+for yourself: `git -C <checkout> status --short` in each lane's checkout, and ask the owner whether the Claude sessions
+are stopped. Two writers on one branch is the one accident this changeover can cause.
+
+## 3. Taking over a branch: the checkout system
+
+Working folders for branches are made by the SpeakToMe checkout system, never by hand and never with `git worktree add`.
+This rule is the owner's and has no exceptions. Codex has the tools already: the `speaktome` MCP server in
+`~/.codex/config.toml`, signed in as **operator-codex**.
+
+A branch belongs to the account that opened it. All of ours belong to operator-claude (account 17), so operator-codex
+(account 18) is refused if it opens `claude/...` itself. Instead, per repository the lane uses:
+
+1. `checkout_open` with the repository and a new branch `codex/<lane>`;
+2. `checkout_merge` with `from` = the lane's `claude/...` branch. This is allowed for any registered branch of that
+   repository, and brings in every commit;
+3. work, `checkout_commit`; the folder is `F:\nogodsnomasters\srv\state\content\checkouts\18\<repository>\codex__<lane>`.
+
+If `checkout_merge` asks for a Git author identity, declare operator-codex's own with `reviews_identity_set`. Never call
+`reviews_submit` unless the owner asks for a review.
+
+The coordinator's own three folders are the main working copies, not checkouts:
+
+| Folder | Branch | On GitHub as |
+|---|---|---|
+| `F:\nogodsnomasters` | `claude/next-lay-together` | the same, and `nogodsnomasters` |
+| `F:\nogodsnomasters\nodus` | `claude/next-lay-together` | the same, and `nogodsnomasters` |
+| `F:\nogodsnomasters\turing` | `main` | `main` |
+
+Carry on in them. The one build tree is tied to them.
+
+## 4. Rules that are not in AGENTS.md, or that cost the most when forgotten
+
+**What needs the owner's yes each time.** The owner said when this work began: "Approvals I gave the last agent don't
+carry over. Ask before you ... delete anything, edit or reload Apache, do a full lay, or push." Hold to the same: what
+was approved for Claude is not approved for Codex. Also ask before: a Turing compile (one at a time, never two), merging
+a lane's branch, anything on Modal over about a dollar or left running, storing any key of this PC on Modal.
+
+**Restarts.** The owner has said restarting the house and gateway is fine ("I don't fucking care about restarts and I do
+not want hack workarounds"). Meowdoku, Apache and the SpeakToMe service are the owner's to restart: `~\stm.ps1 restart`
+in an elevated shell.
+
+**Never:**
+
+- terminate, stop or resize the Oracle instance ("do not under any circumstances give up our vps"), or touch its
+  `/srv/powershell` or that service. It also serves the live speaktome.dev site;
+- run GPU work on Oracle (it has none), or move work *to* the GPU. The direction is GPU work becoming CPU kernels;
+- print, copy into a document or commit a key, token or password. Places: `C:\Users\alber\.nodus\links\`,
+  `srv\state\secrets\`, `C:\Users\alber\.modal.toml`, `C:\Users\alber\.nodus\graph-solver-players.json`;
+- edit generated files, saved canvases or compiled products by hand;
+- put game names into link, kit or work-sharing code: "linking is strictly to be clean base level nodus";
+- let the public page change anything: it reads everything and edits nothing;
+- run the timing tuner on the live house (quarantined, section 6).
+
+**How the owner wants to be answered.** Plain words, short, no invented jargon. Say exactly how far each thing got:
+committed, test passed, running on the public site, or actually played. A thing not done is reported as not done, with
+what stopped it. Do not add means nobody asked for ("no gimmick no not asked for means of doing it"). A remark is not a
+work order. Do not ask again what is already answered. Keep a visible plan and never drop items from it silently.
+
+**My memory folder** holds 300 short notes of rules and facts, one per file:
+`C:\Users\alber\.claude\projects\F--nogodsnomasters\memory\`, index in `MEMORY.md`. Read the index; open what touches
+your lane. The full records of all conversations are the `.jsonl` files one folder up (search them, do not read them
+whole: the main one is 384 MB). Section 10 has the file of each.
+
+## 5. The coordinator's hands: build, lay, start, look
+
+Scripts I used are in `tools/` here, cleaned of my scratch paths. Run them in Git Bash. They write to `F:\scratch`.
+
+| To do | Run | Takes |
+|---|---|---|
+| Build the core and tests | `tools/build-core.sh [targets]` (default: core, host, house tools) | 1 to 4 min |
+| Full lay and start | `tools/next-lay.sh <label> [export]` | about 6 min; with `export` about 10 more |
+| Save and restart as is | `pwsh -File tools/up.ps1 -Label <label>`, output to a file, never piped | 1 to 2 min |
+| Stop the house | `tools/stop.sh` (it saves itself) | under 1 min |
+| Who sees whom | `python tools/peers.py` | 10 s |
+| What costs time | `python tools/busy.py`, `python tools/kept.py` | 12 s each |
+| Is the game answering | `python tools/go.py 1 45` (walks one journey) | up to 45 s |
+| Fusing tests | `tools/ft.sh line loop own` | about 1 min |
+| UDP meeting place | `tools/link-broker.sh` in the background | until stopped |
+
+- `export` is needed when `engine_toy`'s rooms, machines or studio changed. Without it, only the package is made again.
+- A new package loses the Room Edit chip. `next-lay.sh` puts it back from `studio-game/inputs/room-edit-chip`.
+- After a Turing compiler change the first package run rebuilds the avatar law: about 16 minutes instead of 2.
+- After a new package the house works out its path map and places again for about 4 minutes; measure after that.
+- Do not edit Nodus row sources while a lay or a fuse is compiling.
+- A start prints `Gateway <pid>, house <pid> up, page 200`. If a save will not load, the start falls back to the last
+  good one by itself and says so.
+- Logs: `studio-game/logs/<label>-headless-err.log` (house) and `<label>-gateway-err.log`. Most lines are `DEBUG`: use
+  `grep -av DEBUG`.
+- Python: `C:\Users\alber\AppData\Local\Programs\Python\Python311\python.exe -B`. Tests of the web service need
+  `F:\nogodsnomasters\srv\python\python.exe`.
+
+**The pieces that run.** The house (`frontend_shell.exe --canvas ...actor-house...`), its gateway
+(`house_remote.py --port 8767`), Meowdoku's Nodus (listens on 47642, serves the public graph page on 47650), Apache on
+8766, Oracle's worker (`nodus-worker` on `ubuntu@170.9.251.90`, key `~/.ssh/oracle_nodus`), and the link broker on UDP
+47710. **The broker dies with every `stm restart` and has to be started again by hand**; without it Oracle drops off.
+It is running now from the Claude session. It ends when that app does, so start `tools/link-broker.sh` at the changeover.
+Its lasting state is `C:\Users\alber\.nodus\link-broker`.
+
+**If the house hangs**: `tools/thread_stacks.cpp` prints a thread's stack; `thread_names.py` and `thread_map.bat` name
+the functions (they expect `F:\scratch\stacks`). The method is in the handoff, 2026-12-25 18:20.
+
+**Tests that already fail, not by our doing**: `thread_manager_affinity_test` ("failure suppresses later plugin rows"),
+two in `test_meowdoku_route_switch.py`. `python_row_workflow_test` has no result: it contains a Turing compile longer
+than the 90 s I gave it.
+
+## 6. The lanes at a glance
+
+State when this was written; each lane's own document is newer where they differ.
+
+| Lane | Branches | Merged? | Next |
+|---|---|---|---|
+| grounds-power-dyno | `claude/house-next-lay` in workspace, nodus, turing | older parts yes; stands and tripods `795a619` no; hotbar being written | number keys and hotbar, then the lay, then browser players |
+| gnn-timing | nodus `claude/timing-withdraws` | **no, quarantined** | demixer tuned on its clone; report on the tuner |
+| eigen-base-math | nodus `claude/eigen-base-math` | no; sits on the quarantined branch | comparison and timings against the old math |
+| compiler-row-gaps | turing `claude/row-compiler-gaps` | no; nothing on it is safe to merge until its document says so | one clean commit, dict reads, freight row |
+| chip-rows-turing | nodus `claude/python-row-order` | yes (`abf4738f`) | 12 rows still Python, waiting on the compiler |
+| modal-worker | nodus `claude/modal-worker` | yes | path map viewer: talk with the owner first |
+| tensor-levels | nodus `claude/tensor-library-levels` | first four commits yes | levels reaching a running graph, then resolution |
+| fast-base-shader | `claude/phong-shader-selector` in four repositories | yes | faceplate and leftovers |
+| python-callout-link | workspace `claude/python-callout-static-link`, turing `claude/python-callout-fixes` | yes | Oracle ARM call-out timing |
+
+**The quarantine**, in the owner's words: "graph timing is a mess i want it quarantined until it proves something"; and
+"you should work continuously until you can prove out system in many intentionally tricky mock networks and then show it
+tuning a clone and using the results to tune a live version". Order: mock networks, then a clone, then the live house
+only after the owner has seen results and said yes. It is not merged, not pushed to a default branch, and not run on the
+house before that.
+
+## 7. The coordinator's own plan
+
+1. **Next lay.** When grounds-power-dyno's number keys and hotbar are committed: review, ask the owner to merge, merge
+   (workspace, nodus, turing), build, run its tests, `next-lay.sh <label> export`, then look in the running house.
+2. **Move a wall in the live house** with the Room editor, in the Play window. It works in a test graph with the real
+   chip. In the live house a pull does nothing today, because a tool that is picked up is never selected; the number
+   keys fix that. On its way back in the wall runs past its built place, up to 1.6 m: intended limit or fault is asked
+   of the lane, and the owner has not decided.
+3. **Python rows**: 3 of 15 native. The rest wait on compiler-row-gaps.
+4. **Dungeon Master on the live map.** The owner: "the text adventure thing is supposed to tie onto work on the dungeon
+   master in the meowdoku work in the map graph system". Not started. Open question for the owner: does the house get a
+   SpeakToMe account of its own for this? I recommend yes, so that its actions are its own.
+5. **The rest of the owner's chain**, word for word, not finished: "after all that we can talk about text to player boxes
+   to replace that hal duty, simple rest ethernet machines that have the text adventure script in them compiled into a
+   chip". HAL stays until those boxes exist.
+6. **Boot**: "on boot i guess we should have the pather saturate the map and quantize by density then make the fast but
+   hq versions". Saturating and quantizing run at start; the fast high-quality panoramas and their viewer do not exist.
+7. **Whoever is free serves**: "if meowdoku's server acts as a proxy we could make ourselves indifferent to who serves,
+   going to whatever node on whatever instance is free, technically". Today Apache prefers Meowdoku and falls back to the
+   house. Nothing more is built.
+8. **Quiet tables on Oracle**: "end goal actually will be shutting off all quiet tables on the local and letting them
+   'run' in their relative silence on oracle". The parts exist (kits, twins, turning tables off by agreement); the
+   coordinator that decides does not.
+9. **Play as a server of its own picture** (the head taking over its own rendering). Idea accepted, not started.
+10. Older open work: `../unfinished-2026-12-24.md` (246 items by area) and `../sessions-parked-2026-12-24.md` (152 items).
+    Some are done since; check before starting one.
+
+Small known faults, none started: a fused group with no cables never runs; no way to end a copy of the house from the
+page; monitors on machines are blank in the browser's live view; the log line "Archive GL replay did not produce an exact
+resident source"; "cannot update browser-live-native-run.html"; the fusing notice says "none of the tables can be in one
+row" when it means nothing further can; rows running in their own process are not told about stress; the PDU's button
+lamps do not show their state.
+
+**Disk, for the owner's yes, nothing deleted**: old houses and packages in `studio-game` (keep `lit-photo-house` as the
+rollback), `*.running-*` files in the build tree, old `fused_*` rows, `srv/state/products/nodus-native/4fd8c84` and
+`be184564` (unused; `e8589350` is in use), and `C:\dev\Powershell-old-20261224` (the old drive's copy). Bring sizes and
+who still names each.
+
+## 8. What the owner has decided (do not ask again)
+
+- Python rows: "cached builds that leave the python as the informational authority". Try to compile; then try with
+  call-outs to Python; keep Python if neither is smaller or faster. No static CPython, NumPy or torch builds.
+- The house fuses itself at start and shows it on the status page. The original stays editable.
+- Under stress: passes and samples drop first, resolution second.
+- Soil: clay loam between topsoil and stone, loose fill along basement walls, dug soil lands loose, one "how packed"
+  number a cell; walls pack it first, then wheels. The old wall dig banks stay until packing works **and** the owner has
+  seen it.
+- Lab: service pit with a 4WD dyno, one drum under each axle, concrete floor on steel; dyno desk in the small office.
+- One neural player on by default, the others off at the power board's rocker, their bodies left standing.
+- Studio: softboxes parallel to the table; cameras on real tripods with geared heads, panoramic mount, lens clamp and
+  wedge plate; lights on 5/8 inch studs with 1/4 and 3/8 threads and angle brackets; a larger stud only where the load
+  needs it. Machine photographs are made in the house's Bright Studio, full size, not on the web.
+- Viewfinder: a way out, conscious choice of settings, bigger apertures, longer lenses.
+- Lamp bounce is the only new shader control; cartoon ink comes after lens blur; the RENDERER switch goes at the next
+  faceplate, which is a new product version of the compute rack.
+- The house dials Meowdoku with its own key, and it does not matter who connects first.
+- Number keys and hotbar: "Write both".
+- Branches: nothing is deleted yet ("Not yet").
+
+## 9. State at the last edit
+
+*2026-12-25, 19:35 local. Check before you rely on it.*
+
+- Nodus `abf4738f` and Turing `503a33d88` are on GitHub, default branches included. The workspace has one commit or more
+  (this folder) that may not be.
+- The house runs Nodus `e8589350`'s core from label `full19`, laid with `lit-full-house`. The merge `abf4738f` is built in
+  `studio-game/build-next` but not laid.
+- House, Meowdoku and Oracle see each other; the public page answers.
+- The Claude sessions are still working, and their documents are arriving in this folder. **Changeover has not happened.**
+
+## 10. Where each conversation's record is
+
+`C:\Users\alber\.claude\projects\F--nogodsnomasters\<id>.jsonl`
+
+| Lane | Id |
+|---|---|
+| coordinator | `f32c310d-1296-4b01-b271-fbf30a9db23a` |
+| grounds-power-dyno | `31deae9b-1698-4813-b99d-a4c590114287` |
+| gnn-timing | `6b400563-f535-4cfa-ae32-eb4aff2797ed` |
+| eigen-base-math | `5d089155-e36a-4f9d-8cca-4d733a61fdf9` |
+| compiler-row-gaps | `d5be81d0-8450-46b5-ac58-55897a6206d4` |
+| chip-rows-turing | `5d28d3e3-6315-4350-90ee-0efefe7280ef` |
+| modal-worker | `cc348284-45cd-4d36-a343-447b5ce59414` |
+| tensor-levels | `009f677d-4b38-4a76-8fdd-d7ed5e63fa52` |
+| fast-base-shader | `575b21d8-0a9c-48da-a05e-d7896bc7e569` |
+| python-callout-link | `43cccebe-72b9-46a8-9a31-a2d5277fb4e5` |
+
+The running handoff of the main work, newest sections last: `../handoff-2026-12-22-evening.md`.
+
+## 11. Opening message for the coordinator
+
+> You take over as coordinator of this project from a Claude session. Read
+> `engine_toy/bulletin/crossover-to-codex-2026-12-25/00-coordinator.md` in full, then `AGENTS.md`, then the other lane
+> documents in that folder. Change nothing while you read. Then tell me in a few lines: what is running, which branches
+> hold unmerged work, whether any Claude session still has uncommitted files, and which lanes you will open first. When I
+> say go, make the conversation tree from section 2, each conversation starting with the first message at the end of its
+> document, and carry on with section 7. Ask me before you delete, push, merge, compile with Turing, do a full lay, touch
+> Apache or spend money.
