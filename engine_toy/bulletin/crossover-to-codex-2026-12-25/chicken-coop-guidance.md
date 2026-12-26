@@ -116,7 +116,7 @@ there are not yet "different graph networks".
 
 ## 6. Git
 
-You are working in the shared main folders, on `claude/next-lay-together` (workspace, nodus) and `main` (turing). That is where the
+You are working in the shared main folders, on `nogodsnomasters` (workspace, nodus) and `main` (turing). That is where the
 coordinator works, so it is allowed. While you worked I merged and pushed finished branches there. I committed only my own files by
 name; yours are untouched and still uncommitted. Two things follow:
 

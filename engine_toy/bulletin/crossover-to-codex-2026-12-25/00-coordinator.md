@@ -84,8 +84,8 @@ The coordinator's own three folders are the main working copies, not checkouts:
 
 | Folder | Branch | On GitHub as |
 |---|---|---|
-| `F:\nogodsnomasters` | `claude/next-lay-together` | the same, and `nogodsnomasters` |
-| `F:\nogodsnomasters\nodus` | `claude/next-lay-together` | the same, and `nogodsnomasters` |
+| `F:\nogodsnomasters` | `nogodsnomasters` | the same |
+| `F:\nogodsnomasters\nodus` | `nogodsnomasters` | the same |
 | `F:\nogodsnomasters\turing` | `main` | `main` |
 
 Carry on in them. The one build tree is tied to them.
@@ -153,7 +153,8 @@ Scripts I used are in `tools/` here, cleaned of my scratch paths. Run them in Gi
 - After the house has fused itself, the original tables sleep and the counts on their cables stand still. Take the unit apart
   before you read them (`{"do":"unfuse"}`), and turn self-fusing on again afterwards.
 - `hands.ps1` uses the real mouse and keyboard. It refuses while somebody is using the PC.
-- A new package loses the Room Edit chip. `next-lay.sh` puts it back from `studio-game/inputs/room-edit-chip`.
+- A new package loses the Room Edit chip, and the lay only says so in one line ("has no chip in its socket: the Room editor moves no wall").
+  `next-lay.sh` puts it back from `studio-game/inputs/room-edit-chip`.
 - After a Turing compiler change the first package run rebuilds the avatar law: about 16 minutes instead of 2.
 - After a new package the house works out its path map and places again for about 4 minutes; measure after that.
 - Do not edit Nodus row sources while a lay or a fuse is compiling.
@@ -168,7 +169,7 @@ Scripts I used are in `tools/` here, cleaned of my scratch paths. Run them in Gi
 (`house_remote.py --port 8767`), Meowdoku's Nodus (listens on 47642, serves the public graph page on 47650), Apache on
 8766, Oracle's worker (`nodus-worker` on `ubuntu@170.9.251.90`, key `~/.ssh/oracle_nodus`), and the link broker on UDP
 47710. **The broker dies with every `stm restart` and has to be started again by hand**; without it Oracle drops off.
-It is running now from the Claude session. It ends when that app does, so start `tools/link-broker.sh` at the changeover.
+It is off now: start `tools/link-broker.sh` at the changeover.
 Its lasting state is `C:\Users\alber\.nodus\link-broker`.
 
 **Everything of ours is switched off** at the changeover, by the owner's order: "it's important when all the workers are done we shut
@@ -185,7 +186,8 @@ this order, when the owner wants it:
      /srv/nodus-worker/nodus/build-linux/frontend_shell /srv/nodus-worker nodus stichka.duckdns.org 47710 nodus-work \
      /srv/nodus-worker/work.key work /srv/nodus-worker/laws/light_sum.program.json rowwork
    ```
-3. The house and gateway: `pwsh -File tools/up.ps1 -Label <label>`. It loads the saved house `studio-house-full-native.canvas`.
+3. The house and gateway: `pwsh -File tools/up.ps1 -Label <label>`. It loads the saved house `studio-house-vine-native.canvas` with the
+   package `lit-plant-house` (section 9). `restart-all.ps1` without arguments still names the older full house: give it the names, as `up.ps1` does.
 4. `tools/peers.py`: House, Meowdoku and Oracle should each see the others.
 5. The game window: `studio-game/Play.ps1 -ConnectOnly`.
 
@@ -202,16 +204,16 @@ Everything is merged; no lane has a branch of its own. Each lane's document is n
 
 | Lane | State | Next |
 |---|---|---|
-| grounds-power-dyno | merged: stands and tripods, hotbar, browser belt, ten rear rockers | lay it; look at it; then the rest of its document |
-| gnn-timing | merged on the owner's word; its last piece, the tuner as an instance that dials in, takes the whole kit and tunes a child, was being finished at 22:20 | what its document says |
+| grounds-power-dyno | merged and laid: stands and tripods, hotbar, browser belt, ten rear rockers | look at them; then the rest of its document |
+| gnn-timing | finished and merged; the house now calls it in when a new lay starts, before anything is fused (section 9) | what its document says |
 | eigen-base-math | merged; screen brightness on Eigen too | its list of loops from entry 3; the ARM check `tools/linux/check_tensor_math.sh` before Oracle gets the new Nodus |
-| compiler-row-gaps | merged, two repairs unfinished | find out what `main` does now with all of tonight's merges |
+| compiler-row-gaps | merged, two repairs unfinished | find out what `main` does now with all of the merges; the dtype of `np.frombuffer` on a bytes port (`turing/tools/python_rows/ROWS.md`, "The coop's controller") |
 | chip-rows-turing | merged | 12 rows still Python, waiting on the compiler |
 | modal-worker | merged | path map viewer: talk with the owner first |
 | tensor-levels | merged | see it under real stress in the house; the owner's choice of resolution or shadows first |
 | fast-base-shader | merged | look at the live lamps' shadows in the house; faceplate |
 | python-callout-link | merged | Oracle ARM call-out timing |
-| chicken-coop | uncommitted files in the three main folders, Codex's own | `chicken-coop-guidance.md` |
+| chicken-coop | committed as it stood; since then eyes, bodies, plant objects, a feed (section 9) | plants that insects bite segment by segment; `chicken-coop-guidance.md` |
 
 **The tuner**, in the owner's words: first "i want it quarantined until it proves something", then, 2026-12-25 evening, "I do want the tuner material
 folded in now it's doing very well and has eigen work that we also need everything using for speed when it would otherwise have used a basic math
@@ -222,7 +224,7 @@ house. A copy is part of the tuner's own round (the owner). With it `include/gra
 
 ## 7. The coordinator's own plan
 
-1. **Look at what tonight's lay brought and nobody has looked at yet**: the studio's stands, brackets, tripods, geared heads
+1. **Look at what the lay brought and nobody has looked at yet**: the studio's stands, brackets, tripods, geared heads
    and panoramic mounts, and the number keys, hotbar and pick-up for browser players (tested in programs, not played).
 2. **Room editor.** A wall was moved in with E and out with a click in the live house (played, 2026-12-25 20:20). Open: on its
    way back it runs past its built place, up to 1.6 m. I recommend that it stops at the built place first; the owner has not
@@ -256,8 +258,8 @@ resident source"; "cannot update browser-live-native-run.html"; the fusing notic
 row" when it means nothing further can; rows running in their own process are not told about stress; the PDU's button
 lamps do not show their state.
 
-**Disk, for the owner's yes**: old houses and packages in `studio-game` (keep `lit-photo-house` as the
-rollback), `*.running-*` files in the build tree, old `fused_*` rows, `srv/state/products/nodus-native/4fd8c84` and
+**Disk, for the owner's yes**: old houses and packages in `studio-game` (keep `lit-full-house` with `studio-house-full-native.canvas` as the
+rollback), my scratch under `F:\scratch`, what closing left of nodus's `claude__timing-withdraws` folder (41 MB, its branch is merged), `*.running-*` files in the build tree, old `fused_*` rows, `srv/state/products/nodus-native/4fd8c84` and
 `be184564` (unused; `e8589350` is in use), and `C:\dev\Powershell-old-20261224` (the old drive's copy). Bring sizes and
 who still names each.
 
@@ -287,38 +289,83 @@ who still names each.
 
 ## 9. State at the changeover
 
-*2026-12-25, 22:25 local.*
+*2026-12-26, 04:40 local.*
 
-- **Everything is on GitHub's default branches**: nodus `a4db7582`, turing `00f2b92d2`, spectral-analyzer `24ffa31`, speaktome `d2a09d4`, this
-  workspace, and unchanged pcb `30c8eb6`, fftfree `9f182dd`, geometry `9712872`, amp `3b30c0c`. The tuner's last piece follows (section 6).
+- **Everything is on GitHub's default branches**: nodus `fd45c183`, turing `3b43c0be8`, spectral-analyzer `24ffa31`, speaktome `6123fd4`, this
+  workspace, and unchanged pcb `30c8eb6`, fftfree `9f182dd`, geometry `9712872`, amp `3b30c0c`. The working folders are on those branches too;
+  `claude/next-lay-together` no longer exists anywhere.
+- **The saved house** is `studio-house-vine-native.canvas`, package `lit-plant-house`, head `studio-house-vine-native.head.canvas`, laid
+  2026-12-26. It holds everything merged on the 25th, and pothos on the lab's arbor. Played: a walk to the arbor. **Not looked at yet:** stands, brackets,
+  tripods and panoramic mounts, the hotbar and pick-up for browser players, the ten new rear rockers.
+- **How it starts.** On a new lay the house calls the tuner in first (`--tune-first`), then fuses itself. A graph that was saved fused has been
+  through this and skips the tuner. Seen whole on 2026-12-26: called in; looked until the house had shown its range; took its full copy;
+  the copy was accepted after settling for 512 ticks; searched; ended by itself after 623 s; the house then fused itself.
+  **What it found: nothing better than what is there, from only 3 settings.** That is no verdict on the house. Every burst loads the copy
+  afresh and settles it for 512 ticks, some 30 to 40 s each. First thing to do there: keep the settled copy's state once and start every burst from
+  it, so the same minutes try far more. The house also stands still during most of the search (its own limit, a few seconds between holds).
+  Record: `studio-game/tuner/start/record.jsonl`.
+- **A hang in the Nodus core is fixed** (`d486e62b`): the map of row ids was filled by several workers at once. Test `ids_from_many_workers`.
+- **Never pipe the output of a start script** (`up.ps1 | grep`): the house inherits the pipe and the command hangs until the house stops. Send it to a file.
+- **Coop memory** creeps by about 5 MB in 80 s while watched and levelled at 2.1 GB; Codex's own coop stood at 3.2 GB. Cause not looked for.
+- **Fused**: 844 tables ran as one row, 14.1 ms of processor time a tick against 25.9 apart, 55.3 ticks a second against 54.5 (nobody playing).
 - **Merged unfinished, on the owner's word** ("all of it as incomplete as any of it is"). Treat these as suspects first when something breaks:
-  - turing: reading a returned dict by key; two views of one class field; the function splitter for long programs (5 tests pass); compiled exp and log for the eager backends (off by default); the tile cache edits; the Legacy surface engine is gone from
-    Marble Studio's menus. Known failing: `test_tensor_element_read`, two in `test_aggregate_call_identity`, one in `test_live_tiles` (the last two
-    failed before too).
-  - spectral-analyzer: static light, bare and mesh sensors, exposure loops, the wave route, ray differentials. **Its native library has not been rebuilt**
-    since; the C++ passes a syntax check only. First job there: rebuild `_spectral_kernels`, run `test_ray_differentials`, `test_t2_parametric_context`,
-    `test_t2_t4_forward_aperture`, `test_wave_t4_pipeline`, then take one ordinary studio photograph and compare it with an old one.
+  - turing: reading a returned dict by key; two views of one class field; the function splitter for long programs; compiled exp and log for the
+    eager backends (off by default); the tile cache edits; the Legacy surface engine is gone from Marble Studio's menus.
+  - spectral-analyzer: static light, bare and mesh sensors, exposure loops, the wave route, ray differentials. **Its native library has not been
+    rebuilt** since; the C++ passes a syntax check only. First job there: rebuild `_spectral_kernels`, run `test_ray_differentials`,
+    `test_t2_parametric_context`, `test_t2_t4_forward_aperture`, `test_wave_t4_pipeline`, then take one ordinary studio photograph and compare it with an old one.
   - workspace: the gimbal joints' actuator canvas. `test_gimbal_actuator_canvas.py` fails: C output lacks `llvm.copysign.f64`.
-- **Built and tested, not laid, not played:** nodus `f259f523` in `studio-game/build-next`. Passed on it: hotbar, rear rockers, power latch, library stress,
-  row process, tensor engine compare (80 of 80), calculator bridge, graph solver, edge meter, canvas row, display curve, phong raster with all 5
-  levels, both page tests, `fuse_test` (line, loop, own, wide, boards; run its parts one after another the first time, or they fail building the same
-  fixtures at once) and `test_thread_manager_free`. Not run on it: the sound network and the 16 mock networks (the tuner's document).
-- **The saved house** `studio-house-full-native.canvas` is from lay `full22`, 20:13: older than the rear rockers, the browser
-  visitor's own belt, the picture levels 4 and 5 and the lamp shadows. The rear wall of its living room may stand slightly off
-  its built place, because I moved it with the Room editor before it was saved.
-- **A full lay is the first thing to do with the house**, `next-lay.sh <label> export`. Turing's compiler changed tonight, so the
-  first package makes the avatar law again: about 16 minutes instead of 2. Ask the owner first.
-- **Nothing of ours runs** (section 5 says how to start it).
-- **The Claude sessions have stopped.** The one conversation that writes in the main folders is Codex's own chicken coop: its
-  files there are uncommitted, on purpose. In nodus `tools/house_build/build_compute.cpp` I merged the rockers into its open copy
-  at 21:05; every one of its own lines is still there.
-- `speaktome` in the main folder is behind GitHub, because an old, empty `F:\nogodsnomasters\speaktome\.git\index.lock` (2026-12-22)
-  stops Git there. The merge was made without the folder. When the owner agrees, delete that file and run `git merge --ff-only
-  origin/nogodsnomasters`; the untracked reports in the folder are the same as GitHub's and may have to be moved aside for it.
+- **Known failing, not by the last night's work:** turing `test_tensor_element_read` (its `_int` test), `test_aggregate_call_identity` 2, `test_live_tiles` 1,
+  precision pipeline 6, `test_ssa_glsl_compute_backend` 6 errors, `test_fused_program_python_backend` 1, several in `test_dual_ir_math`.
+- **Files in the main folders that belong to someone else's unfinished work** and were left alone: in turing `examples/meowdoku/marble_photo.py`,
+  `web/marble_lens_controls.js`, `web/marble_photo.js` and their two tests; in the workspace `engine_toy/camera_exposure_card.py` and `engine_toy/artifacts/`;
+  in nodus the untracked `_nodus_*`, `dyno_cell_chip.py`, `artifacts/`, `repo-cache/`.
+- **Branches.** The workers' branches are deleted, here and on GitHub, except four that a rule of the Turing repository on GitHub protects:
+  `claude/class-field-two-views`, `claude/house-next-lay`, `claude/row-compiler-gaps`, `codex/browser-live-shader`. Their content is in `main`; only the
+  owner can lift the rule. nodus `claude/recover-chicken-flock-rows` is merged and still has its folder: I was not sure who opened it. Older branches: `leftover-work.md`.
+- **Nothing of ours runs** (section 5 says how to start it). The Claude sessions have stopped.
 - `engine_toy/bulletin/continuations-2026-12-24/saved-scratch/` (92 MB, mostly Python's own programs) is on this PC only, on purpose.
-- The older branches have been gone through: `leftover-work.md`. The workers' branches are deleted, here and on GitHub, except four that a rule of
-  the Turing repository on GitHub protects: `claude/class-field-two-views`, `claude/house-next-lay`, `claude/row-compiler-gaps` and
-  `codex/browser-live-shader`. Their content is in `main`; only the owner can lift the rule.
+
+### Feeds: small graphs that show themselves on the graph page
+
+Three programs beside the house. Each serves its own page on this PC and dials Meowdoku's Nodus, which shows it on the public graph page. Each rests
+until somebody looks (`-Always` turns that off), and stops with `-Stop`.
+
+| Feed | Start | Own page | Meowdoku listens on |
+|---|---|---|---|
+| Signal graph | `pwsh nodus/tools/tensor_program/run-signal-graph.ps1` | 47656 | 47659 |
+| Chicken coop | `pwsh engine_toy/run-coop-feed.ps1` | 47664 | 47665 |
+| Oscilloscope | `pwsh engine_toy/run-signal-cabinet.ps1` (`-Build`, `-Lay` make it again) | 47668 | 47669 |
+
+- **The latch** (row `graph_rest`, host options `--rest-unwatched`, `--watched-by`, `--watched-display`): the named tables stand still and the host's clock slows
+  while nobody has asked for the graph, and go on when somebody does. The host does it to its own graph; no row steps anything.
+- **An address opens one feed**: `/marble-studio/graph#<feed name>`, in the gradient colours.
+- **Pace**: about 3.6 pictures of the data a second, the newest packet of a cable only, 256 columns of it; rates and colours every 2 s.
+- **On the page**: real data runs along a cable as one stitched, scrolling signal, with a switch; a canvas's roots sit in its middle like a nucleus (a
+  blue one whose edge comes back to itself only hands what comes in straight out). The head's own graph view (F9) has none of this yet.
+- **The public page** gets the Oscilloscope feed, the scrolling lines and the nucleus with the owner's next `stm restart`. Program version in
+  `turing/examples/meowdoku/deploy/instances.json`: `d486e62b-graph-88d1ad190f71`.
+- Codex's own coop (page 47654) and blank map (47931) ran from its conversation while this was written. The feed is a second copy of the same canvas on
+  other ports, so it can run beside them.
+
+### The coop since the changeover began
+
+- **Creature view**: a real door, and behind it a rack made by the fabricator with a camera machine and a menu to pick any living thing. Without a player at
+  the menu it picks one itself and moves on at random times. The coop's own wireless bridge carries it. It is in the saved coop only, not in the blank level.
+  Not tried by hand: the AUTO and POWER buttons.
+- **Bodies**: plants, insects and worms have a place, a body, and eyes to look through.
+- **Plants are objects**: `engine_toy/plant_law.py` is one law with a lane a segment (light, water, age, bites, regrowth); `plant_objects.py` plants them
+  (`map_plants` in a scene); rows `plant_in` and `plant_out`; `studio_property.py --plant-law` puts the compiled law in the package. Used by the coop's
+  clovers and by two pothos vines on the lab's arbor. The owner's next step: "more advanced plants for insects and hens".
+- **The hens' controller is Python** (`chicken_flock.py`, 4.7 ms a window, ten windows a second; most of that is one call of the dt system). Tried in
+  Turing three ways, each stops on the ports: `turing/tools/python_rows/ROWS.md`. The owner: "the compiler doesn't have problems such lists".
+
+### Machines as benches
+
+`map_bench` and `map_phosphor` lines lay a fabricator's machines as Nodus tables, inside the house or alone
+(`nodus_house_build <scene> <package> <module_library> <out> --bench`). First user: the signal cabinet of `engine_toy/crt_bench.py`, two tone generators into
+the oscilloscope. Its tube's phosphor is a shader written from the law itself (`engine_toy/phosphor_shader.py`, row `phosphor_screen`). It is not placed in the
+house yet. Every outlet needs a cable: an Output row without one takes nothing, and the next outlet then sends the wrong signal.
 
 ### The signal graph (added last, 2026-12-25 night)
 
@@ -329,10 +376,7 @@ products, seen as a feed, with its real data on the page. `nodus/tools/tensor_pr
   http://127.0.0.1:47656/graph; "Real data..." turns the waveforms and byte ribbons on, a click on a cable opens its little window.
 - **Checked:** the laid rows against the solver, 500 and 2000 ticks, 0 wrong. About 0.86 to 1 ms a tick of 512 samples, twelve times
   real time at 48 kHz. `graph_peer_test` 0 failures: a peer's packets are seen only while it allows it, never through a front.
-- **On the public site:** committed, not live. Meowdoku's Nodus gets the feeds "Chicken coop" (Codex's lines) and "Signal graph", and
-  the program version `a4db7582-graph-ee0ffe9862f2`, built with Codex's uncommitted page change in it. Both start with the owner's
-  `stm restart`; the version before is `e8589350`. Tried on a copy of its canvas with other ports. Real data there is for signed-in people
-  with Nodus access (`/api/nodus/edge-samples`); everybody else sees the graph as before.
+- **On the public site:** as the feed "Signal graph".
 - **The tuner on it:** linked, held it still, took its kit, built the child, tried 168 settings on the copy, found none better and
   left it alone. A graph must run at a fixed rate for this and the tuner must be told it (`--rate`): flat out, its copy carries fewer
   packets a second and is refused. Its first words can take a minute and a half.
@@ -348,8 +392,10 @@ products, seen as a feed, with its real data on the page. `nodus/tools/tensor_pr
 4. Pushed soil: a heap, or only a count? I recommend a heap. A raised platform in the service bay? I recommend yes.
 5. Picture levels under stress: the owner's standing choice is "passes and samples drop first, resolution second". After measuring, the
    tensor-levels session suggests lowering the resolution before dropping shadows. Keep the owner's order until they change it.
-6. May the empty lock file in `speaktome\.git`, the scratch folders and the old houses of section 7 be deleted?
+6. May the scratch folders and the old houses of section 7 be deleted?
 7. `claude/agent-box` in Turing: the owner held its sandbox step on 2026-11-14. Still on hold?
+8. Should the graph page refresh its data faster than 3.6 times a second? It can.
+9. The lawn is blue because the material list declares it blue velvet (`studio_materials.py`, `yard-turf`). Grass instead?
 
 ## 10. Where each conversation's record is
 
