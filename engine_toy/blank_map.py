@@ -13,11 +13,12 @@ WORKSPACE = ENGINE.parent
 TEMPLATE = ENGINE / "maps" / "flat-plane.sdl.txt"
 PLAY = ENGINE / "maps" / "flat-plane.play.sdl.txt"
 DEFAULT_ASSETS = WORKSPACE / "turing/build/meowdoku/web"
+PLANT_LAW = WORKSPACE / "studio-game/artifacts/plant-law"      # plant_law.py <folder> compiles it
 BLANK_HEAD_PORT = 18920
 COOP_HEAD_PORT = 18940
 
 
-def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS):
+def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS, plant_law=PLANT_LAW):
     import graph_physics  # Make the canonical Turing checkout visible.
     from src.compiler.abstract_ui_physics import (
         compile_symbolic_world_physics_c,
@@ -44,7 +45,7 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS)
 
     def save(name, scene_records, head_port, *, with_coop=False):
         folder = output / f"{name}.render"
-        scene_only, render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop)
+        scene_only, render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop, plant_law=plant_law)
         sunlight = next(line for line in render_scene.read_text(encoding="utf-8").splitlines() if line.startswith("sun "))
         scene = output / f"{name}.sdl.txt"
         scene.write_text("\n".join([*scene_records, *scene_only, sunlight, *play, f"map_native_head_peer {head_port}"]) + "\n",

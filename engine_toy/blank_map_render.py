@@ -8,10 +8,11 @@ import coop_life
 import creature_view
 from chicken_coop import (COOP_FLOOR, DEPTH, RUN_END, RUN_FLOOR, RUN_ROOF_HEIGHT, SERVICE_DOOR, SERVICE_FACE, SERVICE_LEAF,
                           SPAWNS, WIDTH, chicken_coop, service_door_records)
-from chicken_ecology import population_counts
+from chicken_ecology import MIN_STOCK, PLANT, STOCK_TARGET, layout, population_counts
 from engine_mesh import build_engine_mesh_instances
 from light_table_parts import _machine
 from light_table_scene import Placement, compose
+import plant_objects
 from map_service_cabinet import HEIGHT, MAP_POSITION, cabinet_shell
 from material_physics import profile
 from room_parts import _box
@@ -21,10 +22,27 @@ from studio_materials import entry
 #: the hens' poses are 1 and on; the service door's leaf is the next one
 DOOR_POSE = 1 + len(SPAWNS)
 LIFE_POSE = DOOR_POSE + 1
-COOP_POSES = LIFE_POSE + sum(population_counts(len(SPAWNS))[1:])
+PLANT_POSE = LIFE_POSE + sum(population_counts(len(SPAWNS))[1:])
+#: each of the coop's plants is the clover's segments, modelled where its other body is: a stem's and a leaf's pose each
+CLOVER = plant_objects.clover((0., RUN_FLOOR - coop_life.BURIED, 0.))
+PLANTS = population_counts(len(SPAWNS))[PLANT]
+COOP_POSES = PLANT_POSE + 2 * len(CLOVER) * PLANTS
 
 
-def package_rendering(folder, scene, law, defaults, assets, *, with_coop):
+def plant_pose(plant, segment, body):
+    return PLANT_POSE + 2 * (plant * len(CLOVER) + segment) + (body == "leaf")
+
+
+def plant_records(product):
+    agents, _ = layout(len(SPAWNS))
+    first = len(SPAWNS)             # the plants are the agents after the hens
+    return [plant_objects.law_record(product), *plant_objects.records(
+        "Coop clover", [(first + p, CLOVER) for p in range(PLANTS)], plant_pose, interval=.5, days_per_second=.25,
+        stock="chicken_coop/carrier/nn-training-carrier/flock controls.chicken_flock_out:world", world=7 * agents,
+        grown=STOCK_TARGET[PLANT], least=MIN_STOCK[PLANT], buried=coop_life.BURIED, yard=(RUN_END, RUN_FLOOR), origin=(0., RUN_FLOOR, 0.))]
+
+
+def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_law=None):
     from src.compiler.machine_studio_property_target import lower_property
 
     def numbers(key):
@@ -45,12 +63,17 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop):
         placed += creature_view.placements((SERVICE_FACE, COOP_FLOOR, sum(SERVICE_DOOR[:2]) / 2), (x + .16, y + HEIGHT + .001, z - .06),
                                            [coop_life.NAMES[kind] for kind in sorted(coop_life.NAMES)])
         placed += coop_life.placements(len(SPAWNS), LIFE_POSE)
+        placed += [Placement(f"clover_{p}_{k}_{body}", getattr(segment, body), (0., 0., 0.))
+                   for p in range(PLANTS) for k, segment in enumerate(CLOVER) for body in ("stem", "leaf")]
     graph = compose(placed)
     source = {f"{kind}_{row['identity'].replace('/', '_').replace('.', '_')}": row
               for kind, rows in (("node", graph["nodes"]), ("edge", graph["edges"])) for row in rows}
     placements = []
     owners = {}
     lives = {scope: pose for scope, _, pose in coop_life.bodies(len(SPAWNS), LIFE_POSE)} if with_coop else {}
+    if with_coop:
+        lives.update({f"clover_{p}_{k}_{body}": plant_pose(p, k, body)
+                      for p in range(PLANTS) for k in range(len(CLOVER)) for body in ("stem", "leaf")})
     controls = {}
     materials = {}
     folder.mkdir(parents=True, exist_ok=True)
@@ -115,7 +138,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop):
         hens = [(f"hen {k + 1}", 0, 1 + k, (sx + x, RUN_FLOOR + y, sz + z), creature_view.HEN_LOOK, creature_view.HEN_FACE_M)
                 for k, (sx, sz) in enumerate(SPAWNS)]
         living = [*hens, *coop_life.living(len(SPAWNS), LIFE_POSE)]
-        records = [*service_door_records(DOOR_POSE), coop_life.record(len(SPAWNS), LIFE_POSE), *creature_view.records(graph, living), *control_records(graph, controls)]
+        records = [*service_door_records(DOOR_POSE), coop_life.record(len(SPAWNS), LIFE_POSE), *plant_records(plant_law), *creature_view.records(graph, living), *control_records(graph, controls)]
         owner = next(node["identity"] for node in graph["nodes"] if node.get("creature_view")).rpartition("/")[0]
         data["camera_heads"] = [creature_view.camera_head(owner, hens[0])]
     document.write_text(json.dumps(data), encoding="utf-8")

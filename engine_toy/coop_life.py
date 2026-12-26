@@ -22,11 +22,8 @@ EYES = {PLANT: ((0., .165, .035), .42), INSECT: ((0., .030, .052), .19), DECOMPO
 
 
 def plant():
-    m = _machine("coop-plant", "Clover", "Leaves on their stems, and a flower.")
-    for i, (x, z, high, wide) in enumerate(((-.7, .3, .15, .034), (.6, .5, .13, .030), (.1, -.8, .17, .032))):
-        m.parts.append(cbin._lathe(f"coop-plant.leaf_{i}", (0, 0, 0), (x * .55, 1, z * .55),
-                                   [(0, .005), (.55 * high, wide * .55), (.8 * high, wide), (high, 0)],
-                                   "garden-leaf" if i % 2 else "garden-leaf-light", segments=6, role="coop-life"))
+    m = _machine("coop-plant", "Clover", "The flower; its leaves are the plant table's (plant_objects.clover).")
+    m.parts.append(cbin._tube("coop-plant.stalk", [(0, 0, 0), (0, .06, .002), (0, .10, .008)], .0024, "garden-leaf", sides=5, role="coop-life"))
     m.parts.append(cbin._lathe("coop-plant.flower", (0, .10, .008), (0, 1, .12),
                                [(0, .003), (.035, .004), (.040, .020), (.058, .016), (.066, 0)], "white-enamel", segments=8, role="coop-life"))
     return m
