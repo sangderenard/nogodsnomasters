@@ -12,7 +12,8 @@ clicks; a D-sub: push, then run its jackscrews in).
 
 Where the motion comes from, in order:
   * a part's explicit `joint` attribute: {type, axis, origin_offset (from the part's own reference point, so it
-    survives composing), limit_deg | limit_m, value_deg | value_m, action};
+    survives composing), limit_deg | limit_m, value_deg | value_m, action, parent (the part, earlier in the machine,
+    whose joint carries this one)};
   * what parts already declare: `slide` (drawers, trays: prismatic out of the face), `hinge` (doors), a
     gantry's `axis` (beam and carriage, the carriage riding the beam), `control_role` knob / button;
   * a connector's family (MATING): a male end of a cable gets the joints of its mating sequence.
@@ -128,14 +129,18 @@ def articulation(graph):
         if not j:
             continue
         o = pos[n["identity"]] + np.asarray(j.get("origin_offset", (0.0, 0.0, 0.0)), float)
+        carried = {}
+        if under := j.get("parent"):
+            under = under if under in pos else f"{n['placement']}/{under}"
+            carried = {"parent": next(k["child"] for k in joints if k["name"] == under), "steal": True}
         if "limit_deg" in j:
             lo, hi = np.radians(j["limit_deg"])
             add(n["identity"], j["type"], n["identity"], j["axis"], o, lo, hi, np.radians(j.get("value_deg", 0.0)),
-                j.get("action", "move"), unit="rad")
+                j.get("action", "move"), unit="rad", **carried)
         else:
             lo, hi = j["limit_m"]
             add(n["identity"], j["type"], n["identity"], j["axis"], o, lo, hi, j.get("value_m", 0.0),
-                j.get("action", "move"))
+                j.get("action", "move"), **carried)
     # 2. what parts declare
     for n in nodes:
         ident = n["identity"]

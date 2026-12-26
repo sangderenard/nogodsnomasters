@@ -62,6 +62,7 @@ group("supply/fittings", (
     "speaker-shelf", "lamp-table", "leg-lamp-feed", "product-stage", "patch-stand", "optics-patch", "positive",
     "negative", "light_table", "bracket", "head", "modifier", "fill_head", "fill_modifier", "nm-terminations",
     "bnc-patch-panel", "power-strip", "aux-strip-*", "ceiling-projector", "cat-plant", "meter", "electrostatic_tube",
+    "angle-bracket", "geared-head", "panoramic-mount", "wedge-plate",
    ), SUPPLY, lot="fittings-vendor-1")
 group("supply/rack-cabinet", ("rack-cabinet",), SUPPLY, lot="cabinet-vendor-1")
 

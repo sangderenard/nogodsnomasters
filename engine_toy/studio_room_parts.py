@@ -97,19 +97,21 @@ def fixture_source(machine, role, *, profile, power, cone, full=None, level=None
     return machine
 
 
-def studio_flash(role, channel, at, rotation, *, size, depth, power, stand=None, power_stops=-2, full=None, level=None):
-    """A monolight and gridded speed-ring modifier aimed in one fixture frame."""
+def studio_flash(role, channel, at, rotation, *, size, depth, power, stand=False, power_stops=-2, full=None, level=None):
+    """A monolight and gridded speed-ring modifier aimed in one fixture frame; `stand`: on a light stand of its own."""
     modifier = softbox(size=size, depth=depth, grid_cell=.075, grid_depth=.060, studio_light=channel)
     fixture_source(modifier, role, profile="xenon_flash", power=power, cone=(.93,.48), full=full, level=level)
-    placements = [Placement("head", monolight(studio_light=channel, power_stops=power_stops), (0,0,0)),
+    head = monolight(studio_light=channel, power_stops=power_stops)
+    placements = [Placement("head", head, (0,0,0)),
                   Placement("modifier", modifier, (0,0,0))]
     graph = compose(placements)
     graph.update(identity=role, label=role.replace("_"," "), automation=False)
     machine = AssembledMachine(role, graph["label"], "Gridded photographic flash on its speed ring.", graph)
     result = [Placement(role, machine, at, rotation)]
-    if stand is not None:
-        result.append(Placement(f"{role}_stand", optics.tripod_light_stand(mast_height_m=stand, unit_m=.21),
-                                (at[0],0,at[2])))
+    if stand:
+        from studio_mounts import on_stand
+
+        result.extend(on_stand(role, head, at, rotation))
     return result
 
 

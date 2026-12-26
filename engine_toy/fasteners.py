@@ -33,6 +33,7 @@ THREADS = {
     "4-40": (0.112 * INCH, INCH / 40), "6-32": (0.138 * INCH, INCH / 32),
     "8-32": (0.164 * INCH, INCH / 32), "10-32": (0.190 * INCH, INCH / 32),
     "12-24": (0.216 * INCH, INCH / 24), "1/4-20": (0.250 * INCH, INCH / 20),
+    "3/8-16": (0.375 * INCH, INCH / 16),
     "M3": (0.003, 0.0005), "M4": (0.004, 0.0007), "M5": (0.005, 0.0008), "M6": (0.006, 0.001),
 }
 #: head style -> (head diameter, head height) per major diameter

@@ -187,6 +187,7 @@ def _collision_boxes(nodes):
         prefix=name.removesuffix("hub")
         cap=nodes[prefix+"mast_top"]
         first=np.asarray(base["reference_position"],float)
+        first[1]=min(n["reference_position"][1]-n["body_half_extent_m"][1] for part,n in nodes.items() if part.startswith(prefix+"foot_"))
         last=np.asarray(cap["reference_position"],float)
         radius=base["body_half_extent_m"][0]
         yield {"part":prefix+"mast","center_m":((first+last)*.5).tolist(),

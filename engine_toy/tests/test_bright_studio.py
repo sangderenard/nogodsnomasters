@@ -35,7 +35,7 @@ def span(boxes, *names):
 
 
 STANDING = ("key_left", "key_right", "fill_head", "fill_modifier", "kicker_left", "kicker_right", "background",
-            "product_stage", "studio_camera", "oblique_camera")
+            "product_stage", "studio_camera", "oblique_camera", *(p for stand, held, _ in b.STUDIO_STANDS.values() for p in (stand, *held)))
 
 
 def test_backdrop_hangs_on_the_rear_wall(boxes):
@@ -114,9 +114,14 @@ def test_the_set_declares_its_movable_units(studio):
 def test_unit_points_and_bearings(studio):
     units = {u["unit"]: u for u in studio[1]}
     stand = b.STUDIO_SETS["open"]
+    nodes = {n["identity"]: n for n in studio[0]["nodes"]}
     for name in b.STUDIO_STANDS:
+        # a pole stands under its lamp's spigot, a tripod under its camera's pupil
+        held, = (n["reference_position"] for k, n in nodes.items()
+                 if k.split("/")[0] in b.STUDIO_STANDS[name][1] and n.get("part_role") in ("stand-spigot", "camera-pupil"))
+        assert np.allclose(units[name]["at"], (held[0], 0, held[2])), name
         x, z = stand[name][:2]
-        assert np.allclose(units[name]["at"], (x, 0, z + b.DARK_BACK)), name
+        assert math.dist((held[0], held[2]), (x, z + b.DARK_BACK)) < .15, name
         assert units[name]["yaw_deg"] == units[name + "_head"]["yaw_deg"]
     for name in ("key_left", "key_right", "fill", "kicker_left", "kicker_right", "background"):
         assert abs((units[name]["yaw_deg"] - stand[name][2] + 180) % 360 - 180) < .1, name
