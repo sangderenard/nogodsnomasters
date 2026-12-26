@@ -1,0 +1,276 @@
+diff --git a/src/compiler/fortran_c_shell.py b/src/compiler/fortran_c_shell.py
+index 0c12902e5..51c587771 100644
+--- a/src/compiler/fortran_c_shell.py
++++ b/src/compiler/fortran_c_shell.py
+@@ -171,6 +171,7 @@ from .resident_sequence_materialization import (
+     _dict_literal_mutations as _dict_literal_mutations,
+     _identity_return_aliases as _identity_return_aliases,
+     _returned_formal_sequence_aliases as _returned_formal_sequence_aliases,
++    _returned_mapping_ids as _returned_mapping_ids,
+     _joined_byte_sequence_ids as _joined_byte_sequence_ids,
+     _joined_list_literal_mutations as _joined_list_literal_mutations,
+     _list_literal_mutations as _list_literal_mutations,
+@@ -12601,6 +12602,7 @@ def _field_slot_ops(
+     keyed_table_fields: frozenset[str] = frozenset(),
+     keyed_writable_fields: frozenset[str] = frozenset(),
+     native_object_value_ids: frozenset[int] = frozenset(),
++    returned_mapping_ids: frozenset[int] = frozenset(),
+ ):
+     """Recover a method's instance-field accesses as slot loads and stores.
+ 
+@@ -13424,6 +13426,15 @@ def _field_slot_ops(
+             "list", "set", "dict", "bytearray"
+         }:
+             nested_sequence_ids.add(sequence_id)
++    # A call result that is its callee's own dict (``_returned_mapping_ids``)
++    # is a keyed table here too: its rows are filled by the call.
++    sequence_declarations.extend(
++        (int(value_id), "unique", 2, True)
++        for value_id in sorted(returned_mapping_ids)
++        if int(value_id) not in {
++            int(declaration[0]) for declaration in sequence_declarations
++        }
++    )
+     mapping_storage_aliases = _loop_carried_storage_aliases(graph_obj)
+     declared_mapping_ids = {
+         int(sequence_id) for sequence_id, policy, columns, _writable in sequence_declarations
+@@ -13519,7 +13530,7 @@ def _field_slot_ops(
+         # Requiring that weaker AST attribute made memo[key] emit a flat
+         # pointer index despite its already committed keyed row contract.
+         value_id = int(base_data.get("value_id", base_id))
+-        if value_id in parameter_mapping_ids:
++        if value_id in parameter_mapping_ids or value_id in returned_mapping_ids:
+             return value_id, f"materialized-mapping:{value_id}"
+         if attributes.get("aggregate_kind") != "dict":
+             return None, None
+@@ -25522,9 +25533,20 @@ def _settle_linked_dynamic_sequences(
+             and (data.get("attributes") or {}).get("producer_kind")
+             == "sequence_replication"
+         }
++        # Program: ``def step(n, m): return {"a": n, "b": m + 1}`` called as
++        # ``s = step(a, b); s["a"]``.  Wrong record: the returned dict was
++        # FIXED in the callee and had no capacity contract in the caller, so
++        # the callee's first insert into the caller's arena reported full
++        # (code 75).  Rule: a dict display returned to a caller is the
++        # caller's storage whose rows the callee decides, as a list is.
++        returned_born_dicts = {
++            int(node_id) for node_id, data in graph_obj.nodes(data=True)
++            if isinstance(data.get("expr_obj"), ast.Dict)
++        }
+         seeds.update(
+             (id(graph_obj), value_id)
+-            for value_id in returned_born_lists & output_ids
++            for value_id in (returned_born_lists | returned_born_dicts)
++            & output_ids
+         )
+         # Program: ``a = [n, 1]; t = a if n > 2 else [7, n, 2]; return t``
+         # (c743).  The returned merge owns the result storage its arms are
+@@ -25665,7 +25687,39 @@ def _settle_linked_dynamic_sequences(
+             known = {joined} if _native_row_dtype(joined) else known
+         if len(known) == 1:
+             component_element[root] = next(iter(known))
++    # The key column of a returned dict, read from the display that fills it:
++    # a string key is its int64 StringTable token, any other key its own
++    # planned class.  The element above is the value column's.
++    component_keys: dict[tuple[int, int], set] = {}
++    for graph_obj in graphs:
++        planned = planned_by_graph[id(graph_obj)]
++        for node_id, data in graph_obj.nodes(data=True):
++            view = (id(graph_obj), int(data.get("value_id", node_id)))
++            if (
++                not isinstance(data.get("expr_obj"), ast.Dict)
++                or view not in linked or find(view) not in dynamic_roots
++            ):
++                continue
++            for parent_id, role in data.get("parents") or ():
++                if not str(role).startswith("keys"):
++                    continue
++                key = graph_obj.nodes[parent_id]
++                literal = key.get("expr_obj")
++                component_keys.setdefault(find(view), set()).add(
++                    "int64" if isinstance(literal, ast.Constant)
++                    and isinstance(literal.value, str)
++                    else planned.get(int(key.get("value_id", parent_id)))
++                )
+     for graph_obj in graphs:
++        graph_obj.graph["linked_mapping_row_dtypes"] = {
++            int(value_id): (*component_keys[root], component_element[root])
++            for graph_id, value_id in linked
++            if graph_id == id(graph_obj)
++            for root in (find((graph_id, value_id)),)
++            if root in component_element
++            and len(component_keys.get(root, ())) == 1
++            and all(map(_native_row_dtype, component_keys[root]))
++        }
+         graph_obj.graph["linked_dynamic_sequence_ids"] = tuple(sorted(
+             value_id for graph_id, value_id in linked
+             if graph_id == id(graph_obj) and find((graph_id, value_id)) in dynamic_roots
+@@ -31394,7 +31448,12 @@ def _class_surface_ssa_program(
+         graph_obj = graph.G if graph is not None else None
+         if graph_obj is None:
+             continue
+-        field_contract = _field_slot_ops(graph_obj)
++        field_contract = _field_slot_ops(
++            graph_obj,
++            returned_mapping_ids=_returned_mapping_ids(
++                graph_obj, source_function_table,
++            ),
++        )
+         for _effect, _key, sequence_id, storage_identity in field_contract[12]:
+             if sequence_id is not None:
+                 retained_storage_identities.add(str(storage_identity))
+@@ -31441,6 +31500,9 @@ def _class_surface_ssa_program(
+             retained_storage_identities=frozenset(retained_storage_identities),
+             keyed_table_fields=keyed_table_fields,
+             keyed_writable_fields=keyed_writable_fields,
++            returned_mapping_ids=_returned_mapping_ids(
++                graph_obj, source_function_table,
++            ),
+         )
+         shell_sequence_evidence.append({
+             "function_name": str(
+@@ -32558,6 +32620,9 @@ def _class_surface_ssa_program(
+             graph_obj,
+             contract_scope=symbol,
+             native_object_value_ids=native_handle_ids,
++            returned_mapping_ids=_returned_mapping_ids(
++                graph_obj, source_function_table,
++            ),
+             retained_storage_identities=frozenset(retained_storage_identities),
+             # A contract-declared keyed field is a lookup table, but it is a
+             # program-ABI record field, NOT a class-field aggregate: seeding
+@@ -36473,6 +36538,21 @@ def _class_surface_ssa_program(
+                         )
+                         if _native_row_dtype(planned)
+                     },
++                    # Program: ``s = step(a, b); s["a"]`` over a returned dict.
++                    # Wrong record: the caller's view was born with both
++                    # columns unknown, so its lookup had no key class.  Rule:
++                    # both views of a returned dict are born with the row its
++                    # display fills (``linked_mapping_row_dtypes``).
++                    **{
++                        int(sequence_id): tuple(map(str, linked_rows[int(sequence_id)]))
++                        for linked_rows in (dict(graph_obj.graph.get(
++                            "linked_mapping_row_dtypes"
++                        ) or {}),)
++                        for sequence_id, _policy, column_count, _writable
++                        in sequence_declarations
++                        if int(sequence_id) in linked_rows
++                        and int(column_count) == len(linked_rows[int(sequence_id)])
++                    },
+                     **_sequence_column_dtype_contracts(
+                         graph_obj, sequence_declarations
+                     ),
+diff --git a/src/compiler/glsl_deployment_strategy.py b/src/compiler/glsl_deployment_strategy.py
+index 1d031786b..cdeae1a02 100644
+--- a/src/compiler/glsl_deployment_strategy.py
++++ b/src/compiler/glsl_deployment_strategy.py
+@@ -3259,8 +3259,14 @@ def _callee_return_scalar_dtype(
+         aggregate = isinstance(returned, ast.Tuple) or (
+             (node.get("attributes") or {}).get("aggregate_kind") is not None
+         )
++        # Program: ``def step(n, m): return {"a": n, "b": m + 1}`` then
++        # ``s = step(a, b); s["a"]``.  Wrong record: a returned dict proved
++        # nothing, so the caller's read of a row had no class and was
++        # refused.  Rule: a dict's rows are its values, and its record holds
++        # their one class exactly as a list's holds its elements'.
+         if aggregate and not isinstance(returned, ast.Tuple) and (
+-            (node.get("attributes") or {}).get("aggregate_kind") != "list"
++            (node.get("attributes") or {}).get("aggregate_kind")
++            not in {"list", "dict"}
+         ):
+             return None
+         kinds.add("element" if aggregate else "scalar")
+diff --git a/src/compiler/ir_sequence_tables.py b/src/compiler/ir_sequence_tables.py
+index 310a9c65f..c843b2b70 100644
+--- a/src/compiler/ir_sequence_tables.py
++++ b/src/compiler/ir_sequence_tables.py
+@@ -4862,9 +4862,20 @@ def lower_table_lookup(
+             builder.fresh(value_dtype) for value_dtype in value_dtypes
+         )
+         default_argument = None
+-        for missing_value in missing_values:
++        # Program: ``s = {"delivered": x * .5, "t": dt * x}`` then
++        # ``s["delivered"]``.  Wrong record: the absent branch's zero was the
++        # integer 0 on a float64 value, so the constant's literal and its
++        # declared dtype named two domains and the final audit refused the
++        # lookup.  Rule: the zero of a value column is written in that
++        # column's own domain.
++        for missing_value, value_dtype in zip(missing_values, value_dtypes):
++            missing_zero = (
++                0.0 if str(value_dtype) in ("float32", "float64")
++                else False if str(value_dtype) == "bool" else 0
++            )
+             builder.emit(
+-                absent, "Const", [], missing_value, attributes={"value": 0},
++                absent, "Const", [], missing_value,
++                attributes={"value": missing_zero},
+             )
+     builder.emit(absent, "Store", [zero, status_slot])
+     if required:
+diff --git a/src/compiler/resident_sequence_materialization.py b/src/compiler/resident_sequence_materialization.py
+index f995589fc..16e9488d4 100644
+--- a/src/compiler/resident_sequence_materialization.py
++++ b/src/compiler/resident_sequence_materialization.py
+@@ -2098,6 +2098,61 @@ def _returned_formal_sequence_aliases(
+     return forwarded
+ 
+ 
++def _returned_mapping_ids(
++    graph_obj: Any, function_table: Any,
++) -> frozenset[int]:
++    """Call results that are a keyed table their callee built.
++
++    Program: ``def step(n, m): return {"a": n, "b": m + 1}`` then ``s =
++    step(a, b); return s["a"] * 100 + s["b"]``.  Wrong record: the call
++    result carries only ``result_class_ref='builtins.dict'``, so the caller
++    declared no table for it and ``s["a"]`` was no lookup: the callee filled
++    its table and the read had no producer.  Rule: a call every one of whose
++    return sites is a dict of the callee's own is that keyed table, one key
++    column and one value column.  A returned parameter is the caller's own
++    dict, and a tuple key or a collection value is a wider row; neither is
++    claimed here.
++    """
++    from ..common.tensors.topological_reducer import _indexed_store_source
++
++    if function_table is None:
++        return frozenset()
++    found = set()
++    for call_id, data in graph_obj.nodes(data=True):
++        attributes = data.get("attributes") or {}
++        reference = attributes.get("callee_ref", attributes.get("method_ref"))
++        if reference is None:
++            continue
++        child = getattr(
++            getattr(function_table.entry(reference), "graph", None), "G", None,
++        )
++        if child is None:
++            continue
++        sites = tuple((child.graph.get("return_slot_values") or {}).values())
++        if not sites or any(
++            len(site) != 1 or site[0] is None for site in sites
++        ):
++            continue
++
++        def own_flat_table(slot_id):
++            slot = child.nodes.get(int(slot_id), {})
++            slot_attributes = slot.get("attributes") or {}
++            return (
++                slot_attributes.get("aggregate_kind") == "dict"
++                and slot_attributes.get("binding_kind") != "parameter"
++                and int(slot_attributes.get("mapping_key_column_count") or 1) == 1
++                and int(slot_attributes.get("mapping_value_column_count") or 1) == 1
++                and slot_attributes.get("mapping_value_aggregate_kind") is None
++            )
++
++        if all(
++            own_flat_table(_indexed_store_source(child, int(site[0])))
++            for site in sites
++        ):
++            found.add(int(data.get("value_id", call_id)))
++    return frozenset(found)
++
++
+ def _static_mapping_capacity_bounds(
+     graph_obj: Any,
+     *,

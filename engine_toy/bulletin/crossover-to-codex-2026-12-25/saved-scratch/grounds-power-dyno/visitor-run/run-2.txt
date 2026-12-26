@@ -1,0 +1,23 @@
+PASS  the map seats the browser player
+PASS  their camera comes back to the browser's board
+PASS  their E takes the first tool into their own hand
+PASS  and the second
+PASS  slot 1 is chosen for both players
+PASS  their shovel digs with E
+PASS  their pull fills
+PASS  with the Room editor in their hand E digs nothing
+PASS  the shovel asked for by its number is in the hand
+PASS  both tools are back where they are kept
+PASS  coming back, they can take it again
+wrong: 0; failed ticks: 0; refused input records: 0; times behind the clock: 0
+exit 0
+== the gateway client heard
+ 2880 bytes {}
+ 2904 bytes {7: {'selected': 1, 'slots': [389, 0, 0, 0, 0, 0, 0, 0, 0, 0], 'carried': [[389, 389]]}}
+ 2928 bytes {7: {'selected': 1, 'slots': [389, 384, 0, 0, 0, 0, 0, 0, 0, 0], 'carried': [[384, 384], [389, 389]]}}
+again  2928 bytes {7: {'selected': 1, 'slots': [389, 384, 0, 0, 0, 0, 0, 0, 0, 0], 'carried': [[384, 384], [389, 389]]}}
+ 2928 bytes {7: {'selected': 2, 'slots': [389, 384, 0, 0, 0, 0, 0, 0, 0, 0], 'carried': [[384, 384], [389, 389]]}}
+ 2928 bytes {7: {'selected': 1, 'slots': [389, 384, 0, 0, 0, 0, 0, 0, 0, 0], 'carried': [[384, 384], [389, 389]]}}
+ 2880 bytes {}
+ 2904 bytes {7: {'selected': 1, 'slots': [389, 0, 0, 0, 0, 0, 0, 0, 0, 0], 'carried': [[389, 389]]}}
+records 9

@@ -1,0 +1,30 @@
+PASS  pictures pass through the head
+PASS  the head has asked and the empty bar is drawn
+PASS  E takes the Room editor
+PASS  E takes the shovel
+PASS  E takes the 9 mm pistol
+PASS  key 2 changes the drawn bar
+PASS  a head that comes later is shown the same bar, nothing having changed
+PASS  closed, a key goes on to the house
+PASS  I opens the page
+PASS  the house is told only that every key is let go
+  in the hand: item 388, then 365; the first tile is item 365
+PASS  a click on the first tile has it in the hand
+PASS  and one on the second, that one
+PASS  I closes it: the camera's picture is back
+wrong: 0; failed ticks: 0; refused input records: 0; times behind the clock: 2
+exit 0
+== the gateway client heard
+16.0  2880 bytes {}
+16.1 s both connected
+38.4  2904 bytes {0: {'selected': 1, 'slots': [384, 0, 0, 0, 0, 0, 0, 0, 0, 0], 'carried': [[384, 384]]}}
+42.9  2928 bytes {0: {'selected': 1, 'slots': [384, 389, 0, 0, 0, 0, 0, 0, 0, 0], 'carried': [[384, 384], [389, 389]]}}
+42.9 s both connected
+42.9 s closed
+44.0 s both connected
+44.0 again  2952 bytes {0: {'selected': 1, 'slots': [384, 389, 366, 0, 0, 0, 0, 0, 0, 0], 'carried': [[366, 366], [384, 384], [389, 389]]}}
+45.0  2952 bytes {0: {'selected': 2, 'slots': [384, 389, 366, 0, 0, 0, 0, 0, 0, 0], 'carried': [[366, 366], [384, 384], [389, 389]]}}
+51.5  2952 bytes {0: {'selected': 3, 'slots': [384, 389, 366, 0, 0, 0, 0, 0, 0, 0], 'carried': [[366, 366], [384, 384], [389, 389]]}}
+52.2  2952 bytes {0: {'selected': 1, 'slots': [384, 389, 366, 0, 0, 0, 0, 0, 0, 0], 'carried': [[366, 366], [384, 384], [389, 389]]}}
+54.6 s closed
+records 11

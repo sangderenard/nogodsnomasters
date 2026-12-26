@@ -1,0 +1,285 @@
+# grounds-power-dyno: soil, rear power switches, dyno, rooms, inventory, studio stands (2026-12-25)
+
+Read `00-coordinator.md` first. Everything this page calls "saved" is in `saved-scratch/grounds-power-dyno/` beside it:
+`orders-word-for-word.txt`, `notes/`, `hotbar-run/`, `wall-run/`, `rockers.py`.
+
+Marks: **[today]** checked on 2026-12-25 by running it. **[read]** seen in source only. **[memory]** taken from my earlier
+reports, not looked at again.
+
+Four words used here:
+- **the ground**: the row `pond_ground` (`nodus/module_library/source/tools/house/pond_ground.{h,cpp}`), the lot's soil as
+  0.6 m cells that can be dug, filled and packed.
+- **dig banks**: the nine older heaps of soil cells behind the movable walls (`engine_toy/house_excavation.py`).
+- **Room editor**: the hand tool in the garden shed that moves walls. It asks the **Room edit card** how far a wall may go.
+- **rear rocker**: the on/off switch on the back of a machine.
+
+## 1. The task
+
+Every order is word for word in `orders-word-for-word.txt`, with dates (UTC). The owner's own words, in short lines:
+
+| When | Owner | Still in force |
+|---|---|---|
+| 12-24 | "outside the map is supposed to be minecraft style soil regions" | yes |
+| 12-24 | "you can jump out the map" at the big generator's stairwell; "dead space for no reason" | yes |
+| 12-24 | "llama server we need off by default, just have the hal machine start with the power switch in the back off" | yes |
+| 12-24 | the rear switches "should be connected as a circuit on the power board, they should be an integrated part of it with the ground and common" | yes |
+| 12-24 | "the fabricator can make the new card for you" | **replaced** by "the power card already exists we're going to have just a switch added, any other materials not on them" |
+| 12-24 | "let's have maybe a desk with some complexity so we can do multiple things there and let it be the dyno control and readout room"; "we still want the service pit but I want it back to a 4wd dyno"; "engine sim already has a dyno, just, fyi" | yes |
+| 12-24 | the unexplained lab room; "we can just put another door in farther toward the lab from the rumpus room"; the office kept "for focused work of some kind where a user might sit down at a notebook or terminal" | yes |
+| 12-24 | "it is technically okay if there is only soil when the area is accessed properly" | yes |
+| 12-24 | "the soil system should be universal to ground/earth volume in the map ... every wall should interface with the soil outside it, everything outside the house should be diggable. if our soil system is unable to accommodate voxels to remove or fill it's not finished ... a nicer version of minecraft for our digging, we want to eventually have minerals and have the land volume increase below" | yes |
+| 12-24 | "well add the second drum for the garage and if drums get geared together we'll add that too whatever it needs" | yes |
+| 12-24 | "so do 3 and don't just not do work", then "i meant the soil do the soil system" | yes |
+| 12-24 | shovel: use digs, trigger fills. Dig banks not removed yet: "when banks are removed i think we need to talk about giving the soil at large a notion of compaction/displacement as a continuous material" | yes |
+| 12-25 | "check the service pit and wheel bed length and adjustability are real sizes, and that we properly seal the floor it's going through or possibly make it aconcrete garage with corrugated steel on steel beam for the service area?" | yes |
+| 12-25 | "all your picks": the floor closings, the lift doors held shut, one packing number a cell (walls first, wheels second, footsteps not for now) | yes |
+| 12-25 | light stands with the standard bushing, angle brackets; cameras on real tripods with geared heads, panoramic mount, lens clamp, wedge plate | yes |
+| 12-25 | the inventory: "what we would need are the nodus rows and probably a class for a table, right"; then to the proposal: "Write both" (number keys and hotbar) | yes |
+| 12-25 | "Yes, tonight" to merges, full lays, short Turing compiles and pushes. Said to the coordinator, for that night only | ends with the night |
+
+**Done looks like:** each part laid in the running house and seen working there, or removed by the owner. Committed code is
+not done.
+
+## 2. State
+
+Branch `claude/house-next-lay` in three repositories. **All of it is merged** into the main line [today] except Nodus
+`a434056` (a visitor's belt, the "I" page): workspace in `89aaa5b`, Nodus up to `502c575` in `8bf7111`, Turing work in `main`
+(`01fdefabd` and earlier). My Nodus branch stands at `c25e0b8`: `a434056` with the main line's `000b2d8` merged in, no
+conflicts, all checks run again on it. The house that runs (label `full19`) has
+everything except the rows marked "next lay".
+
+"In the house" means laid and running. "Played" means a person tried it. **As far as I know nobody has played any of this.**
+
+| Part of the brief | State | How far | Commits (W workspace, N nodus, T turing) |
+|---|---|---|---|
+| Soil over the lot, dig and fill | done, two gaps below | in the house, not played; `pond_ground_dig_test` 0 failures | N `c053967a`, `b8ce7ef`; T `6e3958347` |
+| Soil up to the wall's face | **half**: starts up to 0.6 m outside a wall, but the loose backfill beside basement walls is laid | in the house | N `b8ce7ef` |
+| Ground over deep rooms (freight hall, vault) | **not started**: the builder keeps the whole column above a floor free of soil | | |
+| Packing number per cell | done | in the house; compiled law agrees with Python on 50,673 values | W `6777dfa`, `a0d595a`, `a949159`; N `b8ce7ef`, `d71dd42`; T `7f540ce79` |
+| Walls press the soil (Room editor) | done | in the house with its chip; works in a test graph; **needs the next lay**, because a tool taken today is never in the hand | N `8395083`, `703f7b0` |
+| Wheels press the soil | half: the law and the order exist, the house has no vehicle | in the house, nothing sends it | N `b8ce7ef` |
+| Minerals, oil, land growing downward | not started; the owner said "eventually". Cells have a material number and strata lines | | |
+| Aquarium by shovel, shoring timbers, wheelbarrow soil cards | **not started** (lost when the old shell went) | | |
+| Power card | no new card, by the owner | | |
+| Rear rockers | **9 of 57 work**, 18 more have no board to switch [today, counted]: HAL, the Resident, five network players, bench printer, fabricator server | in the house | W `f6b054d`, `ee345ca`; N `c053967a` |
+| Rear rocker as a circuit with line, ground, common | done for those boards: a contact in series before the latch; the wires are drawn on the board | in the house; `power_latch_test` passed at the coordinator's | W `f6b054d`; N `c053967a` |
+| HAL starts off | done | in the house; not looked at there by me | N `c053967a` |
+| Dyno desk controls and reads the dyno | half: card, chip, controls and readout are laid; **its screen stays dark**, because the renderer has no port for it | in the house. The chip runs as Python, waiting for the row compiler lane | W `634168a`, `a4e7ce7`; T `6e3958347` |
+| 4WD dyno, second drum, gearing | done in Engine Sim; the garage's rollers do not turn in the house | tests pass | W `634168a` |
+| Service pit and wheel bed at real sizes, floor sealed | done as a design: 4.46 x 2.34 m, wheelbase 2.235 to 3.302 m; concrete on steel deck and beams | in the house; the bed does not move there | W `f6b054d` |
+| Collars where the plant's pipes pass the garage floor | **not started** | | |
+| Stairwell to the big generator | closed; the audit finds no step or jump out of it | in the house, not played | W `fa96309` (before me), `634168a` |
+| Open floor edges | done: 58 to 1, the roof ladder's gap, left on purpose | in the house | W `027af14`, `22b9182`; N `66bc26e`; T `d9cbb02` |
+| Lift garden doors held shut until the car comes | done | in the house, not played | N `66bc26e` |
+| Second Rumpus Room door, lab room opened up | done before me | in the house | W `fa96309` |
+| Statement what the lab room is for; check for pockets nobody can enter | **not started** | | |
+| Office notebook and terminal that work | **not started**: they are boxes | | |
+| Rockers, wheel bed, gratings, knobs seen moving when pressed | **not started**: no face control has a pose output | | |
+| Number keys and hotbar | done | committed and merged; **next lay** | N `f578c03` |
+| Browser players hold and use their own tools; number keys in the page | done | committed and merged; tests and a test graph pass; **next lay**, and a **gateway restart** (new page) | N `502c575` |
+| A visitor sees their own belt; key I shows everything carried, in the browser and in the Play window; a click takes a thing in the hand | done | committed, merged as nodus `4056047`; tests and the test graph pass; the page was opened in a browser against a stand-in, not the house; needs a lay and a gateway restart | N `a434056` |
+| Studio stands, brackets, tripods | done as a design; joints do not move | merged; **next lay, with an export** | W `795a619` |
+| Room edit card has no crystal and no timing board | not done; it runs on the tick's time | | |
+
+Two known limits: the ground shows at most 3,072 soil boxes, nearest to the walker first [memory]; soil a wall pushes out
+goes into a count and is not a heap.
+
+## 3. Where things are
+
+| What | Where |
+|---|---|
+| My checkouts, all clean [today] | `F:\nogodsnomasters\srv\state\content\checkouts\17\{workspace,nodus,turing}\claude__house-next-lay` |
+| Scratch: programs, rows built for the tests | `F:\scratch\hl` (116 MB), older `F:\scratch\house-next-lay` (41 MB). Can be deleted with the owner's yes; nothing refers to it |
+| Notes | saved in `notes/`; originals in the Claude notes folder, which you do not need |
+| Room edit chip | `studio-game/inputs/room-edit-chip`; the coordinator's `next-lay.sh` puts it into a new package |
+
+Safe to merge: everything on the branch; Nodus `a434056` was merged as `4056047`. Nothing of mine is uncommitted.
+`checkout_merge` refuses `claude/next-lay-together` for the **workspace** repository ("must be the default branch or a
+registered branch"); it works for Nodus. The default branch `nogodsnomasters` holds the same work once the coordinator pushes.
+
+## 4. How to work here
+
+Windows, PowerShell unless said. Python 3.11 from `C:\Users\alber\AppData\Local\Programs\Python\Python311`.
+`turing\.venv` lacks llvmlite and yaml, so do not use it here.
+
+**Design tests**, in `engine_toy`, with `PYTHONPATH` set to a Turing folder. Name the files; never run all of them.
+
+```powershell
+$env:PYTHONPATH='F:\nogodsnomasters\turing'; python -B -m pytest tests/test_soil_packing.py tests/test_ground_strata.py -q -p no:cacheprovider
+```
+
+| Files | Result | Takes |
+|---|---|---|
+| `test_soil_packing`, `test_ground_strata` | 23 passed [today] | 16 s |
+| `test_garage_pit`, `test_power_switch`, `test_dyno_desk`, `test_cooling_parts` | 50 passed [today] | 22 s |
+| `test_dyno_two_drums`, `test_dyno_cell_chip`, `test_wot_dyno_pull`, `test_engine_state_span`, `test_cycle_engine_snapshot` | 34 passed [today] | 34 s |
+| `test_house_floor_edges`, `test_house_wall_press` | 5 passed [today] | 90 s |
+| `test_studio_mounts` | 48 passed, 2 skipped [today] | not timed |
+
+Do not run `test_hot_lights.py` whole: `test_a_dimmed_fresnel...` hangs in SymPy at `dimmer_law.py:60` (it once held a core
+for six hours). `test_studio_parts.py` did not finish either, with or without my change.
+
+**Nodus tests without the shared build tree**: `F:\scratch\hl\tests.ps1` (saved in `hotbar-run/`) builds single tests against
+the libraries of `studio-game\build-next\Release`. Change `$Repo` to your checkout first.
+
+```powershell
+pwsh -NoProfile -Command "& F:/scratch/hl/tests.ps1 -Names hotbar_test,inventory_pickup_test,house_use_test,work_view_test"
+```
+
+Good: `exit 0` after each name. `pond_ground_dig_test` and `power_latch_test <empty folder>` are run by the coordinator from
+`build-next`. At most 4 compiles at once.
+
+**A test graph with the real package**: `hotbar-run/build_keys.ps1` (about 20 s) builds `keys.exe` from the real house
+builder; `keys.sh <0..4>` runs a part and ends in `wrong: 0; failed ticks: 0`. It lays some of the house's tables in a graph
+of its own and plays the player. It needs rows built in `F:\scratch\hl\lib` and its own ports (198xx): the live house
+listens on 18810 to 18819, 18830 and 18831. Pace such a program at 60 ticks a second of real time, because many tables run on their own clocks.
+
+**Linux syntax check** (14 s): Git Bash, `MSYS_NO_PATHCONV=1 wsl.exe -e bash /mnt/f/scratch/hl/linux/check.sh`.
+
+**The same graph with a browser player in it**: `visitor-run/build_visit.ps1`, then `visit.sh 1` (a wall) and `visit.sh 2` (the
+garden). It lays the real House Map, playback row, pather and avatar projector; a small reader stands in for the browser's
+picture board.
+
+**The gateway's tests** need `turing` and `speaktome` beside the Nodus folder, so they do not run inside a checkout. Copy `tools`
+and `tests` to a folder that has both beside it (mine: `F:\scratch\hl\tree\nodus`):
+`python -B -m unittest tests.test_house_remote_transport` gives 21 of 21 in 10 s.
+
+**Which rockers work**: `python rockers.py` (saved).
+
+## 5. What was learned
+
+**The wall, with the real chip** (`wall-run/run-1.5m.txt`) [today]: out at 0.0350 m/s; stopped by the second pull at
+0.3483 m, no movement in the next 3 s; back at 0.0350 m/s and at its built place after about 10 s; then **on into the room**
+until 0.34 m before the player (0.66, 1.16, 1.54 m inward from 1.0, 1.5, 2.0 m away) or at most 1.60 m. That limit is
+declared (the `inward` field of `wall_press_target`, read by `lay_wall_press`), so it is not a fault. The ground got a press
+order for each centimetre; its wall face ended at z 4.9943; 29.3 cells (6.3 m³) went into the count of pushed-out soil and
+none came back.
+
+**Number keys and hotbar** (`hotbar-run/run-1..4.txt`, pictures beside them) [today]: Room editor into slot 1 and in the
+hand by E; keys 1 and 2 choose between it and the shovel; the shovel digs and fills; the 9 mm pistol fires once, then is
+empty; key 0 still answers after 200 presses; a head that connects late gets the bar. Passing a picture through with nothing
+changed: 0.013 to 0.020 ms.
+
+**Browser players** (`visitor-run/run-1.txt`, `run-2.txt`) [today]: a visitor enters, takes the Room editor and the shovel with
+E, chooses with the keys, moves and stops the wall, digs and fills; the window player's hand and slot are untouched; leaving puts
+both tools back and stops the wall they had set moving; coming back they can take them again. 26 checks, 0 wrong. Limits:
+- A visitor whose connection drops without the page's leave message keeps the tool. A page refresh does send it.
+- Made parts and anything not portable stay with a visitor who leaves. A banned player's tool is not put back.
+- A visitor's pull has no check for things in between: the nearest wall within 2.4 m takes it.
+- Soil boxes past the 3,072 follow only the window's player.
+
+**The belt in the page and the "I" page** (`visitor-run/run-1.txt`, `run-2.txt`, `run-window.txt`, `carried-page.png`) [today]:
+- One newest record of everybody's things leaves the inventory (`belongings`; its layout is in `inventory.h`). It goes to the
+  gateway over the data dish and to the head over port 18819. Each reader asks for it when it connects (order 11,
+  `inventory_tell`). The gateway sends a page only its own player's things.
+- A browser asks for a carried item with 16 + its number (from 0) above the action flags; 1 to 10 are the slots, 11 to 15 refused.
+- The lay writes `items.json` and `items.rgba` (11 MB, 409 pictures for 1,368 items) beside `data-ports.json`; the gateway serves
+  them as `/api/items` and `/api/items/<n>.png`.
+- The head's file holds the pictures twice (hotbar and carried page): 21.6 MB, and drawing them once takes 16 to 30 s in an
+  unoptimised builder, 2.4 s in an optimised one.
+- **Two streams on one port**: the hotbar and the head's graph link both had 18816. Found and fixed on the main line (`585aab2`);
+  the builder now refuses it.
+
+**Soil:** undisturbed ground barely packs (a wall moved 10 cm: 9 % packed, the rest pushed out); loose loam or clay fill
+takes 82 to 84 %, sand 70 %. A wheel sinks 10 cm into loose fill and leaves no mark on lawn. Where the numbers come from,
+with links, and the measurement against Tang et al. 2009: `notes/soil-packing-design-2026-12-25.md`.
+
+**Traps**
+- A cable has to be laid by the later of its two ends. Offices are laid before objects (the inventory), so inventory cables
+  belong in `lay_inventory` (`build_objects.cpp`), not in `build_offices.cpp`.
+- Letting go of an item (put away, dropped, stored) sets the chosen slot to 0: the hand is empty until a number is pressed.
+- The ground runs its dig, fill and press without a clock. **Nothing is cabled to its room clock**, so water movement and
+  collapse would not run [read]. `build_timing.cpp` says the House Clock is not laid.
+- 109 of the 205 wall parts belong to two walls and follow both.
+- A new export loses the Room edit chip (section 3).
+- The floor audit sees no hole as small as 0.42 x 0.33 m.
+- The packing law exists twice: SymPy in `engine_toy/excavation_water.py` and, for the test, `nodus/tests/soil_laws_reference.h`.
+  Change both.
+
+**Faults found, not fixed**
+- `stb_easy_font` draws an 8 that looks like a 9. The hotbar adds the missing stroke itself; every other Nodus picture that
+  writes with that font still has the fault.
+- `dimmer_law.py:60`, the SymPy hang above.
+- `test_led_parts.py::test_light_groups_reach_the_obj_under_each_placement` fails, on the default branch too (missing
+  `material_catalog`).
+- The garage's service bay floor is 3.0 m down; inspection pits are 1.5 to 1.8 m, so nobody could reach a car from it.
+- The studio tripods' legs do not follow when the photo desk raises a camera by more than about 28 cm or lowers it by 10 cm.
+
+## 6. Next steps, in order
+
+1. **Look at the next lay** (the coordinator lays it). In the Play window: the shed at (17.84, -20.50), look at the Room
+   editor, E; it stands in slot 1 of the bar, chosen. Go to the Rumpus Room, front wall, 1 to 2 m away, left click: the wall
+   goes away at 3.5 cm a second; click again: it stops; E at the wall: it comes back; click to stop it. Shovel on the lawn:
+   E digs, click fills. If the lay stops, look at the three cables in `lay_inventory`.
+2. **Merge and lay Nodus `claude/house-next-lay` (`c25e0b8`)**: rebuild `nodus_house_build` and the rows `inventory`,
+   `house_map`, `wall_press`, `pond_ground`, `hotbar` and the new `carried_view`; lay the head's peer file again; restart the
+   gateway for the new page. Then with a browser: Play live, E at a tool in the shed: it shows in the belt under the picture; key 1
+   or 2, click at a wall; I shows everything carried, a click takes it. The same with I in the Play window. If the page has a belt
+   without pictures, look for `items.json` beside `data-ports.json`.
+3. **The other 48 rear rockers** (`rockers.py`; boards counted in the running house [today]). All 48 machines have an outlet on
+   their rack's power strip.
+   - **18 have no board in the house**, so their rocker has nothing to switch: the 11 synth rack machines, the lab's coil
+     winder, fume extractor, power strip (pdu) and network switch, the house network switch, `photo_power`, `linear_amp`.
+   - **11 can be wired without darkening the game**: `lab-tv`, `lab-vcr`, `edit_clearance`, `resident_ai`, `photo_desk`,
+     `photo_sync`, `antenna_driver`, `winder`, `programmer`, `etcher`, `assembler`.
+   - **19 make the picture or carry the players**: the workers, renderer, lights, HDR, mixer, materials, tensor library, server,
+     camera, geometry filter, Game I/O, joystick reader, projector, SpeakToMe bridge. Pressed off, the player sees nothing and
+     cannot press it on again. Ask first (section 7).
+   - A working rocker needs a delivery in `build_power.cpp` (`board_deliveries`), `power_switch` with a mains-fed `power_latch`
+     (`on_mains()`), `wire_mains`, and `rocker_board` naming the board. A machine with several boards needs its one switch's
+     `load` on every latch. Check that a dark board does not hold up the one that feeds it (full queue).
+   - What stands in the way [read today, nothing written]: these boards are laid `always_on()` in three files. `photo_desk` (and its
+     album) and `photo_sync`: `build_objects.cpp`. `antenna_driver`: `lay_player_controls`, `build_offices.cpp`. The fabricators'
+     `/output`, `/marks` and `/jobs` tables: `build_fabricators.cpp`, latch mode 3. The TV, the recorder and the Resident's AI
+     board: `build_compute.cpp` and `build_walk.cpp`. The Room edit card is laid by the timing stage. Several machines have two or
+     three tables, and some are laid before the power machine, the fabricators after the control desk, which lays the paddle cable.
+     So the power cables belong in the last stage (`build_cables`), as `wire_avatar_mains` does it for the players' boards.
+   - Do it **after** the next lay, not with it: a wrong delivery leaves the machine dark.
+4. (Done: the "I" page, `a434056`.)
+5. **Ground over deep rooms.** The package gives floors, not ceilings. Write each room's roof height beside its floor in
+   Turing `machine_studio_property_target.py`, read it in `read_ground` (`build_outdoors.cpp`) into `GroundModel::Keep::high`.
+   Check: cut turf over the freight hall and dig to its roof. Do not dig through the dig banks.
+6. **Soil to the wall's face.** `GroundModel::kept_out` drops a cell that only partly overlaps a room. Say to the owner in one
+   sentence if a new cell shape is needed.
+7. **The dyno desk's screen** needs a port on the renderer (`phong_*`, the fast-base-shader lane): agree with that lane.
+   Then the garage rollers turning at the drums' speeds.
+8. **Pose output for face controls**, so that a pressed rocker or knob is seen to move. The control desk (`control_desk`)
+   would send a pose; asked of the coordinator, never answered.
+9. The rest: collars round the pipes; the lab room's purpose and pockets; a working notebook and terminal in the office from
+   existing panel rows; the shovel's aquarium, shoring and wheelbarrow (the old handlers are in Turing before `01f1b5fa0`,
+   `src/compiler/machine_desktop_runtime/house/studio_property_scene.cpp`); a crystal on the Room edit card; the ground's
+   clock; moving joints on the studio stands; more than 3,072 soil boxes.
+
+**What a lay needs from this lane:** `nodus_house_build` and the rows `inventory`, `game_controller`, `sdl_input`, `hotbar`,
+`carried_view`, `house_map`, `wall_press` and `pond_ground` rebuilt; a gateway restart; the head canvas laid with its peer file, because the hotbar and the carried page live there; an **export** for the stands and tripods;
+the Room edit chip copied in again; **no Turing compile**.
+
+## 7. Waiting on the owner
+
+| Question | My recommendation |
+|---|---|
+| A wall coming back in goes past its built place, up to 1.60 m. Stop it there first? | Yes: stop at the built place, and only a new pull or use goes further in |
+| Soil a wall pushes out: a heap on the lawn, or a count as now? | A heap; the old shell had one |
+| A raised work platform in the service bay, under the pit? | Yes, about 1.6 m below the garage floor |
+| May the 19 machines that make the picture or carry the players go dark at their rockers while people play? | No; yes for the 11 others |
+| When the owner has seen packing: remove the dig banks and let the ground take their place? | Not to be asked before they have seen it |
+
+Decided, do not ask again: section 8 of `00-coordinator.md`, and the table in section 1. Footsteps do not press soil for now.
+Always needs a yes: merge, push, export or lay, a Turing compile, deleting, anything that restarts the house.
+
+## 8. Still running
+
+Nothing. No server, no background process, no remote job.
+
+## 9. First message
+
+> You take over the lane "grounds-power-dyno" of this project: the house's soil, rear power switches, dyno, rooms, inventory
+> and studio stands. Read `F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\00-coordinator.md`, then
+> `grounds-power-dyno.md` beside it, then the first section of `F:\nogodsnomasters\AGENTS.md`. Change nothing while you read.
+> Open your own checkouts with `checkout_open`, branch `codex/grounds-power-dyno`, for the repositories a step needs, and bring
+> in `claude/house-next-lay` with `checkout_merge`, then the default branch. The folders under `checkouts\17\` belong to the
+> Claude session: look there for uncommitted work only (there was none), do not work in them. Then tell me what the running
+> house has of this lane, and start at the first step of section 6 that is not marked done. Do not lay, push, merge into the
+> main line, delete, restart the house or start a Turing compile without a yes. After each commit bring sections 2, 5 and 6 of
+> `grounds-power-dyno.md` up to date. Say of each thing exactly how far it got: committed, test passed, running in the house, or
+> played.

@@ -8,7 +8,7 @@ if _os.environ.get("O1_HEAD"):
     _s.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import head_plugin
 import ast, sys, time, pathlib, threading, traceback, os
 sys.path.insert(0, str(pathlib.Path.cwd()))
-TOOLS = pathlib.Path(__file__).resolve().parent
+TOOLS = pathlib.Path(r"C:\Users\alber\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_afc28e71-cc47-45c3-a941-aa4be2605b41\python-rows-tools")
 sys.path.insert(0, str(TOOLS))
 
 CASES = {}
@@ -187,6 +187,7 @@ def root(x, dt):
     s = pack.step(dt, 2.)
     return (x * s["delivered"], pack.t)
 ''', F2)
+exec(open(pathlib.Path(__file__).with_name("gcases.py"), encoding="utf-8").read())
 CASES["d_local"] = ('''
 def root(x, dt):
     s = {"delivered": x * .5, "t": dt * x}

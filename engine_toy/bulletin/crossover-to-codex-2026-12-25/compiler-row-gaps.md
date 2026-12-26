@@ -3,7 +3,7 @@
 Written 2026-12-25, evening, by the session that did this work. Times are local unless marked UTC. "Checked today"
 means a command was run on 2026-12-25 and its output read. "By reading" means nobody ran it.
 
-**The one thing to know first: no commit on this branch is safe to merge yet.** Each of the six has a known fault (section 2). The seventh step repairs them, is not committed, and waits for its last test files.
+**The one thing to know first: commit `763ae2e23` is the first one to consider merging.** Nothing before it is safe. It has no known fault that its base `618cfe89a` did not have. It was checked on this branch only: nobody has compiled it merged with `main`.
 
 In one paragraph: Nodus (the graph program) has rows written in Python. The Turing compiler should turn them into native
 libraries, and stops on most of them. This task repairs the compiler where it stops. The first part, objects made from
@@ -122,7 +122,7 @@ The whole task is done when the 12 remaining rows compile, or each has such a re
 
 ## 2. State
 
-The last step is in the checkout, **not committed**. All 373 check programs were run on it; its test files are still running.
+The work for O1 to O4 is committed up to `763ae2e23`. All 373 check programs and 16 test files were run on it.
 
 "Refused" below means the compiler stops with a named message instead of building a wrong library.
 
@@ -131,7 +131,7 @@ The last step is in the checkout, **not committed**. All 373 check programs were
 | O1 | A method stores into `self`, then a field is read | half | Works on the existing instance-slot route: methods, free functions, second names for one object, objects held by objects, loops, returned objects. Commits `fc4352d62` to `56b347ec4` plus the last step. **Not done:** a method that loops on its own field; reading a returned dict by a string key (probe cases `L_method_dict_result`, `M_factory_method_dict`) |
 | O2 | A dataclass with a bare `list`, bare `dict`, quoted type or `list[Record]` field | half | The object can be built, passed and returned. **Not done:** appending to, changing, searching or comparing the list or dict through the field; it is refused |
 | O3 | The result of a factory call has a class | half | `cabinet().hpu`, then reading and writing its fields, works in the probes. **Not done:** `freight_lift_control.step` itself has not been tried on this code. Reading a returned object's list or dict is refused |
-| O4 | The pinned refusal tests | done, not committed | Four replaced after acknowledgement, the rest unchanged; 7 passed |
+| O4 | The pinned refusal tests | done, committed in `763ae2e23` | Four replaced after acknowledgement, the rest unchanged; 7 passed |
 | O5 | `struct.pack` | not started | Route approved. Order of work put O1 to O4 first |
 | O6 | `struct.iter_unpack` | not started | the same |
 | O7 | `np.frombuffer` | not started | the same |
@@ -169,7 +169,7 @@ Repository Turing, branch `claude/row-compiler-gaps`, based on `618cfe89a`.
 | `909ec9241` | Direct writes reach the calls that receive the object | no, the same |
 | `76b49f39d` | Objects held by objects | no, the same |
 | `56b347ec4` | Field reads keep their value across a later store | no: a `while` loop whose test reads a stored field never ends |
-| not committed | Loop tests load again; returned objects' lists refused; bare `list` and `dict` fields | not yet: test files still running |
+| `763ae2e23` | Loop tests load again; returned objects' lists refused; bare `list` and `dict` fields; the four replaced refusal tests | **the first one to consider**, whole branch up to here |
 
 ## 3. Where things are
 
@@ -192,16 +192,16 @@ branches directly. So:
 1. `checkout_open` with repository Turing, branch `codex/row-compiler-gaps`. It starts from the pushed default branch.
 2. `checkout_merge` into it with `from` set to `claude/row-compiler-gaps`. Then look for commit `fc4352d62` and the last
    commit of section 2 in its log.
-3. The last step is not committed: apply saved-scratch\compiler-row-gaps\uncommitted-after-56b347ec4.patch (beside the document) in your checkout with "git apply --3way", then do step 1 of section 6.
+3. The branch must contain 763ae2e23. Then look in our folder with git status for later uncommitted work.
 
 I have not tried this route with the `operator-codex` account.
 
 In the saved-scratch folder: `o1_probe.py` (663 small programs and their runner), `names.txt` (the 373 used as the check
 set), `sweep-2026-12-25.txt` (their results today), `many.sh`, `names.sh`, `baseline-618cfe89a\` (the failures each test
 file already had), `formals.py` (lists a function's inputs and who fills them), `row_freight.py`, `mini.py`, `parity.py`,
-`REPROS.md`, and `uncommitted-after-56b347ec4.patch` (the uncommitted step as a patch on `56b347ec4`, in case the checkout is lost).
+`REPROS.md`, and `uncommitted-after-56b347ec4.patch` (an older copy of what became `763ae2e23`; not needed while the branch exists).
 
-**Uncommitted, all mine, all one step:** `topological_reducer.py`, `precompile_to_ssa.py`, `fortran_c_shell.py`, `loop_composer.py`, `ast_control_normalization.py`, and the two test files named above. The text for the notes file is still to be added.
+Nothing was uncommitted when `763ae2e23` was made. Look at `git status` in our checkout anyway: later work may lie there.
 
 Files changed on the branch: `src\common\tensors\topological_reducer.py`, `src\transmogrifier\graph\graph_express2.py`,
 and in `src\compiler\`: `ast_control_normalization.py`, `control_source.py`, `fortran_c_shell.py`,
@@ -262,7 +262,14 @@ Test file results today, on the last step's code:
 | test_loop_composer | 20 failed, 97 passed (4 min) | yes, the same 20 |
 | test_native_authored_snapshot | 6 failed, 1 passed (3 min) | yes, the same 6 |
 | test_record_return_site_identity | 9 failed, 8 errors, 1 passed (6 min) | yes, the same |
-| test_ssa_object_operations, test_ssa_optional_values, test_precompile_contract_rows, test_ir_sequence_tables, test_mapping_get_normalization, test_stored_callable_defaults | still running | expected failures: 20, 3, 1, 11, none, none |
+| test_ssa_object_operations | 20 failed, 13 passed (11 min) | yes, the same 20 |
+| test_ssa_optional_values | 3 failed, 14 passed (4 min) | yes, the same 3 |
+| test_precompile_contract_rows | 1 failed, 7 passed (50 s) | yes, the same one |
+| test_ir_sequence_tables | 11 failed, 45 passed (4 min) | yes, the same 11 |
+| test_mapping_get_normalization | 3 passed | yes |
+| test_stored_callable_defaults | 7 passed | yes |
+
+The names of the failures were compared, not only the counts.
 
 `tests/test_loop_composer.py::test_declared_tuple_parameter_resolves_isinstance_schema_guard` is left out by `names.sh`:
 it did not finish in ten minutes, on the original code either.
@@ -365,7 +372,7 @@ only when that view's statements are a strict part of the recorded ones.
 
 ## 6. Next steps, in order
 
-1. **Finish and commit the last step.** Run the six test files still missing (section 4). With no `NEW FAILURE`, add a section to the notes file and make one commit: five source files, two test files, the notes file. Name the four replaced tests in the message: `test_record_field_read_after_storing_call_uses_declared_slot[dataclass_free_function]` became `test_dataclass_field_read_after_storing_call_matches_python`; `test_alias_of_record_stored_by_call_is_refused[alias]`, `[alias_then_rebound]` and `[alias_in_loop]` became `test_alias_of_record_stored_by_call_matches_python` with the same names in brackets. That commit is then the first one to offer for merging.
+1. **Done:** the last step is committed as `763ae2e23`. Merging it is the coordinator's. After a merge run `test_row_dataclass_state`, `test_class_construction_refusals` and `test_python_row_scalar_ports` on the merged code (about 42 minutes).
 2. **Read a dict by a string key.** Two parts, smallest first.
    - Local: `s = {"delivered": x * .5, "t": dt * x}` then `s["delivered"]`. The final check refuses it because the key
      column is typed float64 while the lookup is int64. String keys are 64-bit whole numbers made from the text. Look at
@@ -379,10 +386,19 @@ only when that view's statements are a strict part of the recorded ones.
      the check set again.
 3. **The freight row.** Run `row_freight.py` (section 4). Record the new first stop. It is the row nearest to what this
    branch repairs.
-4. **The `_node_conditions` rule.** Write the smallest program: a class whose `__init__` declares `self.a: dict = {}` and
-   whose method does `self.a, self.b = f(self)`. In the rule above, a statement without a type should not contradict one
-   with a type for the same field; two different types must still be refused. Decide it from the source statements already
-   on record, not from names. Run `tests/test_class_construction_refusals.py` and `tests/test_ssa_object_operations.py`.
+4. **The `_node_conditions` rule.** The tests are written, by the rows session: Turing commit `584fa5445`, branch
+   `claude/class-field-two-views`, file `tests/test_two_partition_field_declaration_views.py`. No compile, about 25 s;
+   5 pass and 6 are marked as expected failures. Its findings, which I have not checked myself:
+   - The refused view holds one statement, line 1572, after `normalize_destructuring_assignments` split the tuple
+     assignment. The recorded view (the whole class) does not count a tuple target as declaring the field.
+   - `partition_authored_source` keeps `__init__` but not `__post_init__`, where a dataclass declares its fields, so two
+     cut-down views also refuse each other.
+   - The splitter numbers its temporary names from zero in every tree, and the subset check compares keys that include
+     the column. So a statement the recorded view does hold is not recognised.
+
+   Repair the rule in `_class_schema_from_ast` from the source statements on record, not from names. Two different types
+   must still disagree. Then remove the marks. `tests/test_partition_field_declaration_view.py::
+   test_partition_view_then_complete_class_reads_the_annotation` already fails on `main`, at line 55.
 5. **Bytes as words, O5 to O8.** Entries in `PYTHON_IDENTITY_PROGRAMS`
    (`src/transmogrifier/graph/python_identity_programs.py`, near 123), with `bitcast` (near 182, today only 32-bit pairs)
    widened to 64-bit pairs; see `src/common/tensors/abstraction_methods/bit_reinterpretation.py`. Settle O22 first, since
@@ -417,7 +433,7 @@ four.
 
 ## 8. Still running
 
-One background test run, started by me in the checkout: a Git Bash process running `names.sh s7 ...`, process id 39780, with one `python -m pytest` below it. It ends by itself. To stop it: `taskkill /PID 39780 /T /F` (check first with `tasklist /FI "PID eq 39780"` that it is still `bash.exe`). Its results are in my scratch folder as `s7.<test file>.txt`. No remote job, server or timer was started.
+Nothing. No remote job, server or timer was started.
 
 ## 9. First message
 
@@ -427,7 +443,7 @@ Read first: F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25
 F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\compiler-row-gaps.md, then turing\AGENTS.md.
 Open your own checkout: checkout_open, repository Turing, branch codex/row-compiler-gaps. Then checkout_merge into it
 from claude/row-compiler-gaps. Check that its log holds the commits of section 2 of the document. Work only there.
-The last step is not committed: apply saved-scratch\compiler-row-gaps\uncommitted-after-56b347ec4.patch (beside the document) in your checkout with "git apply --3way", then do step 1 of section 6.
+The branch must contain 763ae2e23. Then look in our folder with git status for later uncommitted work.
 Our folder, F:\nogodsnomasters\srv\state\content\checkouts\17\turing\claude__row-compiler-gaps, is only a place
 where uncommitted work may still lie; do not work in it. Then take section 6 from the first step not yet done.
 Rules: the only compile entry is src.compiler.fortran_c_shell.lower_ast_source_to_ssa; never the interpreter lane; never

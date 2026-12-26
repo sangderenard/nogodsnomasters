@@ -1,0 +1,10 @@
+held up | as it is | Si32       works 1.62 ms, a tick loses 0.34 +- 0.63 of what it is held up by
+held up | as it is | Sr21       works 1.61 ms, a tick loses -0.44 +- 0.63 of what it is held up by
+held up | as it is | Si13       works 1.59 ms, a tick loses -0.58 +- 0.63 of what it is held up by
+held up | as it is | Si23       works 1.59 ms, a tick loses 0.37 +- 0.63 of what it is held up by
+held up | as it is | Sr13       works 1.59 ms, a tick loses 0.39 +- 0.63 of what it is held up by
+held up | as it is | Sr23       works 1.57 ms, a tick loses 0.06 +- 0.63 of what it is held up by
+held up | as it is | Si12       works 1.57 ms, a tick loses 0.17 +- 0.63 of what it is held up by
+held up | as it is | Sr12       works 1.56 ms, a tick loses 0.29 +- 0.64 of what it is held up by
+held up | as it is | Si21       works 1.55 ms, a tick loses 0.23 +- 0.63 of what it is held up by
+held up | as it is | z1         works 1.55 ms, a tick loses 0.44 +- 0.64 of what it is held up by

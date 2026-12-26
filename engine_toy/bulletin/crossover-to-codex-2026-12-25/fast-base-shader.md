@@ -1,13 +1,16 @@
 # fast-base-shader: crossover to Codex (2026-12-25, evening)
 
-Read `00-coordinator.md` first. Items marked **checked today** were looked at on 2026-12-25 between 19:25 and 20:00.
+Read `00-coordinator.md` first. Items marked **checked today** were looked at on 2026-12-25 in the evening.
 Items marked **remembered** come from my notes and were not checked again.
 
 **In one paragraph.** The house can draw a feed with three shaders: Studio (Marble Studio Phong, for photographs), Base
 (fast) and Cartoon. A switch on the Phong machine picks one, and its fourth position, Auto, goes to Base when frames get
-slow. Everything is merged, pushed, built, laid and present in the running house. **Nobody has turned the switch in a
-house and recorded what happened. No measurement in the game shows that Base is faster than Studio.** That is the first
-thing to do. The new faceplate is not owed any more: it is on the machine in the running house.
+slow. All of that is merged, pushed, built, laid and present in the running house. **Measured today with the house's own
+package on the RTX 3060, in a test program: Studio takes 38 to 141 ms a frame, Base and Cartoon about 5 ms.** What is
+missing is the running house: nobody has turned the switch there and recorded what happened. That is the first thing to
+do. The new faceplate is not owed any more: it is on the machine in the running house. My last commit, nodus `413e4dd`,
+which stops a 1.65 second freeze, is merged (`9aa4544`). When this was written it was not yet built into the running
+house, and **nothing of it was ever looked at in the game** (section 6, step 1).
 
 "Studio" below always means the shader, not the room.
 
@@ -73,13 +76,13 @@ The main session added: per lane; every lane starts on Studio; a hold after each
 | Part | State |
 |---|---|
 | Base shader | Merged, in the house. Drawn in test pictures. **Never seen in live play.** Used daily by the house for the path map's 389 panoramas |
-| Is Base faster in the game | **Not measured.** See section 5 |
+| Is Base faster | **Yes in a test program with the house's package (measured today, section 5). Not measured in the running house** |
 | Cartoon, ink, 11 shade-mark choices | Merged, in the house. Drawn in test pictures. Never seen in live play |
 | SHADER, LAYERS, MARKS, LAMP BOUNCE | Merged, on the machine in the house, clickable (10 front controls in the live package and photograph, **checked today**). No recorded click |
 | Auto | Merged, in the house. `phong_auto_shader_test`: 9 cases passed (**run today**). Never switched on in a house |
-| Lamp shadows for Base and Cartoon (SHADOWS on FULL) | Merged, in the house. Seen in test pictures only. Live cost unknown |
+| Lamp shadows for Base and Cartoon (SHADOWS on FULL) | Merged, in the house. Seen in test pictures only. Cost in the test: none when nothing moves; after something moved, frames of up to 26 ms while they refill |
 | Studio's lamp shadows not drawn while Base or Cartoon draws | Merged (nodus `9cbb126`), no measurement |
-| Live-shadow speed-up shared with the modal-worker lane | See section 6, step 3 |
+| Live-shadow speed-up shared with the modal-worker lane | Merged: nodus `413e4dd`, by `9aa4544`. Compiled in scratch, all checks passed. Not in the running house yet, never looked at in the game |
 | Ink after the lens; cartoon sky | Merged, in the house; seen right on the web page, never in the game |
 | Screens on the cheapest shader | Half done. `live_screen_linear` draws them all; the one-fetch `live_screen_copy.frag.glsl` is packaged and never loaded; no hand-made faster one exists |
 | Key-lamp glow, map monitor and roster, wall projector's picture, screens under a lens | Written and merged; **never seen**, not even in a test picture |
@@ -99,19 +102,21 @@ The main session added: per lane; every lane starts on Studio; a hold after each
 
 ## 3. Where things are
 
-**All four branches are fully merged and pushed. There are no uncommitted files. (checked today)**
+**All four branches are merged, and there are no uncommitted files in my checkouts. (checked today)** Everything was
+pushed except nodus `413e4dd` (merged as `9aa4544`), which the coordinator was about to build and push. It touches
+`phong_raster.cpp` and `tests/phong_raster_test.cpp`, and needs a build and a restart, no lay and no Turing compile.
 
 | Repository | Default branch today | My last commits | My checkout |
 |---|---|---|---|
-| nodus | `claude/next-lay-together` `abf4738` | `872a5ba` | `F:\nogodsnomasters\srv\state\content\checkouts\17\nodus\claude__phong-shader-selector` |
+| nodus | `claude/next-lay-together` `5321a62` | `413e4dd` | `F:\nogodsnomasters\srv\state\content\checkouts\17\nodus\claude__phong-shader-selector` |
 | turing | `main` `503a33d88` | `0c6c8e1` | the same with `turing` |
-| workspace | `claude/next-lay-together` `40064b3` | `dbf2267`, `e8bf968` | the same with `workspace` |
+| workspace | `claude/next-lay-together` `8e52d6e` | `dbf2267`, `e8bf968` | the same with `workspace` |
 | spectral-analyzer | `nogodsnomasters` `efd7109` | `efd7109` | the same with `spectral-analyzer` |
 
-The spectral-analyzer branch tip `3073878` is not an ancestor of the default, but its files are identical to `efd7109`.
-Nothing is lost; do not merge it.
+The spectral-analyzer branch tip `3073878` and `efd7109` on the main line have the same parent (`cbac23c`) and exactly the
+same files. `3073878` holds nothing that `efd7109` does not; do not merge it.
 
-Branch `claude/phong-shader-selector` in each. Any piece added after this document is listed at the end of section 6.
+Branch `claude/phong-shader-selector` in each.
 
 **The files that matter**
 
@@ -174,8 +179,18 @@ Studio's file holds light and needs a tone curve to be looked at; Base and Carto
 on the copy. If it is right, make the edit in `spectral-analyzer/csrc/shaders/`.
 
 **Building.** The coordinator builds `build-next`. The modal-worker lane was allowed to compile the raster test alone
-into `F:\scratch`, linking read-only against `build-next\Release`: recipe `F:\scratch\modal-worker-raster\build.cmd`,
-about 20 seconds. Change its three path lines to your own.
+into `F:\scratch`, linking read-only against `build-next\Release`. I did the same: `F:\scratch\fast-base-shader\build.cmd`,
+under 30 seconds, prints `built`. Change its path lines to your own. Run the program with `studio-game\build-next\Release`
+on the PATH.
+
+**Time the shaders and check the live shadows** (new in `413e4dd`; 45 s with the card at 100%, which the house shares):
+
+```bash
+phong_raster_test.exe F:/nogodsnomasters/studio-game/lit-full-house/game none --live 1280 720 16.54 4.5 -3.94 -1 0 0
+#                                                                                  w    h   eye            direction
+```
+
+Good: eight `ok` lines, six lines of times, exit code 0.
 
 **Checking the faceplate** without a lay, from the workspace folder's `engine_toy`:
 `PYTHONPATH=C:/dev/Powershell/turing`, then call `house_compute.phong_renderer()` and `house_compute.compute_rack()`.
@@ -197,7 +212,22 @@ set it. The log then has `[video profile]`, `[shader profile]`, `[light profile]
 
 ## 5. What was learned
 
-### The only frame times from a running house (worked out today)
+### Studio against Base, measured today
+
+Test program, the running house's package, RTX 3060 (seen working at 100%), 4x anti-aliasing, 60 frames each, median
+milliseconds, waiting for the card, the house running beside it.
+
+| View | Studio, SHADOWS fast / full | Base, fast / full | Cartoon, fast / full |
+|---|---|---|---|
+| 1280x720, in front of the racks | 38 / 66 | 4.8 / 4.9 | 5.2 / 5.0 |
+| 1920x1080, another place | 77 / 141 | 4.7 / 4.5 | 5.2 / 5.2 |
+
+- Limits of this: no lens, no lamp list from the Camera board (so Studio may light more lamps than in the house), no
+  other feed, two views only.
+- Base costs the same at both sizes, so its time is not in filling the picture. More pixels or more anti-aliasing should
+  cost little. That is a conclusion, not a test.
+
+### The only frame times from a running house, all Studio (worked out today)
 
 From two old logs in `studio-game/logs`, player's feed, Studio, 4x anti-aliasing, SHADOWS on FAST, RTX 3060. I do not
 know the picture's size, where the player stood, or what else used the card.
@@ -210,7 +240,7 @@ know the picture's size, where the player stood, or what else used the card.
 - In `full7` the median is far over the 33 ms line, so Auto would have gone to Base for most of that session.
 - **None of these frames was drawn by Base.** No later log has timings.
 - The surfaces are the large part, and they grow with the number of lamps. That is the part Base replaces by reading a
-  ready-made block of lamp light. So Base should win. This is reasoning, not a measurement.
+  ready-made block of lamp light.
 
 ### Other numbers (remembered unless marked)
 
@@ -260,19 +290,23 @@ Turning the drawing into compute kernels is noted for later by the owner, "do no
 
 ## 6. Next steps, in order
 
-1. **Measure Studio against Base outside the house.** `tests/phong_raster_test.cpp`, its last part, already times repeated
-   1280x720 frames by level (`at_level`). Do the same over `in.lanes[0].shader` 0/1/2 and shadows FAST/FULL, letting each
-   settle first. Report medians. Good: Base at most half of Studio.
+1. **See nodus `413e4dd` in the running house.** It is merged; ask the coordinator whether the house runs a build with it.
+   Never looked at in the game: that the freeze is gone when the sun moves with Studio and SHADOWS on FULL; that Base's
+   and Cartoon's lamp shadows are right after a door or furniture moves; that a photograph taken while someone plays no
+   longer makes the picture stop; that the photographed thing casts its shadow in a photograph. The fault it ends: with SHADOWS on FULL,
+   each time the sun moved, or a photograph was taken between two frames, Studio drew all 588 lamp shadow pictures again
+   in one frame. Measured on the old code: 1.65 s for that frame. New code: none drawn, 67 ms, and the picture is
+   byte for byte a fresh one. When a door or furniture moves they are still drawn, 150 ms after it stops, so **that
+   freeze of 1.7 s remains with Studio and SHADOWS on FULL**. A changed mesh now also waits those 150 ms. A photo's
+   subject now also counts as something that casts, which the kept photograph shadows did not notice before; that last
+   point has no test of its own.
 2. **Measure and look in the running house.** Ask the coordinator for a start with `NODUS_VIDEO_PROFILE=1` when nobody
    plays. Follow the checklist in the notes folder, sections 1 to 5b. Its list of commits "to be laid" is history.
    Order of value: SHADER through its four positions; Auto tripping and returning; SHADOWS FULL under Base; LAMP BOUNCE;
    the cartoon outdoors with the finder open at 85 mm f/1.4; screens; wall projector; key lamps.
-3. **Live shadows are redrawn when only the sun moved.** `prepare_live_shadows` (`phong_raster.cpp:2507`) marks the lamps'
-   shadow pictures stale whenever the sun's is redrawn (`if (frame.sun) ... live_dirty_ = true`). Lamp shadows do not
-   depend on the sun. The modal-worker lane added counters of what really changed (`casters_`, `avatar_casters_`) and
-   uses them for photographs (`capture_shadows`), with byte-for-byte tests. Use the same counters for the live lamps, for
-   both Studio's (`live_dirty_`) and Base's (`caster_revision_`). Expect fewer hitches with SHADOWS on FULL, not a faster
-   ordinary frame: the sun's own shadow is 6 to 8 ms of the frame and stays.
+3. **Spread Studio's lamp shadows over several frames** after something moved, as Base already does (`live_lamp_shadows`,
+   three pictures a frame), to end the freeze that remains. In `prepare_live_shadows` and the loop that sets
+   `live_casting_`. Not asked for by the owner: propose it, do not just do it.
 4. **Fix the faceplate legends** (fault 1): print the six labels at `y+.019`, and bring the end marks of the lower row
    closer to their knobs. Check that nothing overlaps, then it waits for the next property export and lay. Ask the
    coordinator whether a moved print is a new product version; the owner only decided that for the changed controls.
@@ -304,7 +338,7 @@ any other change to the public page.
 
 ## 8. Still running
 
-Nothing of mine. No process, no test, no remote job, no open browser tab, no preview server.
+Nothing of mine. Left on disk: `F:\scratch\fast-base-shader` (22 MB, a test build; may be deleted with the owner's OK). No process, no test, no remote job, no open browser tab, no preview server.
 The house (`frontend_shell.exe`, process 648) and gateway (`house_remote.py`, process 40332) are the coordinator's.
 
 ## 9. First message
@@ -314,11 +348,11 @@ The house (`frontend_shell.exe`, process 648) and gateway (`house_remote.py`, pr
 > `engine_toy/bulletin/crossover-to-codex-2026-12-25/fast-base-shader.md`, which is your document.
 >
 > Your task: the game's fast shader ("Base"), its cartoon sister, and the switch that goes to Base when a live player's
-> frames get slow. It is all merged and in the running house. What is missing is proof: nobody has measured Base against
-> Studio in the game or used the switch there.
+> frames get slow. It is all merged; ask whether the running house has nodus commit `413e4dd` yet. In a test program
+> Base takes about 5 ms a frame where Studio takes 38 to 141. Nobody has used the switch in the running house.
 >
-> Start with section 6, step 1: time Studio, Base and Cartoon in `nodus/tests/phong_raster_test.cpp`. Check the end of
-> section 6 first, because part of it may already be done. Take the branch over as section 3 of the coordinator's page
+> Start with section 6: steps 1 and 2, the look in the running house, which needs the
+> owner's yes to a restart with timing on. Take the branch over as section 3 of the coordinator's page
 > says (`codex/fast-base-shader`, then merge `claude/phong-shader-selector` into it). Do not build in `build-next`, push,
 > merge into a default branch, lay, restart the house or delete anything without asking. The game's own shader is what
 > counts, not the web page. Report in plain words what is measured, built, or only proposed.

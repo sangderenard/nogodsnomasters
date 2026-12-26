@@ -150,14 +150,23 @@ recorded=FieldFact(storage='instance', annotation='dict', permissions=()),
 proposed=FieldFact(storage='instance', annotation='', permissions=())
 ```
 
-- **In the Python:** `engine_toy/engine_cycle_sim.py:905` declares `self._node_conditions: dict = {}`; lines 1572 and 2578 assign it
-  without a type. That is ordinary Python. Do not change it to get past the compiler.
+- **In the Python:** `engine_toy/engine_cycle_sim.py:905` declares `self._node_conditions: dict = {}` in `__post_init__`. Line 2578
+  (`reset_damage`) assigns it alone, and line 1572 (`_apply_node_effects`) in a pair: `self._node_conditions, self._effects = ...`. That
+  is ordinary Python. Do not change it to get past the compiler.
 - **In the compiler:** `src/transmogrifier/graph/graph_express2.py`, `_class_schema_from_ast`, about lines 2214 to 2243. The compiler sees
-  a class both whole and cut down to one method. A view without the type is accepted only if its statements are a strict
-  subset of the recorded view's. This one was refused, so it was not. **Which statements each view held was not looked at.**
-  A likely cause, not shown: two cut-down views, one with `__init__` and one with another method, neither inside the other.
-- **The nearest test:** `turing/tests/test_partition_field_declaration_view.py` covers a cut-down view against the whole class, in both
-  orders. It has no case for two cut-down views.
+  a class both whole and cut down to some methods. A view without the type is accepted only if its statements are a strict
+  subset of the recorded view's.
+- **What each view cited** (read from the try's identity log, then reproduced with the compiler's own functions, no compile): the
+  recorded view is the whole class as written and cites lines 905 and 2578. A pair on the left declares no field there. The
+  refused view cites one statement: line 1572, after the compiler had split the pair into single assignments. So neither
+  holds the other. A class cut down to one method keeps `__init__` but not `__post_init__`, where a dataclass declares its fields.
+- **A second cause behind it:** the splitter numbers its temporary names from zero in every tree, so the same statement gets another
+  revision of its source record. Views are compared by exact revision, so a statement both views cite is not recognised.
+- **The tests:** `tests/test_two_partition_field_declaration_views.py`, commit `584fa5445` on Turing branch `claude/class-field-two-views`, cut from
+  `main`. Tests only. **It is marked so that `main` stays clean with it, and is safe to merge now:** 5 pass, and the 6 that show the two causes
+  are strict expected failures (pytest `xfail`), which do not count as failed. When the rule is repaired those 6 are reported as failed
+  until their `@UNREPAIRED` marks are taken off, so the repair and the removal belong in one commit. At the time of writing it was
+  handed to the main session to merge; `git branch --contains 584fa5445` shows whether it is on `main`.
 - `claude/row-compiler-gaps` at `56b347ec4` has changed that function, but not this rule **[checked]**, so expect the same stop there.
 - Behind it are at least two more: the cell reads its state with `np.frombuffer(bytes(...))` and returns three `tobytes()` results.
 - Both call-out tries were refused at once, as for every bytes row.
@@ -181,6 +190,11 @@ proposed=FieldFact(storage='instance', annotation='', permissions=())
 | Copies of the scratch worth keeping: build scripts, run records, the dyno log | `saved-scratch\chip-rows-turing\` beside this file |
 | Notes | `C:\Users\alber\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_afc28e71-cc47-45c3-a941-aa4be2605b41\python-rows-*.md` |
 | The report of 2026-12-24 | `engine_toy\bulletin\continuations-2026-12-24\chip-rows-turing.md`. Older than this one; its table of rows is out of date |
+
+**These checkout folders are ours, not yours.** Codex signs in as operator-codex and cannot use them or a `claude/...` branch directly. Open
+your own with `checkout_open`, branch `codex/python-rows`, in Nodus and in Turing (see `00-coordinator.md`, section 3). Nothing of this lane
+needs merging into them: it is all on the default branches already, apart from the test in section 3 (`584fa5445`), which the main session
+merges. Look in our folders only for the kept results and records; there are no uncommitted changes in mine.
 
 `C:\dev\Powershell` is a link to `F:\nogodsnomasters`. Everything on both my branches is safe to merge and is merged. Do not
 merge `claude/row-compiler-gaps` from this lane. Git in a checkout needs `-c safe.directory='*'`.
@@ -233,7 +247,7 @@ Python is the system 3.11 at `C:\Users\alber\AppData\Local\Programs\Python\Pytho
 |---|---|---|
 | `python -m pytest -q tests/test_turing_row_tool_compiler.py` | Nodus checkout | 35 passed, 4 skipped, 2026-12-25 |
 | `python_row_results_test`, `python_row_tool_test`, `turing_product_adopter_test` (CMake target `test_turing_product_adopter`) | build folder, `Release` | passed in my scratch build, 2026-12-25 |
-| `python_row_workflow_test` | the same | **not run by me**. The main session said it would; I have not seen the result. It compiles a small row through the old C route (`tools.compile_project_catalogue`): such a compile, left from a run started 19:02, was still going at 19:31 and then ended by itself. Allow far more than two minutes |
+| `python_row_workflow_test` | the same | **not run by me**. The main session said it would; I have not seen the result. It compiles a small row through the old C route (`tools.compile_project_catalogue`). Such a compile, left from a run started 19:02 on 2026-12-25, was stuck: section 8 |
 | `python -m pytest -q tests/test_cpython_runtime.py` | Turing checkout | 14 passed, 2026-12-25 |
 | `python -m pytest -q tests/test_python_row_scalar_ports.py` | Turing checkout | 6 passed, 2026-12-24. It compiles |
 
@@ -306,7 +320,9 @@ faster than a Python row. "Smaller than it was" has not been met by any row.
 - Lowering a module that is not on `sys.path` is not refused there. It ends in "a Ret in block entry returns none".
 - A call-out to a function in one of our own plain `.py` files stops: "failed to harvest CPython module dependencies: module-unavailable".
 
-**Tests that already failed before this lane's changes:** the `test_dynamic_byte_tensor_view.py` test named in section 2.
+**Tests that already failed before this lane's changes:** the `test_dynamic_byte_tensor_view.py` test named in section 2, and
+`tests/test_partition_field_declaration_view.py::test_partition_view_then_complete_class_reads_the_annotation` on Turing `main` `785f14616` **[checked]**. It expects
+a class cut down to one method to lose `__init__`; the compiler now keeps it (`8c6ae0d99`), so the test is out of date.
 
 ## 6. Next steps, in order
 
@@ -317,9 +333,8 @@ faster than a Python row. "Smaller than it was" has not been met by any row.
    rows 9 and 8 for the object repairs (`54268cc06` to `56b347ec4`); row 4 for bytes passed through a called function; rows 5, 6 and 7 together
    for `run_tape`; row 10 for `*packet`; row 13 for the bytes snapshot. Run the command in section 4 with `--limit=240`. Check: "result
    native" and 0 turns apart, or a new stop. Write the new stop into `turing/tools/python_rows/ROWS.md`.
-2. **Offer the compiler lane the missing test for the dyno cell's stop.** Its document already lists the stop (rank 7); the repair
-   is its work. File: `graph_express2.py`, `_class_schema_from_ast`. First print which statements each of the two views cites. Then write a case beside those in
-   `tests/test_partition_field_declaration_view.py` with two cut-down views, one holding `__init__`. That test needs no compile. Two
+2. **The dyno cell's stop: the test is written, the repair is the compiler lane's** (section 3, `584fa5445`). Check a repair with
+   `python -m pytest -q tests/test_two_partition_field_declaration_views.py`: about 25 s, no compile. With the marks removed all 11 must pass; two
    different annotations for one field must still disagree.
 3. **Rebuild the three native rows after any lay that changes the compiler or their files**, if the lay's log says "runs as Python:".
 4. **Call-outs with bytes ports.** Read on 2026-12-25, nothing changed. **It is not a small Nodus change, so I made none.** The refusal
@@ -373,7 +388,9 @@ never edit generated files. The bridge's account secret is on this PC only, name
 
 ## 8. Still running
 
-Nothing. I started no process, test or remote job that is still going **[checked]**. The house (`frontend_shell.exe`, process 648) is not mine.
+Nothing. I started no process, test or remote job that is still going **[checked]**. One process of another session
+was still there at 20:38: 17592, a Turing compile left from a `python_row_workflow_test` run started 19:02. Its parent is gone, and it had used 54 s of
+processor time in 95 minutes and none while I watched. `Get-Process` does not list it; `Get-CimInstance Win32_Process` does. I did not stop it. The house (`frontend_shell.exe`, process 648) is not mine.
 
 Nothing of mine needs cleaning up in the repositories. `F:\scratch\python-rows` (92 MB) and the kept results in my Nodus checkout
 (`module_library\products\python_rows`, 372 MB) can go when the owner agrees; the main checkout has its own results.
@@ -388,7 +405,10 @@ Nothing of mine needs cleaning up in the repositories. `F:\scratch\python-rows` 
 > python to see if it can get smaller than it was, then if that doesn't work it stays a python call out", and "on python rows we want
 > cached builds that leave the python as the informational authority".
 >
+> You sign in to SpeakToMe as operator-codex, so do not work in the folders under `checkouts\17` or on `claude/...` branches. When you
+> have something to change, open your own checkout: `checkout_open` with the repository (`nodus` or `turing`) and branch `codex/python-rows`.
+> Nothing of the earlier lane needs merging into it; its work is already on the default branches.
+>
 > Three of 15 rows are native; 12 wait for compiler fixes that belong to the lane `compiler-row-gaps`. Do not compile anything yet. First
-> offer `compiler-row-gaps` the missing test case for the dyno cell's stop (section 6, step 2). Then
 > tell me which rows a safe compiler commit now covers, and ask before retrying them, one at a time, with the command in section 4.
 > No push, lay, restart, build in `build-next` or deletion without asking.

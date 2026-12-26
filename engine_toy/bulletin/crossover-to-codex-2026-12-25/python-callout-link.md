@@ -103,7 +103,7 @@ README edit of step 3, open your own: `checkout_open` for the repository `worksp
 then `checkout_merge` with `from` = `claude/next-lay-together`, which holds the report and, once committed, this folder
 (`00-coordinator.md`, section 3).
 
-`saved-scratch\python-callout-link\` holds three new files that are not committed; they belong with this page.
+`saved-scratch\python-callout-link\` holds three files that belong with this page (committed in `8e52d6e`).
 
 ## 4. How to work here
 

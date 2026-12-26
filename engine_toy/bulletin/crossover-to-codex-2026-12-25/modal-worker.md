@@ -464,6 +464,8 @@ uploading the house package; panorama or path runs on Modal; a Turing compile; a
 
 ## 9. Still running
 
+**Final check, 2026-12-25 20:38 local:** nothing uncommitted in the `claude/modal-worker` checkout (`bb886a0`, all of it in `origin/claude/next-lay-together`); no process of this lane on this PC; on Modal no containers, both older apps at 0 tasks, and no cost for the current UTC day (the 26th).
+
 Nothing of mine, here or on Modal [today]. The broker on UDP 47710 (process 35296 at 19:26) belongs to the main session and ends with
 the Claude app.
 

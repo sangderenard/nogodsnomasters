@@ -41,7 +41,8 @@ coordinator                    (this page; replaces the main session)
 ├── modal-worker               Nodus on Modal; path maps and panoramas
 ├── tensor-levels              Quality levels workers can strip under stress
 ├── fast-base-shader           The fast live shader, cartoon ink, faceplate
-└── python-callout-link        Static linking study (finished; one measurement left)
+├── python-callout-link        Static linking study (finished; one measurement left)
+└── chicken-coop               Coop, flock and food chain (already a Codex conversation; `chicken-coop-guidance.md`)
 ```
 
 How to make it:
@@ -52,7 +53,7 @@ How to make it:
    `fork_thread` and `handoff_thread` (seen in its `codex-app-tools` plugin, not tried by me). For each lane:
    `create_thread` in the same project, named as above, with the text under "First message" at the end of that lane's
    document. If the tools are not offered in your conversation, ask the owner to open the conversations by hand and give
-   them the nine messages.
+   them the nine messages (the coop has its own guidance page).
 3. `eigen-base-math` belongs under `gnn-timing`: let gnn-timing's conversation open it, or note in both who the parent is.
 4. Start in this order, because of who waits for whom: compiler-row-gaps, grounds-power-dyno, tensor-levels, gnn-timing
    (and its child), then fast-base-shader and modal-worker. chip-rows-turing starts when compiler-row-gaps has something
@@ -130,16 +131,25 @@ Scripts I used are in `tools/` here, cleaned of my scratch paths. Run them in Gi
 | To do | Run | Takes |
 |---|---|---|
 | Build the core and tests | `tools/build-core.sh [targets]` (default: core, host, house tools) | 1 to 4 min |
-| Full lay and start | `tools/next-lay.sh <label> [export]` | about 6 min; with `export` about 10 more |
+| Full lay and start | `tools/next-lay.sh <label> [export or same]` | about 6 min; `export` about 10 more; `same` 2 min |
 | Save and restart as is | `pwsh -File tools/up.ps1 -Label <label>`, output to a file, never piped | 1 to 2 min |
 | Stop the house | `tools/stop.sh` (it saves itself) | under 1 min |
 | Who sees whom | `python tools/peers.py` | 10 s |
 | What costs time | `python tools/busy.py`, `python tools/kept.py` | 12 s each |
 | Is the game answering | `python tools/go.py 1 45` (walks one journey) | up to 45 s |
 | Fusing tests | `tools/ft.sh line loop own` | about 1 min |
+| Walk my own Play window | `tools/goto.ps1 <heading> "x,z" ...`, `tools/hands.ps1`, `tools/where.py` | seconds |
+| A table's cables and counts | `python tools/near.py <words>` | 5 s |
 | UDP meeting place | `tools/link-broker.sh` in the background | until stopped |
 
 - `export` is needed when `engine_toy`'s rooms, machines or studio changed. Without it, only the package is made again.
+- `same` lays the package that is there. A stage of the lay is taken from the last lay only while the sources of every row it
+  names are the same (`7df7e6b`).
+- **The running house holds `nodus_headless.dll` open**, so the core and every test linked to it can only be built while the
+  house is stopped. A build that fails with LNK1104 leaves the *old* test programs behind, and those then "pass".
+- After the house has fused itself, the original tables sleep and the counts on their cables stand still. Take the unit apart
+  before you read them (`{"do":"unfuse"}`), and turn self-fusing on again afterwards.
+- `hands.ps1` uses the real mouse and keyboard. It refuses while somebody is using the PC.
 - A new package loses the Room Edit chip. `next-lay.sh` puts it back from `studio-game/inputs/room-edit-chip`.
 - After a Turing compiler change the first package run rebuilds the avatar law: about 16 minutes instead of 2.
 - After a new package the house works out its path map and places again for about 4 minutes; measure after that.
@@ -157,6 +167,23 @@ Scripts I used are in `tools/` here, cleaned of my scratch paths. Run them in Gi
 47710. **The broker dies with every `stm restart` and has to be started again by hand**; without it Oracle drops off.
 It is running now from the Claude session. It ends when that app does, so start `tools/link-broker.sh` at the changeover.
 Its lasting state is `C:\Users\alber\.nodus\link-broker`.
+
+**Everything of ours is switched off** at the changeover, by the owner's order: "it's important when all the workers are done we shut
+down all instances". Still running, because they are not ours to stop: Meowdoku with its own Nodus, Apache, the Oracle machine and
+its web service. Until the house is up again, the public page is served by Meowdoku and says the house is down. To start again, in
+this order, when the owner wants it:
+
+1. `tools/link-broker.sh` in the background (UDP 47710).
+2. Oracle's worker. It is a temporary unit: stopping it removed it, so `systemctl start` does not know it. On Oracle:
+
+   ```bash
+   cd /srv/nodus-worker && sudo SHARE_GRAPH=1 WORKER_MEMORY=12G nodus/tools/linux/worker_host.sh start \
+     /srv/nodus-worker/nodus/build-linux/frontend_shell /srv/nodus-worker nodus stichka.duckdns.org 47710 nodus-work \
+     /srv/nodus-worker/work.key work /srv/nodus-worker/laws/light_sum.program.json rowwork
+   ```
+3. The house and gateway: `pwsh -File tools/up.ps1 -Label <label>`. It loads the saved house `studio-house-full-native.canvas`.
+4. `tools/peers.py`: House, Meowdoku and Oracle should each see the others.
+5. The game window: `studio-game/Play.ps1 -ConnectOnly`.
 
 **If the house hangs**: `tools/thread_stacks.cpp` prints a thread's stack; `thread_names.py` and `thread_map.bat` name
 the functions (they expect `F:\scratch\stacks`). The method is in the handoff, 2026-12-25 18:20.
@@ -189,12 +216,11 @@ house before that.
 
 ## 7. The coordinator's own plan
 
-1. **Next lay.** When grounds-power-dyno's number keys and hotbar are committed: review, ask the owner to merge, merge
-   (workspace, nodus, turing), build, run its tests, `next-lay.sh <label> export`, then look in the running house.
-2. **Move a wall in the live house** with the Room editor, in the Play window. It works in a test graph with the real
-   chip. In the live house a pull does nothing today, because a tool that is picked up is never selected; the number
-   keys fix that. On its way back in the wall runs past its built place, up to 1.6 m: intended limit or fault is asked
-   of the lane, and the owner has not decided.
+1. **Look at what tonight's lay brought and nobody has looked at yet**: the studio's stands, brackets, tripods, geared heads
+   and panoramic mounts, and the number keys, hotbar and pick-up for browser players (tested in programs, not played).
+2. **Room editor.** A wall was moved in with E and out with a click in the live house (played, 2026-12-25 20:20). Open: on its
+   way back it runs past its built place, up to 1.6 m. I recommend that it stops at the built place first; the owner has not
+   decided. Moving a wall while the house is fused was not tried.
 3. **Python rows**: 3 of 15 native. The rest wait on compiler-row-gaps.
 4. **Dungeon Master on the live map.** The owner: "the text adventure thing is supposed to tie onto work on the dungeon
    master in the meowdoku work in the map graph system". Not started. Open question for the owner: does the house get a
