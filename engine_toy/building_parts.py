@@ -778,8 +778,18 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         from freight_access import SHAFT_X, SHAFT_Z
         freight_shaft=(basement_x+SHAFT_X[0],basement_x+SHAFT_X[1],min(SHAFT_Z),max(SHAFT_Z))
     freight_apron_x=(freight_shaft[0]-1.50,freight_shaft[1]+1.50) if freight_shaft else None
-    courtyards=gardens(lot,grounds,street_path_x,facade_z,deck,drive_outer_x,shed_xz=shed_xz,
+    coop_placement = ()
+    if plan.chicken_coop:
+        from chicken_coop import coop_site, place_coop
+
+        coop_bounds = coop_site(lot, grounds, plan.chicken_free_roam)
+    else:
+        coop_bounds = None
+    courtyards=gardens(lot,grounds,street_path_x,facade_z,deck,drive_outer_x,shed_xz=shed_xz,coop_bounds=coop_bounds,
                        arbor_back=garage_front(plan,entry_x),freight_apron_x=freight_apron_x)
+    if coop_bounds is not None:
+        coop_placement = (place_coop(coop_bounds, grounds, GRADE, courtyards,
+                                    count=plan.chicken_count, free_roam=plan.chicken_free_roam),)
     from yard_workshops import workshops
     yard_buildings=workshops(lot,grounds,GRADE,courtyards)
     piled_front=max([lab_face,*[cut["footprint_m"][3] for cut in plan.basement_cuts if cut["region"]=="lab-front"]])
@@ -895,7 +905,7 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         Placement("foundation_and_yard",foundation,(entry_x,0,0)),
         Placement("site",site,(0,GRADE,0)),
         Placement("estate_garden",courtyards,(0,GRADE,0)),
-        *shed_placement, *yard_buildings,
+        *shed_placement, *yard_buildings, *coop_placement,
         Placement("studio_wing_roof",pitched_roof(width=master_x-CUTAWAY_DIVIDER,back=HOUSE_BACK,front=HOUSE_FRONT,
                   rise=1.03,section_front=2.55,overhang=plan.roof_overhang,material=plan.roof_material),
                   (CUTAWAY_DIVIDER,GRADE+STUDIO_HEIGHT+.13,0)),

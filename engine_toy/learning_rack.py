@@ -232,6 +232,16 @@ def avatar_learning_rack(*, power_drop=None, switched_on=(1,)):
                                  40, rows, [], rack_style="open", keep_order=True,
                                  power_drop=power_drop)
 
+
+def coop_learning_carrier():
+    board = carrier()
+    board.chips()["carrier"].settings["product"] = "chicken_flock.reference_product"
+    unit = _unit(board, "FLOCK POLICY", "MUTABLE NEURAL GRAPH", tall=True)
+    for part in unit.parts:
+        if part.attributes.get("pcb_machine") or part.attributes.get("nn_action"):
+            part.attributes["chicken_carrier"] = True
+    return unit
+
 # ---- manufactured products declared beside their definition (manufacture.py: make / model / version / lot / batch)
 import manufacture  # noqa: E402
 

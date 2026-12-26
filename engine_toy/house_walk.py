@@ -172,7 +172,8 @@ def _collision_boxes(nodes):
                 or not (name.startswith(STATIC_PARTS) or role in
                         {"door-leaf","door-panel","opening-frame","room-wall","exterior-wall","garden-wall","gate-post",
                          "lab-structural-deck","sculpture-plinth","arbor-post","arbor-girder","arbor-rafter","arbor-lath",
-                         "yard-bin","garden-tool-rack","pv-service-platform","wheelbarrow-tub","sidewalk-door"}
+                         "yard-bin","garden-tool-rack","pv-service-platform","wheelbarrow-tub","sidewalk-door",
+                         "coop-siding","coop-service-door","coop-run-frame"}
                         or node.get("house_item") or node.get("edited_terrain"))):
             continue
         yield {"part":name,"center_m":node["reference_position"],"half_extent_m":half,

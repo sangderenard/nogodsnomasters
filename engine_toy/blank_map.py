@@ -1,0 +1,94 @@
+"""Lay an authored flat map with the native Walk / Collide board."""
+
+import argparse
+import json
+import subprocess
+from pathlib import Path
+
+from map_service_cabinet import cabinet_collision
+
+
+ENGINE = Path(__file__).resolve().parent
+WORKSPACE = ENGINE.parent
+TEMPLATE = ENGINE / "maps" / "flat-plane.sdl.txt"
+PLAY = ENGINE / "maps" / "flat-plane.play.sdl.txt"
+DEFAULT_ASSETS = WORKSPACE / "turing/build/meowdoku/web"
+BLANK_HEAD_PORT = 18920
+COOP_HEAD_PORT = 18940
+
+
+def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS):
+    import graph_physics  # Make the canonical Turing checkout visible.
+    from src.compiler.abstract_ui_physics import (
+        compile_symbolic_world_physics_c,
+        symbolic_world_physics_equations,
+    )
+
+    from blank_map_render import coop_collision_records, package_rendering
+    from chicken_coop import RUN_FLOOR, SPAWNS
+
+    output = Path(output).resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    law = compile_symbolic_world_physics_c().compile(output / "physics")
+    defaults = {parameter.name: parameter.default for parameter in symbolic_world_physics_equations().parameters}
+    records = TEMPLATE.read_text(encoding="utf-8").splitlines()
+    centre, half_extent = cabinet_collision()
+    bounds = " ".join(f"{value:.9g}" for value in (*centre, *half_extent))
+    records.append(f"box 0 0 {bounds} 1 0 0 0 1 0 0 0 1 1 0")
+    binary = law.library_path.as_posix()
+    records.append(f"physics {json.dumps(binary)} {json.dumps(law.name)}")
+    records.extend(f"input {name} {defaults.get(name, 0.)}" for name in law.input_names)
+    records.extend(f"output {name}" for name in law.output_names)
+
+    play = PLAY.read_text(encoding="utf-8").splitlines()
+
+    def save(name, scene_records, head_port, *, with_coop=False):
+        folder = output / f"{name}.render"
+        render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop)
+        sunlight = next(line for line in render_scene.read_text(encoding="utf-8").splitlines() if line.startswith("sun "))
+        scene = output / f"{name}.sdl.txt"
+        scene.write_text("\n".join([*scene_records, sunlight, *play, f"map_native_head_peer {head_port}"]) + "\n",
+                         encoding="utf-8")
+        canvas = output / f"{name}.canvas"
+        subprocess.run([str(builder), str(scene), str(folder), str(library), str(canvas), "--blank-map"], check=True)
+        return canvas
+
+    blank = save("blank-map", records, BLANK_HEAD_PORT)
+    if coop_canvas is None:
+        return blank, None
+    coop_file = Path(coop_canvas).resolve(strict=True).as_posix()
+    coop = [f"poses {1 + len(SPAWNS)}" if line.startswith("poses ") else line for line in records]
+    coop.extend(coop_collision_records())
+    coop.append(f'map_mount_canvas "Chicken coop" {json.dumps(coop_file)}')
+    coop.append(f'map_flock_placement "chicken_coop/carrier/nn-training-carrier/flock controls" 0 {RUN_FLOOR} 0')
+    coop.append('map_cable "@Chicken coop.*:hen_poses > @Service cabinet/Walk and Collide.walk_collide:edits" '
+                '"bytes 144 slots 32 empty skip"')
+    placed = save("coop-map", coop, COOP_HEAD_PORT, with_coop=True)
+    return blank, placed
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--builder", type=Path,
+                        default=WORKSPACE / "studio-game/build-next/Release/nodus_house_build.exe")
+    parser.add_argument("--library", type=Path, default=WORKSPACE / "nodus/module_library")
+    parser.add_argument("--coop-canvas", type=Path)
+    parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS, help="Marble Studio asset directory")
+    parser.add_argument("--studio-cabinet", action="store_true",
+                        help="Export the cabinet shell and installed equipment for authoring")
+    args = parser.parse_args()
+    save_maps(args.output, args.builder.resolve(), args.library.resolve(), args.coop_canvas, args.assets.resolve())
+    if args.studio_cabinet:
+        from machine_obj import part_scene_archive
+        from map_service_cabinet import cabinet_shell, map_service_cabinet
+        from studio_parts import studio_part
+
+        shell = studio_part("map-service-cabinet", cabinet_shell())
+        (args.output / "map-service-cabinet.scene.zip").write_bytes(part_scene_archive(shell))
+        graph = map_service_cabinet().build_graph()
+        (args.output / "map-service-cabinet.machine.json").write_text(json.dumps(graph), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

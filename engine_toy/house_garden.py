@@ -431,7 +431,7 @@ def _lab_arbor(machine,deck):
             machine.lines.append(_contact(f"{lath.identity}.fixed_{row}",lath.identity,rafter.identity))
 
 
-def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=None, arbor_back=None,
+def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=None, coop_bounds=None, arbor_back=None,
             freight_apron_x=None):
     """Enclose two side courtyards between the front approach and the rear garden."""
     a,b,c,d=site
@@ -522,6 +522,10 @@ def gardens(site,building,front_x,front_door_z,lab,drive_outer_x, *, shed_xz=Non
             radius=scale*2.9
             if z+radius>rear_cross-.75 or abs(x-center_x)<radius+1.: continue
             if shed_xz and shed_xz[0]-radius<x<shed_xz[0]+WIDTH+7.7+radius and z+radius>shed_xz[1]-1.: continue
+            if coop_bounds:
+                left, right, back, front = coop_bounds
+                if left-radius < x < right+radius and back-radius < z < front+radius:
+                    continue
             _broadleaf(machine,x,z,name=f"rear_{side}_{k}",scale=scale,phase=sign*(k+.4),walk=False)
             grove.append([x,z])
 

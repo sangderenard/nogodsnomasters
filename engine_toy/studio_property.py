@@ -1474,7 +1474,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     # The workshop carrier and individual avatar carriers have different
     # programs. The workshop's existing front-panel contract is a single rack.
     workshop_actions = {name:node for name,node in nodes.items()
-                        if node.get("nn_action") and not node.get("avatar_identity")}
+                        if node.get("nn_action") and not (node.get("avatar_identity") or node.get("chicken_carrier"))}
     actions = {node["nn_action"]:node["reference_position"] for node in workshop_actions.values()}
     if actions:
         owner, = (name for name,node in workshop_actions.items() if node.get("nn_action")=="learn")
@@ -1484,6 +1484,10 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     if avatar_carriers:
         document["avatar_learning_racks"]=[{"identity":identity,"owner":owner}
                                             for identity,owner in sorted(avatar_carriers.items())]
+    if any(node.get("flock_anchor") for node in nodes.values()):
+        from chicken_coop import flock_placement
+
+        document["chicken_flock"] = flock_placement(nodes)
     if panel := next((key for key,n in nodes.items() if n.get("hal_source_table")),None):
         from hal_panel import SOURCES
         lead, = (item["part"] for item in inventory_parts if "/hal_link/" in item["part"] and item.get("lead"))
@@ -2062,6 +2066,9 @@ def main():
     parser.add_argument("--rack-photo-source",type=Path,help="reuse prebaked rack photos for a room edition")
     parser.add_argument("--rack-photos",action="store_true",help="prebake the installed rack faces through Studio Phong")
     parser.add_argument("--plan",type=Path,help="load a saved house plan")
+    parser.add_argument("--chicken-coop", action="store_true", help="add the farmhouse coop and flock carrier")
+    parser.add_argument("--chicken-free-roam", action="store_true", help="lay the coop with its yard gate open")
+    parser.add_argument("--chicken-count", type=int, help="lay the coop with this many hens")
     args=parser.parse_args()
     if args.native_physics:
         workspace = Path(__file__).resolve().parents[1]
@@ -2069,6 +2076,12 @@ def main():
         args.programmer_turing = args.programmer_turing or workspace / "turing"
     from house_config import HousePlan
     plan=HousePlan.load(args.plan) if args.plan else None
+    if args.chicken_coop or args.chicken_free_roam or args.chicken_count is not None:
+        from dataclasses import replace
+
+        plan = plan or HousePlan()
+        plan = replace(plan, chicken_coop=True, chicken_free_roam=args.chicken_free_roam or plan.chicken_free_roam,
+                       chicken_count=args.chicken_count if args.chicken_count is not None else plan.chicken_count)
     cables=json.loads(args.cable_bake.read_text(encoding="utf-8"))["paths"] if args.cable_bake else None
     outputs=json.loads(args.fabricator_output.read_text(encoding="utf-8")) if args.fabricator_output else None
     print(export_property(args.destination,cable_paths=cables,native_physics=args.native_physics,

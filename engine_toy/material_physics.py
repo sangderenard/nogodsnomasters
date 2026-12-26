@@ -220,6 +220,9 @@ PHYSICS: dict[str, tuple[str, str | None]] = {
     "black_felt": ("felt", None), "painted-drywall": ("plaster", "wall-paint"), "white-stucco": ("plaster", "wall-paint"),
     "utility-plaster": ("plaster", None), "reference-gray": ("plaster", "matte-paint"),
     "pine-framing": ("pine", None), "yard-turf": ("turf", None), "garden-leaf": ("leaf", None),
+    # The model uses the existing pine section data for the treated stock.
+    "coop-treated-pine": ("pine", None), "coop-farmhouse-yellow": ("pine", "wall-paint"),
+    "coop-run-bedding": ("soil", None), "coop-tar-gravel": ("paver", None),
     "garden-leaf-light": ("leaf", None), "garden-water": ("water", None), "water": ("water", None),
     "yard-subsoil": ("soil", None), "yard-paver": ("paver", None), "rear-masonry-mortar": ("masonry", None),
     "rear-masonry-0": ("masonry", None), "rear-masonry-1": ("masonry", None), "rear-masonry-2": ("masonry", None),

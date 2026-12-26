@@ -1,0 +1,10 @@
+# Metres, Y up. Surface points are the origin and the ends of its two sides, followed by pose zero.
+map_machine "Service cabinet"
+map_walk_board "Service cabinet/Walk and Collide" "nodus.studio.walk_collide"
+surface -16 0 -16 16 0 -16 -16 0 16 0
+poses 1
+minimum -16 -8 -16
+maximum 16 16 16
+# Standing view from the southwest, aimed just above the default placement origin.
+camera -5 1.64 7 0 0.8 0 58 1.64
+controls 2.1 2.0 3.6 0.0025

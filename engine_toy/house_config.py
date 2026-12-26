@@ -68,10 +68,17 @@ class HousePlan:
     garden_programmer: str = "wall"
     garden_slots: int = 20
     garden_cards: tuple = (1,)
+    chicken_coop: bool = False
+    chicken_free_roam: bool = False
+    chicken_count: int = 4
     # The network players in the lab's avatar rack (1 to 5) whose rear rockers start ON; the others start OFF.
     network_players: tuple = (1,)
 
     def __post_init__(self):
+        if type(self.chicken_count) is not int or self.chicken_count < 1:
+            raise ValueError("chicken_count must be a positive integer")
+        if self.chicken_free_roam and not self.chicken_coop:
+            raise ValueError("Free-ranging chickens need a coop")
         for key,minimum in (("kitchen_width",3.23),("living_width",4.65),("stair_width",1.32),
                             ("garage_width",3.8),("master_width",3.6),("office_width",2.5),
                             ("vestibule_width",1.88),("vestibule_depth",2.20),("roof_overhang",0.),
