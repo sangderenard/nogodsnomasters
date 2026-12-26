@@ -1,0 +1,11 @@
+--- a/src/common/tensors/abstraction/tensor_math_eigen.cpp
++++ b/src/common/tensors/abstraction/tensor_math_eigen.cpp
+@@ -17,7 +17,7 @@
+ namespace nodus::tensors::eigen_math {
+ 
+ #if defined(EIGEN_VECTORIZE_AVX512)
+-const int kBuiltFor = 512;
++const int kBuiltFor = 1024;
+ #elif defined(EIGEN_VECTORIZE_AVX2)
+ const int kBuiltFor = 256;
+ #else

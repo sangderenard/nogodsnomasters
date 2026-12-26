@@ -1,3 +1,5 @@
+*As sent to the owner on 2026-12-25 at 20:26. The branch it names is gone; the code is `code/graph-tuner.bundle`.*
+
 # The tuner
 
 **It works on test networks, but it isn't ready to deploy.** It practises on a copy of a running graph and changes the real one only when the copy is clearly better. The part that makes and runs the copy is still only in my test programs.

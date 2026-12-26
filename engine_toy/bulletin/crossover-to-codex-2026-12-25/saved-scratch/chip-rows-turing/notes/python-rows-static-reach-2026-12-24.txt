@@ -1,0 +1,77 @@
+== chip.energy_controller.server.strategy_card.strategy  energy_strategy.strategy
+   reached 1 files, 7117 bytes: nodus/module_library/source/tools/energy_strategy.py
+   import chain as written: 2 files, 48438 bytes (1 of them only because a module-level import runs)
+   third party: none
+   standard library: __future__, dataclasses, math
+== chip.cat_plant.cat-plant.control_panel.engine_card.engine  generator_engine_chip.three_phase_plant
+   reached 396 files, 28921542 bytes: engine_toy/aftermarket_idle_controller.py, engine_toy/air_treatment.py, engine_toy/air_vessels.py, engine_toy/air_volumes.py, engine_toy/assembly_ports.py, engine_toy/automatic_transmission.py, engine_toy/ballistics.py, engine_toy/bench.py, engine_toy/burst.py, engine_toy/combustion_efficiency.py, engine_toy/combustion_kernel.py, engine_toy/compressors.py, engine_toy/couplings.py, engine_toy/crank_mesh.py, engine_toy/crank_phase.py, engine_toy/crankcase_state.py, engine_toy/cylinder_ports.py, engine_toy/damage_state.py, engine_toy/dc_power.py, engine_toy/desiccant.py, engine_toy/dressing.py, engine_toy/drivetrain_graph.py, engine_toy/drivetrain_port.py, engine_toy/duct_routing.py, engine_toy/dyno_controller.py, engine_toy/dyno_sizing.py, engine_toy/ecu.py, engine_toy/electrical_network.py, engine_toy/emissions.py, engine_toy/engine_abi.py, engine_toy
+   import chain as written: 537 files, 30663623 bytes (141 of them only because a module-level import runs)
+   third party: OpenGL, PIL, cffi, colorama, core, graph_express2, joblib, llvmlite, matplotlib, networkx, numpy, pandas, pygame, rich, scipy, src, sympy, torch, tqdm, yaml
+   standard library: __future__, abc, argparse, array, ast, base64, bisect, builtins, collections, colorsys, concurrent, contextlib, contextvars, copy, copyreg, ctypes, dataclasses, enum, fcntl, fnmatch, fractions, functools, gc, hashlib, heapq, hmac, importlib, inspect, io, itertools, json, keyword, logging, lzma, marshal, math, msvcrt, numbers, operator, os, pathlib, pickle, platform, queue, random, re, shutil, socket, statistics, string, struct, subprocess, symtable, sys, sysconfig, tempfile, textwrap, threading, time, traceback, types, typing, uuid, warnings, weakref, zipfile, zlib
+== nodus.studio.dt.policy  _nodus_dt_policy.steer
+   reached 314 files, 25625330 bytes: nodus/module_library/source/tools/_nodus_dt_policy.py, spectral-analyzer/camera_software/control_layout.py, spectral-analyzer/camera_software/ui_context.py, turing/src/common/dt_system/control_diagnostics.py, turing/src/common/dt_system/dt_controller.py, turing/src/common/dt_system/dt_scaler.py, turing/src/common/dt_system/error_channels.py, turing/src/common/dt_system/participants.py, turing/src/common/dt_system/shadow.py, turing/src/common/dt_system/time_contracts.py, turing/src/common/index_composer/indexcomposer.py, turing/src/common/tensors/__init__.py, turing/src/common/tensors/abstract_convolution/laplace_nd.py, turing/src/common/tensors/abstract_convolution/local_state_network.py, turing/src/common/tensors/abstract_nn/core.py, turing/src/common/tensors/abstract_nn/token_encoder.py, turing/src/common/tensors/abstract_nn/token_lexicon.py, turin
+   import chain as written: 447 files, 26902287 bytes (133 of them only because a module-level import runs)
+   third party: OpenGL, PIL, cffi, colorama, core, graph_express2, joblib, llvmlite, matplotlib, networkx, numpy, pandas, pygame, rich, scipy, src, sympy, torch, tqdm, yaml
+   standard library: __future__, abc, argparse, array, ast, base64, bisect, builtins, collections, colorsys, concurrent, contextlib, contextvars, copy, copyreg, ctypes, dataclasses, enum, fcntl, fnmatch, fractions, functools, gc, hashlib, heapq, hmac, importlib, inspect, io, itertools, json, keyword, logging, lzma, marshal, math, msvcrt, numbers, operator, os, pathlib, pickle, platform, queue, random, re, shutil, socket, statistics, string, struct, subprocess, symtable, sys, sysconfig, tempfile, textwrap, threading, time, traceback, types, typing, uuid, warnings, weakref, zipfile, zlib
+== nodus.studio.slime.stage  _nodus_slime_stage.stage
+   reached 1 files, 2132 bytes: nodus/module_library/source/tools/_nodus_slime_stage.py
+   import chain as written: 1 files, 2132 bytes (0 of them only because a module-level import runs)
+   third party: numpy
+   standard library: none
+== nodus.studio.geometry.sampled_visibility  _nodus_studio_sampled_visibility.sample
+   reached 11 files, 383771 bytes: nodus/module_library/source/tools/_nodus_studio_sampled_visibility.py, spectral-analyzer/camera_designer/spectral_sensor_basis.py, spectral-analyzer/camera_designer/spectral_upsampling.py, spectral-analyzer/camera_designer/studio_response_lineage.py, spectral-analyzer/camera_designer/studio_transport_parity.py, spectral-analyzer/camera_software/camera_back.py, spectral-analyzer/camera_software/sensor_back.py, spectral-analyzer/canonical_material_documents.py, spectral-analyzer/material_db.py, spectral-analyzer/material_medium.py, spectral-analyzer/spectral_material.py
+   import chain as written: 80 files, 2149377 bytes (69 of them only because a module-level import runs)
+   third party: OpenGL, _spectral_kernels, numpy, scipy, torch, yaml
+   standard library: __future__, abc, base64, bisect, collections, copy, ctypes, dataclasses, enum, fractions, functools, hashlib, importlib, io, json, math, os, pathlib, queue, re, shutil, struct, subprocess, sys, tempfile, threading, time, typing, uuid, zlib
+== chip.server.panel_order  fab_chips.fabricator_pickup_row
+   reached 494 files, 29465218 bytes: engine_toy/amplifier_parts.py, engine_toy/arp_law.py, engine_toy/arp_parts.py, engine_toy/assembly_ports.py, engine_toy/automation.py, engine_toy/automator_law.py, engine_toy/automator_parts.py, engine_toy/back_panel.py, engine_toy/band_rows.py, engine_toy/battery_cells.py, engine_toy/battery_harness.py, engine_toy/battery_pack.py, engine_toy/beat_law.py, engine_toy/beat_parts.py, engine_toy/bench.py, engine_toy/bench_cables.py, engine_toy/blueprint_machine.py, engine_toy/blueprint_rooms.py, engine_toy/board_from_pcb.py, engine_toy/board_layout.py, engine_toy/building_parts.py, engine_toy/cable_bake.py, engine_toy/cable_factory.py, engine_toy/car_battery.py, engine_toy/chip_programmer.py, engine_toy/clock_law.py, engine_toy/clock_parts.py, engine_toy/compile_contract.py, engine_toy/conduit_parts.py, engine_toy/connector_bin.py, engine_toy/connector_g
+   import chain as written: 692 files, 32831899 bytes (198 of them only because a module-level import runs)
+   third party: OpenGL, PIL, cffi, colorama, contract_service_peer, core, graph_express2, joblib, llvmlite, matplotlib, networkx, numpy, pandas, pygame, rich, scipy, src, sympy, torch, tqdm, yaml
+   standard library: __future__, abc, argparse, array, ast, base64, bisect, builtins, collections, colorsys, concurrent, contextlib, contextvars, copy, copyreg, csv, ctypes, dataclasses, enum, fcntl, fnmatch, fractions, functools, gc, hashlib, heapq, hmac, html, importlib, inspect, io, ipaddress, itertools, json, keyword, logging, lzma, marshal, math, msvcrt, numbers, operator, os, pathlib, pickle, platform, queue, random, re, shlex, shutil, socket, statistics, string, struct, subprocess, symtable, sys, sysconfig, tempfile, textwrap, threading, time, traceback, types, typing, uuid, warnings, weakref, xml, zipfile, zlib
+== chip.freight_lift_control.controller  freight_lift_control.step
+   reached 5 files, 190189 bytes: engine_toy/actuators.py, engine_toy/bench.py, engine_toy/freight_access.py, engine_toy/machines.py, nodus/module_library/products/house/freight-lift/module_library/source/tools/freight_lift_control.py
+   import chain as written: 87 files, 2185361 bytes (82 of them only because a module-level import runs)
+   third party: cffi, networkx, numpy, src, torch
+   standard library: __future__, abc, ast, bisect, collections, contextlib, copy, ctypes, dataclasses, enum, fnmatch, functools, hashlib, hmac, importlib, inspect, itertools, json, logging, math, numbers, os, pathlib, random, re, shutil, socket, statistics, struct, sys, tempfile, threading, time, traceback, typing, uuid
+== chip.filament-printer.radio  fab_chips.printer_wifi_frame
+   reached 1 files, 50740 bytes: nodus/module_library/products/house/printer-wifi/module_library/chip.filament-printer.radio.pyrow/source/tools/fab_chips.py
+   import chain as written: 3 files, 98029 bytes (2 of them only because a module-level import runs)
+   third party: numpy
+   standard library: __future__, csv, dataclasses, io, math, re
+== chip.printer-wifi.radio  fab_chips.printer_wifi_frame
+   reached 1 files, 50740 bytes: nodus/module_library/products/house/printer-wifi/module_library/chip.printer-wifi.radio.pyrow/source/tools/fab_chips.py
+   import chain as written: 3 files, 98029 bytes (2 of them only because a module-level import runs)
+   third party: numpy
+   standard library: __future__, csv, dataclasses, io, math, re
+== chip.office-laser.laser  office_printer.print_packet
+   reached 2 files, 47460 bytes: engine_toy/pcb.py, nodus/module_library/products/house/printer-wifi/paper/module_library/chip.office-laser.laser.pyrow/source/tools/office_printer.py
+   import chain as written: 72 files, 1644965 bytes (70 of them only because a module-level import runs)
+   third party: cffi, networkx, numpy, src, torch
+   standard library: __future__, abc, ast, bisect, collections, contextlib, copy, csv, ctypes, dataclasses, enum, fnmatch, functools, hashlib, hmac, importlib, inspect, io, itertools, json, logging, math, numbers, os, pathlib, random, re, shutil, socket, statistics, struct, sys, tempfile, threading, time, traceback, typing, uuid, zlib
+== chip.office-paper-wifi.radio  fab_chips.printer_wifi_frame
+   reached 1 files, 50740 bytes: nodus/module_library/products/house/printer-wifi/paper/module_library/chip.office-paper-wifi.radio.pyrow/source/tools/fab_chips.py
+   import chain as written: 3 files, 98029 bytes (2 of them only because a module-level import runs)
+   third party: numpy
+   standard library: __future__, csv, dataclasses, io, math, re
+== chip.filament-printer.motion  fab_chips.printer_cycle
+   reached 3 files, 98029 bytes: engine_toy/fab_kpath.py, engine_toy/pcb.py, nodus/module_library/products/house/sheet-motion/0/module_library/source/tools/fab_chips.py
+   import chain as written: 3 files, 98029 bytes (0 of them only because a module-level import runs)
+   third party: numpy
+   standard library: __future__, csv, dataclasses, io, math, re, struct
+== chip.sheet-cutter.motion  fab_chips.sheet_cutter_cycle
+   reached 3 files, 98029 bytes: engine_toy/fab_kpath.py, engine_toy/pcb.py, nodus/module_library/products/house/sheet-motion/1/module_library/source/tools/fab_chips.py
+   import chain as written: 3 files, 98029 bytes (0 of them only because a module-level import runs)
+   third party: numpy
+   standard library: __future__, csv, dataclasses, io, math, re, struct
+== chip.sheet-brake.motion  fab_chips.sheet_cycle
+   reached 3 files, 98029 bytes: engine_toy/fab_kpath.py, engine_toy/pcb.py, nodus/module_library/products/house/sheet-motion/2/module_library/source/tools/fab_chips.py
+   import chain as written: 3 files, 98029 bytes (0 of them only because a module-level import runs)
+   third party: numpy
+   standard library: __future__, csv, dataclasses, io, math, re, struct
+== chip.speaktome-bridge.firmware  speaktome_bridge.exchange
+   reached 4 files, 69739 bytes: nodus/module_library/products/house/speaktome-bridge/module_library/source/tools/speaktome_bridge.py, speaktome/speaktome_man/__init__.py, speaktome/speaktome_mcp/rest.py, speaktome/speaktome_mcp/server.py
+   import chain as written: 4 files, 69739 bytes (0 of them only because a module-level import runs)
+   third party: rest
+   standard library: __future__, base64, dataclasses, difflib, hashlib, http, json, math, os, pathlib, re, secrets, ssl, sys, time, urllib
+
+[exited with code 0]

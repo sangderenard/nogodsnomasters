@@ -1,4 +1,4 @@
-**HISTORY, written before anything was built. "Nothing below is to be started" no longer holds for steps on test graphs: those are
+**HISTORY, written before anything was built; the branch and folder it names are gone. "Nothing below is to be started" no longer holds for steps on test graphs: those are
 done. Steps on the house still wait for the owner. What holds now is `gnn-timing.md`, one folder up.**
 
 # The tuner on a clone, then a trial: design, 2026-12-25

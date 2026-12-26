@@ -74,7 +74,7 @@ form you can actually build", with exact commands.
 
 Where it is merged **[today]**:
 
-- Workspace: `7d6cfcf9c` is in `claude/next-lay-together` and in `origin/nogodsnomasters`.
+- Workspace: `7d6cfcf9c` is in the default branch, `origin/nogodsnomasters`.
 - Turing: the three commits came in with merge `420d2d926`, then `811b91995` into `main`; all are in `origin/main`.
 - Nothing here is laid in the house by me. I did not check which house, if any, runs the dt policy row with the fix.
 
@@ -88,22 +88,25 @@ but lacked a needed function, only the first call was refused.
 |---|---|
 | Report, timing kit, raw results | `F:\nogodsnomasters\engine_toy\bulletin\python-callout-static-link\` (`README.md` first) |
 | Oracle script and its rehearsal output | `F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\saved-scratch\python-callout-link\` |
-| Turing checkout (`claude/python-callout-fixes`) | `F:\nogodsnomasters\srv\state\content\checkouts\17\turing\claude__python-callout-fixes` |
-| Workspace checkout (`claude/python-callout-static-link`) | `F:\nogodsnomasters\srv\state\content\checkouts\17\workspace\claude__python-callout-static-link` |
 | Earlier hand-over (its section 4 is answered by the README) | `F:\nogodsnomasters\engine_toy\bulletin\continuations-2026-12-24\python-callout-link.md` |
-| Scratch and test logs, may be cleared at any time | `C:\Users\alber\AppData\Local\Temp\claude\s\665465805327\scratchpad` |
-| Linux work folder on this PC | WSL distribution `Ubuntu24`, `/root/callout-link` |
+| The fixes and their tests | `turing/src/compiler/cpython_runtime.py`, `turing/src/common/tensors/abstraction.py`, `turing/tests/test_cpython_runtime.py`, `turing/tests/test_torch_loads_only_on_request.py`, on Turing `main` |
 
-Both checkouts are clean, with nothing uncommitted **[today]**. Someone has since moved the Turing branch forward to
-`01fdefabd`, a commit of `main`. Everything of mine is merged, so there is nothing left to merge. Nothing in scratch is
-needed.
+All of it is on the default branches or in this folder. Nothing is waiting on another branch, in a checkout or in a
+scratch folder, and there is nothing to merge.
 
-Do not work in those two folders: they belong to operator-claude's account. The Oracle timing needs no checkout. For the
-README edit of step 3, open your own: `checkout_open` for the repository `workspace`, branch `codex/python-callout-link`,
-then `checkout_merge` with `from` = `claude/next-lay-together`, which holds the report and, once committed, this folder
-(`00-coordinator.md`, section 3).
+`saved-scratch\python-callout-link\` holds:
 
-`saved-scratch\python-callout-link\` holds three files that belong with this page (committed in `8e52d6e`).
+- `oracle-arm-timing.sh` and two `rehearsal-x86_64-*` files: the script for section 6 and its trial run on this PC. The
+  script uses the timing kit in the first row of the table, and nothing else.
+- `fix-checks\`: `law_host.c` loads a node library the way Nodus's law worker does and prints the fault code;
+  `raise_exe.py` builds a program with an uncaught `raise` (a Turing compile); `torch_row.py` shows when the dt policy row
+  loads torch.
+- `first-round\`: the programs and note of the discarded first round (section 5, "Dead ends"). Kept as a record. They
+  name folders that no longer matter and are not meant to be run.
+
+**Your own branch.** The Oracle timing needs none. For the README edit of step 3, open one with the SpeakToMe tools:
+`checkout_open`, repository `workspace`, branch `codex/python-callout-link`. It starts from the default branch, which holds
+everything above.
 
 ## 4. How to work here
 
@@ -320,8 +323,9 @@ main session's recommendations:
 ## 8. Still running
 
 Nothing **[today]**. No server, timer or remote job was started, and my last background test run was stopped on 12-24.
-Today's rehearsal left a folder of about 70 MB, `/root/callout-link/rehearsal`, in the WSL distribution `Ubuntu24`. It can
-go when the owner agrees.
+Left on this PC, needed by nothing: the build folder `/root/callout-link` in the WSL distribution `Ubuntu24`, and
+`engine_toy\bulletin\continuations-2026-12-24\saved-scratch\python-callout-link` (92 MB, mostly built Pythons, not in Git).
+Both can go when the owner agrees.
 
 ## 9. First message
 
@@ -336,5 +340,6 @@ nothing; lowest priority; stop only what you started. It serves a live site.
 No Turing compile and no push without the owner's yes. Do not reopen static CPython, NumPy or torch builds: decided, no.
 Report the filled table from step 1d, whether the check line was 0, and anything that stopped, with its message.
 Then do step 3 and close the lane. For that edit open your own checkout: checkout_open, repository workspace, branch
-codex/python-callout-link, then checkout_merge from claude/next-lay-together. Do not work in the claude/... folders.
+codex/python-callout-link. It starts from the default branch, which holds everything this lane made. Nothing has to be
+merged first.
 ```

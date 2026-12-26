@@ -1,0 +1,10 @@
+NODUSPYROW 1
+MODE INTERPRETED
+TOOL_ID "scratch.control"
+TOOL_NAME "control"
+SOURCE "F:/nogodsnomasters/engine_toy/bulletin/crossover-to-codex-2026-12-25/saved-scratch/chip-rows-turing/control/ctl_row.py"
+MODULE "ctl_row"
+CALLABLE "step"
+INPUT "left" float64
+INPUT "right" float64
+OUTPUT "sum" float64

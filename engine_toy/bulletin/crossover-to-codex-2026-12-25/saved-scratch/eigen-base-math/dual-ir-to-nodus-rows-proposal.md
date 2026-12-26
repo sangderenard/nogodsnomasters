@@ -1,7 +1,7 @@
 # Turing's dual IR straight to a Nodus table: proposal
 
 2026-12-25. For the owner. Nothing here is built, and no compile was run for it. Compile times come from logs of builds
-already made. Turing paths are from `main`; Nodus paths from `claude/eigen-base-math`.
+already made. Turing paths are from `main`; Nodus paths from its default branch, which holds the Eigen work.
 
 ## In short
 

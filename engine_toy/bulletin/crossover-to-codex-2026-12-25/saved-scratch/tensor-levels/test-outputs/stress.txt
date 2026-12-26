@@ -1,0 +1,16 @@
+nothing set
+  allowed 2, told 0 0
+level 1 on the library's table, then 9, then taken off
+  allowed 2, told 1 1
+  allowed 0, told 0
+  allowed 9, told 2
+  allowed 1, told 1
+  allowed 2, told 0 0
+level 2 on the work table
+  allowed 2, told 0
+a budget of 1 s on the library's table, then taken off
+  allowed 2, told 2 2 2
+  allowed 1, told 1
+  allowed 0, told 0
+  allowed 2, told 0
+library_stress_test: 0 failures

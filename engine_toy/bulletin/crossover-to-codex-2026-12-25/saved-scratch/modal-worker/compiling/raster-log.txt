@@ -1,0 +1,76 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+phong_raster_test.cpp
+camera_rack.cpp
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xutility(462): warning C4244: 'initializing': conversion from '_Ty' to '_Ty', possible loss of data
+        with
+        [
+            _Ty=int64_t
+        ]
+        and
+        [
+            _Ty=double
+        ] (compiling source file C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xutility(462): note: the template instantiation context (the oldest one first) is (compiling source file C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp)
+C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp(1218): note: see reference to function template instantiation 'std::_Vector_iterator<std::_Vector_val<std::_Simple_types<_Ty>>> std::vector<_Ty,std::allocator<_Ty>>::insert<std::_Vector_iterator<std::_Vector_val<std::_Simple_types<__int64>>>,0>(std::_Vector_const_iterator<std::_Vector_val<std::_Simple_types<_Ty>>>,_Iter,_Iter)' being compiled
+        with
+        [
+            _Ty=double,
+            _Iter=std::_Vector_iterator<std::_Vector_val<std::_Simple_types<int64_t>>>
+        ]
+C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp(1218): note: see the first reference to 'std::vector<double,std::allocator<double>>::insert' in 'studio::machines::`anonymous-namespace'::Camera::publish_status'
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\vector(1282): note: see reference to function template instantiation 'void std::vector<double,std::allocator<double>>::_Insert_counted_range<__int64*>(std::_Vector_const_iterator<std::_Vector_val<std::_Simple_types<_Ty>>>,_Iter,const unsigned __int64)' being compiled
+        with
+        [
+            _Ty=double,
+            _Iter=__int64 *
+        ] (compiling source file C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\vector(1195): note: see reference to function template instantiation 'double *std::_Uninitialized_copy_n<_Ty*,std::allocator<double>>(_InIt,size_t,double *,_Alloc &)' being compiled
+        with
+        [
+            _Ty=int64_t,
+            _InIt=int64_t *,
+            _Alloc=std::allocator<double>
+        ] (compiling source file C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xmemory(1938): note: see reference to function template instantiation 'void std::_Uninitialized_backout_al<std::allocator<double>>::_Emplace_back<_Ty&>(_Ty &)' being compiled
+        with
+        [
+            _Ty=int64_t
+        ] (compiling source file C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xmemory(1844): note: see reference to function template instantiation 'void std::_Default_allocator_traits<_Alloc>::construct<_Ty,__int64&>(_Alloc &,_Objty *const ,__int64 &)' being compiled
+        with
+        [
+            _Alloc=std::allocator<double>,
+            _Ty=double,
+            _Objty=double
+        ] (compiling source file C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xmemory(730): note: see reference to function template instantiation '_Ty *std::construct_at<_Objty,__int64&>(_Ty *const ,__int64 &) noexcept(<expr>)' being compiled
+        with
+        [
+            _Ty=double,
+            _Objty=double
+        ] (compiling source file C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xutility(463): warning C4244: 'initializing': conversion from '_Ty' to '_Objty', possible loss of data
+        with
+        [
+            _Ty=int64_t
+        ]
+        and
+        [
+            _Objty=double
+        ] (compiling source file C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xutility(463): note: the template instantiation context (the oldest one first) is (compiling source file C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xmemory(1844): note: see reference to function template instantiation 'void std::_Default_allocator_traits<_Alloc>::construct<_Ty,__int64&>(_Alloc &,_Objty *const ,__int64 &)' being compiled
+        with
+        [
+            _Alloc=std::allocator<double>,
+            _Ty=double,
+            _Objty=double
+        ] (compiling source file C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xmemory(730): note: see reference to function template instantiation '_Ty *std::construct_at<_Objty,__int64&>(_Ty *const ,__int64 &) noexcept' being compiled
+        with
+        [
+            _Ty=double,
+            _Objty=double
+        ] (compiling source file C:\dev\Powershell\srv\state\content\checkouts\17\nodus\claude__modal-worker\module_library\source\tools\house\camera_rack.cpp)
+built

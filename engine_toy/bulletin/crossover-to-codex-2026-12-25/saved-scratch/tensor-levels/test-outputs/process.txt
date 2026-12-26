@@ -1,0 +1,17 @@
+in the house: 29.5 us a tick with nothing waiting, 46.0 us for a 64 byte tensor there and back, 48.9 us for a 3686400 byte tensor there and back
+eight waiting, a tick each: 308.4 us, 8.0 ticks
+eight waiting, run again in one tick: 77.6 us, 1.0 ticks
+eight waiting, in the row's one run: 64.2 us, 1.0 ticks
+{"rows":1,"library":"F:\\scratch\\tensor-levels\\build\\Release\\apart_row.dll","source":"","guarded":1,"failed":0,"apart":1,"last":{"state":"done","why":"","library":"F:\\scratch\\tensor-levels\\build\\Release\\apart_row.dll","rows":1,"left":0,"fresh":0,"ticks":12}}
+moved out in 69 ms, the graph running on
+apart: 28.9 us a tick with nothing waiting, 42.5 us for a 64 byte tensor there and back, 1143.7 us for a 3686400 byte tensor there and back
+  id[0]=5390867390513475254 -> idx=0 verts=2
+  id[1]=17344978723312434193 -> idx=1 verts=2
+  id[2]=3206945270080192659 -> idx=2 verts=2
+  id[3]=2385291708929882827 -> idx=3 verts=2
+  id[4]=10380880650231383447 -> idx=4 verts=2
+[row fault] Apart row: bad memory access (writing 0x0) in apart_row.dll+0x1427
+[row guard] target row 0 failed; the table is paused
+[row fault] Apart row: it did not return within 5 s, so its process was ended
+[row guard] target row 0 failed; the table is paused
+row_process_test: 0 failures

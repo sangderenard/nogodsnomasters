@@ -1,7 +1,19 @@
 # grounds-power-dyno: soil, rear power switches, dyno, rooms, inventory, studio stands (2026-12-25)
 
-Read `00-coordinator.md` first. Everything this page calls "saved" is in `saved-scratch/grounds-power-dyno/` beside it:
-`orders-word-for-word.txt`, `notes/`, `hotbar-run/`, `wall-run/`, `rockers.py`.
+Read `00-coordinator.md` first. This page and its folder are the whole of this work: **all code is on the default branches**, no
+Claude branch, checkout or scratch folder is needed, and the session that wrote this does not come back. Open
+`codex/grounds-power-dyno` with `checkout_open`; it starts from the default branch and holds everything.
+
+"Saved" means `saved-scratch/grounds-power-dyno/` beside this page:
+
+| Saved | What |
+|---|---|
+| `orders-word-for-word.txt` | every order, dated |
+| `test-graph/` | the test programs, for any checkout (section 4). **Use these** |
+| `hotbar-run/`, `visitor-run/`, `rocker-run/`, `wall-run/` | outputs and pictures of my runs, with the programs as they were then. Those old programs name folders that will be gone: do not run them |
+| `notes/` | soil packing design, dig banks with their table, floor edges, lay checklist. They name branches as they were then; all of that is merged |
+| `room-edit-chip/` | the Room edit card's compiled chip, 0.4 MB (section 3) |
+| `rockers.py`, `rocker_tables.py`, `control_parts.py` | count the rear switches, their tables, the controls in a laid package |
 
 Marks: **[today]** checked on 2026-12-25 by running it. **[read]** seen in source only. **[memory]** taken from my earlier
 reports, not looked at again.
@@ -100,26 +112,22 @@ not done.
 
 ## 2. State
 
-Branch `claude/house-next-lay` in three repositories, **final, nothing uncommitted** [2026-12-25 21:03]:
+**Everything is on the default branches** [today]: Nodus and the workspace on `nogodsnomasters`, Turing on `main`. Every commit named on
+this page can be reached from there (Turing's last two merge commits cannot, but `main` has the same content). Nothing is uncommitted.
 
-| Repository | Final hash | Merged? |
-|---|---|---|
-| nodus | `778e1d0` (rear rockers) | merged as `bf45299`, `a434056` and `c25e0b8` before it as `4056047`; built and its test passed on the merge |
-| workspace | `795a619` | yes |
-| turing | `d74b14675` | yes, in `main` |
+Tests, on this PC:
 
-**Safe to merge: `a434056` yes (merged); `778e1d0` yes.** It merges into `4056047` with no conflict, and Codex's uncommitted edits of
-21:03 to `build_compute.cpp` and `build_walk.cpp` combine with it with no conflict (three-way comparison; the merged code was not
-built). Tests, on this PC:
-
-- `778e1d0`: `rear_rocker_rows_test` (new), `inventory_pickup_test`, `house_use_test`, `carried_view_test`, `hotbar_test` passed; `pond_ground_dig_test` 0 failures. A
-  scratch graph with the real power machine and control desk: 34 checks passed, 0 wrong, 0 failed ticks, also after saving and
-  reloading. The wall press through the card on its rocker: 0 wrong. g++ syntax check: 21 of 22 files; `house_build.cpp` stops at
-  `_putenv_s`, a Windows call that has been there since 2026-12-18.
-- `c25e0b8` (`a434056` with the main line of that hour): `carried_view_test`, `hotbar_test`, `inventory_pickup_test`,
-  `house_use_test` passed; `pond_ground_dig_test` 0 failures; `test_house_remote_transport` 21 passed; g++ syntax check 12 of 12.
-- **Not run on `778e1d0`:** `power_latch_test` and `house_power_delivery_test` (they need the main build; the commit changes none of the
-  rows they test), and a full lay.
+- **The merge `bf45299`** (Nodus, holds `778e1d0`), by the main session: `power_latch_test`, `house_power_delivery_test`,
+  `rear_rocker_rows_test`, `hotbar_test`, `inventory_pickup_test`, `house_use_test`, `carried_view_test`, `pond_ground_dig_test` passed.
+- **The default line of 21:28** (Nodus `3f56e00`, the main folder; GitHub's default was `2ae06be`), by me, with the
+  saved programs: `rear_rocker_rows_test`, `hotbar_test`, `inventory_pickup_test`, `house_use_test`, `carried_view_test` passed,
+  `pond_ground_dig_test` 0 failures; the ten rear switches in a graph with the real power machine and desk, also saved and loaded
+  again: 34 checks, 0 wrong, 0 failed ticks. g++ syntax check: 21 of 22 files; `house_build.cpp` stops at `_putenv_s`, a Windows call that has been there
+  since 2026-12-18. A browser player at a wall (`visit 1`): 22 checks, 0 wrong. The head with hotbar and
+  carried page (`keys 4`): 13 checks, 0 wrong. Outputs: `test-graph/runs-on-default-branch/`.
+- `778e1d0` before the merge: the wall press through the card on its rocker: 0 wrong.
+- `a434056`: the gateway's `test_house_remote_transport` 21 passed.
+- **Not done:** a full lay with `a434056` and `778e1d0`; nobody has played them.
 
 Half written code: none. Half done and not started pieces are marked in the table; the next steps are in section 6.
 
@@ -166,14 +174,12 @@ goes into a count and is not a heap.
 
 | What | Where |
 |---|---|
-| My checkouts, all clean [today] | `F:\nogodsnomasters\srv\state\content\checkouts\17\{workspace,nodus,turing}\claude__house-next-lay` |
-| Scratch: programs, rows built for the tests | `F:\scratch\hl` (116 MB), older `F:\scratch\house-next-lay` (41 MB). Can be deleted with the owner's yes; nothing refers to it |
-| Notes | saved in `notes/`; originals in the Claude notes folder, which you do not need |
-| Room edit chip | `studio-game/inputs/room-edit-chip`; the coordinator's `next-lay.sh` puts it into a new package |
+| Code | the default branches. Soil, walls, inventory, hotbar: `nodus/module_library/source/tools/` and `tools/house/`; the builder: `nodus/tools/house_build/`; designs: `engine_toy/` (`excavation_water`, `soil_packing`, `garage_pit`, `dyno_desk`, `dyno_cell_chip`, `studio_mounts`, `house_floor_edges`) |
+| Test programs, notes, outputs | saved, see the top of this page |
+| Room edit chip | `studio-game/inputs/room-edit-chip`, which **no repository holds**. `next-lay.sh` puts it into a new package. Saved too, without its 15 MB `repository-ssa.pkl` and the debug file: if the original is lost, copy the saved files to `studio-game/inputs/room-edit-chip/product`. That the saved copy lays was not tried |
 
-Safe to merge: everything on the branch (section 2). Nothing of mine is uncommitted.
-`checkout_merge` refuses `claude/next-lay-together` for the **workspace** repository ("must be the default branch or a
-registered branch"); it works for Nodus. The default branch `nogodsnomasters` holds the same work once the coordinator pushes.
+Old folders of the finished session, all of it copied or merged, to be deleted when the owner says so: `F:\scratch\hl`,
+`F:\scratch\house-next-lay`, `F:\scratch\gpd`, and its three checkouts under `checkouts\17\`. Nothing refers to them.
 
 ## 4. How to work here
 
@@ -197,32 +203,40 @@ $env:PYTHONPATH='F:\nogodsnomasters\turing'; python -B -m pytest tests/test_soil
 Do not run `test_hot_lights.py` whole: `test_a_dimmed_fresnel...` hangs in SymPy at `dimmer_law.py:60` (it once held a core
 for six hours). `test_studio_parts.py` did not finish either, with or without my change.
 
-**Nodus tests without the shared build tree**: `F:\scratch\hl\tests.ps1` (saved in `hotbar-run/`) builds single tests against
-the libraries of `studio-game\build-next\Release`. Change `$Repo` to your checkout first.
+**The test programs** (`saved-scratch/grounds-power-dyno/test-graph/`). `<nodus>` is your Nodus checkout, `<work>` an empty folder of
+your own under `F:\scratch`. They change nothing in the checkout and need the libraries in `studio-game\build-next\Release` (made by the
+coordinator) to fit your code. At most 4 compiles at once.
 
 ```powershell
-pwsh -NoProfile -Command "& F:/scratch/hl/tests.ps1 -Names hotbar_test,inventory_pickup_test,house_use_test,work_view_test"
+# single Nodus tests, without the shared build tree. Good: "exit 0" after each name
+pwsh -NoProfile -Command "& <test-graph>/tests.ps1 -Nodus <nodus> -Work <work> -Names rear_rocker_rows_test,hotbar_test,inventory_pickup_test,house_use_test,carried_view_test,pond_ground_dig_test"
+# a graph with the real package, laid by the real house builder: keys, visit or rockers. About half a minute
+pwsh -NoProfile -File <test-graph>/build.ps1 -Program rockers -Nodus <nodus> -Work <work>
 ```
 
-Good: `exit 0` after each name. `pond_ground_dig_test` and `power_latch_test <empty folder>` are run by the coordinator from
-`build-next`. At most 4 compiles at once.
+Then in Git Bash `run.sh <work> <program> ...`; its head says what each program takes. Good: only PASS lines, `wrong: 0`.
 
-**A test graph with the real package**: `hotbar-run/build_keys.ps1` (about 20 s) builds `keys.exe` from the real house
-builder; `keys.sh <0..4>` runs a part and ends in `wrong: 0; failed ticks: 0`. It lays some of the house's tables in a graph
-of its own and plays the player. It needs rows built in `F:\scratch\hl\lib` and its own ports (198xx): the live house
-listens on 18810 to 18819, 18830 and 18831. Pace such a program at 60 ticks a second of real time, because many tables run on their own clocks.
+| Program | What it plays |
+|---|---|
+| `rockers` | ten machines go off and on at their rear switches; with a file name: again after saving and loading |
+| `keys 0..3`, `keys 4 <nodus>` | hotbar, number keys, shovel, pistol; 4: with a head and its carried page |
+| `visit 1`, `visit 2`, both with `<nodus>` | a browser player at a wall, and in the garden |
 
-**Linux syntax check** (14 s): Git Bash, `MSYS_NO_PATHCONV=1 wsl.exe -e bash /mnt/f/scratch/hl/linux/check.sh`.
+- They use ports 198xx; the house listens on 18810 to 18819, 18830 and 18831. **Run one at a time**: two at once in a work folder
+  build the same row into the same file, and one stops with "did not build".
+- The first run in an empty `<work>` builds its rows one by one: about 8 minutes, part of the rows copied in. Later runs start at once.
+- They run at 60 ticks a second of real time, because many tables have clocks of their own.
+- Tried in this form on the default branch: `tests.ps1`, `linux-check.sh`, `rockers`, `visit 1`, `keys 4`. Not again: `keys 0..3`, `visit 2`.
+- The program behind `wall-run/` no longer fits the code (the inventory now takes its orders from the Game I/O board); `visit 1` moves the
+  same wall. For soil numbers use `pond_ground_dig_test`.
+- `power_latch_test <empty folder>` and `house_power_delivery_test` need the coordinator's build tree.
 
-**The same graph with a browser player in it**: `visitor-run/build_visit.ps1`, then `visit.sh 1` (a wall) and `visit.sh 2` (the
-garden). It lays the real House Map, playback row, pather and avatar projector; a small reader stands in for the browser's
-picture board.
+**Linux syntax check** (about a minute), Git Bash: `MSYS_NO_PATHCONV=1 wsl.exe -e bash /mnt/f/.../test-graph/linux-check.sh /mnt/f/<nodus> /mnt/f/<work>/linux`.
 
-**The gateway's tests** need `turing` and `speaktome` beside the Nodus folder, so they do not run inside a checkout. Copy `tools`
-and `tests` to a folder that has both beside it (mine: `F:\scratch\hl\tree\nodus`):
-`python -B -m unittest tests.test_house_remote_transport` gives 21 of 21 in 10 s.
+**The gateway's tests** need `turing` and `speaktome` beside the Nodus folder, so they do not run inside a checkout. Copy `tools` and
+`tests` to a folder that has both beside it, then there: `python -B -m unittest tests.test_house_remote_transport`; 21 pass in 10 s.
 
-**Which rockers work**: `python rockers.py` (saved).
+**Which rockers work**: `python rockers.py` (saved) reads the package `lit-full-house`.
 
 ## 5. What was learned
 
@@ -272,7 +286,7 @@ with links, and the measurement against Tang et al. 2009: `notes/soil-packing-de
 - A new export loses the Room edit chip (section 3).
 - The floor audit sees no hole as small as 0.42 x 0.33 m.
 - The packing law exists twice: SymPy in `engine_toy/excavation_water.py` and, for the test, `nodus/tests/soil_laws_reference.h`.
-  Change both.
+  `engine_toy/soil_laws_reference.py <that file>` writes the second from the first [today: same laws].
 
 **Faults found, not fixed**
 - `stb_easy_font` draws an 8 that looks like a 9. The hotbar adds the missing stroke itself; every other Nodus picture that
@@ -289,16 +303,15 @@ with links, and the measurement against Tang et al. 2009: `notes/soil-packing-de
    editor, E; it stands in slot 1 of the bar, chosen. Go to the Rumpus Room, front wall, 1 to 2 m away, left click: the wall
    goes away at 3.5 cm a second; click again: it stops; E at the wall: it comes back; click to stop it. Shovel on the lawn:
    E digs, click fills. If the lay stops, look at the three cables in `lay_inventory`.
-2. **Merge Nodus `778e1d0` and lay it together with `a434056`**: rebuild `nodus_house_build` and the rows `inventory`,
-   `house_map`, `wall_press`, `pond_ground`, `hotbar`, `carried_view`, `pixel_hold` and `card_asker`; first run
-   `power_latch_test` and `house_power_delivery_test`; lay the head's peer file again; restart the
+2. **Lay it with the ten rear switches and the visitor's belt** (both on the default branch): rebuild `nodus_house_build` and the rows `inventory`,
+   `house_map`, `wall_press`, `pond_ground`, `hotbar`, `carried_view`, `pixel_hold` and `card_asker`; lay the head's peer file again; restart the
    gateway for the new page. Then with a browser: Play live, E at a tool in the shed: it shows in the belt under the picture; key 1
    or 2, click at a wall; I shows everything carried, a click takes it. The same with I in the Play window. If the page has a belt
    without pictures, look for `items.json` beside `data-ports.json`.
 3. **The other 38 rear rockers: all of them are to be connected** (rule in section 1; `rockers.py` counts them). Each machine has an
-   outlet on its rack's power strip. 10 of the 48 that did nothing are wired in N `778e1d0`; look at them after the next lay: press
+   outlet on its rack's power strip. 10 of the 48 that did nothing are wired (N `778e1d0`); look at them after the next lay: press
    the TV's rocker: the TV goes black.
-   - **The recorder (`lab-vcr`), next.** I left it always on because switching it off in a recording can stop the player's picture: its
+   - **The recorder (`lab-vcr`), next.** The Claude session left it always on because switching it off in a recording can stop the player's picture: its
      tap (`vcr_tap`) stands in that picture and passes no frames while the recorder's capture board has a full queue. By the rule
      that is no reason: connect it. The comment "Not the recorder" in `rocker_circuits` (`house_build.cpp`) goes with it.
    - **The 19 that make the picture or carry the players**: the workers, renderer, lights, HDR, mixer, materials, tensor library,
@@ -346,7 +359,7 @@ with links, and the measurement against Tang et al. 2009: `notes/soil-packing-de
 
 **What a lay needs from this lane:** `nodus_house_build` and the rows `inventory`, `game_controller`, `sdl_input`, `hotbar`,
 `carried_view`, `house_map`, `wall_press`, `pond_ground`, `pixel_hold` and `card_asker` rebuilt; a gateway restart; the head canvas laid with its peer file, because the hotbar and the carried page live there; an **export** for the stands and tripods;
-the Room edit chip copied in again; **no Turing compile**.
+the Room edit chip copied in again; **no Turing compile** for this lane (the first package after 12-25 makes the avatar law again, see `00-coordinator.md`).
 
 ## 7. Waiting on the owner
 
@@ -370,11 +383,11 @@ Nothing. No server, no background process, no remote job.
 > You take over the lane "grounds-power-dyno" of this project: the house's soil, rear power switches, dyno, rooms, inventory
 > and studio stands. Read `F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\00-coordinator.md`, then
 > `grounds-power-dyno.md` beside it, then the first section of `F:\nogodsnomasters\AGENTS.md`. Change nothing while you read.
-> Open your own checkouts with `checkout_open`, branch `codex/grounds-power-dyno`, for the repositories a step needs, and bring
-> in `claude/house-next-lay` with `checkout_merge`, then the default branch. The folders under `checkouts\17\` belong to the
-> Claude session: look there for uncommitted work only (there was none), do not work in them. Then tell me what the running
-> house has of this lane, and start at the first step of section 6 that is not marked done. Do not lay, push, merge into the
-> main line, delete, restart the house or start a Turing compile without a yes. Every machine gets a power switch that really
-> switches it off, whatever that interrupts: being able to break the game is part of the game. After each commit bring sections 2, 5 and 6 of
-> `grounds-power-dyno.md` up to date. Say of each thing exactly how far it got: committed, test passed, running in the house, or
+> Then open your own checkouts with `checkout_open`, branch `codex/grounds-power-dyno`, for the repositories a step needs. It starts
+> from the default branch, and all earlier work of this lane is on it: there is no other branch to merge and nobody else
+> works on this lane. Test programs, notes and orders are in `saved-scratch/grounds-power-dyno/` beside the document. Tell me what the
+> running house has of this lane, and start at the first step of section 6 that is not marked done. Do not lay, push, merge into the
+> default branch, delete, restart the house or start a Turing compile without a yes. Every machine gets a power switch that really
+> switches it off, whatever that interrupts: being able to break the game is part of the game. After each commit bring sections 2, 5 and
+> 6 of `grounds-power-dyno.md` up to date. Say of each thing exactly how far it got: committed, test passed, running in the house, or
 > played.

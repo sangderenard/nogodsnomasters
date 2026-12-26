@@ -1,7 +1,8 @@
 # Tensor levels: crossover document
 
 Lane: quality levels for the jobs Nodus's tensor library hands out, and its choice of worker.
-Written 2026-12-25, 20:00 local time; the test results are from 20:50. "Checked today" means run or read today; the rest is marked.
+Written 2026-12-25, 20:00 local time; the test results are from 20:50; rewritten 21:30 for a job
+that starts from the default branch. Everything this lane made is on Nodus's default branch (`nogodsnomasters`), merged as `adc3f3a`. "Checked today" means run or read today; the rest is marked.
 
 Words used here:
 - **Tensor library**: the Nodus row (`tensor_state_library.cpp`) that keeps tensors on the graphics cards and hands out jobs.
@@ -76,25 +77,21 @@ each job to the worker expected back first; and the owner has seen it work in th
 
 ## 3. Where things are
 
-- Our checkout folder (operator-claude's; Codex makes its own, section 9): `F:\nogodsnomasters\srv\state\content\checkouts\17\nodus\claude__tensor-library-levels`
-  (the same folder also shows under `C:\dev\Powershell\...`, a link).
-- Branch: `claude/tensor-library-levels`, head `01ff22a`. It is the lay branch `claude/next-lay-together` (`5321a62`) with two
-  commits of its own: `f583f91` (resolution) and `fe645fb` (table's level). No uncommitted files. The merge had one conflict, in
-  `phong_raster.cpp`: the lay branch dropped `live_shadow_dirty_` beside the two members the resolution levels add.
-- Safe to merge: all four tests pass at `01ff22a` (section 5), and neither commit changes a port, a column or a saved settings
-  version. `fe645fb` changes what a house and `nodus_row_host.exe` say to each other, so those two are always built together.
-- Build tree of this lane: `F:\scratch\tensor-levels` (424 MB): `build`, `build.ps1`, `build.log`, `configure.log`; test outputs and
-  the raster's level pictures (`frame.bmp.level0.bmp` to `level5.bmp`) in `run`. Removing it needs the owner's OK.
-- Neither commit is pushed. **Do not call the checkout service's `reviews_submit`**: an unopposed submission is accepted after half an hour
-  and then pushed, and the owner has agreed to no push.
-- Notes: `C:\Users\alber\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_afc28e71-cc47-45c3-a941-aa4be2605b41\`
-  - `tensor-library-levels-handover-2026-12-24.md`: the old rule, the design, every step since.
-  - `tensor-levels-candidates-2026-12-25.md`: every program, its possible workers, the old scores.
-  - `tensor-levels-graph-policy-patch-2026-12-25.md`: the policy change, since built by the main session.
-  - `tensor-levels-*.patch`: history; all are committed.
-- Yesterday's report: `F:\nogodsnomasters\engine_toy\bulletin\continuations-2026-12-24\tensor-levels.md` (section 11 overrides
-  section 8). Its items O1, O3, O5 to O9, O13 to O15 and O19 are since done in code; O4, O10 to O12, O17, O18, O20 are not.
-- Raster test log with the level times: `F:\nogodsnomasters\studio-game\logs\photo-raster.log`.
+- Code: Nodus, default branch `nogodsnomasters`, from `adc3f3a` on. No other branch is needed. Your own is `codex/tensor-levels`;
+  the checkout service starts it from the default branch and makes its folder,
+  `F:\nogodsnomasters\srv\state\content\checkouts\18\nodus\codex__tensor-levels`.
+- Nothing uncommitted is left anywhere.
+- Beside this file, in `saved-scratch/tensor-levels/`:
+  - `tensor-library-levels-handover-2026-12-24.md`: the old rule, the design, every step. History; this document overrides it.
+  - `tensor-levels-candidates-2026-12-25.md`: every program, its possible workers, the scores before the fix.
+  - `tensor-levels-graph-policy-patch-2026-12-25.md`: how level and budget went onto the graph policy; since built.
+  - `level0.jpg` to `level5.jpg`: the live frame at every level, one view.
+  - `test-outputs/`: what the four tests printed on 2026-12-25, and the raster's log from that morning.
+  - `raster_wrap.cpp`: for the syntax check in section 4.
+- The report of 2026-12-24: `engine_toy/bulletin/continuations-2026-12-24/tensor-levels.md` (its section 11 overrides its
+  section 8). Its items O1, O3, O5 to O9, O13 to O15 and O19 are since done; O4, O10 to O12, O17, O18, O20 are not.
+- **Do not call the checkout service's `reviews_submit`** unless the owner asks for a review: an unopposed submission is accepted
+  after half an hour and then pushed.
 
 The code, by file:
 - `module_library/source/tools/tensor_state_library.cpp`, `include/tensor_state_library_tool.h`: `choose_target_locked` (which
@@ -107,21 +104,20 @@ The code, by file:
 
 ## 4. How to work here
 
-Building: the owner's standing rule is no compile over a few seconds without their word for it. The main session's tree is
-`F:\nogodsnomasters\studio-game\build-next`, for the lay branch. This lane has its own; from nothing it took 410 s with four
-jobs while another build ran:
-
-```powershell
-pwsh -NoProfile -File F:\scratch\tensor-levels\build.ps1
-```
-
-It was configured with this (19 s; `<source>` is the checkout folder; no package is downloaded):
+Building: the owner's standing rule is no compile over a few seconds without their word for it. One tree,
+`F:\nogodsnomasters\studio-game\build-next`, belongs to the coordinator's copy of the source. For your own checkout make your own tree, outside every
+repository. Configuring took 19 s and downloads no package; `<source>` is your checkout folder, `<build>` your build folder:
 
 ```
-cmake -S <source> -B F:/scratch/tensor-levels/build -G "Visual Studio 17 2022" -A x64 -DNODUS_ENABLE_TORCH=OFF -DNODUS_NO_DEPS=ON -DVCPKG_MANIFEST_INSTALL=OFF -DVCPKG_INSTALLED_DIR=C:/dev/Powershell/studio-game/inputs/vcpkg -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DCMAKE_PREFIX_PATH=C:/dev/Powershell/studio-game/inputs/vcpkg/x64-windows -DEigen3_DIR=C:/dev/Powershell/fftfree/build/_deps/eigen-build -DNODUS_OPENSSL_ROOT=C:/dev/Powershell/nodus/dev_bundle/deps/openssl-4.0.3 -DNODUS_PYTHON_EXECUTABLE=C:/Users/alber/AppData/Local/Programs/Python/Python311/python.exe
+cmake -S <source> -B <build> -G "Visual Studio 17 2022" -A x64 -DNODUS_ENABLE_TORCH=OFF -DNODUS_NO_DEPS=ON -DVCPKG_MANIFEST_INSTALL=OFF -DVCPKG_INSTALLED_DIR=C:/dev/Powershell/studio-game/inputs/vcpkg -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DCMAKE_PREFIX_PATH=C:/dev/Powershell/studio-game/inputs/vcpkg/x64-windows -DEigen3_DIR=C:/dev/Powershell/fftfree/build/_deps/eigen-build -DNODUS_OPENSSL_ROOT=C:/dev/Powershell/nodus/dev_bundle/deps/openssl-4.0.3 -DNODUS_PYTHON_EXECUTABLE=C:/Users/alber/AppData/Local/Programs/Python/Python311/python.exe
 ```
 
-A new checkout folder needs a configure of its own, in another build folder.
+The four test programs and their helpers took 410 s from nothing, with four jobs while another build ran. Set `TMP` and `TEMP` to a
+folder of your own first, so two builds do not share one:
+
+```
+cmake --build <build> --config Release --target library_levels_test level_law library_stress_test phong_raster_test row_process_test apart_row nodus_row_host -- /m:4 /p:CL_MPCount=1 /v:m /nologo /nodeReuse:false
+```
 
 Running (no Python and no environment variables needed; the programs are in the tree's `Release` folder, run from there):
 
@@ -144,11 +140,10 @@ g++ -std=c++20 -fsyntax-only -DNOMINMAX -DWIN32_LEAN_AND_MEAN -DNODUS_REPO_ROOT=
 ```
 
 `tests/phong_raster_test.cpp` does not pass that check as it stands: `phong_raster.cpp` and `camera_rack.h` both define
-`CameraOptics`. The Visual Studio compiler takes it. With g++, rename one with a `#define` around the include.
+`CameraOptics`. The Visual Studio compiler takes it. With g++, check `raster_wrap.cpp` (section 3) instead, which renames one.
 
 Rules of this lane:
-- Commit only on the lane's own branch (Codex: `codex/tensor-levels`), through the SpeakToMe checkout service, never a
-  hand-made Git worktree.
+- Commit only on `codex/tensor-levels`, through the SpeakToMe checkout service, never a hand-made Git worktree.
 - Source files have Windows line endings; keep them.
 - A row never steps a graph or waits for an answer. A test program may step its own graph, as a host does.
 - No house names in the library, the slots or the work row. House choices belong in `build_compute.cpp`.
@@ -157,7 +152,8 @@ Rules of this lane:
 
 ## 5. What was learned
 
-Results at `01ff22a`, this PC, 2026-12-25 20:50, built in `F:\scratch\tensor-levels`:
+Results on this PC, 2026-12-25 20:50, of the commit that was merged (`01ff22a`, now inside `adc3f3a`). The merge commit itself was
+not built by this lane:
 
 | Test | Result |
 |---|---|
@@ -177,10 +173,11 @@ The live frame at 1280 x 720 in that run (medians of 24 draws; the card was also
 | 4 | also pixels | 960 x 540 | 22.9 ms | 21.7 | 38.2 % |
 | 5 | also pixels | 640 x 360 | 15.2 ms | 13.8 | 39.1 % |
 
-Nearly all of the change in the picture comes with the shadows; levels 4 and 5 add little to that count. Nobody has looked at the
-pictures yet: they are in `F:\scratch\tensor-levels\run`.
+The pictures (`saved-scratch/tensor-levels/level0.jpg` to `level5.jpg`), looked at by the agent, not by the owner: the view stays in
+place at every level. At level 1 thin cables break into dashes. At level 3 the lost shadows change the picture most: walls and lawn
+go flat and light passes through. Level 4 is close to level 3; at level 5 edges and thin posts are visibly coarse.
 
-- Times of the live frame at 1280 x 720 on this PC, medians of 24 draws, from this morning's log: whole 49.5 ms;
+- Times of the live frame at 1280 x 720 on this PC, medians of 24 draws, from the log of that morning: whole 49.5 ms;
   level 1 (no antialiasing, no lens blur) 39.4; level 2 (also no highlights) 38.5; level 3 (also no shadows) 27.4. Pixels
   that changed by more than 2 of 255: 13 %, 14 %, 38 %. An earlier run (`garage-raster.log`,
   another package, 2026-12-24) had medians of 93, 72, 70 and 38 ms, but its fastest draws were 51, 40, 39 and 28; why was not looked into.
@@ -193,6 +190,7 @@ pictures yet: they are in `F:\scratch\tensor-levels\run`.
   raster is a job inside a `gpu_work_row`, so a swap cannot name it either.
 - A house laid with three levels keeps to three, whatever the raster can do. Five need a lay.
 - No level changes a panorama, a high-range (linear) capture or a picture that belongs to no feed: `Studio::strips` leaves them whole.
+- `fe645fb` changed what a house and `nodus_row_host.exe` say to each other: always build the two together.
 - Fault found, fixed in `fe645fb`: a row that runs in a process of its own was not told its table's level and budget.
 - Fault found, not fixed: such a row also cannot say how many packets it still holds (`ToolRowPortAccess::holds`;
   `src/row_process.cpp` does not pass it on), so its table is not run again for them within a tick.
@@ -201,42 +199,44 @@ pictures yet: they are in `F:\scratch\tensor-levels\run`.
 
 ## 6. Next steps, in order
 
-1. ~~Build and run what is committed.~~ Done, section 5.
-2. Have the owner look at levels 3, 4 and 5 (`F:\scratch\tensor-levels\run\frame.bmp.level3.bmp` and on; all the same view).
-3. If the pictures say so, change the order in `phong_level_steps` (section 7).
-4. Merge into the lay branch; lay a house; set level 1 to 5 on the library's table on the house's graph page
-   (`tools/house_graph.py`, field `level`) and have someone play it. Then a budget instead of a level.
-5. Pixel precision: the lens target is 32-bit float a channel (`CameraLensPass::target`, `GL_RGBA32F`); 16-bit from level 1 up
-   is the obvious first try. Measure before keeping it.
+1. Show the owner `level3.jpg`, `level4.jpg` and `level5.jpg` and ask the question of section 7 about the order. If they want
+   resolution before shadows, change `phong_level_steps` in `module_library/source/tools/house/phong_board.h`; `phong_raster_test`
+   checks it.
+2. When a house laid from `adc3f3a` or later is running: set level 1 to 5 on the library's table on the house's graph page
+   (`tools/house_graph.py`, field `level`) and have someone play it. Then a budget (field `budget`, in microseconds) instead of a
+   level: the frame should get cheaper under load and go whole again after.
+3. Pass `holds` on for rows in their own process: `src/row_process.cpp`, in the way `Op::Stress` is, with a case in
+   `tests/row_process_test.cpp`.
+4. Pixel precision: the lens target is 32-bit float a channel (`CameraLensPass::target`, `GL_RGBA32F`); 16-bit from level 1 up
+   is the obvious first try. Measure with `phong_raster_test` before keeping it.
+5. Levels for the spring, ray and archive jobs (`configure_program_levels` in `tools/house_build/build_compute.cpp`, and a job
+   that reads its level). First decide what each may drop: that is the owner's to say.
 6. Take stress from the graph's own meter, or let the balancing network set the table's level through the policy.
+7. Take `house/video_profile.h` out of `tensor_state_library.cpp`: no house names in base code.
 
 ## 7. Waiting on the owner
 
 - **Which job and worker looked badly chosen?** The likely ones are the spring, ray and archive jobs; the live frame has only
   one possible card. The rule itself is fixed, so I recommend asking only if a bad choice is seen again.
 - **Should resolution drop before shadows?** The owner chose passes first. By the figures in section 5 the lost shadows change the
-  picture far more than the lost pixels do, so I lean to resolution first, once the pictures have been looked at; the order is one line in `phong_board.h`.
+  picture far more than the lost pixels do, so I recommend resolution first; the order is one line in `phong_board.h`.
 - Tuning numbers now in use, all settable: look again after 64 orders; 1 trial order to an unknown worker; 64 orders at once.
 - Approved, do not ask again: "budget in library"; level and budget on the graph policy; the 12-word slot; passes and samples
   first, then resolution ("start on the lower resolution step").
-- Building: on the evening of 2026-12-25 the owner said yes to merges, full lays, short Turing compiles and pushes ("Yes,
-  tonight") and then asked for "everything merged and pushed". This lane's one build was done under that. A later one needs asking.
-- For the evening of 2026-12-25 only, relayed by the main session: merges, lays and pushes are the main session's to do; a
-  short Turing compile is allowed one at a time across all lanes, stopped past two minutes. This lane needs none.
-- Otherwise always needs asking: any push, any deletion, any Modal run, a restart of the house, a Turing compile.
+- Always needs asking: any compile over a few seconds, any push, any deletion, any Modal run, a restart of the house, a Turing
+  compile. What the owner allowed on the evening of 2026-12-25 ("Yes, tonight") was for that evening.
+- To be deleted with the owner's OK, needed by nobody: `F:\scratch\tensor-levels` (424 MB, this lane's old build tree).
 
 ## 8. Still running
 
-Nothing. The build and the tests have ended; no process of this lane is left.
+Nothing. No process, server or remote job of this lane is left.
 
 ## 9. First message
 
-> You take over the lane "tensor levels" of the SpeakToMe project. Read
-> `F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\00-coordinator.md` (section 3 is about branches), then
-> `tensor-levels.md` beside it, then the first section of `F:\nogodsnomasters\AGENTS.md`. You are signed in as operator-codex and
-> cannot open `claude/...` branches or use their folders. First call `checkout_open` with repository `nodus` and branch
-> `codex/tensor-levels`, then `checkout_merge` on that branch with `from` = `claude/tensor-library-levels`. Work in the folder that
-> makes: `F:\nogodsnomasters\srv\state\content\checkouts\18\nodus\codex__tensor-levels`; commit with `checkout_commit`. Start at
-> section 6, the first step not marked done. Do not push, do not call `reviews_submit`, do not touch the running house. Before any
-> compile longer than a few seconds, check that the owner has allowed it. After each commit, update `tensor-levels.md`: section 2,
-> section 5 for anything measured, and section 6.
+> You take over the job "tensor levels" of the SpeakToMe project. Read
+> `F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\00-coordinator.md`, then `tensor-levels.md` beside it, then
+> the first section of `F:\nogodsnomasters\AGENTS.md`. All earlier work is on Nodus's default branch. With the `speaktome` tools call
+> `checkout_open` with repository `nodus` and branch `codex/tensor-levels`; it starts from the default branch. Work in the folder it
+> makes and commit with `checkout_commit`. Start at section 6, the first step not marked done. Do not push, do not call
+> `reviews_submit`, do not touch the running house. Before any compile longer than a few seconds, check that the owner has allowed
+> it. After each commit, update `tensor-levels.md`: section 2, section 5 for anything measured, and section 6.

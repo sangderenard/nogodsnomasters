@@ -1,0 +1,1373 @@
+{
+  "adoption_receipt": "nodus-row-tool-product.receipt",
+  "artifacts": [
+    {
+      "bytes": 1173,
+      "kind": "authored-source",
+      "path": "authored-source.py",
+      "sha256": "9aa102bd5e9c4769381ba45d765b11a8af59cd31a61520f63ec3055f610025e9"
+    },
+    {
+      "bytes": 1173,
+      "kind": "submitted-source",
+      "path": "submitted-source.py",
+      "sha256": "9aa102bd5e9c4769381ba45d765b11a8af59cd31a61520f63ec3055f610025e9"
+    },
+    {
+      "bytes": 14753,
+      "kind": "extraction-contract",
+      "path": "extraction-contract.yaml",
+      "sha256": "6e66d38b43d9ea3c25304dd80e465e120061a435945172cbcf1f33e4d053d516"
+    },
+    {
+      "bytes": 15014744,
+      "kind": "repository-ssa",
+      "path": "repository-ssa.pkl",
+      "sha256": "5c1c98f00acee4787908988406282677b05904f917cd436882831a48c0f7ad0e"
+    },
+    {
+      "bytes": 78526,
+      "kind": "backend-source",
+      "path": "backend/room_edit_row.ll",
+      "sha256": "c158a303bbea17e1e3d1736556c1b1afd1919ce19018eece1a64f5198f4d22b7"
+    },
+    {
+      "bytes": 33967,
+      "kind": "diagnostic-ssa",
+      "path": "repository-ssa.txt",
+      "sha256": "70d71d48c895901998eec0e03a3ff7eec1c872a84fcc202adc4cfa2d418f2b91"
+    },
+    {
+      "bytes": 2016,
+      "kind": "abi-descriptor",
+      "path": "backend/room_edit_row.nodus_buffer_abi.txt",
+      "sha256": "e80ee71b92088454c1427f11996de07b630b5910575b3ee32011eca88f185fd7"
+    },
+    {
+      "bytes": 188416,
+      "kind": "native-library",
+      "path": "backend/room_edit_row.dll",
+      "sha256": "f9bd1bb1d2fa857147b5dfbc4175c799e009619c3ca871682fdf0bdce061e0c0"
+    },
+    {
+      "bytes": 3276,
+      "kind": "compiler-side-product",
+      "path": "compiler-work/artifacts/identity_logs/room_edit_row.20261225T174455.ok.log.xz",
+      "sha256": "72cde053a7d1df19414005e605b444018a26cc316b9618904ecb7fef3a2a4a06"
+    },
+    {
+      "bytes": 41,
+      "kind": "compiler-side-product",
+      "path": "compiler-work/generated_ssa_helpers.py",
+      "sha256": "5fd810b5cbed838b70f4e078606d9664d3bf9d94dcaa44567a13e0c744048058"
+    },
+    {
+      "bytes": 57,
+      "kind": "compiler-side-product",
+      "path": "compiler-work/repo-cache/string-table/strings.json",
+      "sha256": "efe669fb330b41b0929d2b02c34f16f715450dd295fb8dcb64e42e5b4650c629"
+    },
+    {
+      "bytes": 2,
+      "kind": "compiler-side-product",
+      "path": "compiler-work/ssa_helper_metadata.json",
+      "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+    }
+  ],
+  "backend": "llvm",
+  "buffer_abi": {
+    "arguments": [
+      7,
+      2,
+      16,
+      3,
+      5,
+      4,
+      14,
+      1,
+      8,
+      0,
+      6,
+      11,
+      12,
+      10,
+      13,
+      9,
+      15
+    ],
+    "backend": "llvm",
+    "buffer_order": [
+      7,
+      2,
+      16,
+      3,
+      5,
+      4,
+      14,
+      1,
+      8,
+      0,
+      6,
+      11,
+      12,
+      10,
+      13,
+      9,
+      15,
+      58,
+      63,
+      70,
+      78,
+      84,
+      85,
+      83,
+      74,
+      76,
+      50
+    ],
+    "buffers": [
+      {
+        "column": "previous",
+        "dtype": "f64",
+        "position": 0,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 7
+      },
+      {
+        "column": "direction",
+        "dtype": "f64",
+        "position": 1,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 2
+      },
+      {
+        "column": "speed",
+        "dtype": "f64",
+        "position": 2,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 16
+      },
+      {
+        "column": "elapsed",
+        "dtype": "f64",
+        "position": 3,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 3
+      },
+      {
+        "column": "inward",
+        "dtype": "f64",
+        "position": 4,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 5
+      },
+      {
+        "column": "forward",
+        "dtype": "f64",
+        "position": 5,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 4
+      },
+      {
+        "column": "soil_start",
+        "dtype": "f64",
+        "position": 6,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 14
+      },
+      {
+        "column": "cavity",
+        "dtype": "f64",
+        "position": 7,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 1
+      },
+      {
+        "column": "saved_heave",
+        "dtype": "f64",
+        "position": 8,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 8
+      },
+      {
+        "column": "area",
+        "dtype": "f64",
+        "position": 9,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 0
+      },
+      {
+        "column": "margin",
+        "dtype": "f64",
+        "position": 10,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 6
+      },
+      {
+        "column": "soil_mass",
+        "dtype": "f64",
+        "position": 11,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 11
+      },
+      {
+        "column": "soil_overhead",
+        "dtype": "f64",
+        "position": 12,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 12
+      },
+      {
+        "column": "soil_dig",
+        "dtype": "f64",
+        "position": 13,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 10
+      },
+      {
+        "column": "soil_packing",
+        "dtype": "f64",
+        "position": 14,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 13
+      },
+      {
+        "column": "soil_cell_m3",
+        "dtype": "f64",
+        "position": 15,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 9
+      },
+      {
+        "column": "soil_void_m3",
+        "dtype": "f64",
+        "position": 16,
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 15
+      },
+      {
+        "column": "distance",
+        "dtype": "f64",
+        "position": 17,
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 58
+      },
+      {
+        "column": "frontier",
+        "dtype": "f64",
+        "position": 18,
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 63
+      },
+      {
+        "column": "heave",
+        "dtype": "f64",
+        "position": 19,
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 70
+      },
+      {
+        "column": "allowed",
+        "dtype": "f64",
+        "position": 20,
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 78
+      },
+      {
+        "column": "soil_remaining",
+        "dtype": "f64",
+        "position": 21,
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 84
+      },
+      {
+        "column": "soil_overhead_remaining",
+        "dtype": "f64",
+        "position": 22,
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 85
+      },
+      {
+        "column": "soil_packed_height",
+        "dtype": "f64",
+        "position": 23,
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 83
+      },
+      {
+        "column": "soil_mound_m3",
+        "dtype": "f64",
+        "position": 24,
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 74
+      },
+      {
+        "column": "soil_void_remaining",
+        "dtype": "f64",
+        "position": 25,
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 76
+      },
+      {
+        "column": "soil_response",
+        "dtype": "f64",
+        "position": 26,
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ],
+        "shape_sources": [
+          null
+        ],
+        "ssa_value_id": 50
+      }
+    ],
+    "call": "void symbol(void **buffers, int32_t *extents)",
+    "columns": [
+      {
+        "dtype": "f64",
+        "name": "previous",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "direction",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "speed",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "elapsed",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "inward",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "forward",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_start",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "cavity",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "saved_heave",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "area",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "margin",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_mass",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_overhead",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_dig",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_packing",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_cell_m3",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_void_m3",
+        "rank": 1,
+        "role": "input",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "distance",
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "frontier",
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "heave",
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "allowed",
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_remaining",
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_overhead_remaining",
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_packed_height",
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_mound_m3",
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_void_remaining",
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ]
+      },
+      {
+        "dtype": "f64",
+        "name": "soil_response",
+        "rank": 1,
+        "role": "output",
+        "shape": [
+          1
+        ]
+      }
+    ],
+    "extent_dtype": "i32",
+    "extent_order": [],
+    "outputs": [
+      58,
+      63,
+      70,
+      78,
+      84,
+      85,
+      83,
+      74,
+      76,
+      50
+    ],
+    "row_entry": "room_edit_row",
+    "schema": "nodus-turing-buffer-abi-v2",
+    "symbol": "room_edit_row",
+    "tool_id": "imported.room_edit_row.llvm",
+    "tool_name": "compiled room_edit_row (llvm)"
+  },
+  "build_error": null,
+  "columns": [
+    {
+      "dtype": "f64",
+      "name": "previous",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "direction",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "speed",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "elapsed",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "inward",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "forward",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_start",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "cavity",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "saved_heave",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "area",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "margin",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_mass",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_overhead",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_dig",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_packing",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_cell_m3",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_void_m3",
+      "rank": 1,
+      "role": "input",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "distance",
+      "rank": 1,
+      "role": "output",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "frontier",
+      "rank": 1,
+      "role": "output",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "heave",
+      "rank": 1,
+      "role": "output",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "allowed",
+      "rank": 1,
+      "role": "output",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_remaining",
+      "rank": 1,
+      "role": "output",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_overhead_remaining",
+      "rank": 1,
+      "role": "output",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_packed_height",
+      "rank": 1,
+      "role": "output",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_mound_m3",
+      "rank": 1,
+      "role": "output",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_void_remaining",
+      "rank": 1,
+      "role": "output",
+      "shape": [
+        1
+      ]
+    },
+    {
+      "dtype": "f64",
+      "name": "soil_response",
+      "rank": 1,
+      "role": "output",
+      "shape": [
+        1
+      ]
+    }
+  ],
+  "compiler": {
+    "git_head": "1b5260c1a8cd428d25e2856ded776704c04d337c",
+    "public_entry": "src.compiler.fortran_c_shell.lower_ast_source_to_ssa",
+    "toolchain_fingerprint": {
+      "files": [
+        {
+          "path": "extraction_contracts/program_extraction.yaml",
+          "sha256": "5c3a88cd3f61b5ab7b7e6df20dc5f624d92b39ffc62cb444065bf9382d48f621"
+        },
+        {
+          "path": "src/common/tensors/accelerator_backends/aot_compile.py",
+          "sha256": "f795a0495735b81064f7740c63c12602e08fb2a8f1a28301a7ad40716ccdd0c6"
+        },
+        {
+          "path": "src/common/tensors/accelerator_backends/c_backend/turing_pool.c",
+          "sha256": "88fb0fb3e2aab6f3a4bd2c04d43101b47666b135149ffae3ce53d97398785cc2"
+        },
+        {
+          "path": "src/common/tensors/accelerator_backends/c_backend/turing_pool.h",
+          "sha256": "ed6f81e299ddc21a3ba4bc3fecddec44cc15e40e5f89cf99b1978b423c9e0219"
+        },
+        {
+          "path": "src/common/tensors/accelerator_backends/c_backend/turing_validation_runtime.c",
+          "sha256": "f93c718ab5f2b96e66464084f269b7c637becf9d55f68e4effc9b3687e090bad"
+        },
+        {
+          "path": "src/common/tensors/accelerator_backends/c_backend_llvm_ssa.py",
+          "sha256": "8ae039a0d96c89620f6400087c4e83e9f922c1f5479425adbd332bf5909eec24"
+        },
+        {
+          "path": "src/common/tensors/accelerator_backends/llvm_repository_ssa.py",
+          "sha256": "71b474315dd80a00a730033563114ff7919bc4730be52d91a5b901cd39cacb30"
+        },
+        {
+          "path": "src/common/tensors/fused_ir.py",
+          "sha256": "5dc6af1f034f0d3f0162b3600f2be8aafdbc8ae38b89aa49d9194bf614a0a9ef"
+        },
+        {
+          "path": "src/common/tensors/source_realization.py",
+          "sha256": "a0dfbecf9185cd0788b71fbf20a99ea1fb3fa92fbec4bafec1a7f9a524eb3288"
+        },
+        {
+          "path": "src/common/tensors/topological_reducer.py",
+          "sha256": "eb575b353c1e76de94d531432ff08c24a6b0c3ac2fe4a58887427abb70bd973c"
+        },
+        {
+          "path": "src/compiler/__init__.py",
+          "sha256": "b08db4ba636e2e05e602383b688d6c0faf2e3799627117d7c3af2adcbf9e4bee"
+        },
+        {
+          "path": "src/compiler/ast_control_normalization.py",
+          "sha256": "09b4d400eefb4461159cc19a6cb532e76c1ddd95eea16766d5786aa83d03112b"
+        },
+        {
+          "path": "src/compiler/authored_parameter_abi.py",
+          "sha256": "8bc2415533d1c0d18098f70898157939988eb92064c45808b74a63cee3440390"
+        },
+        {
+          "path": "src/compiler/call_argument_binding.py",
+          "sha256": "fd389890285b929e528a76cc43a8632b564ab6ce6c949cf22cbe3249431d5953"
+        },
+        {
+          "path": "src/compiler/compilation_units.py",
+          "sha256": "f73c6a90b5250979c68ab94c8172671711a1d6e3ebf1f560637d0952c6c672d9"
+        },
+        {
+          "path": "src/compiler/compiler_bootstrap_runtime.py",
+          "sha256": "6657b1cae5093fd0b635c78e31c75146ad77d79dd0c0a766d19369069d21f508"
+        },
+        {
+          "path": "src/compiler/compiler_source_tree.py",
+          "sha256": "228b2585eb4a2c551bd0e2c1a01a0d205d16665a1d75f0b3af29c05367ae2ad9"
+        },
+        {
+          "path": "src/compiler/compressed_tiles.py",
+          "sha256": "6a1054428518f412948ecd69fb32feccf44c93152833a67df532a6e69d3f6a29"
+        },
+        {
+          "path": "src/compiler/concordance_declarations.py",
+          "sha256": "1fe1fdea46e3ab19d4a55455280fb7a8168cc632ae8234ec172a661c80126327"
+        },
+        {
+          "path": "src/compiler/control_source.py",
+          "sha256": "dc1b1df52ee9c49cf9ddf862ff0d7268ce31f3d3702cb9ae1b1c42909f08d6ad"
+        },
+        {
+          "path": "src/compiler/declared_piece_signature.py",
+          "sha256": "97d8608f01f716e79844f8868855cfc004ac8b4c6a8bd77d84d66ec74b8da319"
+        },
+        {
+          "path": "src/compiler/deployment_frame.py",
+          "sha256": "ac1d252f3610b27d58884ad442efdae1e0d0685a4bc1923747d47fd3ec5adfd2"
+        },
+        {
+          "path": "src/compiler/deployment_profiler.py",
+          "sha256": "1f64b19087e184583160a27168757e930b5c856c73f4f7b027dbf24248d5da02"
+        },
+        {
+          "path": "src/compiler/extraction_contract.py",
+          "sha256": "2392b3b794b16be41132308667cbc0589d9c1653051017c65d9d59d73fbe1cfa"
+        },
+        {
+          "path": "src/compiler/formal_shape_ledger.py",
+          "sha256": "a746344850da5eb46ba3e7ca9212b8d9ddbd7c36dc3c916989e8c2f6db092817"
+        },
+        {
+          "path": "src/compiler/fortran_c_shell.py",
+          "sha256": "3cbb4e15cab93961b3d374a2dba8f19189a8c7241edc0f7e02d6291483052bd9"
+        },
+        {
+          "path": "src/compiler/frame_identity_book.py",
+          "sha256": "c9c135f60b1c60e152ad07b7ae350032a816110afee0d3580f0cf80ed7cf806f"
+        },
+        {
+          "path": "src/compiler/frame_storage_roles.py",
+          "sha256": "38096f74537fae23541f68a7bcf74b4de80b45185208959c1d6ff75184a74c17"
+        },
+        {
+          "path": "src/compiler/glsl_deployment_strategy.py",
+          "sha256": "09ea320d5bdf05b014d2559d45a2bcdae60a3ef86130045a2c569e76cfa63733"
+        },
+        {
+          "path": "src/compiler/hierarchical_control.py",
+          "sha256": "0896ff017171da01645a03bc221bb8439b8ec19486654d13ba6592dd239ac6fb"
+        },
+        {
+          "path": "src/compiler/hierarchical_plan.py",
+          "sha256": "5704ed4a5d98be564288109cf8f26e4cb9d89ffccf0416385ed5a91a15257d11"
+        },
+        {
+          "path": "src/compiler/id_space.py",
+          "sha256": "d6247d9dfffb598c255b1f50075621c949ebf223c53fa017fa6d314be4b00c73"
+        },
+        {
+          "path": "src/compiler/identity_compression.py",
+          "sha256": "d7f2ff45f7100533a97346868a5e3e7ce0e12e40c831dde7d31f05d3c00189bb"
+        },
+        {
+          "path": "src/compiler/identity_concordance.py",
+          "sha256": "aeb4791e4078256e848e6e362851b22b7956291b94b4ec9535287012418cd632"
+        },
+        {
+          "path": "src/compiler/identity_spill.py",
+          "sha256": "22a89375cabe2ab0d1b3f674c9d8d96398338e4d76a0727623e6a1a78fa2e075"
+        },
+        {
+          "path": "src/compiler/ir_identities.py",
+          "sha256": "9f2b75a796b44c2ce5ca54322a5a1dd25aab1eacd23fe5b7ab13cf19331f3201"
+        },
+        {
+          "path": "src/compiler/ir_indexing.py",
+          "sha256": "5d32bf7f6ffbbb4c62271bc6eeb6562c82933957e83fb3a3597b18756e59593b"
+        },
+        {
+          "path": "src/compiler/ir_sequence_tables.py",
+          "sha256": "58a4a890e4277d20eb6818d5d23a04f07c8e28f46969ef6642132a614e0a9609"
+        },
+        {
+          "path": "src/compiler/live_tiles.py",
+          "sha256": "8b5d30418b56c1f50c29393223fe873286bec392a04d4f1c71d686e1bced8980"
+        },
+        {
+          "path": "src/compiler/loop_composer.py",
+          "sha256": "783cdb8fb16e3c8d13006f4537ade025bdb222072aa8c9ef5a6de61115a55423"
+        },
+        {
+          "path": "src/compiler/loop_ir.py",
+          "sha256": "20672118d02b6eb85d9b52ec10f5fa49da5954d527b273e183af32c8dcccc4f6"
+        },
+        {
+          "path": "src/compiler/memory_regulation.py",
+          "sha256": "4556d4a5b934ba33efb7db5458109bbf1b889a2ee7be44530395d7e8ecf66286"
+        },
+        {
+          "path": "src/compiler/monotonic_ids.py",
+          "sha256": "adaa6982bfe3c996f334c010ac4698d58f45ae7bb475098565bf17a6d7e3bcea"
+        },
+        {
+          "path": "src/compiler/native_compiler_accelerators.py",
+          "sha256": "521dfa2ac13297e2008c574ccb3be4e2bb95387eceb28422f01c8d29a695e68c"
+        },
+        {
+          "path": "src/compiler/native_link_audit.py",
+          "sha256": "608447ed3eecf85a1ac96acaf56578093e1566b35f9a2768d9d43c3dde35b46a"
+        },
+        {
+          "path": "src/compiler/native_object_boundary.py",
+          "sha256": "d2d09242f9bc2e771d9d2caec7377b3700c72888ce29fc921053afef7b956f16"
+        },
+        {
+          "path": "src/compiler/native_shell_abi.py",
+          "sha256": "3fa0ba8dee1fdcc0001fc82ace0fe9a249ec2fe7a6a321c7683cc67246e8f56d"
+        },
+        {
+          "path": "src/compiler/planned_shell_tree.py",
+          "sha256": "76ad54076e12122b1a6fabd81648102c99fbf8ae509debb1b91559724fc94ebf"
+        },
+        {
+          "path": "src/compiler/planner_concordance_posts.py",
+          "sha256": "2557e72648a8b402a6ad74f994d64b6d0a7bcc307199775c29330ef1dde1d1a9"
+        },
+        {
+          "path": "src/compiler/precompile_ssa_validator.py",
+          "sha256": "df967190eeb42a30b372dae9f586f10d119db2774e4c114555e8ac2cc6b50a97"
+        },
+        {
+          "path": "src/compiler/precompile_to_ssa.py",
+          "sha256": "084dee56d6f70fadfe8ad745f42e94967c19f960ac79fa696bb90711c5a2aabe"
+        },
+        {
+          "path": "src/compiler/process_graph_function_linking.py",
+          "sha256": "fcd12f6dabd54836cb38204ddc4e7c76538db90f26114ba2b1fbc1b1fffa85b4"
+        },
+        {
+          "path": "src/compiler/process_graph_fusion.py",
+          "sha256": "31d48cf0a12509930ded43f2bb2c915d1657f6cb56ec3c568bbd36f28b3e5965"
+        },
+        {
+          "path": "src/compiler/project_compilation_product.py",
+          "sha256": "6fc521fdbdb590bc30d2b580a1fc778d6d6d3e6a66cc47608d7a424400c292b9"
+        },
+        {
+          "path": "src/compiler/receiver_resolution_prepasses.py",
+          "sha256": "cdfa0dc74e36d143f069bd0df3998256de3c63d4e246caa9952cf140aeccca27"
+        },
+        {
+          "path": "src/compiler/region_scheduling.py",
+          "sha256": "947dcff7680708234d293041451a1d653e7c14fc78108d39caa622a5b5320126"
+        },
+        {
+          "path": "src/compiler/resident_sequence_materialization.py",
+          "sha256": "9399cb8a9b08fe85c1bdba7b2a93fa05defcba8abdf39387a6e07eea75592326"
+        },
+        {
+          "path": "src/compiler/sequence_storage_binding.py",
+          "sha256": "7462385f721b37233411506ee5d1f999adc13c6ffbbc02811c9c34fcc4f78bae"
+        },
+        {
+          "path": "src/compiler/shell_reference_tables.py",
+          "sha256": "aa0c10470437f23f890df8c62498640470a98f9014b5079fc5aa28788c082aea"
+        },
+        {
+          "path": "src/compiler/source_node_facts.py",
+          "sha256": "d5f07ecaec1c9d60813d3a95499740ee07e2dd643330da29cfb6355c0ff7b110"
+        },
+        {
+          "path": "src/compiler/ssa_aggregate_abi.py",
+          "sha256": "543d4b303e29bdd88a8fcc148bb9820bf59e5537c3e9cc58bd0b3587e2dd8a9f"
+        },
+        {
+          "path": "src/compiler/ssa_c_backend.py",
+          "sha256": "c2a503291b7faecf9b3633eccd5ecf5affebe3c21839a3130a9340756bb73ad5"
+        },
+        {
+          "path": "src/compiler/ssa_call_input_adapters.py",
+          "sha256": "b08aad3aa054d7591d2ef842b34c74e8c0a91eddcb390e39acf6108ca1a9aa3e"
+        },
+        {
+          "path": "src/compiler/ssa_features.py",
+          "sha256": "484e97ae07f1b6b3b0c82e076ea40bbcd454bfe80f849a1e943b4c41d47419f4"
+        },
+        {
+          "path": "src/compiler/ssa_fortran_backend.py",
+          "sha256": "ce43c3f27f5d1adff3350183ec7213b9bdd85398984e85cc3dc81875be123399"
+        },
+        {
+          "path": "src/compiler/ssa_llvm_backend.py",
+          "sha256": "c609d74f4dda3550604321a2eeb48802dcad6b1523deb8cb89085b662db167a8"
+        },
+        {
+          "path": "src/compiler/ssa_reachability.py",
+          "sha256": "1083f9d92732396327084dfbbebe1b1a975d9cdf33ba70bf8a6173a3d8c74073"
+        },
+        {
+          "path": "src/compiler/ssa_record_return_state.py",
+          "sha256": "eab11150abc54fbdf22bb22aa56c1339526774bbf6f2ba536918c02606d9caf8"
+        },
+        {
+          "path": "src/compiler/string_table.py",
+          "sha256": "5aebcde62d2530a2b66250f41d2ecb9ee867e434ca6631f0ca385a9c3a1c2d99"
+        },
+        {
+          "path": "src/compiler/structural_concordance.py",
+          "sha256": "93bd9c6d6b009a47272b951c7460b934cb8393b8e9b3daa40f043e9de5c94170"
+        },
+        {
+          "path": "src/compiler/symbolic_process_graph.py",
+          "sha256": "a998f4d9def92c1c6d33d9c2719b531e8d1a6e8f6e26165f92816be6af4ea6bf"
+        },
+        {
+          "path": "src/compiler/topology_catalogue.py",
+          "sha256": "4e2c2b0760b9ab513e2a7495e9362e597c9f658e1af80227af273cd9fb806aec"
+        },
+        {
+          "path": "src/compiler/whole_program_compiler_bootstrap.py",
+          "sha256": "0320d73b210539f9bb6d5a8617c921ce91ce477e01a748177b8ec7192b8c5e0c"
+        },
+        {
+          "path": "src/compiler/work_contract.py",
+          "sha256": "00803d528c8e8763f42fb9fbaec16af16559aa559585f967c493c095602649a8"
+        },
+        {
+          "path": "src/transmogrifier/function_table.py",
+          "sha256": "cd11cc594df25656980dc15670f67d5025c2fb5bd42b55c64da329b7e93be78e"
+        },
+        {
+          "path": "src/transmogrifier/graph/graph_express2.py",
+          "sha256": "443ec9c6728a18a5b8253df9d2e3ca7c37c599b12cdbda663cd751a4b98c81c5"
+        },
+        {
+          "path": "src/transmogrifier/graph/node_special_cases.py",
+          "sha256": "889d4b1a433f95e8e45b87cde34ec93e44e9b2586ea1fd28c683bbddc3c0b52b"
+        },
+        {
+          "path": "src/transmogrifier/graph/python_special_cases.py",
+          "sha256": "b445e23fab41eb4b673c38054adc5bb4b8b0c736624b9d32f90f20a1050efed0"
+        },
+        {
+          "path": "src/transmogrifier/ssa.py",
+          "sha256": "de4f23237dc252a8ea6482927516910dad3e240dc7785be7c07063cfd0f97557"
+        },
+        {
+          "path": "src/transmogrifier/ssa_registry.py",
+          "sha256": "ed0eae8fe7fea44217e912fbe3e1cc4504f40eaa0051bdb90ee51be959072b25"
+        },
+        {
+          "path": "src/transmogrifier/tensor_ssa_reference.py",
+          "sha256": "767bb705ee859e3509736fd8dc09d5288fb70418a86294ee488e4eeccef6a5ab"
+        }
+      ],
+      "schema": "turing.compiler-toolchain-fingerprint.v1",
+      "sha256": "e6730b9fbcc6b9239687a469963bc6c81cd1db5f106847e458b0aa2f5cdae295"
+    }
+  },
+  "composition": null,
+  "exports": [
+    "room_edit_row__room_edit_row"
+  ],
+  "loadable": true,
+  "product_name": "room_edit_row",
+  "request_schema": "nodus-turing-row-tool-request-v1",
+  "row_entry": "room_edit_row",
+  "schema": "nodus-turing-row-tool-product-v1",
+  "site_artifact_context": null,
+  "source": {
+    "authored_sha256": "9aa102bd5e9c4769381ba45d765b11a8af59cd31a61520f63ec3055f610025e9",
+    "extraction_contract": "extraction-contract.yaml",
+    "extraction_contract_sha256": "6e66d38b43d9ea3c25304dd80e465e120061a435945172cbcf1f33e4d053d516",
+    "global_scope_wrapped": false,
+    "origin": null,
+    "submitted_sha256": "9aa102bd5e9c4769381ba45d765b11a8af59cd31a61520f63ec3055f610025e9"
+  },
+  "ssa_root": "room_edit_row__room_edit_row"
+}

@@ -1,6 +1,7 @@
-# rows.sh OPTIONS...: each row in the owner's order, never two compiles at once. ONLY="a b" picks rows.
-cd /c/dev/Powershell/srv/state/content/checkouts/17/turing/python-rows-compiled || exit 1
-P=C:/dev/Powershell/nodus/module_library/products/house; S=C:/dev/Powershell/nodus/module_library/source/tools; D=C:/dev/Powershell; O=F:/scratch/python-rows/results
+# OUT=<folder of your own> bash rows.sh [--limit=S]: each row in the owner's order, never two compiles at once. ONLY="a b" picks rows.
+# Run it from the root of a Turing checkout. It compiles: ask first.
+: "${OUT:?set OUT to a folder for the results}"; test -f tools/python_rows/row_order.py || { echo "not a Turing checkout"; exit 1; }
+P=C:/dev/Powershell/nodus/module_library/products/house; S=C:/dev/Powershell/nodus/module_library/source/tools; D=C:/dev/Powershell; O=$OUT
 OPTS="$*"
 run() { n=$1; shift; case " ${ONLY:-$n} " in *" $n "*) ;; *) return;; esac; echo "=== $n $(date +%H:%M:%S)"; python -u tools/python_rows/row_order.py "$@" $OPTS 2>&1 | grep -v "source-evidence\|RuntimeWarning\|_nodus_arena\|pygame"; }
 run three_phase_plant $S/generator_engine_chip.pyabi $O engine_abi,engine_cycle_sim,engines,engine_state,pcb

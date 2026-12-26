@@ -1,0 +1,86 @@
+NODUS BUFFER ABI V2
+BACKEND "llvm"
+TOOL "imported.room_edit_row.llvm" "compiled room_edit_row (llvm)"
+ENTRY "room_edit_row"
+EXTENT_DTYPE "i32"
+VALUE INPUT "%t7" "f64" 1 1
+VALUE INPUT "%t2" "f64" 1 1
+VALUE INPUT "%t16" "f64" 1 1
+VALUE INPUT "%t3" "f64" 1 1
+VALUE INPUT "%t5" "f64" 1 1
+VALUE INPUT "%t4" "f64" 1 1
+VALUE INPUT "%t14" "f64" 1 1
+VALUE INPUT "%t1" "f64" 1 1
+VALUE INPUT "%t8" "f64" 1 1
+VALUE INPUT "%t0" "f64" 1 1
+VALUE INPUT "%t6" "f64" 1 1
+VALUE INPUT "%t11" "f64" 1 1
+VALUE INPUT "%t12" "f64" 1 1
+VALUE INPUT "%t10" "f64" 1 1
+VALUE INPUT "%t13" "f64" 1 1
+VALUE INPUT "%t9" "f64" 1 1
+VALUE INPUT "%t15" "f64" 1 1
+VALUE OUTPUT "%t58" "f64" 1 1
+VALUE OUTPUT "%t63" "f64" 1 1
+VALUE OUTPUT "%t70" "f64" 1 1
+VALUE OUTPUT "%t78" "f64" 1 1
+VALUE OUTPUT "%t84" "f64" 1 1
+VALUE OUTPUT "%t85" "f64" 1 1
+VALUE OUTPUT "%t83" "f64" 1 1
+VALUE OUTPUT "%t74" "f64" 1 1
+VALUE OUTPUT "%t76" "f64" 1 1
+VALUE OUTPUT "%t50" "f64" 1 1
+COLUMN "%t7" "previous"
+COLUMN "%t2" "direction"
+COLUMN "%t16" "speed"
+COLUMN "%t3" "elapsed"
+COLUMN "%t5" "inward"
+COLUMN "%t4" "forward"
+COLUMN "%t14" "soil_start"
+COLUMN "%t1" "cavity"
+COLUMN "%t8" "saved_heave"
+COLUMN "%t0" "area"
+COLUMN "%t6" "margin"
+COLUMN "%t11" "soil_mass"
+COLUMN "%t12" "soil_overhead"
+COLUMN "%t10" "soil_dig"
+COLUMN "%t13" "soil_packing"
+COLUMN "%t9" "soil_cell_m3"
+COLUMN "%t15" "soil_void_m3"
+COLUMN "%t58" "distance"
+COLUMN "%t63" "frontier"
+COLUMN "%t70" "heave"
+COLUMN "%t78" "allowed"
+COLUMN "%t84" "soil_remaining"
+COLUMN "%t85" "soil_overhead_remaining"
+COLUMN "%t83" "soil_packed_height"
+COLUMN "%t74" "soil_mound_m3"
+COLUMN "%t76" "soil_void_remaining"
+COLUMN "%t50" "soil_response"
+BUFFER "%t7"
+BUFFER "%t2"
+BUFFER "%t16"
+BUFFER "%t3"
+BUFFER "%t5"
+BUFFER "%t4"
+BUFFER "%t14"
+BUFFER "%t1"
+BUFFER "%t8"
+BUFFER "%t0"
+BUFFER "%t6"
+BUFFER "%t11"
+BUFFER "%t12"
+BUFFER "%t10"
+BUFFER "%t13"
+BUFFER "%t9"
+BUFFER "%t15"
+BUFFER "%t58"
+BUFFER "%t63"
+BUFFER "%t70"
+BUFFER "%t78"
+BUFFER "%t84"
+BUFFER "%t85"
+BUFFER "%t83"
+BUFFER "%t74"
+BUFFER "%t76"
+BUFFER "%t50"

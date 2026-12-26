@@ -1,0 +1,625 @@
+DEBUG: ToolRegistry registered tool id='abstract_tensor.add' name='AbstractTensor add' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.sub' name='AbstractTensor sub' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.mul' name='AbstractTensor mul' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.truediv' name='AbstractTensor truediv' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.pow' name='AbstractTensor pow' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.mod' name='AbstractTensor mod' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.floordiv' name='AbstractTensor floordiv' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.sqrt' name='AbstractTensor sqrt' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.exp' name='AbstractTensor exp' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.log' name='AbstractTensor log' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.neg' name='AbstractTensor neg' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.abs' name='AbstractTensor abs' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.round' name='AbstractTensor round' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.trunc' name='AbstractTensor trunc' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.floor' name='AbstractTensor floor' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.ceil' name='AbstractTensor ceil' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.isfinite' name='AbstractTensor isfinite' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.isnan' name='AbstractTensor isnan' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.isinf' name='AbstractTensor isinf' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.logical_not' name='AbstractTensor logical_not' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.less' name='AbstractTensor less' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.less_equal' name='AbstractTensor less_equal' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.greater' name='AbstractTensor greater' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.greater_equal' name='AbstractTensor greater_equal' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.equal' name='AbstractTensor equal' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.not_equal' name='AbstractTensor not_equal' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.maximum' name='AbstractTensor maximum' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.minimum' name='AbstractTensor minimum' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.sign' name='AbstractTensor sign' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.invert' name='AbstractTensor invert' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.sin' name='AbstractTensor sin' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.cos' name='AbstractTensor cos' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.tan' name='AbstractTensor tan' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.asin' name='AbstractTensor asin' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.acos' name='AbstractTensor acos' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.atan' name='AbstractTensor atan' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.sinh' name='AbstractTensor sinh' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.cosh' name='AbstractTensor cosh' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.tanh' name='AbstractTensor tanh' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.asinh' name='AbstractTensor asinh' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.acosh' name='AbstractTensor acosh' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.atanh' name='AbstractTensor atanh' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.bitand' name='AbstractTensor bitand' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.bitor' name='AbstractTensor bitor' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.bitxor' name='AbstractTensor bitxor' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.shl' name='AbstractTensor shl' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.shr' name='AbstractTensor shr' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.logical_and' name='AbstractTensor logical_and' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.logical_or' name='AbstractTensor logical_or' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.sigmoid' name='AbstractTensor sigmoid' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.sum' name='AbstractTensor sum' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='abstract_tensor.mean' name='AbstractTensor mean' auto_mouse_ports=0 auto_keyboard_ports=0
+DEBUG: ToolRegistry registered tool id='nodus.tensor.state.library' name='Tensor state library' auto_mouse_ports=0 auto_keyboard_ports=0
+chip.clinical_service_bay.dyno_console.dyno-console.card.cell: compiled whole, at most 1800 s
+F:\nogodsnomasters\srv\state\content\checkouts\17\turing\python-rows-compiled\src\common\tensors\abstraction.py:48: RuntimeWarning: nodus tensor core is NOT connected -- AbstractTensor is running on its pure-Python backends, which are far slower and do not share nodus's arena. Reason: nodus_tensor_core not found; build it or set NODUS_TENSOR_CORE. looked in: F:\nogodsnomasters\srv\state\content\checkouts\17\turing\nodus\build\Release, F:\nogodsnomasters\srv\state\content\checkouts\17\turing\nodus\build\Debug, F:\nogodsnomasters\srv\state\content\checkouts\17\turing\nodus\build Build the nodus_tensor_core target, or set NODUS_TENSOR_CORE to an existing library.
+  _nodus_arena.connect()
+[compiler] compiler phase: source normalisation: activate accepted compiler versions: begin
+[compiler] compiler phase: source normalisation: activate accepted compiler versions: end wall=1.828s
+[compiler] compiler phase: source normalisation: loop interchange and AST parsing: begin
+[compiler] compiler phase: source normalisation: loop interchange and AST parsing: end wall=0.063s
+[compiler] compiler phase: source normalisation: resolve retained native pieces: begin
+[compiler] compiler phase: source normalisation: resolve retained native pieces: end wall=0.015s
+[compiler] compiler phase: source normalisation: authored control and record schemas: begin
+[compiler] ssa-source: normalized 1 chained comparison(s)
+[compiler] compiler phase: source normalisation: authored control and record schemas: end wall=1.188s
+[compiler] stage 2/11 source closure: begin
+[compiler] ssa-source: building complete ProcessGraph source closure
+[compiler] [ast-parent] call line=4 col=11 resolving dyno_cell -> dyno_cell source='dyno_cell'
+[compiler] [ast-parent] discovered definition 'dyno_cell' from dyno_cell work_item=1 kind=FunctionDef line=1
+[compiler] [upward search W1]! found 'dyno_cell' (unbounded -- no constant depth limit)!
+[compiler] [ast-parent] call line=6 col=27 resolving _cell -> _cell source='_cell'
+[compiler] [ast-parent] discovered definition '_cell' from _cell work_item=86 kind=FunctionDef line=1
+[compiler] [upward search W86]!!!!!!!!!!!! found '_cell' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=14 col=8 resolving unpack -> unpack source='unpack'
+[compiler] [ast-parent] discovered definition 'unpack' from unpack work_item=96 kind=FunctionDef line=1
+[compiler] [upward search W96]!!!!!!!!!!!! found 'unpack' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=15 col=8 resolving _hold -> _hold source='_hold'
+[compiler] [ast-parent] discovered definition '_hold' from _hold work_item=97 kind=FunctionDef line=1
+[compiler] [upward search W97]!!!!!!!!!!!! found '_hold' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=17 col=25 resolving _new_sim -> _new_sim source='_new_sim'
+[compiler] [ast-parent] discovered definition '_new_sim' from _new_sim work_item=98 kind=FunctionDef line=1
+[compiler] [upward search W98]!!!!!!!!!!!! found '_new_sim' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=25 col=12 resolving _press -> _press source='_press'
+[compiler] [ast-parent] discovered definition '_press' from _press work_item=104 kind=FunctionDef line=1
+[compiler] [upward search W104]!!!!!!!!!!!! found '_press' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=30 col=4 resolving pack -> pack source='pack'
+[compiler] [ast-parent] discovered definition 'pack' from pack work_item=108 kind=FunctionDef line=1
+[compiler] [upward search W108]!!!!!!!!!!!! found 'pack' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=31 col=11 resolving _readout -> _readout source='_readout'
+[compiler] [ast-parent] discovered definition '_readout' from _readout work_item=110 kind=FunctionDef line=1
+[compiler] [upward search W110]!!!!!!!!!!!! found '_readout' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=31 col=62 resolving _held -> _held source='_held'
+[compiler] [ast-parent] discovered definition '_held' from _held work_item=113 kind=FunctionDef line=1
+[compiler] [upward search W113]!!!!!!!!!!!! found '_held' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=7 col=14 resolving engine_graph_abi -> engine_graph_abi source='engine_graph_abi'
+[compiler] [ast-parent] discovered definition 'engine_graph_abi' from engine_graph_abi work_item=139 kind=FunctionDef line=1
+[compiler] [upward search W139]!!!!!!!!!!!! found 'engine_graph_abi' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] nested FunctionDef 'add' depth=1 inside 'engine_graph_abi' line=20
+[compiler] [downward descent D1]v found 'add' nested inside 'engine_graph_abi'v
+[compiler] [ast-parent] nested FunctionDef 'add_ext' depth=1 inside 'engine_graph_abi' line=149
+[compiler] [downward descent D1]v found 'add_ext' nested inside 'engine_graph_abi'v
+[compiler] [ast-parent] call line=7 col=31 resolving get -> get source='get'
+[compiler] [ast-parent] discovered definition 'get' from get work_item=140 kind=FunctionDef line=1
+[compiler] [upward search W140]!!!!!!!!!!!! found 'get' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=8 col=20 resolving _stepped_sim -> _stepped_sim source='_stepped_sim'
+[compiler] [ast-parent] discovered definition '_stepped_sim' from _stepped_sim work_item=141 kind=FunctionDef line=1
+[compiler] [upward search W141]!!!!!!!!!!!! found '_stepped_sim' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=8 col=48 resolving absorber -> absorber source='absorber'
+[compiler] [ast-parent] discovered definition 'absorber' from absorber work_item=142 kind=FunctionDef line=1
+[compiler] [upward search W142]!!!!!!!!!!!! found 'absorber' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=5 col=10 resolving EngineCycleSim -> EngineCycleSim source='EngineCycleSim'
+  compiling, 15 s
+[compiler] [ast-parent] discovered definition 'EngineCycleSim' from EngineCycleSim work_item=158 kind=ClassDef line=2
+[compiler] [upward search W158]!!!!!!!!!!!! found 'EngineCycleSim' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] nested FunctionDef '_sync_part_damage_pressures' depth=1 inside 'EngineCycleSim' line=361
+[compiler] [downward descent D1]v found '_sync_part_damage_pressures' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef 'apply_penetration' depth=1 inside 'EngineCycleSim' line=372
+[compiler] [downward descent D1]v found 'apply_penetration' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_circuit_by_id' depth=1 inside 'EngineCycleSim' line=441
+[compiler] [downward descent D1]v found '_circuit_by_id' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_plant_reservoir' depth=1 inside 'EngineCycleSim' line=450
+[compiler] [downward descent D1]v found '_plant_reservoir' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_circuit_pressure_pa' depth=1 inside 'EngineCycleSim' line=467
+[compiler] [downward descent D1]v found '_circuit_pressure_pa' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_circuit_remaining_l' depth=1 inside 'EngineCycleSim' line=499
+[compiler] [downward descent D1]v found '_circuit_remaining_l' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_deplete_circuit' depth=1 inside 'EngineCycleSim' line=524
+[compiler] [downward descent D1]v found '_deplete_circuit' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_vessel_fill_frac' depth=1 inside 'EngineCycleSim' line=562
+[compiler] [downward descent D1]v found '_vessel_fill_frac' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef 'burst_part' depth=1 inside 'EngineCycleSim' line=607
+[compiler] [downward descent D1]v found 'burst_part' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_spill_contained_fluid' depth=1 inside 'EngineCycleSim' line=676
+[compiler] [downward descent D1]v found '_spill_contained_fluid' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_cascade_fragments' depth=1 inside 'EngineCycleSim' line=717
+[compiler] [downward descent D1]v found '_cascade_fragments' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_oil_pickup' depth=1 inside 'EngineCycleSim' line=764
+[compiler] [downward descent D1]v found '_step_oil_pickup' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_apply_node_effects' depth=1 inside 'EngineCycleSim' line=796
+[compiler] [downward descent D1]v found '_apply_node_effects' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_light_fire' depth=1 inside 'EngineCycleSim' line=837
+[compiler] [downward descent D1]v found '_light_fire' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_fire' depth=1 inside 'EngineCycleSim' line=848
+[compiler] [downward descent D1]v found '_step_fire' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_fire_volumes' depth=1 inside 'EngineCycleSim' line=893
+[compiler] [downward descent D1]v found '_fire_volumes' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_plant_wants_cooling' depth=1 inside 'EngineCycleSim' line=913
+[compiler] [downward descent D1]v found '_plant_wants_cooling' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_plant_leak_losses' depth=1 inside 'EngineCycleSim' line=921
+[compiler] [downward descent D1]v found '_plant_leak_losses' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_equipment' depth=1 inside 'EngineCycleSim' line=983
+[compiler] [downward descent D1]v found '_step_equipment' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_automatic' depth=1 inside 'EngineCycleSim' line=999
+[compiler] [downward descent D1]v found '_step_automatic' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_air_vessels' depth=1 inside 'EngineCycleSim' line=1029
+[compiler] [downward descent D1]v found '_step_air_vessels' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_plant' depth=1 inside 'EngineCycleSim' line=1046
+[compiler] [downward descent D1]v found '_step_plant' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_fittings' depth=1 inside 'EngineCycleSim' line=1096
+[compiler] [downward descent D1]v found '_step_fittings' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_resolve_spray_targets' depth=1 inside 'EngineCycleSim' line=1116
+[compiler] [downward descent D1]v found '_resolve_spray_targets' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_oil_contamination' depth=1 inside 'EngineCycleSim' line=1142
+[compiler] [downward descent D1]v found '_step_oil_contamination' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_check_burst_triggers' depth=1 inside 'EngineCycleSim' line=1189
+[compiler] [downward descent D1]v found '_check_burst_triggers' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_ensure_air_stack' depth=1 inside 'EngineCycleSim' line=1240
+[compiler] [downward descent D1]v found '_ensure_air_stack' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_ensure_exhaust_chemistry' depth=1 inside 'EngineCycleSim' line=1262
+[compiler] [downward descent D1]v found '_ensure_exhaust_chemistry' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_drivetrain_graph_nodes' depth=1 inside 'EngineCycleSim' line=1269
+[compiler] [downward descent D1]v found '_drivetrain_graph_nodes' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_air_and_emissions' depth=1 inside 'EngineCycleSim' line=1272
+[compiler] [downward descent D1]v found '_step_air_and_emissions' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_pneumatic_idle_assist_active' depth=1 inside 'EngineCycleSim' line=1362
+[compiler] [downward descent D1]v found '_pneumatic_idle_assist_active' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_note_junction_ring' depth=1 inside 'EngineCycleSim' line=1408
+[compiler] [downward descent D1]v found '_note_junction_ring' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_coupling_apply_pa' depth=1 inside 'EngineCycleSim' line=1445
+[compiler] [downward descent D1]v found '_coupling_apply_pa' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_coupled_junction_torque' depth=1 inside 'EngineCycleSim' line=1458
+[compiler] [downward descent D1]v found '_coupled_junction_torque' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_request_quick_shift' depth=1 inside 'EngineCycleSim' line=1540
+[compiler] [downward descent D1]v found '_request_quick_shift' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_update_quick_shift' depth=1 inside 'EngineCycleSim' line=1556
+[compiler] [downward descent D1]v found '_update_quick_shift' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_advance_two_drums' depth=1 inside 'EngineCycleSim' line=1569
+[compiler] [downward descent D1]v found '_advance_two_drums' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_dyno_brake_nm' depth=1 inside 'EngineCycleSim' line=1605
+[compiler] [downward descent D1]v found '_dyno_brake_nm' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_dyno_absorbed_kw' depth=1 inside 'EngineCycleSim' line=1609
+[compiler] [downward descent D1]v found '_dyno_absorbed_kw' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_dyno_kinetic_energy_j' depth=1 inside 'EngineCycleSim' line=1616
+[compiler] [downward descent D1]v found '_dyno_kinetic_energy_j' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_update_dyno_pull' depth=1 inside 'EngineCycleSim' line=1655
+[compiler] [downward descent D1]v found '_update_dyno_pull' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_end_dyno_pull' depth=1 inside 'EngineCycleSim' line=1714
+[compiler] [downward descent D1]v found '_end_dyno_pull' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_idle_coupled_inertia_kg_m2' depth=1 inside 'EngineCycleSim' line=1731
+[compiler] [downward descent D1]v found '_idle_coupled_inertia_kg_m2' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_current_gear_ratio' depth=1 inside 'EngineCycleSim' line=1743
+[compiler] [downward descent D1]v found '_current_gear_ratio' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef 'stop' depth=1 inside 'EngineCycleSim' line=1912
+[compiler] [downward descent D1]v found 'stop' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef 'engage_starter' depth=1 inside 'EngineCycleSim' line=2069
+[compiler] [downward descent D1]v found 'engage_starter' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_combustion_efficiency_now' depth=1 inside 'EngineCycleSim' line=2114
+[compiler] [downward descent D1]v found '_combustion_efficiency_now' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_fuel_circuit' depth=1 inside 'EngineCycleSim' line=2150
+[compiler] [downward descent D1]v found '_fuel_circuit' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_fuel_network' depth=1 inside 'EngineCycleSim' line=2155
+[compiler] [downward descent D1]v found '_step_fuel_network' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_octane_factor' depth=1 inside 'EngineCycleSim' line=2178
+[compiler] [downward descent D1]v found '_octane_factor' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_block_thermal_params' depth=1 inside 'EngineCycleSim' line=2190
+[compiler] [downward descent D1]v found '_block_thermal_params' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_update_dyno_controllers' depth=1 inside 'EngineCycleSim' line=2221
+[compiler] [downward descent D1]v found '_update_dyno_controllers' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_forced_induction' depth=1 inside 'EngineCycleSim' line=2241
+[compiler] [downward descent D1]v found '_step_forced_induction' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef 'step' depth=1 inside 'EngineCycleSim' line=2342
+[compiler] [downward descent D1]v found 'step' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_once' depth=1 inside 'EngineCycleSim' line=2396
+[compiler] [downward descent D1]v found '_step_once' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_electric' depth=1 inside 'EngineCycleSim' line=3608
+[compiler] [downward descent D1]v found '_step_electric' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_record_ignition' depth=1 inside 'EngineCycleSim' line=3700
+[compiler] [downward descent D1]v found '_record_ignition' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_clutch_substep_plan' depth=1 inside 'EngineCycleSim' line=3719
+[compiler] [downward descent D1]v found '_clutch_substep_plan' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_turbine' depth=1 inside 'EngineCycleSim' line=3753
+[compiler] [downward descent D1]v found '_step_turbine' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_expander' depth=1 inside 'EngineCycleSim' line=3962
+[compiler] [downward descent D1]v found '_step_expander' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_step_atmospheric' depth=1 inside 'EngineCycleSim' line=4092
+[compiler] [downward descent D1]v found '_step_atmospheric' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] nested FunctionDef '_crossed' depth=1 inside 'EngineCycleSim' line=4351
+[compiler] [downward descent D1]v found '_crossed' nested inside 'EngineCycleSim'v
+[compiler] [ast-parent] call line=16 col=41 resolving _turned -> _turned source='_turned'
+[compiler] [ast-parent] discovered definition '_turned' from _turned work_item=164 kind=FunctionDef line=1
+[compiler] [upward search W164]!!!!!!!!!!!! found '_turned' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=9 col=12 resolving _graph_for -> _graph_for source='_graph_for'
+[compiler] [ast-parent] discovered definition '_graph_for' from _graph_for work_item=199 kind=FunctionDef line=1
+[compiler] [upward search W199]!!!!!!!!!!!! found '_graph_for' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=11 col=15 resolving _circuits_for -> _circuits_for source='_circuits_for'
+[compiler] [ast-parent] discovered definition '_circuits_for' from _circuits_for work_item=201 kind=FunctionDef line=1
+[compiler] [upward search W201]!!!!!!!!!!!! found '_circuits_for' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=161 col=17 resolving _parameters_for -> _parameters_for source='_parameters_for'
+[compiler] [ast-parent] discovered definition '_parameters_for' from _parameters_for work_item=309 kind=FunctionDef line=1
+[compiler] [upward search W309]!!!!!!!!!!!! found '_parameters_for' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=181 col=17 resolving topology_signature -> topology_signature source='topology_signature'
+[compiler] [ast-parent] discovered definition 'topology_signature' from topology_signature work_item=311 kind=FunctionDef line=1
+[compiler] [upward search W311]!!!!!!!!!!!! found 'topology_signature' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=5 col=11 resolving EddyCurrentBrake -> EddyCurrentBrake source='EddyCurrentBrake'
+[compiler] [ast-parent] discovered definition 'EddyCurrentBrake' from EddyCurrentBrake work_item=318 kind=ClassDef line=2
+[compiler] [upward search W318]!!!!!!!!!!!! found 'EddyCurrentBrake' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] nested FunctionDef 'rotor_temp_rise_k' depth=1 inside 'EddyCurrentBrake' line=31
+[compiler] [downward descent D1]v found 'rotor_temp_rise_k' nested inside 'EddyCurrentBrake'v
+[compiler] [ast-parent] call line=24 col=21 resolving SpanDecl -> SpanDecl source='SpanDecl'
+[compiler] [ast-parent] discovered definition 'SpanDecl' from SpanDecl work_item=343 kind=ClassDef line=2
+[compiler] [upward search W343]!!!!!!!!!!!! found 'SpanDecl' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] call line=29 col=30 resolving slot_angles_deg -> EngineArchitecture.slot_angles_deg source='slot_angles_deg'
+[compiler] [ast-parent] discovered definition 'slot_angles_deg' from EngineArchitecture.slot_angles_deg work_item=365 kind=FunctionDef line=1
+[compiler] [upward search W365]!!!!!!!!!!!! found 'slot_angles_deg' (unbounded -- no constant depth limit)!!!!!!!!!!!!
+[compiler] [ast-parent] linked parent 'dyno_cell' -> call line=4
+[compiler] [ast-parent] linked parent 'decimal_digit_glyph_token' -> call line=42
+[compiler] [ast-parent] linked parent 'append_decimal_integer_glyphs' -> call line=5
+[compiler] [ast-parent] linked parent 'decimal_digit_glyph_token' -> call line=5
+[compiler] [ast-parent] linked parent 'lower_hex_digit_glyph_token' -> call line=28
+[compiler] [ast-parent] unresolved call 'copysign' line=19 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'int' line=41 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'len' line=73 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'len' line=77 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'len' line=89 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'len' line=109 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'len' line=115 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'len' line=118 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'len' line=125 reason=dynamic_or_primitive
+[compiler] [ast-parent] linked parent 'decimal_digit_glyph_token' -> call line=153
+[compiler] [ast-parent] linked parent 'decimal_digit_glyph_token' -> call line=158
+[compiler] [ast-parent] linked parent 'decimal_digit_glyph_token' -> call line=169
+[compiler] [ast-parent] linked parent 'decimal_digit_glyph_token' -> call line=172
+[compiler] [ast-parent] linked parent 'decimal_digit_glyph_token' -> call line=177
+[compiler] [ast-parent] linked parent 'decimal_digit_glyph_token' -> call line=193
+[compiler] [ast-parent] linked parent '_cell' -> call line=6
+[compiler] [ast-parent] unresolved call 'copy' line=7 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'frombuffer' line=7 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'bytes' line=7 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'frombuffer' line=8 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'bytes' line=8 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'ValueError' line=10 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'any' line=12 reason=dynamic_or_primitive
+[compiler] [ast-parent] linked parent 'unpack' -> call line=14
+[compiler] [ast-parent] linked parent '_hold' -> call line=15
+[compiler] [ast-parent] linked parent '_new_sim' -> call line=17
+[compiler] [ast-parent] unresolved call 'isfinite' line=19 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'ValueError' line=20 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'dict' line=21 reason=declared_boundary
+[compiler] [ast-parent] linked parent '_press' -> call line=25
+[compiler] [ast-parent] unresolved call 'step' line=28 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'zeros' line=29 reason=dynamic_or_primitive
+[compiler] [ast-parent] linked parent 'pack' -> call line=30
+[compiler] [ast-parent] unresolved call 'tobytes' line=31 reason=dynamic_or_primitive
+[compiler] [ast-parent] linked parent '_readout' -> call line=31
+[compiler] [ast-parent] unresolved call 'tobytes' line=31 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'tobytes' line=31 reason=dynamic_or_primitive
+[compiler] [ast-parent] linked parent '_held' -> call line=31
+[compiler] [ast-parent] linked parent 'engine_graph_abi' -> call line=7
+[compiler] [ast-parent] linked parent 'get' -> call line=7
+[compiler] [ast-parent] linked parent '_stepped_sim' -> call line=8
+[compiler] [ast-parent] linked parent 'absorber' -> call line=8
+[compiler] [ast-parent] unresolved call 'get' line=5 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'Subscript' line=8 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'dict' line=2 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'tolist' line=2 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'none' line=8 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'none' line=9 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'none' line=9 reason=dynamic_or_primitive
+[compiler] [ast-parent] linked parent 'EngineCycleSim' -> call line=5
+[compiler] [ast-parent] linked parent 'get' -> call line=5
+[compiler] [ast-parent] linked parent 'stop' -> call line=7
+[compiler] [ast-parent] unresolved call 'stop' line=4 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call '_request_quick_shift' line=16 reason=dynamic_or_primitive
+[compiler] [ast-parent] linked parent '_turned' -> call line=16
+[compiler] [ast-parent] linked parent '_turned' -> call line=18
+[compiler] [ast-parent] unresolved call 'next' line=21 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'Call' line=23 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'get' line=24 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'zeros' line=4 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'get' line=7 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'Subscript' line=10 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'index' line=7 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'items' line=8 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'rotor_temp_rise_k' line=10 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'update' line=11 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'array' line=12 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'array' line=5 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'index' line=5 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'index' line=5 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'none' line=6 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'none' line=7 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'none' line=7 reason=dynamic_or_primitive
+[compiler] [ast-parent] linked parent '_graph_for' -> call line=9
+[compiler] [ast-parent] linked parent '_circuits_for' -> call line=11
+[compiler] [ast-parent] linked parent 'add' -> call line=29
+[compiler] [ast-parent] linked parent 'add' -> call line=30
+[compiler] [ast-parent] linked parent 'add' -> call line=33
+[compiler] [ast-parent] linked parent 'add' -> call line=34
+[compiler] [ast-parent] linked parent 'add' -> call line=35
+[compiler] [ast-parent] linked parent 'add' -> call line=36
+[compiler] [ast-parent] linked parent 'add' -> call line=37
+[compiler] [ast-parent] linked parent 'add' -> call line=38
+[compiler] [ast-parent] linked parent 'add' -> call line=43
+[compiler] [ast-parent] linked parent 'add' -> call line=44
+[compiler] [ast-parent] linked parent 'add' -> call line=45
+[compiler] [ast-parent] linked parent 'add' -> call line=46
+[compiler] [ast-parent] linked parent 'add' -> call line=48
+[compiler] [ast-parent] linked parent 'add' -> call line=49
+[compiler] [ast-parent] linked parent 'add' -> call line=51
+[compiler] [ast-parent] linked parent 'add' -> call line=52
+[compiler] [ast-parent] linked parent 'add' -> call line=54
+[compiler] [ast-parent] linked parent 'add' -> call line=55
+[compiler] [ast-parent] linked parent 'add' -> call line=56
+[compiler] [ast-parent] linked parent 'add' -> call line=57
+[compiler] [ast-parent] linked parent 'add' -> call line=65
+[compiler] [ast-parent] linked parent 'add' -> call line=66
+[compiler] [ast-parent] linked parent 'add' -> call line=73
+[compiler] [ast-parent] linked parent 'add' -> call line=74
+[compiler] [ast-parent] linked parent 'add' -> call line=75
+[compiler] [ast-parent] linked parent 'add' -> call line=76
+[compiler] [ast-parent] linked parent 'add' -> call line=77
+[compiler] [ast-parent] linked parent 'add' -> call line=78
+[compiler] [ast-parent] linked parent 'add' -> call line=79
+[compiler] [ast-parent] linked parent 'add' -> call line=81
+[compiler] [ast-parent] linked parent 'add' -> call line=82
+[compiler] [ast-parent] linked parent 'add' -> call line=85
+[compiler] [ast-parent] linked parent 'add' -> call line=91
+[compiler] [ast-parent] linked parent 'add' -> call line=94
+[compiler] [ast-parent] linked parent 'add' -> call line=96
+[compiler] [ast-parent] linked parent 'add' -> call line=98
+[compiler] [ast-parent] linked parent 'add' -> call line=99
+[compiler] [ast-parent] unresolved call 'from_engine' line=108 reason=declared_boundary
+[compiler] [ast-parent] linked parent 'add' -> call line=109
+[compiler] [ast-parent] unresolved call 'new_wear_state' line=109 reason=declared_boundary
+[compiler] [ast-parent] linked parent 'add' -> call line=111
+[compiler] [ast-parent] linked parent 'add' -> call line=113
+[compiler] [ast-parent] linked parent 'add' -> call line=114
+[compiler] [ast-parent] linked parent 'add' -> call line=115
+[compiler] [ast-parent] linked parent 'add' -> call line=116
+[compiler] [ast-parent] linked parent 'add' -> call line=117
+[compiler] [ast-parent] linked parent 'add' -> call line=118
+[compiler] [ast-parent] linked parent 'add' -> call line=119
+[compiler] [ast-parent] linked parent 'add' -> call line=120
+[compiler] [ast-parent] linked parent 'add' -> call line=121
+[compiler] [ast-parent] linked parent 'add' -> call line=124
+[compiler] [ast-parent] linked parent 'add' -> call line=126
+[compiler] [ast-parent] linked parent 'add' -> call line=129
+[compiler] [ast-parent] linked parent 'add' -> call line=131
+[compiler] [ast-parent] linked parent 'add' -> call line=132
+[compiler] [ast-parent] linked parent 'add' -> call line=136
+[compiler] [ast-parent] linked parent 'add' -> call line=137
+[compiler] [ast-parent] linked parent 'add' -> call line=138
+[compiler] [ast-parent] linked parent 'add' -> call line=139
+[compiler] [ast-parent] linked parent 'add' -> call line=140
+[compiler] [ast-parent] linked parent 'add_ext' -> call line=154
+[compiler] [ast-parent] linked parent 'add_ext' -> call line=155
+[compiler] [ast-parent] linked parent 'add_ext' -> call line=156
+[compiler] [ast-parent] linked parent 'add_ext' -> call line=157
+[compiler] [ast-parent] linked parent 'add_ext' -> call line=158
+[compiler] [ast-parent] linked parent 'add_ext' -> call line=159
+[compiler] [ast-parent] linked parent '_parameters_for' -> call line=161
+[compiler] [ast-parent] linked parent 'EngineGraphABI' -> call line=180
+[compiler] [ast-parent] linked parent 'topology_signature' -> call line=181
+[compiler] [ast-parent] linked parent '_new_sim' -> call line=4
+[compiler] [ast-parent] unresolved call 'engage_starter' line=5 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'step' line=6 reason=dynamic_or_primitive
+[compiler] [ast-parent] linked parent 'EddyCurrentBrake' -> call line=5
+[compiler] [ast-parent] unresolved call 'field' line=66 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'field' line=67 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'field' line=68 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'field' line=73 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'field' line=74 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'field' line=75 reason=declared_boundary
+[compiler] [ast-parent] linked parent '_end_dyno_pull' -> call line=1914
+[compiler] [ast-parent] unresolved call 'getattr' line=1917 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'getattr' line=1917 reason=dynamic_or_primitive
+  compiling, 30 s
+[compiler] [ast-parent] unresolved call 'reset' line=1919 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'idle_map_base_frac' line=1922 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'idle_fuel_base_frac' line=1923 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'reset' line=1929 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'build' line=1937 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'reset' line=1939 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'build' line=1943 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'floor' line=3 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'build_graph' line=6 reason=dynamic_or_primitive
+[compiler] [ast-parent] unresolved call 'build_drivetrain_graph' line=9 reason=declared_boundary
+[compiler] [ast-parent] unresolved call '_discover_fluid_circuits' line=4 reason=declared_boundary
+[compiler] [ast-parent] linked parent '_graph_for' -> call line=4
+[compiler] [ast-parent] linked parent 'SpanDecl' -> call line=24
+[compiler] [ast-parent] linked parent 'SpanDecl' -> call line=151
+[compiler] [ast-parent] linked parent 'slot_angles_deg' -> call line=29
+[compiler] [ast-parent] linked parent '_graph_for' -> call line=10
+[compiler] [ast-parent] linked parent '_circuits_for' -> call line=12
+[compiler] [ast-parent] unresolved call 'ValueError' line=18 reason=declared_boundary
+[compiler] [ast-parent] unresolved call 'ValueError' line=20 reason=declared_boundary
+[compiler] compiler phase: identity log checkpoint: begin
+[compiler] compiler phase: identity log checkpoint: end wall=0.000s
+[compiler] compiler phase: identity log: stream full checkpoint: begin
+[compiler] compiler work: Identity log pages 0/25
+[compiler] compiler phase: identity log: stream full checkpoint: end wall=0.016s
+[compiler] compiler phase: identity log: group class_declaration rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group class_declaration rows: end wall=0.000s
+[compiler] compiler phase: identity log: write class_declaration histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write class_declaration histories: end wall=0.000s
+[compiler] compiler phase: identity log: group class_field_declaration rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group class_field_declaration rows: end wall=0.000s
+[compiler] compiler phase: identity log: write class_field_declaration histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write class_field_declaration histories: end wall=0.016s
+[compiler] compiler phase: identity log: group class_method_declaration rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group class_method_declaration rows: end wall=0.000s
+[compiler] compiler phase: identity log: write class_method_declaration histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write class_method_declaration histories: end wall=0.000s
+[compiler] compiler phase: identity log: group compile_policy rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group compile_policy rows: end wall=0.000s
+[compiler] compiler phase: identity log: write compile_policy histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write compile_policy histories: end wall=0.000s
+[compiler] compiler phase: identity log: group concordance_dependents rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group concordance_dependents rows: end wall=0.000s
+[compiler] compiler phase: identity log: write concordance_dependents histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write concordance_dependents histories: end wall=0.093s
+[compiler] compiler phase: identity log: group concordance_edge rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group concordance_edge rows: end wall=0.000s
+[compiler] compiler phase: identity log: write concordance_edge histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write concordance_edge histories: end wall=0.063s
+[compiler] compiler phase: identity log: group concordance_mint rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group concordance_mint rows: end wall=0.000s
+[compiler] compiler phase: identity log: write concordance_mint histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write concordance_mint histories: end wall=0.015s
+[compiler] compiler phase: identity log: group contract_demand rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group contract_demand rows: end wall=0.000s
+[compiler] compiler phase: identity log: write contract_demand histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write contract_demand histories: end wall=0.000s
+[compiler] compiler phase: identity log: group function_return_annotation rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group function_return_annotation rows: end wall=0.000s
+[compiler] compiler phase: identity log: write function_return_annotation histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write function_return_annotation histories: end wall=0.000s
+[compiler] compiler phase: identity log: group method_return_annotation rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group method_return_annotation rows: end wall=0.000s
+[compiler] compiler phase: identity log: write method_return_annotation histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write method_return_annotation histories: end wall=0.000s
+[compiler] compiler phase: identity log: group scope_registry rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group scope_registry rows: end wall=0.000s
+[compiler] compiler phase: identity log: write scope_registry histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write scope_registry histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_definition_concordance rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_definition_concordance rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_definition_concordance histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_definition_concordance histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_exception_ingestion rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_exception_ingestion rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_exception_ingestion histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_exception_ingestion histories: end wall=0.016s
+[compiler] compiler phase: identity log: group source_field_identity_concordance rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_field_identity_concordance rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_field_identity_concordance histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_field_identity_concordance histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_field_unresolved_concordance rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_field_unresolved_concordance rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_field_unresolved_concordance histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_field_unresolved_concordance histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_local_identity_concordance rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_local_identity_concordance rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_local_identity_concordance histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_local_identity_concordance histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_numeric_method_dependency_concordance rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_numeric_method_dependency_concordance rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_numeric_method_dependency_concordance histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_numeric_method_dependency_concordance histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_numeric_parameter_abi_concordance rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_numeric_parameter_abi_concordance rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_numeric_parameter_abi_concordance histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_numeric_parameter_abi_concordance histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_numeric_type_dependency_concordance rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_numeric_type_dependency_concordance rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_numeric_type_dependency_concordance histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_numeric_type_dependency_concordance histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_parameter_default rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_parameter_default rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_parameter_default histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_parameter_default histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_pursuit_activation_concordance rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_pursuit_activation_concordance rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_pursuit_activation_concordance histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_pursuit_activation_concordance histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_record_class_concordance rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_record_class_concordance rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_record_class_concordance histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_record_class_concordance histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_record_view_schema rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_record_view_schema rows: end wall=0.000s
+[compiler] compiler phase: identity log: write source_record_view_schema histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_record_view_schema histories: end wall=0.000s
+[compiler] compiler phase: identity log: group source_span rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group source_span rows: end wall=0.016s
+[compiler] compiler phase: identity log: write source_span histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write source_span histories: end wall=0.031s
+[compiler] compiler phase: identity log: group static_symbol_definition rows: begin
+[compiler] compiler work: Identity log rows grouped 0/?
+[compiler] compiler phase: identity log: group static_symbol_definition rows: end wall=0.000s
+[compiler] compiler phase: identity log: write static_symbol_definition histories: begin
+[compiler] compiler work: identity-log-pages 1/?
+[compiler] compiler phase: identity log: write static_symbol_definition histories: end wall=0.000s
+[compiler] compiler phase: identity log: finalize compressed stream: begin
+[compiler] identity log checkpoint: artifacts\identity_logs\dyno_cell_chip__ac8756a5_row.20261225T190947.failed.log.xz
+[compiler] compiler phase: identity log: finalize compressed stream: end wall=0.000s
+[compiler] compiler phase: compiler storage release: begin
+[compiler] compiler storage: releasing completed planning state
+[compiler] compiler phase: compiler storage release: end wall=0.000s
+[compiler] compiler phase: compiler finalization: release planning caches: begin
+[compiler] compiler storage: completed planning state released
+[compiler] compiler phase: compiler finalization: release planning caches: FAILED wall=0.281s
+turing-row-tool: ValueError: class_field_declaration disagreement for ('engine_cycle_sim', 'EngineCycleSim', '_node_conditions'): recorded=FieldFact(storage='instance', annotation='dict', permissions=()), proposed=FieldFact(storage='instance', annotation='', permissions=())
+pygame 2.6.1 (SDL 2.28.4, Python 3.11.7)
+Hello from the pygame community. https://www.pygame.org/contribute.html
+turing_product_adopter: compiler driver failed with exit code 1
+chip.clinical_service_bay.dyno_console.dyno-console.card.cell: with every call out of its module left to Python, at most 1800 s
+turing-row-tool: ProductError: runtime-sized columns require the C/LLVM buffer ABI; the Fortran compiled-program importer does not yet carry dynamic output shape sources
+turing_product_adopter: compiler driver failed with exit code 1
+chip.clinical_service_bay.dyno_console.dyno-console.card.cell: with every call it makes left to Python, at most 1800 s
+turing-row-tool: ProductError: runtime-sized columns require the C/LLVM buffer ABI; the Fortran compiled-program importer does not yet carry dynamic output shape sources
+turing_product_adopter: compiler driver failed with exit code 1
+compiled whole (44 s): ValueError: class_field_declaration disagreement for ('engine_cycle_sim', 'EngineCycleSim', '_node_conditions'): recorded=FieldFact(storage='instance', annotation='dict', permissions=()), proposed=FieldFact(storage='instance', annotation='', permissions=()) 
+with every call out of its module left to Python (0 s): ProductError: runtime-sized columns require the C/LLVM buffer ABI; the Fortran compiled-program importer does not yet carry dynamic output shape sources 
+with every call it makes left to Python (0 s): ProductError: runtime-sized columns require the C/LLVM buffer ABI; the Fortran compiled-program importer does not yet carry dynamic output shape sources 
+row chip.clinical_service_bay.dyno_console.dyno-console.card.cell
+result stays Python

@@ -1,14 +1,15 @@
-# modal-worker: crossover to Codex (2026-12-25, about 20:00)
+# modal-worker: crossover to Codex (2026-12-25, last edit 21:35)
 
 Read `00-coordinator.md` first. This lane holds two things: **Nodus on Modal** (a rented Linux container that joins the
 house as a worker) and **the path maps and panoramas** (where people walk in the house, and a picture from each place).
 
-**In short.** All code of this lane is merged. The Modal worker has been built, joined and tested, and nothing of it runs
-now. The house makes its own path map and takes its own panoramas, but **nothing shows those panoramas to anyone yet**.
+**In short.** All code of this lane is on the default branch of nodus. The lane is yours: nobody else works on it any more. The Modal
+worker has been built, joined and tested, and nothing of it runs now. The house makes its own path map and takes its own panoramas, but **nothing shows those panoramas to anyone yet**.
 The next piece is the viewer, and the owner asked to talk through its data structure and its tween before it is built:
 section 7 is written for that talk.
 
-Marks used below: **[today]** checked on 2026-12-25 between 19:25 and 20:00. **[24th]** ran on 2026-12-24, from my notes
+Marks used below: **[today]** checked on 2026-12-25 between 19:25 and 20:00, while the house
+still ran; it has been switched off since. **[24th]** ran on 2026-12-24, from notes
 and logs, not repeated. **[estimate]** worked out, not measured.
 
 Words: a *link* joins two Nodus instances. The *broker* is the meeting place on UDP 47710 where two ends find each other.
@@ -29,7 +30,7 @@ of maths; a *law order* asks a worker to run one. A *place* is a point on the fl
 > that actually ran on Modal [...]; what did not work and why; what the main session must change on the house side, if
 > anything; and what was spent.
 
-The whole brief is the first message in the record `cc348284-45cd-4d36-a343-447b5ce59414.jsonl` (coordinator, section 10).
+The whole brief and every later message, word for word and dated in UTC: `saved-scratch/modal-worker/notes/brief-and-messages.txt`.
 
 ### The owner's words about Modal
 
@@ -123,12 +124,11 @@ Commits `fcdefc9`, `aa0ccf9`, `20d56b8` and `03da3ed` are the main session's, bu
 
 ## 3. Where things are
 
-- **Repository** nodus. **Branch** `claude/modal-worker`, at `bb886a0`, no uncommitted files, holds nothing that is not already
-  in `claude/next-lay-together` [today]. My last commit, `fd3f7ae`, is on GitHub inside that branch.
-  Checkout: `F:\nogodsnomasters\srv\state\content\checkouts\17\nodus\claude__modal-worker`.
-- **For Codex:** `checkout_open` nodus `codex/modal-worker`, then `checkout_merge` from `claude/modal-worker` and from
-  `claude/next-lay-together`, which is newer and holds all of it. I have not tried the second one from a Codex account; if it is
-  refused, ask the coordinator. Look at our folder if you like, but do not work in it. Nothing uncommitted lies there.
+- **Repository** nodus. Everything is on its default branch, `nogodsnomasters`, on GitHub (`2ae06be` at 21:25 and later).
+- **Your own branch:** `checkout_open` nodus `codex/modal-worker`. It fetches GitHub's default branch and starts there, so there is
+  nothing to merge. To be sure: `git merge-base --is-ancestor fd3f7ae HEAD && echo ok` in the new folder must print `ok`.
+- Do not start from the *local* branch `nogodsnomasters` in `F:\nogodsnomasters\nodus`: at 21:25 it was still at `d50c749` of the 24th,
+  without this work.
 - **Modal app:** `nodus/tools/modal/nodus_worker.py`. Its opening comment is the manual.
 - **Path rows** (`nodus/module_library/source/tools/`): `path_orders.cpp`, `path_flood.cpp`, `path_sum.cpp`, `path_places.cpp`,
   `path_picture.cpp`; shared code `house/path_work.h`, settings `house/path_job.h`, a place's record `house/map_places.h`.
@@ -137,16 +137,13 @@ Commits `fcdefc9`, `aa0ccf9`, `20d56b8` and `03da3ed` are the main session's, bu
 - **What the house made** (`F:\nogodsnomasters\studio-game\actor-house\`):
   - `paths\walks-<job>-<floor height in cm>.bmp`: the drawn maps, five a job.
   - `vcr\places\place-<number>\`: `panorama.webp` (the picture), `panorama.json` (room, eye, size, sky), `panorama.pose`.
-- **Saved beside this file:** `saved-scratch\modal-worker\`
-  - `scripts\join-modal-worker.sh`: the join command with lasting paths. **Syntax checked only.** `join-house.sh` is the one that
-    ran; it names my old scratch folder.
-  - `scripts\watch.py`: prints each change in which instances the house lists.
-  - `notes\`: my four notes of the 24th. `pather-map\`: the trial Python scripts, place lists, `README.md` with all measurements.
-  - `measurements\look.py`, `tween.py`: today's checks. `build\`: how I compiled single tests outside the build tree.
-- **Pictures the owner liked**, full set: `C:\Users\alber\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\`
-  `local_afc28e71-cc47-45c3-a941-aa4be2605b41\pather-map\saturated\full-*.png`. Two of them are in `saved-scratch` too.
-- **My scratch**, 56 MB, may be deleted with the owner's yes: `F:\scratch\modal-worker-raster`. My other scratch folder is in
-  Windows' temporary files and can vanish; it holds the only Modal client on this PC.
+- **Saved beside this file**, all in `saved-scratch\modal-worker\` (start with its `README.md`):
+  - `scripts\join-modal-worker.sh`: the join command. **Syntax checked only.** `scripts\watch.py`: prints each change in which
+    instances the house lists. The other scripts there are a record of what ran on the 24th.
+  - `notes\`: the notes of the 24th, and the brief. `laws\`: the compiled law for x86-64 Linux.
+  - `pather-map\`: `README.md` with all measurements of the trial, its scripts and place lists, and the pictures. **The full set the
+    owner liked** is `saturated\*.webp` with `full-house.webp` and `full-site.webp`.
+  - `measurements\`: today's checks and the 24 trial panoramas they use. `compiling\`: compiling single tests outside the build tree.
 
 ---
 
@@ -174,7 +171,8 @@ Commits `fcdefc9`, `aa0ccf9`, `20d56b8` and `03da3ed` are the main session's, bu
 - *The house's side* is already in `studio-game/tools-2026-12-22/start-house.ps1`: links `modal` and `modal2`, each with a rows
   cable and a law cable. Both ends share their graphs.
 
-**Start one (costs money: ask the owner first).** Git Bash:
+**Start one (costs money: ask the owner first).** The house must be running. No Modal client is installed in a lasting place, so the
+first two lines make one. Git Bash:
 
 ```bash
 python -m venv F:/scratch/modal/venv                                        # once
@@ -186,8 +184,8 @@ Good output: `join exit 0`, and in the log `cables: {"home": true, "rows": true,
 `sees: [{"name": "Home", ... "tables": <about 1000>}]`. Meanwhile the house lists `Modal` under `peers` in
 `http://127.0.0.1:8767/api/graph` (`python watch.py listed 600`). Before starting, make sure of two things:
 
-1. The broker runs: `netstat -ano -p udp | grep 47710`. It stops with every `stm restart` and with the Claude app.
-2. The worker is built from the same Nodus commit as the house, or one whose link records are the same. The batch slot changed
+1. The broker runs: `netstat -ano -p udp | grep 47710`. It was off at 21:25. Start it as `00-coordinator.md`, section 5, says.
+2. The worker is built from the same Nodus commit as the house (`NODUS=<checkout folder>` before the command picks the checkout), or one whose link records are the same. The batch slot changed
    width on the 24th, and the two sides must agree.
 
 **Tests there:** `modal run F:/nogodsnomasters/nodus/tools/modal/nodus_worker.py::tests --turing-root F:/nogodsnomasters/turing`.
@@ -243,6 +241,8 @@ Set `TEMP` and `TMP` to a folder on F: first. The programs need the DLLs beside 
 
 ## 5. What was learned
 
+*"I" in this section is the Claude session that did the work.*
+
 ### 5.1 The maps, and the owner's method
 
 1. **Exhaust the pather.** Walk from every map node, the front and back of every object, and every point of a 25 cm grid.
@@ -264,9 +264,11 @@ Set `TEMP` and `TMP` to a folder on F: first. The programs need the DLLs beside 
 In the map of today 66,199 pairs have no way between them and no order failed. Before the rows, a Python trial gave 1,051 places
 at 0.5 to 4 m. The house's row uses 1 to 3 m and widens both until no more than 400 places are left.
 
-### 5.2 What the live house uses today, and what is laid but idle [today]
+### 5.2 What the live house used, and what was laid but idle [today]
 
-House label `full19`, canvas `studio-house-full-native.canvas`, up since 18:12.
+Measured at about 19:45 in the running house: label `full19`, canvas `studio-house-full-native.canvas`, up since 18:12. The house was laid
+again at 20:13 (`full22`) and is switched off now. That last run is complete too, by its log: job
+`15529132903769174077`, 339 places in 41 rooms, 339 pictures taken, the 339 of the map before it gone. Nothing shows them either.
 
 **Working and current**
 
@@ -324,7 +326,7 @@ Do 6.3 first if the owner has time to talk: it is what they are waiting for. 6.1
 
 Why it was never made: on the 24th the worker's time ended at 20:55 and the house restarted at 20:58.
 
-1. Pick a restart the coordinator is about to make anyway.
+1. The house and the broker run. Pick a restart the coordinator is about to make anyway.
 2. At least 10 minutes before it (15 if the commit is new), start `join-modal-worker.sh 2400`.
 3. Run `python watch.py listed 900`: `Modal` appears. Note the time.
 4. The coordinator restarts the house. Run `python watch.py gone 300`, then `python watch.py listed 900`.
@@ -428,7 +430,7 @@ tween disappoints. Choice 3 then remains for a few chosen walks.
   the pather, so that the viewer never walks through a wall.
 - **Law:** for each pixel of the view, look backwards along the ray a fixed number of times (about 6) until the depth agrees, in each
   of the two pictures, then mix. Fixed counts and look-ups only: nothing is scattered, which suits both compile targets.
-- **Watch for:** the law depends on look-ups into a table ("gather"). My notes record an older fault where the C lane shaped a gather
+- **Watch for:** the law depends on look-ups into a table ("gather"). An older fault is on record where the C lane shaped a gather
   wrongly, so use the LLVM lane and compare with plain Python first.
 
 **First trial, before any compile:**
@@ -464,10 +466,10 @@ uploading the house package; panorama or path runs on Modal; a Turing compile; a
 
 ## 9. Still running
 
-**Final check, 2026-12-25 20:38 local:** nothing uncommitted in the `claude/modal-worker` checkout (`bb886a0`, all of it in `origin/claude/next-lay-together`); no process of this lane on this PC; on Modal no containers, both older apps at 0 tasks, and no cost for the current UTC day (the 26th).
+**Final check, 2026-12-25 20:38 local:** nothing uncommitted; no process of this lane on this PC; on Modal no containers, both older apps
+at 0 tasks, and no cost for the current UTC day (the 26th).
 
-Nothing of mine, here or on Modal [today]. The broker on UDP 47710 (process 35296 at 19:26) belongs to the main session and ends with
-the Claude app.
+At 21:27 the house and the broker on UDP 47710 were off too. Nothing has to be stopped before you start.
 
 ---
 
@@ -475,10 +477,10 @@ the Claude app.
 
 > You take over the lane "modal-worker" from a Claude session. It covers Nodus on Modal, and the house's path maps and panoramas.
 > Read `engine_toy/bulletin/crossover-to-codex-2026-12-25/00-coordinator.md`, then `modal-worker.md` beside it, then `AGENTS.md`.
-> Change nothing and start nothing on Modal while you read. All code of this lane is already merged. When you have something to write,
-> open your own checkout: `checkout_open` nodus `codex/modal-worker`, then `checkout_merge` from `claude/modal-worker` and from
-> `claude/next-lay-together` (see `00-coordinator.md`, section 3). Do not work in the Claude session's folder.
-> Then check, read only, that the newest house still has a complete set of places (`grep -a "^\[path\|^\[panorama places"` in its
+> Change nothing and start nothing on Modal while you read. The lane is yours alone, and all its code is on the default branch. When you
+> have something to write, `checkout_open` nodus with the new branch `codex/modal-worker`: it starts from the default branch, and
+> nothing has to be merged into it.
+> The house may be switched off; leave it so. Check, read only, that its last run had a complete set of places (`grep -a "^\[path\|^\[panorama places"` in its
 > newest `studio-game/logs/*-headless-err.log`) and that `modal container list` is empty, if a Modal client is installed.
 > Report in a few lines. After that, start the talk in section 7 with me: ask me question 1 of section 7.5 first, on its own, and
 > build nothing of the viewer or the tween until I have answered. Ask me before anything that costs money, compiles with Turing,

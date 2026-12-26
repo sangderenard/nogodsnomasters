@@ -1,0 +1,77 @@
+'vswhere.exe' is not recognized as an internal or external command,
+operable program or batch file.
+saturate.cpp
+walk_world.cpp
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xutility(462): warning C4244: 'initializing': conversion from '_Ty' to '_Ty', possible loss of data
+        with
+        [
+            _Ty=double
+        ]
+        and
+        [
+            _Ty=float
+        ] (compiling source file saturate.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xutility(462): note: the template instantiation context (the oldest one first) is (compiling source file saturate.cpp)
+saturate.cpp(128): note: see reference to function template instantiation 'std::vector<float,std::allocator<float>>::vector<std::_Vector_iterator<std::_Vector_val<std::_Simple_types<_Ty>>>,0>(_Iter,_Iter,const _Alloc &)' being compiled
+        with
+        [
+            _Ty=double,
+            _Iter=std::_Vector_iterator<std::_Vector_val<std::_Simple_types<double>>>,
+            _Alloc=std::allocator<float>
+        ]
+saturate.cpp(128): note: see the first reference to 'std::vector<float,std::allocator<float>>::vector' in 'main'
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\vector(700): note: see reference to function template instantiation 'void std::vector<float,std::allocator<float>>::_Construct_n<_Ty*,_Ty*>(const unsigned __int64,_Ty *&&,_Ty *&&)' being compiled
+        with
+        [
+            _Ty=double
+        ] (compiling source file saturate.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\vector(2120): note: see reference to function template instantiation 'float *std::_Uninitialized_copy<_Ty,_Ty,std::allocator<float>>(_InIt,_Se,float *,_Alloc &)' being compiled
+        with
+        [
+            _Ty=double *,
+            _InIt=double *,
+            _Se=double *,
+            _Alloc=std::allocator<float>
+        ] (compiling source file saturate.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xmemory(1902): note: see reference to function template instantiation 'void std::_Uninitialized_backout_al<std::allocator<float>>::_Emplace_back<_Ty&>(_Ty &)' being compiled
+        with
+        [
+            _Ty=double
+        ] (compiling source file saturate.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xmemory(1844): note: see reference to function template instantiation 'void std::_Default_allocator_traits<_Alloc>::construct<_Ty,double&>(_Alloc &,_Objty *const ,double &)' being compiled
+        with
+        [
+            _Alloc=std::allocator<float>,
+            _Ty=float,
+            _Objty=float
+        ] (compiling source file saturate.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xmemory(730): note: see reference to function template instantiation '_Ty *std::construct_at<_Objty,double&>(_Ty *const ,double &) noexcept(<expr>)' being compiled
+        with
+        [
+            _Ty=float,
+            _Objty=float
+        ] (compiling source file saturate.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xutility(463): warning C4244: 'initializing': conversion from '_Ty' to '_Objty', possible loss of data
+        with
+        [
+            _Ty=double
+        ]
+        and
+        [
+            _Objty=float
+        ] (compiling source file saturate.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xutility(463): note: the template instantiation context (the oldest one first) is (compiling source file saturate.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xmemory(1844): note: see reference to function template instantiation 'void std::_Default_allocator_traits<_Alloc>::construct<_Ty,double&>(_Alloc &,_Objty *const ,double &)' being compiled
+        with
+        [
+            _Alloc=std::allocator<float>,
+            _Ty=float,
+            _Objty=float
+        ] (compiling source file saturate.cpp)
+C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Tools\MSVC\14.44.35207\include\xmemory(730): note: see reference to function template instantiation '_Ty *std::construct_at<_Objty,double&>(_Ty *const ,double &) noexcept' being compiled
+        with
+        [
+            _Ty=float,
+            _Objty=float
+        ] (compiling source file saturate.cpp)
+built

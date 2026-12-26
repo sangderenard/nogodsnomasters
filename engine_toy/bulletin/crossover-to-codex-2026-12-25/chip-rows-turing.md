@@ -1,14 +1,16 @@
 # chip-rows-turing: Nodus's Python rows and the Turing compiler
 
-Crossover document for Codex, written 2026-12-25 evening (local time). Read `00-coordinator.md` beside it first.
+Crossover document for Codex, last checked 2026-12-25 at 21:30 local time. Read `00-coordinator.md` beside it first. The lane before you
+has ended: all its work is on the default branches, and what you need beyond that is in this folder. "I" below is that lane.
 "Checked today" is marked **[checked]**; what comes from an earlier note or another session's report is marked **[reported]**.
 
 **In short.** Nodus is a graph runtime in C++; a *row* is one unit of work in it. Fifteen rows are ordinary Python functions
 that Nodus calls through the installed Python. This lane compiles them with Turing, the project's own Python compiler.
 Three of the fifteen are native and have been compared bit for bit with their Python. None works with call-outs (a compiled
 library that still calls Python for some functions). Twelve stay Python, each at a known compiler stop. The build step that
-tries, compares and keeps a build is merged and works. The rest waits on the compiler, which is another lane
-(`compiler-row-gaps.md`, branch `claude/row-compiler-gaps`).
+tries, compares and keeps a build is on the default branch and works. The rest waits on the compiler, which is another lane
+(`compiler-row-gaps.md`). **The first thing to do is to build the three native rows again:** the compiler changed on 2026-12-25 at 21:02, so
+their kept builds no longer count, and the next lay would run them as Python.
 
 ## 1. The task
 
@@ -74,6 +76,9 @@ tries, compares and keeps a build is merged and works. The rest waits on the com
   (its test files or probes) before you start one, and stop anything that goes past two minutes." Merges and pushes stay the main
   session's. **Not used:** at 19:31 local a test file, by its name the compiler lane's, was running, and no row had a new compiler fix to try.
 
+- 2026-12-26 03:21, the owner, relayed: "you don't have a branch anymore, nobody has a branch" and "leave a job that is ready to occupy". The lane before
+  you ended with this.
+
 A *lay* is the build that writes the house (the public game's world) as a Nodus canvas file.
 
 ### What done looks like
@@ -84,34 +89,37 @@ the `.py` stays the only thing anyone edits.
 
 ## 2. State
 
+Everything marked "on the default branch" is on GitHub: `nogodsnomasters` for Nodus and the workspace, `main` for Turing **[checked]**.
+
 | Part | State | How far, and where |
 |---|---|---|
-| All 15 rows submitted, native then call-outs | done | Run 2026-12-25; record in `turing/tools/python_rows/ROWS.md`, Turing `fd1af59bd` and `9b986b8bb` |
-| 3 rows native and compared | done | Built and compared in the main checkout [reported]; the two printer radios are loaded in the running house **[checked]** |
+| All 15 rows submitted, native then call-outs | done | Run 2026-12-25; record in `turing/tools/python_rows/ROWS.md`, on the default branch |
+| 3 rows native and compared | done, **now out of date** | Kept builds of 2026-12-25 18:59 to 19:05. Nine compiler files have changed since (Turing `1e7c6585b`), so none is current **[checked]**. Section 6, step 1 |
 | 12 rows stay Python | known stops | Section 3. They wait for the compiler lane |
-| Build step (`nodus_row_build <row>.pyabi`) and the lay's target "best" | done, merged | Nodus `94f73c4`, `2ad59eb`; merged as `bb886a0` [reported] |
-| Cache by the compiler files that took part | done, merged | Nodus `1c20899`; merged as `be1845643` [reported] |
-| Bytes ports in the build step | done, merged | Nodus `94522089b`; merged as `abf4738f`, which is on `origin/claude/next-lay-together` **[checked]** |
-| Call-outs take Python's lock | done, merged | Turing `19f2d2d2f`; merged as `811b91995` |
-| Call-out results used in a row | **not done** | No row builds one, and Nodus could not load it for a real row. Section 6, step 4 |
-| Call-outs with bytes ports | **not done** | Read only. Not a small Nodus change; section 6, step 4 |
+| Build step (`nodus_row_build <row>.pyabi`) and the lay's target "best" | done | On the default branch: Nodus `94f73c4`, `2ad59eb` |
+| Cache by the compiler files that took part | done | On the default branch: Nodus `1c20899` |
+| Bytes ports in the build step | done | On the default branch: Nodus `94522089b` |
+| Call-outs take Python's lock | done | On the default branch: Turing `19f2d2d2f` |
+| Test for the dyno cell's stop | done; the repair is not | On the default branch: Turing `d2e8c316d`. Section 3 |
+| Call-out results used in a row | **not done** | No row builds one, and Nodus could not load it for a real row. Section 6, step 5 |
+| Call-outs with bytes ports | **not done** | Read only. Not a small Nodus change; section 6, step 5 |
 | Dyno cell | tried once, stays Python | Stopped in the compiler after 44 s. Section 3 |
 | Three libraries on Linux ARM | run on Oracle, passed [reported] | As libraries called from a Python script, **not** as rows of a running Nodus. Section 4 |
-| ARM builds from `nodus_row_build` | **not started** | It builds for this PC only. Section 6, step 5 |
+| ARM builds from `nodus_row_build` | **not started** | It builds for this PC only. Section 6, step 6 |
 | Files each uncompiled row needs (the second route) | done for 8 rows | Proven by running; `turing/tools/python_rows/route2_files/`. Not run for the 3 rows that cannot leave this PC |
 | Pulling the repositories (the third route) | proposal only | `turing/tools/python_rows/ROUTES_2_AND_3.md` |
-| Plant engine's saved state | done, merged | Workspace `677d20c4a` on `claude/next-lay-together`. The Nodus copy of the chip is still the old one. Section 5 |
-| Dyno cell at rest gives its last answer back | committed, **not live** | Workspace `a4e7ce7`. The running house uses the older file. Section 5 |
-| `struct`, `frombuffer`, `tobytes` in the compiler | handed over, not mine | `compiler-row-gaps.md` |
-| `tests/test_dynamic_byte_tensor_view.py::test_public_octets_same_dtype_uses_proved_dynamic_sequence_view` | not repaired | Out of date in two ways; also failed on Turing main `8296a50a9` |
+| Plant engine's saved state | done | On the default branch: workspace `677d20c4a`. The Nodus copy of the chip is still the old one. Section 5 |
+| Dyno cell at rest gives its last answer back | done; running in the house not checked | On the default branch: workspace `a4e7ce7`. Section 5 |
+| `struct`, `frombuffer`, `tobytes` in the compiler | the compiler lane's | `compiler-row-gaps.md` |
+| `tests/test_dynamic_byte_tensor_view.py::test_public_octets_same_dtype_uses_proved_dynamic_sequence_view` | not repaired | Out of date in two ways; it already failed on Turing `main` at `8296a50a9` |
 
 ## 3. The 15 rows
 
 **Compiler positions** are at Turing `31ae61d5f`, where the run was made; the files are `src/compiler/glsl_deployment_strategy.py` (G),
 `src/compiler/fortran_c_shell.py` (F) and `src/common/tensors/topological_reducer.py` (T). **Python lines** are in the row's
 own `.py` unless another file is named. "Leaving" keeps as Python every call that leaves the row's module; "direct" keeps
-every call the row's own function makes. In "Today", *in the house* means the row's library was loaded in the running house
-(process 648) when I looked; *not in the house* means the running canvas does not name it **[checked]**.
+every call the row's own function makes. In "Today", *in the house* means the row's library was loaded in the house that ran on
+2026-12-25 at 19:00; *not in the house* means that canvas did not name it. A lay may have changed this since.
 
 | # | Row (`TOOL_ID`) and callable | What it does | Today | Native stop | Call-outs tried | Waits for |
 |---|---|---|---|---|---|---|
@@ -122,7 +130,7 @@ every call the row's own function makes. In "Today", *in the house* means the ro
 | 5 | `chip.sheet-brake.motion`, `fab_chips.sheet_cycle` | Steps the sheet-metal brake along its motion tape | Python, in the house | 79 s: `run_tape` returns different collections in return slot 0: line 519 returns `base`, lines 547-548 return `pos`. G:2583 | Yes. Leaving: the same. Direct: an indexed call-out result has no class (value 119), G:6131 | Two different lists returned from one place |
 | 6 | `chip.sheet-cutter.motion`, `fab_chips.sheet_cutter_cycle` | The same for the sheet cutter, with tool changes | Python, in the house | 109 s: the same as 5 | Yes. Leaving: the same. Direct: final concordance refuses 12 findings (type tags of the call-out arguments), F:73168 | The same as 5 |
 | 7 | `chip.filament-printer.motion`, `fab_chips.printer_cycle` | The same for the filament printer, with filament use | Python, in the house | 120 s: the same as 5 | Yes. Leaving: the same. Direct: input `cost` has no settled dtype, G:9511 | The same as 5 |
-| 8 | `chip.server.panel_order`, `fab_chips.fabricator_pickup_row` | The Fabricator server: takes orders, runs jobs, hands out finished pieces. Reads and writes files | Python, in the house | 76 s: `incoming.files` read after a call that may store into it (`record_stored_by_call`), `engine_toy/server_os.py:541`. T:13519 | Yes. Leaving: bytes snapshot requires independent storage, F:24979. Direct: an indexed value in `pack` (line 141) has no dtype, G:9511 | Field reads after a storing call. `56b347ec4` works on this. It does file work: recommended to stay Python |
+| 8 | `chip.server.panel_order`, `fab_chips.fabricator_pickup_row` | The Fabricator server: takes orders, runs jobs, hands out finished pieces. Reads and writes files | Python, in the house | 76 s: `incoming.files` read after a call that may store into it (`record_stored_by_call`), `engine_toy/server_os.py:541`. T:13519 | Yes. Leaving: bytes snapshot requires independent storage, F:24979. Direct: an indexed value in `pack` (line 141) has no dtype, G:9511 | Field reads after a storing call. The compiler's `56b347ec4` works on this. It does file work: recommended to stay Python |
 | 9 | `chip.freight_lift_control.controller`, `freight_lift_control.step` | Drives the freight elevator: hydraulic ram, pump, oil heat, gates, locks | Python, in the house | 83 s: an attribute read in `step` (value 67) has no class. The compiler names no line; an earlier try stopped at `pack.oil_l` (line 89). G:6131 | Yes, both: an attribute of a call-out result (value 114) has no class. Python objects cannot be read for a field | Dataclass objects returned by functions. `54268cc06` to `56b347ec4` work on this |
 | 10 | `chip.office-laser.laser`, `office_printer.print_packet` | The office laser printer's board: job number, counters, jams, result | Python, in the house | 33 s: no call record reaches `order` of `print_single_sheet(*packet)`, line 91 (function at line 76). G:9511 | Yes. Leaving: the same. Direct: an indexed call-out result has no class (value 7), G:6131 | A call with `*packet`, then bytes read and written as integers (`pcb.unpack`, `pcb.pack`) |
 | 11 | `chip.speaktome-bridge.firmware`, `speaktome_bridge.exchange` | The rack's line to the SpeakToMe service: JSON in, HTTPS call, JSON out | Python, in the house | 185 s: `_dispatch` returns different collections, lines 110, 112 and 122. G:2583 | Yes. Leaving: the same. Direct: `ssa_block_geometry` revised without a changed source, F:27726 | Nothing: a live service with an account's secret. Recommended to stay Python |
@@ -138,9 +146,8 @@ Two more Python rows exist that were not in the count of 15:
 | `chip.clinical_service_bay.dyno_console.dyno-console.card.cell`, `dyno_cell_chip.dyno_cell` | The garage's engine test cell: engine, two drums, desk controls | Python, in the house. The most expensive Python row: 2.8 ms a turn at rest, 13 ms running [reported, main session] | Once, below |
 | `nodus.graph.model`, `_nodus_graph_model.think` | Learns from graph timings which settings to try next | Python; not in the house | Never tried by me |
 
-All stops were measured before `94522089b` and before the compiler branch's later commits. No row was submitted to
-`claude/row-compiler-gaps`, so "works on this" above is read from its commit messages, not tried. Each of those commits has a
-known fault (`compiler-row-gaps.md`, section 2).
+All stops were measured on 2026-12-25 before 13:40 local, at Turing `31ae61d5f`. The compiler commits named above are on `main` since 21:02 that
+evening; **no row has been tried with them**, so "works on this" is read from their messages.
 
 ### The dyno cell's stop, 2026-12-25 19:09 local, 44 seconds
 
@@ -162,12 +169,11 @@ proposed=FieldFact(storage='instance', annotation='', permissions=())
   holds the other. A class cut down to one method keeps `__init__` but not `__post_init__`, where a dataclass declares its fields.
 - **A second cause behind it:** the splitter numbers its temporary names from zero in every tree, so the same statement gets another
   revision of its source record. Views are compared by exact revision, so a statement both views cite is not recognised.
-- **The tests:** `tests/test_two_partition_field_declaration_views.py`, commit `584fa5445` on Turing branch `claude/class-field-two-views`, cut from
-  `main`. Tests only. **It is marked so that `main` stays clean with it, and is safe to merge now:** 5 pass, and the 6 that show the two causes
-  are strict expected failures (pytest `xfail`), which do not count as failed. When the rule is repaired those 6 are reported as failed
-  until their `@UNREPAIRED` marks are taken off, so the repair and the removal belong in one commit. At the time of writing it was
-  merged into `main` as `d2e8c316d` and pushed.
-- `claude/row-compiler-gaps` at `56b347ec4` has changed that function, but not this rule **[checked]**, so expect the same stop there.
+- **The tests:** `tests/test_two_partition_field_declaration_views.py`, on Turing `main`. At `672a0eb2e`, 2026-12-25 21:25: 5 pass and 6 are strict expected
+  failures (pytest `xfail`, the `@UNREPAIRED` marks), which show the two causes and do not count as failed **[checked]**. When the
+  rule is repaired, those 6 are reported as failed until the marks are taken off, so both belong in one commit.
+- **The repair** is written but was not on `main` when I looked: `compiler-row-gaps.md`, section 6, step 4. The coordinator said it goes in that
+  night and that they take the marks off. If the marks are gone and all 11 tests pass, it is in.
 - Behind it are at least two more: the cell reads its state with `np.frombuffer(bytes(...))` and returns three `tobytes()` results.
 - Both call-out tries were refused at once, as for every bytes row.
 - **How long a full compile takes is not known.** This try ended after 44 s, and row 15, which uses the same engine code, had
@@ -177,27 +183,20 @@ proposed=FieldFact(storage='instance', annotation='', permissions=())
 
 ### Where things are
 
+**You need no branch, checkout or scratch folder of the lane before you.** Sign in is operator-codex. Open your own checkout with
+`checkout_open`, branch `codex/python-rows`, repository `nodus` or `turing`; it starts from the default branch, which holds everything.
+Your folders are then `F:\nogodsnomasters\srv\state\content\checkouts\18\<repository>\codex__python-rows`.
+
 | What | Path |
 |---|---|
-| Nodus branch `claude/python-row-order`, head `94522089b`, clean, all merged | `F:\nogodsnomasters\srv\state\content\checkouts\17\nodus\claude__python-row-order` |
-| Turing branch `python-rows-compiled`, head `9b986b8bb`, clean, all merged | `F:\nogodsnomasters\srv\state\content\checkouts\17\turing\python-rows-compiled` |
-| Main Nodus checkout, on `claude/next-lay-together` | `F:\nogodsnomasters\nodus` |
-| Main Turing checkout, on `main` | `F:\nogodsnomasters\turing` |
-| Compiler lane's checkout, **with uncommitted edits of another session** | `F:\nogodsnomasters\srv\state\content\checkouts\17\turing\claude__row-compiler-gaps` |
-| Kept results, one set per Nodus checkout (not in Git) | `F:\nogodsnomasters\nodus\module_library\products\python_rows\products\<row>\<time>-<try>\result.txt` |
-| The row table, repros, tools | `turing\tools\python_rows\` (`README.md` lists them) |
-| My scratch: a private build of the tools and the small bytes rows | `F:\scratch\python-rows\` |
-| Copies of the scratch worth keeping: build scripts, run records, the dyno log | `saved-scratch\chip-rows-turing\` beside this file |
-| Notes | `C:\Users\alber\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_afc28e71-cc47-45c3-a941-aa4be2605b41\python-rows-*.md` |
+| Main working copies, the coordinator's: read them, do not edit in them | `F:\nogodsnomasters` (workspace), `F:\nogodsnomasters\nodus`, `F:\nogodsnomasters\turing` |
+| The row table, small test programs, tools | `turing\tools\python_rows\` (`README.md` lists them) |
+| Kept results, one set per Nodus checkout (not in Git) | `<nodus>\module_library\products\python_rows\products\<row>\<time>-<try>\result.txt` |
+| Saved scripts, small rows, run records, the dyno log, my notes, every instruction received | `saved-scratch\chip-rows-turing\` beside this file; its `README.md` lists them |
 | The report of 2026-12-24 | `engine_toy\bulletin\continuations-2026-12-24\chip-rows-turing.md`. Older than this one; its table of rows is out of date |
 
-**These checkout folders are ours, not yours.** Codex signs in as operator-codex and cannot use them or a `claude/...` branch directly. Open
-your own with `checkout_open`, branch `codex/python-rows`, in Nodus and in Turing (see `00-coordinator.md`, section 3). Nothing of this lane
-needs merging into them: it is all on the default branches already, apart from the test in section 3 (`584fa5445`), which the main session
-merges. Look in our folders only for the kept results and records; there are no uncommitted changes in mine.
-
-`C:\dev\Powershell` is a link to `F:\nogodsnomasters`. Everything on both my branches is safe to merge and is merged. Do not
-merge `claude/row-compiler-gaps` from this lane. Git in a checkout needs `-c safe.directory='*'`.
+`C:\dev\Powershell` is a link to `F:\nogodsnomasters`. Git in a checkout needs `-c safe.directory='*'`. Put scratch of your own under
+`F:\scratch\<a name of yours>`, never in a repository.
 
 Files that matter in Nodus: `tools/row_build/python_row.cpp` (tries, comparison), `tools/turing_row_tool_compiler.py` (the driver that calls
 Turing), `src/artifact_importer.cpp` (writes the C++ wrapper of a compiled library), `src/turing_product_adopter.cpp` (loads it),
@@ -216,7 +215,9 @@ $env:PATH = 'C:/dev/Powershell/studio-game/build-next/Release;C:/dev/Powershell/
 ```
 
 - Without `--again` it prints the kept result if that is still current and compiles nothing. This is also how to look at a row.
-- `--limit=<seconds>` is for each try. `--repo=<Nodus folder>` keeps the result in that checkout.
+- `--limit=<seconds>` is for each try. `--repo=<Nodus folder>` keeps the result in that checkout. The house uses only results kept in the
+  main Nodus working copy, which is what the command above fills.
+- In Git Bash, `saved-scratch/chip-rows-turing/rb.sh <row>.pyabi ...` sets the same paths.
 - `--bytes=<port>:<n>` fixes the length of a bytes port that takes one length only. The dyno cell needs `--bytes=engine:34040 --bytes=held:120`.
 - `PYTHONPATH` must name the folder of the modules the row imports; otherwise they are not admitted and the compile stops.
 - The descriptors (`.pyabi`) of all rows: `find nodus/module_library -name '*.pyabi'`. They are written by a lay and are not in Git.
@@ -237,7 +238,8 @@ and it is no slower than the Python. A row that is about as fast either way can 
 changed. The row then runs as Python, and the lay says which file changed. Build it once more. The three native rows take about 90 s together.
 
 **To run the native and call-out tries on Turing alone**, without Nodus: `python tools/python_rows/row_order.py <row>.pyabi <out folder> <modules>`
-from a Turing checkout; `saved-scratch\chip-rows-turing\rows.sh` holds the exact arguments for each of the 15.
+from a Turing checkout; `saved-scratch\chip-rows-turing\rows.sh` holds the exact arguments for 14 of the 15. Rows 2 and 3 are the same callable
+and are submitted once.
 
 ### Tests
 
@@ -246,14 +248,14 @@ Python is the system 3.11 at `C:\Users\alber\AppData\Local\Programs\Python\Pytho
 | Test | Where to run it | Last result |
 |---|---|---|
 | `python -m pytest -q tests/test_turing_row_tool_compiler.py` | Nodus checkout | 35 passed, 4 skipped, 2026-12-25 |
-| `python_row_results_test`, `python_row_tool_test`, `turing_product_adopter_test` (CMake target `test_turing_product_adopter`) | build folder, `Release` | passed in my scratch build, 2026-12-25 |
-| `python_row_workflow_test` | the same | **not run by me**. The main session said it would; I have not seen the result. It compiles a small row through the old C route (`tools.compile_project_catalogue`). Such a compile, left from a run started 19:02 on 2026-12-25, was stuck: section 8 |
+| `python_row_results_test`, `python_row_tool_test`, `turing_product_adopter_test` (CMake target `test_turing_product_adopter`) | build folder, `Release` | passed, 2026-12-25, in a private build of the same sources |
+| `python_row_workflow_test` | the same | **no result known**. It compiles a small row through the old C route (`tools.compile_project_catalogue`). A run started 19:02 on 2026-12-25 hung in that compile and was stopped that evening |
 | `python -m pytest -q tests/test_cpython_runtime.py` | Turing checkout | 14 passed, 2026-12-25 |
+| `python -m pytest -q tests/test_two_partition_field_declaration_views.py` | Turing checkout | 5 passed, 6 expected failures, 2026-12-25. No compile |
 | `python -m pytest -q tests/test_python_row_scalar_ports.py` | Turing checkout | 6 passed, 2026-12-24. It compiles |
 
 To rebuild the tools through CMake: targets `nodus_row_build` and the tests above in `studio-game\build-next`. That folder's programs
-are used by the running house, so its builds belong to the coordinator. My way around it was `build.ps1` to `build4.ps1` in
-the saved scratch: they compile only the changed files and link against the finished libraries, into `F:\scratch`.
+are used by the running house, so ask the coordinator to build there, from your branch.
 
 ### The Linux ARM side
 
@@ -285,11 +287,11 @@ The inputs were drawn at random, not recorded from the house. With infinities an
 have other bits; nothing else differed. Today's Python callables alone, a call: rows 5 to 7, 7 to 13 us; row 9, 12.9 us; row 10, 1.7 us;
 row 13, 7.3 us; row 14, 973 us; row 15, 16.4 ms. So rows 14, 15 and the dyno cell are where a compile would matter most.
 
-**Call-outs have cost more than they gave.** The only call-out library that built was a control I wrote, one call to
+**Call-outs have cost more than they gave.** The only call-out library that built was a control I wrote (`saved-scratch\chip-rows-turing\control\ctl_clock.py`), one call to
 `time.perf_counter`: 162,347 bytes plus 9.3 MB of Python beside it, 554 ns a call. That is larger than today's 24 KB plugin and no
 faster than a Python row. "Smaller than it was" has not been met by any row.
 
-**Small bytes rows, 2026-12-25** (`saved-scratch\chip-rows-turing\bytes`), each compiled in about 20 s:
+**Small bytes rows, 2026-12-25** (`saved-scratch\chip-rows-turing\bytes`; `run.sh kept sixth` runs them again), each compiled in about 20 s:
 
 - These compile and answer as Python does: reading bytes, `len`, new bytes built in a `bytearray`, bytes given back beside a number.
 - These stop:
@@ -310,34 +312,35 @@ faster than a Python row. "Smaller than it was" has not been met by any row.
 
 **Faults found and not fixed.**
 
-- **The running house uses an older dyno cell file.** `nodus/module_library/source/tools/dyno_cell_chip.py` (08:04) lacks the shortcut that gives
-  the last answer back when the cell is at rest; `engine_toy/dyno_cell_chip.py` (17:20) has it, measured at 2.6 us instead of 2.4 ms.
-  The loaded library names the older file **[checked]**. A lay should bring the new one; I did not check that it does.
-- `nodus/module_library/source/tools/generator_engine_chip.py` is also older than `engine_toy`'s, which holds the saved-state repair. The
-  state is wider in the new one (4,100 to 4,416 doubles for the plant), so the card and the engine code must change in one lay.
+- **The dyno cell's shortcut at rest may not be live yet.** At 19:30 the house still ran the older file, without it (2.4 ms a turn instead of 2.6 us). The
+  file in `nodus/module_library/source/tools/` is the new one since that evening **[checked]**. Whether a house was laid with it I do not know.
+- **`nodus/module_library/source/tools/generator_engine_chip.py` is still older than `engine_toy`'s [checked]**, which holds the saved-state repair. The
+  state is wider in the new one (4,100 to 4,416 doubles for the plant), so the card and the engine code must change in one lay. The
+  details are in `saved-scratch\chip-rows-turing\notes\plant-engine-state-2026-12-24.md`.
 - 13 other catalogue engines drift within five steps of a restore; battle damage is not in the saved state. A whole laid house,
   saved while running and reopened, was not tried.
 - Lowering a module that is not on `sys.path` is not refused there. It ends in "a Ret in block entry returns none".
 - A call-out to a function in one of our own plain `.py` files stops: "failed to harvest CPython module dependencies: module-unavailable".
 
 **Tests that already failed before this lane's changes:** the `test_dynamic_byte_tensor_view.py` test named in section 2, and
-`tests/test_partition_field_declaration_view.py::test_partition_view_then_complete_class_reads_the_annotation` on Turing `main` `785f14616` **[checked]**. It expects
+`tests/test_partition_field_declaration_view.py::test_partition_view_then_complete_class_reads_the_annotation` on Turing `main`, still at `672a0eb2e` **[checked]**. It expects
 a class cut down to one method to lose `__init__`; the compiler now keeps it (`8c6ae0d99`), so the test is out of date.
 
 ## 6. Next steps, in order
 
-1. **Wait for the compiler lane, then retry only the row a fix covers.** Its document says today that **no commit on its branch is
-   safe to merge yet**, and that no single repair is known to make a whole row compile: rows have several stops, one behind
-   another. Its table "The 12 rows, and what unblocks them" ranks the repairs. Ask for the approval in section 7 first. When
-   `claude/row-compiler-gaps` reports a commit as safe and it is on Turing `main`:
-   rows 9 and 8 for the object repairs (`54268cc06` to `56b347ec4`); row 4 for bytes passed through a called function; rows 5, 6 and 7 together
-   for `run_tape`; row 10 for `*packet`; row 13 for the bytes snapshot. Run the command in section 4 with `--limit=240`. Check: "result
-   native" and 0 turns apart, or a new stop. Write the new stop into `turing/tools/python_rows/ROWS.md`.
-2. **The dyno cell's stop: the test is written, the repair is the compiler lane's** (section 3, `584fa5445`). Check a repair with
-   `python -m pytest -q tests/test_two_partition_field_declaration_views.py`: about 25 s, no compile. With the marks removed all 11 must pass; two
-   different annotations for one field must still disagree.
-3. **Rebuild the three native rows after any lay that changes the compiler or their files**, if the lay's log says "runs as Python:".
-4. **Call-outs with bytes ports.** Read on 2026-12-25, nothing changed. **It is not a small Nodus change, so I made none.** The refusal
+1. **Build the three native rows again**, before the next lay, after asking (section 7). Run the command in section 4 on `energy_strategy.pyabi` and on the two
+   `fab_chips.pyabi` of the printer radios: `nodus/module_library/products/house/printer-wifi/module_library/chip.filament-printer.radio.pyrow/source/tools/`, and
+   the same with `chip.printer-wifi.radio.pyrow`. About 90 s together. Do it after the last compiler change of the day, because each change to a
+   compiler file that took part ends them again. Check: "result native", 0 turns apart. If a row no longer compiles, the
+   compiler has gone backwards: tell the compiler lane.
+2. **Retry the rows whose stop the compiler lane has worked on**, now that its work is on `main`: row 9 first, then row 8, both for the
+   object repairs (`54268cc06` to `56b347ec4`). Use `--limit=240`. Its document says that no single repair is known to make a whole row
+   compile: rows have several stops, one behind another, and its table "The 12 rows, and what unblocks them" ranks the
+   repairs. A new stop is a useful result: write it into `turing/tools/python_rows/ROWS.md`. Later, as repairs land: row 4 for bytes passed
+   through a called function; rows 5, 6 and 7 together for `run_tape`; row 10 for `*packet`; row 13 for the bytes snapshot.
+3. **The dyno cell**, when its class-field repair is on `main` (section 3 says how to see it). Expect a stop at `np.frombuffer` next.
+4. **Read the lay's log** after every lay: "runs as Python:" names a row whose kept build no longer holds, and the file that changed.
+5. **Call-outs with bytes ports.** Read on 2026-12-25, nothing changed. **It is not a small Nodus change, so I made none.** The refusal
    at `tools/turing_row_tool_compiler.py:1377` is the first of five things in the way:
    1. **Nodus's wrapper for Fortran products is too narrow for any of the 15 rows.** `src/artifact_importer.cpp`, `generate_wrapper_source`
       (line 961) takes exactly one output, float64 ports only, no lengths, and only the stack, not a table's fields. Removing
@@ -363,9 +366,9 @@ a class cut down to one method to lose `__init__`; the compiler now keeps it (`8
 
    **Recommendation: do not start this yet.** In the Turing-only run, where this refusal does not apply, every call-out try of a real
    row stopped in the compiler. With items 1 to 4 done, no row would change. Start when a row's call-out try lowers.
-5. **Native rows on ARM.** After asking: let `nodus_row_build` name a target (`compile_artifact` in Turing takes `build_target`; see
+6. **Native rows on ARM.** After asking: let `nodus_row_build` name a target (`compile_artifact` in Turing takes `build_target`; see
    `turing/examples/nodus_laws/build.py`), keep the result per target, and have the kit carry it. The comparison has to run on that machine.
-6. **Decide `nodus.graph.model`.** It was never submitted. I read it on 2026-12-25: it reads JSON, trains small networks with the project's own
+7. **Decide `nodus.graph.model`.** It was never submitted. I read it on 2026-12-25: it reads JSON, trains small networks with the project's own
    tensor library until a clock says stop, and keeps everything it learned in the module global `_mind`. **Recommendation: leave it Python**
    and do not spend a compile on it. Its work is already in the tensor library, and a result that depends on the clock cannot be
    compared turn by turn, which the build step requires.
@@ -377,10 +380,10 @@ Approved for this work, quoted in section 1: the order native, call-outs, Python
 
 | Question | Recommendation |
 |---|---|
-| May a row be compiled again after tonight? The permission of 2026-12-25 was for that night; before it the rule was "No Turing compile without asking me" | Yes, one row at a time, `--limit=240`, when a safe compiler commit covers its stop. Ask once per batch |
+| May the three native rows be built again (step 1), and rows 9 and 8 retried (step 2)? The owner's permission for short compiles was for the night of 2026-12-25 only; before it the rule was "No Turing compile without asking me" | Yes to both: one row at a time, `--limit=240`. Step 1 is needed to keep what already worked. Ask once per batch |
 | Should the dyno cell be tried again? | Only after its 44 s stop and the numpy and `bytearray` stops are fixed. Then once, natively, 30 minutes at most |
 | Do rows 8, 11 and 12 stay Python on this PC for good? | Yes: files on this PC, a live service with a secret, a Windows-only binary. The owner's answer so far is "for now" |
-| Is it worth building call-outs with bytes (step 4)? | Not until a real row's call-out try gets through the compiler |
+| Is it worth building call-outs with bytes (step 5)? | Not until a real row's call-out try gets through the compiler |
 
 Always ask before: a push, a lay, a restart of the house or gateway, a build in `studio-game\build-next`, deleting anything, anything on
 Oracle, a property export (it compiles the soil packing law, which is not approved). Never run Turing's interpreter lane, and
@@ -388,12 +391,7 @@ never edit generated files. The bridge's account secret is on this PC only, name
 
 ## 8. Still running
 
-Nothing. I started no process, test or remote job that is still going **[checked]**. One process of another session
-was still there at 20:38: 17592, a Turing compile left from a `python_row_workflow_test` run started 19:02. Its parent is gone, and it had used 54 s of
-processor time in 95 minutes and none while I watched. `Get-Process` does not list it; `Get-CimInstance Win32_Process` does. I did not stop it. The house (`frontend_shell.exe`, process 648) is not mine.
-
-Nothing of mine needs cleaning up in the repositories. `F:\scratch\python-rows` (92 MB) and the kept results in my Nodus checkout
-(`module_library\products\python_rows`, 372 MB) can go when the owner agrees; the main checkout has its own results.
+Nothing: no process, test or remote job of this lane **[checked]**, 2026-12-25 21:26.
 
 ## 9. First message
 
@@ -405,10 +403,11 @@ Nothing of mine needs cleaning up in the repositories. `F:\scratch\python-rows` 
 > python to see if it can get smaller than it was, then if that doesn't work it stays a python call out", and "on python rows we want
 > cached builds that leave the python as the informational authority".
 >
-> You sign in to SpeakToMe as operator-codex, so do not work in the folders under `checkouts\17` or on `claude/...` branches. When you
-> have something to change, open your own checkout: `checkout_open` with the repository (`nodus` or `turing`) and branch `codex/python-rows`.
-> Nothing of the earlier lane needs merging into it; its work is already on the default branches.
+> The lane before you has ended. Everything it made is on the default branches or in that crossover folder; you need none of its branches or
+> folders. You sign in to SpeakToMe as operator-codex. When you have something to change, open your own checkout with
+> `checkout_open`, repository `nodus` or `turing`, branch `codex/python-rows`; it starts from the default branch.
 >
-> Three of 15 rows are native; 12 wait for compiler fixes that belong to the lane `compiler-row-gaps`. Do not compile anything yet. First
-> tell me which rows a safe compiler commit now covers, and ask before retrying them, one at a time, with the command in section 4.
+> Three of 15 rows have been native, but the compiler changed afterwards, so their kept builds must be made again before the next lay
+> (section 6, step 1). The other 12 stop in the compiler. Do not compile anything yet. First check that nothing else is
+> compiling, then ask me for step 1 and step 2 together, one row at a time, with the command in section 4.
 > No push, lay, restart, build in `build-next` or deletion without asking.

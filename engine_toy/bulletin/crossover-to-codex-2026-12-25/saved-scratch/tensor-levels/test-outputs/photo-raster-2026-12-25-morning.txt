@@ -1,0 +1,19 @@
+ok   phong_raster posed lamps
+ok   phong_raster photo order and subject arithmetic
+ok panorama 360-degree projection
+ok   phong_raster: 57600 of 57600 pixels lit, 57599 differ from the first, settings round trip
+ok   lens pass 20 mm: worst difference 1 of 255, 1556203 bytes bent, card 5.27 ms with readback, CPU 39.10 ms
+ok   lens pass 20 mm: worst difference 1 of 255, 1556203 bytes bent, card 2.40 ms with readback, CPU 41.50 ms
+ok   lens pass 30 mm: worst difference 1 of 255, 1151642 bytes bent, card 3.73 ms with readback, CPU 46.27 ms
+ok   phong_raster studio: 57119 of 57600 pixels are scene, 56251 vary, peak 1.547
+ok   phong_raster live base: 57119 of 57600 pixels are scene, 57119 are not Studio Phong's, peak 0.959, 1286 ms with its load
+ok   phong_raster live cartoon: 57600 of 57600 pixels are scene, 57550 are not Studio Phong's, peak 1.000, 1214 ms with its load
+[phong_raster] a photo order did not decode (32 bytes)
+ok   phong_raster photo: subject in and out, 2048x1024 of the small scene in 141 ms
+ok   phong_raster live subject
+ok   phong_raster full: sky replaces the clear colour on 320 of 320 top pixels, 171729 bytes differ with sky, lens, shadows, screens
+     phong_raster level 0 (drops nothing): median 49.524 ms of 24 draws, least 48.844; 0.00% of pixels differ from the whole frame by more than 2 of 255, mean 0.000, most 0
+     phong_raster level 1 (drops msaa,blur): median 39.441 ms of 24 draws, least 38.903; 13.08% of pixels differ from the whole frame by more than 2 of 255, mean 2.083, most 231
+     phong_raster level 2 (drops also specular): median 38.543 ms of 24 draws, least 37.983; 14.01% of pixels differ from the whole frame by more than 2 of 255, mean 2.138, most 231
+     phong_raster level 3 (drops also shadows): median 27.391 ms of 24 draws, least 27.130; 38.28% of pixels differ from the whole frame by more than 2 of 255, mean 7.916, most 226
+ok   phong_raster levels: 3 of them

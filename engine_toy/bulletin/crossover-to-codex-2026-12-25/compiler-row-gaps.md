@@ -3,16 +3,19 @@
 Written 2026-12-25, evening, by the session that did this work. Times are local unless marked UTC. "Checked today"
 means a command was run on 2026-12-25 and its output read. "By reading" means nobody ran it.
 
-**The one thing to know first: `c0485bdd0` is the commit to take, and it is on `main` since 2026-12-25 (`1e7c6585b`).** It is `763ae2e23` with `main` (`785f14616`) merged in. I
-call it safe to merge into `main`: nothing that is right on `main` was found wrong or refused on it. That was checked in part,
-not in full; section 2 gives the counts and what was not run again. Nothing before `763ae2e23` is safe.
+**The one thing to know first: everything is on Turing `main`.** You need no other branch, no folder of ours and nothing
+outside `main` and this crossover folder. Two parts on `main` are **unfinished**: reading a returned dict by key, and two views of one class
+field. Section 3 says what each still gets wrong. Neither has had the check set or the test files run on it.
 
 In one paragraph: Nodus (the graph program) has rows written in Python. The Turing compiler should turn them into native
 libraries, and stops on most of them. This task repairs the compiler where it stops. The first part, objects made from
-`@dataclass`, is largely working on branch `claude/row-compiler-gaps`. This session merged and pushed nothing itself. No further
+`@dataclass`, is largely working and is on `main`. No further
 Python row compiles yet because of it: 3 rows are native, 12 are not, the same as before.
 
 ## 1. The task
+
+The quoted messages below name branches, folders and notes of the sessions that did this work. They are history. Do not go
+there: section 3 lists what you use instead.
 
 ### 1a. The brief, word for word (main session, 2026-12-24 17:10 local, 22:10 UTC)
 
@@ -60,6 +63,9 @@ replaced by the order in the brief above, and its section 8 (questions) by the o
 | 2026-12-25 | "keep that compiler work exploring solutions to its own problems" | carry on through the list |
 | 2026-12-25 evening | "codex is going to take over all lanes with continuation documents from all sub agents and a coordinator's report from you with instructions to create a conversation tree matching this one and carrying on where it left off. ... we can burn down these credits getting things done and making the crossover documents" | this document |
 | 2026-12-25 evening | "Yes, tonight", to the main session's question "Give me a standing yes tonight for merges, full lays, short Turing compiles and pushes?" | short compiles allowed that night only; merges and pushes stayed the main session's |
+| 2026-12-25 evening | "sorry you can get everyone's documents finalized and their work stopped and everything merged and pushed" | why the last check was kept short |
+| 2026-12-25 21:21 | "YOU ARE RELINQUISHING ALL YOUR WORK. ... YOUR WORK AND ALL YOUR DOCUMENTATION IS TO BE PRESENTED TO THE COORDINATING CONVERSATION TO PRESENT WITH PROMPT TO CODEX. ... YOU ARE TO LEAVE A JOB THAT IS READY TO OCCUPY" (said in another conversation, passed on to all) | this session is over; the lane is yours |
+| 2026-12-25 evening | "get all work merged all of it as incomplete as any of it is, everything at the bleeding brink on the default of the repos" (to the main session) | why two unfinished repairs are on `main` |
 
 ### 1c. Later instructions from the main session, word for word
 
@@ -124,14 +130,14 @@ The whole task is done when the 12 remaining rows compile, or each has such a re
 
 ## 2. State
 
-The work for O1 to O4 is committed up to `763ae2e23`, and all 373 check programs and 16 test files were run on that
-commit. `c0485bdd0` adds `main` to it. Work on this task stopped there on 2026-12-25, on the owner's word. O5 to O23 are not started,
-except that notes and tests exist for O23.
+The work for O1 to O4 was committed up to `763ae2e23`, and all 373 check programs and 16 test files were run on that commit.
+`c0485bdd0` added what `main` then held, and is on `main` since `1e7c6585b`. The two unfinished repairs came on top of that. O5 to O22 are not
+started.
 
-### The check of `c0485bdd0` against `main`
+### The check of `c0485bdd0`, before it went to `main`
 
-A short check, kept to about 15 minutes on the owner's word to stop. "Main" is `503a33d88`; `785f14616` differs from it in two web files
-only.
+A short check, kept to about 15 minutes on the owner's word to stop. In this table "main" is `main` as it was then, `503a33d88`,
+without this work. It was made without the two unfinished repairs.
 
 | Programs | `763ae2e23` | `c0485bdd0` | `main` |
 |---|---|---|---|
@@ -153,7 +159,7 @@ So 20 programs ran on `c0485bdd0`, each with the same result as on `763ae2e23`, 
 | test_mapping_get_normalization | 3 passed |
 | test_stored_callable_defaults | 7 passed |
 
-**Not run again after the merge:**
+**Not run on `c0485bdd0`:**
 - 9 of the 16 test files: `test_row_dataclass_state` (150 tests, 39 min), `test_loop_composer`, `test_precompile_to_ssa`,
   `test_native_authored_snapshot`, `test_record_return_site_identity`, `test_ssa_object_operations`,
   `test_precompile_contract_rows`, `test_ir_sequence_tables`, and `test_ssa_optional_values`, which was cut off by the time limit.
@@ -169,7 +175,7 @@ launcher is written and built, the Fortran failure packet, the CPython call-out 
 
 | Item | What | State | How far |
 |---|---|---|---|
-| O1 | A method stores into `self`, then a field is read | half | Works on the existing instance-slot route: methods, free functions, second names for one object, objects held by objects, loops, returned objects. Commits `fc4352d62` to `56b347ec4` plus the last step. **Not done:** a method that loops on its own field; reading a returned dict by a string key (probe cases `L_method_dict_result`, `M_factory_method_dict`) |
+| O1 | A method stores into `self`, then a field is read | half | Works on the existing instance-slot route: methods, free functions, second names for one object, objects held by objects, loops, returned objects. Commits `fc4352d62` to `56b347ec4` plus the last step. **Not done:** a method that loops on its own field. **Unfinished on `main`:** reading a returned dict by a string key (section 3) |
 | O2 | A dataclass with a bare `list`, bare `dict`, quoted type or `list[Record]` field | half | The object can be built, passed and returned. **Not done:** appending to, changing, searching or comparing the list or dict through the field; it is refused |
 | O3 | The result of a factory call has a class | half | `cabinet().hpu`, then reading and writing its fields, works in the probes. **Not done:** `freight_lift_control.step` itself has not been tried on this code. Reading a returned object's list or dict is refused |
 | O4 | The pinned refusal tests | done, committed in `763ae2e23` | Four replaced after acknowledgement, the rest unchanged; 7 passed |
@@ -196,75 +202,94 @@ launcher is written and built, the Fortran failure packet, the CPython call-out 
 Why O5 to O23 are untouched: each repair of O1 to O3 exposed programs that then built and gave wrong answers. Those had
 to be found and repaired or refused first.
 
-Nothing here is running in the house or played. The coordinator owns the merge into `main`; look in `main`'s log for
-`c0485bdd0` to see whether it happened.
+Nothing here is running in the house or played.
 
 ### The commits
 
-Repository Turing, branch `claude/row-compiler-gaps`, based on `618cfe89a`.
+Repository Turing. All of these are on `main`; the last column says why none of the earlier ones should be gone back to.
 
-| Commit | What | Safe to merge |
+| Commit | What | Fault it had by itself |
 |---|---|---|
-| `fc4352d62` | Dataclass objects on the slot route | no: a function that reads a field before calling something that stores it gives the wrong answer |
-| `f24338fb2` | Repairs faults that exposed | no, the same |
-| `54268cc06` | Objects a function returns; field reads in execution order | no, the same |
-| `909ec9241` | Direct writes reach the calls that receive the object | no, the same |
-| `76b49f39d` | Objects held by objects | no, the same |
-| `56b347ec4` | Field reads keep their value across a later store | no: a `while` loop whose test reads a stored field never ends |
-| `763ae2e23` | Loop tests load again; returned objects' lists refused; bare `list` and `dict` fields; the four replaced refusal tests | not alone: take `c0485bdd0` |
-| `c0485bdd0` | `main` (`785f14616`) merged into the branch; no conflict | **yes**, with the limits listed in this section |
+| `fc4352d62` | Dataclass objects on the slot route | a function that reads a field before calling something that stores it gives the wrong answer |
+| `f24338fb2` | Repairs faults that exposed | the same |
+| `54268cc06` | Objects a function returns; field reads in execution order | the same |
+| `909ec9241` | Direct writes reach the calls that receive the object | the same |
+| `76b49f39d` | Objects held by objects | the same |
+| `56b347ec4` | Field reads keep their value across a later store | a `while` loop whose test reads a stored field never ends |
+| `763ae2e23` | Loop tests load again; returned objects' lists refused; bare `list` and `dict` fields; the four replaced refusal tests | none known that `618cfe89a` did not have |
+| `c0485bdd0` | `main` (`785f14616`) merged in; no conflict | none known, on the partial check above |
 
 ## 3. Where things are
 
-| What | Full path |
+| What | Where |
 |---|---|
-| Your checkout (work here) | opened by you, see "Getting the work" below this table |
-| Our checkout (do not work here; nothing is uncommitted in it) | `F:\nogodsnomasters\srv\state\content\checkouts\17\turing\claude__row-compiler-gaps`, branch `claude/row-compiler-gaps` |
-| Its repository | `F:\nogodsnomasters\turing` (`C:\dev\Powershell` is a link to `F:\nogodsnomasters`) |
-| Notes on every step, with tables of right and wrong programs | `docs\hazards\20261225T015126Z_claude-row-compiler-gaps.md` in the checkout |
-| Tests | `tests\test_row_dataclass_state.py` (150 tests), `tests\test_class_construction_refusals.py` |
-| Probe tools, copied for you | `F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\saved-scratch\compiler-row-gaps\` |
-| The same tools and the rows session's notes, original place | `C:\Users\alber\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_afc28e71-cc47-45c3-a941-aa4be2605b41\` (this may be readable only from the Claude app) |
-| My scratch folder | `C:\Users\alber\AppData\Local\Temp\claude\s\087675145911\scratchpad\` (a restart may clear it) |
-| The rows session's row tools | branch `python-rows-compiled` of Turing, folder `tools\python_rows\` (`ROWS.md`, `REPROS.md`, `submit_row.py`) |
-| Item descriptions | `F:\nogodsnomasters\engine_toy\bulletin\continuations-2026-12-24\compiler-row-gaps.md` |
+| The code | Turing `main`. Your own checkout of it: see "Getting the work" |
+| Turing's repository on this PC | `F:\nogodsnomasters\turing` (`C:\dev\Powershell` is a link to `F:\nogodsnomasters`). Do not work in it directly |
+| Notes on every step, with tables of right and wrong programs | `docs\hazards\20261225T015126Z_claude-row-compiler-gaps.md` in Turing |
+| Tests | `tests\test_row_dataclass_state.py` (150), `tests\test_class_construction_refusals.py`, `tests\test_two_partition_field_declaration_views.py` in Turing |
+| The rows' list, their small programs and their tools | `tools\python_rows\` in Turing: `ROWS.md`, `REPROS.md`, `submit_row.py`, `row_energy.py` |
+| Everything else this lane needs ("the saved folder") | `F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\saved-scratch\compiler-row-gaps\` |
+| Item descriptions O1 to O23 | `F:\nogodsnomasters\engine_toy\bulletin\continuations-2026-12-24\compiler-row-gaps.md` |
 
-**Getting the work.** You sign in to SpeakToMe as `operator-codex`, and cannot use our checkout folders or `claude/...`
-branches directly. So:
+**Getting the work.** `checkout_open` with repository Turing, branch `codex/row-compiler-gaps`. It starts from `main`, which holds
+everything. In it, `git log` must show `c0485bdd0`.
 
-1. `checkout_open` with repository Turing, branch `codex/row-compiler-gaps`. It starts from the pushed default branch.
-2. `checkout_merge` into it with `from` set to `claude/row-compiler-gaps`. Then look for commit `fc4352d62` and the last
-   commit of section 2 in its log.
-3. The branch must contain c0485bdd0. Nothing is uncommitted in our folder; the unfinished work is in two patches (below).
+**What is in the saved folder**
 
-I have not tried this route with the `operator-codex` account.
+| Name | What |
+|---|---|
+| `o1_probe.py`, `mini.py`, `gcases.py` | 695 small programs and their runner; `gcases.py` holds the 16 for returned lists and dicts |
+| `names.txt`, `sweep-2026-12-25.txt` | the 373 programs used as the check set, and their results on `763ae2e23` |
+| `many.sh`, `names.sh`, `baseline-618cfe89a\` | run many programs; run test files and show only failures the original code did not have |
+| `head_plugin.py` | lets the probe use the compiler of an older commit |
+| `row_freight.py`, `probe.py`, `parity.py` | the freight row, and what it needs |
+| `nodes.py`, `formals.py`, `chwatch.py`, `observers\` | print one thing while a program compiles: its graph, its inputs, its calls. The first line of each says which |
+| `merge-c0485bdd0\` | the outputs of the comparison in section 2 |
+| `unfinished-returned-dict\`, `unfinished-class-field-views\` | the two unfinished repairs as patches against `c0485bdd0`, and the test file that belongs to the second |
+| `notes-from-the-rows-session\` | the two notes the brief and section 5 refer to |
+| `REPROS.md` | the rows session's list of small programs |
+| `uncommitted-after-56b347ec4.patch` | an older copy of what became `763ae2e23`; not needed |
 
-In the saved-scratch folder: `o1_probe.py` (663 small programs and their runner), `names.txt` (the 373 used as the check
-set), `sweep-2026-12-25.txt` (their results today), `many.sh`, `names.sh`, `baseline-618cfe89a\` (the failures each test
-file already had), `formals.py` (lists a function's inputs and who fills them), `row_freight.py`, `mini.py`, `parity.py`,
-`REPROS.md`, and `uncommitted-after-56b347ec4.patch` (an older copy of what became `763ae2e23`; not needed while the branch exists).
+### The two unfinished repairs on `main`
 
-**Unfinished work, in no commit**, saved beside the tools. Both patches apply cleanly to `c0485bdd0`. They touch different
-files.
+The coordinator is putting both on `main` from the saved patches, late on 2026-12-25; at 21:28 they were not there yet. To see that they are there:
+`git grep -n _returned_mapping_ids -- src` and `git grep -n same_authored_class -- src` must each find something. If one does not, apply
+its patch with `git apply`. Both apply together to `c0485bdd0` and to `main` at `755e56118`, tried without changing either. They touch different files. **They were never run together, and no check program outside these lists has run on either.**
 
-| Folder in saved-scratch | What | How far checked |
-|---|---|---|
-| `unfinished-returned-dict\` | A dict returned by a function is read by key; a local dict of floats is read by key | 5 small programs match Python: `g_dict_str_int`, `g_dict_str_ann`, `g_dict_int`, `g_dict_len`, and `d_local` (run with the first of its edits only). Fourteen harder ones were not finished: one is refused (see step 2 of section 6). No test file and no check set has run on it. Do not merge it as it is |
-| `unfinished-class-field-views\` | The `_node_conditions` rule, with its test file | 27 tests pass; the one failure is the one already on `main`. The dyno cell itself was not compiled with it, and no other test file was run |
+**A. Reading a returned dict by key** (`fortran_c_shell.py`, `glsl_deployment_strategy.py`, `ir_sequence_tables.py`,
+`resident_sequence_materialization.py`)
 
-Also there: `gcases.py` (16 programs for returned lists and dicts), `nodes.py` (prints a program's graph), and
-`merge-c0485bdd0\` (the outputs of the comparison in section 2).
+| Program in `gcases.py` or `o1_probe.py` | Result with the repair |
+|---|---|
+| `g_dict_str_int`, `g_dict_str_ann`, `g_dict_int`, `g_dict_len` | right, 16 inputs each |
+| `d_local`, a local dict of floats | right, 25 inputs; run with the first part of the repair only |
+| `h_mixed`, floats beside one bool, the shape the freight row returns | **refused**: "column 0 is declared a key but holds 'unknown'" |
+| `d_free`, float values, parameters without types | **refused** (`missing_source_value_class`); run before the last part of the repair |
+| `d_free_both`, `d_init_method`, `L_method_dict_result`, `M_factory_method_dict` | **not run with the repair**. Refused before it |
+| `h_two_calls`, `h_store_after`, `h_loop`, `h_formal`, `h_two_returns`, `h_get`, `h_missing` | **never run**. Any of them may build and give a wrong answer |
 
-Files changed on the branch: `src\common\tensors\topological_reducer.py`, `src\transmogrifier\graph\graph_express2.py`,
-and in `src\compiler\`: `ast_control_normalization.py`, `control_source.py`, `fortran_c_shell.py`,
-`glsl_deployment_strategy.py`, `loop_composer.py`, `precompile_to_ssa.py`, `ssa_call_input_adapters.py`. Check with
-`git diff --stat 618cfe89a`.
+It has no tests of its own yet. It also changes programs that worked before: a dict display returned to a caller is now
+growable storage in both functions. No test file was run on that.
 
-`main` is in the branch since `c0485bdd0`. The only file both sides had changed is `fortran_c_shell.py`; `main` changed there
-only how the C launcher is written and built.
+**B. Two views of one class field**, the `_node_conditions` rule (`_class_schema_from_ast` in `graph_express2.py`). An assignment
+without a type states no type, so it cannot contradict another view of the same class, meaning one whose `class` statement stands at the
+same place in its module. Two different types still disagree, and so does a class of that name written elsewhere.
 
-The test runs write logs under `artifacts\identity_logs\` in the checkout: 1.3 GB today. Ask the owner before deleting
-them.
+- Checked: its test file with the six expected-failure marks taken off, plus one new test, and `tests/test_class_record_identity.py`: all pass.
+- No program is known that it gets wrong. **Not checked:** the dyno cell it was written for, any compile at all, and every
+  other test file.
+- The test file on `main` came (`d2e8c316d`) with six strict expected-failure marks. With the repair in place those six report as
+  failures ("XPASS(strict)"). The version without marks is in `unfinished-class-field-views\`; it must replace the one on `main`, if that still has the marks.
+- `tests/test_partition_field_declaration_view.py::test_partition_view_then_complete_class_reads_the_annotation` fails at line 55
+  with and without it.
+
+### What else came onto `main`
+
+On 2026-12-25 at 21:27 `main` also received eight merges of other branches (`672a0eb2e` to `755e56118`). Two are in the same area as this work: `9de6f4d85`
+(reading a field of an object a function builds itself) and `c199b462a` (storing the exit field of a returned object). No check program and no
+test file of this lane has run on `main` with them.
+
+The test runs write logs under `artifacts\identity_logs\` in the checkout they run in, up to 1.3 GB.
 
 ## 4. How to work here
 
@@ -290,7 +315,7 @@ D="F:/nogodsnomasters/engine_toy/bulletin/crossover-to-codex-2026-12-25/saved-sc
 |---|---|---|---|
 | One program, built and compared with Python | `python -u "$D/o1_probe.py" L_method_dict_result --build` | 5 to 60 s | `BUILT` and no `MISMATCH` line. `STOP` is a refusal, with its message |
 | Several programs | `bash "$D/many.sh" NAME NAME ...` | the same each | one line each |
-| The check set | `bash "$D/many.sh" $(cat "$D/names.txt")` | hours; run in the background | compare with `sweep-2026-12-25.txt`: 235 right, 134 refused, 4 wrong |
+| The check set | `bash "$D/many.sh" $(cat "$D/names.txt")` | about 75 minutes with nothing else compiling; run in the background | compare with `sweep-2026-12-25.txt`: 235 right, 134 refused, 4 wrong, without the two unfinished repairs |
 | The same program on an older compiler | put `O1_HEAD=1 O1_REV=618cfe89a` before the command | the same | tells whether a fault is new |
 | Test files, new failures only | `bash "$D/names.sh" mytag test_class_construction_refusals test_precompile_to_ssa` | see below | no `NEW FAILURE` line |
 | One test | `python -m pytest -p no:cacheprovider -q tests/test_row_dataclass_state.py -k loop_test` | seconds to minutes | `passed` |
@@ -299,7 +324,7 @@ D="F:/nogodsnomasters/engine_toy/bulletin/crossover-to-codex-2026-12-25/saved-sc
 
 Other options of `o1_probe.py`: `--dump` (print the program's SSA), `--audit` (print the final findings), `--trace`.
 
-Test file results on `763ae2e23`, before `main` was merged in (section 2 says which ran again after it):
+Test file results on `763ae2e23`, before it went to `main` (section 2 says which ran again):
 
 | Test file | Result | Same failures as the original |
 |---|---|---|
@@ -352,7 +377,7 @@ stores. The reducer decides which calls may store into an object (`parameter_may
 
 ### Wrong answers known and not repaired
 
-All four give the same number of wrong answers at `618cfe89a`, so this branch did not cause them.
+All four give the same number of wrong answers at `618cfe89a`, so this work did not cause them.
 
 | Probe | Wrong | What |
 |---|---|---|
@@ -371,11 +396,11 @@ All four give the same number of wrong answers at `618cfe89a`, so this branch di
 - One object given to two parameters of a call.
 - A dataclass with a base class, `__post_init__`, decorator arguments, or a default that is not a literal.
 - `float32` slots.
-- Reading a returned dict by a string key (`missing_source_value_class`).
+- Reading a returned dict by a string key, in the shapes section 3 lists as refused.
 
 ### The 12 rows, and what unblocks them
 
-The row list is the rows session's, run today (`ROWS.md` on `python-rows-compiled`). The counts below come **from reading
+The row list is the rows session's, run on 2026-12-25 (`tools\python_rows\ROWS.md` on `main`). The counts below come **from reading
 the rows' source and that session's stops, not from a compile**. A row usually has several stops, one behind another, so
 **no single repair below is known to make a whole row compile**. The dyno cell is a 13th row, not in that list of 12.
 
@@ -387,7 +412,7 @@ the rows' source and that session's stops, not from a compile**. A row usually h
 | 4 | A returned dict read by string key (part of O1) | 5: the three cycles (`ch["dt"]` from `kp.unpack`), the freight row (`supply["pressure_pa"]`), `exchange` | not shown; the freight row's first stop is an object field |
 | 5 | A slice beside a number, returned from a called function | 3: the three cycles, inside `kp.unpack`, held in a list and a dict | no |
 | 6 | numpy `tobytes` (O8) | 3: `stage`, `sample`, `three_phase_plant`; also the dyno cell | not shown for any |
-| 7 | Two descriptions of the class field `_node_conditions` | 1: `three_phase_plant` uses the same `EngineCycleSim` class; also the dyno cell | **yes, for the dyno cell** |
+| 7 | Two descriptions of the class field `_node_conditions` (repair on `main`, unfinished) | 1: `three_phase_plant` uses the same `EngineCycleSim` class; also the dyno cell | **yes, for the dyno cell, before the repair** |
 | 8 | A row's own `bytearray` beside a second result | 1: `stage` (`_into`, which returns `bytes(out)`) | the near relation "bytes snapshot before its authored return requires independent storage" is |
 | 9 | A slice of bytes returned from the row itself | 0 found | no |
 | 10 | A parameter marked `int` given a uint8 port | 0: no row function read marks its parameters | no |
@@ -400,7 +425,7 @@ Each remaining row's first stop:
 | `fab_chips.printer_wifi_frame` with bytes | final check refuses 3 findings on the bytes argument |
 | `fab_chips.fabricator_pickup_row` | `incoming.files` read after a call that may store into it (`record_stored_by_call`) |
 | `_nodus_studio_sampled_visibility.sample` | loop exit state has no ingested control ownership (`_fold_callsite_structural_values`) |
-| `freight_lift_control.step` | GetAttr value 67 has no class. That run used the code before this branch |
+| `freight_lift_control.step` | GetAttr value 67 has no class. That run used the code before this work |
 | `office_printer.print_packet` | no call record reaches `order` of `print_single_sheet(*packet)` |
 | `_nodus_slime_stage.stage` | bytes snapshot before its return needs independent storage |
 | `speaktome_bridge.exchange` | `_dispatch` returns different collections |
@@ -409,7 +434,7 @@ Each remaining row's first stop:
 `sample`, `fabricator_pickup_row` and `exchange` read this PC's disk or call a live service, so they cannot run on another
 machine even when they compile. That lowers their worth.
 
-The exact dyno cell stop, after 44 s:
+The exact dyno cell stop, after 44 s, before the repair:
 
 ```
 ValueError: class_field_declaration disagreement for ('engine_cycle_sim', 'EngineCycleSim', '_node_conditions'):
@@ -418,35 +443,31 @@ recorded annotation='dict', proposed annotation=''
 
 `engine_toy/engine_cycle_sim.py` declares it at line 905 with a type (`self._node_conditions: dict = {}`) and assigns it
 at 1572 (in a tuple) and 2578 without one. The rule is in `_class_schema_from_ast`,
-`src/transmogrifier/graph/graph_express2.py`, near lines 2214 to 2260. It accepts a view of the class without the type
-only when that view's statements are a strict part of the recorded ones.
+`src/transmogrifier/graph/graph_express2.py`, near lines 2214 to 2260. It accepted a view of the class without the type
+only when that view's statements were a strict part of the recorded ones; repair B above changes that.
 
 ## 6. Next steps, in order
 
-1. **First, finish the check of `c0485bdd0`** (or of `main`, once it holds it): `test_row_dataclass_state` (39 min), then the other eight
-   test files named in section 2, then the check set. Merging is the coordinator's.
-2. **Read a dict by a string key.** Start from `unfinished-returned-dict\returned-dict.patch`. What it found:
-   - A local dict of floats was refused because the lookup wrote a whole-number 0 for an absent key into a float column
-     (`lower_table_lookup`, `ir_sequence_tables.py`). An earlier version of this document blamed the key column; that was
-     wrong.
-   - A returned dict reached the caller with its class only: no table, no row type and no room for rows. The patch gives it
-     what a returned list already gets (`_returned_mapping_ids`, `_settle_linked_dynamic_sequences`).
-   - Still refused with the patch: `h_mixed`, a dict of floats and one bool, as the freight row's `HydraulicPowerUnit.step`
-     returns. The final check finds the caller's key column without a type; probably because the values have no single class.
-   - Still refused, and older than this branch: parameters without types that hold floats (`d_free`). The same program with a
-     list (`g_list_float`) is refused at `618cfe89a` too.
-   - Next: settle a value class for mixed float and bool values, run the rest of `gcases.py` (`h_...`), then
-     `L_method_dict_result` and `M_factory_method_dict`, add tests, and run the check set and the test files.
+1. **Find out what `main` does now.** Check that both repairs are there (section 3), and that the class-field test file is the one without marks. Then
+   run, one at a time: the `g_...`, `h_...`, `d_...`, `L_method_dict_result` and `M_factory_method_dict` programs;
+   `tests/test_two_partition_field_declaration_views.py`, `tests/test_partition_field_declaration_view.py` and
+   `tests/test_class_record_identity.py`; the 16 test files of section 4 with `names.sh`; the check set, compared with
+   `sweep-2026-12-25.txt`. Also `tests/test_sequence_contract_concordance.py` and `tests/test_tuple_key_native_gap.py`, which call a
+   function repair A changed; how they stood before is not recorded. A program that was right or refused and is now wrong
+   comes before everything else: repair it, or refuse it by name.
+2. **Finish reading a returned dict.** Repair or refuse whatever step 1 shows, then:
+   - Mixed float and bool values (`h_mixed`). The caller's table has no column types, probably because the values have no single class
+     (`linked_mapping_row_dtypes` and `component_element` in `_settle_linked_dynamic_sequences`). Python's bool must still read
+     back as a bool.
+   - Parameters without types that hold floats (`d_free`). Older than this work: the same program with a list (`g_list_float`) is refused at
+     `618cfe89a` too.
+   - Then `L_method_dict_result` and `M_factory_method_dict`. Add tests beside the others in `test_row_dataclass_state.py`.
+   - Learned on the way: a local dict of floats was refused because the lookup wrote a whole-number 0 for an absent key into a float
+     column (`lower_table_lookup`), not because of its key column, as an earlier version of this document said.
 3. **The freight row.** Run `row_freight.py` (section 4). Record the new first stop. It is the row nearest to what this
-   branch repairs.
-4. **The `_node_conditions` rule.** Written, not committed: `unfinished-class-field-views\`. The rule: an assignment without a
-   type states no type, so it cannot contradict another view of the same class, meaning one whose `class` statement stands at
-   the same place in its module. Two different types still disagree, and so does a class of that name written elsewhere. The test
-   file is the rows session's (`584fa5445`, branch `claude/class-field-two-views`) without its six expected-failure marks,
-   plus one test. `main` holds the file with its marks since `d2e8c316d`; the repair is not in `c0485bdd0`, so take the marks
-   off when you apply it. Apply it, run `tests/test_two_partition_field_declaration_views.py`,
-   `tests/test_partition_field_declaration_view.py` (one failure already on `main`, at line 55),
-   `tests/test_class_record_identity.py` and the check set, then compile the dyno cell.
+   work repairs.
+4. **The dyno cell** belongs to the lane `chip-rows-turing`. Tell it when repair B is on `main`. Its document says that a new try needs the
+   owner's yes, and that `np.frombuffer` is the next stop to expect, so do O5 to O8 first.
 5. **Bytes as words, O5 to O8.** Entries in `PYTHON_IDENTITY_PROGRAMS`
    (`src/transmogrifier/graph/python_identity_programs.py`, near 123), with `bitcast` (near 182, today only 32-bit pairs)
    widened to 64-bit pairs; see `src/common/tensors/abstraction_methods/bit_reinterpretation.py`. Settle O22 first, since
@@ -473,15 +494,16 @@ What the owner approved for this task, on 2026-12-24 with "all your picks" (from
 - The test that pins the dataclass refusal "**may be replaced by tests of the new behaviour, after the owner has seen the
   conflict**". The main session acknowledged four replacements on 2026-12-25 and wrote: "This is my decision, not a new
   word from the owner." The main session said it will tell the owner about these four.
-- Editing `src/common/tensors/topological_reducer.py` on this branch: yes (main session's assignment).
+- Editing `src/common/tensors/topological_reducer.py`: yes (main session's assignment).
 - Small Turing compiles for this work: yes (stated in the brief).
+- Putting both unfinished repairs on `main` as they are: yes (section 1b).
 
 Still needs asking: any push, any deletion (for example the 1.3 GB of test logs), and any change to a refusal beyond the
 four.
 
 ## 8. Still running
 
-Nothing. No remote job, server or timer was started.
+Nothing. No remote job, server or timer was started, and this session does not continue.
 
 ## 9. First message
 
@@ -489,11 +511,11 @@ Nothing. No remote job, server or timer was started.
 You are taking over the task "compiler-row-gaps": make the Turing Python compiler accept Nodus's Python rows.
 Read first: F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\00-coordinator.md, then
 F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\compiler-row-gaps.md, then turing\AGENTS.md.
-Open your own checkout: checkout_open, repository Turing, branch codex/row-compiler-gaps. Then checkout_merge into it
-from claude/row-compiler-gaps. Check that its log holds the commits of section 2 of the document. Work only there.
-The branch must contain c0485bdd0. Two unfinished repairs are saved as patches; section 3 says how far each was checked.
-Our folder, F:\nogodsnomasters\srv\state\content\checkouts\17\turing\claude__row-compiler-gaps, holds
-nothing uncommitted; do not work in it. Then take section 6 from the first step not yet done.
+Open your own checkout: checkout_open, repository Turing, branch codex/row-compiler-gaps. It starts from main, and main
+holds all the work; its log must show c0485bdd0. The tools and saved files are in saved-scratch\compiler-row-gaps
+beside the document. You need nothing else: the branches, folders and notes named in the quoted messages are history.
+Two repairs on main are unfinished: reading a returned dict by key, and two views of one class field. Section 3 says what
+each still gets wrong. Start with section 6, step 1: find out what main does now, before you build on it.
 Rules: the only compile entry is src.compiler.fortran_c_shell.lower_ast_source_to_ssa; never the interpreter lane; never
 change a row's Python to get around a refusal; one compile at a time, two minutes at most; no push, no merge into
 main, no deletion. A refusal is better than a wrong answer: after every change compare results with Python.

@@ -1,0 +1,4 @@
+an order whole 1172 bytes, cut to level 1 636 bytes
+near: alone 18.03 ms, each 0.00 ms; far: alone 245.71 ms, each 245.71 ms
+tensors alive 0 before, 0 after
+library_levels_test: 0 failures

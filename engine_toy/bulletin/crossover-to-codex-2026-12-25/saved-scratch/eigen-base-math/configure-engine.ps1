@@ -1,9 +1,11 @@
-# Configures the eigen-base-math checkout in its own tree. Same settings as the timing checkout's build.
+# Configures a Nodus checkout in a build tree of its own: -Source <checkout> -Work <scratch folder>, both with /.
+param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Work)
 $ErrorActionPreference = 'Stop'
-$src = 'F:/nogodsnomasters/srv/state/content/checkouts/17/nodus/claude__eigen-engine'
-$out = 'F:/scratch/nodus-eigen/build-engine'
+$src = $Source
+$out = "$Work/build-engine"
 $game = 'C:/dev/Powershell/studio-game'; $main = 'C:/dev/Powershell/nodus'
-$env:TMP = $env:TEMP = 'F:\scratch\nodus-eigen\tmp'
+New-Item -ItemType Directory -Force "$Work/tmp" | Out-Null
+$env:TMP = $env:TEMP = "$Work/tmp"
 cmake -S $src -B $out -G 'Visual Studio 17 2022' -A x64 `
   "-DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake" "-DVCPKG_TARGET_TRIPLET=x64-windows" `
   "-DVCPKG_INSTALLED_DIR=$game/inputs/vcpkg" "-DVCPKG_MANIFEST_INSTALL=OFF" "-DCMAKE_PREFIX_PATH=$game/inputs/vcpkg/x64-windows" `

@@ -1,0 +1,6 @@
+# Syntax check with g++ under WSL: MSYS_NO_PATHCONV=1 wsl.exe -e bash <this file> /mnt/f/<checkout> /mnt/f/<folder for the logs>
+N=$1; T=$N/module_library/source/tools; H=$T/house; O=$2; mkdir -p $O
+I="-I$N -I$N/include -I$T -I$H -I$N/src -I$N/tools/house_build -isystem /mnt/f/nogodsnomasters/fftfree/build/_deps/eigen-src"
+one() { local n=$(basename $1); if timeout 400 g++ -std=c++20 -fsyntax-only -w -DSTUDIO_MACHINE_ROW -DNODUS_REPO_ROOT='"/x"' $I $1 > $O/$n.log 2>&1; then echo "ok   $n"; else echo "FAIL $n"; grep -m3 'error' $O/$n.log; fi; }
+export -f one; export N T H O I
+printf "%s\n" $H/pixel_hold.cpp $H/card_asker.cpp $N/tests/rear_rocker_rows_test.cpp $N/tools/house_build/house_build.cpp $N/tools/house_build/build_power.cpp $N/tools/house_build/build_compute.cpp $N/tools/house_build/build_timing.cpp $N/tools/house_build/build_walk.cpp $N/tools/house_build/build_fabricators.cpp $N/tools/house_build/build_cables.cpp $H/house_map.cpp $H/wall_press.cpp $H/pond_ground.cpp $H/inventory.cpp $H/hotbar.cpp $H/carried_view.cpp $N/tests/carried_view_test.cpp $N/tools/house_build/build_offices.cpp $N/tools/house_build/build_objects.cpp $N/tests/hotbar_test.cpp $N/tests/house_use_test.cpp $N/tests/pond_ground_dig_test.cpp | xargs -P 2 -I{} bash -c "one {}"

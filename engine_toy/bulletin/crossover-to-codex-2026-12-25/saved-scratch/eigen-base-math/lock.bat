@@ -1,7 +1,11 @@
 @call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul 2>nul
-set S=F:\nogodsnomasters\srv\state\content\checkouts\17\nodus\claude__eigen-engine
-set W=F:\scratch\nodus-eigen
+if not defined NODUS_SRC (echo set NODUS_SRC to a Nodus checkout and NODUS_WORK to a scratch folder & exit /b 1)
+if not defined NODUS_WORK (echo set NODUS_WORK to a scratch folder & exit /b 1)
+if not exist %NODUS_WORK%\tmp mkdir %NODUS_WORK%\tmp
+set S=%NODUS_SRC%
+set W=%NODUS_WORK%
 set TMP=%W%\tmp
+if not exist %W%\v-lock mkdir %W%\v-lock
 cl /nologo /std:c++20 /O2 /Ob2 /EHsc /MD /DWIN32 /D_WINDOWS /DNDEBUG /DNOMINMAX /c /GS /fp:precise /openmp /D_WINDLL /I%S%\include /I%S%\src /I%S%\src\common\tensors\abstraction %W%\lock-src\in_memory_backend.cpp /Fo%W%\v-lock\
 if errorlevel 1 exit /b 1
 cd /d %W%\build-engine\nodus_tensor_core.dir\Release

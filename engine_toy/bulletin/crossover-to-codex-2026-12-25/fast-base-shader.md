@@ -1,14 +1,16 @@
 # fast-base-shader: crossover to Codex (2026-12-25, evening)
 
 Read `00-coordinator.md` first. Items marked **checked today** were looked at on 2026-12-25 in the evening.
-Items marked **remembered** come from my notes and were not checked again.
+Items marked **remembered** come from notes and were not checked again. The Claude session that wrote this has stopped and
+keeps nothing. This page, the folder `saved-scratch/fast-base-shader` beside it and the default branches are the whole job.
+"I" and "me" below are that session.
 
 **In one paragraph.** The house can draw a feed with three shaders: Studio (Marble Studio Phong, for photographs), Base
 (fast) and Cartoon. A switch on the Phong machine picks one, and its fourth position, Auto, goes to Base when frames get
 slow. All of that is merged, pushed, built, laid and present in the running house. **Measured today with the house's own
 package on the RTX 3060, in a test program: Studio takes 38 to 141 ms a frame, Base and Cartoon about 5 ms.** What is
 missing is the running house: nobody has turned the switch there and recorded what happened. That is the first thing to
-do. The new faceplate is not owed any more: it is on the machine in the running house. My last commit, nodus `413e4dd`,
+do. The new faceplate is not owed any more: it is on the machine in the running house. The last commit, nodus `413e4dd`,
 which stops a 1.65 second freeze, is merged (`9aa4544`). When this was written it was not yet built into the running
 house, and **nothing of it was ever looked at in the game** (section 6, step 1).
 
@@ -30,7 +32,7 @@ house, and **nothing of it was ever looked at in the game** (section 6, step 1).
 | 12-24, to me | "check timings and see how much AA we can get on the cell shaded before it's not faster anymore" |
 | 12-24, to me | "well, profiling aside, we should be able to fix all of these options and settings into the phong machine at which point they should work in general, I think" |
 | 12-24 12:57, to me | "if you could find a way to wire up the layers of the marble studio shader, so we can easily flip through it's options or even use them on these other shaders, like DoF which I'm not sure we've enabled at all yet properly or if we just use a fixed f22 or something" |
-| 12-24 13:24, to me | "Start in checkouts" |
+| 12-24 13:24, to me | "Start in checkouts" (work in a checkout, not in the main folders) |
 | 12-24, to me | "oh, check with your parent, it might be our job to make sure nodus can swap GL for the llvm cpu build you know? so that any time we want to place GL content somewhere that has no GPU it's automatically handled right. some of that or all of that might be done by the parent. coordinate as you finish with them for them to take on your work to their work" |
 | 12-24 13:51, to me | "your parent is running the show coordinate final landing and cleanup with them" |
 | 12-24, to me | "I would like a little bit of bombastic out of scale shade dots, just also properly sized ones, it's like leopard print, in fact if you know how to make procedural animal patterns, I'd love to be able to use any mix of them for assigning to the shading of cells" |
@@ -86,7 +88,7 @@ The main session added: per lane; every lane starts on Studio; a hold after each
 | Ink after the lens; cartoon sky | Merged, in the house; seen right on the web page, never in the game |
 | Screens on the cheapest shader | Half done. `live_screen_linear` draws them all; the one-fetch `live_screen_copy.frag.glsl` is packaged and never loaded; no hand-made faster one exists |
 | Key-lamp glow, map monitor and roster, wall projector's picture, screens under a lens | Written and merged; **never seen**, not even in a test picture |
-| Depth of field | It was real, not a fixed f/22, and showed only with the finder open. The finder now has 24/35/50/85/135 mm and f/1.4 to f/11 |
+| Depth of field | It was real, not a fixed f/22, and showed only with the finder open. The finder now has 24/35/50/85/135 mm, open to f/1.4 at 35 and 85 mm and to f/2.8 at the others, and down to f/11 |
 | Finder: V opens and leaves; wheel lens; `[ ]` focus; `, .` iris | Merged, in the house. `camera_guidance_test` and `house_use_test` exit 0 (**run today**). Not played by me |
 | Focus stops 2.7 and 3.5 m | Merged (workspace `e8bf968`), in the running package's table: 5 x 7 x 7 x 4 (**checked today**) |
 | Web live page: three shaders, follows the house's switch, sky, screens, lamp shadows, finder with blur | Merged and served. I checked it against a scratch server, not the public page. The main session has since played the camera part in a browser |
@@ -102,21 +104,18 @@ The main session added: per lane; every lane starts on Studio; a hold after each
 
 ## 3. Where things are
 
-**All four branches are merged, and there are no uncommitted files in my checkouts. (checked today)** Everything was
-pushed except nodus `413e4dd` (merged as `9aa4544`), which the coordinator was about to build and push. It touches
-`phong_raster.cpp` and `tests/phong_raster_test.cpp`, and needs a build and a restart, no lay and no Turing compile.
+**Everything is on the default branches of four repositories. No other branch, checkout or patch is needed.** To work,
+open `codex/fast-base-shader` in the repository you change, as the coordinator's page says; it starts from the default
+branch.
 
-| Repository | Default branch today | My last commits | My checkout |
-|---|---|---|---|
-| nodus | `claude/next-lay-together` `5321a62` | `413e4dd` | `F:\nogodsnomasters\srv\state\content\checkouts\17\nodus\claude__phong-shader-selector` |
-| turing | `main` `503a33d88` | `0c6c8e1` | the same with `turing` |
-| workspace | `claude/next-lay-together` `8e52d6e` | `dbf2267`, `e8bf968` | the same with `workspace` |
-| spectral-analyzer | `nogodsnomasters` `efd7109` | `efd7109` | the same with `spectral-analyzer` |
+| Repository | Main folder | The lane's last commits, all on the default branch |
+|---|---|---|
+| nodus | `F:\nogodsnomasters\nodus` | `872a5ba` finder, `413e4dd` live lamp shadows |
+| turing | `F:\nogodsnomasters\turing` | `149991bfd`, `0c6c8e1` the web live page |
+| workspace | `F:\nogodsnomasters` | `f1bdfb5` faceplate, `dbf2267` and `e8bf968` camera |
+| spectral-analyzer | `F:\nogodsnomasters\spectral-analyzer` | `cbac23c`, `efd7109` the shaders |
 
-The spectral-analyzer branch tip `3073878` and `efd7109` on the main line have the same parent (`cbac23c`) and exactly the
-same files. `3073878` holds nothing that `efd7109` does not; do not merge it.
-
-Branch `claude/phong-shader-selector` in each.
+`413e4dd` needs a build and a restart to reach the house, no lay and no Turing compile.
 
 **The files that matter**
 
@@ -132,18 +131,24 @@ Branch `claude/phong-shader-selector` in each.
 | `nodus/module_library/source/tools/house/camera_rack.cpp` | finder and lens |
 | `turing/examples/meowdoku/web/studio_live_shaders.js`, `studio_phong_preview_worker.js`; `nodus/tools/house_remote.py`, `.html` | the web live page |
 
-**Notes and scratch**
+**In `saved-scratch/fast-base-shader`, beside this page**
 
-- `C:\Users\alber\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_afc28e71-cc47-45c3-a941-aa4be2605b41\`
-  - `live-fast-shader-findings-2026-12-24.md`: everything, round by round
-  - `live-shader-running-house-checklist-2026-12-24.md`: what to look at in the house and the passing numbers. **Use it**
-  - `live_base\`: early drafts, pictures, the browser bench, `view.py` (draws a view and makes a PNG)
-  - `phong-round*.patch`, `phong-auto-lanes*.patch`: all applied long ago. Do not apply them
-- `C:\Users\alber\AppData\Local\Temp\claude\s\261988170295\scratchpad\`: my scratch. Nothing in it is needed.
-- Earlier report with 42 numbered items: `F:\nogodsnomasters\engine_toy\bulletin\continuations-2026-12-24\fast-base-shader.md`.
-  Its "not done" list is out of date; section 2 above replaces it.
-- Site records: ticket `c17cbd2635054fef88ec9ed9af7b7962`, research case `b798af859d8d4673bea4524245912e78` (remembered).
-- My conversation: `C:\Users\alber\.claude\projects\F--nogodsnomasters\575b21d8-0a9c-48da-a05e-d7896bc7e569.jsonl`.
+| File | What |
+|---|---|
+| `running-house-checklist.md` | what to look at in the house, how to read the numbers, what passes. **Use it** |
+| `view.py`, `sheet.py` | draw one view of the house to a PNG; put several side by side |
+| `build-raster-test.cmd` | builds the raster test alone in `F:\scratch\raster-test`, about 30 seconds |
+| `check_faceplate.py` | makes the Phong machine and lists its controls, wiring and overlaps |
+| `check_lens_table.py` | the Player Camera's lens table as a package would get it |
+| `pictures/` | the three shaders, animal marks, lamp shadows, and the machine's front from the live house |
+| `findings-history.md` | the lane's notes, round by round. History: where it differs from this page, this page is right |
+| `fragment-to-compute-later.md` | the owner's idea for later. Not to be started unasked |
+
+All five scripts were run today from this folder against the main folders and worked. They write to `F:\scratch` only.
+
+Elsewhere in the workspace repository: `engine_toy/bulletin/continuations-2026-12-24/fast-base-shader.md`, an earlier
+report with 42 numbered items. Its "not done" list is out of date; section 2 above replaces it. On the SpeakToMe site
+(remembered): ticket `c17cbd2635054fef88ec9ed9af7b7962`, research case `b798af859d8d4673bea4524245912e78`.
 
 ---
 
@@ -173,15 +178,15 @@ few seconds, so not while people play:
 
 Shader 0 Studio, 1 Base, 2 Cartoon. The printed time **includes loading the house**, so it is not a frame time.
 Studio's file holds light and needs a tone curve to be looked at; Base and Cartoon hold finished colours.
-`live_base\view.py` in the notes does both.
+`saved-scratch/fast-base-shader/view.py` does both.
 
 **Try a shader edit with no build:** copy the package folder to `F:\scratch`, edit the copy's `live_*.glsl`, run the test
 on the copy. If it is right, make the edit in `spectral-analyzer/csrc/shaders/`.
 
-**Building.** The coordinator builds `build-next`. The modal-worker lane was allowed to compile the raster test alone
-into `F:\scratch`, linking read-only against `build-next\Release`. I did the same: `F:\scratch\fast-base-shader\build.cmd`,
-under 30 seconds, prints `built`. Change its path lines to your own. Run the program with `studio-game\build-next\Release`
-on the PATH.
+**Building.** The coordinator builds `build-next`. To try a renderer change yourself, build the raster test alone:
+`saved-scratch\fast-base-shader\build-raster-test.cmd <your nodus checkout>`, from a command prompt (without a folder it
+takes the main one). About 30 seconds, prints `built`, reads `build-next\Release` and never writes there. Run
+`F:\scratch\raster-test\phong_raster_test.exe` with `studio-game\build-next\Release` on the PATH.
 
 **Time the shaders and check the live shadows** (new in `413e4dd`; 45 s with the card at 100%, which the house shares):
 
@@ -192,9 +197,14 @@ phong_raster_test.exe F:/nogodsnomasters/studio-game/lit-full-house/game none --
 
 Good: eight `ok` lines, six lines of times, exit code 0.
 
-**Checking the faceplate** without a lay, from the workspace folder's `engine_toy`:
-`PYTHONPATH=C:/dev/Powershell/turing`, then call `house_compute.phong_renderer()` and `house_compute.compute_rack()`.
-Expect 10 front controls plus the power switch.
+**Checking the faceplate** without a lay, in PowerShell:
+
+```powershell
+$env:PYTHONPATH="C:/dev/Powershell/engine_toy;C:/dev/Powershell/turing"; python -B check_faceplate.py
+```
+
+Good (today): 11 controls with the power switch, 10 connectors, 10 traces, version 2, and only `front_panel` and `wrapper`
+overlapping a control. For your own checkouts put their folders in PYTHONPATH instead.
 
 **What needs what**
 
@@ -284,7 +294,7 @@ know the picture's size, where the player stood, or what else used the card.
 The main session found on Oracle: Mesa 25.2 with llvmpipe (GL on the processor), and Nodus has
 `include/opengl_egl_context_owner.h`. No GL row was run there. Keep to core GL 4.30 and do not add Vulkan cables.
 Turning the drawing into compute kernels is noted for later by the owner, "do not start unasked"
-(`fragment-to-compute-later.md` in the notes folder).
+(`saved-scratch/fast-base-shader/fragment-to-compute-later.md`).
 
 ---
 
@@ -301,7 +311,7 @@ Turning the drawing into compute kernels is noted for later by the owner, "do no
    subject now also counts as something that casts, which the kept photograph shadows did not notice before; that last
    point has no test of its own.
 2. **Measure and look in the running house.** Ask the coordinator for a start with `NODUS_VIDEO_PROFILE=1` when nobody
-   plays. Follow the checklist in the notes folder, sections 1 to 5b. Its list of commits "to be laid" is history.
+   plays. Follow `saved-scratch/fast-base-shader/running-house-checklist.md`.
    Order of value: SHADER through its four positions; Auto tripping and returning; SHADOWS FULL under Base; LAMP BOUNCE;
    the cartoon outdoors with the finder open at 85 mm f/1.4; screens; wall projector; key lamps.
 3. **Spread Studio's lamp shadows over several frames** after something moved, as Base already does (`live_lamp_shadows`,
@@ -338,8 +348,9 @@ any other change to the public page.
 
 ## 8. Still running
 
-Nothing of mine. Left on disk: `F:\scratch\fast-base-shader` (22 MB, a test build; may be deleted with the owner's OK). No process, no test, no remote job, no open browser tab, no preview server.
-The house (`frontend_shell.exe`, process 648) and gateway (`house_remote.py`, process 40332) are the coordinator's.
+Nothing from this lane: no process, test, remote job, browser tab or preview server. On disk, to be deleted with the
+owner's OK: `F:\scratch\fast-base-shader`, `F:\scratch\raster-test` and `F:\scratch\shader-views` (test builds and one
+picture, all made again by the scripts above). The house and its gateway are the coordinator's.
 
 ## 9. First message
 
@@ -352,7 +363,7 @@ The house (`frontend_shell.exe`, process 648) and gateway (`house_remote.py`, pr
 > Base takes about 5 ms a frame where Studio takes 38 to 141. Nobody has used the switch in the running house.
 >
 > Start with section 6: steps 1 and 2, the look in the running house, which needs the
-> owner's yes to a restart with timing on. Take the branch over as section 3 of the coordinator's page
-> says (`codex/fast-base-shader`, then merge `claude/phong-shader-selector` into it). Do not build in `build-next`, push,
+> owner's yes to a restart with timing on. Before you change code, open the branch `codex/fast-base-shader` as the
+> coordinator's page says; it starts from the default branch, which holds everything. Do not build in `build-next`, push,
 > merge into a default branch, lay, restart the house or delete anything without asking. The game's own shader is what
 > counts, not the web page. Report in plain words what is measured, built, or only proposed.

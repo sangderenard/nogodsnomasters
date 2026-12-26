@@ -1,0 +1,61 @@
+=== three_phase_plant 12:56:02
+generator_engine_chip.three_phase_plant.bytes native: limit 240.3 s not finished in 240 s
+generator_engine_chip.three_phase_plant.bytes leaving: limit 240.4 s not finished in 240 s
+generator_engine_chip.three_phase_plant.bytes direct: stop 25.5 s ValueError: region value 24 has no settled dtype in the region's value records: function='generator_engine_chip_row__three_phase_plant__specialized_9312919d29a4' scope=("lexical_reads:('generator_engine_chip', 'three_phase_plant')|fork", 4) region='region_0' captures=(23,) occurrences=(('Indexed', (24,), (23, 8)),) recorded=(8,)
+=== sheet_cycle 13:04:30
+fab_chips.sheet_cycle.bytes native: stop 78.9 s ValueError: function 'run_tape' returns different collections in return slot 0 (values (103, 144)); a returned collection is one storage, and only lists born in the function are copied into the one result
+fab_chips.sheet_cycle.bytes leaving: stop 58.2 s ValueError: function 'run_tape' returns different collections in return slot 0 (values (105, 146)); a returned collection is one storage, and only lists born in the function are copied into the one result
+fab_chips.sheet_cycle.bytes direct: stop 38.3 s ValueError: value 119 (Indexed in function 'sheet_cycle') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+=== sheet_cutter_cycle 13:07:28
+fab_chips.sheet_cutter_cycle.bytes native: stop 109.0 s ValueError: function 'run_tape' returns different collections in return slot 0 (values (103, 144)); a returned collection is one storage, and only lists born in the function are copied into the one result
+fab_chips.sheet_cutter_cycle.bytes leaving: stop 90.5 s ValueError: function 'run_tape' returns different collections in return slot 0 (values (105, 146)); a returned collection is one storage, and only lists born in the function are copied into the one result
+fab_chips.sheet_cutter_cycle.bytes direct: stop 22.6 s ConcordanceRefusal: final concordance refused 12 finding(s):
+fab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 0: accounting.native_type_tag_value_id=2305843010213693977 names no value of this function
+fab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 13: accounting.native_type_tag_value_id=2305843010213693983 names no value of this function
+fab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 2: accounting.native_type_tag_value_id=2305843010213693986 names no value of this function
+fab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 15: accounting.native_type_tag_value_id=2305843010213693971 names no value of this function
+fab_chips_row__sheet_cutter_cycle__specialized_80d0f5ce89de value 5: accounting.native_type_tag_value_id=2305843010213693974 names no value of this functi
+=== printer_cycle 13:11:13
+fab_chips.printer_cycle.bytes native: stop 120.2 s ValueError: function 'run_tape' returns different collections in return slot 0 (values (103, 144)); a returned collection is one storage, and only lists born in the function are copied into the one result
+fab_chips.printer_cycle.bytes leaving: stop 102.7 s ValueError: function 'run_tape' returns different collections in return slot 0 (values (105, 146)); a returned collection is one storage, and only lists born in the function are copied into the one result
+fab_chips.printer_cycle.bytes direct: stop 25.8 s ValueError: region value 3 (input 'cost' in function 'printer_cycle') has no settled dtype in the tensor, specialization, node, descriptor, planned scalar types, its operands, its call actuals or domain
+=== sampled_visibility 13:15:24
+_nodus_studio_sampled_visibility.sample.bytes native: stop 87.5 s ValueError: loop exit state has no ingested control ownership
+_nodus_studio_sampled_visibility.sample.bytes leaving: stop 23.7 s ValueError: value 23 (constant '_scene' in function 'sample') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+_nodus_studio_sampled_visibility.sample.bytes direct: stop 23.5 s ValueError: value 23 (constant '_scene' in function 'sample') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+=== fabricator_pickup_row 13:17:42
+fab_chips.fabricator_pickup_row.bytes native: stop 75.7 s ValueError: local record field read after a call that may store into it has no reloaded value: incoming.files at line 155 (record_stored_by_call)
+fab_chips.fabricator_pickup_row.bytes leaving: stop 93.1 s ConcordanceRefusal: bytes snapshot before its authored return requires independent storage
+fab_chips.fabricator_pickup_row.bytes direct: stop 56.4 s ValueError: region value 11 (Indexed in function 'pack') has no settled dtype in the tensor, specialization, node, descriptor, planned scalar types, its operands, its call actuals or domain
+=== speaktome_bridge 13:21:31
+speaktome_bridge.exchange.bytes native: stop 185.1 s ValueError: function '_dispatch' returns different collections in return slot 0 (values (37, 96, 131)); a returned collection is one storage, and only lists born in the function are copied into the one result
+speaktome_bridge.exchange.bytes leaving: stop 72.5 s ValueError: function '_dispatch' returns different collections in return slot 0 (values (37, 96, 131)); a returned collection is one storage, and only lists born in the function are copied into the one result
+speaktome_bridge.exchange.bytes direct: stop 31.3 s ConcordanceRefusal: post ssa_block_geometry ('speaktome_bridge_row__exchange__specialized_2daccc2cb882@control:0', 'speaktome_bridge_row__exchange__specialized_2daccc2cb882', 'if_merge.4'): REVISE without a changed source; every Derived cell is stamped at or before the row's previous revision (40336) and the cell set is the previous revision's; previous_geometry=((('Phi', (61, 90), 100, ('if_true.4', 'if_false.4')), ('Store', (2305843010213694416, 2305843010213693994), None, ()), ('Call', (61, 2305843010213693993, 2305843010213693994, 2305843010213693995, 2305843010213693996, 41, 59), None, ()), ('GetElementPtr', (2305843010213693996, 2305843010213694457), 2305843010213694458, ()), ('Load', (2305843010213694458,), 2305843010213694459, ()), ('Eq', (2305843010213694459, 2305843010213694461), 2305843010213694460, ()), ('CondBr', (230584301
+=== energy 13:26:23
+energy_strategy.strategy native: built 38.4 s 188928
+=== dt_policy 13:27:02
+_nodus_dt_policy.steer native: limit 243.7 s not finished in 240 s
+_nodus_dt_policy.steer leaving: stop 21.7 s ValueError: region value 26 has no settled dtype in the region's value records: function='nodus_dt_policy_row__steer__specialized_9235937ce5ca' scope=("lexical_reads:('_nodus_dt_policy', 'steer')|fork", 4) region='region_0' captures=(25,) occurrences=(('Indexed', (26,), (25, 12)),) recorded=(12,)
+_nodus_dt_policy.steer direct: stop 21.9 s ValueError: region value 26 has no settled dtype in the region's value records: function='nodus_dt_policy_row__steer__specialized_9235937ce5ca' scope=("lexical_reads:('_nodus_dt_policy', 'steer')|fork", 4) region='region_0' captures=(25,) occurrences=(('Indexed', (26,), (25, 12)),) recorded=(12,)
+=== print_packet 13:31:51
+office_printer.print_packet.bytes native: stop 33.3 s ValueError: region value 0 (input 'order' in function 'print_single_sheet') has no settled dtype in the tensor, specialization, node, descriptor, planned scalar types, its operands, its call actuals or domain; no call record reaches formal 'order' of 'print_single_sheet': an unannotated formal is typed by the classes its callers pass, and an entry's caller is its host, so lower the entry with the host's calls as root_calls
+office_printer.print_packet.bytes leaving: stop 30.8 s ValueError: region value 0 (input 'order' in function 'print_single_sheet') has no settled dtype in the tensor, specialization, node, descriptor, planned scalar types, its operands, its call actuals or domain; no call record reaches formal 'order' of 'print_single_sheet': an unannotated formal is typed by the classes its callers pass, and an entry's caller is its host, so lower the entry with the host's calls as root_calls
+office_printer.print_packet.bytes direct: stop 30.4 s ValueError: value 7 (Indexed in function 'print_packet') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+=== slime_stage 13:33:28
+_nodus_slime_stage.stage.bytes native: stop 27.1 s ConcordanceRefusal: bytes snapshot before its authored return requires independent storage
+_nodus_slime_stage.stage.bytes leaving: stop 27.9 s ConcordanceRefusal: bytes snapshot before its authored return requires independent storage
+_nodus_slime_stage.stage.bytes direct: stop 24.9 s ConcordanceRefusal: bytes snapshot before its authored return requires independent storage
+=== freight_lift 13:34:50
+freight_lift_control.step native: stop 83.0 s ValueError: value 67 (GetAttr in function 'step') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+freight_lift_control.step leaving: stop 62.6 s ValueError: value 114 (GetAttr in function 'step') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+freight_lift_control.step direct: stop 62.9 s ValueError: value 114 (GetAttr in function 'step') was consumed as a host scalar but class resolution returned missing_source_value_class and there is no planned scalar dtype
+=== wifi_printer 13:38:21
+fab_chips.printer_wifi_frame native: built 16.7 s 187392
+=== wifi_paper 13:38:39
+fab_chips.printer_wifi_frame.bytes native: stop 20.7 s ConcordanceRefusal: final concordance refused 3 finding(s):
+fab_chips_row__row value 2305843010213693952: dtype=int64 accounting_keys=['native_type_alternatives', 'native_type_tag_pending_call_result', 'native_type_tag_pending_for_value_id', 'native_type_tags']
+fab_chips_row__printer_wifi_frame__specialized_044d06b17f43 value 2305843010213693972: dtype=int64 accounting_keys=['native_value_union_alternative', 'native_value_union_parameter', 'native_value_union_source_id', 'program_abi_rank', 'program_abi_storage']
+fab_chips_row__printer_wifi_frame__specialized_044d06b17f43 value 2305843010213693973: dtype=int64 accounting_keys=['native_value_union_alternative', 'native_value_union_parameter', 'native_value_union_source_id', 'program_abi_rank', 'program_abi_storage']
+fab_chips.printer_wifi_frame.bytes leaving: none 4.1 s no call a call-out rule can name
+fab_chips.printer_wifi_frame.bytes direct: none 3.9 s no call a call-out rule can name
+ROWSDONE

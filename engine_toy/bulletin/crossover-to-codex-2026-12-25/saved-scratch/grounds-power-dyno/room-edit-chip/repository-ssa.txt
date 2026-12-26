@@ -1,0 +1,1060 @@
+; NODUS DIAGNOSTIC SSA V1 (repository-ssa.pkl is authoritative)
+; exports: room_edit_row__room_edit_row
+function binary_double(%t182:ptr, %t183:ptr, %t184:ptr, %t185:int32, %t186:int32)
+  entry:
+    %t187 = Const
+    %t197 = Const
+    Br
+    ; successors: loop.header
+  loop.header:
+    %t188 = Phi %t187 %t198
+    %t189 = Lt %t188 %t185
+    CondBr %t189
+    ; successors: loop.body, exit
+  loop.body:
+    %t190 = SExt %t188
+    %t191 = GetElementPtr %t182 %t190
+    %t192 = GetElementPtr %t183 %t190
+    %t193 = GetElementPtr %t184 %t190
+    %t194 = Load %t191
+    %t195 = Load %t192
+    %t196 = Call %t194 %t195 %t186
+    Store %t196 %t193
+    %t198 = Add %t188 %t197
+    Br
+    ; successors: loop.header
+  exit:
+    Ret
+function binary_scalar_double(%t199:ptr, %t200:float64, %t201:ptr, %t202:int32, %t203:int32, %t204:int32)
+  entry:
+    %t205 = Const
+    %t216 = Const
+    %t206 = Ne %t204 %t205
+    Br
+    ; successors: loop.header
+  loop.header:
+    %t207 = Phi %t205 %t217
+    %t208 = Lt %t207 %t202
+    CondBr %t208
+    ; successors: loop.body, exit
+  loop.body:
+    %t209 = SExt %t207
+    %t210 = GetElementPtr %t199 %t209
+    %t211 = GetElementPtr %t201 %t209
+    %t212 = Load %t210
+    %t213 = Select %t206 %t200 %t212
+    %t214 = Select %t206 %t212 %t200
+    %t215 = Call %t213 %t214 %t203
+    Store %t215 %t211
+    %t217 = Add %t207 %t216
+    Br
+    ; successors: loop.header
+  exit:
+    Ret
+function binary_value(%t68:float64, %t69:float64, %t70:int32)
+  entry:
+    %t71 = Const
+    %t72 = Const
+    %t73 = Const
+    %t74 = Const
+    %t75 = Const
+    %t76 = Const
+    %t77 = Const
+    %t78 = Const
+    %t79 = Const
+    %t80 = Const
+    %t81 = Const
+    %t82 = Const
+    %t83 = Const
+    %t84 = Const
+    %t85 = Const
+    %t86 = Const
+    %t87 = Const
+    %t88 = Const
+    %t89 = Const
+    %t90 = Const
+    %t91 = Const
+    %t92 = Const
+    %t93 = Const
+    %t94 = Const
+    %t136 = Const
+    %t145 = Const
+    %t156 = Const
+    %t157 = Eq %t70 %t71
+    CondBr %t157
+    ; successors: add, entry.switch.0
+  add:
+    %t95 = Add %t68 %t69
+    Ret %t95
+  sub:
+    %t96 = Sub %t68 %t69
+    Ret %t96
+  mul:
+    %t97 = Mul %t68 %t69
+    Ret %t97
+  div:
+    %t98 = Div %t68 %t69
+    Ret %t98
+  pow:
+    %t99 = Call %t68 %t69
+    Ret %t99
+  mod:
+    %t100 = Div %t68 %t69
+    %t101 = Call %t100
+    %t102 = Mul %t101 %t69
+    %t103 = Sub %t68 %t102
+    Ret %t103
+  floordiv:
+    %t104 = Div %t68 %t69
+    %t105 = Call %t104
+    Ret %t105
+  lt:
+    %t106 = Lt %t68 %t69
+    %t107 = UiToFp %t106
+    Ret %t107
+  le:
+    %t108 = Le %t68 %t69
+    %t109 = UiToFp %t108
+    Ret %t109
+  gt:
+    %t110 = Gt %t68 %t69
+    %t111 = UiToFp %t110
+    Ret %t111
+  ge:
+    %t112 = Ge %t68 %t69
+    %t113 = UiToFp %t112
+    Ret %t113
+  eq:
+    %t114 = Eq %t68 %t69
+    %t115 = UiToFp %t114
+    Ret %t115
+  ne:
+    %t116 = Ne %t68 %t69
+    %t117 = UiToFp %t116
+    Ret %t117
+  maximum:
+    %t118 = Gt %t68 %t69
+    %t119 = Select %t118 %t68 %t69
+    Ret %t119
+  minimum:
+    %t120 = Lt %t68 %t69
+    %t121 = Select %t120 %t68 %t69
+    Ret %t121
+  bitand:
+    %t122 = FpToSi %t68
+    %t123 = FpToSi %t69
+    %t124 = And %t122 %t123
+    %t125 = SiToFp %t124
+    Ret %t125
+  bitor:
+    %t126 = FpToSi %t68
+    %t127 = FpToSi %t69
+    %t128 = Or %t126 %t127
+    %t129 = SiToFp %t128
+    Ret %t129
+  bitxor:
+    %t130 = FpToSi %t68
+    %t131 = FpToSi %t69
+    %t132 = Xor %t130 %t131
+    %t133 = SiToFp %t132
+    Ret %t133
+  shl:
+    %t134 = FpToSi %t68
+    %t135 = FpToSi %t69
+    %t137 = And %t135 %t136
+    %t138 = Shl %t134 %t137
+    %t139 = SiToFp %t138
+    Ret %t139
+  shr:
+    %t140 = FpToSi %t68
+    %t141 = FpToSi %t69
+    %t142 = And %t141 %t136
+    %t143 = AShr %t140 %t142
+    %t144 = SiToFp %t143
+    Ret %t144
+  logical_and:
+    %t146 = Ne %t68 %t145
+    %t147 = Ne %t69 %t145
+    %t148 = And %t146 %t147
+    %t149 = UiToFp %t148
+    Ret %t149
+  logical_or:
+    %t150 = Ne %t68 %t145
+    %t151 = Ne %t69 %t145
+    %t152 = Or %t150 %t151
+    %t153 = UiToFp %t152
+    Ret %t153
+  atan2:
+    %t154 = Call %t68 %t69
+    Ret %t154
+  copysign:
+    %t155 = Call %t68 %t69
+    Ret %t155
+  invalid:
+    Ret %t156
+  entry.switch.0:
+    %t158 = Eq %t70 %t72
+    CondBr %t158
+    ; successors: sub, entry.switch.1
+  entry.switch.1:
+    %t159 = Eq %t70 %t73
+    CondBr %t159
+    ; successors: mul, entry.switch.2
+  entry.switch.2:
+    %t160 = Eq %t70 %t74
+    CondBr %t160
+    ; successors: div, entry.switch.3
+  entry.switch.3:
+    %t161 = Eq %t70 %t75
+    CondBr %t161
+    ; successors: pow, entry.switch.4
+  entry.switch.4:
+    %t162 = Eq %t70 %t76
+    CondBr %t162
+    ; successors: mod, entry.switch.5
+  entry.switch.5:
+    %t163 = Eq %t70 %t77
+    CondBr %t163
+    ; successors: floordiv, entry.switch.6
+  entry.switch.6:
+    %t164 = Eq %t70 %t78
+    CondBr %t164
+    ; successors: lt, entry.switch.7
+  entry.switch.7:
+    %t165 = Eq %t70 %t79
+    CondBr %t165
+    ; successors: le, entry.switch.8
+  entry.switch.8:
+    %t166 = Eq %t70 %t80
+    CondBr %t166
+    ; successors: gt, entry.switch.9
+  entry.switch.9:
+    %t167 = Eq %t70 %t81
+    CondBr %t167
+    ; successors: ge, entry.switch.10
+  entry.switch.10:
+    %t168 = Eq %t70 %t82
+    CondBr %t168
+    ; successors: eq, entry.switch.11
+  entry.switch.11:
+    %t169 = Eq %t70 %t83
+    CondBr %t169
+    ; successors: ne, entry.switch.12
+  entry.switch.12:
+    %t170 = Eq %t70 %t84
+    CondBr %t170
+    ; successors: maximum, entry.switch.13
+  entry.switch.13:
+    %t171 = Eq %t70 %t85
+    CondBr %t171
+    ; successors: minimum, entry.switch.14
+  entry.switch.14:
+    %t172 = Eq %t70 %t86
+    CondBr %t172
+    ; successors: bitand, entry.switch.15
+  entry.switch.15:
+    %t173 = Eq %t70 %t87
+    CondBr %t173
+    ; successors: bitor, entry.switch.16
+  entry.switch.16:
+    %t174 = Eq %t70 %t88
+    CondBr %t174
+    ; successors: bitxor, entry.switch.17
+  entry.switch.17:
+    %t175 = Eq %t70 %t89
+    CondBr %t175
+    ; successors: shl, entry.switch.18
+  entry.switch.18:
+    %t176 = Eq %t70 %t90
+    CondBr %t176
+    ; successors: shr, entry.switch.19
+  entry.switch.19:
+    %t177 = Eq %t70 %t91
+    CondBr %t177
+    ; successors: logical_and, entry.switch.20
+  entry.switch.20:
+    %t178 = Eq %t70 %t92
+    CondBr %t178
+    ; successors: logical_or, entry.switch.21
+  entry.switch.21:
+    %t179 = Eq %t70 %t93
+    CondBr %t179
+    ; successors: atan2, entry.switch.22
+  entry.switch.22:
+    %t180 = Eq %t70 %t94
+    CondBr %t180
+    ; successors: copysign, invalid
+function broadcast_double(%t421:ptr, %t422:ptr, %t423:int32, %t424:int32, %t425:int32, %t426:int32)
+  entry:
+    %t427 = Const
+    %t429 = Const
+    Br
+    ; successors: total.header
+  total.header:
+    %t428 = Phi %t427 %t436
+    %t430 = Phi %t429 %t435
+    %t431 = Lt %t428 %t426
+    CondBr %t431
+    ; successors: total.body, flat.header
+  total.body:
+    %t432 = SExt %t428
+    %t433 = GetElementPtr %t425 %t432
+    %t434 = Load %t433
+    %t435 = Mul %t430 %t434
+    %t436 = Add %t428 %t429
+    Br
+    ; successors: total.header
+  flat.header:
+    %t437 = Phi %t427 %t479
+    %t438 = Lt %t437 %t430
+    CondBr %t438
+    ; successors: axis.header, exit
+  axis.header:
+    %t439 = Phi %t427 %t473
+    %t440 = Phi %t437 %t453
+    %t441 = Phi %t427 %t472
+    %t442 = Lt %t439 %t426
+    CondBr %t442
+    ; successors: output.stride.entry, store
+  output.stride.entry:
+    %t443 = Add %t439 %t429
+    Br
+    ; successors: output.stride.header
+  output.stride.header:
+    %t444 = Phi %t443 %t451
+    %t445 = Phi %t429 %t450
+    %t446 = Lt %t444 %t426
+    CondBr %t446
+    ; successors: output.stride.body, coordinate
+  output.stride.body:
+    %t447 = SExt %t444
+    %t448 = GetElementPtr %t425 %t447
+    %t449 = Load %t448
+    %t450 = Mul %t445 %t449
+    %t451 = Add %t444 %t429
+    Br
+    ; successors: output.stride.header
+  coordinate:
+    %t452 = Div %t440 %t445
+    %t453 = Mod %t440 %t445
+    %t454 = Sub %t426 %t424
+    %t455 = Sub %t439 %t454
+    %t456 = Ge %t455 %t427
+    CondBr %t456
+    ; successors: input.extent.block, axis.noinput
+  input.extent.block:
+    %t457 = SExt %t455
+    %t458 = GetElementPtr %t423 %t457
+    %t459 = Load %t458
+    %t460 = Eq %t459 %t429
+    CondBr %t460
+    ; successors: axis.noinput, input.stride.entry
+  input.stride.entry:
+    %t461 = Add %t455 %t429
+    Br
+    ; successors: input.stride.header
+  input.stride.header:
+    %t462 = Phi %t461 %t469
+    %t463 = Phi %t429 %t468
+    %t464 = Lt %t462 %t424
+    CondBr %t464
+    ; successors: input.stride.body, axis.input
+  input.stride.body:
+    %t465 = SExt %t462
+    %t466 = GetElementPtr %t423 %t465
+    %t467 = Load %t466
+    %t468 = Mul %t463 %t467
+    %t469 = Add %t462 %t429
+    Br
+    ; successors: input.stride.header
+  axis.input:
+    %t470 = Mul %t452 %t463
+    %t471 = Add %t441 %t470
+    Br
+    ; successors: axis.latch
+  axis.noinput:
+    Br
+    ; successors: axis.latch
+  axis.latch:
+    %t472 = Phi %t441 %t471
+    %t473 = Add %t439 %t429
+    Br
+    ; successors: axis.header
+  store:
+    %t474 = SExt %t441
+    %t475 = SExt %t437
+    %t476 = GetElementPtr %t421 %t474
+    %t477 = GetElementPtr %t422 %t475
+    %t478 = Load %t476
+    Store %t478 %t477
+    Br
+    ; successors: flat.latch
+  flat.latch:
+    %t479 = Add %t437 %t429
+    Br
+    ; successors: flat.header
+  exit:
+    Ret
+function room_edit_row__room_edit_row(%t7:float64, %t2:float64, %t16:float64, %t3:float64, %t5:float64, %t4:float64, %t14:float64, %t1:float64, %t8:float64, %t0:float64, %t6:float64, %t11:float64, %t12:float64, %t10:float64, %t13:float64, %t9:float64, %t15:float64)
+  entry:
+    %t51 = Const
+    %t56 = Const
+    %t61 = Const
+    %t68 = Const
+    %t71 = Const
+    %t72 = Const
+    %t73 = Const
+    %t75 = Const
+    %t77 = Const
+    %t79 = Const
+    %t2305843010213693955 = Const
+    %t2305843010213693957 = Const
+    %t2305843010213693959 = Const
+    %t2305843010213693961 = Const
+    %t2305843010213693963 = Const
+    %t2305843010213693965 = Const
+    %t2305843010213693967 = Const
+    %t2305843010213693969 = Const
+    %t2305843010213693972 = Const
+    %t2305843010213693975 = Const
+    %t2305843010213693977 = Const
+    %t2305843010213693980 = Const
+    %t2305843010213693983 = Const
+    %t2305843010213693985 = Const
+    %t2305843010213693988 = Const
+    %t2305843010213693991 = Const
+    %t2305843010213693993 = Const
+    %t2305843010213693996 = Const
+    %t2305843010213693999 = Const
+    %t2305843010213694002 = Const
+    %t2305843010213694005 = Const
+    %t2305843010213694008 = Const
+    %t2305843010213694011 = Const
+    %t2305843010213694014 = Const
+    %t2305843010213694016 = Const
+    %t2305843010213694018 = Const
+    %t2305843010213693954 = Call %t2 %t16 %t3 %t7 %t4 %t6 %t11 %t10 %t9 %t13 %t15
+    %t2305843010213693956 = GetElementPtr %t2305843010213693954 %t2305843010213693955
+    %t19 = Load %t2305843010213693956
+    %t2305843010213693958 = GetElementPtr %t2305843010213693954 %t2305843010213693957
+    %t20 = Load %t2305843010213693958
+    %t2305843010213693960 = GetElementPtr %t2305843010213693954 %t2305843010213693959
+    %t26 = Load %t2305843010213693960
+    %t2305843010213693962 = GetElementPtr %t2305843010213693954 %t2305843010213693961
+    %t32 = Load %t2305843010213693962
+    %t2305843010213693964 = GetElementPtr %t2305843010213693954 %t2305843010213693963
+    %t42 = Load %t2305843010213693964
+    %t2305843010213693966 = GetElementPtr %t2305843010213693954 %t2305843010213693965
+    %t44 = Load %t2305843010213693966
+    %t2305843010213693968 = GetElementPtr %t2305843010213693954 %t2305843010213693967
+    %t46 = Load %t2305843010213693968
+    %t2305843010213693970 = GetElementPtr %t2305843010213693954 %t2305843010213693969
+    %t50 = Load %t2305843010213693970
+    %t2305843010213693971 = Call %t20 %t51
+    %t2305843010213693973 = GetElementPtr %t2305843010213693971 %t2305843010213693972
+    %t52 = Load %t2305843010213693973
+    %t2305843010213693974 = Call %t5 %t19 %t52
+    %t2305843010213693976 = GetElementPtr %t2305843010213693974 %t2305843010213693975
+    %t53 = Load %t2305843010213693976
+    %t2305843010213693978 = GetElementPtr %t2305843010213693974 %t2305843010213693977
+    %t54 = Load %t2305843010213693978
+    %t2305843010213693979 = Call %t54 %t56
+    %t2305843010213693981 = GetElementPtr %t2305843010213693979 %t2305843010213693980
+    %t57 = Load %t2305843010213693981
+    %t2305843010213693982 = Call %t53 %t57 %t14
+    %t2305843010213693984 = GetElementPtr %t2305843010213693982 %t2305843010213693983
+    %t58 = Load %t2305843010213693984
+    %t2305843010213693986 = GetElementPtr %t2305843010213693982 %t2305843010213693985
+    %t59 = Load %t2305843010213693986
+    %t2305843010213693987 = Call %t59 %t61
+    %t2305843010213693989 = GetElementPtr %t2305843010213693987 %t2305843010213693988
+    %t62 = Load %t2305843010213693989
+    %t2305843010213693990 = Call %t14 %t62 %t0 %t1
+    %t2305843010213693992 = GetElementPtr %t2305843010213693990 %t2305843010213693991
+    %t63 = Load %t2305843010213693992
+    %t2305843010213693994 = GetElementPtr %t2305843010213693990 %t2305843010213693993
+    %t66 = Load %t2305843010213693994
+    %t2305843010213693995 = Call %t66 %t68
+    %t2305843010213693997 = GetElementPtr %t2305843010213693995 %t2305843010213693996
+    %t69 = Load %t2305843010213693997
+    %t2305843010213693998 = Call %t8 %t69
+    %t2305843010213694000 = GetElementPtr %t2305843010213693998 %t2305843010213693999
+    %t70 = Load %t2305843010213694000
+    %t2305843010213694001 = Call %t26 %t71 %t77
+    %t2305843010213694003 = GetElementPtr %t2305843010213694001 %t2305843010213694002
+    %t78 = Load %t2305843010213694003
+    %t2305843010213694004 = Call %t32 %t72 %t79
+    %t2305843010213694006 = GetElementPtr %t2305843010213694004 %t2305843010213694005
+    %t80 = Load %t2305843010213694006
+    %t2305843010213694007 = Call %t42 %t73
+    %t2305843010213694009 = GetElementPtr %t2305843010213694007 %t2305843010213694008
+    %t74 = Load %t2305843010213694009
+    %t2305843010213694010 = Call %t44 %t75
+    %t2305843010213694012 = GetElementPtr %t2305843010213694010 %t2305843010213694011
+    %t76 = Load %t2305843010213694012
+    %t2305843010213694013 = Call %t10 %t13 %t12 %t80 %t46
+    %t2305843010213694015 = GetElementPtr %t2305843010213694013 %t2305843010213694014
+    %t83 = Load %t2305843010213694015
+    %t2305843010213694017 = GetElementPtr %t2305843010213694013 %t2305843010213694016
+    %t84 = Load %t2305843010213694017
+    %t2305843010213694019 = GetElementPtr %t2305843010213694013 %t2305843010213694018
+    %t85 = Load %t2305843010213694019
+    Ret %t58 %t63 %t70 %t78 %t84 %t85 %t83 %t74 %t76 %t50
+function room_edit_row__room_edit_row__planned_region_0(%t2:float64, %t16:float64, %t3:float64, %t7:float64, %t4:float64, %t6:float64, %t11:float64, %t10:float64, %t9:float64, %t13:float64, %t15:float64)
+  entry:
+    %t23 = Const
+    %t25 = Const
+    %t30 = Const
+    %t47 = Const
+    %t49 = Const
+    %t2305843010213694020 = Const
+    %t2305843010213694021 = Const
+    %t2305843010213694022 = Const
+    %t2305843010213694023 = Const
+    %t2305843010213694024 = Const
+    %t2305843010213694025 = Const
+    %t2305843010213694026 = Const
+    %t2305843010213694027 = Const
+    %t2305843010213694028 = Const
+    %t2305843010213694029 = Const
+    %t2305843010213694030 = Const
+    %t2305843010213694031 = Const
+    %t2305843010213694032 = Const
+    %t2305843010213694033 = Const
+    %t2305843010213694034 = Const
+    %t2305843010213694035 = Const
+    %t2305843010213694036 = Const
+    %t2305843010213694037 = Const
+    %t2305843010213694038 = Const
+    %t2305843010213694039 = Const
+    %t2305843010213694040 = Const
+    %t2305843010213694041 = Const
+    %t2305843010213694042 = Const
+    %t2305843010213694043 = Const
+    %t2305843010213694044 = Const
+    %t2305843010213694045 = Const
+    %t2305843010213694046 = Const
+    %t2305843010213694047 = Const
+    %t2305843010213694048 = Const
+    %t2305843010213694049 = Const
+    %t2305843010213694050 = Const
+    %t2305843010213694051 = Const
+    %t2305843010213694052 = Const
+    %t2305843010213694053 = Const
+    %t2305843010213694054 = Const
+    %t2305843010213694055 = Const
+    %t2305843010213694056 = Const
+    %t2305843010213694057 = Const
+    %t2305843010213694058 = Const
+    %t2305843010213694059 = Const
+    %t2305843010213694060 = Const
+    %t2305843010213694061 = Const
+    %t2305843010213694062 = Const
+    %t17 = Call %t2 %t16 %t17 %t2305843010213694020 %t2305843010213694021
+    %t18 = Call %t17 %t3 %t17 %t2305843010213694022 %t2305843010213694023
+    %t19 = Call %t7 %t17 %t19 %t2305843010213694024 %t2305843010213694025
+    %t20 = Call %t19 %t4 %t20 %t2305843010213694026 %t2305843010213694027
+    %t24 = Call %t6 %t23 %t24 %t2305843010213694028 %t2305843010213694029 %t2305843010213694030
+    %t26 = Call %t24 %t25 %t26 %t2305843010213694031 %t2305843010213694032 %t2305843010213694033
+    %t28 = Call %t11 %t10 %t28 %t2305843010213694034 %t2305843010213694035
+    %t31 = Call %t11 %t30 %t31 %t2305843010213694036 %t2305843010213694037 %t2305843010213694038
+    %t32 = Call %t31 %t2305843010213694041 %t32 %t2305843010213694039 %t2305843010213694040 %t2305843010213694042
+    %t38 = Call %t28 %t9 %t38 %t2305843010213694043 %t2305843010213694044
+    %t40 = Call %t13 %t2305843010213694047 %t40 %t2305843010213694045 %t2305843010213694046 %t2305843010213694048
+    %t41 = Call %t38 %t40 %t38 %t2305843010213694049 %t2305843010213694050
+    %t42 = Call %t38 %t15 %t42 %t2305843010213694051 %t2305843010213694052
+    %t44 = Call %t15 %t38 %t44 %t2305843010213694053 %t2305843010213694054
+    %t46 = Call %t11 %t28 %t46 %t2305843010213694055 %t2305843010213694056
+    %t48 = Call %t10 %t47 %t48 %t2305843010213694057 %t2305843010213694058 %t2305843010213694059
+    %t50 = Call %t48 %t49 %t50 %t2305843010213694060 %t2305843010213694061 %t2305843010213694062
+    Ret %t19 %t20 %t26 %t32 %t42 %t44 %t46 %t50
+function room_edit_row__room_edit_row__planned_region_1(%t20:float64, %t51:float64)
+  entry:
+    %t2305843010213694063 = Const
+    %t2305843010213694064 = Const
+    %t2305843010213694065 = extent %t51
+    %t2305843010213694066 = extent %t51
+    %t2305843010213694067 = extent %t51
+    %t2305843010213694068 = extent %t20
+    %t2305843010213694069 = extent %t20
+    %t2305843010213694070 = extent %t20
+    %t2305843010213694071 = Call %t51 %t2305843010213694071 %t2305843010213694065 %t2305843010213694066 %t2305843010213694068 %t2305843010213694069
+    %t52 = Call %t20 %t2305843010213694071 %t52 %t2305843010213694063 %t2305843010213694064
+    Ret %t52
+function room_edit_row__room_edit_row__planned_region_10(%t32:float64, %t72:float64, %t79:float64)
+  entry:
+    %t2305843010213694134 = Const
+    %t2305843010213694135 = Const
+    %t2305843010213694143 = Const
+    %t2305843010213694144 = Const
+    %t2305843010213694136 = extent %t72
+    %t2305843010213694137 = extent %t72
+    %t2305843010213694138 = extent %t72
+    %t2305843010213694139 = extent %t32
+    %t2305843010213694140 = extent %t32
+    %t2305843010213694141 = extent %t32
+    %t2305843010213694142 = Call %t72 %t2305843010213694142 %t2305843010213694136 %t2305843010213694137 %t2305843010213694139 %t2305843010213694140
+    %t2305843010213693953 = Call %t32 %t2305843010213694142 %t2305843010213693953 %t2305843010213694134 %t2305843010213694135
+    %t2305843010213694145 = extent %t79
+    %t2305843010213694146 = extent %t79
+    %t2305843010213694147 = extent %t79
+    %t2305843010213694148 = Call %t79 %t2305843010213694148 %t2305843010213694145 %t2305843010213694146 %t2305843010213694139 %t2305843010213694140
+    %t80 = Call %t2305843010213693953 %t2305843010213694148 %t80 %t2305843010213694143 %t2305843010213694144
+    Ret %t80
+function room_edit_row__room_edit_row__planned_region_11(%t10:float64, %t13:float64, %t12:float64, %t80:float64, %t46:float64)
+  entry:
+    %t2305843010213694149 = Const
+    %t2305843010213694150 = Const
+    %t2305843010213694151 = Const
+    %t2305843010213694152 = Const
+    %t2305843010213694153 = Const
+    %t2305843010213694154 = Const
+    %t2305843010213694155 = Const
+    %t2305843010213694156 = Const
+    %t2305843010213694157 = Const
+    %t2305843010213694158 = Const
+    %t2305843010213694159 = Const
+    %t2305843010213694160 = Const
+    %t2305843010213694161 = Const
+    %t2305843010213694162 = Const
+    %t2305843010213694163 = Const
+    %t2305843010213694164 = Const
+    %t2305843010213694165 = Const
+    %t2305843010213694166 = Const
+    %t35 = Call %t10 %t2305843010213694151 %t35 %t2305843010213694149 %t2305843010213694150 %t2305843010213694152
+    %t37 = Call %t13 %t2305843010213694155 %t37 %t2305843010213694153 %t2305843010213694154 %t2305843010213694156
+    %t81 = Call %t12 %t80 %t81 %t2305843010213694157 %t2305843010213694158
+    %t82 = Call %t81 %t35 %t81 %t2305843010213694159 %t2305843010213694160
+    %t83 = Call %t81 %t37 %t83 %t2305843010213694161 %t2305843010213694162
+    %t84 = Call %t46 %t81 %t84 %t2305843010213694163 %t2305843010213694164
+    %t85 = Call %t12 %t81 %t85 %t2305843010213694165 %t2305843010213694166
+    Ret %t83 %t84 %t85
+function room_edit_row__room_edit_row__planned_region_12(%t42:float64, %t73:float64)
+  entry:
+    %t2305843010213694167 = Const
+    %t2305843010213694168 = Const
+    %t2305843010213694169 = extent %t73
+    %t2305843010213694170 = extent %t73
+    %t2305843010213694171 = extent %t73
+    %t2305843010213694172 = extent %t42
+    %t2305843010213694173 = extent %t42
+    %t2305843010213694174 = extent %t42
+    %t2305843010213694175 = Call %t73 %t2305843010213694175 %t2305843010213694169 %t2305843010213694170 %t2305843010213694172 %t2305843010213694173
+    %t74 = Call %t42 %t2305843010213694175 %t74 %t2305843010213694167 %t2305843010213694168
+    Ret %t74
+function room_edit_row__room_edit_row__planned_region_13(%t44:float64, %t75:float64)
+  entry:
+    %t2305843010213694176 = Const
+    %t2305843010213694177 = Const
+    %t2305843010213694178 = extent %t75
+    %t2305843010213694179 = extent %t75
+    %t2305843010213694180 = extent %t75
+    %t2305843010213694181 = extent %t44
+    %t2305843010213694182 = extent %t44
+    %t2305843010213694183 = extent %t44
+    %t2305843010213694184 = Call %t75 %t2305843010213694184 %t2305843010213694178 %t2305843010213694179 %t2305843010213694181 %t2305843010213694182
+    %t76 = Call %t44 %t2305843010213694184 %t76 %t2305843010213694176 %t2305843010213694177
+    Ret %t76
+function room_edit_row__room_edit_row__planned_region_2(%t5:float64, %t19:float64, %t52:float64)
+  entry:
+    %t2305843010213694072 = Const
+    %t2305843010213694073 = Const
+    %t2305843010213694074 = Const
+    %t2305843010213694075 = Const
+    %t2305843010213694076 = Const
+    %t2305843010213694077 = Const
+    %t22 = Call %t5 %t22 %t2305843010213694072 %t2305843010213694073
+    %t53 = Call %t19 %t52 %t53 %t2305843010213694074 %t2305843010213694075
+    %t54 = Call %t22 %t53 %t54 %t2305843010213694076 %t2305843010213694077
+    Ret %t53 %t54
+function room_edit_row__room_edit_row__planned_region_3(%t54:float64, %t56:float64)
+  entry:
+    %t2305843010213694078 = Const
+    %t2305843010213694079 = Const
+    %t2305843010213694080 = extent %t56
+    %t2305843010213694081 = extent %t56
+    %t2305843010213694082 = extent %t56
+    %t2305843010213694083 = extent %t54
+    %t2305843010213694084 = extent %t54
+    %t2305843010213694085 = extent %t54
+    %t2305843010213694086 = Call %t56 %t2305843010213694086 %t2305843010213694080 %t2305843010213694081 %t2305843010213694083 %t2305843010213694084
+    %t57 = Call %t54 %t2305843010213694086 %t57 %t2305843010213694078 %t2305843010213694079
+    Ret %t57
+function room_edit_row__room_edit_row__planned_region_4(%t53:float64, %t57:float64, %t14:float64)
+  entry:
+    %t2305843010213694087 = Const
+    %t2305843010213694088 = Const
+    %t2305843010213694089 = Const
+    %t2305843010213694090 = Const
+    %t58 = Call %t53 %t57 %t58 %t2305843010213694087 %t2305843010213694088
+    %t59 = Call %t58 %t14 %t59 %t2305843010213694089 %t2305843010213694090
+    Ret %t58 %t59
+function room_edit_row__room_edit_row__planned_region_5(%t59:float64, %t61:float64)
+  entry:
+    %t2305843010213694091 = Const
+    %t2305843010213694092 = Const
+    %t2305843010213694093 = extent %t61
+    %t2305843010213694094 = extent %t61
+    %t2305843010213694095 = extent %t61
+    %t2305843010213694096 = extent %t59
+    %t2305843010213694097 = extent %t59
+    %t2305843010213694098 = extent %t59
+    %t2305843010213694099 = Call %t61 %t2305843010213694099 %t2305843010213694093 %t2305843010213694094 %t2305843010213694096 %t2305843010213694097
+    %t62 = Call %t59 %t2305843010213694099 %t62 %t2305843010213694091 %t2305843010213694092
+    Ret %t62
+function room_edit_row__room_edit_row__planned_region_6(%t14:float64, %t62:float64, %t0:float64, %t1:float64)
+  entry:
+    %t2305843010213694100 = Const
+    %t2305843010213694101 = Const
+    %t2305843010213694102 = Const
+    %t2305843010213694103 = Const
+    %t2305843010213694104 = Const
+    %t2305843010213694105 = Const
+    %t2305843010213694106 = Const
+    %t2305843010213694107 = Const
+    %t63 = Call %t14 %t62 %t63 %t2305843010213694100 %t2305843010213694101
+    %t64 = Call %t63 %t14 %t64 %t2305843010213694102 %t2305843010213694103
+    %t65 = Call %t0 %t64 %t64 %t2305843010213694104 %t2305843010213694105
+    %t66 = Call %t64 %t1 %t66 %t2305843010213694106 %t2305843010213694107
+    Ret %t63 %t66
+function room_edit_row__room_edit_row__planned_region_7(%t66:float64, %t68:float64)
+  entry:
+    %t2305843010213694108 = Const
+    %t2305843010213694109 = Const
+    %t2305843010213694110 = extent %t68
+    %t2305843010213694111 = extent %t68
+    %t2305843010213694112 = extent %t68
+    %t2305843010213694113 = extent %t66
+    %t2305843010213694114 = extent %t66
+    %t2305843010213694115 = extent %t66
+    %t2305843010213694116 = Call %t68 %t2305843010213694116 %t2305843010213694110 %t2305843010213694111 %t2305843010213694113 %t2305843010213694114
+    %t69 = Call %t66 %t2305843010213694116 %t69 %t2305843010213694108 %t2305843010213694109
+    Ret %t69
+function room_edit_row__room_edit_row__planned_region_8(%t8:float64, %t69:float64)
+  entry:
+    %t2305843010213694117 = Const
+    %t2305843010213694118 = Const
+    %t70 = Call %t8 %t69 %t70 %t2305843010213694117 %t2305843010213694118
+    Ret %t70
+function room_edit_row__room_edit_row__planned_region_9(%t26:float64, %t71:float64, %t77:float64)
+  entry:
+    %t2305843010213694119 = Const
+    %t2305843010213694120 = Const
+    %t2305843010213694128 = Const
+    %t2305843010213694129 = Const
+    %t2305843010213694121 = extent %t71
+    %t2305843010213694122 = extent %t71
+    %t2305843010213694123 = extent %t71
+    %t2305843010213694124 = extent %t26
+    %t2305843010213694125 = extent %t26
+    %t2305843010213694126 = extent %t26
+    %t2305843010213694127 = Call %t71 %t2305843010213694127 %t2305843010213694121 %t2305843010213694122 %t2305843010213694124 %t2305843010213694125
+    %t2305843010213693952 = Call %t26 %t2305843010213694127 %t2305843010213693952 %t2305843010213694119 %t2305843010213694120
+    %t2305843010213694130 = extent %t77
+    %t2305843010213694131 = extent %t77
+    %t2305843010213694132 = extent %t77
+    %t2305843010213694133 = Call %t77 %t2305843010213694133 %t2305843010213694130 %t2305843010213694131 %t2305843010213694124 %t2305843010213694125
+    %t78 = Call %t2305843010213693952 %t2305843010213694133 %t78 %t2305843010213694128 %t2305843010213694129
+    Ret %t78
+function unary_double(%t278:ptr, %t279:ptr, %t280:int32, %t281:int32)
+  entry:
+    %t282 = Const
+    %t289 = Const
+    %t290 = Const
+    %t291 = Const
+    %t292 = Const
+    %t293 = Const
+    %t294 = Const
+    %t295 = Const
+    %t296 = Const
+    %t297 = Const
+    %t298 = Const
+    %t299 = Const
+    %t300 = Const
+    %t301 = Const
+    %t302 = Const
+    %t303 = Const
+    %t304 = Const
+    %t305 = Const
+    %t306 = Const
+    %t307 = Const
+    %t308 = Const
+    %t309 = Const
+    %t310 = Const
+    %t311 = Const
+    %t312 = Const
+    %t313 = Const
+    %t314 = Const
+    %t315 = Const
+    %t316 = Const
+    %t328 = Const
+    %t337 = Const
+    %t358 = Const
+    %t364 = Const
+    %t370 = Const
+    Br
+    ; successors: loop.header
+  loop.header:
+    %t283 = Phi %t282 %t371
+    %t284 = Lt %t283 %t280
+    CondBr %t284
+    ; successors: loop.body, exit
+  loop.body:
+    %t285 = SExt %t283
+    %t286 = GetElementPtr %t278 %t285
+    %t287 = GetElementPtr %t279 %t285
+    %t288 = Load %t286
+    %t372 = Eq %t281 %t289
+    CondBr %t372
+    ; successors: sqrt, loop.body.switch.0
+  sqrt:
+    %t317 = Call %t288
+    Br
+    ; successors: store
+  exp:
+    %t318 = Call %t288
+    Br
+    ; successors: store
+  log:
+    %t319 = Call %t288
+    Br
+    ; successors: store
+  neg:
+    %t320 = Neg %t288
+    Br
+    ; successors: store
+  abs:
+    %t321 = Call %t288
+    Br
+    ; successors: store
+  round:
+    %t322 = Call %t288
+    Br
+    ; successors: store
+  trunc:
+    %t323 = Call %t288
+    Br
+    ; successors: store
+  floor:
+    %t324 = Call %t288
+    Br
+    ; successors: store
+  ceil:
+    %t325 = Call %t288
+    Br
+    ; successors: store
+  isfinite:
+    %t326 = Call %t288 %t288
+    %t327 = Call %t288
+    %t329 = Ne %t327 %t328
+    %t330 = And %t326 %t329
+    %t331 = UiToFp %t330
+    Br
+    ; successors: store
+  isnan:
+    %t332 = Call %t288 %t288
+    %t333 = UiToFp %t332
+    Br
+    ; successors: store
+  isinf:
+    %t334 = Call %t288
+    %t335 = Eq %t334 %t328
+    %t336 = UiToFp %t335
+    Br
+    ; successors: store
+  logical_not:
+    %t338 = Eq %t288 %t337
+    %t339 = UiToFp %t338
+    Br
+    ; successors: store
+  tanh:
+    %t340 = Call %t288
+    Br
+    ; successors: store
+  sin:
+    %t341 = Call %t288
+    Br
+    ; successors: store
+  cos:
+    %t342 = Call %t288
+    Br
+    ; successors: store
+  tan:
+    %t343 = Call %t288
+    Br
+    ; successors: store
+  asin:
+    %t344 = Call %t288
+    Br
+    ; successors: store
+  acos:
+    %t345 = Call %t288
+    Br
+    ; successors: store
+  atan:
+    %t346 = Call %t288
+    Br
+    ; successors: store
+  sinh:
+    %t347 = Call %t288
+    Br
+    ; successors: store
+  cosh:
+    %t348 = Call %t288
+    Br
+    ; successors: store
+  asinh:
+    %t349 = Call %t288
+    Br
+    ; successors: store
+  acosh:
+    %t350 = Call %t288
+    Br
+    ; successors: store
+  atanh:
+    %t351 = Call %t288
+    Br
+    ; successors: store
+  sign:
+    %t352 = Gt %t288 %t337
+    %t353 = Lt %t288 %t337
+    %t354 = UiToFp %t352
+    %t355 = UiToFp %t353
+    %t356 = Sub %t354 %t355
+    Br
+    ; successors: store
+  invert:
+    %t357 = FpToSi %t288
+    %t359 = Xor %t357 %t358
+    %t360 = SiToFp %t359
+    Br
+    ; successors: store
+  sigmoid:
+    %t361 = Call %t288
+    %t362 = Neg %t361
+    %t363 = Call %t362
+    %t365 = Add %t364 %t363
+    %t366 = Lt %t288 %t337
+    %t367 = Select %t366 %t363 %t364
+    %t368 = Div %t367 %t365
+    Br
+    ; successors: store
+  identity:
+    Br
+    ; successors: store
+  store:
+    %t369 = Phi %t317 %t318 %t319 %t320 %t321 %t322 %t323 %t324 %t325 %t331 %t333 %t336 %t339 %t340 %t341 %t342 %t343 %t344 %t345 %t346 %t347 %t348 %t349 %t350 %t351 %t356 %t360 %t368 %t288
+    Store %t369 %t287
+    %t371 = Add %t283 %t370
+    Br
+    ; successors: loop.header
+  exit:
+    Ret
+  loop.body.switch.0:
+    %t373 = Eq %t281 %t290
+    CondBr %t373
+    ; successors: exp, loop.body.switch.1
+  loop.body.switch.1:
+    %t374 = Eq %t281 %t291
+    CondBr %t374
+    ; successors: log, loop.body.switch.2
+  loop.body.switch.2:
+    %t375 = Eq %t281 %t292
+    CondBr %t375
+    ; successors: neg, loop.body.switch.3
+  loop.body.switch.3:
+    %t376 = Eq %t281 %t293
+    CondBr %t376
+    ; successors: abs, loop.body.switch.4
+  loop.body.switch.4:
+    %t377 = Eq %t281 %t294
+    CondBr %t377
+    ; successors: round, loop.body.switch.5
+  loop.body.switch.5:
+    %t378 = Eq %t281 %t295
+    CondBr %t378
+    ; successors: trunc, loop.body.switch.6
+  loop.body.switch.6:
+    %t379 = Eq %t281 %t296
+    CondBr %t379
+    ; successors: floor, loop.body.switch.7
+  loop.body.switch.7:
+    %t380 = Eq %t281 %t297
+    CondBr %t380
+    ; successors: ceil, loop.body.switch.8
+  loop.body.switch.8:
+    %t381 = Eq %t281 %t298
+    CondBr %t381
+    ; successors: isfinite, loop.body.switch.9
+  loop.body.switch.9:
+    %t382 = Eq %t281 %t299
+    CondBr %t382
+    ; successors: isnan, loop.body.switch.10
+  loop.body.switch.10:
+    %t383 = Eq %t281 %t300
+    CondBr %t383
+    ; successors: isinf, loop.body.switch.11
+  loop.body.switch.11:
+    %t384 = Eq %t281 %t301
+    CondBr %t384
+    ; successors: logical_not, loop.body.switch.12
+  loop.body.switch.12:
+    %t385 = Eq %t281 %t302
+    CondBr %t385
+    ; successors: tanh, loop.body.switch.13
+  loop.body.switch.13:
+    %t386 = Eq %t281 %t303
+    CondBr %t386
+    ; successors: sin, loop.body.switch.14
+  loop.body.switch.14:
+    %t387 = Eq %t281 %t304
+    CondBr %t387
+    ; successors: cos, loop.body.switch.15
+  loop.body.switch.15:
+    %t388 = Eq %t281 %t305
+    CondBr %t388
+    ; successors: tan, loop.body.switch.16
+  loop.body.switch.16:
+    %t389 = Eq %t281 %t306
+    CondBr %t389
+    ; successors: asin, loop.body.switch.17
+  loop.body.switch.17:
+    %t390 = Eq %t281 %t307
+    CondBr %t390
+    ; successors: acos, loop.body.switch.18
+  loop.body.switch.18:
+    %t391 = Eq %t281 %t308
+    CondBr %t391
+    ; successors: atan, loop.body.switch.19
+  loop.body.switch.19:
+    %t392 = Eq %t281 %t309
+    CondBr %t392
+    ; successors: sinh, loop.body.switch.20
+  loop.body.switch.20:
+    %t393 = Eq %t281 %t310
+    CondBr %t393
+    ; successors: cosh, loop.body.switch.21
+  loop.body.switch.21:
+    %t394 = Eq %t281 %t311
+    CondBr %t394
+    ; successors: asinh, loop.body.switch.22
+  loop.body.switch.22:
+    %t395 = Eq %t281 %t312
+    CondBr %t395
+    ; successors: acosh, loop.body.switch.23
+  loop.body.switch.23:
+    %t396 = Eq %t281 %t313
+    CondBr %t396
+    ; successors: atanh, loop.body.switch.24
+  loop.body.switch.24:
+    %t397 = Eq %t281 %t314
+    CondBr %t397
+    ; successors: sign, loop.body.switch.25
+  loop.body.switch.25:
+    %t398 = Eq %t281 %t315
+    CondBr %t398
+    ; successors: invert, loop.body.switch.26
+  loop.body.switch.26:
+    %t399 = Eq %t281 %t316
+    CondBr %t399
+    ; successors: sigmoid, identity

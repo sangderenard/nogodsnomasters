@@ -2,7 +2,7 @@ NODUSPYROW 2
 MODE INTERPRETED
 TOOL_ID "scratch.bytes_sixth"
 TOOL_NAME "bytes sixth"
-SOURCE "F:/scratch/python-rows/bytes/bytes_rows.py"
+SOURCE "F:/nogodsnomasters/engine_toy/bulletin/crossover-to-codex-2026-12-25/saved-scratch/chip-rows-turing/bytes/bytes_rows.py"
 MODULE "bytes_rows"
 CALLABLE "sixth"
 INPUT "data" bytes

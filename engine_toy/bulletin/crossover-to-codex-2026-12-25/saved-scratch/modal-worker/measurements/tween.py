@@ -1,10 +1,11 @@
-import json,math,numpy as np
+import json,math,os,numpy as np
+H=os.path.dirname(os.path.abspath(__file__))
 from PIL import Image
-F=json.load(open("../pather/frames.json")); R=json.load(open("../pather/runs.json"))
+F=json.load(open(H+"/../pather-map/frames.json")); R=json.load(open(H+"/runs.json"))
 load=lambda n:np.asarray(Image.open(n).convert("RGB").resize((2048,1024),Image.BOX)).astype("f4")
 psnr=lambda a,b:10*math.log10(255**2/max(1e-9,float(((a-b)**2).mean())))
 for name in ("indoor","garden"):
-    ids=R[name]; pos=[(F[i][1],F[i][2],F[i][3]) for i in ids]; A=[load(f"{name}-{k:03d}.png") for k in range(len(ids))]
+    ids=R[name]; pos=[(F[i][1],F[i][2],F[i][3]) for i in ids]; A=[load(H+f"/trial/{name}-{k:03d}.webp") for k in range(len(ids))]
     for step in (1,2):
         g=[];near=[];fade=[]
         for k in range(step,len(ids)-step,1):

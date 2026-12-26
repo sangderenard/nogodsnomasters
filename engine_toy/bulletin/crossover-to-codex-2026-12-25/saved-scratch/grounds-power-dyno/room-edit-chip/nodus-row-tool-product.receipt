@@ -1,0 +1,5 @@
+NODUS ROW TOOL PRODUCT V1
+BACKEND "llvm"
+MANIFEST "nodus-row-tool-product.json"
+ABI "backend/room_edit_row.nodus_buffer_abi.txt"
+BINARY "backend/room_edit_row.dll"

@@ -1,0 +1,25 @@
+ok panorama 360-degree projection
+ok   phong_raster: 57600 of 57600 pixels lit, 57599 differ from the first, settings round trip
+ok   lens pass 20 mm: worst difference 1 of 255, 1556203 bytes bent, card 5.18 ms with readback, CPU 45.15 ms
+ok   lens pass 20 mm: worst difference 1 of 255, 1556203 bytes bent, card 2.70 ms with readback, CPU 44.93 ms
+ok   lens pass 30 mm: worst difference 1 of 255, 1151642 bytes bent, card 3.66 ms with readback, CPU 48.95 ms
+     panorama 4096 x 2048, shadows drawn: 7218 ms
+     panorama 4096 x 2048, shadows kept: 2640 ms
+     panorama 4096 x 2048, shadows kept: 2205 ms
+     panorama 4096 x 2048, shadows kept: 2908 ms
+ok   kept shadows: the same picture
+     23 casters near the eye move
+     panorama 4096 x 2048, casters moved: 7740 ms
+ok   casters moved: the same picture, changed from the last
+     panorama 4096 x 2048, the casters moved back: 7745 ms
+ok   the casters moved back: the same picture, changed from the last
+     panorama 4096 x 2048, a lamp moved: 4438 ms
+ok   a lamp moved: the same picture, changed from the last
+     panorama 4096 x 2048, a lamp dimmed: 2869 ms
+ok   a lamp dimmed: the same picture, changed from the last
+     panorama 4096 x 2048, a lamp switched off: 5711 ms
+ok   a lamp switched off: the same picture, changed from the last
+     panorama 4096 x 2048, every other lamp group lit: 4675 ms
+ok   every other lamp group lit: the same picture, changed from the last
+     panorama 4096 x 2048, every lamp lit again: 7730 ms
+ok   every lamp lit again: the same picture, changed from the last

@@ -13,6 +13,10 @@ Words used here:
 - **Mock network**: a small made-up graph that keeps its own true counts and is made to mislead the tuner.
 - **Demixer**: the sound graph: three voices in open space, three microphones, separated again by tensor rows.
 
+**The job is vacant and is yours whole.** The Claude session that did it has given it up, keeps nothing and will not come back to it; its
+branch and folders are to be deleted, and nothing below needs them. The code is one file beside this one:
+`saved-scratch/gnn-timing/code/graph-tuner.bundle`. Section 3 says how to open it.
+
 **QUARANTINED. Do not merge, push or run any of this on the live house.** Section 3 says what has to be shown first.
 
 ## 1. The task
@@ -121,6 +125,10 @@ Times are local. Messages without one came while work was running.
 28. 21:03, after this lane had called itself closed: "if you did not give codex all the material and all the instructions to finish
     your work, you aren't finished, just pointing that out there"
 29. About 21:15, asked "Should the tensor store lock fix be added to Nodus?": "Add it". (Done, section 3.)
+30. 21:20: "you don't have a branch anymore, nobody has a branch, and you can tell the coordinator to tell everyone this. YOU ARE
+    RELINQUISHING ALL YOUR WORK. YOUR BRANCH NO LONGER EXISTS IT WILL BE DELETED. YOUR WORK AND ALL YOUR DOCUMENTATION IS TO BE
+    PRESENTED TO THE COORDINATING CONVERSATION TO PRESENT WITH PROMPT TO CODEX. YOU WILL NOT CONTINUE ANYTHING LATER, YOU WILL NOT HAVE A
+    COPY SO "ITS SAFE" YOUR TIME ON THIS PROJECT IS DONE AND YOU ARE TO LEAVE A JOB THAT IS READY TO OCCUPY"
 
 What became of 14 and 15:
 
@@ -154,7 +162,7 @@ Relayed by the main session, and still binding: "graph timing is a mess i want i
   proposed: take everything that waits and never wait for more, so there is no batch while the graph keeps up and a deep one when
   it falls behind or works from a recording. While the demixer keeps up live it gains little by it. The learning loop cannot be
   batched without changing the method, because each frame uses the matrix the last one left.
-- **The tuner as an instance (25).** Answered with a report; `docs/GRAPH_TUNER.md` on the branch is the long form. The parts exist,
+- **The tuner as an instance (25).** Answered with a report; `docs/GRAPH_TUNER.md` in the code is the long form. The parts exist,
   but the petri dish is in test programs, not in the instance.
 - **The anticipator (16).** Not a tuner's helper and nothing to do with timing. It learns the whole network, best on large fused
   rows. Nothing is built, and nothing should be until a concrete model has been brought to the owner.
@@ -165,7 +173,8 @@ owner's word: these three are not.
 
 ## 2. State
 
-Everything is in nodus on `claude/timing-withdraws`, newest commit `d85566d`, base `0bcee92`. On GitHub under its own name since 2026-12-25; not merged, never near the house.
+The code is nodus code, last commit `d85566d`, all of it in `graph-tuner.bundle` (section 3). Not merged, never near the house. The commits
+named below are inside that file.
 
 | Part | State | How far | Commit |
 |---|---|---|---|
@@ -223,9 +232,19 @@ of the house, then the owner's word, then the house.
 
 ## 3. Where things are
 
-- Our folder: `F:\nogodsnomasters\srv\state\content\checkouts\17\nodus\claude__timing-withdraws`. Clean at `d85566d`. Look, do not work
-  in it. **Open your own**: `checkout_open` nodus `codex/gnn-timing`, then `checkout_merge` from `claude/timing-withdraws`.
-- Scratch: `F:\scratch\gnn-timing`, 979 MB (`build` about 410). Logs in `work\m` (mock networks) and `work\snd` (demixer).
+- **The code**: `saved-scratch/gnn-timing/code/graph-tuner.bundle`, 105 KB, a Git file with two states in it:
+  - `refs/graph-tuner/joined` (`93bfec7`): **take this one.** Joined to the shared nodus code as it was at 21:20 (`2ae06be`, with Eigen and
+    the lock fix). The one conflict is solved. Not built or run in this form.
+  - `refs/graph-tuner/as-tested` (`d85566d`): what every number here was measured with, on `0bcee92`.
+- **Your folder**: `checkout_open`, repository nodus, branch `codex/gnn-timing`. Then, in the folder it gives you:
+  ```
+  B=F:/nogodsnomasters/engine_toy/bulletin/crossover-to-codex-2026-12-25/saved-scratch/gnn-timing/code/graph-tuner.bundle
+  git -c safe.directory='*' fetch $B refs/graph-tuner/joined
+  git -c safe.directory='*' merge FETCH_HEAD
+  ```
+  Fetching was tried in a repository that had only the shared line: it goes straight on top of it. The same inside a checkout of the
+  system was not tried; if the merge is not allowed there, ask the coordinator to take it in for you.
+- Your scratch: a folder of your own under `F:\scratch`. The build, the logs and the pictures are made again by section 4.
 - Beside this file: `saved-scratch/gnn-timing/`: the build script, `trials.sh`, small speed probes, the notes, and `proof-logs`.
 - The trials page: https://stichka.duckdns.org:8766/nodus-trials/ is one file,
   `F:\nogodsnomasters\turing\build\meowdoku\web\nodus-trials\index.html`. Nodus's own report writer writes it from inside the test
@@ -234,9 +253,9 @@ of the house, then the owner's word, then the house.
 
 ### What may be merged, and what has to be shown first
 
-**None of the branch until the owner says so.** The order set by the main session: (1) mock networks: done. (2) A clone of the
+**None of it until the owner says so.** The order set by the main session: (1) mock networks: done. (2) A clone of the
 house: "Tell me first, because it needs memory beside the house". (3) The live house: bring the owner the clone's results, get
-their yes at that point, then the coordinator and this lane apply it together, so that it can be taken back.
+their yes at that point, then the coordinator and you apply it together, so that it can be taken back.
 
 **Nothing of this runs on the live house until the owner has seen results and said yes.** Not the tuner, not the clone tool, and
 not the new settings by hand.
@@ -244,27 +263,26 @@ not the new settings by hand.
 When a merge is allowed: `include/graph_policy.h` becomes version 6, 44 bytes a table. The house core and its gateway
 (`tools/house_graph.py`) must go up together, or edits from the page are refused.
 
-Three fixes on the branch are not tuning and may be worth having earlier. That is the coordinator's and the owner's choice:
+Three fixes in it are not tuning and may be worth having earlier. That is the coordinator's and the owner's choice:
 - `src/common/tensors/abstraction/in_memory_backend.cpp`: that tensor lookups no longer wait for each other (`e2b307c`) **is merged**, on the
-  owner's "Add it" (21:15, `bdb02dd` in `2ae06be`). Only on this branch still: a free no longer wakes the cleaner (`b53e5e2`).
+  owner's "Add it" (21:15, `bdb02dd` in `2ae06be`). Only in this code still: a free no longer wakes the cleaner (`b53e5e2`).
 - A cable call no longer goes through every cable of the graph (`a9d30a2`, `ensure_edge_fifos`).
 - The corrected counts of overwritten and unread packets (`34db5ca`, with fixes in `1e6d79e`).
 The house was not measured with any of them.
 
-### The merged line has moved: Eigen is in it
+### How it was joined to the merged line
 
-`claude/next-lay-together` (seen at `2ae06be`, 21:20) has the Eigen work (`5321a62`). This branch still stands on `0bcee92`. Tried without
-writing files: merging the two gives **one conflict, `src/common/tensors/abstraction/tensor_math.cpp`; take the merged line's file
-whole**. This branch only turned the old built-in loops there into vector loops (`e2b307c`), and Eigen replaces those. Everything else
-merges by itself. **That merge has never been built or run.** It is step 1 of section 6.
+The shared line has the Eigen work (`5321a62`) since the code here was tested. Joining the two gave one conflict,
+`src/common/tensors/abstraction/tensor_math.cpp`; the shared line's file was taken whole. The code here had only turned the old built-in loops
+there into vector loops (`e2b307c`), and Eigen replaces those. **The joined form has never been built or run**: step 1 of section 6. If the
+shared line has moved on by then, merge it as usual.
 
-`claude/eigen-base-math` grew out of this branch and is under the quarantine too: never merge it. The Eigen lane is finished apart from
-what its own document lists; it is this lane's child.
+The old branch `claude/eigen-base-math` holds a part of this quarantined code: it must not be merged. The Eigen work itself is finished.
 
 **The tensor store lock fix is in the merged line and on GitHub** (`2ae06be`, seen 21:20). The Eigen lane measured one small add with 12
 threads calling at once: 66 us before, 12 with it, answers the same to the bit; its 14 tensor tests pass. It has not run in the house or
-on ARM. This branch has the same file with one more change (`b53e5e2`: a free no longer wakes the cleaner), which merges by itself. That
-change has not been tried with Eigen: step 1 of section 6 is where it first is. `tensor_math.cpp` stays the only conflict.
+on ARM. The code here has the same file with one more change (`b53e5e2`: a free no longer wakes the cleaner), which merges by itself. That
+change has not been tried with Eigen: step 1 of section 6 is where it first is.
 
 ## 4. How to work here
 
@@ -376,10 +394,10 @@ those two moves are off there (`Search(..., batches = false)`).
 
 Steps 1 to 4 need nobody's yes: they stay on your own branch and on test graphs. Line numbers are those of `d85566d`.
 
-1. **Bring in the merged line.** In your checkout, after merging `claude/timing-withdraws`: merge `claude/next-lay-together`, take its
-   `tensor_math.cpp` whole. Build, run the tests of section 4, then the 16 mock networks and the demixer in both layouts.
-   *Good:* all 16 right; the demixer 13 to 19 dB as before. Its times will be other than mine, because Eigen does the math now: write
-   down the new ones as the baseline, and compare with nothing older.
+1. **Build and prove the joined form** (`refs/graph-tuner/joined`). Run the tests of section 4, then the 16 mock networks and the demixer in
+   both layouts. *Good:* all 16 right; the demixer 13 to 19 dB as before. Its times will be other than those here, because Eigen does the
+   math now: write down the new ones as the baseline. If something fails, build `refs/graph-tuner/as-tested` too: that tells whether the
+   joining broke it.
 2. **Make the tuner one instance that does it all.** The owner asked for this in message 25; the parts exist.
    a. *Settings it cannot name yet.* A saved state is a line `canvas module mode skip clock name`. Add `batch` and `workers` in every place
       that reads or writes one: `module_library/source/tools/house/graph_solver.cpp` lines 136 to 143 (read), 224 to 230 and 247
@@ -427,34 +445,33 @@ and against a plain linear fit. The one candidate so far is the hidden signals o
 
 "Build the test-copy part into the deployable tuner next?" was asked at 20:26. Do not ask it again: message 25 already says it.
 
-**Approved for this work**, all for the Claude session: messages 7 to 9 (build and test on this branch, mock networks, a clone and a
-live version *of these test graphs*). **Still to be asked**: merging, pushing, deleting, a Turing compile, anything on the house.
+**Approved by the owner for this job**: messages 7 to 9 (build and test it apart from the rest, mock networks, a clone and a live version
+*of these test graphs*). **Still to be asked**: merging, pushing, deleting, a Turing compile, anything on the house.
 
 ## 8. Still running
 
-Nothing: no process, server or remote job of mine (looked at 21:03, by folder and command line). Compilers seen then were not started
-by me at that time; idle MSBuild helpers of my earlier builds, if any are left, end by themselves. If a trial is left over it is `mock_network_test.exe` or
-`sound_network_test.exe` started from `F:\scratch\gnn-timing\build\Release`; end it by its process id.
+Nothing: no process, server or remote job.
 
 ## 9. First message
 
 ```text
 You take over the lane "gnn-timing" of the SpeakToMe workspace: a tuner that makes a Nodus graph cheaper to run by trying settings
 on a copy of it first. It is QUARANTINED by the owner until it proves something: do not merge it into any other branch, do not
-push it, and run nothing of it on the live house. (Merging the newest shared code into your own branch is step 1 and is fine.)
+push it, and run nothing of it on the live house. (Bringing the shared code into your own branch is fine.)
 
 Read, in this order: F:\nogodsnomasters\AGENTS.md (its first section, never drive the graph as a subroutine, is absolute);
 F:\nogodsnomasters\engine_toy\bulletin\crossover-to-codex-2026-12-25\00-coordinator.md; gnn-timing.md beside it, all of it; then
-docs/GRAPH_TUNER.md and docs/TIMING_ON_LOAN.md on the branch.
+docs/GRAPH_TUNER.md and docs/TIMING_ON_LOAN.md, which come with the code.
 
-Do not work in the old checkout. Open your own: checkout_open, repository nodus, branch codex/gnn-timing; then checkout_merge from
-claude/timing-withdraws. Scratch goes under F:\scratch, never on C:.
+The code is one file, saved-scratch/gnn-timing/code/graph-tuner.bundle beside that document. Open your own checkout: checkout_open,
+repository nodus, branch codex/gnn-timing; then fetch and merge the file as section 3 shows. No older branch or folder is needed; do not
+look for one. Scratch goes under F:\scratch, never on C:.
 
-Its scripts, small programs and measured results are in saved-scratch/gnn-timing beside that document. First build and rerun the mock
+The scripts, small programs and measured results are in saved-scratch/gnn-timing beside that document. First build and rerun the mock
 networks as section 4 says, to see that you get the tables of section 5. Then follow section 6 from step 1: it names the files, and what
 good looks like for each. Steps 1 to 4 need nobody's yes. Every run has Nodus's own timing page on, at
 https://stichka.duckdns.org:8766/nodus-trials/, and the owner gets that link when it starts. Ask the owner the questions of section 7.
-The lane eigen-base-math is your child: its work is merged; never merge its old branch claude/eigen-base-math.
+Nobody else is working on this and nobody is coming back to it: it is yours, with its misses and its open questions.
 
 Report in plain words, misses included, and say exactly how far each thing got.
 ```

@@ -1,9 +1,13 @@
 @call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat" >nul 2>nul
+if not defined NODUS_SRC (echo set NODUS_SRC to a Nodus checkout and NODUS_WORK to a scratch folder & exit /b 1)
+if not defined NODUS_WORK (echo set NODUS_WORK to a scratch folder & exit /b 1)
+if not exist %NODUS_WORK%\tmp mkdir %NODUS_WORK%\tmp
 setlocal enabledelayedexpansion
-set S=F:\scratch\nodus-eigen\base-src
-set W=F:\scratch\nodus-eigen
+set S=%NODUS_WORK%\base-src
+set W=%NODUS_WORK%
 set TMP=%W%\tmp
 set FL=/nologo /std:c++20 /O2 /Ob2 /EHsc /MD /DWIN32 /D_WINDOWS /DNDEBUG /DNOMINMAX
+if not exist %W%\v-old mkdir %W%\v-old
 cl %FL% /c /MP2 /GS /fp:precise /openmp /D_WINDLL /I%S%\include /I%S%\src %S%\src\common\tensors\abstraction\tensor_math.cpp %S%\src\common\tensors\abstraction\tensor_abi.cpp %S%\src\vocabulary_actualizer.cpp /Fo%W%\v-old\
 if errorlevel 1 exit /b 1
 cd /d %W%\build-engine\nodus_tensor_core.dir\Release

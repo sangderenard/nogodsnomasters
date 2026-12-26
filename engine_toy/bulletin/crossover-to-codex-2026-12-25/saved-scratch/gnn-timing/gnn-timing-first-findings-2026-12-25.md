@@ -21,4 +21,4 @@ Nothing was changed, restarted or put on trial. The tuner's log ends at 12:31 wi
 - Summed `waits` over active paths ranks response the WRONG way in all five records (-0.08 to -0.47; the 8 to 10 paths on the solver's route: -0.15 to -0.47).
   Total observed delay is therefore no usable score or weight by itself. Correlation only; waits are in ticks, read once a tick.
 - These records hold waits, response and settings together: an offline test of the network with and without waits needs no live house.
-- Script: F:/scratch/gnn-timing/felt.py
+- Script: `felt.py` beside this note

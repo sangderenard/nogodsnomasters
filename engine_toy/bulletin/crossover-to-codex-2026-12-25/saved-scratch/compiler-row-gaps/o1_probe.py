@@ -8,7 +8,7 @@ if _os.environ.get("O1_HEAD"):
     _s.path.insert(0, _os.path.dirname(_os.path.abspath(__file__))); import head_plugin
 import ast, sys, time, pathlib, threading, traceback, os
 sys.path.insert(0, str(pathlib.Path.cwd()))
-TOOLS = pathlib.Path(r"C:\Users\alber\AppData\Local\Claude-Data\claude_pzs8sxrjxfjjc\side-session-notes\local_afc28e71-cc47-45c3-a941-aa4be2605b41\python-rows-tools")
+TOOLS = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 
 CASES = {}

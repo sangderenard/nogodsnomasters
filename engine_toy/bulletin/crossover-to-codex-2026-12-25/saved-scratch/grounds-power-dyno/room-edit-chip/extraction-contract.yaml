@@ -1,0 +1,560 @@
+defaults:
+  authored_python:
+    action: ingest_python
+    parameters:
+      follow_reachable_calls: true
+  builtin:
+    action: intrinsic
+    parameters:
+      lowering_namespace: cpython_semantics
+  dynamic_library:
+    action: use_native
+    parameters:
+      callbacks: reject
+      execution: shell_io.external_references
+      external_domain: host_system
+      loader: operating_system
+      shell_abi: turing-shell-io-abi.external_references
+      shell_capability: host_references
+      symbol_resolution: in_place
+  native_extension:
+    action: use_native
+    parameters:
+      callbacks: reject
+      execution: shell_io.external_references
+      external_domain: host_system
+      loader: existing_module
+      shell_abi: turing-shell-io-abi.external_references
+      shell_capability: host_references
+      symbol_resolution: in_place
+  repository_python:
+    action: ingest_python
+    parameters:
+      follow_reachable_calls: true
+  stdlib_python:
+    action: use_native
+    parameters:
+      callbacks: reject
+      execution: shell_io.external_references
+      external_domain: host_system
+      loader: existing_module
+      shell_abi: turing-shell-io-abi.external_references
+      shell_capability: host_references
+      symbol_resolution: in_place
+  third_party_python:
+    action: use_native
+    parameters:
+      callbacks: reject
+      execution: shell_io.external_references
+      external_domain: host_system
+      loader: existing_module
+      shell_abi: turing-shell-io-abi.external_references
+      shell_capability: host_references
+      symbol_resolution: in_place
+  unknown:
+    action: reject
+    parameters:
+      reason: provenance_not_declared
+execution:
+  backward_source: process_graph
+  dependency_search: reachable
+  dispatch_unit: isolated_numeric_subgraph
+  host_runtime: python
+  native_lowering: opportunistic
+  numeric_semantics: abstract_tensor
+  python_callbacks: contract_only
+  require_full_native: false
+  scalar_promotion: all_numeric
+  unlowered_behavior: execute_in_python
+limits:
+  machine_decompilation:
+    enabled_by_default: false
+    max_dependency_depth: 0
+    max_functions: 0
+    max_total_bytes: 0
+  native_use_in_place:
+    allow_callbacks: false
+    require_declared_abi: true
+  python_source:
+    max_definitions: 0
+    max_dependency_depth: 0
+    max_files: 0
+    max_total_bytes: 0
+    max_work_items: 0
+  receipts:
+    record_every_identity: true
+    record_rule_parameters: true
+mode: exhaustive
+program_abi:
+  bindings: []
+  records: {}
+  values:
+  - dtype: float64
+    function: room_edit_row
+    parameter: previous
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: direction
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: speed
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: elapsed
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: inward
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: forward
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: soil_start
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: cavity
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: saved_heave
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: area
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: margin
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: soil_mass
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: soil_overhead
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: soil_dig
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: soil_packing
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: soil_cell_m3
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+  - dtype: float64
+    function: room_edit_row
+    parameter: soil_void_m3
+    python_type: src.common.tensors.abstraction.AbstractTensor
+    rank: 1
+    shape:
+    - 1
+    storage: span
+roots:
+  authored:
+  - ../examples
+  repository:
+  - ..
+rules:
+- action: use_native
+  id: native-pickle-object-result
+  match:
+    module: _pickle
+    occurrence: definition
+    qualname: '*'
+  parameters:
+    callbacks: reject
+    execution: shell_io.external_references
+    external_domain: host_system
+    loader: existing_module
+    native_abi: cpython-c-api
+    result_dtype: opaque_ref
+    runtime_owner: shell
+    shell_abi: turing-shell-io-abi.external_references
+    shell_capability: host_references
+    shell_profiles:
+    - python
+    - cpython-c
+    symbol_resolution: in_place
+- action: use_native
+  id: native-json-object-result
+  match:
+    module: json
+    occurrence: definition
+    qualname: loads
+  parameters:
+    callbacks: reject
+    execution: shell_io.external_references
+    external_domain: host_system
+    loader: existing_module
+    native_abi: cpython-c-api
+    result_dtype: opaque_ref
+    runtime_owner: shell
+    shell_abi: turing-shell-io-abi.external_references
+    shell_capability: host_references
+    shell_profiles:
+    - python
+    - cpython-c
+    symbol_resolution: in_place
+- action: use_native
+  id: native-performance-counter-scalar-result
+  match:
+    module: time
+    occurrence: definition
+    qualname: perf_counter
+  parameters:
+    callbacks: reject
+    execution: shell_io.external_references
+    external_domain: host_system
+    loader: existing_module
+    native_abi: cpython-c-api
+    result_dtype: float64
+    runtime_owner: shell
+    shell_abi: turing-shell-io-abi.external_references
+    shell_capability: host_references
+    shell_profiles:
+    - python
+    - cpython-c
+    symbol_resolution: in_place
+- action: use_native
+  id: native-genericpath-exists-bool-result
+  match:
+    module: genericpath
+    occurrence: definition
+    qualname: exists
+  parameters:
+    callbacks: reject
+    execution: shell_io.external_references
+    external_domain: host_system
+    loader: existing_module
+    native_abi: cpython-c-api
+    result_dtype: bool
+    runtime_owner: shell
+    shell_abi: turing-shell-io-abi.external_references
+    shell_capability: host_references
+    shell_profiles:
+    - python
+    - cpython-c
+    symbol_resolution: in_place
+- action: use_native
+  id: native-wall-clock-scalar-result
+  match:
+    module: time
+    occurrence: definition
+    qualname: time
+  parameters:
+    callbacks: reject
+    execution: shell_io.external_references
+    external_domain: host_system
+    loader: existing_module
+    native_abi: cpython-c-api
+    result_dtype: float64
+    runtime_owner: shell
+    shell_abi: turing-shell-io-abi.external_references
+    shell_capability: host_references
+    shell_profiles:
+    - python
+    - cpython-c
+    symbol_resolution: in_place
+- action: use_native
+  id: native-os-replace-none-result
+  match:
+    module: nt
+    occurrence: definition
+    qualname: replace
+  parameters:
+    callbacks: reject
+    execution: shell_io.file_broker
+    external_domain: host_system
+    loader: operating_system
+    native_abi: turing-file-broker-v1
+    result_dtype: opaque_ref
+    runtime_owner: shell
+    shell_abi: turing-shell-io-abi.files
+    shell_capability: files
+    shell_profiles:
+    - c
+    - fortran
+    symbol_resolution: broker
+- action: use_native
+  id: native-os-remove-none-result
+  match:
+    module: nt
+    occurrence: definition
+    qualname:
+    - remove
+    - unlink
+  parameters:
+    callbacks: reject
+    execution: shell_io.file_broker
+    external_domain: host_system
+    loader: operating_system
+    native_abi: turing-file-broker-v1
+    result_dtype: opaque_ref
+    runtime_owner: shell
+    shell_abi: turing-shell-io-abi.files
+    shell_capability: files
+    shell_profiles:
+    - c
+    - fortran
+    symbol_resolution: broker
+- action: use_native
+  id: native-os-getpid-scalar-result
+  match:
+    module:
+    - nt
+    - posix
+    occurrence: definition
+    qualname: getpid
+  parameters:
+    callbacks: reject
+    execution: shell_io.external_references
+    external_domain: host_system
+    loader: operating_system
+    native_abi: turing-system-v1
+    result_dtype: int64
+    runtime_owner: shell
+    shell_abi: turing-shell-io-abi.external_references
+    shell_capability: host_references
+    shell_profiles:
+    - c
+    - fortran
+    symbol_resolution: broker
+- action: use_native
+  id: native-os-environ-get-text-result
+  match:
+    module: os
+    occurrence: definition
+    qualname: _Environ.get
+  parameters:
+    argument_sequences:
+    - encoding: unicode-codepoints
+      position: 0
+    - encoding: unicode-codepoints
+      position: 1
+    callbacks: reject
+    execution: shell_io.external_references
+    external_domain: host_system
+    loader: operating_system
+    native_abi: turing-system-v1
+    result_dtype: utf8_sequence
+    runtime_owner: shell
+    shell_abi: turing-shell-io-abi.external_references
+    shell_capability: host_references
+    shell_profiles:
+    - c
+    - fortran
+    symbol_resolution: broker
+- action: use_native
+  id: native-lzma-text-writer
+  match:
+    module: lzma
+    occurrence: definition
+    qualname: open
+  parameters:
+    callbacks: reject
+    execution: shell_io.external_references
+    external_domain: host_system
+    loader: operating_system
+    native_abi: turing-liblzma-v1
+    result_dtype: int64
+    runtime_owner: shell
+    shell_abi: turing-shell-io-abi.external_references
+    shell_capability: host_references
+    shell_profiles:
+    - c
+    - fortran
+    symbol_resolution: broker
+- action: ingest_python
+  id: abstract-tensor-autograd-object-surface
+  match:
+    module: src.common.tensors.autograd
+    occurrence:
+    - instance
+    - definition
+  parameters:
+    follow_reachable_calls: true
+    occurrence_pursuit: referenced_attributes
+- action: ingest_python
+  id: authored-abstract-nn-is-real-program
+  match:
+    module: src.common.tensors.abstract_nn*
+  parameters:
+    follow_reachable_calls: true
+    include_classes: true
+    include_nested_methods: reachable
+- action: intrinsic
+  id: abstract-tensor-vocabulary-is-intrinsic
+  match:
+    identity:
+    - src.common.tensors.abstraction.AbstractTensor.*
+    - src.common.tensors.abstraction_methods.creation.empty
+    - src.common.tensors.abstraction_methods.creation.eye_like
+    - src.common.tensors.abstraction_methods.creation.full
+    - src.common.tensors.abstraction_methods.creation.full_like
+    - src.common.tensors.abstraction_methods.creation.hanning
+    - src.common.tensors.abstraction_methods.creation.linspace
+    - src.common.tensors.abstraction_methods.creation.meshgrid
+    - src.common.tensors.abstraction_methods.creation.ones
+    - src.common.tensors.abstraction_methods.creation.ones_like
+    - src.common.tensors.abstraction_methods.creation.rand_like
+    - src.common.tensors.abstraction_methods.creation.randint
+    - src.common.tensors.abstraction_methods.creation.randint_like
+    - src.common.tensors.abstraction_methods.creation.randn
+    - src.common.tensors.abstraction_methods.creation.random_tensor
+    - src.common.tensors.abstraction_methods.creation.randoms
+    - src.common.tensors.abstraction_methods.creation.zeros
+    - src.common.tensors.abstraction_methods.creation.zeros_like
+  parameters:
+    lowering_namespace: abstract_tensor
+- action: intrinsic
+  id: control-and-scalar-builtins
+  match:
+    module: builtins
+    qualname:
+    - range
+    - len
+    - enumerate
+    - zip
+    - int
+    - float
+    - bool
+    - min
+    - max
+    - abs
+    - sum
+    - all
+    - any
+    - id
+    - getattr
+    - setattr
+    - hasattr
+    - isinstance
+    - type
+    - callable
+    - super
+    - list
+    - tuple
+  parameters:
+    lowering_namespace: python_language
+- action: python_host_call
+  id: print-is-an-output-port
+  match:
+    module: builtins
+    qualname: print
+  parameters:
+    callbacks: reject
+    execution: shell_io.stdout
+    port: stdout
+- action: python_host_call
+  id: python-filesystem-is-a-shell-boundary
+  match:
+    identity:
+    - builtins.open
+    - io.*
+    - _io.*
+    - pathlib.*
+  parameters:
+    callbacks: reject
+    execution: shell_io.file_broker
+    shell_abi: turing-shell-io-abi.files
+    shell_capability: files
+- action: reject
+  id: never-extract-cpython-bootstrap
+  match:
+    module:
+    - importlib*
+    - _frozen_importlib*
+    - inspect
+    - ast
+    - dis
+    - types
+  parameters:
+    reason: interpreter_implementation
+- action: ingest_python
+  id: stdlib-re-module-is-real-program
+  match:
+    module:
+    - re
+    - re._compiler
+    - re._parser
+    - re._constants
+    - re._casefix
+  parameters:
+    follow_reachable_calls: true
+version: 1

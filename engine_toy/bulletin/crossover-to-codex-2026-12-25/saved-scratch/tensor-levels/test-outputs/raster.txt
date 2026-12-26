@@ -1,0 +1,24 @@
+ok   phong_raster posed lamps
+ok   phong_raster photo order and subject arithmetic
+ok panorama 360-degree projection
+ok   phong_raster: 57600 of 57600 pixels lit, 57599 differ from the first, settings round trip
+ok   lens pass 20 mm: worst difference 1 of 255, 1556203 bytes bent, card 5.08 ms with readback, CPU 38.65 ms
+ok   lens pass 20 mm: worst difference 1 of 255, 1556203 bytes bent, card 3.05 ms with readback, CPU 39.32 ms
+ok   lens pass 30 mm: worst difference 1 of 255, 1151642 bytes bent, card 3.38 ms with readback, CPU 40.97 ms
+ok   phong_raster studio: 57119 of 57600 pixels are scene, 56251 vary, peak 1.547
+ok   phong_raster live base: 57119 of 57600 pixels are scene, 57119 are not Studio Phong's, peak 0.959, 1463 ms with its load
+ok   phong_raster live cartoon: 57600 of 57600 pixels are scene, 57550 are not Studio Phong's, peak 1.000, 1662 ms with its load
+[phong_raster] photo 8: A photo's stand has no pose in the scene
+[phong_raster] a photo order did not decode (32 bytes)
+ok   phong_raster photo: subject in and out, 2048x1024 of the small scene in 139 ms
+ok   phong_raster live subject
+ok   phong_raster full: sky replaces the clear colour on 320 of 320 top pixels, 171729 bytes differ with sky, lens, shadows, screens
+     phong_raster level 0 (drops nothing; 1280 x 720 drawn): median 53.986 ms of 24 draws, least 53.160; 0.00% of pixels differ from the whole frame by more than 2 of 255, mean 0.000, most 0
+     phong_raster level 1 (drops msaa,blur; 1280 x 720 drawn): median 41.881 ms of 24 draws, least 40.723; 13.08% of pixels differ from the whole frame by more than 2 of 255, mean 2.083, most 231
+     phong_raster level 2 (drops also specular; 1280 x 720 drawn): median 40.975 ms of 24 draws, least 39.440; 14.01% of pixels differ from the whole frame by more than 2 of 255, mean 2.138, most 231
+     phong_raster level 3 (drops also shadows; 1280 x 720 drawn): median 29.245 ms of 24 draws, least 28.018; 38.28% of pixels differ from the whole frame by more than 2 of 255, mean 7.916, most 226
+     phong_raster level 4 (drops also pixels; 960 x 540 drawn): median 22.890 ms of 24 draws, least 21.724; 38.21% of pixels differ from the whole frame by more than 2 of 255, mean 7.562, most 187
+     it is 1.398 from the level before it, and 3.936 moved four pixels
+     phong_raster level 5 (drops also pixels; 640 x 360 drawn): median 15.160 ms of 24 draws, least 13.839; 39.08% of pixels differ from the whole frame by more than 2 of 255, mean 7.646, most 189
+     it is 1.590 from the level before it, and 3.888 moved four pixels
+ok   phong_raster levels: 5 of them
