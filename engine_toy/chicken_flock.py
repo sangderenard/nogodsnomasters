@@ -66,25 +66,29 @@ def reference_product(directory, nodus_root, turing_root, *, birds=len(SPAWNS)):
                         directory, nodus_root=nodus_root, turing_root=turing_root)
 
 
+def flock_window(habitat, dt_s, prediction, sky, world, genome, started):
+    """One graph-clocked window between the carrier's observations and replies, on arrays: what the carrier sees next, the hens'
+    poses, the metrics, and the world and genomes after it."""
+    if started:
+        world, genome = habitat.advance(world, genome, prediction, dt_s, sky)
+    else:
+        world, genome = habitat.initial_columns(), habitat.initial_genomes()
+    return (*habitat.outputs(world, genome, sky), world, genome)
+
+
 def controller(dt_s, prediction, range_open, hen_count, sky, world, genome, started):
-    """One graph-clocked window between the carrier's observations and replies."""
+    """The row: its ports of many lanes are bytes (little-endian float64, as pcb.PACK), its work is flock_window's."""
     from chicken_ecology import habitat_layout
 
     habitat = habitat_layout(int(hen_count), bool(range_open))
-    weather = np.frombuffer(sky, dtype="<f8")
-    if started:
-        physical = np.frombuffer(world, dtype="<f8").reshape(habitat.shape).copy()
-        genes = np.frombuffer(genome, dtype="<f8").reshape(habitat.agents, GENES).copy()
-        actions = np.frombuffer(prediction, dtype="<f8").reshape(habitat.agents, ACTIONS)
-        physical, genes = habitat.advance(physical, genes, actions, dt_s, weather)
-    else:
-        physical, genes = habitat.initial_columns(), habitat.initial_genomes()
-    observation, connections, neurons, pose, metrics = habitat.outputs(physical, genes, weather)
-    def pack(value):
-        return np.asarray(value, dtype="<f8").tobytes()
+    lanes = {"prediction": (habitat.agents, ACTIONS), "sky": (2,), "world": habitat.shape, "genome": (habitat.agents, GENES)}
+    prediction, sky, world, genome = (np.frombuffer(data, dtype="<f8").reshape(shape).copy() if len(data) else np.zeros(shape)
+                                      for data, shape in zip((prediction, sky, world, genome), lanes.values(), strict=True))
+    observation, connections, neurons, pose, metrics, world, genome = flock_window(
+        habitat, dt_s, prediction, sky, world, genome, bool(started))
+    packed = [np.asarray(value, dtype="<f8").tobytes() for value in (observation, connections, neurons, pose, world, genome)]
+    return (*packed[:4], *map(float, metrics), *packed[4:], 1.)
 
-    return (pack(observation), pack(connections), pack(neurons), pack(pose),
-            *map(float, metrics), pack(physical), pack(genes), 1.)
 
 def board(hen_count):
     import pcb
