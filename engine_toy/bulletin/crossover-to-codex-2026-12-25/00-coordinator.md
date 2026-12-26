@@ -300,7 +300,10 @@ who still names each.
 - **How it starts.** On a new lay the house calls the tuner in first (`--tune-first`), then fuses itself. A graph that was saved fused has been
   through this and skips the tuner. Seen whole on 2026-12-26: called in; looked until the house had shown its range; took its full copy;
   the copy was accepted after settling for 512 ticks; searched; ended by itself after 623 s; the house then fused itself.
-  **What it found: nothing better than what is there, from only 3 settings.** That is no verdict on the house. Every burst loads the copy
+  **It did not really search.** Its 3 settings were one knob, how many threads share the canvas in `woodshop/shell` (4, 2, 8): the tries that
+  always come first. No run mode, delay, batch or skip was tried on any of the 1,081 tables. A window is 36 ticks (0.6 s), and the untouched
+  copy alone read from 13.6 to 18.4 ms, so a small gain could not have been seen either. So "nothing better" says nothing about the house.
+  The same tuner did find a gain on the demixer: 11.9 %, with 84 bursts in 454 s (`gnn-timing.md`). Here every burst loads the copy
   afresh and settles it for 512 ticks, some 30 to 40 s each. First thing to do there: keep the settled copy's state once and start every burst from
   it, so the same minutes try far more. The house also stands still during most of the search (its own limit, a few seconds between holds).
   Record: `studio-game/tuner/start/record.jsonl`.
