@@ -289,7 +289,7 @@ who still names each.
 
 *2026-12-25, 22:25 local.*
 
-- **Everything is on GitHub's default branches**: nodus `f259f523`, turing `f86389819`, spectral-analyzer `24ffa31`, speaktome `d2a09d4`, this
+- **Everything is on GitHub's default branches**: nodus `a4db7582`, turing `00f2b92d2`, spectral-analyzer `24ffa31`, speaktome `d2a09d4`, this
   workspace, and unchanged pcb `30c8eb6`, fftfree `9f182dd`, geometry `9712872`, amp `3b30c0c`. The tuner's last piece follows (section 6).
 - **Merged unfinished, on the owner's word** ("all of it as incomplete as any of it is"). Treat these as suspects first when something breaks:
   - turing: reading a returned dict by key; two views of one class field; the function splitter for long programs (5 tests pass); compiled exp and log for the eager backends (off by default); the tile cache edits; the Legacy surface engine is gone from
@@ -319,6 +319,26 @@ who still names each.
 - The older branches have been gone through: `leftover-work.md`. The workers' branches are deleted, here and on GitHub, except four that a rule of
   the Turing repository on GitHub protects: `claude/class-field-two-views`, `claude/house-next-lay`, `claude/row-compiler-gaps` and
   `codex/browser-live-shader`. Their content is in `main`; only the owner can lift the rule.
+
+### The signal graph (added last, 2026-12-25 night)
+
+The owner asked for "a little toy": Spectral's complex signal solver as Nodus rows, recorded by Turing as dual IR and run by Eigen
+products, seen as a feed, with its real data on the page. `nodus/tools/tensor_program/README.md` says how it is made.
+
+- **Start and stop:** `pwsh nodus/tools/tensor_program/run-signal-graph.ps1` (`-Lay` writes it again, `-Stop`). Page on this machine:
+  http://127.0.0.1:47656/graph; "Real data..." turns the waveforms and byte ribbons on, a click on a cable opens its little window.
+- **Checked:** the laid rows against the solver, 500 and 2000 ticks, 0 wrong. About 0.86 to 1 ms a tick of 512 samples, twelve times
+  real time at 48 kHz. `graph_peer_test` 0 failures: a peer's packets are seen only while it allows it, never through a front.
+- **On the public site:** committed, not live. Meowdoku's Nodus gets the feeds "Chicken coop" (Codex's lines) and "Signal graph", and
+  the program version `a4db7582-graph-ee0ffe9862f2`, built with Codex's uncommitted page change in it. Both start with the owner's
+  `stm restart`; the version before is `e8589350`. Tried on a copy of its canvas with other ports. Real data there is for signed-in people
+  with Nodus access (`/api/nodus/edge-samples`); everybody else sees the graph as before.
+- **The tuner on it:** linked, held it still, took its kit, built the child, tried 168 settings on the copy, found none better and
+  left it alone. A graph must run at a fixed rate for this and the tuner must be told it (`--rate`): flat out, its copy carries fewer
+  packets a second and is refused. Its first words can take a minute and a half.
+- **Not done:** a source that is real sound; the pictures of the head (F9) do not draw real data yet, only the page does.
+- **Failing before this work, not looked into:** `turing/tests/test_fused_program_python_backend.py::test_abstract_tensor_ops_actually_reach_the_nodus_arena`
+  and at least five in `test_dual_ir_math.py`, a slow file (over five minutes).
 
 ### Questions the owner has not answered
 
