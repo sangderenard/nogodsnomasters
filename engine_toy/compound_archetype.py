@@ -127,23 +127,27 @@ def save_compound(catalogue, category, identity, title, graph, *, selection="", 
 
 def catalogue_revision(catalogue, identity, revision, groups):
     """Resolve a pinned local revision under the catalogue's object permissions."""
-    from examples.meowdoku.machine_catalogue import Catalogue, REVISION
+    from examples.meowdoku.machine_catalogue import Catalogue, GROUPS, KEY, REVISION
 
+    if not KEY.fullmatch(identity) or not REVISION.fullmatch(revision):
+        raise ValueError("Invalid archetype identity or revision")
     store = Catalogue(catalogue)
-    if not REVISION.fullmatch(revision):
-        raise ValueError("Invalid archetype revision")
-    try:
-        return store.get(identity, revision, groups)
-    except KeyError:
-        pass
-    for key, _, group, current, _ in store._definitions(groups):
-        if key != identity:
-            continue
-        path = current.with_name(f"{revision}.machine.json")
-        if not path.is_file():
-            break
-        return {"definition": store._definition(key, revision, path), "group": group, "category": path.parent.parent.name}
-    raise KeyError(identity)
+    matches = list(store.folder.glob(f"*/{identity}/current.json"))
+    if not matches:
+        raise KeyError(identity)
+    if len(matches) != 1 or not KEY.fullmatch(matches[0].parent.parent.name):
+        raise ValueError("Invalid or duplicate machine object ID")
+    current = matches[0]
+    metadata = store._read(current)
+    group = metadata.get("group")
+    active = metadata.get("revision")
+    if not isinstance(active, str) or not REVISION.fullmatch(active) or group not in GROUPS:
+        raise ValueError("Invalid machine object revision or permission group")
+    path = current.with_name(f"{revision}.machine.json")
+    if (groups is not None and group not in groups) or not path.is_file():
+        raise KeyError(identity)
+    return {"definition": store._definition(identity, revision, path), "group": group,
+            "category": current.parent.parent.name}
 
 
 def load_compound(catalogue, identity, revision, groups):
