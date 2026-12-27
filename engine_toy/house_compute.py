@@ -124,6 +124,7 @@ def phong_renderer():
         # The MARKS switch, across from it: what the cartoon shader draws its shade with (PHONG_MARKS).
         ("marks","MARKS",-.190,cy+.076,("DOT","OFF"),PHONG_MARKS),
         ("lane","FEED LANE",.190,cy+.030,("PLR","SLM"),("Player","Studio","Map","Slime")),
+        ("manual_quality","FRAME LEVEL",-.190,cy+.030,("AUTO","MAN"),("Adaptive","Manual")),
     ):
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"law_column":key,"control_label":label,
                  "control_role":"switch","control_positions":list(detents)}
@@ -206,6 +207,7 @@ def phong_renderer():
                      pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
     resolve = pcb.Chip("resolve","nodus",(pcb.Pin("linear","in",TENSOR),pcb.Pin("gpu_work","out",TENSOR),
+                       pcb.Pin("manual_quality","in",panel_signal),
                        pcb.Pin("image_2","in",image_order),pcb.Pin("image_3","in",image_order),
                        pcb.Pin("slime_video","out",FRAME_DESCRIPTOR), pcb.Pin("vcr_video","out",FRAME_DESCRIPTOR)),
                        source="nodus.studio.phong.exposure", settings={"image_inputs":{
@@ -213,10 +215,12 @@ def phong_renderer():
                            "image_3":{"contract":"background Ethernet image spool","priority":3},
                        }})
     panel = pcb.Chip("panel","nodus",(pcb.Pin("sample","in",TENSOR),
+                     pcb.Pin("manual_quality","state",panel_signal),
                      *(pcb.Pin(key,"state",panel_signal) for key in settings)),source="nodus.studio.phong.panel")
     design = pcb.Machine(name,[pcb.Board("main",[scene,shade,resolve,panel],[
         pcb.Trace("scene.context",("shade.context",)), pcb.Trace("shade.linear",("resolve.linear",)),
         pcb.Trace("shade.sample",("panel.sample",)),
+        pcb.Trace("panel.manual_quality",("resolve.manual_quality",)),
         pcb.Trace("rest.images.spool",("resolve.image_3",)),
         pcb.Trace("rest.stills.spool",("spool.order",)),
         *(pcb.Trace(f"panel.{key}",(f"shade.{key}",)) for key in settings),
