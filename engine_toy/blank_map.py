@@ -51,7 +51,8 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
         scene_only, render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop, plant_law=plant_law)
         sunlight = next(line for line in render_scene.read_text(encoding="utf-8").splitlines() if line.startswith("sun "))
         scene = output / f"{name}.sdl.txt"
-        scene.write_text("\n".join([*scene_records, *scene_only, sunlight, *play, *(() if with_coop else mounts), f"map_native_head_peer {head_port}"]) + "\n",
+        regions = () if with_coop else blank_region_records(scene_records)
+        scene.write_text("\n".join([*scene_records, *regions, *scene_only, sunlight, *play, *(() if with_coop else mounts), f"map_native_head_peer {head_port}"]) + "\n",
                          encoding="utf-8")
         canvas = output / f"{name}.canvas"
         subprocess.run([str(builder), str(scene), str(folder), str(library), str(canvas), "--blank-map"], check=True)
@@ -69,6 +70,24 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
                 '"bytes 144 slots 64 empty skip"')
     placed = save("coop-map", coop, COOP_HEAD_PORT, with_coop=True)
     return blank, placed
+
+
+def blank_region_records(scene_records):
+    """Use the map's authored support and fitted cabinet envelope."""
+    from map_service_cabinet import FRONT, HALF_WIDTH, HEIGHT, MAP_POSITION, REAR
+
+    surface = next(line.split() for line in scene_records if line.startswith("surface "))
+    origin, end_u, end_v = (tuple(map(float, surface[i:i + 3])) for i in (1, 4, 7))
+    last = tuple(u + v - x for u, v, x in zip(end_u, end_v, origin, strict=True))
+    corners = tuple(zip(origin, end_u, end_v, last, strict=True))
+    plane = (*map(min, corners), *map(max, corners))
+    x, y, z = MAP_POSITION
+    cabinet = (x - HALF_WIDTH, y, z + REAR, x + HALF_WIDTH, y + HEIGHT, z + FRONT)
+    plane_bounds = " ".join(map(repr, plane))
+    cabinet_bounds = " ".join(map(repr, cabinet))
+    return (f'map_place "Plane" {plane_bounds}',
+            f'map_place "Service case" {cabinet_bounds}',
+            f'map_placement_bounds "Service cabinet/Render rack" {cabinet_bounds}')
 
 
 def main():
