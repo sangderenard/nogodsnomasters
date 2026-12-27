@@ -123,7 +123,8 @@ def _placed(value, rotation, offset):
 def compose(placements, wires=()) -> dict:
     """One graph for the whole table, in the table frame."""
     nodes, edges, ports = [], [], {}
-    actions = []
+    actions, interaction_poses, work_edges, nested_wires = [], [], [], []
+    pose_signals, transform_targets = [], {}
     import automation
     for pl in placements:
         automation.fit(pl.machine)            # servo'd controls and the automation port, by default
@@ -138,6 +139,23 @@ def compose(placements, wires=()) -> dict:
             actions.append({**action,"identity":f"{pl.name}/{identity}",
                             "destination":rename.get(destination,destination),
                             "owner":f"{pl.name}/{owner}" if owner else pl.name})
+        for pose in g.get("interaction_poses", ()):
+            # A hold pose is relative to its owning hand, not the world frame.
+            owner = pose.get("owner")
+            interaction_poses.append({**copy.deepcopy(pose),
+                                      "owner": f"{pl.name}/{owner}" if owner else pl.name})
+        for signal in g.get("pose_signals", ()):
+            pose_signals.append({**copy.deepcopy(signal), "target": f"{pl.name}/{signal['target']}",
+                                 "wire": f"{pl.name}/{signal['wire']}"})
+        transform_targets.update({f"{pl.name}/{role}": f"{pl.name}/{target}"
+                                  for role, target in g.get("transform_targets", {}).items()})
+        for edge in g.get("work_edges", ()):
+            work_edges.append({**copy.deepcopy(edge), "identity": f"{pl.name}/{edge['identity']}",
+                               "owner": rename[edge["owner"]]})
+        for wire in g.get("wires", ()):
+            nested_wires.append({**copy.deepcopy(wire), "identity": f"{pl.name}/{wire['identity']}",
+                                 "a_port": f"{pl.name}/{wire['a_port']}", "b_port": f"{pl.name}/{wire['b_port']}",
+                                 "nodes": [rename[name] for name in wire.get("nodes", ())]})
         for n in g["nodes"]:
             ports_in = n.pop("ports", None)
             source_harness = n.get("rear_harness")
@@ -187,8 +205,12 @@ def compose(placements, wires=()) -> dict:
                 e["jacket"] = rename[e["jacket"]]
             edges.append(e)
     doc = {"schema": "engine-toy-drivetrain-graph-v1", "identity": "light-table", "machine": True,
-           "label": "light table", "nodes": nodes, "edges": edges, "work_edges": [],
-           "actions": actions, "interaction_poses": [], "wires": []}
+           "label": "light table", "nodes": nodes, "edges": edges, "work_edges": work_edges,
+           "actions": actions, "interaction_poses": interaction_poses, "wires": nested_wires}
+    if pose_signals:
+        doc["pose_signals"] = pose_signals
+    if transform_targets:
+        doc["transform_targets"] = transform_targets
     for w in wires:
         route_wire(doc, ports, w)
     return doc
@@ -418,7 +440,7 @@ def route_wire(doc, ports, wire: Wire) -> None:
                              "awg": wire.awg})
     doc["wires"].append({"identity": wire.identity, "a_port": wire.a_port, "b_port": wire.b_port,
                          "circuit": wire.circuit, "awg": wire.awg, "length_m": length,
-                         "routing": wire.routing})
+                         "routing": wire.routing, "nodes": names})
 
 
 # ---------------------------------------------------------------------
