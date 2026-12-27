@@ -93,8 +93,9 @@ def basement_rooms(*, door_open_deg=78.0, cable_paths=None, stair_access=False, 
             from crt_bench import cabinet_bench
             rack = cabinet_bench(power_drop=CUTAWAY_HEIGHT,speakers=False,binder=True,live_lcd=True,rear_draft=rear_draft)
         else:
-            from fabricator import fabricator_rack
-            rack = fabricator_rack(power_drop=CUTAWAY_HEIGHT,assembler_ring=assembler_station)
+            from fabricator import fabricator_rack, placeable_fabricator_rack
+            rack_factory = placeable_fabricator_rack if assembler_station else fabricator_rack
+            rack = rack_factory(power_drop=CUTAWAY_HEIGHT)
         contents = compose([Placement(key,rack,(0,0,0))])
         for node in contents["nodes"]:
             node["home_room"] = "clinical_lab"
@@ -684,7 +685,8 @@ def basement_footprints(plan):
     return tuple(footprints)
 
 
-def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet_panels=None,studio_front=None):
+def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet_panels=None,studio_front=None,
+                  rack_printer=False):
     """Kitchen, living room, garage and a paired bedroom floor over the living area."""
     from garage_engine_shop import garage_engine_shop
     from game_reloader import reloader_station
@@ -836,7 +838,7 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         basement=(
             *basement_program(entry_x,basement_x,garage_x+garage_width,HOUSE_BACK,HOUSE_FRONT,CUTAWAY_HEIGHT,
                               garage_width,lab_front=lab_face,sectioned=sectioned,sheet_panels=sheet_panels,
-                              network_players=plan.network_players),
+                              network_players=plan.network_players,rack_printer=rack_printer),
             Placement("rumpus_entry",party_wall("rumpus-entry",HOUSE_FRONT-HOUSE_BACK,CUTAWAY_HEIGHT,
                       1.76-HOUSE_BACK,open_deg=30 if sectioned else 0,finishes=white),(entry_x,0,HOUSE_BACK)),
             Placement("clinical_entry",party_wall("clinical-entry",LAB_ENTRY_WALL+2.16,CUTAWAY_HEIGHT,
@@ -1002,7 +1004,7 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
                                 (CUTAWAY_RIGHT+DARK_WIDTH,GRADE,DARK_BACK)))
         placed.extend(p for p in dwelling_wing(DWELLING_X,garage_pose=garage_pose,
                                               plan=plan,sectioned=sectioned,sheet_panels=sheet_panels,
-                                              studio_front=studio_front)
+                                              studio_front=studio_front,rack_printer=assembler_station)
                       if p.name not in omitted)
     if stair and "equipment" not in omitted:
         placed.append(Placement("stair_portal",party_wall("stair-party-wall",CUTAWAY_DEPTH,CUTAWAY_HEIGHT,2.04,

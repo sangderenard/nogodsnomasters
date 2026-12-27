@@ -74,7 +74,7 @@ def sofa():
 
 
 def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,lab_front,sectioned=False,
-                     sheet_panels=None,network_players=(1,)):
+                     sheet_panels=None,network_players=(1,),rack_printer=False):
     left=split_x-entry_x
     right=right_x-split_x
     divide=BAY_BACK
@@ -107,13 +107,15 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
                                "concrete",role="room-wall",home_module="underground-retaining-wall"))
         driver = next(entry for entry in INVENTORY if entry.identity == "tool.bit-driver")
         bench_x, bench_z = right-1.03, lab_front-1.15
+        desk_printer = () if rack_printer else (
+            Placement("bench_printer",bench_printer(),(bench_x,.935,bench_z+.60),yaw(-math.pi/2)),)
         annex=(Placement("retaining_wall",wall,(0,0,0)),
                Placement("annex_light",room_light("clinical-annex",power=.80),(right*.53,height,(front+lab_front)/2)),
                # Light the front faces of the rear machine racks from the service aisle.
                Placement("rack_task_light",shop_light(model="4ft-2tube",drop_feet=.15,power=.90),
                          ((resident_x+compute_x)*.5,height,compute_z+.90)),
                Placement("annex_bench",utility_workbench(machine_service=True),(bench_x,0,bench_z),yaw(math.pi/2)),
-               Placement("bench_printer",bench_printer(),(bench_x,.935,bench_z+.60),yaw(-math.pi/2)),
+               *desk_printer,
                Placement("bit_driver",build_loose_machine(driver,0),(bench_x-.10,.935,bench_z)),
                Placement("sheet_cutter",cutting_station(sheet_panels),(.68,0,lab_front-.58),yaw(math.pi)),
                Placement("sheet_brake",brake_station(tone_cover_for_pickup()),(1.72,0,lab_front-.58),yaw(math.pi)),

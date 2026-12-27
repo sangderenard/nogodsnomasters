@@ -1980,13 +1980,13 @@ def idc_header(identity, at, along, up=(0.0, 1.0, 0.0), *, pins=10):
     return parts
 
 
-def ribbon_cable(identity, a_at, b_at, along, *, pins=10, lift=0.012, via=()):
+def ribbon_cable(identity, a_at, b_at, along, *, pins=10, lift=0.012, via=(), end_axes=None):
     """A flat ribbon between two box headers (their mouths at `a_at`,
     `b_at`, both facing up, rows `along`): an IDC socket pressed onto each,
     the grey ribbon rising out of the first, running at `lift` over the
     boards (through `via` points) and down into the second, its pin-1 edge
-    striped red. Returns its parts; the first carries `ribbon` = {pins,
-    ends}."""
+    striped red. `end_axes` gives the respective header frames when the
+    sockets face in different directions. The first ribbon run carries the record."""
     t = _unit(along)
     n = np.array((0.0, 1.0, 0.0))
     w = np.cross(n, t)
@@ -1996,14 +1996,19 @@ def ribbon_cable(identity, a_at, b_at, along, *, pins=10, lift=0.012, via=()):
     sock_h = 0.0060
     half_l = 0.5 * (cols - 1) * IDC_PITCH + 0.0030
     parts = []
-    for name, at in (("a", a_at), ("b", b_at)):
-        parts.append(_box(f"{identity}.socket_{name}", at + n * (0.5 * sock_h - 0.0040),
-                          (half_l, 0.5 * IDC_PITCH + 0.0016, 0.5 * sock_h), [t, w, n], "pvc-insulation",
+    frames = (np.array([t, w, n]),) * 2 if end_axes is None else np.asarray(end_axes, dtype=float)
+    for name, at, frame in zip(("a", "b"), (a_at, b_at), frames, strict=True):
+        parts.append(_box(f"{identity}.socket_{name}", at + frame[2] * (0.5 * sock_h - 0.0040),
+                          (half_l, 0.5 * IDC_PITCH + 0.0016, 0.5 * sock_h), frame, "pvc-insulation",
                           role="ribbon-socket", connector=f"IDC-{pins}", connector_gender="female"))
-    top = max(a_at[1], b_at[1]) + lift
-    path = [a_at + n * (sock_h - 0.004), np.array((a_at[0], top, a_at[2])),
-            *[np.asarray(q, float) for q in via],
-            np.array((b_at[0], top, b_at[2])), b_at + n * (sock_h - 0.004)]
+    an, bn = frames[0][2], frames[1][2]
+    if end_axes is None:
+        top = max(a_at[1], b_at[1]) + lift
+        bend_a, bend_b = np.array((a_at[0], top, a_at[2])), np.array((b_at[0], top, b_at[2]))
+    else:
+        bend_a, bend_b = a_at + an * lift, b_at + bn * lift
+    path = [a_at + an * (sock_h - 0.004), bend_a, *[np.asarray(q, float) for q in via],
+            bend_b, b_at + bn * (sock_h - 0.004)]
     for k, (p, q) in enumerate(zip(path[:-1], path[1:])):
         d = q - p
         length = float(np.linalg.norm(d))
