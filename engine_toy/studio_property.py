@@ -1465,6 +1465,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             {"part":node["identity"],"actor":node["ai_receiver"],"at":node["reference_position"],
              "inserted":node["ai_receiver_inserted"]}
             for node in nodes.values() if node.get("ai_receiver") and node["identity"].startswith(scope+"/")]
+    if travel := next((node for node in nodes.values() if node.get("go_to_board")), None):
+        document["go_to"] = {"board": travel["identity"], "revision": travel["fabrication_key"]}
     if reader := next((node for node in nodes.values() if node.get("joystick_reader_board")),None):
         game_io_board=next((node["identity"] for node in nodes.values() if node.get("game_io_ai_board")),None)
         if game_io_board is None:
