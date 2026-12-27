@@ -32,6 +32,14 @@ The fixed:3 native lane uses CPU BVH intersection, optical refinement and materi
 - The PC has the build log, both Studio logs, the native seed runner, the sequential and parallel order log, both merged arrays and the 4×4 PNG under `F:/scratch/spectral-arm-trials-20261227`. The staged package geometry digest begins `3cf0d5218d8e1c15`, and its property text digest begins `e724455cf21c004e`. The remote scratch directory was 610 MB. Trial processes exited. No Nodus instance or live service was started or changed. Keep this scratch directory for continuation until the owner approves removal.
 - Reusable inputs are `results/native-cpu-order-1.json` and `results/native-cpu-order-2.json` in that local directory. Their order IDs were checked against the completed `results/seq-1.json` and `results/seq-2.json` products. Use them for the first linked receipt, then author one shared bunny manifest.
 
+  ```bash
+  timeout -k 5 40 nice -n 19 ionice -c 3 taskset -c 3 \
+    python3 -m camera_designer.studio_transport_parity \
+      results/native-cpu-order-1.json results/native-cpu-order-1-replay.npz
+  ```
+
+  This is the standalone order consumer beneath `run_order`. Seed 1 finished in 3.45 engine seconds with linear sum 0.1402715778149144 and all overflow counters zero. It has a local product receipt. The remaining boundary is an authorized Nodus worker that registers the existing consumer, receives its whole order on a verified cable and returns its product with the worker identity. The `studio.product` dispatcher accepts a trusted scene-builder callback. Its existing photo service binds its own builder, and the ordinary Oracle law and rows offers have no registered Spectral whole-order consumer in the evidence reviewed.
+
 ## Shared camera and renderer choices
 
 The rack agent's live candidate exercised the Photo Desk shutter, the placed camera, the **Marble Studio GPU** renderer and the album. The saved fixed:3 reference took 30.078 s with 2,949,120 sensor sites and 623,648 forward ray jobs. Its album pixels matched the GPU worker PNG. The earlier CPU exposure-card run used a disposable canvas. The Oracle run used the standalone House camera command. Neither is a receipt for the live rack dispatching CPU work remotely.
@@ -42,7 +50,7 @@ Use one camera and rack interface with an engine choice at capture. Retain the s
 
 ## Proposed trial and final image
 
-Start with the **Bright Studio Stanford bunny**. The workspace has a Stanford bunny OBJ in `engine_toy/artifacts/light-table-preview-prism`. Confirm its provenance and use the existing material-database jade asset after checking that it lowers to the intended partly clear material on each lane. The web catalogue's `jade@glass` has transmission 0.5, but its browser appearance alone does not establish the native material row. Preserve the selected material revision and inspect transmission on a small crop through the thinner parts of the geometry. Use the real Studio stand and light groups with a back or rim light to make the transmitted light visible. The dawn aerial remains an alternative. It adds sky transport and a larger scene to the compatibility test.
+Start with the **Bright Studio Stanford bunny**. Turing tracks the attributed OBJ at `examples/meowdoku/web/stanford-bunny.obj`. The Studio material catalog declares `stone_jade` with transmission 0.17 and IOR 1.61. Carry that record through the existing material path and check its native lowering and actual transmission on a small crop through the thinner parts of the geometry. Preserve the selected material revision. Use the real Studio stand and light groups with a back or rim light to make the transmitted light visible. The dawn aerial remains an alternative. It adds sky transport and a larger scene to the compatibility test.
 
 1. **Freeze one manifest.** Pin the Nodus, Turing and Spectral revisions, scene digest, mesh and material digests, camera pose and optics, light state, fixed:3 basis, sensor dimensions, linear product convention, seeds and per-order budgets. Record capability and rejection reasons by engine and host. The coordinator owns the manifest and the authorized Meowdoku graph connection for every trial instance, including isolated hosts. Keep keys in their existing credential files. Stop before launch if the authorized connection cannot be configured.
 2. **Prove the link before the picture.** Send known small native seed orders through the existing Nodus job path. Require an accepted, identified result from the local PC, Modal and Oracle. Use the same `native-cpu` order on all three as the common lane if Modal's GPU cannot take the equivalent work. Use a local run to check linear product shape, finiteness, overflow, scene and order hashes, and the accepted seed set. Then exercise bounded retry on a disposable loan and verify one commit for that seed.
@@ -62,3 +70,5 @@ The existing Studio contract qualification demonstrated disjoint sample ranges a
 | Research Ray Tracing Nodus Wiring | Existing rack reference. The shutter and album receipt, plus current scene and camera integration, are the starting point for the hero-image authoring. |
 
 The coordinator should send the same manifest and acceptance checks directly to the Oracle and Modal chats and ask each for a receipt against it. Keep the live house and current lay outside the trial unless the owner separately requests deployment.
+
+The Modal continuation is available in the primary workspace at `engine_toy/bulletin/crossover-to-codex-2026-12-25/modal-render-trial-2026-12-27.md`. Its earlier GPU check exposed CUDA hardware and only software OpenGL/Vulkan. Start the cross-host check with the two measured 16×16 orders above, then scale the crop with receipts from all three hosts.
