@@ -158,6 +158,7 @@ questions to the card and 161 answers). It rightly refuses the brick garden scre
 | Rear rocker as a circuit with line, ground, common | done for those boards: a contact in series before the latch; the wires are drawn on the board | in the house; `power_latch_test` passed at the coordinator's | W `f6b054d`; N `c053967a` |
 | Ten more rear rockers: TV, Room edit card, Resident's AI board, radio mast, photo desk (2 tables), photo rack, winder (3), programmer (2), etcher, assembler | Each is the contact on its machine's power board, fed from its outlet. **Half for the etcher and assembler:** their marking tables switch off. The Fabricator Server keeps counting their finished boards. | Scratch graph and row tests passed. Laid in the saved vine house per the coordinator. Play pending. | N `778e1d0` |
 | Recorder rear rocker | One rocker feeds the DVI, capture, refinement, remote decision, places and decision clock tables. | Builder compiled. Row and isolated circuit tests passed. House lay and play pending. | N `15b2140f` |
+| Machine controls in Meowdoku Dungeon Master | A server-installed Machine Sim extension lists authored controls on `look`, `examine` and `inspect`. | Committed and tested against the saved vine package through an isolated gateway. Service rollout pending. | N `469d7607`; T `ad8a7d49` |
 | HAL starts off | done | in the house; not looked at there by me | N `c053967a` |
 | Dyno desk controls and reads the dyno | half: card, chip, controls and readout are laid; **its screen stays dark**, because the renderer has no port for it | in the house. The chip runs as Python, waiting for the row compiler lane | W `634168a`, `a4e7ce7`; T `6e3958347` |
 | 4WD dyno, second drum, gearing | done in Engine Sim; the garage's rollers do not turn in the house | tests pass | W `634168a` |
@@ -257,6 +258,11 @@ stayed on, and the harness reported zero wrong checks and zero failed ticks. See
 `F:/scratch/codex-grounds-power-dyno/press/rockers-verify.log`. The unrelated Python dyno row logged a missing
 `engine_state` import in that harness. Active recording through a power interruption still needs a play check.
 
+**Dungeon Master controls (2026-12-26).** The gateway adds the package's authored controls to its Living Data map.
+Meowdoku reads the registered map through a modular observation provider. With no render host, the saved Lab VCR
+returned POWER, FORMAT, REC and STOP on both `look` and `examine`. Fifteen Static DM tests and 27 gateway and photo
+tests passed. Those options describe the controls. The Dungeon Master still has no command that operates a rocker.
+
 **The wall, with the real chip** (`wall-run/run-1.5m.txt`) [today]: out at 0.0350 m/s; stopped by the second pull at
 0.3483 m, no movement in the next 3 s; back at 0.0350 m/s and at its built place after about 10 s; then **on into the room**
 until 0.34 m before the player (0.66, 1.16, 1.54 m inward from 1.0, 1.5, 2.0 m away) or at most 1.60 m. That limit is
@@ -329,6 +335,9 @@ with links, and the measurement against Tang et al. 2009: `notes/soil-packing-de
    outlet on its rack's power strip. Ten additional circuits are in the vine lay (N `778e1d0`), awaiting play: press
    the TV's rocker: the TV goes black.
    - **The recorder (`lab-vcr`).** Circuit committed as Nodus `15b2140f`, and its isolated power test passed.
+     The owner requires isolated proof that text can restore the recorder while the VCR and picture path are down
+     before any full lay or live cut. The Machine Sim extension now lists the POWER control. Wiring a text command
+     to the rocker and proving recovery are still open.
      After an approved lay and start, press its rocker during a recording, check that the machine goes dark, and press it again.
      Check that the recording path can run again and record what the player sees during the interruption.
    - **The 19 that make the picture or carry the players**: the workers, renderer, lights, HDR, mixer, materials, tensor library,
