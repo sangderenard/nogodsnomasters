@@ -1,8 +1,7 @@
 # grounds-power-dyno: soil, rear power switches, dyno, rooms, inventory, studio stands (2026-12-25)
 
-Read `00-coordinator.md` first. This page and its folder are the whole of this work: **all code is on the default branches**, no
-Claude branch, checkout or scratch folder is needed, and the session that wrote this does not come back. Open
-`codex/grounds-power-dyno` with `checkout_open`; it starts from the default branch and holds everything.
+Read `00-coordinator.md` first. All pre-changeover code is on the default branches. The continuation uses the registered
+`codex/grounds-power-dyno` checkouts for Nodus and the workspace.
 
 "Saved" means `saved-scratch/grounds-power-dyno/` beside this page:
 
@@ -115,8 +114,14 @@ not done.
 
 ## 2. State
 
-**Everything is on the default branches** [today]: Nodus and the workspace on `nogodsnomasters`, Turing on `main`. Every commit named on
-this page can be reached from there (Turing's last two merge commits cannot, but `main` has the same content). Nothing is uncommitted.
+The changeover baseline is Nodus and the workspace on `nogodsnomasters`, and Turing on `main`. The recorder work is on
+`codex/grounds-power-dyno` in Nodus.
+
+**2026-12-26 inspection.** The house host and gateway were stopped. The last saved lay is
+`studio-house-vine-native.canvas`, using `lit-plant-house`. The coordinator's lay receipt includes the ten additional rear
+rockers, visitor inventory, and studio mounts. The saved head has hotbar and carried-view rows, and the game has both
+item-icon files beside `data-ports.json`. The package contains the studio tripods. The lay log records the dyno readout
+and the Python dyno chip. The operation of the switch, tool, soil and stand changes still needs a live check.
 
 Tests, on this PC:
 
@@ -130,11 +135,11 @@ Tests, on this PC:
   carried page (`keys 4`): 13 checks, 0 wrong. Outputs: `test-graph/runs-on-default-branch/`.
 - `778e1d0` before the merge: the wall press through the card on its rocker: 0 wrong.
 - `a434056`: the gateway's `test_house_remote_transport` 21 passed.
-- **Not done:** a full lay with `a434056` and `778e1d0`; nobody has played them.
+- The coordinator's December 26 vine lay includes `a434056` and `778e1d0`. The live checks are open.
 
 Half written code: none. Half done and not started pieces are marked in the table; the next steps are in section 6.
 
-"In the house" means laid and running. "Played" means a person tried it. **Played so far, by the
+"In the house" in older entries dates to the last running lay. "Played" means a person tried it. **Played so far, by the
 main session's report: the hotbar, E and the keys, and the Room editor** (living room's back wall in with E, out with a click, 161
 questions to the card and 161 answers). It rightly refuses the brick garden screens and the outside stair tower.
 
@@ -149,9 +154,10 @@ questions to the card and 161 answers). It rightly refuses the brick garden scre
 | Minerals, oil, land growing downward | not started; the owner said "eventually". Cells have a material number and strata lines | | |
 | Aquarium by shovel, shoring timbers, wheelbarrow soil cards | **not started** (lost when the old shell went) | | |
 | Power card | no new card, by the owner | | |
-| Rear rockers | **half: 9 of 57 work in the house, 10 more are committed, 38 are owed.** Working: HAL, the Resident, five network players, bench printer, fabricator server. Owed: the recorder, the 19 machines that make the picture or carry the players, 18 machines without a board | in the house | W `f6b054d`, `ee345ca`; N `c053967a` |
+| Rear rockers | Original nine plus ten additional circuits in the saved lay. The 19 machines that make the picture or carry the players and the group without boards still need work. See the recorder below. | The original nine ran in the house. Live checks for the ten additional circuits are open. | W `f6b054d`, `ee345ca`; N `c053967a`, `778e1d0` |
 | Rear rocker as a circuit with line, ground, common | done for those boards: a contact in series before the latch; the wires are drawn on the board | in the house; `power_latch_test` passed at the coordinator's | W `f6b054d`; N `c053967a` |
-| Ten more rear rockers: TV, Room edit card, Resident's AI board, radio mast, photo desk (2 tables), photo rack, winder (3), programmer (2), etcher, assembler | done; each is the contact on its machine's power board, fed from its own outlet. **Half for the etcher and the assembler:** their rockers switch only their marking tables; their finished boards are counted on the Fabricator Server's card and go on | scratch graph: `rear_rocker_rows_test` passed; real power machine and real desk, 34 of 34, 0 failed ticks, also saved and reloaded (`rocker-run/`). **Not laid, not played** | N `778e1d0` |
+| Ten more rear rockers: TV, Room edit card, Resident's AI board, radio mast, photo desk (2 tables), photo rack, winder (3), programmer (2), etcher, assembler | Each is the contact on its machine's power board, fed from its outlet. **Half for the etcher and assembler:** their marking tables switch off. The Fabricator Server keeps counting their finished boards. | Scratch graph and row tests passed. Laid in the saved vine house per the coordinator. Play pending. | N `778e1d0` |
+| Recorder rear rocker | One rocker feeds the DVI, capture, refinement, remote decision, places and decision clock tables. | Builder compiled. Row and isolated circuit tests passed. House lay and play pending. | N `15b2140f` |
 | HAL starts off | done | in the house; not looked at there by me | N `c053967a` |
 | Dyno desk controls and reads the dyno | half: card, chip, controls and readout are laid; **its screen stays dark**, because the renderer has no port for it | in the house. The chip runs as Python, waiting for the row compiler lane | W `634168a`, `a4e7ce7`; T `6e3958347` |
 | 4WD dyno, second drum, gearing | done in Engine Sim; the garage's rollers do not turn in the house | tests pass | W `634168a` |
@@ -164,10 +170,10 @@ questions to the card and 161 answers). It rightly refuses the brick garden scre
 | Statement what the lab room is for; check for pockets nobody can enter | **not started** | | |
 | Office notebook and terminal that work | **not started**: they are boxes | | |
 | Rockers, wheel bed, gratings, knobs seen moving when pressed | **not started**: no face control has a pose output | | |
-| Number keys and hotbar | done | committed and merged; **next lay** | N `f578c03` |
+| Number keys and hotbar | done | Committed, merged and present in the saved head. The hotbar, E and number keys were played on an earlier lay. | N `f578c03` |
 | Browser players hold and use their own tools; number keys in the page | done | merged and laid, by the main session's report; **not played** | N `502c575` |
-| A visitor sees their own belt; key I shows everything carried, in the browser and in the Play window; a click takes a thing in the hand | done | committed, merged as nodus `4056047`; tests and the test graph pass; the page was opened in a browser against a stand-in, not the house; needs a lay and a gateway restart | N `a434056` |
-| Studio stands, brackets, tripods | done as a design; joints do not move | merged; **next lay, with an export** | W `795a619` |
+| A visitor sees their own belt; key I shows everything carried, in the browser and in the Play window; a click takes a thing in the hand | done | Committed and merged as Nodus `4056047`. Scratch and row tests passed. The saved lay contains the item-icon files and the head's carried view. Live browser play pending. | N `a434056` |
+| Studio stands, brackets, tripods | done as a design; joints do not move | Committed, merged and exported in the saved vine house. Play pending. | W `795a619` |
 | Room edit card has no crystal and no timing board | not done; it runs on the tick's time | | |
 
 Two known limits: the ground shows at most 3,072 soil boxes, nearest to the walker first [memory]; soil a wall pushes out
@@ -243,6 +249,14 @@ Then in Git Bash `run.sh <work> <program> ...`; its head says what each program 
 
 ## 5. What was learned
 
+**Recorder power (2026-12-26).** The switch sits on a mains table without video inputs. This lets the
+switch receive a press while recorder queues are stalled. Its load feeds the six recorder tables through the
+existing rocker circuit. The saved rocker harness used the vine package, real control desk and power delivery, and
+six test loads in place of the recorder work rows. All seven latches went off and came back, the other tested machines
+stayed on, and the harness reported zero wrong checks and zero failed ticks. See
+`F:/scratch/codex-grounds-power-dyno/press/rockers-verify.log`. The unrelated Python dyno row logged a missing
+`engine_state` import in that harness. Active recording through a power interruption still needs a play check.
+
 **The wall, with the real chip** (`wall-run/run-1.5m.txt`) [today]: out at 0.0350 m/s; stopped by the second pull at
 0.3483 m, no movement in the next 3 s; back at 0.0350 m/s and at its built place after about 10 s; then **on into the room**
 until 0.34 m before the player (0.66, 1.16, 1.54 m inward from 1.0, 1.5, 2.0 m away) or at most 1.60 m. That limit is
@@ -302,21 +316,21 @@ with links, and the measurement against Tang et al. 2009: `notes/soil-packing-de
 
 ## 6. Next steps, in order
 
-1. **Look at the next lay** (the coordinator lays it). In the Play window: the shed at (17.84, -20.50), look at the Room
+1. **Inspect the saved vine lay.** The 2026-12-26 file check is done. The Play check waits for an approved start.
+   In the Play window: the shed at (17.84, -20.50), look at the Room
    editor, E; it stands in slot 1 of the bar, chosen. Go to the Rumpus Room, front wall, 1 to 2 m away, left click: the wall
    goes away at 3.5 cm a second; click again: it stops; E at the wall: it comes back; click to stop it. Shovel on the lawn:
    E digs, click fills. If the lay stops, look at the three cables in `lay_inventory`.
-2. **Lay it with the ten rear switches and the visitor's belt** (both on the default branch): rebuild `nodus_house_build` and the rows `inventory`,
-   `house_map`, `wall_press`, `pond_ground`, `hotbar`, `carried_view`, `pixel_hold` and `card_asker`; lay the head's peer file again; restart the
-   gateway for the new page. Then with a browser: Play live, E at a tool in the shed: it shows in the belt under the picture; key 1
+2. **Play the ten rear switches and the visitor's belt.** The vine lay is saved, with the new head and item assets.
+   The checks wait for an approved start. In a browser: Play live, E at a tool in the shed: it shows in the belt under the picture; key 1
    or 2, click at a wall; I shows everything carried, a click takes it. The same with I in the Play window. If the page has a belt
    without pictures, look for `items.json` beside `data-ports.json`.
-3. **The other 38 rear rockers: all of them are to be connected** (rule in section 1; `rockers.py` counts them). Each machine has an
-   outlet on its rack's power strip. 10 of the 48 that did nothing are wired (N `778e1d0`); look at them after the next lay: press
+3. **Connect the remaining rear rockers** (rule in section 1; `rockers.py` counts the original set). Each machine has an
+   outlet on its rack's power strip. Ten additional circuits are in the vine lay (N `778e1d0`), awaiting play: press
    the TV's rocker: the TV goes black.
-   - **The recorder (`lab-vcr`), next.** The Claude session left it always on because switching it off in a recording can stop the player's picture: its
-     tap (`vcr_tap`) stands in that picture and passes no frames while the recorder's capture board has a full queue. By the rule
-     that is no reason: connect it. The comment "Not the recorder" in `rocker_circuits` (`house_build.cpp`) goes with it.
+   - **The recorder (`lab-vcr`).** Circuit committed as Nodus `15b2140f`, and its isolated power test passed.
+     After an approved lay and start, press its rocker during a recording, check that the machine goes dark, and press it again.
+     Check that the recording path can run again and record what the player sees during the interruption.
    - **The 19 that make the picture or carry the players**: the workers, renderer, lights, HDR, mixer, materials, tensor library,
      server, camera, geometry filter, Game I/O, joystick reader, projector, SpeakToMe bridge. Connect them all. Test of each: it
      stops at its own rocker, nothing crashes, and it starts again when its rocker is pressed again. What the player loses
