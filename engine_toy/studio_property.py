@@ -1438,7 +1438,6 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         document["records"] = house_stock.export(cabinet)
     document["units_undeclared"] = ledger.undeclared
     document["units_unplaced"] = ledger.unplaced
-    document["fabricators"] = manufacture.fabricator_records()
     document["geometry_group_rooms"] = {group: next(iter(rooms)) for group, rooms in group_rooms.items()
                                          if len(rooms) == 1}
     document["timing_crystals"] = [
@@ -1683,6 +1682,15 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             item["preview_placements"] = meshes
     document["mounted_mesh_models"] = list(mounted_models)
     document["sheet_motion"] = export_motion_boards(graph["nodes"],destination,flat_cuts=flat_cuts)
+    document["fabricators"] = manufacture.fabricator_records()
+    printer_owners = [motion["board"].removesuffix("/filament-printer.motion_board")
+                      for motion in document["sheet_motion"]
+                      if motion["board"].endswith("/filament-printer.motion_board")]
+    if len(printer_owners) > 1:
+        raise ValueError(f"Several filament printers claim the House production book: {printer_owners}")
+    if printer_owners:
+        printer = next(record for record in document["fabricators"] if record["name"] == "printer")
+        printer["identity"] = printer_owners[0]
     from fabricator import export_printer_wifi
 
     if wifi := export_printer_wifi(graph,destination,inventory_parts):

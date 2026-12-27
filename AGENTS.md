@@ -1,5 +1,14 @@
 # `C:\dev\Powershell` — top-level workspace map
 
+## Instance launch and Meowdoku graph visibility
+
+Before launching any interactive or headless Nodus instance, configure its
+authorized Meowdoku graph connection. This applies to isolated lays, tuning
+clones, test hosts, and their shells. Check the graph endpoint and the existing
+session or link configuration before launch. Keep credentials in the existing
+credential files. If the authorized connection is unavailable, stop before
+launch and report the missing configuration.
+
 ## ⛔ THE WORST THING CODE CAN DO HERE: DRIVE THE GRAPH AS A SUBROUTINE
 
 **Never call `nodus_headless_step`, `nodus_headless_run_to_quiescence`, or any

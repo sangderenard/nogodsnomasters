@@ -703,9 +703,9 @@ def fabricator_rack(*, cabled=True, server_disk_image=None, power_drop=None, ass
                                   extras=accessories)
 
 
-def placeable_fabricator_rack():
-    """The complete rack and its printer, for the Machine Sim object catalogue."""
-    return fabricator_rack(assembler_ring=True, rack_printer=True)
+def placeable_fabricator_rack(*, power_drop=None):
+    """The complete rack and its printer, with an optional installed power drop."""
+    return fabricator_rack(assembler_ring=True, rack_printer=True, power_drop=power_drop)
 
 
 FABRICATOR_PARTS = {
