@@ -7,6 +7,8 @@ given to it as a uniform with the panel's value.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 #: the columns the row's shaders have of their own, by law
 LOCAL = {
     "crt_texel": {"screen_x", "screen_y", "screen_previous_x", "screen_previous_y", "sigma_x", "sigma_y", "stretch_x", "stretch_y",
@@ -37,3 +39,14 @@ def phosphor_shader(parameters=None):
         given.update({a: float(values[a]) for a in arguments if a not in LOCAL[name]})
     # A column of one law is another's local (the dose the phosphor keeps): the calls name what is in reach, the functions their own.
     return {"functions": "\n".join(texts), "parameters": given, **shader}
+
+
+def scope_tensor_shader(shader=None):
+    """Build the tensor-library compute stage from the fitted tube's generated laws."""
+    if shader is None:
+        shader = phosphor_shader()
+    parameters = "\n".join(f"const float {name} = {value!r};" for name, value in shader["parameters"].items())
+    template = Path(__file__).with_name("scope_tensor.comp").read_text(encoding="utf-8")
+    return template.replace('#include "scope-phosphor.glsl"', parameters + "\n" + shader["functions"]).replace(
+        "SCOPE_PHOSPHOR_STEP", shader["crt_phosphor"]
+    )

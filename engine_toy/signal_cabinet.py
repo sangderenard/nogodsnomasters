@@ -28,10 +28,11 @@ def number(value):
 def scene(folder, settings=None):
     """The scene lines nodus_house_build --bench lays the bench from, the shader's text beside them."""
     import crt_scope_panel as panel
-    from phosphor_shader import phosphor_shader
+    from phosphor_shader import phosphor_shader, scope_tensor_shader
 
     shader = phosphor_shader()
     (folder / "phosphor.glsl").write_text(shader["functions"], encoding="utf-8", newline="\n")
+    (folder / "scope-tensor.comp").write_text(scope_tensor_shader(shader), encoding="utf-8", newline="\n")
     values = " ".join(f"{json.dumps(name)} {number(value)}" for name, value in shader["parameters"].items())
     # A step longer than half the screen is a jump, not a sweep (scope_core.js MAX_SWEEP: 64 of its 128 texels).
     return [f'map_bench "{NAME}" "bench/signal-cabinet.txt"',

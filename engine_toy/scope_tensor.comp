@@ -1,0 +1,65 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(std430, binding = 0) readonly buffer Previous { vec4 previous[]; };
+// Energy and energy-weighted arrival time, as accumulated by the beam sweep.
+layout(std430, binding = 1) readonly buffer Deposits { vec2 deposits[]; };
+layout(std430, binding = 2) readonly buffer Screen {
+    uint width, height;
+    float frame_interval, scale;
+    uint round_face, graticule;
+};
+layout(std430, binding = 3) writeonly buffer Next { vec4 next_state[]; };
+// One RGBA8 word per pixel, top row first. The producer owns GPU residency.
+layout(std430, binding = 4) writeonly buffer Picture { uint pixels[]; };
+
+// The authoring step substitutes the tube parameters and its generated law.
+#include "scope-phosphor.glsl"
+
+float ruled(float at, float every, float wide) {
+    float distance = abs(fract(at / every + .5) - .5) * every;
+    return 1. - smoothstep(wide * .5, wide * 1.5, distance);
+}
+
+void main() {
+    uvec2 at = gl_GlobalInvocationID.xy;
+    if (at.x >= width || at.y >= height || width > 4096 || height > 4096 || !(frame_interval > 0.)) return;
+    uint cells = width * height;
+    if (cells > previous.length() || cells > deposits.length() ||
+        cells > next_state.length() || cells > pixels.length()) return;
+    uint index = at.y * width + at.x;
+    vec2 position = (vec2(at) + .5) / vec2(width, height) * 2. - 1.;
+    float edge = length(position);
+    float luminance = 0.;
+    next_state[index] = vec4(0.);
+    if (round_face == 0 || edge <= 1.) {
+        vec4 held = previous[index];
+        vec2 landed = deposits[index];
+        float fast_population = held.x, slow_population = held.y, dose = held.z;
+        float texel_energy = landed.x;
+        float hit_time = texel_energy > 0. ? min(landed.y / texel_energy, frame_interval) : 0.;
+        float fast_population_next, slow_population_next, dose_next;
+        SCOPE_PHOSPHOR_STEP
+        next_state[index] = vec4(fast_population_next, slow_population_next, dose_next, luminance);
+    }
+
+    float brightness = pow(clamp(luminance * scale, 0., 1.), .55);
+    float core = pow(brightness, 3.) * (150. / 255.);
+    vec3 colour = vec3(core, brightness, core);
+    if (graticule != 0) {
+        vec2 division = position / .17;
+        float line_width = 2. / float(width) / .17;
+        float line = 0.;
+        if (abs(division.x) <= 5. + line_width && abs(division.y) <= 4. + line_width)
+            line = max(ruled(division.x, 1., line_width), ruled(division.y, 1., line_width)) * .75;
+        if (abs(division.y) < .09 && abs(division.x) <= 5.)
+            line = max(line, ruled(division.x, .2, line_width));
+        if (abs(division.x) < .09 && abs(division.y) <= 4.)
+            line = max(line, ruled(division.y, .2, line_width));
+        colour += line * vec3(.05, .085, .06);
+    }
+    float coat = round_face != 0 ? 1. - smoothstep(.985, 1., edge) : 1.;
+    vec3 ink = mix(vec3(.012, .014, .014), colour + vec3(.010, .022, .014), coat);
+    uint picture_index = (height - 1 - at.y) * width + at.x;
+    pixels[picture_index] = packUnorm4x8(vec4(ink, 1.));
+}
