@@ -108,7 +108,7 @@ def _save_runtime(folder: Path, canvas: Path, pose_products) -> dict:
 
 
 def save_compound(catalogue, category, identity, title, graph, *, selection="", group="dev", tool=False,
-                  canvas=None, pose_products=()):
+                  finishes=None, provenance=None, canvas=None, pose_products=()):
     from examples.meowdoku.machine_catalogue import KEY, write
 
     if not KEY.fullmatch(category) or not KEY.fullmatch(identity):
@@ -116,25 +116,46 @@ def save_compound(catalogue, category, identity, title, graph, *, selection="", 
 
     compound = select_compound(graph, selection)
     compound["label"] = title
+    if provenance is not None:
+        compound["provenance"] = deepcopy(provenance)
     if canvas is not None:
         compound["runtime"] = _save_runtime(Path(catalogue) / category / identity, Path(canvas), pose_products)
     elif pose_products:
         raise ValueError("Saved pose products need the native canvas to which they belong")
-    return write(catalogue, category, identity, title, compound, group=group, tool=tool)
+    return write(catalogue, category, identity, title, compound, group=group, tool=tool, finishes=finishes)
+
+
+def catalogue_revision(catalogue, identity, revision, groups):
+    """Resolve a pinned local revision under the catalogue's object permissions."""
+    from examples.meowdoku.machine_catalogue import Catalogue, REVISION
+
+    store = Catalogue(catalogue)
+    if not REVISION.fullmatch(revision):
+        raise ValueError("Invalid archetype revision")
+    try:
+        return store.get(identity, revision, groups)
+    except KeyError:
+        pass
+    for key, _, group, current, _ in store._definitions(groups):
+        if key != identity:
+            continue
+        path = current.with_name(f"{revision}.machine.json")
+        if not path.is_file():
+            break
+        return {"definition": store._definition(key, revision, path), "group": group, "category": path.parent.parent.name}
+    raise KeyError(identity)
 
 
 def load_compound(catalogue, identity, revision, groups):
-    from examples.meowdoku.machine_catalogue import Catalogue
-
-    definition = Catalogue(catalogue).get(identity, revision, groups)["definition"]
+    definition = catalogue_revision(catalogue, identity, revision, groups)["definition"]
     return AssembledMachine(identity, definition["title"], "", definition["graph"])
 
 
 def load_runtime(catalogue, identity, revision, groups):
     """Resolve and verify the capsule and pose products from the same archetype revision."""
-    from examples.meowdoku.machine_catalogue import Catalogue, REVISION
+    from examples.meowdoku.machine_catalogue import REVISION
 
-    entry = Catalogue(catalogue).get(identity, revision, groups)
+    entry = catalogue_revision(catalogue, identity, revision, groups)
     runtime = entry["definition"]["graph"].get("runtime")
     if runtime is None:
         return None
@@ -148,6 +169,14 @@ def load_runtime(catalogue, identity, revision, groups):
             raise ValueError(f"Missing or changed native capsule product: {name}")
         assets[name] = path
     return assets[runtime["canvas"]], tuple(path for name, path in assets.items() if name.startswith("poses/"))
+
+
+def mount_record(catalogue, identity, revision, groups, name):
+    runtime = load_runtime(catalogue, identity, revision, groups)
+    if runtime is None:
+        raise ValueError(f"This archetype has no saved Nodus canvas: {identity}")
+    canvas, _ = runtime
+    return f"map_mount_canvas {json.dumps(name, ensure_ascii=False)} {json.dumps(canvas.as_posix(), ensure_ascii=False)}"
 
 
 def main():
