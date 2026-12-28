@@ -26,7 +26,7 @@ LANE_PITCH = 0.052
 CHANNEL_POSITIONS = ["OFF"] + [str(k) for k in range(1, CHANNELS + 1)]
 
 
-def automator(*, channels=None, depths=None, slews=None, device_id=1, rack=True):
+def automator(*, channels=None, depths=None, slews=None, device_id=1, rack=True, outputs=1, remote_panel=False):
     """`channels` / `depths`: each lane's CHANNEL setting (0 is OFF) and DEPTH;
     `slews` each lane's rear SLEW trimmer (0..1 of its turns); `device_id`
     the rear ID DIP switch's setting."""
@@ -44,7 +44,7 @@ def automator(*, channels=None, depths=None, slews=None, device_id=1, rack=True)
         "Eight CV lanes onto a machine's automation channels: each lane's CHANNEL "
         "switch picks the control, its DEPTH sets how far +-5 V moves it.",
         units=2, depth=0.12, law=law, rated_w=6.0, rack=rack)
-    host.attributes = {**getattr(host, "attributes", {}), "automation": False,
+    host.attributes = {**getattr(host, "attributes", {}), "automation": remote_panel,
                        "automation_controller": {"protocol": "Sony 9-pin RS-422 (controller)",
                                                  "lanes": LANES, "channels": CHANNELS}}
     x0 = -0.5 * LANES * LANE_PITCH
@@ -86,14 +86,22 @@ def automator(*, channels=None, depths=None, slews=None, device_id=1, rack=True)
     host.parts += adjusters.recessed_dip(f"{identity}.device_id",
                                          (port_x - 0.008 + LANES * pitch + 0.006, trim_y, back_z),
                                          column="device_id", label="ID", bits=bits)
-    port = cbin.dsub(f"{identity}.automation_out", (port_x, port_y, back_z), (0.0, 0.0, -1.0),
-                     (0.0, 1.0, 0.0), shell="E", gender="male", mount="panel", pinout=SONY_9PIN)
-    head = port[0]
-    head.part_role = "automation-port"
-    head.attributes.update({**automation._port_attributes(CHANNELS, "out"),
-                            "protocol": "Sony 9-pin RS-422 (controller)", "control_label": "AUTOMATION OUT"})
-    host.parts += port
-    host.lines.append(_contact(f"{identity}.back_holds_automation_out", back.identity, head.identity))
+    for index in range(outputs):
+        name = "automation_out" if index == 0 else f"automation_out_{index + 1}"
+        if index:
+            spot = automation._free_spot(host, back)
+            if spot is None:
+                raise ValueError(f"No room on the Automator for output {index + 1}")
+            port_x, port_y, back_z = spot
+        port = cbin.dsub(f"{identity}.{name}", (port_x, port_y, back_z), (0., 0., -1.),
+                        (0., 1., 0.), shell="E", gender="male", mount="panel", pinout=SONY_9PIN)
+        head = port[0]
+        head.part_role = "automation-port"
+        head.attributes.update({**automation._port_attributes(CHANNELS, "out"),
+                                "protocol": "Sony 9-pin RS-422 (controller)",
+                                "control_label": "AUTOMATION OUT" if outputs == 1 else f"AUTOMATION OUT {index + 1}"})
+        host.parts += port
+        host.lines.append(_contact(f"{identity}.back_holds_{name}", back.identity, head.identity))
     return host
 
 

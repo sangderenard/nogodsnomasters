@@ -4,7 +4,7 @@ import pcb
 
 
 VIDEO = pcb.Signal("i64", 1, 1, 60, "AbstractTensor")
-FRAME_DESCRIPTOR = pcb.Signal("i64", 3, 1, 60, "Resident GPU frame descriptor")
+FRAME_DESCRIPTOR = pcb.RESIDENT_VIDEO_FRAME
 TOOL = "nodus.canvas_row"
 
 

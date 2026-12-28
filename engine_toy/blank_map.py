@@ -5,7 +5,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from map_service_cabinet import cabinet_collision
+from map_service_cabinet import MAP_SERVER, cabinet_collision_records, cabinet_door_records
 
 
 ENGINE = Path(__file__).resolve().parent
@@ -19,7 +19,9 @@ COOP_HEAD_PORT = 18940
 
 
 def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS, plant_law=PLANT_LAW,
-              mounted_canvases=()):
+              object_catalogue=None, shared=False, mounted_canvases=(), video_rack=False,
+              blank_head_port=BLANK_HEAD_PORT, bench_line=False, fabricator_play_set=False,
+              ups_chip_products=None):
     import graph_physics  # Make the canonical Turing checkout visible.
     from src.compiler.abstract_ui_physics import (
         compile_symbolic_world_physics_c,
@@ -31,34 +33,65 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
 
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
+    if object_catalogue is None:
+        object_catalogue = output / "machine-source-objects"
+        from machine_object_export import export
+
+        export(object_catalogue, (ENGINE, WORKSPACE / "turing/examples"))
+    elif not Path(object_catalogue).is_dir():
+        raise ValueError(f"Machine Sim object directory does not exist: {object_catalogue}")
     law = compile_symbolic_world_physics_c().compile(output / "physics")
     defaults = {parameter.name: parameter.default for parameter in symbolic_world_physics_equations().parameters}
     records = TEMPLATE.read_text(encoding="utf-8").splitlines()
-    centre, half_extent = cabinet_collision()
-    bounds = " ".join(f"{value:.9g}" for value in (*centre, *half_extent))
-    records.append(f"box 0 0 {bounds} 1 0 0 0 1 0 0 0 1 1 0")
+    records.extend(cabinet_collision_records())
     binary = law.library_path.as_posix()
     records.append(f"physics {json.dumps(binary)} {json.dumps(law.name)}")
     records.extend(f"input {name} {defaults.get(name, 0.)}" for name in law.input_names)
     records.extend(f"output {name}" for name in law.output_names)
 
     play = PLAY.read_text(encoding="utf-8").splitlines()
-
     mounts = [f"map_mount_canvas {json.dumps(name)} {json.dumps(Path(path).resolve(strict=True).as_posix())}"
               for name, path in mounted_canvases]
+
     def save(name, scene_records, head_port, *, with_coop=False):
         folder = output / f"{name}.render"
-        scene_only, render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop, plant_law=plant_law)
-        sunlight = next(line for line in render_scene.read_text(encoding="utf-8").splitlines() if line.startswith("sun "))
+        door_pose = COOP_POSES if with_coop else 1
+        scene_records = [f"poses {door_pose + 2}" if line.startswith("poses ") else line for line in scene_records]
+        scene_only, render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop,
+                                                    plant_law=plant_law, object_catalogue=object_catalogue, shared=shared,
+                                                    cabinet_pose=door_pose,
+                                                    fabricator_play_set=fabricator_play_set and not with_coop,
+                                                    ups_chip_products=ups_chip_products)
+        rendered = render_scene.read_text(encoding="utf-8").splitlines()
+        render_records = [line for line in rendered if line.startswith(
+            ("sun ", "map_object_class ", "map_object ", "map_unit ", "panel_screen "))]
+        if any(line.startswith("poses ") for line in scene_only):
+            scene_records = [line for line in scene_records if not line.startswith("poses ")]
         scene = output / f"{name}.sdl.txt"
-        regions = () if with_coop else blank_region_records(scene_records)
-        scene.write_text("\n".join([*scene_records, *regions, *scene_only, sunlight, *play, *(() if with_coop else mounts), f"map_native_head_peer {head_port}"]) + "\n",
+        if with_coop:
+            play_records = play
+        else:
+            old_walker = "Service cabinet/Walk and Collide"
+            walker = f"{MAP_SERVER}/Walk and Collide"
+            scene_records = [f'map_machine "{MAP_SERVER}"' if line.startswith("map_machine ")
+                             else line.replace(old_walker, walker) for line in scene_records]
+            play_records = [line.replace(old_walker, walker)
+                            .replace("Service cabinet/pose_output", f"{MAP_SERVER}/pose_output")
+                            for line in play]
+        bench = ()
+        if bench_line and video_rack and not with_coop:
+            from cooling_parts import MAINS_NOMINAL_V
+
+            bench = (f"map_blank_rack_line {MAINS_NOMINAL_V:g}",)
+        scene.write_text("\n".join([*scene_records, *scene_only, *cabinet_door_records(door_pose), *render_records, *play_records,
+                                    *bench, *(() if with_coop else mounts), f"map_native_head_peer {head_port}"]) + "\n",
                          encoding="utf-8")
         canvas = output / f"{name}.canvas"
         subprocess.run([str(builder), str(scene), str(folder), str(library), str(canvas), "--blank-map"], check=True)
         return canvas
 
-    blank = save("blank-map", records, BLANK_HEAD_PORT)
+    name = "fabricator-map" if fabricator_play_set else "blank-map"
+    blank = save(name, records, blank_head_port)
     if coop_canvas is None:
         return blank, None
     coop_file = Path(coop_canvas).resolve(strict=True).as_posix()
@@ -72,24 +105,6 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
     return blank, placed
 
 
-def blank_region_records(scene_records):
-    """Use the map's authored support and fitted cabinet envelope."""
-    from map_service_cabinet import FRONT, HALF_WIDTH, HEIGHT, MAP_POSITION, REAR
-
-    surface = next(line.split() for line in scene_records if line.startswith("surface "))
-    origin, end_u, end_v = (tuple(map(float, surface[i:i + 3])) for i in (1, 4, 7))
-    last = tuple(u + v - x for u, v, x in zip(end_u, end_v, origin, strict=True))
-    corners = tuple(zip(origin, end_u, end_v, last, strict=True))
-    plane = (*map(min, corners), *map(max, corners))
-    x, y, z = MAP_POSITION
-    cabinet = (x - HALF_WIDTH, y, z + REAR, x + HALF_WIDTH, y + HEIGHT, z + FRONT)
-    plane_bounds = " ".join(map(repr, plane))
-    cabinet_bounds = " ".join(map(repr, cabinet))
-    return (f'map_place "Plane" {plane_bounds}',
-            f'map_place "Service case" {cabinet_bounds}',
-            f'map_placement_bounds "Service cabinet/Render rack" {cabinet_bounds}')
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
@@ -97,14 +112,35 @@ def main():
                         default=WORKSPACE / "studio-game/build-next/Release/nodus_house_build.exe")
     parser.add_argument("--library", type=Path, default=WORKSPACE / "nodus/module_library")
     parser.add_argument("--coop-canvas", type=Path)
+    parser.add_argument("--video-rack", action="store_true", help="Use with --bench-line. Blank always fits the video rack.")
+    parser.add_argument("--fabricator-play-set", action="store_true",
+                        help="Place the Fabricator rack, sheet cutter, brake and design workbench on Blank")
+    parser.add_argument("--bench-line", action="store_true", help="Use nominal line voltage at the isolated rack rockers")
+    parser.add_argument("--ups-chip-products", type=Path, help="Reuse the compiled UPS board's chip manifest")
+    parser.add_argument("--head-port", type=int, default=BLANK_HEAD_PORT, help="Base loopback port for the Blank Play head")
     parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS, help="Marble Studio asset directory")
-    parser.add_argument("--studio-cabinet", action="store_true",
-                        help="Export the cabinet shell and installed equipment for authoring")
+    catalogue_source = parser.add_mutually_exclusive_group()
+    catalogue_source.add_argument("--object-catalogue", type=Path, help="Directory of Machine Sim object definitions")
+    catalogue_source.add_argument("--download-object-catalogue", type=Path, metavar="NEW_DIRECTORY",
+                                  help="Fetch the signed-in Meowdoku account's approved definition files before laying the map")
+    parser.add_argument("--shared", action="store_true", help="Require Meowdoku approval for catalogue placement")
     parser.add_argument("--mount-canvas", action="append", nargs=2, default=[], metavar=("MACHINE", "CANVAS"),
                         help="Mount a saved machine canvas in the blank map")
+    parser.add_argument("--studio-cabinet", action="store_true",
+                        help="Export the cabinet shell and installed equipment for authoring")
     args = parser.parse_args()
+    if args.download_object_catalogue:
+        import graph_physics  # Make the canonical Turing checkout visible.
+        from examples.meowdoku.machine_catalogue_client import download
+
+        download(args.download_object_catalogue)
+        args.object_catalogue = args.download_object_catalogue
+        args.shared = True
     save_maps(args.output, args.builder.resolve(), args.library.resolve(), args.coop_canvas, args.assets.resolve(),
-              mounted_canvases=args.mount_canvas)
+              object_catalogue=args.object_catalogue, shared=args.shared,
+              mounted_canvases=args.mount_canvas, video_rack=args.video_rack, blank_head_port=args.head_port,
+              bench_line=args.bench_line, fabricator_play_set=args.fabricator_play_set,
+              ups_chip_products=args.ups_chip_products)
     if args.studio_cabinet:
         from machine_obj import part_scene_archive
         from map_service_cabinet import cabinet_shell, map_service_cabinet

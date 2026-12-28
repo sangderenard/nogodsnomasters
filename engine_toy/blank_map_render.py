@@ -1,6 +1,8 @@
 """Author the flat map's package for the existing Studio Phong raster."""
 
 import json
+from collections import defaultdict
+from itertools import chain
 
 import numpy as np
 
@@ -9,14 +11,16 @@ import creature_view
 from chicken_coop import (COOP_FLOOR, DEPTH, RUN_END, RUN_FLOOR, RUN_ROOF_HEIGHT, SERVICE_DOOR, SERVICE_FACE, SERVICE_LEAF,
                           SPAWNS, WIDTH, chicken_coop, service_door_records)
 from chicken_ecology import MIN_STOCK, PLANT, STOCK_TARGET, layout, population_counts
-from engine_mesh import build_engine_mesh_instances
 from light_table_parts import _machine
 from light_table_scene import Placement, compose
 import plant_objects
-from map_service_cabinet import HEIGHT, MAP_POSITION, cabinet_shell
+from house_edit_tools import precision_tool_bag
+from map_service_cabinet import (AUTOMATOR, FLOOR_OUTLET, FRONT, HALF_WIDTH, HEIGHT, MAP_POSITION, MAP_SERVER, REAR, UPS,
+                                 cabinet_shell, minimum_rack_placements, rack_automation)
 from material_physics import profile
 from room_parts import _box
 from studio_materials import entry
+from machine_catalogue_mesh import MATERIAL_FINISHES, catalogue_meshes, developer_parts, engine_parts, mesh_parts
 
 
 #: the hens' poses are 1 and on; the service door's leaf is the next one
@@ -42,8 +46,13 @@ def plant_records(product):
         grown=STOCK_TARGET[PLANT], least=MIN_STOCK[PLANT], buried=coop_life.BURIED, yard=(RUN_END, RUN_FLOOR), origin=(0., RUN_FLOOR, 0.))]
 
 
-def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_law=None):
+def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_law=None,
+                      object_catalogue=None, shared=False, cabinet_pose=1,
+                      fabricator_play_set=False,
+                      ups_chip_products=None):
+    from pcb import placed_panel_controls
     from src.compiler.machine_studio_property_target import lower_property
+    from studio_property import _face_controls, _panel_role
 
     def numbers(key):
         return [float(value) for value in next(line.split()[1:] for line in scene if line.startswith(key + " "))]
@@ -57,6 +66,20 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     plane.parts.append(_box("flat-plane.surface", (low[0], low[1] - .04, low[2]), tuple(high),
                             "concrete", in_view=True, part_role="yard-grade"))
     placed = [Placement("plane", plane, (0., 0., 0.)), Placement("cabinet", cabinet_shell(), MAP_POSITION)]
+    equipment = list(minimum_rack_placements()) if not with_coop else []
+    placed.extend(equipment)
+    developer_records, catalogue_report = [], []
+    bag_pose = cabinet_pose + 2
+    bag_at = (MAP_POSITION[0], HEIGHT, MAP_POSITION[2] + .02)
+    if not with_coop:
+        placed.append(Placement("Precision tool bag", precision_tool_bag(), bag_at))
+    workshop = fabricator_placements() if fabricator_play_set else ()
+    placed.extend(workshop)
+    first_catalogue_pose = bag_pose + 1
+    low_limit, high_limit = numbers("minimum"), numbers("maximum")
+    definitions = developer_parts(object_catalogue, shared, np.subtract(high_limit, low_limit),
+                                  developer_records, catalogue_report,
+                                  first_pose=first_catalogue_pose) if not with_coop and object_catalogue is not None else ()
     if with_coop:
         placed.append(Placement("coop", chicken_coop(count=len(SPAWNS), free_roam=True), (0., 0., 0.)))
         x, y, z = MAP_POSITION
@@ -65,12 +88,12 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         placed += coop_life.placements(len(SPAWNS), LIFE_POSE)
         placed += [Placement(f"clover_{p}_{k}_{body}", getattr(segment, body), (0., 0., 0.))
                    for p in range(PLANTS) for k, segment in enumerate(CLOVER) for body in ("stem", "leaf")]
-    from fitted_cable_skin import settle
-
     graph = compose(placed)
-    render_graph, cable_takeover = settle(graph, floor_y=float(low[1]))
-    source = {f"{kind}_{row['identity'].replace('/', '_').replace('.', '_')}": row
-              for kind, rows in (("node", render_graph["nodes"]), ("edge", render_graph["edges"])) for row in rows}
+    if equipment:
+        cables, automation_findings = rack_automation(graph, equipment)
+        cable_graph = compose(cables)
+        for key in ("nodes", "edges"):
+            graph[key].extend(cable_graph[key])
     placements = []
     owners = {}
     lives = {scope: pose for scope, _, pose in coop_life.bodies(len(SPAWNS), LIFE_POSE)} if with_coop else {}
@@ -79,41 +102,54 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                       for p in range(PLANTS) for k in range(len(CLOVER)) for body in ("stem", "leaf")})
     controls = {}
     materials = {}
+    engine_finishes = {}
+    from fitted_cable_skin import settle
+
+    render_graph, cable_takeover = settle(graph, floor_y=float(low[1]))
     folder.mkdir(parents=True, exist_ok=True)
     document = folder / "studio-property.json"
     offset = 0
-    shapes = {}
     with document.with_suffix(".f32").open("wb") as geometry:
-        for part in build_engine_mesh_instances(render_graph):
-            body = source[part.name]
-            identity = body["identity"]
-            scope = identity.split("/")[1]
-            if identity.startswith("coop/hen_"):
-                owners[identity] = 1 + int(scope.removeprefix("hen_"))
-            elif identity.partition("/")[0] in lives:
-                owners[identity] = lives[identity.partition("/")[0]]
-            elif with_coop and identity.rpartition(".")[2] in SERVICE_LEAF:
-                owners[identity] = DOOR_POSE
-            elif body.get("creature_view_control") or body.get("power_switch"):
-                controls[identity] = np.asarray(part.geometry[0]).reshape(-1, 3) @ part.frame + part.translation
-            key = id(part.geometry)
-            if key not in shapes:
-                vertices, normals = part.geometry
-                count = int(np.size(vertices))
-                shapes[key] = offset, count, part.geometry
-                np.asarray(vertices, dtype="<f4").tofile(geometry)
-                np.asarray(normals, dtype="<f4").tofile(geometry)
-                offset += 2 * count
-            first, count, _ = shapes[key]
-            bridge = body["material"]
-            material = entry(bridge)["studio"]
-            if bridge not in materials:
-                materials[bridge] = {**profile(bridge), "studio": material}
-            placements.append([first, count, material, identity, part.frame.tolist(), part.translation.tolist(),
-                               -1, 0, None, None, False, scope, [], None, identity, bridge])
+        for parts, pose, finishes in chain(((mesh_parts(render_graph), None, {}),), definitions):
+            shapes = {}
+            for part, body in parts:
+                identity = body["identity"]
+                scope = identity.split("/")[1]
+                if pose is not None:
+                    owners[identity] = body.get("placement_pose", pose)
+                elif identity.startswith("Precision tool bag/"):
+                    owners[identity] = bag_pose
+                elif body.get("map_cabinet_door"):
+                    owners[identity] = cabinet_pose + (body["map_cabinet_door"] == "rear")
+                elif identity.startswith("coop/hen_"):
+                    owners[identity] = 1 + int(scope.removeprefix("hen_"))
+                elif identity.partition("/")[0] in lives:
+                    owners[identity] = lives[identity.partition("/")[0]]
+                elif with_coop and identity.rpartition(".")[2] in SERVICE_LEAF:
+                    owners[identity] = DOOR_POSE
+                if _panel_role(body) is not None:
+                    controls[identity] = np.asarray(part.geometry[0]).reshape(-1, 3) @ part.frame + part.translation
+                key = id(part.geometry)
+                if key not in shapes:
+                    vertices, normals = part.geometry
+                    count = int(np.size(vertices))
+                    shapes[key] = offset, count
+                    np.asarray(vertices, dtype="<f4").tofile(geometry)
+                    np.asarray(normals, dtype="<f4").tofile(geometry)
+                    offset += 2 * count
+                first, count = shapes[key]
+                bridge = body["material"]
+                bridge = finishes.get(bridge, bridge)
+                material = entry(bridge)["studio"]
+                if bridge not in materials:
+                    materials[bridge] = {**profile(bridge), "studio": material}
+                if finish := body.get("engine_finish"):
+                    material = f"engine_sim_{finish.name}"
+                    engine_finishes[material] = {"pbr": finish.pbr_record(), "phong": finish.phong_record()}
+                placements.append([first, count, material, identity, part.frame.tolist(), part.translation.tolist(),
+                                   body.get("phong_segment", -1), 0, None, None, False, scope, [], None, identity, bridge])
 
     eye = numbers("camera")
-    low_limit, high_limit = numbers("minimum"), numbers("maximum")
     walk = {
         "schema": "engine-toy.house-walk-v1",
         "camera": {"first_person": {"eye_m": eye[:3], "target_m": eye[3:6],
@@ -130,34 +166,116 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     data = {
         "schema": "machine-sim.studio-property.v1", "float_count": offset, "placements": placements, "walk": walk,
         "material_physics": materials,
+        "engine_finishes": engine_finishes,
         "cable_takeover": cable_takeover,
         "view_rack": {"camera": "Service cabinet/Player Camera", "geometry-filter": "Service cabinet/Geometry Filter"},
         "sun": {"direction": [.51, -.81, -.29], "color_linear": [1., .94, .81]},
         "native_physics": {"abi": "f64-input-output-arrays", "library": law.library_path.as_posix(),
                            "entry": law.name, "inputs": law.input_names, "outputs": law.output_names, "defaults": defaults},
     }
-    records = []
+    face_nodes = [dict(node, power_switch=True) if node.get("blank_ups_button") else node for node in graph["nodes"]]
+    missing_bindings = []
+    bindings = placed_panel_controls(face_nodes, orphaned=missing_bindings)
+    data["faceplates"] = _face_controls(face_nodes, controls, board_controls=bindings)
+    if missing_bindings:
+        data["unbound_panel_controls"] = missing_bindings
+    records = developer_records + control_records(data["faceplates"])
+    records.extend(workshop_collision(graph, workshop))
+    if not with_coop:
+        from blank_ups import export_board
+        from rack_power import power_budget
+
+        cx, cy, cz = MAP_POSITION
+        cabinet = ((cx - HALF_WIDTH, cy, cz + REAR), (cx + HALF_WIDTH, cy + HEIGHT, cz + FRONT))
+        bounds = defaultdict(list)
+        for node in graph["nodes"]:
+            if node.get("placement") and node.get("reference_position") is not None:
+                center = np.asarray(node["reference_position"], dtype=float)
+                half = np.asarray(node.get("body_half_extent_m", (0., 0., 0.)), dtype=float)
+                extent = half @ np.abs(np.asarray(node.get("box_axes", np.eye(3))))
+                bounds[node["placement"]].append((center - extent, center + extent))
+        outlet, = (node for node in graph["nodes"]
+                   if node["identity"].startswith(FLOOR_OUTLET + "/") and node.get("connector") == "NEMA-5-15R")
+        bounds[FLOOR_OUTLET] = [(outlet["reference_position"], outlet["reference_position"])]
+        bounds["Service cabinet"] = [cabinet]
+        bounds["Service cabinet/Render rack"] = [cabinet]
+        records.extend(region_records(polygon, cabinet, bounds))
+        rated = power_budget({"nodes": [node for node in graph["nodes"]
+                                       if node["identity"].startswith("Service cabinet/Render rack/")]})["total_w"]
+        item = sum(line.startswith("inventory_part ") for line in records)
+        if not any(line.startswith("poses ") for line in records):
+            records.append(f"poses {first_catalogue_pose}")
+        x, y, z = bag_at
+        descriptor = export_board(folder, ups_chip_products)
+        records.extend((
+            f'map_blank_service_rack "{MAP_SERVER}" "{AUTOMATOR}"',
+            f'map_blank_power "{FLOOR_OUTLET}" "{UPS}" "{descriptor}" {rated:g}',
+            f'map_inventory_board "{MAP_SERVER}/inventory_board" "nodus.studio.inventory" {item + 1} 10 1',
+            f'inventory_part "Precision tool bag" "Precision tool bag" {bag_pose} 1 {x} {y} {z} 0 0 0 .13 0 0 ""',
+            f'inventory_portable {item} {x-.105} {y} {z-.067} {x+.105} {y+.050} {z+.067} "machine-service"',
+        ))
     if with_coop:
         x, y, z = creature_view.HEN_EYE
         hens = [(f"hen {k + 1}", 0, 1 + k, (sx + x, RUN_FLOOR + y, sz + z), creature_view.HEN_LOOK, creature_view.HEN_FACE_M)
                 for k, (sx, sz) in enumerate(SPAWNS)]
         living = [*hens, *coop_life.living(len(SPAWNS), LIFE_POSE)]
-        records = [*service_door_records(DOOR_POSE), coop_life.record(len(SPAWNS), LIFE_POSE), *plant_records(plant_law), *creature_view.records(graph, living), *control_records(graph, controls)]
+        records = [*service_door_records(DOOR_POSE), coop_life.record(len(SPAWNS), LIFE_POSE), *plant_records(plant_law), *creature_view.records(graph, living), *control_records(data["faceplates"])]
         owner = next(node["identity"] for node in graph["nodes"] if node.get("creature_view")).rpartition("/")[0]
         data["camera_heads"] = [creature_view.camera_head(owner, hens[0])]
     document.write_text(json.dumps(data), encoding="utf-8")
+    if equipment:
+        (folder / "automation-inspection.json").write_text(json.dumps(automation_findings, indent=2), encoding="utf-8")
+    if object_catalogue is not None and not with_coop:
+        (folder / "catalogue-layout.json").write_text(json.dumps(catalogue_report, indent=2), encoding="utf-8")
     return records, lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
 
 
-def control_records(graph, meshes):
+def fabricator_placements():
+    """The real Fabricator models on Blank, with an open aisle facing the panels."""
+    from fabricator import placeable_fabricator_rack
+    from house_program import utility_workbench
+    from sheet_metal_parts import brake_station, cutting_station, tone_cover_for_pickup
+
+    return (
+        Placement("fabricator_rack", placeable_fabricator_rack(), (.0, .0, 1.8)),
+        Placement("sheet_cutter", cutting_station(), (2.4, .0, 1.8)),
+        Placement("sheet_brake", brake_station(tone_cover_for_pickup()), (4.7, .0, 1.8)),
+        Placement("design_desk", utility_workbench(machine_service=True), (-2.5, .0, 1.8)),
+    )
+
+
+def workshop_collision(graph, workshop):
+    from bench_cables import machine_box
+
+    for fixture in workshop:
+        low, high = map(np.asarray, machine_box(graph, fixture.name))
+        center, half = .5 * (low + high), .5 * (high - low)
+        yield "box 0 0 " + " ".join(f"{value:.9g}" for value in (*center, *half)) + " 1 0 0 0 1 0 0 0 1 0 0"
+
+
+def region_records(polygon, cabinet, bounds):
+    """Declare Blank's places and the fitted objects the native builder seats in them."""
+    def record(kind, name, low, high):
+        return f"{kind} {json.dumps(name)} " + " ".join(f"{value:.12g}" for value in (*low, *high))
+
+    yield record("map_place", "Plane", np.min(polygon, axis=0), np.max(polygon, axis=0))
+    yield "map_surface " + " ".join(f"{value:.12g}" for point in (polygon[0], polygon[1], polygon[3]) for value in point)
+    yield record("map_place", "Service case", *cabinet)
+    yield 'map_spawn "Plane"'
+    for name, boxes in bounds.items():
+        lows, highs = zip(*boxes, strict=True)
+        yield record("map_placement_bounds", name, np.min(lows, axis=0), np.max(highs, axis=0))
+
+
+def control_records(faceplates):
     """The placed buttons a hand can press, as the house's scenes declare them."""
     from src.compiler.machine_studio_property_target import _package_face_controls
-    from studio_property import _face_controls
 
     lines = []
-    _package_face_controls(_face_controls(graph["nodes"], meshes, board_controls={}), {}, {},
+    _package_face_controls(faceplates, {}, {},
                            lambda *words: lines.append(" ".join(map(str, words))), lambda text: json.dumps(str(text)))
-    return [line for line in lines if '"creature_view"' in line or '"power"' in line]
+    installed_controls = ('"creature_view"', '"power"', '"nodus.studio.phong.panel"', '"nodus.studio.video.matrix"')
+    return [line for line in lines if any(firmware in line for firmware in installed_controls)]
 
 
 def coop_collision_records():

@@ -153,6 +153,22 @@ def map_machine(mesh, *, edge_capacity=MAP_EDGE_CAPACITY):
     return machine
 
 
+def map_server(*, graph_board=False):
+    address = netplan.PortAddress("house-map-server", "eth0", network.mac("house-map-server.eth0"),
+                                  30, mode="static", ip="10.40.2.10", prefix=24)
+    server = server_parts.server(name="house-map-server", address=address, units=3, panel_display=True,
+                                 graph_board=graph_board, services=(
+        {"method": "GET", "path": "/map/state", "type": "i64", "from": "map_state.at"},
+        {"method": "GET", "path": "/map/revision", "type": "i64", "from": "map_state.revision"},
+    ))
+    server.attributes["canvas_service"] = "house"
+    _map_console(server)
+    machine = map_machine(server)
+    eth0_board = next(part for part in server.parts if part.identity == f"{server.identity}.eth0_board")
+    eth0_board.attributes["pcb_machine"] = asdict(machine)
+    return server
+
+
 def _map_console(server):
     name = server.identity
     panel = next(p for p in server.parts if p.attributes.get("hull") == "front-panel")
@@ -391,17 +407,7 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
                                    (0, 0, -1), (0, 1, 0))
     terminal_nic[0].attributes["network_interface"] = {"port": "net", "serves": False}
     terminal.parts += terminal_nic
-    address = netplan.PortAddress("house-map-server", "eth0", network.mac("house-map-server.eth0"),
-                                  30, mode="static", ip="10.40.2.10", prefix=24)
-    server = server_parts.server(name="house-map-server", address=address, units=3, panel_display=True, services=(
-        {"method": "GET", "path": "/map/state", "type": "i64", "from": "map_state.at"},
-        {"method": "GET", "path": "/map/revision", "type": "i64", "from": "map_state.revision"},
-    ))
-    server.attributes["canvas_service"] = "house"
-    _map_console(server)
-    machine = map_machine(server)
-    eth0_board = next(part for part in server.parts if part.identity == f"{server.identity}.eth0_board")
-    eth0_board.attributes["pcb_machine"] = asdict(machine)
+    server = map_server()
     bridge_address = netplan.PortAddress("speaktome-bridge", "net", network.mac("speaktome-bridge.net"),
                                          30, mode="static", ip="10.40.2.11", prefix=24)
     bridge = _device("speaktome-bridge", "SPEAKTOME BRIDGE", 1, "blue", address=bridge_address)
@@ -531,14 +537,11 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
                  [("server", server)],
                  [("terminal", terminal)]))
     rows.append(rows.pop(0))
-    from go_to_machine import go_to
-
-    rows.append([("go_to", go_to())])
     return crt_bench.racked_bench("house-resident-rack", "House map and resident rack",
                                  "The canvas host and resident's body, camera and terminal.", 34, rows, [],
                                  rack_style="open", keep_order=True, power_drop=power_drop,
-                                 aux_strips=("wall",),aux_loads={"hal_frames":0,"joystick_reader":0,"go_to":0} if ai
-                                 else {"joystick_reader":0,"go_to":0},
+                                 aux_strips=("wall",),aux_loads={"hal_frames":0,"joystick_reader":0} if ai
+                                 else {"joystick_reader":0},
                                  extras=lambda doc: [*rack_network.cabling(doc, plan=plan),
                                                      *((hal_panel.harness(doc),) if ai else ())])
 

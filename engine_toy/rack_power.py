@@ -195,14 +195,16 @@ def _moved(contacts, offset):
     return out
 
 
-def power_cords(doc, boxes=(), *, aux_loads=None):
+def power_cords(doc, boxes=(), *, aux_loads=None, cord_name=None, patches=None):
     """A routed mains cord (light_table_cabling.mains_lead) for every patch,
     its ends moulded: an IEC C14 plug pushed home over the strip's C13
     outlet and a C13 connector home in the instrument's C14 inlet
     (connector_bin), the cord leaving each from its relief's tip."""
     import connector_bin as cbin
     out = []
-    for name, outlet, inlet in cord_patches(doc, aux_loads):
+    for name, outlet, inlet in cord_patches(doc, aux_loads) if patches is None else patches:
+        if cord_name is not None:
+            name = cord_name(name)
         (om, on), (im, inn) = _face(outlet), _face(inlet)
         mouth = om - on * cbin.C14_HOME                 # the shroud's rim on the strip's face
         face = im - inn * cbin.C13_HOME                 # the nose's face inside the inlet's shroud

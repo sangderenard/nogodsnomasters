@@ -1,9 +1,10 @@
-"""A closed 20U enclosure for a map's shared equipment."""
+"""A closed enclosure for a map's shared equipment."""
 
 from battery_cells import BATTERIES
 from battery_harness import pack_cables
 from battery_pack import battery_pack
 from crt_bench import racked_bench
+from fasteners import fastener
 from light_table_parts import _box_mass, _contact, _machine
 from machines import MachinePart
 from modular_assembly import AssembledMachine
@@ -14,13 +15,14 @@ from ups_parts import ratings, ups
 IDENTITY = "map-service-cabinet"
 LABEL = "Map service cabinet"
 RACK_UNITS = 20
+MINIMUM_RACK_UNITS = 22
 UPS_MODEL = "ups-1000-lfp"
 PACK_MODEL = "pack-51-lfp"
 PACK_COUNT = 12
 HALF_WIDTH = 0.30
 FRONT = 0.10
 REAR = -0.86
-HEIGHT = rack_height(RACK_UNITS) + 0.015
+HEIGHT = rack_height(MINIMUM_RACK_UNITS) + 0.015
 SHEET = 0.002
 MAP_POSITION = (-4.8, 0., 1.8)
 
@@ -31,10 +33,11 @@ def cabinet_shell():
     z = (FRONT + REAR) / 2
     half_depth = (FRONT - REAR) / 2
 
-    def panel(name, centre, half_extent, material="black_matte_paint"):
+    def panel(name, centre, half_extent, material="black_matte_paint", *, door=None):
         part = MachinePart(f"{IDENTITY}.{name}", "structural-member", centre, half_extent,
                            mass_kg=_box_mass(tuple(2 * value for value in half_extent), 7850.0),
-                           material=material, part_role="structure")
+                           material=material, part_role="door-leaf" if door else "structure",
+                           attributes={"map_cabinet_door": door} if door else {})
         shell.parts.append(part)
         if len(shell.parts) > 1:
             shell.lines.append(_contact(f"{IDENTITY}.mount_{name}", shell.parts[0].identity, part.identity))
@@ -45,16 +48,166 @@ def cabinet_shell():
         panel(name, (side * (HALF_WIDTH - SHEET / 2), HEIGHT / 2, z),
               (SHEET / 2, HEIGHT / 2 - SHEET, half_depth))
     panel("front", (0, HEIGHT / 2, FRONT - SHEET / 2),
-          (HALF_WIDTH - SHEET, HEIGHT / 2 - SHEET, SHEET / 2), "black_anodize")
+          (HALF_WIDTH - SHEET, HEIGHT / 2 - SHEET, SHEET / 2), "black_anodize", door="front")
     panel("rear", (0, HEIGHT / 2, REAR + SHEET / 2),
-          (HALF_WIDTH - SHEET, HEIGHT / 2 - SHEET, SHEET / 2))
+          (HALF_WIDTH - SHEET, HEIGHT / 2 - SHEET, SHEET / 2), door="rear")
+    panel("pull", (HALF_WIDTH - .060, HEIGHT / 2 + .045, FRONT + .012), (.010, .030, .012),
+          "black_anodize", door="front")
+    shell.parts.append(fastener(f"{IDENTITY}.lock", (HALF_WIDTH - .060, HEIGHT / 2 - .014, FRONT),
+                                (0, 0, 1), thread="1/4-20", head="binding", drive="slot",
+                                attributes={"map_cabinet_door": "front"}))
+    panel("rear_pull", (-HALF_WIDTH + .060, HEIGHT / 2 + .045, REAR - .012), (.010, .030, .012),
+          "black_anodize", door="rear")
+    shell.parts.append(fastener(f"{IDENTITY}.rear_lock", (-HALF_WIDTH + .060, HEIGHT / 2 - .014, REAR),
+                                (0, 0, -1), thread="1/4-20", head="binding", drive="slot",
+                                attributes={"map_cabinet_door": "rear"}))
     return shell
 
 
-def cabinet_collision():
-    """The installed cabinet's box in the map's identity pose."""
+def cabinet_collision_records():
+    """Collision on the fixed cabinet panels. The walker supplies the moving leaf."""
+    for part in cabinet_shell().parts:
+        if part.attributes.get("map_cabinet_door"):
+            continue
+        centre = [a + b for a, b in zip(MAP_POSITION, part.position, strict=True)]
+        bounds = " ".join(f"{value:.9g}" for value in (*centre, *part.half_extent_m))
+        yield f"box 0 0 {bounds} 1 0 0 0 1 0 0 0 1 1 0"
+
+
+def cabinet_door_records(pose):
     x, y, z = MAP_POSITION
-    return (x, y + HEIGHT / 2, z + (FRONT + REAR) / 2), (HALF_WIDTH, HEIGHT / 2, (FRONT - REAR) / 2)
+    width = 2 * (HALF_WIDTH - SHEET)
+    centre_y = y + HEIGHT / 2
+    face_z = z + FRONT - SHEET / 2
+    yield f'door "service cabinet" {x:.9g} {centre_y:.9g} {face_z:.9g} {width:.9g} 0 105 0'
+    yield f"hinge {pose} 0 -1 0 {x - width / 2:.9g} {centre_y:.9g} {face_z:.9g}"
+    yield f"cabinet_leaf 1 0 0 0 1 0 0 0 1 {HEIGHT - 2 * SHEET:.9g} 0"
+    rear_z = z + REAR + SHEET / 2
+    yield f'door "service cabinet rear" {x:.9g} {centre_y:.9g} {rear_z:.9g} {width:.9g} 0 105 0'
+    yield f"hinge {pose + 1} 0 -1 0 {x + width / 2:.9g} {centre_y:.9g} {rear_z:.9g}"
+    yield f"cabinet_leaf -1 0 0 0 1 0 0 0 -1 {HEIGHT - 2 * SHEET:.9g} 0"
+
+
+MAP_SERVER = "Service cabinet/Render rack/Map Server"
+AUTOMATOR = "Service cabinet/Render rack/Automator"
+UPS = "Service cabinet/Render rack/UPS"
+FLOOR_OUTLET = "Service cabinet/floor-outlet"
+VIDEO_RACK = "Service cabinet/Render rack"
+
+
+def minimum_rack_placements():
+    """The installed machines behind the service cabinet doors in Blank."""
+    from automator_parts import automator
+    from crt_bench import stack_chain
+    from house_compute import _fit_case_board
+    from house_resident import map_server
+    from light_table_scene import Placement, compose
+    from rack_parts import equipment_rack, slot
+    from token_ring_parts import ibm_8228
+
+    x, y, z = MAP_POSITION
+    # The rack rail sits just behind the cabinet leaf. The back of each chassis faces the rear wall.
+    origin = (x, y, z + FRONT - .065)
+    rack_name = VIDEO_RACK
+    frame = equipment_rack(MINIMUM_RACK_UNITS, style="open")
+    yield Placement(f"{rack_name}/Frame", frame, origin)
+    unit = 0
+    controller = automator(outputs=3, remote_panel=True)
+    import pcb
+
+    aim = pcb.Signal("i64", 1, 1, 60., "Walk / Collide aim")
+    reticle = pcb.Signal("i32", 1, 1, 60., "reticle RGBA")
+    decoder = pcb.Chip("aim", "nodus", (pcb.Pin("ray", "in", aim), pcb.Pin("pointer", "out", reticle)),
+                       source="control_desk")
+    _fit_case_board(controller, pcb.Machine("automator_aim", [pcb.Board("aim", [decoder])]),
+                    "automator.aim_board", -.12, .105)
+    supply = ups(UPS_MODEL, equipment_cards=True)
+    button = next(part for part in supply.parts if part.part_role == "control-button"
+                  and part.attributes.get("control_role") == "power"
+                  and part.attributes.get("setting") == "power"
+                  and not part.attributes.get("power_switch"))
+    button.attributes["blank_ups_button"] = True
+    equipment = ((UPS, supply),
+                 (MAP_SERVER, map_server(graph_board=True)), (AUTOMATOR, controller))
+    local = []
+    for name, model in equipment:
+        front = next(part for part in model.parts if part.attributes.get("hull") == "front-panel")
+        mount = front.attributes["rack"]
+        at = tuple(target - source for target, source in zip(slot(unit), mount["origin_m"], strict=True))
+        local.append(Placement(name, model, at))
+        unit += mount["units"]
+    hub, lobes = ibm_8228("minimum-rack-8228", unit)
+    stations = [placement for placement in local if placement.name in (MAP_SERVER, UPS)]
+    stack = stack_chain(compose(stations), [MAP_SERVER, UPS], rack_name, lobes)
+    local.extend((Placement(f"{rack_name}/IBM 8228", hub, (0., 0., 0.)),
+                  Placement(f"{rack_name}/ibm-stack", stack.machine, stack.at_m)))
+    local.extend(_minimum_rack_power(local))
+    fitted = [Placement(placement.name, placement.machine,
+                        tuple(base + offset for base, offset in zip(origin, placement.at_m, strict=True)))
+              for placement in local]
+    yield from fitted
+
+
+def _minimum_rack_power(equipment):
+    import connector_bin as cbin
+    from light_table_scene import Placement, compose
+    import rack_power
+
+    strip = rack_power.power_strip(rack_height(MINIMUM_RACK_UNITS) - .12,
+                                   x=.250, z=-.68, bottom=.055, identity="rack-pdu")
+    strip_placement = Placement("rack-pdu", strip, (0., 0., 0.))
+    nodes = compose([*equipment, strip_placement])
+    ups_nodes = [node for node in nodes["nodes"] if node["identity"].startswith(UPS + "/")]
+    fed = next(outlet for outlet in rack_power.ups_outlets(nodes)
+               if outlet[0]["identity"].startswith(UPS + "/") and outlet[2])
+    strip.parts.extend(rack_power.strip_feed(
+        [node for node in nodes["nodes"] if node["identity"].startswith("rack-pdu/")], fed, prefix="rack-pdu"))
+    yield strip_placement
+    def cord_name(name):
+        return name.replace("/", "-").replace(" ", "-")
+
+    for name, cord in rack_power.power_cords(nodes, cord_name=cord_name):
+        yield Placement("mains-" + name, cord, (0., 0., 0.))
+
+    line = _machine("floor-supply", "15 A Floor Outlet", "The map's sole utility connection.")
+    cord = rack_power.ups_wall_cord(ups_nodes)
+    plug = next(part for part in cord if part.attributes.get("connector") == "NEMA-5-15P")
+    px, py, pz = plug.position
+    socket = cbin.nema_receptacle("floor-supply.socket", (px, py, pz - .008), (0., 0., 1.), amps=15)
+    line.parts.extend(socket)
+    cord[-1].attributes["fed_from"] = socket[0].identity
+    line.parts.append(MachinePart("floor-supply.case", "structural-member", (px, .022, pz - .035),
+                                  (.052, .022, .027), mass_kg=.20, material="black-nylon"))
+    line.parts.extend(cord)
+    yield Placement(FLOOR_OUTLET, line, (0., 0., 0.))
+
+
+def rack_automation(graph, equipment):
+    """Cable the installed receiving ports and report every uncontrolled front panel."""
+    from automation import automated
+    from synth_bench import automation_link
+
+    nodes = graph["nodes"]
+    outputs = [node for node in nodes if node["identity"].startswith(AUTOMATOR + "/")
+               and node.get("part_role") == "automation-port" and node.get("flow") == "out"]
+    report, cables = [], []
+    for placement in equipment:
+        parts = [node for node in nodes if node["identity"].startswith(placement.name + "/")]
+        controls = [node["identity"] for node in parts if automated(node.get("part_role"), node)]
+        if not controls:
+            continue
+        receiver = next((node for node in parts if node.get("part_role") == "automation-port"
+                         and node.get("flow") == "in"), None)
+        if receiver is None:
+            report.append({"machine": placement.name, "finding": "missing automation input", "controls": controls})
+        elif placement.name == AUTOMATOR:
+            continue
+        elif not outputs:
+            report.append({"machine": placement.name, "finding": "automation input has no cable", "controls": controls})
+        else:
+            sender = outputs.pop(0)
+            cables.append(automation_link(f"automation_cable_{len(cables) + 1}", sender, receiver))
+    return cables, report
 
 
 def map_service_cabinet():
