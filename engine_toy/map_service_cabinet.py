@@ -15,7 +15,7 @@ from ups_parts import ratings, ups
 
 IDENTITY = "map-service-cabinet"
 LABEL = "Map service cabinet"
-RACK_UNITS = 21
+RACK_UNITS = 23
 UPS_MODEL = "ups-1000-lfp"
 PACK_MODEL = "pack-51-lfp"
 PACK_COUNT = 12

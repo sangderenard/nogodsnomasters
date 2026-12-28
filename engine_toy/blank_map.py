@@ -32,9 +32,9 @@ _TOOL_SOURCES = """
 """.split()
 _CABINET_SOURCES = """
     battery_cells battery_harness battery_pack bench_cables blueprint_machine
-    board_from_pcb board_layout cabinet cable_bake cable_factory connector_bin
+    board_from_pcb board_layout blueprint_rooms cabinet cable_bake cable_factory connector_bin
     connector_grid cooling_parts crt_bench dc_power dimmer_law electrical_distribution
-    electrical_hardware fasteners fft_spectrogram front_panel game_io_parts
+    electrical_hardware emissive_importance fasteners fft_spectrogram front_panel game_io_parts geometry_feed
     hardware_catalogue hardware_construction house_compute house_resident ic_parts
     lab_instrument lcd_display led_parts light_controls light_table_cabling
     mains_detail map_service_cabinet netplan network office_store panel_adjusters
@@ -63,7 +63,7 @@ def author_text_archetypes(catalogue, *, ledger_path, safe_options=None):
     from automation import fit
     from compound_archetype import save_compound
     from house_edit_tools import edit_tool, precision_tool_bag
-    from house_resident import map_server
+    from house_resident import geometry_filter, map_server
     from game_io_parts import blank_player_machine
     from machine_object_export import json_graph
     from map_service_cabinet import map_service_cabinet, object_library
@@ -74,7 +74,8 @@ def author_text_archetypes(catalogue, *, ledger_path, safe_options=None):
     cabinet = map_service_cabinet(
         equipment=[("Map server", map_server(video=False)), ("Player", blank_player_machine()),
                    ("Safe", safe_machine(ledger_path=ledger_path, **(safe_options or {}))),
-                   ("object-library", object_library())],
+                   ("object-library", object_library()),
+                   ("Geometry Filter", geometry_filter(with_los_selector=True))],
         cabled=True, ledger_path=ledger_path)
     revisions = {}
     for machine, factory in ((cabinet, map_service_cabinet), (edit_tool("room"), edit_tool),
@@ -116,6 +117,7 @@ def export_text_map(output, *, map_product, physics_scene, object_catalogue, rev
     """Place only the requested catalogue revisions, retaining the fitted MapState and vertical law."""
     import shlex
     import graph_physics  # Canonical checkout, as in save_maps.
+    import rack_power
     from compound_archetype import load_compound
     from light_table_scene import Placement, compose
     from map_service_cabinet import (HEIGHT, IDENTITY, MAP_POSITION, cabinet_faceplates, cabinet_object_details,
@@ -153,6 +155,13 @@ def export_text_map(output, *, map_product, physics_scene, object_catalogue, rev
     def board(name):
         found, = (n for n in graph["nodes"] if n.get("pcb_machine", {}).get("name") == name)
         return found
+
+    geometry = board("geometry-filter")
+    geometry_owner = geometry["identity"].rsplit("/", 1)[0]
+    if geometry_owner not in rack_power.plugged(graph) or not any(
+            chip["source"] == "nodus.studio.geometry.filter"
+            for pcb_board in geometry["pcb_machine"]["boards"] for chip in pcb_board["chips"]):
+        raise ValueError("The placed cabinet needs its powered Geometry Filter")
 
     server, walker, card = board("house-map-server"), board("walk_collide"), board("pather")
     slot, = (n["expansion_slot"] for n in graph["nodes"] if n.get("expansion_slot", {}).get("accepts") == "pather")

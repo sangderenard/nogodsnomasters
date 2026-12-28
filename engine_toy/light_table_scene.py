@@ -133,6 +133,7 @@ def compose(placements, wires=()) -> dict:
         rot = pl.matrix()
         turned = not np.allclose(rot, np.eye(3))
         rename = {n["identity"]: f"{pl.name}/{n['identity']}" for n in g["nodes"]}
+        local_ports = {p["identity"] for n in g["nodes"] for p in n.get("ports", ())}
         for action in g.get("actions", ()):
             identity, destination = action["identity"], action["destination"]
             owner = action.get("owner")
@@ -162,6 +163,11 @@ def compose(placements, wires=()) -> dict:
             route_recipe = source_harness.get("recipe") if source_harness else None
             n = _placed(copy.deepcopy(n), rot, off)
             n["identity"] = rename[n["identity"]]
+            # A placed harness may already be plugged in inside a composite.
+            # Move only references owned by that composite along with it.
+            target = n.get("connected_to")
+            if isinstance(target, str) and (target in rename or target in local_ports):
+                n["connected_to"] = f"{pl.name}/{target}"
             if "terminal" in n and isinstance(n["terminal"], str) and n["terminal"] in rename:
                 n["terminal"] = rename[n["terminal"]]
             if harness := n.get("rear_harness"):
@@ -184,6 +190,8 @@ def compose(placements, wires=()) -> dict:
                     p = dict(p)
                     p["identity"] = f"{pl.name}/{p['identity']}"
                     p["part"] = n["identity"]
+                    if p.get("connected_to") in local_ports:
+                        p["connected_to"] = f"{pl.name}/{p['connected_to']}"
                     p["position"] = (rot @ np.asarray(p["position"], np.float64) + off).tolist()
                     p["direction"] = (rot @ np.asarray(p["direction"], np.float64)).tolist()
                     if p.get("joint_axis") is not None:

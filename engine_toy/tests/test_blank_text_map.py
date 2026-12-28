@@ -89,6 +89,11 @@ def test_fitted_text_export_on_installed_products(tmp_path, monkeypatch):
     inlet = rack_power.solve_rack_power(graph)["instruments"]["Service cabinet/Safe"]
     print("Safe input", inlet, flush=True)
     assert inlet["inlet_v"] >= 108.
+    filters = [node for node in nodes.values() if node.get("pcb_machine", {}).get("name") == "geometry-filter"]
+    geometry, = filters
+    filter_owner = geometry["identity"].rsplit("/", 1)[0]
+    assert filter_owner in rack_power.plugged(graph)
+    assert rack_power.solve_rack_power(graph)["instruments"][filter_owner]["inlet_v"] >= 108.
     nodes["Service cabinet/Safe/acme-safe.button_market"]["control_position"] = 0
     assert fitted_cards(graph) == tuple(name for name in SLOTS if name != "market")
     board, = player_seat_boards(nodes)
