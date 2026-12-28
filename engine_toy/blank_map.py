@@ -21,7 +21,7 @@ COOP_HEAD_PORT = 18940
 def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS, plant_law=PLANT_LAW,
               object_catalogue=None, shared=False, mounted_canvases=(), video_rack=False,
               blank_head_port=BLANK_HEAD_PORT, bench_line=False, fabricator_play_set=False,
-              ups_chip_products=None):
+              card_diagnostic_bench=False, diagnostic_bench_table=None, ups_chip_products=None):
     import graph_physics  # Make the canonical Turing checkout visible.
     from src.compiler.abstract_ui_physics import (
         compile_symbolic_world_physics_c,
@@ -50,6 +50,8 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
     records.extend(f"output {name}" for name in law.output_names)
 
     play = PLAY.read_text(encoding="utf-8").splitlines()
+    if diagnostic_bench_table is not None and not card_diagnostic_bench:
+        raise ValueError("Use the diagnostic instrument table with the card diagnostic bench")
     mounts = [f"map_mount_canvas {json.dumps(name)} {json.dumps(Path(path).resolve(strict=True).as_posix())}"
               for name, path in mounted_canvases]
 
@@ -61,10 +63,20 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
                                                     plant_law=plant_law, object_catalogue=object_catalogue, shared=shared,
                                                     cabinet_pose=door_pose,
                                                     fabricator_play_set=fabricator_play_set and not with_coop,
+                                                    card_diagnostic_bench=card_diagnostic_bench and not with_coop,
+                                                    diagnostic_bench_table=None if with_coop else diagnostic_bench_table,
                                                     ups_chip_products=ups_chip_products)
         rendered = render_scene.read_text(encoding="utf-8").splitlines()
         render_records = [line for line in rendered if line.startswith(
             ("sun ", "map_object_class ", "map_object ", "map_unit ", "panel_screen "))]
+        if card_diagnostic_bench and not with_coop:
+            from card_diagnostic_bench import bench_control_records, cable_factory_records, scope_spawn
+
+            camera_record = scope_spawn(rendered)
+            scene_records = [camera_record if line.startswith("camera ") else line for line in scene_records]
+            render_records.extend(bench_control_records(scene_only, rendered))
+            if diagnostic_bench_table is not None:
+                render_records.extend(cable_factory_records(folder, rendered))
         if any(line.startswith("poses ") for line in scene_only):
             scene_records = [line for line in scene_records if not line.startswith("poses ")]
         scene = output / f"{name}.sdl.txt"
@@ -95,6 +107,8 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
         return canvas
 
     name = "fabricator-map" if fabricator_play_set else "blank-map"
+    if card_diagnostic_bench:
+        name = "card-diagnostic-map"
     blank = save(name, records, blank_head_port)
     if coop_canvas is None:
         return blank, None
@@ -119,6 +133,10 @@ def main():
     parser.add_argument("--video-rack", action="store_true", help="Use with --bench-line. Blank always fits the video rack.")
     parser.add_argument("--fabricator-play-set", action="store_true",
                         help="Place the Fabricator rack, sheet cutter, brake and design workbench on Blank")
+    parser.add_argument("--card-diagnostic-bench", action="store_true",
+                        help="Fabricate and place the tone panel and diagnostic instruments on Blank")
+    parser.add_argument("--diagnostic-bench-table", type=Path,
+                        help="Mount the diagnostic instruments from a compiled Nodus machine bench table")
     parser.add_argument("--bench-line", action="store_true", help="Use nominal line voltage at the isolated rack rockers")
     parser.add_argument("--ups-chip-products", type=Path, help="Reuse the compiled UPS board's chip manifest")
     parser.add_argument("--head-port", type=int, default=BLANK_HEAD_PORT, help="Base loopback port for the Blank Play head")
@@ -144,6 +162,8 @@ def main():
               object_catalogue=args.object_catalogue, shared=args.shared,
               mounted_canvases=args.mount_canvas, video_rack=args.video_rack, blank_head_port=args.head_port,
               bench_line=args.bench_line, fabricator_play_set=args.fabricator_play_set,
+              card_diagnostic_bench=args.card_diagnostic_bench,
+              diagnostic_bench_table=args.diagnostic_bench_table,
               ups_chip_products=args.ups_chip_products)
     if args.studio_cabinet:
         from machine_obj import part_scene_archive

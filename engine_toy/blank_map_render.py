@@ -48,7 +48,7 @@ def plant_records(product):
 
 def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_law=None,
                       object_catalogue=None, shared=False, cabinet_pose=1,
-                      fabricator_play_set=False,
+                      fabricator_play_set=False, card_diagnostic_bench=False, diagnostic_bench_table=None,
                       ups_chip_products=None):
     from pcb import placed_panel_controls
     from src.compiler.machine_studio_property_target import lower_property
@@ -75,7 +75,22 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         placed.append(Placement("Precision tool bag", precision_tool_bag(), bag_at))
     workshop = fabricator_placements() if fabricator_play_set else ()
     placed.extend(workshop)
-    first_catalogue_pose = bag_pose + 1
+    portable_probes = {}
+    if card_diagnostic_bench:
+        from card_diagnostic_bench import bnc_stock, cable_jackets, placements as diagnostic_placements, probes, wire_factory_placements
+
+        bench = diagnostic_placements(folder / "front-panel", live_cabling=diagnostic_bench_table is not None)
+        placed.extend(bench)
+        workshop += bench[:1]
+        tools = [*probes()]
+        if diagnostic_bench_table is not None:
+            rack, outlet, crimper = wire_factory_placements()
+            placed.extend((rack, outlet, *cable_jackets()))
+            tools.extend((bnc_stock(), crimper))
+        for pose, probe in enumerate(tools, start=bag_pose + 1):
+            portable_probes[probe.name] = (probe, pose)
+            placed.append(probe)
+    first_catalogue_pose = bag_pose + len(portable_probes) + 1
     low_limit, high_limit = numbers("minimum"), numbers("maximum")
     definitions = developer_parts(object_catalogue, shared, np.subtract(high_limit, low_limit),
                                   developer_records, catalogue_report,
@@ -89,6 +104,12 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         placed += [Placement(f"clover_{p}_{k}_{body}", getattr(segment, body), (0., 0., 0.))
                    for p in range(PLANTS) for k, segment in enumerate(CLOVER) for body in ("stem", "leaf")]
     graph = compose(placed)
+    if card_diagnostic_bench:
+        from card_diagnostic_bench import power_leads
+
+        cables = compose(power_leads(graph))
+        for key in ("nodes", "edges"):
+            graph[key].extend(cables[key])
     if equipment:
         cables, automation_findings = rack_automation(graph, equipment)
         cable_graph = compose(cables)
@@ -96,6 +117,29 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
             graph[key].extend(cable_graph[key])
     placements = []
     owners = {}
+    photo_records = []
+    if diagnostic_bench_table is not None:
+        from card_diagnostic_bench import bnc_dress, fitted_scalar_controls
+        from rack_photo_regions import records as rack_photo_records
+
+        routes = list(fitted_scalar_controls("diagnostic-instruments", diagnostic_bench_table, graph))
+        definitions = [(list(parts), pose, finishes) for parts, pose, finishes in definitions]
+        catalogue_poses = [body.get("placement_pose", pose) for parts, pose, _ in definitions for _, body in parts]
+        first_pose = 1 + max([bag_pose, *(pose for _, pose in portable_probes.values()), *catalogue_poses])
+        photo_records, next_pose = rack_photo_records(graph, routes, "diagnostic-instruments",
+                                                       diagnostic_bench_table, owners, first_pose)
+        dressed = compose(list(bnc_dress(graph)))
+        dress_poses = {}
+        for node in dressed["nodes"]:
+            index = int(node["placement"].rsplit("-", 1)[1])
+            if index not in dress_poses:
+                dress_poses[index] = next_pose
+                photo_records.append(f"map_hidden_pose {next_pose}")
+                next_pose += 1
+            owners[node["identity"]] = dress_poses[index]
+        for key in ("nodes", "edges"):
+            graph[key].extend(dressed[key])
+        photo_records.append(f"poses {next_pose}")
     lives = {scope: pose for scope, _, pose in coop_life.bodies(len(SPAWNS), LIFE_POSE)} if with_coop else {}
     if with_coop:
         lives.update({f"clover_{p}_{k}_{body}": plant_pose(p, k, body)
@@ -119,6 +163,8 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                     owners[identity] = body.get("placement_pose", pose)
                 elif identity.startswith("Precision tool bag/"):
                     owners[identity] = bag_pose
+                elif (owner := identity.split("/", 1)[0]) in portable_probes:
+                    owners[identity] = portable_probes[owner][1]
                 elif body.get("map_cabinet_door"):
                     owners[identity] = cabinet_pose + (body["map_cabinet_door"] == "rear")
                 elif identity.startswith("coop/hen_"):
@@ -181,6 +227,13 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         data["unbound_panel_controls"] = missing_bindings
     records = developer_records + control_records(data["faceplates"])
     records.extend(workshop_collision(graph, workshop))
+    if diagnostic_bench_table is not None:
+        from card_diagnostic_bench import FABRICATOR, instrument_records, scope_screen
+
+        records.extend(instrument_records(folder, diagnostic_bench_table, routes))
+        records.extend(photo_records)
+        records.append(open_rack_collision(graph, FABRICATOR))
+        data["panel_screens"] = [scope_screen(graph)]
     if not with_coop:
         records.extend(video_rack_link_records(graph))
         from blank_ups import export_board
@@ -213,10 +266,35 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
             "map_wired_head",
             f'map_joystick_reader "{JOYSTICK}/joystick-reader.board" "{GAME_IO}/game-io.board"',
             f'map_blank_power "{FLOOR_OUTLET}" "{UPS}" "{descriptor}" {rated:g}',
-            f'map_inventory_board "{MAP_SERVER}/inventory_board" "nodus.studio.inventory" {item + 1} 10 1',
+            f'map_inventory_board "{MAP_SERVER}/inventory_board" "nodus.studio.inventory" {item + 1 + len(portable_probes)} 10 1',
             f'inventory_part "Precision tool bag" "Precision tool bag" {bag_pose} 1 {x} {y} {z} 0 0 0 .13 0 0 ""',
             f'inventory_portable {item} {x-.105} {y} {z-.067} {x+.105} {y+.050} {z+.067} "machine-service"',
         ))
+        for index, (probe, pose) in enumerate(portable_probes.values(), start=item + 1):
+            x, y, z = probe.at_m
+            if probe.name == "bnc-patch-stock":
+                from card_diagnostic_bench import bnc_records, cable_relax_descriptor, CRIMPER, FABRICATOR, FABRICATOR_OUTLET, FINISHED_LEAD_M
+
+                crimper = item + 2 + list(portable_probes).index(CRIMPER)
+
+                records.extend((
+                    f'inventory_part "{probe.name}" "{probe.machine.label}" {pose} 1 {x} {y+.045} {z} 0 0 0 .10 0 0 ""',
+                    f'inventory_portable {index} {x-.08} {y} {z-.068} {x+.08} {y+.057} {z+.068} "bnc-cable-stock"',
+                    f'map_bnc_stock "diagnostic-instruments" {index + 1} 3 {FINISHED_LEAD_M:g} {crimper} 6 12 "{cable_relax_descriptor(folder).as_posix()}"',
+                    f'map_bench_factory_power "{FABRICATOR_OUTLET}" "{FABRICATOR}/ups" "{FABRICATOR}/winder" 60',
+                    *bnc_records(graph, dress_poses),
+                ))
+                continue
+            if probe.name == "Coax crimper":
+                records.extend((
+                    f'inventory_part "{probe.name}" "{probe.machine.label}" {pose} 1 {x} {y+.018} {z} 0 0 0 .10 0 0 ""',
+                    f'inventory_portable {index} {x-.09} {y} {z-.027} {x+.075} {y+.031} {z+.027} "coax-crimper"',
+                ))
+                continue
+            records.extend((
+                f'inventory_part "{probe.name}" "{probe.machine.label}" {pose} 1 {x} {y} {z} 0 0 0 .074 0 0 ""',
+                f'inventory_portable {index} {x-.063} {y} {z-.008} {x+.070} {y+.017} {z+.008} "scope-probe"',
+            ))
     if with_coop:
         x, y, z = creature_view.HEN_EYE
         hens = [(f"hen {k + 1}", 0, 1 + k, (sx + x, RUN_FLOOR + y, sz + z), creature_view.HEN_LOOK, creature_view.HEN_FACE_M)
@@ -254,6 +332,18 @@ def workshop_collision(graph, workshop):
         low, high = map(np.asarray, machine_box(graph, fixture.name))
         center, half = .5 * (low + high), .5 * (high - low)
         yield "box 0 0 " + " ".join(f"{value:.9g}" for value in (*center, *half)) + " 1 0 0 0 1 0 0 0 1 0 0"
+
+
+def open_rack_collision(graph, identity):
+    """Keep the walking envelope behind the wire tray's open front."""
+    from bench_cables import machine_box
+
+    low, high = map(np.asarray, machine_box(graph, identity))
+    fascia = next(node for node in graph["nodes"] if node["identity"].startswith(identity + "/winder/")
+                  and node.get("hull") == "front-panel")
+    high[2] = fascia["reference_position"][2] + fascia["body_half_extent_m"][2]
+    center, half = .5 * (low + high), .5 * (high - low)
+    return "box 0 0 " + " ".join(f"{value:.9g}" for value in (*center, *half)) + " 1 0 0 0 1 0 0 0 1 0 0"
 
 
 def region_records(polygon, cabinet, bounds):
