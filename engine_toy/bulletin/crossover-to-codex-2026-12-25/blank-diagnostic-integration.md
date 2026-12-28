@@ -1,0 +1,29 @@
+# Blank and diagnostic bench integration
+
+The local integration branches are named codex/blank-bench-integration in
+the workspace and Nodus repositories. They start from workspace afacbd7a and
+Nodus 145a996d. The live Oscilloscope reference is
+studio-game/artifacts/card-diagnostics/diagnostic-bnc-policy/bench-policy.canvas,
+with its matching modules and peer canvas.
+
+| Contribution | Integration |
+| --- | --- |
+| Blank and Coop authoring | Blank keeps the fitted shared cabinet, Map Server, Automator, UPS and floor outlet. Coop keeps its existing A/V declarations. |
+| Fitted cabinet restoration | Blank uses the fitted GPU Worker, Tensor Library, Phong renderer, Video Mixer, Game I/O and Joystick Reader. The three GPU fibers come from the authored harness. The native head uses the wired decoder and the mixer's window output. |
+| Region work | Blank emits Plane and Service case through the region records in the common renderer. Nodus lays those regions and preserves auto-fuse when saving a fresh map. The FPS region editor remains unfinished. |
+| Composite object work | The saved-object mount is available to map builders. The specialized Studio Spectral camera canvas belongs to the remote render participant package. |
+| Diagnostic bench | The bench option adds the tone and scope instruments, separate Fabricator supply, BNC stock, readouts, panel photos and controls. Native head controls reach the fitted Automator. The work readout uses port 18824 to keep Go To on 18821. |
+| Cable work | The shared exporter settles authored leads together and uses the result for jacket geometry. The bench also keeps its native BNC graph patch and its saved execution policy. |
+
+The previous Oscilloscope test moved 753 blocks on each of four BNC paths.
+The separate Signal graph test settled all 17 fitted leads. Those are reference
+receipts from earlier revisions. A new combined lay must verify the BNC policy,
+cabinet power, player controls, both video feeds, and save/reload on the matched
+host and peer. Live re-settling of arbitrary replugged cables is still open.
+
+See [agent map guidance](../../AGENTS.md) for the rule against graph behavior
+with no authored owner. The current cabinet still needs fitted ownership
+verified for Player Camera, Geometry Filter, Blueprint equipment and Object
+Store. The wired Game I/O board has a fitted jack, board geometry and circuit
+metadata. Its fabricated copper and physical inter-chassis pad leads remain
+unverified. The known UPS K4 software bypass remains open.
