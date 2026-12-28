@@ -27,3 +27,15 @@ verified for Player Camera, Geometry Filter, Blueprint equipment and Object
 Store. The wired Game I/O board has a fitted jack, board geometry and circuit
 metadata. Its fabricated copper and physical inter-chassis pad leads remain
 unverified. The known UPS K4 software bypass remains open.
+
+## Existing live instances
+
+The Dec. 27 read-only check found Oscilloscope on PID 47400, graph port
+47674, and Signal graph on PID 109992, graph port 47675. They run different
+canvases and both advance ticks. Oscilloscope has 17 canvases and Signal graph
+has 14. Oscilloscope had a local player head attached during the initial check.
+Both live feeds reported zero fused units. Neither saved canvas contains a
+fuser keeper and neither host was started with a fuser override. The shared
+Blank builder now saves its keeper with the matching source and builder paths.
+That is a source change for a fresh lay. The existing processes were left in
+service.
