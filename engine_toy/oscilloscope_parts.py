@@ -522,6 +522,7 @@ def chassis(identity, label, note, controls, bays, params: dict | None = None,
             "control_role": name, "control_label": label_, "control_step": step,
             "control_multiplicative": multiplicative, "law_column": name,
             "label_region": label_region(x, y, SCALE_RING[1]),
+            **({"control_detent": "sign"} if name == "trigger_slope" else {}),
             **({"control_positions": list(panel.SWITCHES[name][0]),
                 "control_sweep_deg": panel.SWITCHES[name][1]} if name in panel.SWITCHES else {})})
         knob = parts[0]
