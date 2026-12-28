@@ -249,7 +249,19 @@ def _dot(a, b):
     return float((a * b).sum().item())
 
 
-def _lbfgs(AT, f, x, *, memory=12, max_iter=4000, gtol=1e-7, move_tol=None, energy_tol=None, window=50):
+def _finish(steps):
+    while True:
+        try:
+            next(steps)
+        except StopIteration as finished:
+            return finished.value
+
+
+def _lbfgs(AT, f, x, **kw):
+    return _finish(_lbfgs_steps(AT, f, x, **kw))
+
+
+def _lbfgs_steps(AT, f, x, *, memory=12, max_iter=4000, gtol=1e-7, move_tol=None, energy_tol=None, window=50):
     """Limited-memory BFGS with a backtracking (Armijo) line search, in
     tensor operations and scalar control flow only. `f(x)` gives (energy,
     gradient). Stops when no component of the gradient exceeds `gtol`, or
@@ -260,6 +272,7 @@ def _lbfgs(AT, f, x, *, memory=12, max_iter=4000, gtol=1e-7, move_tol=None, ener
     the floor sliding, which a real floor's friction would have stopped)."""
     e, g = f(x)
     e = float(e.item())
+    yield x
     S, Y, rho = [], [], []
     it = 0
     anchor, anchor_e = x, e
@@ -294,6 +307,7 @@ def _lbfgs(AT, f, x, *, memory=12, max_iter=4000, gtol=1e-7, move_tol=None, ener
             if en <= e + 1e-4 * step * slope:
                 break
             step *= 0.5
+            yield x
         else:
             break
         s_, y_ = xn - x, gn - g
@@ -305,10 +319,105 @@ def _lbfgs(AT, f, x, *, memory=12, max_iter=4000, gtol=1e-7, move_tol=None, ener
         x, e, g = xn, en, gn
         if WATCH is not None:
             WATCH(it, x, e, g, step)
+        yield x
     return x, it, float(g.abs().max().item())
 
 
 COARSE_LEVELS = 2          # relaxed first at 4x, 2x the link, each the seed of the next
+
+
+def _link_sizes(length):
+    base = quality()["link_m"]
+    for level in range(COARSE_LEVELS + (1 if base < LINK_M else 0), -1, -1):
+        link = base * 2 ** level
+        if not level or length / link >= 8:
+            yield link
+
+
+def _link_count(length, link):
+    return max(int(round(length / link)), 7)
+
+
+class CableRelaxation:
+    """State of a cut cable's settle. Advance it from the caller's own tick.
+
+    Give it the current centreline as a seed. If a plug moves, start from the
+    last visible centreline with the same cut length and the new plug poses.
+    """
+
+    def __init__(self, a, a_dir, b, b_dir, length, *, seed, cable="RG-58", floor_y=0.0, boxes=()):
+        a, b, a_dir, b_dir = (np.asarray(v, np.float64) for v in (a, b, a_dir, b_dir))
+        seed = np.array(seed, dtype=np.float64, copy=True)
+        if any(v.shape != (3,) or not np.isfinite(v).all() for v in (a, b, a_dir, b_dir)):
+            raise ValueError("Cable ends and axes need finite XYZ coordinates")
+        if not math.isfinite(length) or length <= 0 or np.linalg.norm(b - a) > length:
+            raise ValueError("Cable ends are farther apart than the cut length")
+        a_norm, b_norm = np.linalg.norm(a_dir), np.linalg.norm(b_dir)
+        if not a_norm or not b_norm:
+            raise ValueError("Cable plugs need nonzero exit directions")
+        if (seed.ndim != 2 or seed.shape[1] != 3 or len(seed) < 2 or not np.isfinite(seed).all()
+                or not np.any(np.diff(seed, axis=0))):
+            raise ValueError("Cable needs a finite seed centreline")
+        if cable not in CABLES:
+            raise ValueError(f"Unknown cable stock {cable!r}")
+        # Each pass clamps one full link to each boot's exit axis.
+        for link in _link_sizes(length):
+            rest = length / _link_count(length, link)
+            if np.linalg.norm(b + b_dir / b_norm * rest - a - a_dir / a_norm * rest) > length - 2 * rest + 1e-12:
+                raise ValueError("The cut cable cannot span those plug directions")
+        self._length = length
+        self._fitting = False
+        self._fit_accepted = False
+        self._steps = _relax_steps(a.copy(), a_dir.copy(), b.copy(), b_dir.copy(), length,
+                                   cable=cable, floor_y=floor_y, boxes=tuple(boxes), seed=seed)
+        self.report = None
+
+    @classmethod
+    def fit_route(cls, a, a_dir, b, b_dir, *, route, slack_m, **kw):
+        """Fit an uncut lead to an obstacle-routed centreline and service slack.
+
+        The proposed cut stays unavailable to inventory until the rod has settled.
+        """
+        if not math.isfinite(slack_m) or slack_m < 0:
+            raise ValueError("Cable slack needs a nonnegative length in metres")
+        route = np.asarray(route, dtype=np.float64)
+        if route.ndim != 2 or route.shape[1] != 3 or len(route) < 2:
+            raise ValueError("Cable needs an XYZ route between the plug exits")
+        if (np.linalg.norm(route[0] - a) > STRETCH_TOL_M or np.linalg.norm(route[-1] - b) > STRETCH_TOL_M):
+            raise ValueError("The cable route must start and end at its plug exits")
+        length = float(np.linalg.norm(np.diff(route, axis=0), axis=1).sum()) + slack_m
+        solve = cls(a, a_dir, b, b_dir, length, seed=route, **kw)
+        solve._fitting = True
+        return solve
+
+    @property
+    def cut_length_m(self):
+        """The existing lead's length, or the accepted cut of an automatic fit."""
+        return self._length if not self._fitting or self._fit_accepted else None
+
+    def advance(self, work):
+        """Run at most `work` evaluations or projection sweeps. Return a new
+        drawable centreline, or None if the caller should keep its last one.
+        `report` becomes available after the last projection sweep.
+        """
+        if isinstance(work, bool) or not isinstance(work, int) or work < 1:
+            raise ValueError("Cable solve work must be a positive integer")
+        if self.report is not None:
+            return None
+        last = None
+        for _ in range(work):
+            try:
+                last = next(self._steps)
+            except StopIteration as finished:
+                points, self.report = finished.value
+                break
+        else:
+            points = last.numpy()
+        if np.linalg.norm(np.diff(points, axis=0), axis=1).sum() <= self._length + STRETCH_TOL_M:
+            if self._fitting and self.report is not None:
+                self._fit_accepted = self.report["converged"] and self.report["max_stretch_m"] <= STRETCH_TOL_M
+            return np.array(points, copy=True)
+        return None
 
 
 def relax(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), seed=None, **kw):
@@ -318,19 +427,20 @@ def relax(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), s
     (A finely divided rod is stiff to a gradient method: its bending couples
     the points four at a time, and each halving of the link slows the
     settling of its long waves sixteenfold.)"""
+    return _finish(_relax_steps(a, a_dir, b, b_dir, length, cable=cable, floor_y=floor_y,
+                                boxes=boxes, seed=seed, **kw))
+
+
+def _relax_steps(a, a_dir, b, b_dir, length, *, cable, floor_y, boxes, seed, **kw):
     report = None
-    base = quality()["link_m"]
-    for level in range(COARSE_LEVELS + (1 if base < LINK_M else 0), -1, -1):
-        link = base * 2 ** level
-        if length / link < 8 and level:
-            continue
-        seed, report = _relax_level(a, a_dir, b, b_dir, length, cable=cable, floor_y=floor_y,
-                                    boxes=boxes, seed=seed, link_m=link, **kw)
+    for link in _link_sizes(length):
+        seed, report = yield from _relax_level_steps(a, a_dir, b, b_dir, length, cable=cable, floor_y=floor_y,
+                                                     boxes=boxes, seed=seed, link_m=link, **kw)
     report["levels"] = COARSE_LEVELS + 1
     return seed, report
 
 
-def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), rounds=None,
+def _relax_level_steps(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), rounds=None,
                  max_iter=None, seed=None, link_m=LINK_M, relief=True):
     """The rested centreline of a cable `length` long from end `a` (leaving
     along `a_dir`) to end `b` (leaving along `b_dir`, out of its own plug):
@@ -350,7 +460,7 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
     a, b = np.asarray(a, np.float64), np.asarray(b, np.float64)
     a_dir = np.asarray(a_dir, np.float64) / np.linalg.norm(a_dir)
     b_dir = np.asarray(b_dir, np.float64) / np.linalg.norm(b_dir)
-    count = max(int(round(length / link_m)) + 1, 8)
+    count = _link_count(length, link_m) + 1
     rest = length / (count - 1)
     x0 = _seed(a, a_dir, b, b_dir, length, floor_y, boxes, count) if seed is None else _resample(seed, count)
     x0[0], x0[1], x0[-1], x0[-2] = a, a + a_dir * rest, b, b + b_dir * rest
@@ -365,14 +475,15 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
          "hi": T(np.array([q[1] for q in boxes], np.float64)[None] + r) if boxes else None,
          "face_sign": T(np.array([1, 1, 1, -1, -1, -1], np.float64))}
     x = T(x0)
+    yield x
     k["ks"] = k["kc"] = LINK_SPRING_PER_BEND * kb
     k["lam"] = T(np.zeros((count - 1, 1)))
     iters, gmax, tol = 0, float("inf"), q["gtol"] * k["mg"]
     far = int(math.ceil(2.5 * r / rest)) + 1
     for i in range(rounds):
         k["pairs"] = _candidate_pairs(T, x.numpy(), r, far, 6.0 * r + 2.0 * rest)
-        x, n, gmax = _lbfgs(AT, lambda y: _energy(AT, y, k), x, max_iter=max_iter, gtol=tol,
-                            move_tol=q["move_tol"], energy_tol=w * length * GRAVITY * q["move_tol"])
+        x, n, gmax = yield from _lbfgs_steps(AT, lambda y: _energy(AT, y, k), x, max_iter=max_iter, gtol=tol,
+                                             move_tol=q["move_tol"], energy_tol=w * length * GRAVITY * q["move_tol"])
         iters += n
         d = x[1:] - x[:-1]
         stretch = ((d * d).sum(dim=1) + 1e-30).sqrt().unsqueeze(1) - rest
@@ -380,7 +491,8 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
         stretch_now = float(stretch.abs().max().item())
         if stretch_now < STRETCH_TOL_M:
             break
-    pts = np.asarray(_exact_links(T, x, rest, free[:, 0] > 0).numpy(), np.float64)
+    x = yield from _exact_link_steps(T, x, rest, free[:, 0] > 0)
+    pts = np.asarray(x.numpy(), np.float64)
     stretch = float(np.abs(np.linalg.norm(np.diff(pts, axis=0), axis=1) - rest).max())
     curv = np.linalg.norm(pts[:-2] - 2 * pts[1:-1] + pts[2:], axis=1) / rest ** 2
     report = {"iterations": iters, "residual_gradient_n": gmax,
@@ -394,23 +506,50 @@ def _relax_level(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxe
 
 
 def _exact_links(T, x, rest, free, sweeps=400, active=None):
+    return _finish(_exact_link_steps(T, x, rest, free, sweeps, active))
+
+
+def cable_projection(delta, rest, enabled, mobility, axes):
+    squared = delta * delta
+    length = (squared.matmul(axes) + 1e-30).sqrt()
+    return (length - rest) / length * delta * enabled / mobility
+
+
+def _exact_link_steps(T, x, rest, free, sweeps=400, active=None):
     """The links held to exactly `rest`: the even links then the odd ones,
     each set independent so each half-sweep is one tensor step (the springs
     have already brought them within micrometres). The fixed points stay."""
+    return (yield from _link_projection_steps(T, x, rest, free, sweeps, active, False))
+
+
+def _link_projection_steps(T, x, rest, free, sweeps, active, projection_board):
     w = T(free.astype(np.float64)[:, None])
     count = len(free) - 1
     even = T(((np.arange(count) % 2) == 0).astype(np.float64)[:, None])
     odd = even * -1.0 + 1.0
     if active is not None:
         even, odd = even * active, odd * active
+    axes = T(np.ones((3, 1)))
+    wa, wb = w[:-1], w[1:]
+    mobility = (wa + wb).clamp(min=1e-12)
     for _ in range(sweeps):
         for on in (even, odd):
             d = x[1:] - x[:-1]
-            n = ((d * d).sum(dim=1) + 1e-30).sqrt().unsqueeze(1)
-            wa, wb = w[:-1], w[1:]
-            fix = (n - rest) / n * d * on / (wa + wb).clamp(min=1e-12)
+            if projection_board:
+                delta, mask = d.numpy(), on.numpy()
+                correction = np.asarray((yield delta, rest.numpy(), mask, mobility.numpy()),
+                                        dtype=np.float64)
+                if correction.shape != delta.shape or not np.isfinite(correction).all():
+                    raise ValueError("Cable projection returned an invalid correction")
+                if np.any(correction[mask[:, 0] == 0]):
+                    raise ValueError("Cable projection moved a disabled link")
+                fix = T(correction)
+            else:
+                fix = cable_projection(d, rest, on, mobility, axes)
             z = x[:1] * 0.0
             x = x + _cat0([fix * wa, z]) - _cat0([z, fix * wb])
+        if not projection_board:
+            yield x
     return x
 
 
@@ -436,13 +575,22 @@ def _batch_candidates(T, I, points, owner, radii, stiffness, far, reach, boxes):
 
 
 def relax_together(routes, *, floor_y=0.0, boxes=(), rounds=None, max_iter=None):
+    """Finish the coupled solve synchronously for the existing offline baker."""
+    return _finish(relax_together_steps(routes, floor_y=floor_y, boxes=boxes,
+                                       rounds=rounds, max_iter=max_iter))
+
+
+def relax_together_steps(routes, *, floor_y=0.0, boxes=(), rounds=None, max_iter=None,
+                         projection_board=False, retire=None):
     """Relax flexible routes in one contact solve.
 
-    Each route provides points, a CABLES stock name and optionally its jacket
-    radius and paid-out length. Endpoints and their authored tangent links
+    Each route provides points, a CABLES stock name (or a stock record with
+    radius, kg_per_m and ei), and optionally its jacket radius and paid-out
+    length. Endpoints and their authored tangent links
     are clamped. Output centre-lines follow input order at the selected
-    cable_bake quality. The rod energy and minimizer are the single-rod
-    implementation, evaluated over packed cable links.
+    cable_bake quality. A None yield hands the scheduler back control
+    between minimizer evaluations. With projection_board, a non-None yield
+    is the whole half-sweep which must be answered by the board.
     """
     AT, T = _tensors()
     from src.common.tensors.numpy_backend import NumPyTensorOperations
@@ -458,7 +606,7 @@ def relax_together(routes, *, floor_y=0.0, boxes=(), rounds=None, max_iter=None)
     source = [np.asarray(r["points"], dtype=float) for r in routes]
     lengths = np.array([r.get("length", np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
                         for p, r in zip(source, routes)])
-    specs = [CABLES[r["cable"]] for r in routes]
+    specs = [r["stock"] if "stock" in r else CABLES[r["cable"]] for r in routes]
     radius = np.array([r.get("radius", spec["radius"]) for r, spec in zip(routes, specs)])
     weight = np.array([s["kg_per_m"] for s in specs])
     ei = np.array([s["ei"] for s in specs])
@@ -467,6 +615,14 @@ def relax_together(routes, *, floor_y=0.0, boxes=(), rounds=None, max_iter=None)
         raise ValueError("Cable paths must have finite endpoints and positive lengths")
     clamp_a = np.array([(p[1]-p[0])/np.linalg.norm(p[1]-p[0]) for p in source])
     clamp_b = np.array([(p[-2]-p[-1])/np.linalg.norm(p[-2]-p[-1]) for p in source])
+    for i, route in enumerate(routes):
+        if "directions" in route:
+            a, b = (np.asarray(d, np.float64) for d in route["directions"])
+            for axis, clamps in ((a, clamp_a), (b, clamp_b)):
+                norm = np.linalg.norm(axis)
+                if axis.shape != (3,) or not np.isfinite(norm) or not norm:
+                    raise ValueError("Cable plug directions must be finite nonzero XYZ vectors")
+                clamps[i] = axis / norm
     if not np.isfinite(clamp_a).all() or not np.isfinite(clamp_b).all():
         raise ValueError("Cable strain relief directions must be nonzero")
     seeds, total_iterations, report = source, 0, None
@@ -513,10 +669,17 @@ def relax_together(routes, *, floor_y=0.0, boxes=(), rounds=None, max_iter=None)
         converged = False
         for _ in range(rounds):
             k["contacts"], k["box_contacts"] = _batch_candidates(T,I,x.numpy(),owner,r,kc,far,reach,obstacle)
-            position,n,_ = _lbfgs(AT,conditioned,position,max_iter=max_iter,
-                           gtol=float(q["gtol"]*np.min(mass[:,0]/np.sqrt(kc))),
-                           move_tol=float(q["move_tol"]*np.sqrt(kc.min())),
-                           energy_tol=float(min(weight*lengths)*GRAVITY*q["move_tol"]))
+            search = _lbfgs_steps(AT,conditioned,position,max_iter=max_iter,
+                                  gtol=float(q["gtol"]*np.min(mass[:,0]/np.sqrt(kc))),
+                                  move_tol=float(q["move_tol"]*np.sqrt(kc.min())),
+                                  energy_tol=float(min(weight*lengths)*GRAVITY*q["move_tol"]))
+            while True:
+                try:
+                    next(search)
+                except StopIteration as done:
+                    position, n, _ = done.value
+                    break
+                yield None
             x = origin + position*scale
             total_iterations += n
             d = x[1:]-x[:-1]
@@ -525,7 +688,28 @@ def relax_together(routes, *, floor_y=0.0, boxes=(), rounds=None, max_iter=None)
             if float(stretch.abs().max().item()) < STRETCH_TOL_M:
                 converged = True
                 break
-        pts = _exact_links(T,x,k["rest"],free,active=T(active_edge[:,None])).numpy()
+        active = T(active_edge[:,None])
+        if retire is not None and level == 0:
+            if not projection_board:
+                raise ValueError("Cable retirement requires a projection board")
+            pre_projection_error = np.zeros(len(routes))
+            np.maximum.at(pre_projection_error, owner[:-1][active_edge],
+                          np.abs(stretch.numpy()[:, 0][active_edge]))
+            x = yield from _retiring_projection(
+                T, x, free, starts, ends, owner, actual, radius, far, floor_y, obstacle, retire,
+                eligible=pre_projection_error < STRETCH_TOL_M)
+        elif projection_board:
+            x = yield from _link_projection_steps(T, x, k["rest"], free, 400, active, True)
+        else:
+            projection = _exact_link_steps(T, x, k["rest"], free, active=active)
+            while True:
+                try:
+                    next(projection)
+                except StopIteration as done:
+                    x = done.value
+                    break
+                yield None
+        pts = x.numpy()
         seeds = [pts[a:b].copy() for a,b in zip(starts,ends)]
         from scipy.spatial import cKDTree
 
@@ -542,6 +726,63 @@ def relax_together(routes, *, floor_y=0.0, boxes=(), rounds=None, max_iter=None)
                   "max_stretch_m":float(np.max(np.abs((np.linalg.norm(np.diff(pts,axis=0),axis=1)-
                                                        link_rest[:,0])[active_edge])))}
     return seeds, report
+
+
+def _retiring_projection(T, x, free, starts, ends, owner, rest, radii, far, floor_y, boxes, retire,
+                         eligible=None):
+    """Compact the final projection once a rod stays within its tolerances.
+
+    Keep the retired centreline for contact checks and publication. It never
+    takes another slot on the board. Retirement happens only after both
+    parities have run, so no ticket can address a changed layout.
+    """
+    from scipy.spatial import cKDTree
+
+    points = x.numpy().copy()
+    cable_count = len(starts)
+    active = np.ones(cable_count, dtype=bool)
+    tolerance = quality()["move_tol"]
+    for _ in range(400):
+        indices = np.flatnonzero(active[owner])
+        if not len(indices):
+            break
+        batch = points[indices]
+        rods = owner[indices]
+        links = rods[:-1] == rods[1:]
+        after = yield from _link_projection_steps(
+            T, T(batch), T(rest[rods[:-1], None]), free[indices], 1, T(links[:, None]), True)
+        current = after.numpy()
+        stretch = np.abs(np.linalg.norm(np.diff(current, axis=0), axis=1) - rest[rods[:-1]])
+        error = np.zeros(cable_count)
+        np.maximum.at(error, rods[:-1][links], stretch[links])
+        moved = np.zeros(cable_count)
+        np.maximum.at(moved, rods, np.linalg.norm(current - batch, axis=1))
+        points[indices] = current
+        settled = active & (error <= STRETCH_TOL_M) & (moved <= tolerance)
+        if eligible is not None:
+            settled &= eligible
+        if not settled.any():
+            continue
+        if floor_y is not None:
+            penetrating = free & (points[:, 1] < floor_y + radii[owner] - tolerance)
+            settled[owner[penetrating]] = False
+        if len(boxes):
+            radius = radii[owner, None, None] - tolerance
+            inside = np.all((points[:, None] > boxes[None, :, 0] - radius)
+                            & (points[:, None] < boxes[None, :, 1] + radius), axis=2)
+            settled[owner[np.any(inside, axis=1) & free]] = False
+        pairs = cKDTree(points).query_pairs(2 * radii.max(), output_type="ndarray")
+        a, b = pairs.T
+        candidates = (owner[a] != owner[b]) | (b - a > far[a])
+        a, b = a[candidates], b[candidates]
+        penetrating = (np.linalg.norm(points[a] - points[b], axis=1)
+                       < radii[owner[a]] + radii[owner[b]] - tolerance)
+        settled[owner[a[penetrating]]] = False
+        settled[owner[b[penetrating]]] = False
+        for rod in np.flatnonzero(settled):
+            retire(int(rod), points[starts[rod]:ends[rod]].copy())
+        active[settled] = False
+    return T(points)
 
 
 def _cat0(parts):

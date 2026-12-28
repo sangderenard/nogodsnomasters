@@ -69,6 +69,11 @@ def spec(thread):
     return THREADS[thread]
 
 
+def hex_washer_flats(thread):
+    """Width across the working flats of the external hex, above its flange."""
+    return 1.5 * spec(thread)[0]
+
+
 def envelope(thread, head, washer=None):
     """(radius, height above its seat) of a fastener's head and washer."""
     d, _ = spec(thread)
@@ -235,7 +240,7 @@ def _detail_one(node):
             node["lathe_lobes"] = [0.97 * 0.5 * HEADS["socket"][0] * d, 0.0]  # knurl flats
             node["lathe_smooth"] = False
         if head == "hex-washer":
-            af = 1.5 * d
+            af = hex_washer_flats(thread)
             corner = af / math.sqrt(3.0)
             t = 0.14 * d
             extra.append(lathe("hex", base, [(t, 0), (t, corner), (top, corner), (top, 0)],

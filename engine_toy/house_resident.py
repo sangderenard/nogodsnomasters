@@ -153,21 +153,38 @@ def map_machine(mesh, *, edge_capacity=MAP_EDGE_CAPACITY):
     return machine
 
 
-def _map_console(server):
+def map_server(*, video=True):
+    """The same MapState, inventory and fitted navigation card, with optional display hardware."""
+    address = netplan.PortAddress("house-map-server", "eth0", network.mac("house-map-server.eth0"),
+                                  30, mode="static", ip="10.40.2.10", prefix=24)
+    server = server_parts.server(name="house-map-server", address=address, units=3, panel_display=True, services=(
+        {"method": "GET", "path": "/map/state", "type": "i64", "from": "map_state.at"},
+        {"method": "GET", "path": "/map/revision", "type": "i64", "from": "map_state.revision"},
+    ))
+    server.attributes["canvas_service"] = "house"
+    _map_console(server, video=video)
+    machine = map_machine(server)
+    eth0_board = next(part for part in server.parts if part.identity == f"{server.identity}.eth0_board")
+    eth0_board.attributes["pcb_machine"] = asdict(machine)
+    return server
+
+
+def _map_console(server, *, video=True):
     name = server.identity
     panel = next(p for p in server.parts if p.attributes.get("hull") == "front-panel")
     _, y, z = panel.position
     face = z + panel.half_extent_m[2]
-    parts, lines = lcd_display.lcd_module(
-        name, -.089, y, face, pixels=(1920, 1080), half=(.092, .05175),
-        source="house-blueprint", column="blueprint_rgb", touch=True, layout="tft")
-    server.parts.extend(parts)
-    server.lines.extend([*lines, _contact(f"{name}.case_holds_display", server.parts[0].identity, parts[0].identity)])
-    roster, links = lcd_display.lcd_module(
-        f"{name}.roster", .065, y+.025, face, pixels=(480, 272), half=(.04752, .02693),
-        source="house-occupants", column="occupant_roster_rgb", layout="tft")
-    server.parts.extend(roster)
-    server.lines.extend([*links, _contact(f"{name}.case_holds_roster", server.parts[0].identity, roster[0].identity)])
+    if video:
+        parts, lines = lcd_display.lcd_module(
+            name, -.089, y, face, pixels=(1920, 1080), half=(.092, .05175),
+            source="house-blueprint", column="blueprint_rgb", touch=True, layout="tft")
+        server.parts.extend(parts)
+        server.lines.extend([*lines, _contact(f"{name}.case_holds_display", server.parts[0].identity, parts[0].identity)])
+        roster, links = lcd_display.lcd_module(
+            f"{name}.roster", .065, y+.025, face, pixels=(480, 272), half=(.04752, .02693),
+            source="house-occupants", column="occupant_roster_rgb", layout="tft")
+        server.parts.extend(roster)
+        server.lines.extend([*links, _contact(f"{name}.case_holds_roster", server.parts[0].identity, roster[0].identity)])
     for offset, control, label in ((.044, "floor", "FLOOR"), (.007, "follow", "FOLLOW"), (-.030, "zoom", "ZOOM")):
         ky = y + offset
         server.parts.append(cbin._lathe(f"{name}.{control}", (-.210, ky, face), (0, 0, 1),
@@ -220,9 +237,10 @@ def _map_console(server):
     _, by, bz = back.position
     rear = bz - back.half_extent_m[2]
     from blueprint_machine import fiber_port
-    fiber_port(server, "blueprint_input", (.079, by+.039, rear), (0,0,-1), "walk_collide")
-    fiber_port(server, "view_pose", (.115, by+.039, rear), (0,0,-1), "walk_pose")
-    fiber_port(server, "geometry_override", (.148, by+.039, rear), (0,0,-1), "walk_override")
+    if video:
+        fiber_port(server, "blueprint_input", (.079, by+.039, rear), (0,0,-1), "walk_collide")
+        fiber_port(server, "view_pose", (.115, by+.039, rear), (0,0,-1), "walk_pose")
+        fiber_port(server, "geometry_override", (.148, by+.039, rear), (0,0,-1), "walk_override")
     fiber_port(server, "ai_input", (.177, by+.039, rear), (0,0,-1), "walk_ai")
     for index, (pin, role) in enumerate((("resident_order", "walk_resident_order"),
                                         ("resident_receipt", "walk_resident_receipt"),
@@ -236,14 +254,15 @@ def _map_console(server):
     for part in server.parts:
         if part.attributes.get("grille") and part.attributes.get("thermal"):
             part.attributes["thermal"]["flow"] = "in" if ".fan_grille" in part.identity else "out"
-    server.parts.extend(cbin.dsub(f"{name}.vga", (-.075, by+.040, rear), (0, 0, -1), (0, 1, 0),
-                                  shell="E", density="high", gender="female", mount="panel"))
-    dvi = cbin.dvi_d_panel(f"{name}.dvi", (.014, by+.040, rear), (0, 0, -1), (0, 1, 0))
-    dvi[2].attributes.update(map_console_dvi="out", face_normal=[0,0,-1])
-    server.parts.extend(dvi)
-    for label, xpos in (("VGA", -.075), ("DVI-D", .014)):
-        server.parts.append(server_parts._label(f"{name}.{label.lower()}_label", label, xpos, by+.050,
-                                                rear-.001, .0018, u=(-1, 0, 0), n=(0, 0, -1)))
+    if video:
+        server.parts.extend(cbin.dsub(f"{name}.vga", (-.075, by+.040, rear), (0, 0, -1), (0, 1, 0),
+                                      shell="E", density="high", gender="female", mount="panel"))
+        dvi = cbin.dvi_d_panel(f"{name}.dvi", (.014, by+.040, rear), (0, 0, -1), (0, 1, 0))
+        dvi[2].attributes.update(map_console_dvi="out", face_normal=[0,0,-1])
+        server.parts.extend(dvi)
+        for label, xpos in (("VGA", -.075), ("DVI-D", .014)):
+            server.parts.append(server_parts._label(f"{name}.{label.lower()}_label", label, xpos, by+.050,
+                                                    rear-.001, .0018, u=(-1, 0, 0), n=(0, 0, -1)))
 
     scalar = pcb.Signal("i64", 1, 1, 120., "navigation command")
     vector = pcb.Signal("f64", 4, 1, 120., "navigation parameters")
@@ -255,17 +274,22 @@ def _map_console(server):
                          pcb.Pin("resident_receipt", "out", RESIDENT_RECEIPT),
                          pcb.Pin("avatar_pose", "out", RESIDENT_RECEIPT)),
                         source="nodus.studio.walk_collide", settings={"prototype": True})
-    from blueprint_machine import FIBER
-    pose = pcb.Chip("pose", "nodus", (pcb.Pin("view_pose", "out", FIBER), pcb.Pin("override", "in", FIBER)),
-                   source="nodus.studio.geometry.pose")
-    from video_buffer import FRAME_DESCRIPTOR
-    display = pcb.Chip("console_video", "nodus", (pcb.Pin("dvi", "out", FRAME_DESCRIPTOR),),
-                       source="nodus.studio.map_console")
-    design = pcb.Machine("walk_collide", [pcb.Board("main", [firmware, pose, display])], [
-        pcb.Connector("ai", "walk.ai", f"{name}.ai_input", "lc-duplex"),
-        pcb.Connector("dvi", "console_video.dvi", f"{name}.dvi", "dvi-d"),
-        pcb.Connector("view_pose", "pose.view_pose", f"{name}.view_pose", "lc-duplex"),
-        pcb.Connector("geometry_override", "pose.override", f"{name}.geometry_override", "lc-duplex"),
+    chips = [firmware]
+    connectors = [pcb.Connector("ai", "walk.ai", f"{name}.ai_input", "lc-duplex")]
+    if video:
+        from blueprint_machine import FIBER
+        pose = pcb.Chip("pose", "nodus", (pcb.Pin("view_pose", "out", FIBER), pcb.Pin("override", "in", FIBER)),
+                       source="nodus.studio.geometry.pose")
+        from video_buffer import FRAME_DESCRIPTOR
+        display = pcb.Chip("console_video", "nodus", (pcb.Pin("dvi", "out", FRAME_DESCRIPTOR),),
+                           source="nodus.studio.map_console")
+        chips.extend([pose, display])
+        connectors.extend([
+            pcb.Connector("dvi", "console_video.dvi", f"{name}.dvi", "dvi-d"),
+            pcb.Connector("view_pose", "pose.view_pose", f"{name}.view_pose", "lc-duplex"),
+            pcb.Connector("geometry_override", "pose.override", f"{name}.geometry_override", "lc-duplex"),
+        ])
+    design = pcb.Machine("walk_collide", [pcb.Board("main", chips)], [*connectors,
         *(pcb.Connector(pin, f"walk.{pin}", f"{name}.{pin}", "lc-duplex")
           for pin in ("resident_order", "resident_receipt", "avatar_pose"))])
     server.parts.append(_box(f"{name}.walk_board", (-.12, y-.034, -.079), (.12, y-.031, .075),
@@ -391,17 +415,7 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
                                    (0, 0, -1), (0, 1, 0))
     terminal_nic[0].attributes["network_interface"] = {"port": "net", "serves": False}
     terminal.parts += terminal_nic
-    address = netplan.PortAddress("house-map-server", "eth0", network.mac("house-map-server.eth0"),
-                                  30, mode="static", ip="10.40.2.10", prefix=24)
-    server = server_parts.server(name="house-map-server", address=address, units=3, panel_display=True, services=(
-        {"method": "GET", "path": "/map/state", "type": "i64", "from": "map_state.at"},
-        {"method": "GET", "path": "/map/revision", "type": "i64", "from": "map_state.revision"},
-    ))
-    server.attributes["canvas_service"] = "house"
-    _map_console(server)
-    machine = map_machine(server)
-    eth0_board = next(part for part in server.parts if part.identity == f"{server.identity}.eth0_board")
-    eth0_board.attributes["pcb_machine"] = asdict(machine)
+    server = map_server()
     bridge_address = netplan.PortAddress("speaktome-bridge", "net", network.mac("speaktome-bridge.net"),
                                          30, mode="static", ip="10.40.2.11", prefix=24)
     bridge = _device("speaktome-bridge", "SPEAKTOME BRIDGE", 1, "blue", address=bridge_address)

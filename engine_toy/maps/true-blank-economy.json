@@ -1,0 +1,41 @@
+{
+  "edition": "plane-1",
+  "destination": "Plane",
+  "occupational_unions": [
+    "Machinists Credit Union",
+    "Postal Workers Credit Union",
+    "Carpenters Credit Union",
+    "Electrical Workers Credit Union"
+  ],
+  "accounts": {
+    "member": {"annual_bp": 50, "interest": "simple"},
+    "checking": {"annual_bp": 0, "interest": "none"},
+    "savings": {"annual_bp": 225, "interest": "simple"},
+    "growth": {"annual_bp": 215, "interest": "daily-compound"}
+  },
+  "regions": {
+    "Plane": {"territory": "Lowlands", "latitude_deg": 40, "longitude_deg": -75, "tax_code": "PL-RETAIL"},
+    "Pine Valley": {"territory": "Lowlands", "latitude_deg": 42, "longitude_deg": -76, "tax_code": "PV-LOCAL"},
+    "Foundry Coast": {"territory": "North Reach", "latitude_deg": 48, "longitude_deg": -64, "tax_code": "FC-TRADE"},
+    "Glass Bay": {"territory": "East Isles", "latitude_deg": 29, "longitude_deg": -42, "tax_code": "GB-LOCAL"}
+  },
+  "tax_codes": {
+    "PL-RETAIL": {"rate_bp": 500, "include_duty": false},
+    "PV-LOCAL": {"rate_bp": 300, "include_duty": false},
+    "FC-TRADE": {"rate_bp": 400, "include_duty": true},
+    "GB-LOCAL": {"rate_bp": 250, "include_duty": true}
+  },
+  "tariffs_bp": {
+    "Lowlands": {"North Reach": {"steel": 750, "aluminium": 450}, "East Isles": {"electronics": 200}},
+    "North Reach": {"Lowlands": {"lumber": 250, "wire": 150, "polymer": 150}, "East Isles": {"electronics": 300}},
+    "East Isles": {"Lowlands": {"lumber": 500, "wire": 200, "polymer": 200}, "North Reach": {"steel": 400, "aluminium": 400}}
+  },
+  "sourcing": {
+    "lumber": {"region": "Pine Valley", "forms": ["pine-stud-2x4x8"]},
+    "steel": {"region": "Foundry Coast", "forms": ["a36-sheet-16ga", "a36-blank-1.2x600", "a36-angle-1.5x1.5x0.125", "a36-tube-1x1x14ga", "a36-flat-0.25x1", "4130-round-2x12", "4130-round-1x12", "m19-sheet-29ga"]},
+    "aluminium": {"region": "Foundry Coast", "forms": ["6061-plate-0.5x12", "6061-sheet-0.063"]},
+    "polymer": {"region": "Plane", "forms": ["pp-filament-1kg"]},
+    "wire": {"region": "Plane", "forms": ["copper-awg26-100m", "copper-awg22-305m", "thhn-awg14-152m", "thhn-awg12-152m", "thhn-awg10-152m", "thhn-awg8-76m", "magnet-wire-awg18-10lb"]},
+    "electronics": {"region": "Glass Bay", "forms": ["wafer-p100-100mm", "fr4-blank-100x160", "fr4-blank-230x160"]}
+  }
+}

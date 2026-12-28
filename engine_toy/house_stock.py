@@ -237,7 +237,7 @@ def stock_heat(order_id: str, form_key: str) -> str:
     return "H" + hashlib.sha256(f"{order_id}/{form_key}".encode()).hexdigest()[:22]
 
 
-def deliver_stock_order(mail, order_id: str, lines: dict, *, received: float = 0.0):
+def deliver_stock_order(mail, order_id: str, lines: dict, *, received: float = 0.0, provenance=None):
     """Receive a raw stock order in the office mail: each line is a new heat (one delivery of one form is one heat,
     the lot token of everything made from it), every piece carrying the mill's marks. Returns the mail and the stock
     records of the delivery (as stock() gives them), for the records cabinet's intake."""
@@ -256,11 +256,19 @@ def deliver_stock_order(mail, order_id: str, lines: dict, *, received: float = 0
         marks = mill_marks(key, heat)
         entity = f"{mail.identity}/deliveries/{order_id}/{key}"
         arrival = _arrival(key, heat, f"order-{order_id}", count, received, entity)
+        origin_fields = ()
+        if provenance is not None:
+            origin = provenance["origin"]
+            arrival.update(origin=dict(origin), supplier=provenance["supplier"],
+                           tariff_class=provenance["tariff_class"], edition=provenance["edition"])
+            origin_fields = (("origin_region", origin["region"]), ("origin_territory", origin["territory"]),
+                             ("latitude_deg", origin["latitude_deg"]), ("longitude_deg", origin["longitude_deg"]),
+                             ("supplier", provenance["supplier"]), ("tariff_class", provenance["tariff_class"]))
         mail = mail.add(InventoryItem(f"held:{entity}", entity, f"{unit} {form}, {key} [heat {heat}]",
                                       properties=(("catalogue_key", key), ("stock_form", key),
                                                   ("heat", heat), ("lot", heat), ("marks", marks),
                                                   ("unit", arrival["unit"]), ("grade", arrival["grade"]),
-                                                  ("dimensions", tuple(arrival["dimensions"].items()))),
+                                                  ("dimensions", tuple(arrival["dimensions"].items())), *origin_fields),
                                       quantity=count, maximum_stack=count))
         records.append(arrival)
     return mail, records

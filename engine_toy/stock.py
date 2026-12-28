@@ -35,6 +35,7 @@ PACKAGES = (
     (r"^C_Disc", "capacitor-disc"),
     (r"^CP_Radial", "capacitor-radial"),
     (r"^SW_PUSH_6mm", "switch-tact"),
+    (r"^SW_Tact_6mm_Solenoid$", "switch-tact-solenoid"),
     (r"^IDC-Header_2x15_P1\.27mm$", "header-idc-127-30"),
     (r"^IDC-Header", "header-idc"),
     (r"^CardEdge_Socket_2x10_P2\.54mm$", "edge-socket-20"),
@@ -193,6 +194,7 @@ def fabricator_stock():
     for label in fab_support.DRAWERS:
         key, what, count, typical = drawers[label]
         s.add(Item(key, what, f"drawer:{label}", count, typical))
+    s.add(Item("switch-tact-solenoid", "6 mm tactile switch with two-pin push solenoid", "drawer:SWITCH", 48))
     for key,what,count in (("edge-socket-20","20-contact expansion edge socket",12),
                            ("microsd-socket","MicroSD surface-mount receptacle",8),
                            ("sd-socket","Full-size SD surface-mount receptacle",8)):

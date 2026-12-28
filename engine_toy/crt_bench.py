@@ -295,7 +295,7 @@ def route_rear_patch(recipe, moves):
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
                  cabinet=None, dressed=False, rack_style="enclosed", passage="patch-panel", floor_rows=(),
                  aux_strips=(), aux_loads=None, extras=None, keep_order=False, power_drop=None, binder=True,rear_draft=None,
-                 remote_wall=False, mau=True):
+                 remote_wall=False, mau=True, ledger_path=None):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -396,7 +396,7 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
         top_u = u if cabinet is not None else floor_used
         u = 0
     import office_store
-    orders = office_store.load_orders()
+    orders = office_store.load_orders(ledger_path)
     for row, floor_k in order:
         if floor_rows and floor_k is None and u < top_u:
             u = top_u                          # the floor rows done: on to the rest

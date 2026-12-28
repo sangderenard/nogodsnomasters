@@ -1,0 +1,4 @@
+{
+  "btc": {"asset":"paper.BTC", "symbol":"BTC/USD", "venue":"alpaca-public-depth", "settlement":"virtual", "units":100000000, "markup_bp":5, "fee_bp":5, "quote_seconds":12},
+  "coin": {"asset":"meowdoku.coin", "symbol":"Meowdoku coin", "venue":"participant_book", "settlement":"inventory", "units":1, "markup_bp":0, "fee_bp":0, "coins_per_commit":1}
+}

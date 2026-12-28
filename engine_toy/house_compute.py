@@ -638,20 +638,46 @@ def _rack_fiber_cords(doc, fifos, *, identity, title, contract, skip=None):
     return Placement(identity, harness, (0.,0.,0.))
 
 
-def compute_rack(gpu_count=3, *, power_drop=None):
+def cable_kernel_unit(products):
+    """Fit retained cable projection products to a powered 1U worker."""
+    from pathlib import Path
+    import led_parts
+    jobs = [str(Path(product).resolve()) for product in products]
+    if not jobs or len(jobs) != len(set(jobs)):
+        raise ValueError("The cable worker needs distinct retained row products")
+    pins = (("work", "in"), ("completed", "out"))
+    unit, design = _unit("cable-kernel", "LINE DROOP", "nodus.law.worker",
+                         pins, ("work", "completed"), watts=12., units=1)
+    board = next(part for part in unit.parts if part.attributes.get("pcb_machine"))
+    chip = design.boards[0].chips[0]
+    chip.settings["cable_products"] = jobs
+    board.attributes["pcb_machine"] = asdict(design)
+    for i, color in enumerate(("green",)*8 + ("amber",)*3 + ("red",)):
+        lamp = led_parts.led(unit.identity, f"load_{i:02}", -.10 + .018*i,
+                             .019, DEPTH, color, {"column": "batch_load", "threshold": (i+1)/12})
+        lamp.attributes["cable_meter_segment"] = i
+        unit.parts.append(lamp)
+    return unit, design
+
+
+def compute_rack(gpu_count=3, *, power_drop=None, cable_products=()):
     if not 0 <= gpu_count <= 6:
         raise ValueError("The library panel has six GPU fiber pairs")
     worker_pins = (("work", "in"), ("completed", "out"))
     cpu_pins = tuple((f"cpu_{i}_{pin}", flow)
-                     for i in range(6) for pin, flow in (("work", "out"), ("completed", "in")))
+                     for i in range(5 if cable_products else 6)
+                     for pin, flow in (("work", "out"), ("completed", "in")))
     gpu_pins = tuple((f"gpu_{i}_{pin}", flow)
                      for i in range(6) for pin, flow in (("work", "out"), ("completed", "in")))
     order_pins = tuple((f"order_{i}", "in") for i in range(12))
+    law_pins = (("law_0_work", "out"), ("law_0_completed", "in")) if cable_products else ()
     banks = tuple((title, tuple(pin for pin, _ in pins)) for title, pins in
-                  (("CPU", cpu_pins), ("GPU", gpu_pins), ("ORDERS", order_pins)))
+                  (("CPU / LAW" if law_pins else "CPU", cpu_pins + law_pins),
+                   ("GPU", gpu_pins), ("ORDERS", order_pins))
+                  if pins)
     connectors = tuple(pin for _, pins in banks for pin in pins)
     library, library_board = _unit("tensor_library", "STATE TENSOR LIBRARY", "nodus.volunteer.library",
-        (("control", "in"), ("payload", "in"), ("result", "out"), *cpu_pins, *gpu_pins, *order_pins),
+        (("control", "in"), ("payload", "in"), ("result", "out"), *cpu_pins, *gpu_pins, *order_pins, *law_pins),
         connectors, watts=65., units=3, banks=banks)
     cpu, cpu_board = _unit("cpu_worker", "CPU WORKER", "nodus.volunteer.work.cpu",
         worker_pins, ("work", "completed"), watts=240.)
@@ -668,6 +694,9 @@ def compute_rack(gpu_count=3, *, power_drop=None):
     hdr, hdr_board = hdr_processor()
     monitors, monitor_boards = hdr_monitors()
     workers = [("cpu_0",cpu_board), *((f"gpu_{i}", board) for i, (_, board) in enumerate(gpus))]
+    cable = cable_kernel_unit(cable_products) if cable_products else None
+    if cable:
+        workers.append(("law_0", cable[1]))
     fibers = [pcb.Cable("phong-renderer.gpu_work", "tensor_library.order_0", slots=4),
               pcb.Cable("light.ray_work", "tensor_library.order_2", slots=4),
               pcb.Cable("hdr.accumulator", "linear-monitor.image", slots=2),
@@ -688,8 +717,9 @@ def compute_rack(gpu_count=3, *, power_drop=None):
 
     return crt_bench.racked_bench(
         "house-compute-rack", "Laboratory compute rack", "Addressed tensor state and native job workers.",
-        5+LAB_TV_UNITS+LAB_VCR_UNITS+LIGHT_UNITS+PHONG_UNITS+MATERIAL_LIBRARY_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
+        5+LAB_TV_UNITS+LAB_VCR_UNITS+LIGHT_UNITS+PHONG_UNITS+MATERIAL_LIBRARY_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count+bool(cable),
         [[(board.name, gpu)] for gpu, board in gpus] +
+        ([[("cable-kernel", cable[0])]] if cable else []) +
         [[("cpu_worker", cpu)], [("tensor_library", library)], [("phong-renderer",phong)],
          [("material-library",materials)], [("video-mixer",mixer)],
          [("lab-tv",tv)], [("lab-vcr",vcr)],
@@ -775,7 +805,10 @@ def installed_compute(graph):
     if vcr_video:
         vcr_video["board"], = (node["identity"] for node in graph["nodes"]
                                if node.get("pcb_machine", {}).get("name") == "lab-vcr")
+    meter = sorted((node["cable_meter_segment"], node["identity"]) for node in graph["nodes"]
+                   if "cable_meter_segment" in node)
     return {"identity": rack, "boards": boards, "links": links, "slime":slime,
+            "cable_meter": [identity for _, identity in meter],
             "video_matrix": {"board":matrix,"buffers":video_buffers,"map_video":map_video,"slime_video":slime_video,"tv_video":tv_video,"vcr_video":vcr_video} if matrix else None,
             "light_panel": panel,
             "light": {**light["light_ethernet"],

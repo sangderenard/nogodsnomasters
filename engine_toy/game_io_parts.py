@@ -1,6 +1,7 @@
 """The game rack's removable media bays and controller interface."""
 
 import pcb
+import panel_adjusters
 import print_labels
 from dataclasses import asdict
 
@@ -29,11 +30,15 @@ TURN_MEMORY_RECEIPT=pcb.Signal("i64",2,1,1.,"managed state receipt")
 TURN_PERMIT=pcb.Signal("i64",3,1,120.,"actor action permission")
 TURN_STATUS=pcb.Signal("i64",5,1,120.,"round actor, elapsed time and provisional energy")
 CLOCK_ORDER=pcb.Signal("i64",3,1,120.,"HouseClockOrder")
+SEAT_SWITCH_BANK=pcb.Signal("bool",8,1,1.,"eight independent player seat switch contacts")
 
 
-def game_io():
+def game_io(*, reserved_seats=4, public_seats=0):
     from blueprint_machine import fiber_port
 
+    for value in (reserved_seats, public_seats):
+        if type(value) is not int or not 0 <= value <= 255:
+            raise ValueError("Player seat switches accept one unsigned byte per bank")
     identity="game-io"
     case,(_,y),face=rack_chassis(identity,"Game I/O","Removable memory and player input.",units=2,
                                 depth=.19,rated_w=5.,cooling="passive")
@@ -44,7 +49,10 @@ def game_io():
     controller=pcb.Chip("controllers","nodus",(
         pcb.Pin("input_a","in",MOUSE_HAND),pcb.Pin("input_b","in",PLAYER_CONTROL),
         pcb.Pin("control","out",PLAYER_CONTROL),pcb.Pin("event","out",event),
-    ),source="nodus.studio.game.controllers")
+        pcb.Pin("reserved_seats","state",SEAT_SWITCH_BANK),
+        pcb.Pin("public_seats","state",SEAT_SWITCH_BANK),
+    ),source="nodus.studio.game.controllers",
+        settings={"reserved_seats": reserved_seats, "public_seats": public_seats})
     dispatch=pcb.Chip("actions","nodus",(pcb.Pin("event","in",event),pcb.Pin("action","out",event)),
                       source="Studio event FIFO to Walk / Collide and context actions")
     receiver=pcb.Chip("ai_receiver","nodus",(
@@ -70,7 +78,11 @@ def game_io():
                                  pcb.Board("memory",[save],[]),
                                  pcb.Board("ai-receiver",[receiver])],
                         [pcb.Connector("Keyboard / mouse","controllers.input_a",kind="controller"),
-                         pcb.Connector("Joystick Reader","controllers.input_b",kind="controller")]+
+                         pcb.Connector("Joystick Reader","controllers.input_b",kind="controller"),
+                         pcb.Connector("Reserved seats","controllers.reserved_seats",
+                                       f"{identity}.reserved_seats.window_top", "panel-control"),
+                         pcb.Connector("Public seats","controllers.public_seats",
+                                       f"{identity}.public_seats.window_top", "panel-control")]+
                         [pcb.Connector(f"Controller {i}",f"platformer.source_{i}",f"{identity}.control_{i}","controller")
                          for i in range(1,FRONT_CONTROLLERS+1)]+
                         [pcb.Connector(f"Bot {i}",f"platformer.source_{FRONT_CONTROLLERS+i}",f"{identity}.bot_{i}","lc-duplex")
@@ -80,9 +92,18 @@ def game_io():
                         [pcb.Connector(pin,f"ai_receiver.{pin}",f"{identity}.{pin}","lc-duplex")
                          for pin in ("ai_in","ai_out")])
     case.parts.append(_box(f"{identity}.board",(-.16,y-.021,-.10),(.16,y-.017,.050),"fr4-laminate",
-                           role="circuit-board",pcb_machine=asdict(circuit),game_io_ai_board=True,game_platformer=True))
+                           role="circuit-board",pcb_machine=asdict(circuit),game_io_ai_board=True,game_platformer=True,
+                           player_seats={"reserved": reserved_seats, "public": public_seats}))
     rear=next(part for part in case.parts if part.attributes.get("hull")=="back-panel")
     back=rear.position[2]-rear.half_extent_m[2]
+    for role, label, x, value in (
+        ("reserved_seats", "RESERVED", .088, reserved_seats),
+        ("public_seats", "PUBLIC", .133, public_seats),
+    ):
+        case.parts.extend(panel_adjusters.recessed_dip(
+            f"{identity}.{role}", (x, y, back), column=role, label=label,
+            bits=[(value >> bit) & 1 for bit in range(8)],
+        ))
     for pin,x in (("ai_in",-.083),("ai_out",-.039)):
         fiber_port(case,pin,(x,y,back),(0,0,-1),f"game_io_{pin}")
     for index,x in enumerate((-.175,-.145,-.115,-.008,.025,.058,.091,.124),1):
@@ -106,6 +127,10 @@ def game_io():
         case.parts.append(print_labels.decal(f"{identity}.control_label_{index}",str(index),
                                              (x,y-.030,face+.001),(1,0,0),(0,0,1),.004,ink="pad-white"))
     return case
+
+
+def blank_player_machine():
+    return game_io(public_seats=4)
 
 
 def antenna_driver():

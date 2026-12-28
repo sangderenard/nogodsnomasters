@@ -302,7 +302,8 @@ def bind_compiled_row(source, request, product):
     for role,order in (("input","arguments"),("output","outputs")):
         columns = [column for column in request["columns"] if column["role"] in (role,"inout")]
         actual = [native[index] for index in abi[order]]
-        expected = [(column["name"],column["dtype"],column["shape"]) for column in columns]
+        expected = [(c["name"], c["dtype"], c["shape"] if c["shape"] is not None
+                     else [None] * c["rank"]) for c in columns]
         if ([(buffer["column"],buffer["dtype"],buffer["shape"]) for buffer in actual]!=expected or
             any(buffer["role"] not in (role,"inout") for buffer in actual)):
             raise ValueError(f"{source.name}: compiled LLVM {role} names, types or shapes differ from the chip request")
@@ -336,6 +337,19 @@ def _check_request(source, request):
         raise ValueError(f"{source.name}: compiler outputs do not match the board's output and state pins")
     for column,pin in (*zip(input_columns,inputs+state),*zip(output_columns,outputs+state)):
         shape = column.get("shape",[])
+        if pin.signal == pcb.TENSOR_HANDLE and shape is None:
+            # The FIFO carries one arena handle. Its tensor, not the handle,
+            # supplies the span's element type, rank and runtime extents.
+            rank = column.get("rank")
+            if (type(rank) is not int or rank <= 0 or column["dtype"] not in pcb.STORAGE.values()):
+                raise ValueError(f"{source.name}.{pin.name}: invalid tensor handle contract")
+            ref = column.get("shape_from")
+            if ref is not None or column["role"] == "output":
+                if not any(c["name"] == ref and c.get("rank") == rank and
+                           c.get("shape") is None and p.signal == pcb.TENSOR_HANDLE
+                           for c,p in zip(input_columns, inputs+state)):
+                    raise ValueError(f"{source.name}.{pin.name}: missing tensor extent source")
+            continue
         if column["dtype"] != pcb.STORAGE[pin.signal.element] or shape is None or prod(shape) != pin.signal.stride:
             raise ValueError(f"{source.name}.{pin.name}: compiler shape or dtype differs from the board pin")
     for column in input_columns[len(inputs)+len(state):]:
@@ -401,8 +415,8 @@ def _submit(contract_id, product, nodus_root, port, wait_s):
 #  is a contract id an engine submits there. The canvas is made by nodus tools/add_contract_port.py and run by
 #  nodus tools/run_canvas.py with the host attached.
 # ---------------------------------------------------------------------
-NODUS_ROOT = Path(__file__).resolve().parents[2] / "nodus"
-TURING_ROOT = Path(__file__).resolve().parents[2] / "Turing"
+NODUS_ROOT = Path(__file__).resolve().parents[1] / "nodus"
+TURING_ROOT = Path(__file__).resolve().parents[1] / "turing"
 PREFIX, HOST_ID, ENGINE_ID = "chipprog", 1, 7
 LOAN_TICKS = 36000          # market turns a compile may hold its loan: 10 minutes at 60 turns/s
 TENSOR_TYPE = "src.common.tensors.abstraction.AbstractTensor"

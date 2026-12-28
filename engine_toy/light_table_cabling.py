@@ -331,7 +331,7 @@ def compile_drape(directory, count, boxes):
 _NATIVE_DRAPES = {}
 
 
-def _native_drape(count, boxes):
+def _native_drape(count, boxes, *, prebuilt_only=False):
     """The kernel for this shape: this process's, else the one baked under the
     source's digest by the same compiler, else built now and baked."""
     import hashlib
@@ -342,7 +342,7 @@ def _native_drape(count, boxes):
     from src.compiler.ssa_llvm_backend import LLVMFunctionArtifact
 
     count, boxes = int(count), int(boxes)
-    if (count, boxes) in _NATIVE_DRAPES:
+    if not prebuilt_only and (count, boxes) in _NATIVE_DRAPES:
         return _NATIVE_DRAPES[count, boxes]
     key = hashlib.sha256(drape_source().encode("utf-8")).hexdigest()[:16]
     directory = (Path(__file__).resolve().parent / "baked"
@@ -364,10 +364,15 @@ def _native_drape(count, boxes):
         if not changed and artifact.library_path.is_file():
             _NATIVE_DRAPES[count, boxes] = kernel
             return kernel
+        if prebuilt_only or os.environ.get("CABLE_DRAPE_REQUIRE_PREBUILT") == "1":
+            reason = f"stale compiler modules {changed[:8]}" if changed else "missing native library"
+            raise RuntimeError(f"{artifact.name}: {reason}, compilation disabled")
         if changed:
             print(f"[cable-drape] rebuilding {artifact.name}: compiler changed {changed[:8]}", flush=True)
             post_piece_book(directory, artifact.name, 1, key, stale=changed,
                             stale_record=compiler, decision="rebuild_required")
+    if prebuilt_only or os.environ.get("CABLE_DRAPE_REQUIRE_PREBUILT") == "1":
+        raise RuntimeError(f"cable_drape_n{count}_b{boxes}: no native receipt, compilation disabled")
     directory.mkdir(parents=True, exist_ok=True)
     kernel = compile_drape(directory, count, boxes)
     a = kernel.artifact

@@ -339,6 +339,37 @@ def compile_trajectory_ssa() -> SymbolicEquationCompilation:
 LAWS["trajectory"] = (symbolic_trajectory_equations, compile_trajectory_ssa, TRAJECTORY_OUTPUTS)
 
 
+# The winder's exact-length projection.  One batch column spans every lead.
+# The fitted sockets and even/odd schedule supply the mask and mobility.
+CABLE_OUTPUTS = ("fix_x", "fix_y", "fix_z")
+
+
+def symbolic_cable_projection_equations():
+    names = ("dx", "dy", "dz", "rest", "enabled", "mobility")
+    s = {name: sympy.Symbol(name, real=True) for name in names}
+    length = sympy.sqrt(s["dx"]**2 + s["dy"]**2 + s["dz"]**2 + sympy.Float(1e-30))
+    stretch = (length - s["rest"]) / length
+    equations = tuple(
+        sympy.Eq(sympy.Symbol(output, real=True),
+                 stretch * s[axis] * s["enabled"] / s["mobility"], evaluate=False)
+        for output, axis in zip(CABLE_OUTPUTS, names[:3])
+    )
+    return equations, s
+
+
+@lru_cache(maxsize=1)
+def compile_cable_projection_ssa() -> SymbolicEquationCompilation:
+    return compile_symbolic_program(
+        symbolic_cable_projection_equations, name="cable_link_projection",
+        publications=tuple(SymbolicPublication(name, f"engine_toy.cable.{name}")
+                           for name in CABLE_OUTPUTS),
+        dtype="float64",
+    )
+
+
+LAWS["cable_projection"] = (symbolic_cable_projection_equations, compile_cable_projection_ssa, CABLE_OUTPUTS)
+
+
 # =====================================================================
 #  THE SAME LAW, OVER A BATCH AXIS
 # =====================================================================

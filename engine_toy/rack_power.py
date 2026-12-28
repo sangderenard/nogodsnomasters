@@ -120,7 +120,8 @@ def _ends(ports, side):
 
 def _inlet_nodes(doc):
     """{placement: the inlet node} for every instrument with a mains inlet."""
-    return {n["placement"]: n for n in doc["nodes"]
+    # Nested equipment shares the outer placement but has separate inlets.
+    return {n["identity"].rpartition("/")[0] or n["placement"]: n for n in doc["nodes"]
             if (n.get("law") or {}).get("module") == "mains_inlet_law"}
 
 

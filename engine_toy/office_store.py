@@ -13,8 +13,11 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
+from threading import RLock
 
 import numpy as np
 
@@ -33,30 +36,78 @@ PREBUILT_PREMIUM = 3.0
 BUILD_PER_UNIT_USD = 400.0
 BUILD_PER_BOARD_USD = 900.0
 BUILD_BASE_USD = 1200.0
+_purchase_lock = RLock()
 
 
 def purchases_path() -> Path:
     return Path(os.environ.get("STUDIO_PURCHASES") or Path(__file__).with_name("house_purchases.json"))
 
 
-def load_orders(path: Path | None = None) -> list[dict]:
+def _purchase_book(path: Path | None = None) -> dict:
     path = path or purchases_path()
     if not path.exists():
-        return []
-    return list(json.loads(path.read_text(encoding="utf-8")).get("orders", ()))
+        return {"orders": []}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def load_orders(path: Path | None = None) -> list[dict]:
+    return list(_purchase_book(path).get("orders", ()))
 
 
 def save_orders(orders: list[dict], path: Path | None = None) -> None:
     path = path or purchases_path()
-    path.write_text(json.dumps({"orders": orders}, indent=2) + "\n", encoding="utf-8")
+    with _purchase_lock:
+        _save_book({**_purchase_book(path), "orders": orders}, path)
 
 
-def safe_ledger(orders: list[dict] | None = None) -> dict:
-    """What the safe holds now: its currency less every order paid from it, and its objects of value."""
-    orders = load_orders() if orders is None else orders
-    spent = sum(float(order["price_usd"]) for order in orders)
-    valuables = [dict(v, total_usd=v["count"] * v["each_usd"]) for v in SAFE_VALUABLES]
-    return {"currency_usd": SAFE_CURRENCY_USD - spent, "spent_usd": spent, "valuables": valuables,
+def _save_book(book: dict, path: Path) -> None:
+    pending = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+            pending = Path(stream.name)
+            stream.write(json.dumps(book, indent=2, allow_nan=False) + "\n")
+        os.replace(pending, path)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
+
+
+def player_scope(path: Path, graph: str) -> str:
+    """Keep the first graph's player namespace with this instance's Safe.
+
+    A graph server assigns a new served ID at each boot. Save keys must survive
+    that change, while admission still checks the current live graph ID.
+    """
+    with _purchase_lock:
+        book = _purchase_book(path)
+        if not isinstance(book, dict):
+            raise ValueError("Invalid Safe ledger")
+        scope = book.get("player_scope", graph)
+        if not isinstance(scope, str) or not scope or "\0" in scope or len(scope.encode()) > 512:
+            raise ValueError("Invalid Safe player namespace")
+        if "player_scope" not in book:
+            _save_book({**book, "player_scope": scope}, path)
+        return scope
+
+
+def safe_ledger(orders: list[dict] | None = None, *, path: Path | None = None,
+                player: str | None = None, opening_usd: float = SAFE_CURRENCY_USD) -> dict:
+    """Read the Safe's shared ledger or the account of an already admitted player."""
+    if player is not None:
+        if not isinstance(player, str) or not player or "\0" in player or len(player.encode("utf-8")) >= 64:
+            raise ValueError("Invalid admitted player identity")
+        if orders is None and path is None:
+            raise ValueError("A player Safe requires its instance's ledger path")
+    if not math.isfinite(opening_usd) or opening_usd < 0:
+        raise ValueError("Invalid Safe opening balance")
+    if orders is None:
+        book = _purchase_book(path)
+        orders = book.get("orders", [])
+        if player is not None:
+            opening_usd += book.get("accounts", {}).get(player, {}).get("earned", 0) / 100
+    spent = sum(float(order["price_usd"]) for order in orders if order.get("paid_by") == player)
+    valuables = [dict(v, total_usd=v["count"] * v["each_usd"]) for v in SAFE_VALUABLES] if player is None else []
+    return {"currency_usd": opening_usd - spent, "spent_usd": spent, "valuables": valuables,
             "valuables_usd": sum(v["total_usd"] for v in valuables)}
 
 
@@ -85,34 +136,65 @@ def catalogue(health: list[dict], nodes: list[dict]) -> list[dict]:
 def buy_prebuilt(entry: dict, path: Path | None = None) -> dict:
     """Order a catalogue entry's prebuilt drop-in, paid from the safe. Refused if it is already ordered or the safe
     cannot cover it. Returns the order."""
-    orders = load_orders(path)
-    if any(order["owner"] == entry["owner"] for order in orders):
-        raise ValueError(f"{entry['owner']} is already ordered")
-    if safe_ledger(orders)["currency_usd"] < entry["price_usd"]:
-        raise ValueError(f"The safe cannot cover {entry['price_usd']:.2f} USD for {entry['owner']}")
-    order = {"owner": entry["owner"], "kind": "prebuilt drop-in", "price_usd": float(entry["price_usd"])}
-    orders.append(order)
-    save_orders(orders, path)
-    return order
+    with _purchase_lock:
+        orders = load_orders(path)
+        if any(order["owner"] == entry["owner"] for order in orders):
+            raise ValueError(f"{entry['owner']} is already ordered")
+        if safe_ledger(orders)["currency_usd"] < entry["price_usd"]:
+            raise ValueError(f"The safe cannot cover {entry['price_usd']:.2f} USD for {entry['owner']}")
+        order = {"owner": entry["owner"], "kind": "prebuilt drop-in", "price_usd": float(entry["price_usd"])}
+        orders.append(order)
+        save_orders(orders, path)
+        return order
 
 
-def buy_stock(lines: dict, order_id: str, path: Path | None = None, *, stock_records=()) -> dict:
+def buy_stock(lines: dict, order_id: str, path: Path | None = None, *, stock_records=(),
+              player: str | None = None, opening_usd: float = SAFE_CURRENCY_USD,
+              player_turn: str | None = None) -> dict:
     """Order raw stock from the mill (house_stock.FORMS), paid from the safe. Refused if the safe cannot cover it.
     Returns the order; house_stock.deliver_stock_order receives it."""
     import house_stock
 
     price = house_stock.stock_order_price(lines)
-    orders = load_orders(path)
-    if any(order["owner"] == f"stock order {order_id}" for order in orders):
-        raise ValueError(f"Stock order {order_id} was already purchased")
-    if safe_ledger(orders)["currency_usd"] < price:
-        raise ValueError(f"The safe cannot cover {price:.2f} USD of stock")
+    if player is not None and path is None:
+        raise ValueError("A player Safe requires its instance's ledger path")
+    with _purchase_lock:
+        orders = load_orders(path)
+        if player_turn is not None:
+            if not player or not player_turn:
+                raise ValueError("A purchase turn requires a player and a request ID")
+            for saved in orders:
+                if saved.get("paid_by") == player and saved.get("player_turn") == player_turn:
+                    if saved.get("kind") != "raw stock" or saved.get("lines") != lines:
+                        raise ValueError("This purchase turn already paid for a different order")
+                    return saved
+        if any(order["owner"] == f"stock order {order_id}" for order in orders):
+            raise ValueError(f"Stock order {order_id} was already purchased")
+        if safe_ledger(orders, player=player, opening_usd=opening_usd)["currency_usd"] < price:
+            raise ValueError(f"The safe cannot cover {price:.2f} USD of stock")
+        order = _stock_receipt(order_id, lines, price, player, player_turn, stock_records)
+        orders.append(order)
+        save_orders(orders, path)
+        return order
+
+
+def _stock_receipt(order_id, lines, price, player, player_turn, stock_records):
     order = {"owner": f"stock order {order_id}", "kind": "raw stock", "lines": dict(lines), "price_usd": float(price)}
+    if player is not None:
+        order["paid_by"] = player
+    if player_turn is not None:
+        order["player_turn"] = player_turn
     if stock_records:
         order["stock_records"] = list(stock_records)
-    orders.append(order)
-    save_orders(orders, path)
     return order
+
+
+def player_safe_command(command: str, *, path: Path, player: str, turn: str | None, bank=None) -> str:
+    """The fitted Safe accepts an authorized player turn and uses the compiled ledger."""
+    if bank is None:
+        from safe_bank import Bank
+        bank = Bank()
+    return bank.command(command, path=path, player=player, turn=turn)
 
 
 def finish_price(material: str, area_m2: float) -> float:
@@ -135,13 +217,14 @@ def buy_finish(part: str, material: str, area_m2: float, path: Path | None = Non
     square metre the library measured for it, paid from the safe. The next build draws the part in the finish, and the
     material library holds it as the part's material, its coat at the finish's thickness."""
     price = finish_price(material, area_m2)
-    orders = load_orders(path)
-    if safe_ledger(orders)["currency_usd"] < price:
-        raise ValueError(f"The safe cannot cover {price:.2f} USD of {material}")
-    order = {"owner": part, "kind": "finish", "material": material, "area_m2": float(area_m2), "price_usd": price}
-    orders.append(order)
-    save_orders(orders, path)
-    return order
+    with _purchase_lock:
+        orders = load_orders(path)
+        if safe_ledger(orders)["currency_usd"] < price:
+            raise ValueError(f"The safe cannot cover {price:.2f} USD of {material}")
+        order = {"owner": part, "kind": "finish", "material": material, "area_m2": float(area_m2), "price_usd": price}
+        orders.append(order)
+        save_orders(orders, path)
+        return order
 
 
 def finishes(orders: list[dict] | None = None) -> dict[str, str]:
@@ -207,7 +290,7 @@ def prebuilt_dropin(machine):
     return built
 
 
-def house_safe():
+def house_safe(*, ledger_path: Path | None = None, empty=False):
     """The house safe: a steel body and door, a dial and handle, two shelves, and what it holds. Its contents carry
     their worth; its ledger (safe_ledger) is what the house can spend."""
     import connector_bin as cbin
@@ -230,7 +313,9 @@ def house_safe():
                     role="control-button", control_role="momentary", control_label="Safe", safe_dial=True),
         _box("house-safe.handle", (-0.14, h - 0.01, d + 0.03), (-0.04, h + 0.01, d + 0.06), "stainless-sheet"),
     ))
-    ledger = safe_ledger()
+    if empty:
+        return safe
+    ledger = safe_ledger(path=ledger_path)
     stacks = max(1, min(12, int(ledger["currency_usd"] // 5000)))
     for k in range(stacks):
         x = -w + 0.04 + (k % 6) * 0.09

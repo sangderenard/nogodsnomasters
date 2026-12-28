@@ -22,6 +22,36 @@ def test_together_keeps_original_cable_clamps_and_resolves_coupled_contact():
     assert report["max_stretch_m"] < 5e-6
 
 
+def test_settled_rod_gives_up_its_board_slots_before_the_other_rod():
+    _, T = cb._tensors()
+    a = np.column_stack((np.arange(8) / 100, np.zeros((8, 2))))
+    b = a + [0, 0, 1]
+    b[3, 0] += .001
+    points = np.concatenate((a, b))
+    free = np.tile([False, False, True, True, True, True, False, False], 2)
+    retired = []
+    sweeps = cb._retiring_projection(
+        T, T(points), free, np.array([0, 8]), np.array([8, 16]),
+        np.repeat(np.arange(2), 8), np.array([.01, .01]), np.array([.001, .001]),
+        np.ones(16), None, np.empty((0, 2, 3)), lambda rod, line: retired.append((rod, line)))
+    request = next(sweeps)
+    widths = []
+    while True:
+        delta, rest, enabled, mobility = request
+        widths.append(len(delta))
+        fixed = cb.cable_projection(T(delta), T(rest), T(enabled), T(mobility), T(np.ones((3, 1))))
+        try:
+            request = sweeps.send(fixed.numpy())
+        except StopIteration as done:
+            result = done.value.numpy()
+            break
+    assert widths[:3] == [15, 15, 7]
+    assert set(widths) == {15, 7}
+    assert [rod for rod, _ in retired] == [0, 1]
+    np.testing.assert_array_equal(result[:8], retired[0][1])
+    np.testing.assert_array_equal(result[:8][~free[:8]], a[~free[:8]])
+
+
 def test_the_energy_gradient_is_the_energy_s_derivative():
     AT, T = cb._tensors()
     rng = np.random.default_rng(1)

@@ -74,7 +74,7 @@ def sofa():
 
 
 def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,lab_front,sectioned=False,
-                     sheet_panels=None,network_players=(1,),rack_printer=False):
+                     sheet_panels=None,network_players=(1,),rack_printer=False,cable_products=()):
     left=split_x-entry_x
     right=right_x-split_x
     divide=BAY_BACK
@@ -125,7 +125,7 @@ def basement_program(entry_x,split_x,right_x,back,front,height,garage_width,*,la
                    (resident_x,0,resident_z)),
                Placement("avatar_rack",avatar_learning_rack(power_drop=height,switched_on=network_players),
                    ((resident_x+compute_x)*.5,0,resident_z)),
-               Placement("compute_rack",compute_rack(power_drop=height),(compute_x,0,compute_z)),
+               Placement("compute_rack",compute_rack(power_drop=height,cable_products=cable_products),(compute_x,0,compute_z)),
                Placement("blueprint_machine",blueprint_machine(),(right*.52,0,lab_front-.64),yaw(math.pi)),
                Placement("ceiling_projector",ceiling_projector(),(right*.78,height,lab_front-3.21)),
                Placement("projection_wall",projection_wall(),(right*.78,1.60,lab_front-.027)))

@@ -514,7 +514,7 @@ class Server:
         order = panel_orders_directory(self.workbench_disk) / identity
         source = (order / "draft.json").read_bytes()
         _,draft = parse_panel_draft(json.loads(source))
-        layouts = draft.front_boards + ((draft.rear_board,) if draft.rear_board else ())
+        layouts = draft.order_layouts
         if not layouts:
             raise ValueError("The saved draft has no panel boards")
         placed_layouts, validated, board_records = [], [], []
