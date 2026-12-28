@@ -62,6 +62,46 @@ class Bank:
         if set(self.routes) != set(house_stock.FORMS):
             raise ValueError("Every mill form must have an origin")
 
+    def guest_command(self, command, *, path, player, turn):
+        """Move fictional funds between the two pockets of an admitted guest."""
+        words = command.lower().split()
+        transfer = words[:1] in (["deposit"], ["withdraw"])
+        if transfer:
+            if (not turn or len(words) != 2 or not words[1].isascii() or
+                    not words[1].isdecimal() or not 0 < int(words[1]) <= 1000000):
+                raise ValueError("Use deposit <whole Fun Bucks> or withdraw <whole Fun Bucks>.")
+        elif words not in (["safe"], ["menu", "safe"], ["balance"], ["safe", "balance"], ["accounts"]):
+            raise ValueError("The guest Safe offers Fun Bucks checking and savings.")
+        with office_store._purchase_lock:
+            book = office_store._purchase_book(path)
+            accounts = book.setdefault("guest_accounts", {})
+            changed = player not in accounts
+            if changed:
+                opening = self.settings["guest_fun_bucks"]
+                accounts[player] = dict(checking=opening["checking"], savings=opening["savings"], transfers={})
+            account = accounts[player]
+            if transfer:
+                verb, quantity = words
+                amount = int(quantity)
+                prior = account["transfers"].get(turn)
+                if prior is not None and prior != [verb, amount]:
+                    raise ValueError("This turn already transferred Fun Bucks.")
+                if prior is None:
+                    source, target = ("checking", "savings") if verb == "deposit" else ("savings", "checking")
+                    result = self.cards.run("core", spent=0, replay=0, occupied=0,
+                                            opening=100 * account[source], earned=0, charge=100 * amount,
+                                            ordinal=0, payer=0, amount=0, owner=0, turn=0, same=0)
+                    if result["approved"] != 1:
+                        raise ValueError(f"Your {source} account cannot cover {amount} Fun Bucks.")
+                    account[source] -= amount
+                    account[target] += amount
+                    account["transfers"][turn] = [verb, amount]
+                    changed = True
+            if changed:
+                office_store._save_book(book, path)
+            return (f"Fun Bucks · Checking {account['checking']} · Savings {account['savings']}. "
+                    "Use deposit <amount> to save or withdraw <amount> to move it back.")
+
     def scan(self, account, orders, player, today, *, turn=None, lines=None, number=None, charge=0):
         """Only fitted chips can issue a price, accrue interest or admit a debit."""
         run = self.cards.run

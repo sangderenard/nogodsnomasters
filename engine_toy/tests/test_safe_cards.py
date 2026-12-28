@@ -37,6 +37,29 @@ def test_native_settlement_and_rewards():
         assert not cards.run("market", cash=39, held=4, price=40, size=5, buying=buying)["admitted"]
 
 
+def test_guest_fun_bucks_reopen_without_member_access(tmp_path):
+    path = tmp_path / "ledger"
+    bank = Bank(enabled=())
+
+    def guest(command, player="one", turn="first"):
+        return bank.guest_command(command, path=path, player=player, turn=turn)
+
+    assert "Checking 215 · Savings 85" in guest("deposit 35")
+    assert "Checking 215 · Savings 85" in guest("deposit 35")
+    with pytest.raises(ValueError, match="already transferred"):
+        guest("withdraw 2")
+    assert "Checking 262 · Savings 38" in guest("withdraw 12", player="two")
+    with pytest.raises(ValueError, match="cannot cover"):
+        guest("withdraw 90", turn="overdraw")
+    with pytest.raises(ValueError, match="Fun Bucks checking and savings"):
+        guest("market holdings")
+    bank = Bank(enabled=())
+    assert "Checking 215 · Savings 85" in guest("balance")
+    assert "Checking 262 · Savings 38" in guest("accounts", player="two")
+    book = json.loads(path.read_text())
+    assert book["orders"] == [] and "accounts" not in book
+
+
 def test_safe_fabricator(tmp_path):
     from fabricator import fabricator_rack
     from server_os import PanelJobController

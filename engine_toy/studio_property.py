@@ -1500,6 +1500,22 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         document["go_to"] = {"board": travel["identity"], "revision": travel["fabrication_key"]}
     if seat_boards := player_seat_boards(nodes):
         document["player_seat_boards"] = seat_boards
+    if plan.seated_text:
+        from machine_object_export import json_graph
+        from safe_parts import fitted_cards
+
+        if not seat_boards:
+            raise ValueError("Seated text requires a fitted Player machine")
+        safe, = (node for node in nodes.values() if node.get("safe_board") == "main")
+        rack_prefix = safe["identity"].rsplit("/", 2)[0] + "/"
+        rack_nodes = [node for node in graph["nodes"] if node["identity"].startswith(rack_prefix)]
+        rack_edges = [edge for edge in graph["edges"]
+                      if edge["a"].startswith(rack_prefix) and edge["b"].startswith(rack_prefix)]
+        safe_fitting = json_graph({"nodes": rack_nodes, "edges": rack_edges})
+        fitted_cards(safe_fitting)
+        (destination / "safe-cabinet.machine.json").write_text(json.dumps(safe_fitting), encoding="utf-8")
+        document["seated_safe"] = safe["identity"]
+        document["seated_text"] = True
     if reader := next((node for node in nodes.values() if node.get("joystick_reader_board")),None):
         game_io_board=next((node["identity"] for node in nodes.values() if node.get("game_io_ai_board")),None)
         if game_io_board is None:
@@ -2130,6 +2146,8 @@ def main():
     parser.add_argument("--rack-photo-source",type=Path,help="reuse prebaked rack photos for a room edition")
     parser.add_argument("--rack-photos",action="store_true",help="prebake the installed rack faces through Studio Phong")
     parser.add_argument("--plan",type=Path,help="load a saved house plan")
+    parser.add_argument("--public-player-seats",type=int,help="Set the fitted Player's public seat switches")
+    parser.add_argument("--seated-text",action="store_true",help="Fit the shared House player journey contacts")
     parser.add_argument("--chicken-coop", action="store_true", help="add the farmhouse coop and flock carrier")
     parser.add_argument("--chicken-free-roam", action="store_true", help="lay the coop with its yard gate open")
     parser.add_argument("--chicken-count", type=int, help="lay the coop with this many hens")
@@ -2140,6 +2158,11 @@ def main():
         args.programmer_turing = args.programmer_turing or workspace / "turing"
     from house_config import HousePlan
     plan=HousePlan.load(args.plan) if args.plan else None
+    if args.public_player_seats is not None or args.seated_text:
+        from dataclasses import replace
+        plan=plan or HousePlan()
+        plan=replace(plan,public_player_seats=plan.public_player_seats if args.public_player_seats is None
+                     else args.public_player_seats,seated_text=args.seated_text or plan.seated_text)
     if args.chicken_coop or args.chicken_free_roam or args.chicken_count is not None:
         from dataclasses import replace
 

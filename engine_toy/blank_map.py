@@ -125,7 +125,7 @@ def export_text_map(output, *, map_product, physics_scene, object_catalogue, rev
     from safe_parts import fitted_cards
     from studio_property import _inventory_parts, living_map, player_seat_boards, rest_routes
     from src.compiler.machine_studio_property_target import ObjectRegister, _package_map_machine, write_faceplate_cache
-    from src.compiler.abstract_ui_tools import InventoryItem
+    from src.compiler.abstract_ui_tools import InventoryItem, portable_control_permissions
 
     tool_offsets = {"room-tool": -.12, "placement-tool": .12}
     if not isinstance(revisions, dict) or set(revisions) != {IDENTITY, *tool_offsets, "precision-tool-bag"}:
@@ -272,8 +272,8 @@ def export_text_map(output, *, map_product, physics_scene, object_catalogue, rev
         lo, hi = item["portable_bounds"]
         add("inventory_portable", index, *lo, *hi, q(item["interaction_tool"]))
         mounted = any(part.entity == owner or part.entity.startswith(owner + "/") for owner in rack_owners)
-        for control in ("pickup", "hold"):
-            add("map_player_permission", q(part.entity), q(control), int(not mounted))
+        for identity, control, allowed in portable_control_permissions(item, mounted=mounted):
+            add("map_player_permission", q(identity), q(control), allowed)
         box(index + 1, [(a + b) / 2 for a, b in zip(lo, hi)], [(b - a) / 2 for a, b in zip(lo, hi)])
     # Retain the machine interface as well as the narrator's observations.
     # Both refer to the same placed controls, pin bindings and panel geometry.

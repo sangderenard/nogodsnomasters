@@ -1,6 +1,7 @@
 {
   "edition": "plane-1",
   "destination": "Plane",
+  "guest_fun_bucks": {"checking": 250, "savings": 50},
   "occupational_unions": [
     "Machinists Credit Union",
     "Postal Workers Credit Union",

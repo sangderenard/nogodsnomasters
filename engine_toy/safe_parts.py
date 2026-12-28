@@ -173,15 +173,15 @@ def fitted_cards(graph):
     return tuple(active)
 
 
-def patch(doc):
+def patch(doc, *, server="Map server"):
     """Short factory-made 8P8C cable from the bank to the cabinet's spare Ethernet jack."""
     import cable_factory as cf
     from rack_network import _jack
     from light_table_scene import Placement
     a, u, left = _jack(doc, "Safe", ".net")
-    b, v, right = _jack(doc, "Map server", ".eth1")
+    b, v, right = _jack(doc, server, ".eth1")
     lead = cf.build(cf.CableSpec("safe-cat5", cf.Conductor("safe-cat5", 24, "blue"),
         (cf.End("rj45-plug", tuple(a), tuple(u), "Safe.net", service_port=left),
-         cf.End("rj45-plug", tuple(b), tuple(v), "Map server.eth1", service_port=right)),
+         cf.End("rj45-plug", tuple(b), tuple(v), f"{server}.eth1", service_port=right)),
         route=[a+u*.060, b+v*.060]))
     return Placement("Safe Cat 5", cf.Harness("safe-cat5",[lead]).machine("Safe Cat 5"), (0.,0.,0.))

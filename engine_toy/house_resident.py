@@ -401,7 +401,8 @@ def geometry_filter(*, with_los_selector=False, serviceable=False):
     return geometry
 
 
-def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
+def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True, public_player_seats=0,
+                  seated_text=False):
     """The House Map Server's rack. With `ai`, it also carries the resident AI: the Resident, the avatar projector,
     the AI control, HAL frames and the SpeakToMe bridge (each still a design the fabricators can build)."""
     devices = (("camera", "PLAYER CAMERA", 3, "green"),
@@ -518,7 +519,7 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
              role="circuit-board",wireless="bluetooth"),
     ))
     rows.insert(2,[("edit_clearance",edit_filter)])
-    rows.insert(3,[("game_io",game_io())])
+    rows.insert(3,[("game_io",game_io(public_seats=public_player_seats))])
     rows.insert(4,[("joystick_reader",joystick_reader())])
     ai_unit, (_,ai_y), ai_face = rack.rack_chassis("resident-ai","AI CONTROL","Resident movement control",
                                                units=1,depth=.16,cooling="passive")
@@ -548,13 +549,27 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True):
     from go_to_machine import go_to
 
     rows.append([("go_to", go_to())])
+    auxiliary_power = {"joystick_reader": 0, "go_to": 0}
+    if ai:
+        auxiliary_power["hal_frames"] = 0
+    if seated_text:
+        import safe_parts
+        rows.append([("Safe", safe_parts.safe_machine())])
+        auxiliary_power["Safe"] = 0
+
+    def harness(doc):
+        leads = rack_network.cabling(doc, plan=plan)
+        if ai:
+            leads.append(hal_panel.harness(doc))
+        if seated_text:
+            leads.append(safe_parts.patch(doc, server="server"))
+        return leads
+
     return crt_bench.racked_bench("house-resident-rack", "House map and resident rack",
                                  "The canvas host and resident's body, camera and terminal.", 34, rows, [],
                                  rack_style="open", keep_order=True, power_drop=power_drop,
-                                 aux_strips=("wall",),aux_loads={"hal_frames":0,"joystick_reader":0,"go_to":0} if ai
-                                 else {"joystick_reader":0,"go_to":0},
-                                 extras=lambda doc: [*rack_network.cabling(doc, plan=plan),
-                                                     *((hal_panel.harness(doc),) if ai else ())])
+                                 aux_strips=("wall",),aux_loads=auxiliary_power,
+                                 extras=harness)
 
 
 def human_form():
