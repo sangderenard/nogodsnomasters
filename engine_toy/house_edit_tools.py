@@ -20,6 +20,28 @@ def edit_tool(mode):
     return machine
 
 
+def precision_tool_bag():
+    """Portable service kit with the driver, spanners and meter seated in its tray."""
+    identity = "precision-tool-bag"
+    machine = _machine(identity, "Precision tool bag", "Field kit for Machine Sim service.")
+    tray = _box(f"{identity}.tray", (-.105, 0., -.067), (.105, .028, .067), "black-nylon",
+                portable_label=machine.label, interaction_tool="machine-service")
+    _port(tray, "rest", "machine-support", (0., 0., 0.), (0., -1., 0.), .065,
+          mating=False, role="portable-rest")
+    machine.parts.extend((
+        tray,
+        _box(f"{identity}.driver", (-.083, .027, -.045), (.026, .043, -.025), "black_anodize"),
+        _box(f"{identity}.driver-bit", (.026, .031, -.039), (.069, .036, -.031), "steel-plate"),
+        _box(f"{identity}.spanner-small", (-.078, .025, -.012), (.014, .031, -.003), "steel-plate"),
+        _box(f"{identity}.spanner-large", (-.084, .025, .007), (.019, .032, .020), "steel-plate"),
+        _box(f"{identity}.meter", (.032, .027, -.019), (.086, .049, .047), "cable-band-red"),
+        _box(f"{identity}.meter-display", (.043, .049, .019), (.075, .050, .035), "black_anodize"),
+        _box(f"{identity}.probe-red", (-.065, .027, .031), (.024, .033, .036), "cable-band-red"),
+        _box(f"{identity}.probe-black", (-.070, .027, .044), (.022, .033, .049), "black-nylon"),
+    ))
+    return machine
+
+
 def movable_stool():
     machine = _machine("shop-stool","Shop stool","Freestanding workshop stool.")
     seat = _box("shop-stool.seat",(-.19,.42,-.19),(.19,.47,.19),"studio-oak",portable_label="Shop stool")
