@@ -39,3 +39,25 @@ fuser keeper and neither host was started with a fuser override. The shared
 Blank builder now saves its keeper with the matching source and builder paths.
 That is a source change for a fresh lay. The existing processes were left in
 service.
+
+## Refabricating the default template
+
+Blank's authored template defines its regions, rack placements, and the
+connections between the installed assemblies. Resolve each placed compound
+machine against the catalogue's current approved revision when refabricating,
+and record the exact revisions used for that instance.
+
+The Fabricator builds those revisions from their authored defaults, including
+boards, device settings, named sockets, geometry, and internal wiring. A
+refabricated instance starts with fresh runtime state. Saved player state,
+existing signal queues, live links, and account sessions are supplied through
+their existing separate runtime paths when applicable.
+
+The native capsule exporter already preserves internal wires and exposes
+crossings as ports, and the map loader can mount an exported capsule. The
+current export command starts from a saved owner canvas. That round trip is
+not a stateless fabrication path. Blank still needs its installed assemblies
+exported from current authored revisions and seated through physical ports.
+Play should open an instance of the qualified template. When an approved
+input revision changes, regenerate the corresponding fabricated product and
+validate the new template before opening it.
