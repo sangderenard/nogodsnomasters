@@ -89,7 +89,7 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
         else:
             old_walker = "Service cabinet/Walk and Collide"
             walker = f"{MAP_SERVER}/Walk and Collide"
-            scene_records = [f'map_machine "{MAP_SERVER}"' if line.startswith("map_machine ")
+            scene_records = ['map_machine "Blank"' if line.startswith("map_machine ")
                              else line.replace(old_walker, walker) for line in scene_records]
             play_records = [line.replace(old_walker, walker)
                             .replace("Service cabinet/pose_output", f"{MAP_SERVER}/pose_output")
