@@ -15,8 +15,8 @@ from light_table_parts import _machine
 from light_table_scene import Placement, compose
 import plant_objects
 from house_edit_tools import precision_tool_bag
-from map_service_cabinet import (AUTOMATOR, FLOOR_OUTLET, FRONT, HALF_WIDTH, HEIGHT, MAP_POSITION, MAP_SERVER, REAR, UPS,
-                                 cabinet_shell, minimum_rack_placements, rack_automation)
+from map_service_cabinet import (AUTOMATOR, FLOOR_OUTLET, FRONT, GAME_IO, HALF_WIDTH, HEIGHT, JOYSTICK, MAP_POSITION, MAP_SERVER, REAR, UPS,
+                                 cabinet_shell, minimum_rack_placements, rack_automation, video_rack_link_records)
 from material_physics import profile
 from room_parts import _box
 from studio_materials import entry
@@ -182,6 +182,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     records = developer_records + control_records(data["faceplates"])
     records.extend(workshop_collision(graph, workshop))
     if not with_coop:
+        records.extend(video_rack_link_records(graph))
         from blank_ups import export_board
         from rack_power import power_budget
 
@@ -209,6 +210,8 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         descriptor = export_board(folder, ups_chip_products)
         records.extend((
             f'map_blank_service_rack "{MAP_SERVER}" "{AUTOMATOR}"',
+            "map_wired_head",
+            f'map_joystick_reader "{JOYSTICK}/joystick-reader.board" "{GAME_IO}/game-io.board"',
             f'map_blank_power "{FLOOR_OUTLET}" "{UPS}" "{descriptor}" {rated:g}',
             f'map_inventory_board "{MAP_SERVER}/inventory_board" "nodus.studio.inventory" {item + 1} 10 1',
             f'inventory_part "Precision tool bag" "Precision tool bag" {bag_pose} 1 {x} {y} {z} 0 0 0 .13 0 0 ""',

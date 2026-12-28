@@ -386,7 +386,7 @@ LAB_VCR_UNITS = 2
 LAB_TV_PIXELS = (640, 360)
 
 
-def video_mixer(*, relay=False):
+def video_mixer(*, relay=False, wired_head=False):
     import lab_instrument as lab
     import server_parts
     from video_buffer import FRAME_DESCRIPTOR, buffer_board, matrix_board
@@ -403,6 +403,9 @@ def video_mixer(*, relay=False):
     )
     if relay:
         routes = (("dt_output_source", "OUTPUT", -.135, ("Slime","Aux","Off")),)
+    elif wired_head:
+        routes = (("shell_source", "SCREEN", -.157, ("Player","Studio")),
+                  ("projector_source", "PROJECTOR", -.030, ("Player","Studio","Off")))
     for key, label, x, positions in routes:
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"control_label":label,
                  "control_role":"switch","control_positions":list(positions)}
@@ -414,7 +417,7 @@ def video_mixer(*, relay=False):
             at = x+.032+(i%2)*.032
             mesh.parts.append(server_parts._label(f"{name}.{key}_{i}",position.upper(),at,cy-.009*(i//2),
                                                  face+.001,.0019))
-    matrix = matrix_board(name, relay=relay)
+    matrix = matrix_board(name, relay=relay, wired_head=wired_head)
     if relay:
         for contact, x, tags in (
             ("player_video", -.115, {"timing_slime_dvi":"in"}),
@@ -428,6 +431,7 @@ def video_mixer(*, relay=False):
         dvi_parts = cbin.dvi_d_panel(f"{name}.projector_video",(.13,cy,-DEPTH),(0,0,-1),(0,1,0))
         dvi_parts[2].attributes.update(live_video_direction="out",face_normal=[0,0,-1])
         mesh.parts.extend(dvi_parts)
+    if not relay and not wired_head:
         tv_dvi = cbin.dvi_d_panel(f"{name}.tv_video",(.069,cy,-DEPTH),(0,0,-1),(0,1,0))
         tv_dvi[2].attributes.update(lab_tv_dvi="out",face_normal=[0,0,-1])
         mesh.parts.extend(tv_dvi)
@@ -437,8 +441,10 @@ def video_mixer(*, relay=False):
         slime_dvi = cbin.dvi_d_panel(f"{name}.slime_video",(-.115,cy,-DEPTH),(0,0,-1),(0,1,0))
         slime_dvi[2].attributes.update(slime_dvi="in",face_normal=[0,0,-1])
         mesh.parts.extend(slime_dvi)
+    if wired_head:
+        server_parts.fit_rj45(mesh, name="head", label="WIRED DISPLAY", serves=False, at=(.182,cy))
     _fit_case_board(mesh, matrix, f"{name}.main", -.145, .105, timing_video_matrix=relay)
-    feeds = ("player","studio") if relay else ("player","studio","map","slime")
+    feeds = ("player","studio") if relay or wired_head else ("player","studio","map","slime")
     for index, feed in enumerate(feeds):
         buffer = buffer_board(signal=FRAME_DESCRIPTOR)
         x = -.145 + .095 * (index % 2)

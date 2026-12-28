@@ -69,7 +69,11 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
             scene_records = [line for line in scene_records if not line.startswith("poses ")]
         scene = output / f"{name}.sdl.txt"
         if with_coop:
-            play_records = play
+            play_records = [
+                'map_joystick_reader "Service cabinet/Joystick Reader" "Service cabinet/Game I/O"',
+                'map_av_dish "Service cabinet/AV"',
+                *play,
+            ]
         else:
             old_walker = "Service cabinet/Walk and Collide"
             walker = f"{MAP_SERVER}/Walk and Collide"
@@ -77,7 +81,7 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
                              else line.replace(old_walker, walker) for line in scene_records]
             play_records = [line.replace(old_walker, walker)
                             .replace("Service cabinet/pose_output", f"{MAP_SERVER}/pose_output")
-                            for line in play]
+                            for line in play if not line.startswith("map_compute_fiber ")]
         bench = ()
         if bench_line and video_rack and not with_coop:
             from cooling_parts import MAINS_NOMINAL_V

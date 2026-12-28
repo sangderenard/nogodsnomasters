@@ -15,7 +15,7 @@ from ups_parts import ratings, ups
 IDENTITY = "map-service-cabinet"
 LABEL = "Map service cabinet"
 RACK_UNITS = 20
-MINIMUM_RACK_UNITS = 22
+MINIMUM_RACK_UNITS = 26
 UPS_MODEL = "ups-1000-lfp"
 PACK_MODEL = "pack-51-lfp"
 PACK_COUNT = 12
@@ -93,12 +93,15 @@ AUTOMATOR = "Service cabinet/Render rack/Automator"
 UPS = "Service cabinet/Render rack/UPS"
 FLOOR_OUTLET = "Service cabinet/floor-outlet"
 VIDEO_RACK = "Service cabinet/Render rack"
+GAME_IO = f"{VIDEO_RACK}/Game IO"
+JOYSTICK = f"{VIDEO_RACK}/Joystick Reader"
 
 
 def minimum_rack_placements():
     """The installed machines behind the service cabinet doors in Blank."""
     from automator_parts import automator
     from crt_bench import stack_chain
+    from game_io_parts import game_io, joystick_reader
     from house_compute import _fit_case_board
     from house_resident import map_server
     from light_table_scene import Placement, compose
@@ -127,7 +130,8 @@ def minimum_rack_placements():
                   and part.attributes.get("setting") == "power"
                   and not part.attributes.get("power_switch"))
     button.attributes["blank_ups_button"] = True
-    equipment = ((UPS, supply),
+    equipment = ((UPS, supply), *_video_units(),
+                 (GAME_IO, game_io(wired_head=True)), (JOYSTICK, joystick_reader()),
                  (MAP_SERVER, map_server(graph_board=True)), (AUTOMATOR, controller))
     local = []
     for name, model in equipment:
@@ -146,6 +150,43 @@ def minimum_rack_placements():
                         tuple(base + offset for base, offset in zip(origin, placement.at_m, strict=True)))
               for placement in local]
     yield from fitted
+    yield _video_rack_cords(fitted)
+
+
+def _video_rack_cords(fitted):
+    from dataclasses import replace
+    from house_compute import _rack_fiber_cords
+    from light_table_scene import compose
+    import pcb
+
+    phong, library, worker = (f"{VIDEO_RACK}/{name}" for name in ("Phong", "Tensor Library", "Worker"))
+    boards = []
+    rack = [p for p in fitted if p.name in (phong, library, worker)]
+    for placement in rack:
+        record, = (part.attributes["pcb_machine"] for part in placement.machine.parts
+                   if "pcb_machine" in part.attributes and any(
+                       chip["settings"].get("canvas") in ("compute", "phong")
+                       for board in part.attributes["pcb_machine"]["boards"] for chip in board["chips"]))
+        boards.append(replace(pcb.machine_from_record(record), name=placement.name))
+    links = [pcb.Cable(f"{phong}.gpu_work", f"{library}.order_0", slots=4),
+             pcb.Cable(f"{library}.gpu_0_work", f"{worker}.work", slots=4),
+             pcb.Cable(f"{worker}.completed", f"{library}.gpu_0_completed", slots=4)]
+    return _rack_fiber_cords(compose(rack), pcb.plan(pcb.Bench(boards, links)).fifos,
+                             identity=f"{VIDEO_RACK}/optical-links", title="Blank render work fibers",
+                             contract="blank_compute_fifo")
+
+
+def video_rack_link_records(graph):
+    import json
+
+    ports = {node["identity"]: node for node in graph["nodes"] if node.get("compute_fiber_port")}
+    for node in graph["nodes"]:
+        if wire := node.get("blank_compute_fifo"):
+            source, sink = (ports[wire[end]] for end in ("from", "to"))
+            yield "map_compute_fiber " + " ".join(map(json.dumps, (
+                source["placement"], sink["placement"], wire["slots"],
+                source["compute_fiber_port"], sink["compute_fiber_port"], node["identity"],
+            )))
 
 
 def _minimum_rack_power(equipment):
@@ -208,6 +249,24 @@ def rack_automation(graph, equipment):
             sender = outputs.pop(0)
             cables.append(automation_link(f"automation_cable_{len(cables) + 1}", sender, receiver))
     return cables, report
+
+
+def _video_units():
+    """The physical counterparts of the four video units declared by Blank Play."""
+    from house_compute import _unit, phong_renderer, video_mixer
+
+    worker, _ = _unit("gpu_worker_0", "GPU WORKER", "nodus.volunteer.work",
+                      (("work", "in"), ("completed", "out")), ("work", "completed"),
+                      watts=240., units=4, device=0)
+    library_pins = (("control", "in"), ("payload", "in"), ("result", "out"),
+                    ("gpu_0_work", "out"), ("gpu_0_completed", "in"), ("order_0", "in"))
+    library, _ = _unit("tensor_library", "STATE TENSOR LIBRARY", "nodus.volunteer.library",
+                       library_pins, tuple(pin for pin, _ in library_pins[3:]), watts=65., units=3,
+                       printed_mount=True)
+    phong, _ = phong_renderer()
+    for name, model in (("Worker", worker), ("Tensor Library", library), ("Phong", phong),
+                        ("Video", video_mixer(wired_head=True))):
+        yield f"{VIDEO_RACK}/{name}", model
 
 
 def map_service_cabinet():
