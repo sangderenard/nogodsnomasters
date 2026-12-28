@@ -36,6 +36,7 @@ PACKAGES = (
     (r"^CP_Radial", "capacitor-radial"),
     (r"^SW_PUSH_6mm", "switch-tact"),
     (r"^IDC-Header_2x15_P1\.27mm$", "header-idc-127-30"),
+    (r"^IDC-Header_2x17_P1\.27mm$", "header-idc-127-34"),
     (r"^IDC-Header", "header-idc"),
     (r"^CardEdge_Socket_2x10_P2\.54mm$", "edge-socket-20"),
     (r"^microsd-reader-socket$", "microsd-socket"),
@@ -43,6 +44,7 @@ PACKAGES = (
     (r"^Crystal_HC49", "crystal"),
     (r"^RJ45", "rj45"),
     (r"^Potentiometer_Motor_RK16$", "motor-pot-rk16"),
+    (r"^Rotary_Selector_Motor_5$", "motor-selector-5"),
     (r"^BNC_Vertical_PCB$", "bnc-vertical"),
 )
 
@@ -193,6 +195,8 @@ def fabricator_stock():
     for label in fab_support.DRAWERS:
         key, what, count, typical = drawers[label]
         s.add(Item(key, what, f"drawer:{label}", count, typical))
+    s.add(Item("motor-selector-5", "Motorized rotary selector, five throws", "drawer:SERVO", 12))
+    s.add(Item("header-idc-127-34", "34-contact shrouded header, 1.27 mm pitch", "drawer:IDC127", 20))
     for key,what,count in (("edge-socket-20","20-contact expansion edge socket",12),
                            ("microsd-socket","MicroSD surface-mount receptacle",8),
                            ("sd-socket","Full-size SD surface-mount receptacle",8)):
