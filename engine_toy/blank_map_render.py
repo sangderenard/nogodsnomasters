@@ -65,9 +65,12 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         placed += coop_life.placements(len(SPAWNS), LIFE_POSE)
         placed += [Placement(f"clover_{p}_{k}_{body}", getattr(segment, body), (0., 0., 0.))
                    for p in range(PLANTS) for k, segment in enumerate(CLOVER) for body in ("stem", "leaf")]
+    from fitted_cable_skin import settle
+
     graph = compose(placed)
+    render_graph, cable_takeover = settle(graph, floor_y=float(low[1]))
     source = {f"{kind}_{row['identity'].replace('/', '_').replace('.', '_')}": row
-              for kind, rows in (("node", graph["nodes"]), ("edge", graph["edges"])) for row in rows}
+              for kind, rows in (("node", render_graph["nodes"]), ("edge", render_graph["edges"])) for row in rows}
     placements = []
     owners = {}
     lives = {scope: pose for scope, _, pose in coop_life.bodies(len(SPAWNS), LIFE_POSE)} if with_coop else {}
@@ -81,7 +84,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     offset = 0
     shapes = {}
     with document.with_suffix(".f32").open("wb") as geometry:
-        for part in build_engine_mesh_instances(graph):
+        for part in build_engine_mesh_instances(render_graph):
             body = source[part.name]
             identity = body["identity"]
             scope = identity.split("/")[1]
@@ -127,6 +130,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     data = {
         "schema": "machine-sim.studio-property.v1", "float_count": offset, "placements": placements, "walk": walk,
         "material_physics": materials,
+        "cable_takeover": cable_takeover,
         "view_rack": {"camera": "Service cabinet/Player Camera", "geometry-filter": "Service cabinet/Geometry Filter"},
         "sun": {"direction": [.51, -.81, -.29], "color_linear": [1., .94, .81]},
         "native_physics": {"abi": "f64-input-output-arrays", "library": law.library_path.as_posix(),

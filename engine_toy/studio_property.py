@@ -1274,12 +1274,15 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     control_meshes={}
     from mesh_primitives import panel_mesh
     from printed_parts import PARTS
+    from fitted_cable_skin import settle
 
+    render_graph, cable_takeover = settle(graph, floor_y=None)
+    render_nodes = {node["identity"]: node for node in render_graph["nodes"]}
     knob_mesh = PARTS["knob"].mesh("printed-knob",(0.,0.,0.)).attributes
     printed_knob = panel_mesh((0.,0.,0.),knob_mesh["panel_corners_m"],knob_mesh["panel_thickness_m"],
                               knob_mesh["panel_holes_m"])
     mounted_models = {**mounted_boards,**{
-        model:(members,mounted_surfaces({"nodes":[nodes[name] for name in members],"edges":[]}),np.eye(3),np.zeros(3))
+        model:(members,mounted_surfaces({"nodes":[render_nodes[name] for name in members],"edges":[]}),np.eye(3),np.zeros(3))
         for model,members in harnesses.items()}}
     mounted_members = {name for members,_,_,_ in mounted_models.values() for name in members}
     offset=0
@@ -1302,7 +1305,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
 
         import office_store
         bought_finishes = office_store.finishes()
-        for scene, moving in ((graph, False), (avatar, True)):
+        for scene, moving in ((render_graph, False), (avatar, True)):
             sources={f"{prefix}_{row['identity'].replace('/', '_').replace('.', '_')}":row
                      for prefix,rows in (("node",scene["nodes"]),("edge",scene["edges"])) for row in rows}
             for part in build_engine_mesh_instances(scene):
@@ -1422,6 +1425,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document["units"] = ledger.records
     document["studio_units"] = units
     document["studio_cords"] = cords
+    document["cable_takeover"] = cable_takeover
     import material_physics, studio_materials
     material_physics.check()
     # Every bridge material's physics, for the material library (its render record is its Studio material's).

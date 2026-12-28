@@ -438,8 +438,9 @@ def _batch_candidates(T, I, points, owner, radii, stiffness, far, reach, boxes):
 def relax_together(routes, *, floor_y=0.0, boxes=(), rounds=None, max_iter=None):
     """Relax flexible routes in one contact solve.
 
-    Each route provides points, a CABLES stock name and optionally its jacket
-    radius and paid-out length. Endpoints and their authored tangent links
+    Each route provides points, a CABLES stock name (or a stock record with
+    radius, kg_per_m and ei), and optionally its jacket radius and paid-out
+    length. Endpoints and their authored tangent links
     are clamped. Output centre-lines follow input order at the selected
     cable_bake quality. The rod energy and minimizer are the single-rod
     implementation, evaluated over packed cable links.
@@ -458,7 +459,7 @@ def relax_together(routes, *, floor_y=0.0, boxes=(), rounds=None, max_iter=None)
     source = [np.asarray(r["points"], dtype=float) for r in routes]
     lengths = np.array([r.get("length", np.linalg.norm(np.diff(p, axis=0), axis=1).sum())
                         for p, r in zip(source, routes)])
-    specs = [CABLES[r["cable"]] for r in routes]
+    specs = [r["stock"] if "stock" in r else CABLES[r["cable"]] for r in routes]
     radius = np.array([r.get("radius", spec["radius"]) for r, spec in zip(routes, specs)])
     weight = np.array([s["kg_per_m"] for s in specs])
     ei = np.array([s["ei"] for s in specs])
