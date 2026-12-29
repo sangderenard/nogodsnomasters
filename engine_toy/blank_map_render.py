@@ -236,6 +236,10 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         data["panel_screens"] = [scope_screen(graph)]
     if not with_coop:
         records.extend(video_rack_link_records(graph))
+        for node in graph["nodes"]:
+            if kind := node.get("native_hand_lead"):
+                link = node["ribbon_route"]
+                records.append("map_wired_hand_lead " + " ".join(map(json.dumps, (kind, link["from"], link["to"]))))
         from blank_ups import export_board
         from rack_power import power_budget
 
