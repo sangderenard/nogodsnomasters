@@ -67,6 +67,8 @@ PROFILE_FIELDS = (
 PHONG_UNITS = 5
 #: the SHADER switch's positions, in the order the panel chip counts them (nodus phong_board.h PhongShader)
 PHONG_SHADERS = ("Studio","Base","Cartoon","Auto")
+#: Auto followed by the renderer's fixed levels (nodus phong_board.h phong_level_steps).
+PHONG_QUALITY_POSITIONS = ("Auto", "0", "1", "2", "3", "4", "5", "6", "7")
 #: the LAYERS switch's positions, in the panel chip's order: (the position's name, the layer it turns off, by the
 #: name the raster row's own switches have; "" turns none off). nodus phong_board.h phong_layer_names is the same list.
 PHONG_LAYERS = (("All",""),("No lamps","direct"),("No shadows","shadows"),("No specular","specular"),
@@ -124,6 +126,7 @@ def phong_renderer():
         # The MARKS switch, across from it: what the cartoon shader draws its shade with (PHONG_MARKS).
         ("marks","MARKS",-.190,cy+.076,("DOT","OFF"),PHONG_MARKS),
         ("lane","FEED LANE",.190,cy+.030,("PLR","SLM"),("Player","Studio","Map","Slime")),
+        ("manual_quality","FRAME LEVEL",-.190,cy+.030,("AUTO","7"),PHONG_QUALITY_POSITIONS),
     ):
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"law_column":key,"control_label":label,
                  "control_role":"switch","control_positions":list(detents)}
@@ -206,6 +209,7 @@ def phong_renderer():
                      pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
     resolve = pcb.Chip("resolve","nodus",(pcb.Pin("linear","in",TENSOR),pcb.Pin("gpu_work","out",TENSOR),
+                       pcb.Pin("manual_quality","in",panel_signal),
                        pcb.Pin("image_2","in",image_order),pcb.Pin("image_3","in",image_order),
                        pcb.Pin("slime_video","out",FRAME_DESCRIPTOR), pcb.Pin("vcr_video","out",FRAME_DESCRIPTOR)),
                        source="nodus.studio.phong.exposure", settings={"image_inputs":{
@@ -213,10 +217,12 @@ def phong_renderer():
                            "image_3":{"contract":"background Ethernet image spool","priority":3},
                        }})
     panel = pcb.Chip("panel","nodus",(pcb.Pin("sample","in",TENSOR),
+                     pcb.Pin("manual_quality","state",panel_signal),
                      *(pcb.Pin(key,"state",panel_signal) for key in settings)),source="nodus.studio.phong.panel")
     design = pcb.Machine(name,[pcb.Board("main",[scene,shade,resolve,panel],[
         pcb.Trace("scene.context",("shade.context",)), pcb.Trace("shade.linear",("resolve.linear",)),
         pcb.Trace("shade.sample",("panel.sample",)),
+        pcb.Trace("panel.manual_quality",("resolve.manual_quality",)),
         pcb.Trace("rest.images.spool",("resolve.image_3",)),
         pcb.Trace("rest.stills.spool",("spool.order",)),
         *(pcb.Trace(f"panel.{key}",(f"shade.{key}",)) for key in settings),
