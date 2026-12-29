@@ -1,5 +1,11 @@
 # `C:\dev\Powershell` — top-level workspace map
 
+## Nodus and Machine Sim
+
+Read [NODUS + MACHINE SIM: NO MAGIC CODE, NO STATIC HARDCODING](NODUS_MACHINE_SIM_NO_MAGIC_CODE.md)
+before changing Nodus, Machine Sim, a shell, or a service connection. Reuse the installed
+machines, state, and graph contracts, and verify them through the real entry point.
+
 ## Instance launch and Meowdoku graph visibility
 
 Before launching any interactive or headless Nodus instance, configure its
@@ -8,6 +14,16 @@ clones, test hosts, and their shells. Check the graph endpoint and the existing
 session or link configuration before launch. Keep credentials in the existing
 credential files. If the authorized connection is unavailable, stop before
 launch and report the missing configuration.
+
+Read [Custom gateways](CUSTOM_GATEWAYS_AGENTS.md) before making a gateway or
+requesting a graph channel. It traces the existing native, browser Play, and
+HTTP publication paths from configuration through verification and cleanup.
+
+## Graph tuner parked
+
+The graph tuner is parked pending a reproducible recovery method. Keep it out
+of default instance startup and preserve the manual launchers and trial
+records for diagnosis.
 
 ## ⛔ THE WORST THING CODE CAN DO HERE: DRIVE THE GRAPH AS A SUBROUTINE
 
