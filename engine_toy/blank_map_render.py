@@ -254,8 +254,10 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         bounds["Service cabinet"] = [cabinet]
         bounds["Service cabinet/Render rack"] = [cabinet]
         records.extend(region_records(polygon, cabinet, bounds))
+        ups_loads = ("Service cabinet/Render rack/", "diagnostic-instruments/") if card_diagnostic_bench else (
+            "Service cabinet/Render rack/",)
         rated = power_budget({"nodes": [node for node in graph["nodes"]
-                                       if node["identity"].startswith("Service cabinet/Render rack/")]})["total_w"]
+                                       if node["identity"].startswith(ups_loads)]})["total_w"]
         item = sum(line.startswith("inventory_part ") for line in records)
         if not any(line.startswith("poses ") for line in records):
             records.append(f"poses {first_catalogue_pose}")

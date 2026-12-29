@@ -30,6 +30,7 @@ import crt_bench
 import lcd_digits
 import disk_led_exposure
 import rack_control_pose
+from rack_control_pose import control_angles
 from machine_obj import part_obj, part_regions
 from studio_parts import studio_part
 
@@ -88,15 +89,6 @@ def lcd_crop(page, channel, region_id, width, height, scale):
     if x1 <= x0:
         raise ValueError(f"{region_id}: no independent sensor pixels")
     return {**crop, "x": x0, "width": x1 - x0}
-
-
-def control_angles(control, samples):
-    lo, hi = control["min_deg"], control["max_deg"]
-    if control["positions"]:
-        count = len(control["positions"])
-    else:
-        count = samples
-    return [lo + (hi - lo) * i / (count - 1) for i in range(count)]
 
 
 def main():

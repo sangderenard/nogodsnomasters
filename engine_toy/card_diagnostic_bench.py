@@ -285,8 +285,8 @@ TOOL_NAME "Wire factory cable relaxer"
 SOURCE {json.dumps(source.as_posix())}
 MODULE "bench_cable_relax_chip"
 CALLABLE "settle"
-INPUT "cable work" bytes
-OUTPUT "cable receipt" bytes
+INPUT "cable_work" bytes
+OUTPUT "cable_receipt" bytes
 ''', encoding="utf-8")
     return descriptor
 
@@ -420,14 +420,10 @@ def power_leads(graph):
     free = [contacts for _, contacts in outlets(graph)
             if contacts["line"]["identity"].startswith("rack-pdu/")
             and contacts["line"]["identity"] not in used]
-    instruments = []
-    for node in graph["nodes"]:
-        identity = node["identity"]
-        if identity.startswith("diagnostic-instruments/") and (
-            (node.get("law") or {}).get("module") == "mains_inlet_law"
-        ):
-            instruments.append({**node, "placement": identity.split("/")[1]})
-    loads = inlets({"nodes": instruments})
+    prefix = "diagnostic-instruments/"
+    loads = {identity.removeprefix(prefix).partition("/")[0]: contacts
+             for identity, contacts in inlets(graph).items()
+             if identity.startswith(prefix)}
     if set(loads) != {"scope", "three-tone"} or len(free) < len(loads):
         raise ValueError("The bench needs two fitted inlets and two unused rack PDU outlets")
     patches = []

@@ -106,3 +106,12 @@ def pose_fader(machine, control_id: str, position: float):
         part.position = tuple(p + step * a for p, a in zip(part.position, fader["axis"]))
         part.attributes["control_position"] = position
     return machine
+
+
+def control_angles(control, samples):
+    lo, hi = control["min_deg"], control["max_deg"]
+    if control["positions"]:
+        count = len(control["positions"])
+    else:
+        count = samples
+    return [lo + (hi - lo) * i / (count - 1) for i in range(count)]
