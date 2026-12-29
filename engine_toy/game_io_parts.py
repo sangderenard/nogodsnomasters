@@ -213,19 +213,30 @@ def pirate_radio_rack():
                                   aux_loads={"antenna_driver":0,"linear_amp":0})
 
 
-def joystick_reader():
+def joystick_reader(*, wired_head=False):
     """A 1U reader: its chip reads the gamepads itself; the selector picks which one it passes on."""
     import lab_instrument as lab
 
     identity="joystick-reader"
     case,(_,y),face=rack_chassis(identity,"Joystick Reader","Reads the gamepads; the selector picks one.",
                                 units=1,depth=.12,rated_w=1.,cooling="passive")
-    reader=pcb.Chip("reader","nodus",(pcb.Pin("control","out",PLAYER_CONTROL),),
-                    source="nodus.studio.joystick_reader")
-    circuit=pcb.Machine(identity,[pcb.Board("reader",[reader])],
-                        [pcb.Connector("Game I/O","reader.control",kind="controller")])
-    case.parts.append(_box(f"{identity}.board",(-.14,y-.016,-.07),(.14,y-.013,.030),"fr4-laminate",
-                           role="circuit-board",pcb_machine=asdict(circuit),joystick_reader_board=True))
+    pads = (
+        pcb.Pin("pad_1", "in", GAMEPAD), pcb.Pin("pad_2", "in", GAMEPAD),
+        pcb.Pin("select", "state", pcb.Signal("i64", 1, 1, 120., "pad select")),
+    ) if wired_head else ()
+    reader = pcb.Chip("reader", "nodus", (*pads, pcb.Pin("control", "out", PLAYER_CONTROL)),
+                      source="nodus.studio.joystick_reader")
+    connectors = [pcb.Connector("Game I/O", "reader.control", kind="controller")]
+    if wired_head:
+        connectors.append(pcb.Connector("PAD", "reader.select", f"{identity}.knob_select", "panel-control"))
+    circuit = pcb.Machine(identity, [pcb.Board("reader", [reader])], connectors)
+    if wired_head:
+        from house_compute import _fit_case_board
+
+        _fit_case_board(case, circuit, f"{identity}.board", -.10, .091, joystick_reader_board=True)
+    else:
+        case.parts.append(_box(f"{identity}.board", (-.14,y-.016,-.07), (.14,y-.013,.030), "fr4-laminate",
+                               role="circuit-board", pcb_machine=asdict(circuit), joystick_reader_board=True))
     attrs={"control_pointer":f"{identity}.pointer_select","setting":"select","law_column":"select",
            "control_label":"PAD","control_role":"switch","control_positions":["Off","Pad 1","Pad 2"],
            "joystick_control":"pad_select"}

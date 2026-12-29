@@ -131,7 +131,7 @@ def minimum_rack_placements():
                   and not part.attributes.get("power_switch"))
     button.attributes["blank_ups_button"] = True
     equipment = ((UPS, supply), *_video_units(),
-                 (GAME_IO, game_io(wired_head=True)), (JOYSTICK, joystick_reader()),
+                 (GAME_IO, game_io(wired_head=True)), (JOYSTICK, joystick_reader(wired_head=True)),
                  (MAP_SERVER, map_server(graph_board=True)), (AUTOMATOR, controller))
     local = []
     for name, model in equipment:
