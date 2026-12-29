@@ -236,6 +236,10 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         data["panel_screens"] = [scope_screen(graph)]
     if not with_coop:
         records.extend(video_rack_link_records(graph))
+        for node in graph["nodes"]:
+            if kind := node.get("native_hand_lead"):
+                link = node["ribbon_route"]
+                records.append("map_wired_hand_lead " + " ".join(map(json.dumps, (kind, link["from"], link["to"]))))
         from blank_ups import export_board
         from rack_power import power_budget
 
@@ -369,7 +373,8 @@ def control_records(faceplates):
     lines = []
     _package_face_controls(faceplates, {}, {},
                            lambda *words: lines.append(" ".join(map(str, words))), lambda text: json.dumps(str(text)))
-    installed_controls = ('"creature_view"', '"power"', '"nodus.studio.phong.panel"', '"nodus.studio.video.matrix"')
+    installed_controls = ('"creature_view"', '"power"', '"nodus.studio.phong.panel"', '"nodus.studio.video.matrix"',
+                          '"nodus.studio.joystick_reader"')
     return [line for line in lines if any(firmware in line for firmware in installed_controls)]
 
 

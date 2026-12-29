@@ -33,7 +33,73 @@ CLOCK_ORDER=pcb.Signal("i64",3,1,120.,"HouseClockOrder")
 SEAT_SWITCH_BANK=pcb.Signal("bool",8,1,1.,"eight independent player seat switch contacts")
 
 
-def game_io(*, reserved_seats=4, public_seats=0, wired_head=False):
+def wired_game_io(automator):
+    """Fit the two ends of the native device and admitted-player links."""
+    from board_from_pcb import lay_out
+    from house_compute import _fit_case_board
+    from server_parts import fit_rj45
+
+    identity = "game-io"
+    case, (_, y), face = rack_chassis(identity, "Game I/O", "Wired first-person player controls.",
+                                    units=2, depth=.19, rated_w=5., cooling="passive")
+    jack = fit_rj45(case, name="head", label="WIRED INPUT", serves=False)
+    # The board layout serializes wide frame pins as CLK, DATA, STB.
+    device = pcb.Signal("i64", 1, 32, 120., "native keyboard, mouse, and pad sample")
+    ethernet = pcb.Signal("i64", 1, 1, 120., "frame")
+    mouse = pcb.Signal("i64", 8, 1, 120., "mouse sample and press counts")
+    wheel = pcb.Signal("f64", 1, 1, 120., "mouse wheel")
+    lens = pcb.Signal("f64", 5, 1, 120., "player lens adjustment")
+    inventory = pcb.Signal("i64", 4, 1, 120., "inventory order")
+    aim = pcb.Signal("i64", 1, 1, 60., "Walk / Collide aim")
+    reticle = pcb.Signal("i32", 1, 1, 60., "reticle RGBA")
+    head = pcb.Chip("head", "nodus", (
+        pcb.Pin("line", "in", ethernet), pcb.Pin("device_input", "out", device), pcb.Pin("device_wheel", "out", wheel),
+    ), source="tcp_byte_stream")
+    desk = pcb.Chip("aim", "nodus", (
+        pcb.Pin("ray", "in", aim), pcb.Pin("pointer", "out", reticle),
+        pcb.Pin("device_input", "in", device), pcb.Pin("player_input", "out", device),
+        pcb.Pin("device_wheel", "in", wheel), pcb.Pin("player_wheel", "out", wheel),
+    ), source="control_desk")
+    decoder = pcb.Chip("receiver", "nodus", (
+        pcb.Pin("input", "in", device), pcb.Pin("keyboard", "out", HELD_KEYS),
+        pcb.Pin("mouse", "out", mouse), pcb.Pin("pad_1", "out", GAMEPAD), pcb.Pin("pad_2", "out", GAMEPAD),
+    ), source="sdl_input")
+    controller = pcb.Chip("controllers", "nodus", (
+        pcb.Pin("keyboard", "in", HELD_KEYS), pcb.Pin("mouse", "in", mouse),
+        pcb.Pin("input_b", "in", PLAYER_CONTROL), pcb.Pin("wheel", "in", wheel),
+        pcb.Pin("control", "out", PLAYER_CONTROL), pcb.Pin("player_lens", "out", lens),
+        pcb.Pin("inventory_order", "out", inventory),
+    ), source="game_controller")
+    boards = [
+        pcb.Board("controllers", [head, decoder, controller], [
+            pcb.Trace("head.device_input", ("aim.device_input",)),
+            pcb.Trace("head.device_wheel", ("aim.device_wheel",)),
+            pcb.Trace("receiver.keyboard", ("controllers.keyboard",)),
+            pcb.Trace("receiver.mouse", ("controllers.mouse",)),
+        ]),
+        pcb.Board("aim", [desk], [
+            pcb.Trace("aim.player_input", ("receiver.input",)),
+            pcb.Trace("aim.player_wheel", ("controllers.wheel",)),
+        ]),
+    ]
+    leads = [
+        pcb.Ribbon("device", "controllers", "aim", 10, {"head.device_input": 2, "head.device_wheel": 5}, (1, 10)),
+        pcb.Ribbon("admitted", "aim", "controllers", 10, {"aim.player_input": 2, "aim.player_wheel": 5}, (1, 10)),
+    ]
+    design = pcb.Machine("wired-player-hand", boards, [
+        pcb.Connector("Wired input", "head.line", jack.identity, "rj45"),
+        pcb.Connector("Joystick Reader", "controllers.input_b", kind="controller"),
+    ], ribbons=leads)
+    io_job = lay_out(design, "controllers")
+    aim_job = lay_out(design, "aim")
+    _fit_case_board(case, design, f"{identity}.board", -.145, .105, job=io_job)
+    _fit_case_board(automator, design, f"{automator.identity}.aim_board", -.12, .105, job=aim_job)
+    case.parts.append(print_labels.decal(f"{identity}.legend", "GAME I/O", (-.155, y, face+.005),
+                                         (1, 0, 0), (0, 0, 1), .005, ink="pad-white"))
+    return case, design, {"controllers": io_job, "aim": aim_job}
+
+
+def game_io(*, reserved_seats=4, public_seats=0):
     from blueprint_machine import fiber_port
 
     for value in (reserved_seats, public_seats):
@@ -46,10 +112,8 @@ def game_io(*, reserved_seats=4, public_seats=0, wired_head=False):
     state=pcb.Signal("i64",1,1,1.,"game state record")
     # The player's two inputs: A is the keyboard (read by the chip) with the mouse handed in by the window;
     # B is the Joystick Reader. The chip adds them into one control frame for Walk / Collide.
-    mouse_sample = pcb.Signal("i64",8,1,120.,"mouse sample and press counts")
     controller=pcb.Chip("controllers","nodus",(
-        pcb.Pin("input_a","in",mouse_sample if wired_head else MOUSE_HAND),pcb.Pin("input_b","in",PLAYER_CONTROL),
-        *((pcb.Pin("keyboard","in",HELD_KEYS),) if wired_head else ()),
+        pcb.Pin("input_a","in",MOUSE_HAND),pcb.Pin("input_b","in",PLAYER_CONTROL),
         pcb.Pin("control","out",PLAYER_CONTROL),pcb.Pin("event","out",event),
         pcb.Pin("reserved_seats","state",SEAT_SWITCH_BANK),
         pcb.Pin("public_seats","state",SEAT_SWITCH_BANK),
@@ -75,28 +139,11 @@ def game_io(*, reserved_seats=4, public_seats=0, wired_head=False):
         pcb.Pin("world_time","out",CLOCK_ORDER),
         pcb.Pin("turn_state","out",TURN_STATUS),
     ),source="game_platformer")
-    chips = [controller,dispatch,platformer]
-    traces = [pcb.Trace("controllers.event",("actions.event",))]
-    if wired_head:
-        import server_parts
-        jack = server_parts.fit_rj45(case, name="head", label="WIRED INPUT", serves=False)
-        dump = pcb.Signal("i64",32,1,120.,"native keyboard, mouse, and pad sample")
-        ethernet = pcb.Signal("i64",1,1,120.,"frame")
-        chips.extend((
-            pcb.Chip("head","nodus",(pcb.Pin("line","in",ethernet),pcb.Pin("input","out",dump)),
-                     source="tcp_byte_stream"),
-            pcb.Chip("receiver","nodus",(pcb.Pin("input","in",dump),pcb.Pin("keyboard","out",HELD_KEYS),
-                pcb.Pin("mouse","out",mouse_sample),pcb.Pin("pad_1","out",GAMEPAD),
-                pcb.Pin("pad_2","out",GAMEPAD)),source="sdl_input"),
-        ))
-        traces.extend((pcb.Trace("head.input",("receiver.input",)),
-                       pcb.Trace("receiver.keyboard",("controllers.keyboard",)),
-                       pcb.Trace("receiver.mouse",("controllers.input_a",))))
-    circuit=pcb.Machine(identity,[pcb.Board("controllers",chips,traces),
+    circuit=pcb.Machine(identity,[pcb.Board("controllers",[controller,dispatch,platformer],
+                                          [pcb.Trace("controllers.event",("actions.event",))]),
                                  pcb.Board("memory",[save],[]),
                                  pcb.Board("ai-receiver",[receiver])],
-                        [pcb.Connector("Wired input","head.line",jack.identity,"rj45") if wired_head else
-                         pcb.Connector("Keyboard / mouse","controllers.input_a",kind="controller"),
+                        [pcb.Connector("Keyboard / mouse","controllers.input_a",kind="controller"),
                          pcb.Connector("Joystick Reader","controllers.input_b",kind="controller"),
                          pcb.Connector("Reserved seats","controllers.reserved_seats",
                                        f"{identity}.reserved_seats.window_top", "panel-control"),
@@ -238,19 +285,30 @@ def pirate_radio_rack():
                                   aux_loads={"antenna_driver":0,"linear_amp":0})
 
 
-def joystick_reader():
+def joystick_reader(*, wired_head=False):
     """A 1U reader: its chip reads the gamepads itself; the selector picks which one it passes on."""
     import lab_instrument as lab
 
     identity="joystick-reader"
     case,(_,y),face=rack_chassis(identity,"Joystick Reader","Reads the gamepads; the selector picks one.",
                                 units=1,depth=.12,rated_w=1.,cooling="passive")
-    reader=pcb.Chip("reader","nodus",(pcb.Pin("control","out",PLAYER_CONTROL),),
-                    source="nodus.studio.joystick_reader")
-    circuit=pcb.Machine(identity,[pcb.Board("reader",[reader])],
-                        [pcb.Connector("Game I/O","reader.control",kind="controller")])
-    case.parts.append(_box(f"{identity}.board",(-.14,y-.016,-.07),(.14,y-.013,.030),"fr4-laminate",
-                           role="circuit-board",pcb_machine=asdict(circuit),joystick_reader_board=True))
+    pads = (
+        pcb.Pin("pad_1", "in", GAMEPAD), pcb.Pin("pad_2", "in", GAMEPAD),
+        pcb.Pin("select", "state", pcb.Signal("i64", 1, 1, 120., "pad select")),
+    ) if wired_head else ()
+    reader = pcb.Chip("reader", "nodus", (*pads, pcb.Pin("control", "out", PLAYER_CONTROL)),
+                      source="nodus.studio.joystick_reader")
+    connectors = [pcb.Connector("Game I/O", "reader.control", kind="controller")]
+    if wired_head:
+        connectors.append(pcb.Connector("PAD", "reader.select", f"{identity}.knob_select", "panel-control"))
+    circuit = pcb.Machine(identity, [pcb.Board("reader", [reader])], connectors)
+    if wired_head:
+        from house_compute import _fit_case_board
+
+        _fit_case_board(case, circuit, f"{identity}.board", -.10, .091, joystick_reader_board=True)
+    else:
+        case.parts.append(_box(f"{identity}.board", (-.14,y-.016,-.07), (.14,y-.013,.030), "fr4-laminate",
+                               role="circuit-board", pcb_machine=asdict(circuit), joystick_reader_board=True))
     attrs={"control_pointer":f"{identity}.pointer_select","setting":"select","law_column":"select",
            "control_label":"PAD","control_role":"switch","control_positions":["Off","Pad 1","Pad 2"],
            "joystick_control":"pad_select"}

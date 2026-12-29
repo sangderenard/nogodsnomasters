@@ -329,8 +329,7 @@ def minimum_rack_placements():
     """The installed machines behind the service cabinet doors in Blank."""
     from automator_parts import automator
     from crt_bench import stack_chain
-    from game_io_parts import game_io, joystick_reader
-    from house_compute import _fit_case_board
+    from game_io_parts import joystick_reader, wired_game_io
     from house_resident import map_server
     from light_table_scene import Placement, compose
     from rack_parts import equipment_rack, slot
@@ -344,16 +343,9 @@ def minimum_rack_placements():
     yield Placement(f"{rack_name}/Frame", frame, origin)
     unit = 0
     # Fit separate rear outputs for the UPS, Phong, Video, Joystick Reader
-    # and Map Server installed below.
+    # and Map Server installed below, plus the routed hand ribbons to Game I/O.
     controller = automator(outputs=5, remote_panel=True)
-    import pcb
-
-    aim = pcb.Signal("i64", 1, 1, 60., "Walk / Collide aim")
-    reticle = pcb.Signal("i32", 1, 1, 60., "reticle RGBA")
-    decoder = pcb.Chip("aim", "nodus", (pcb.Pin("ray", "in", aim), pcb.Pin("pointer", "out", reticle)),
-                       source="control_desk")
-    _fit_case_board(controller, pcb.Machine("automator_aim", [pcb.Board("aim", [decoder])]),
-                    "automator.aim_board", -.12, .105)
+    io, hand_design, hand_jobs = wired_game_io(controller)
     supply = ups(UPS_MODEL, equipment_cards=True)
     button = next(part for part in supply.parts if part.part_role == "control-button"
                   and part.attributes.get("control_role") == "power"
@@ -361,7 +353,7 @@ def minimum_rack_placements():
                   and not part.attributes.get("power_switch"))
     button.attributes["blank_ups_button"] = True
     equipment = ((UPS, supply), *_video_units(),
-                 (GAME_IO, game_io(wired_head=True)), (JOYSTICK, joystick_reader()),
+                 (GAME_IO, io), (JOYSTICK, joystick_reader(wired_head=True)),
                  (MAP_SERVER, map_server(graph_board=True)), (AUTOMATOR, controller))
     local = []
     for name, model in equipment:
@@ -379,8 +371,84 @@ def minimum_rack_placements():
     fitted = [Placement(placement.name, placement.machine,
                         tuple(base + offset for base, offset in zip(origin, placement.at_m, strict=True)))
               for placement in local]
+    hand = _hand_ribbons(fitted, hand_design, hand_jobs)
     yield from fitted
+    yield hand
     yield _video_rack_cords(fitted)
+
+
+def _hand_ribbons(fitted, design, jobs):
+    """Mate the routed device and admitted-sample ribbons through the rack rear."""
+    import numpy as np
+    import connector_bin
+    from light_table_scene import Placement
+
+    owners = {p.name: p for p in fitted}
+    cases = {
+        "controllers": (owners[GAME_IO], "game-io.board"),
+        "aim": (owners[AUTOMATOR], "automator.aim_board"),
+    }
+    harness = _machine(f"{VIDEO_RACK}/hand-leads", "Automator hand leads", "Device and admitted input.")
+    for number, link in enumerate(design.ribbons, 1):
+        ref = f"J{number}"
+        ends = []
+        pin_maps = []
+        for board in (link.a, link.b):
+            placement, part = cases[board]
+            pins = {pin: net for net, contacts in jobs[board].design.nets.items()
+                    for component, pin in contacts if component == ref}
+            pin_maps.append(pins)
+            connector = next(p for p in placement.machine.parts if p.identity == f"{part}.{ref}")
+            rear = next(p for p in placement.machine.parts if p.attributes.get("hull") == "back-panel")
+            basis = np.asarray(connector.attributes["box_axes"])
+            mouth = np.asarray(connector.position) + connector.half_extent_m[2] * basis[2]
+            # Slots are to the left of the rear power entry, one per ribbon.
+            slot_x = -.156 + (number - 1) * .042
+            lift = .007
+            slot_y = mouth[1] + lift
+            _hand_ribbon_slot(rear, slot_x, slot_y, link.pins)
+            rear_z = rear.position[2] - rear.half_extent_m[2]
+            throat = np.array((slot_x, slot_y, rear_z))
+            ends.append((placement, connector, basis, mouth, throat))
+        if pin_maps[0] != pin_maps[1]:
+            raise ValueError(f"{link.name} ribbon has different conductor maps at its fitted ends")
+        origin_a, origin_b = (np.asarray(end[0].at_m) for end in ends)
+        a, b = (ends[i][3] + origin for i, origin in enumerate((origin_a, origin_b)))
+        slot_a, slot_b = (ends[i][4] + origin for i, origin in enumerate((origin_a, origin_b)))
+        outside = min(slot_a[2], slot_b[2]) - .028 - .012 * number
+        inside_a = slot_a + (0., 0., .013)
+        inside_b = slot_b + (0., 0., .013)
+        rear_a, rear_b = slot_a.copy(), slot_b.copy()
+        rear_a[2] = rear_b[2] = outside
+        parts = connector_bin.ribbon_cable(link.name, a, b, ends[0][2][0], pins=link.pins, lift=lift,
+                                           via=(inside_a, rear_a, rear_b, inside_b),
+                                           end_axes=(ends[0][2], ends[1][2]))
+        sockets = []
+        for plug, (placement, jack, _, _, _) in zip(parts[:2], ends, strict=True):
+            endpoint = f"{placement.name}/{jack.identity}"
+            plug.attributes["connected_to"] = endpoint
+            sockets.append(endpoint)
+        parts[-1].attributes["ribbon_route"] = {"from": sockets[0], "to": sockets[1],
+                                               "pins": link.pins, "conductors": pin_maps[0]}
+        parts[-1].attributes["native_hand_lead"] = link.name
+        harness.parts.extend(parts)
+    return Placement(harness.identity, harness, (0., 0., 0.))
+
+
+def _hand_ribbon_slot(panel, x, y, pins):
+    """Cut the rear panel where the fitted ribbon passes through it."""
+    hx, hy, hz = panel.half_extent_m
+    cx, cy, _ = panel.position
+    dx, dy = x - cx, y - cy
+    half_width, half_height = .000635 * pins + .002, .0018
+    if abs(dx) + half_width >= hx or abs(dy) + half_height >= hy:
+        raise ValueError(f"Hand ribbon slot exceeds {panel.identity}")
+    panel.attributes.update(shape="panel", keyed_axis=[0., 0., 1.], keyed_u=[1., 0., 0.],
+                            panel_corners_m=[(-hx, -hy, 0.), (hx, -hy, 0.), (hx, hy, 0.), (-hx, hy, 0.)],
+                            panel_thickness_m=2 * hz)
+    holes = panel.attributes.setdefault("panel_holes_m", [])
+    holes.append([(dx + sx * half_width, dy + sy * half_height, 0.)
+                  for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
 
 
 def _video_rack_cords(fitted):
