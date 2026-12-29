@@ -69,11 +69,13 @@ def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="
     circuit = pcb.Machine(name, [pcb.Board("main", [chip,*extensions], traces, rules=rules)], [
         *[pcb.Connector(pin,f"native.{pin}",f"{name}.{pin}","lc-duplex") for pin, _, _ in ports],
         *[pcb.Connector(pin,f"native.{pin}",part,"panel-control") for pin, part in panel]])
-    machine.parts.append(_box(f"{name}.main", (-.145,y-.022,back+.027), (.145,y-.019,.055),
-                             "fr4-laminate", role="circuit-board", pcb_machine=asdict(circuit)))
+    board = _box(f"{name}.main", (-.145,y-.022,back+.027), (.145,y-.019,.055),
+                 "fr4-laminate", role="circuit-board", pcb_machine=asdict(circuit))
+    machine.parts.append(board)
     pitch = min(.035, .30/max(1, len(ports)-1))
     for index, (pin, _, endpoint) in enumerate(ports):
         fiber_port(machine, pin, (-.15+pitch*index,y,back), (0,0,-1), endpoint)
+    return board
 
 
 def _resident_board(machine, tool, ports, *, kind="nodus", state=()):
@@ -388,7 +390,7 @@ def geometry_filter(*, with_los_selector=False, serviceable=False):
         inputs.append(("sampled_visibility", selector[0].identity))
         descriptions.append("direct and one-bounce visibility detent")
     back = next(part for part in geometry.parts if part.attributes.get("hull") == "back-panel")
-    _view_board(geometry, "nodus.studio.geometry.filter", (("bounds","in","filter_bounds"),
+    board = _view_board(geometry, "nodus.studio.geometry.filter", (("bounds","in","filter_bounds"),
                 ("pose","in","filter_pose"),("view","in","filter_view"),("plan","out","filter_plan"),
                 ("override","out","filter_override"),
                 ("group_mask","in","filter_groups"),("shadow_views","in","filter_shadow_views"),
@@ -398,6 +400,8 @@ def geometry_filter(*, with_los_selector=False, serviceable=False):
                 signals={f"{service}_updates":REGION_SNAPSHOT for service in SERVICES},
                 settings=tuple(pcb.Pin(name,"state",pcb.Signal("i64",1,1,60.,description))
                                for (name,_),description in zip(inputs,descriptions,strict=True)))
+    if with_los_selector:
+        board.attributes["workbench_order_board"] = "main"
     return geometry
 
 

@@ -273,6 +273,39 @@ def test_routed_workbench_revisions_make_distinct_boards_on_the_same_rack():
     assert resistor_reel.count == 0
 
 
+def test_geometry_filter_order_queues_the_authored_front_and_main_boards(tmp_path):
+    import json
+
+    from server_os import PanelJobController
+    from server_parts import export_panel_order_board
+    from workbench import panel_orders_directory
+
+    rack = fabricator_rack(cabled=False).build_graph()
+    card = export_panel_order_board(rack["nodes"], tmp_path)
+    manifests = json.loads((tmp_path / card["manifest"]).read_bytes())
+    controller = PanelJobController(tmp_path, manifests)
+
+    assert controller.submit("geometry-filter-los").startswith("2 PCB jobs queued")
+    order, = panel_orders_directory(tmp_path).iterdir()
+    saved = json.loads((order / "order.json").read_bytes())
+    assert saved["machine"] == "geometry-filter-los"
+    assert len(saved["boards"]) == 2
+    assert any("geometry-filter-front" in board["name"] for board in saved["boards"])
+    assert any("geometry-filter-main" in board["name"] for board in saved["boards"])
+    assert (order / "sheet" / "jobs.json").is_file()
+    assert controller.submit("geometry-filter-los").startswith("2 PCB jobs queued")
+    assert len(controller.server.spooler.jobs) == 2
+    jobs = controller.server.spooler.jobs
+    for _ in range(10000):
+        controller.server.tick()
+        if all(job.state in {"done", "failed"} for job in jobs):
+            break
+    assert [job.state for job in jobs] == ["done", "done"], controller.status()
+    assert controller.advance(0) == 2
+    outputs = json.loads((order.parent.parent / "fabricator-outputs.json").read_bytes())
+    assert {item["name"] for item in outputs["items"]} == {board["name"] for board in saved["boards"]}
+
+
 def test_sketchbook_order_validates_both_boards_before_enqueuing(tmp_path):
     import json
     import numpy as np
