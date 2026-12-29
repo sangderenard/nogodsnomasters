@@ -403,8 +403,6 @@ def main():
     parser.add_argument("--text-only", action="store_true", help="Lay the text player map without a video head")
     parser.add_argument("--author-text-archetypes", action="store_true",
                         help="Publish the fitted machine definitions and write their revisions without laying a map")
-    parser.add_argument("--object-catalogue", type=Path, default=TEXT_CATALOGUE,
-                        help="Existing Machine Sim object library")
     parser.add_argument("--text-archetypes", type=Path, help="Pinned text-archetypes.json from the author step")
     parser.add_argument("--map-product", type=Path, help="Installed MapState product directory")
     parser.add_argument("--physics-scene", type=Path, help="Blank SDL with installed world physics DLL and ABI")
@@ -436,19 +434,19 @@ def main():
     args = parser.parse_args()
     if args.author_text_archetypes:
         if any((args.text_only, args.text_archetypes, args.coop_canvas, args.mount_canvas, args.studio_cabinet,
-                args.map_product, args.physics_scene)):
+                args.map_product, args.physics_scene, args.download_object_catalogue)):
             parser.error("Authoring is separate from laying a map")
-        pins = author_text_archetypes(args.object_catalogue, ledger_path=args.ledger)
+        pins = author_text_archetypes(args.object_catalogue or TEXT_CATALOGUE, ledger_path=args.ledger)
         args.output.mkdir(parents=True, exist_ok=True)
         (args.output / TEXT_PINS).write_text(json.dumps(pins, indent=2), encoding="utf-8")
         return
     if args.text_only:
-        if args.coop_canvas or args.mount_canvas or args.studio_cabinet:
+        if args.coop_canvas or args.mount_canvas or args.studio_cabinet or args.download_object_catalogue:
             parser.error("--text-only takes the fitted text cabinet alone")
         if not args.map_product or not args.physics_scene or not args.text_archetypes:
             parser.error("--text-only requires --map-product, --physics-scene and --text-archetypes")
         scene = export_text_map(args.output, map_product=args.map_product, physics_scene=args.physics_scene,
-                                object_catalogue=args.object_catalogue,
+                                object_catalogue=args.object_catalogue or TEXT_CATALOGUE,
                                 revisions=json.loads(args.text_archetypes.read_text(encoding="utf-8")))
         subprocess.run([str(args.builder.resolve()), str(scene), str(scene.parent), str(args.library.resolve()),
                         str(scene.parent / "true-blank.canvas"), "--blank-map"], check=True)
