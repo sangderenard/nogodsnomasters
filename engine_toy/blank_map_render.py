@@ -367,7 +367,8 @@ def control_records(faceplates):
     lines = []
     _package_face_controls(faceplates, {}, {},
                            lambda *words: lines.append(" ".join(map(str, words))), lambda text: json.dumps(str(text)))
-    installed_controls = ('"creature_view"', '"power"', '"nodus.studio.phong.panel"', '"nodus.studio.video.matrix"')
+    installed_controls = ('"creature_view"', '"power"', '"nodus.studio.phong.panel"', '"nodus.studio.video.matrix"',
+                          '"nodus.studio.joystick_reader"')
     return [line for line in lines if any(firmware in line for firmware in installed_controls)]
 
 
