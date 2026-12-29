@@ -126,7 +126,8 @@ def ups_machine(mesh) -> Machine:
             Pin("line", "in", MAINS), Pin("relays", "in", RELAYS), Pin("inverter_v", "in", VRMS),
             Pin("tripped", "in", FLAG), Pin("charge_w", "in", WATTS), Pin("dc_draw_a", "in", AMPS),
             Pin("bus_v", "in", VOLTS),
-            Pin("out", "out", MAINS), Pin("pass_through", "out", MAINS), Pin("filtered_v", "out", VRMS),
+            Pin("out", "out", MAINS), Pin("pass_through", "out", MAINS), Pin("inlet_v", "out", VRMS),
+            Pin("filtered_v", "out", VRMS),
             Pin("out_v", "out", VRMS), Pin("line_a", "out", AMPS), Pin("load_w", "state", WATTS),
             Pin("line_draw_w", "out", WATTS)),
             source="ups_circuit.ac_path (the AC network, read off the mesh's components)",
@@ -138,7 +139,8 @@ def ups_machine(mesh) -> Machine:
         py("breaker", "breaker", (Pin("line_a", "in", AMPS), Pin("tripped", "state", FLAG)),
            rating_a=bank.rating_a, trip_factor=ups_circuit.TRIP_FACTOR),
     ], [
-        Trace("ac_path.filtered_v", ("line_sense.filtered_v",)),
+        # Sense utility on the protected inlet before K1, including during battery operation.
+        Trace("ac_path.inlet_v", ("line_sense.filtered_v",)),
         Trace("ac_path.out_v", ("line_sense.out_v",)),
         Trace("ac_path.line_a", ("breaker.line_a",)),
     ])

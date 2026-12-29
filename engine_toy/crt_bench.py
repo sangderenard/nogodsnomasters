@@ -295,7 +295,7 @@ def route_rear_patch(recipe, moves):
 def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabled=True, setup=None,
                  cabinet=None, dressed=False, rack_style="enclosed", passage="patch-panel", floor_rows=(),
                  aux_strips=(), aux_loads=None, extras=None, keep_order=False, power_drop=None, binder=True,rear_draft=None,
-                 remote_wall=False, mau=True, ledger_path=None):
+                 remote_wall=False, mau=True, ledger_path=None, ring_fitted=()):
     """A rack: an equipment rack `units` tall with `rows` bottom up, each a
     list of (placement name, machine in its rack form): one full-width
     instrument, or two half-rack ones side by side. Each hangs on the front
@@ -402,8 +402,8 @@ def racked_bench(identity, label, note, units, rows, patches, *, beside=(), cabl
             u = top_u                          # the floor rows done: on to the rest
         tallest = 0
         for name, machine in row:
-            if office_store.ordered(identity, name, orders):
-                machine = office_store.prebuilt_dropin(machine)    # bought prebuilt: on the ring from the factory
+            if name in ring_fitted or office_store.ordered(identity, name, orders):
+                machine = office_store.prebuilt_dropin(machine)
             front = next(n for n in machine.build_graph()["nodes"]
                          if n.get("hull") == "front-panel" and n.get("rack"))
             at = np.asarray(rack.slot(u)) - np.asarray(front["rack"]["origin_m"])
@@ -622,9 +622,10 @@ def stack_chain(doc, names, rack_identity, mau_ports=None):
     ports = []
     for name in names:
         own = {n.get("stack_port"): n for n in doc["nodes"]
-               if n.get("placement") == name and n.get("stack_port") and n.get("prebuilt")}
-        if {"in", "out"} <= set(own):                 # a prebuilt unit: its own card and ports, in its own case
-            ports.append({end: (np.asarray(own[end]["reference_position"], np.float64) + np.array((-0.0080, 0.0, 0.0)),
+               if n.get("placement") == name and n.get("stack_port")}
+        if {"in", "out"} <= set(own):                 # the ports are fitted in the machine's case
+            face = -(cbin.IBM_DC["nose"] + .5 * cbin.IBM_DC["body"])
+            ports.append({end: (np.asarray(own[end]["reference_position"], np.float64) + np.array((face, 0.0, 0.0)),
                                 np.array((-1.0, 0.0, 0.0))) for end in ("in", "out")})
             continue
         lo, hi = machine_box(doc, name)

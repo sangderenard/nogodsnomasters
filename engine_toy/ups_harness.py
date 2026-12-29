@@ -100,12 +100,19 @@ def fit(m, ident, room):
     gland = next(p for p in m.parts if p.part_role == "cable-gland")
     protect = next((p for p in m.parts if p.identity.endswith((".input_breaker", ".input_fuse"))), gland)
     g_at, p_at = _terminal(gland), _terminal(protect)
+    rocker = next((part for part in m.parts if part.attributes.get("power_switch")), None)
     sigs = ("L", "N", "PE")
     for k, s in enumerate(sigs):
         d = 0.0016 * (k - 1)
         # the cord to the protection: line only (neutral and earth go straight on to the conditioner)
         if s == "L":
-            parts.append(_run(f"{ident}.wire_cord_breaker_{s}", g_at, p_at, lane - 0.006, "ac", COLOURS[s], d))
+            upstream = g_at
+            if rocker is not None:
+                r_at = _terminal(rocker)
+                feed = r_at + np.array((-.003, 0., 0.))
+                upstream = r_at + np.array((.003, 0., 0.))
+                parts.append(_run(f"{ident}.wire_cord_rocker_{s}", g_at, feed, lane - .009, "ac", COLOURS[s], d))
+            parts.append(_run(f"{ident}.wire_cord_breaker_{s}", upstream, p_at, lane - .006, "ac", COLOURS[s], d))
             src = p_at
         else:
             src = g_at

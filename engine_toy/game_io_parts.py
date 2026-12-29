@@ -33,7 +33,7 @@ CLOCK_ORDER=pcb.Signal("i64",3,1,120.,"HouseClockOrder")
 SEAT_SWITCH_BANK=pcb.Signal("bool",8,1,1.,"eight independent player seat switch contacts")
 
 
-def game_io(*, reserved_seats=4, public_seats=0):
+def game_io(*, reserved_seats=4, public_seats=0, wired_head=False):
     from blueprint_machine import fiber_port
 
     for value in (reserved_seats, public_seats):
@@ -46,8 +46,10 @@ def game_io(*, reserved_seats=4, public_seats=0):
     state=pcb.Signal("i64",1,1,1.,"game state record")
     # The player's two inputs: A is the keyboard (read by the chip) with the mouse handed in by the window;
     # B is the Joystick Reader. The chip adds them into one control frame for Walk / Collide.
+    mouse_sample = pcb.Signal("i64",8,1,120.,"mouse sample and press counts")
     controller=pcb.Chip("controllers","nodus",(
-        pcb.Pin("input_a","in",MOUSE_HAND),pcb.Pin("input_b","in",PLAYER_CONTROL),
+        pcb.Pin("input_a","in",mouse_sample if wired_head else MOUSE_HAND),pcb.Pin("input_b","in",PLAYER_CONTROL),
+        *((pcb.Pin("keyboard","in",HELD_KEYS),) if wired_head else ()),
         pcb.Pin("control","out",PLAYER_CONTROL),pcb.Pin("event","out",event),
         pcb.Pin("reserved_seats","state",SEAT_SWITCH_BANK),
         pcb.Pin("public_seats","state",SEAT_SWITCH_BANK),
@@ -73,11 +75,28 @@ def game_io(*, reserved_seats=4, public_seats=0):
         pcb.Pin("world_time","out",CLOCK_ORDER),
         pcb.Pin("turn_state","out",TURN_STATUS),
     ),source="game_platformer")
-    circuit=pcb.Machine(identity,[pcb.Board("controllers",[controller,dispatch,platformer],
-                                          [pcb.Trace("controllers.event",("actions.event",))]),
+    chips = [controller,dispatch,platformer]
+    traces = [pcb.Trace("controllers.event",("actions.event",))]
+    if wired_head:
+        import server_parts
+        jack = server_parts.fit_rj45(case, name="head", label="WIRED INPUT", serves=False)
+        dump = pcb.Signal("i64",32,1,120.,"native keyboard, mouse, and pad sample")
+        ethernet = pcb.Signal("i64",1,1,120.,"frame")
+        chips.extend((
+            pcb.Chip("head","nodus",(pcb.Pin("line","in",ethernet),pcb.Pin("input","out",dump)),
+                     source="tcp_byte_stream"),
+            pcb.Chip("receiver","nodus",(pcb.Pin("input","in",dump),pcb.Pin("keyboard","out",HELD_KEYS),
+                pcb.Pin("mouse","out",mouse_sample),pcb.Pin("pad_1","out",GAMEPAD),
+                pcb.Pin("pad_2","out",GAMEPAD)),source="sdl_input"),
+        ))
+        traces.extend((pcb.Trace("head.input",("receiver.input",)),
+                       pcb.Trace("receiver.keyboard",("controllers.keyboard",)),
+                       pcb.Trace("receiver.mouse",("controllers.input_a",))))
+    circuit=pcb.Machine(identity,[pcb.Board("controllers",chips,traces),
                                  pcb.Board("memory",[save],[]),
                                  pcb.Board("ai-receiver",[receiver])],
-                        [pcb.Connector("Keyboard / mouse","controllers.input_a",kind="controller"),
+                        [pcb.Connector("Wired input","head.line",jack.identity,"rj45") if wired_head else
+                         pcb.Connector("Keyboard / mouse","controllers.input_a",kind="controller"),
                          pcb.Connector("Joystick Reader","controllers.input_b",kind="controller"),
                          pcb.Connector("Reserved seats","controllers.reserved_seats",
                                        f"{identity}.reserved_seats.window_top", "panel-control"),
