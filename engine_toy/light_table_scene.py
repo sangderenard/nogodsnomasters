@@ -170,6 +170,14 @@ def compose(placements, wires=()) -> dict:
                 n["connected_to"] = f"{pl.name}/{target}"
             if "terminal" in n and isinstance(n["terminal"], str) and n["terminal"] in rename:
                 n["terminal"] = rename[n["terminal"]]
+            # A joint's parent names a part of the same composite: either its full identity there or one relative to
+            # the node's own placement inside it (part_motion's two forms). Nested, it becomes the full new identity.
+            if isinstance(n.get("joint"), dict) and isinstance(under := n["joint"].get("parent"), str):
+                inner = f"{n['placement']}/{under}" if n.get("placement") else None
+                if under in rename:
+                    n["joint"]["parent"] = rename[under]
+                elif inner in rename:
+                    n["joint"]["parent"] = rename[inner]
             if harness := n.get("rear_harness"):
                 harness["lead"] = f"{pl.name}/{harness['lead']}"
                 for key in ("plates","revised"):
