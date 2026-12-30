@@ -39,6 +39,15 @@ and `stance()` read it, and `dynamics()` stands it up on the solved righting. Jo
 `Composition` is what it is made of: bone thickness, fat, skin, air and each one's density, laid out by how deep a point is
 and how surrounded; `remake(fat=.4)` changes it, and `field=` takes any density of your own.
 
+## Creature maker
+
+`python -m creature.maker` opens one page: a person, dog, horse, cat, elephant, hen, lizard, frog or theropod, smooth-skinned
+over its bones. Drag joints, tap or drop a resting pose, change any part's length and thickness and what the flesh is made
+of, look inside, and see the weight, the centre of mass and what it rests on as you go. It saves a glTF that holds the pose
+and the composition; `anybody.load` reads both, weighing the body unfolded, as it was skinned.
+
+`maker/plans.js` is the animals and their poses, `solve.js` the skin, tissues and stance, `page.html` the hands on it.
+
 ## Kinetics
 
 A pose is requested, never assigned: each drive makes at most its motor's torque at its present speed. The state

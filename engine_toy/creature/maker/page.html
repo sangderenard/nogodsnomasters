@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Creature maker</title>
+<meta name="claude:search" content="A 3D creature maker. Pick a common vertebrate, from a person or a dog to a horse, hen, frog or theropod, drag its joints into a resting pose, and change its size, limb thickness, bone, fat and density. It weighs the body live and shows its centre of mass and whether it would tip over. Bone-white animals on a deep green museum ground; a posing and rigging tool that saves glTF for Blender.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@400;500;700&display=swap">
+<style>
+:root{--deep:#0d3b3a;--mid:#14504d;--line:#2c6f6a;--bone:#f3e7cf;--soft:#b9d2c8;--hot:#ff6a3d}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;color-scheme:dark;background:var(--deep);color:var(--bone);font:16px/1.45 Gabarito,"Trebuchet MS",sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 348px;overflow:hidden}
+header{grid-column:1/-1;display:flex;gap:6px 18px;align-items:center;padding:10px 16px;flex-wrap:wrap}
+h1{font-size:26px;line-height:1.05;margin:0;font-weight:700}h2{font-size:17px;margin:22px 0 8px;font-weight:700}h2:first-child{margin-top:0}
+.row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin}.row>*{flex:none}
+button{font:inherit;color:inherit;background:none;border:1.5px solid var(--line);border-radius:999px;min-height:44px;padding:0 15px;cursor:pointer}
+button:hover{border-color:var(--bone)}button[aria-pressed=true],button.go{background:var(--bone);color:var(--deep);border-color:var(--bone);font-weight:500}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+main{position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 38%,#24706a,#14504d 45%,#0d3b3a 85%)}
+main canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#over{cursor:grab}
+#tools{position:absolute;left:16px;bottom:14px;display:flex;gap:6px;flex-wrap:wrap;right:16px}#tools button{background:#0d3b3acc}#tools button[aria-pressed=true],#tools .go{background:var(--bone)}
+#verdict{position:absolute;left:18px;top:8px;margin:0;pointer-events:none;max-width:22em}#verdict b{display:block;font-size:34px;line-height:1.05;font-weight:700}#verdict span{color:var(--soft)}
+#hint{position:absolute;right:18px;top:12px;color:var(--soft);font-size:14px;pointer-events:none;text-align:right;max-width:15em;margin:0}
+aside{overflow-y:auto;padding:18px 16px 28px;background:var(--mid)}
+label{display:grid;grid-template-columns:1fr auto;align-items:center;min-height:44px;font-size:15px}label output{color:var(--soft)}
+input[type=range]{grid-column:1/-1;width:100%;height:24px;margin:0;accent-color:var(--hot)}
+select{font:inherit;color:var(--bone);background:var(--deep);border:1.5px solid var(--line);border-radius:10px;min-height:44px;width:100%;padding:0 10px}
+dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:0}dt{color:var(--soft)}dd{margin:0;font-weight:500;text-align:right}
+#mix{display:flex;height:26px;border-radius:6px;overflow:hidden;margin:12px 0 6px}#mix i{display:block}
+#key{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:14px}#key span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;background:var(--c)}
+#say{min-height:1.4em;color:var(--soft);font-size:14px;margin:8px 0 0}
+#drag{position:fixed;pointer-events:none;background:var(--hot);color:#23110a;padding:8px 14px;border-radius:999px;transform:translate(-50%,-130%);z-index:3;font-weight:500}
+@media(max-width:1020px){#hint{display:none}}
+@media(max-width:760px){body{grid-template:auto minmax(0,56%) minmax(0,1fr)/minmax(0,1fr)}h1{font-size:21px}header{padding:8px 12px}#verdict b{font-size:25px}#tools{left:10px;right:10px;flex-wrap:nowrap;overflow-x:auto;bottom:8px}#tools button{flex:none}}
+</style></head><body>
+<header><h1>Creature maker</h1><div class="row" id="plans" role="group" aria-label="Animal"></div></header>
+<main><canvas id="view"></canvas><canvas id="over" aria-label="The creature. Drag a joint to pose it, drag elsewhere to look round it."></canvas>
+<p id="verdict" aria-live="polite"><b></b><span></span></p><p id="hint">Drag a joint to pose it. Drag beside it to look round. Scroll or pinch to come closer.</p>
+<div id="tools"><button id="settle" class="go">Let it settle</button><button id="mirror" aria-pressed="true">Both sides alike</button><button id="undo">Undo</button><button id="redo">Redo</button></div></main>
+<aside><h2>Resting pose</h2><div id="poses" style="display:flex;flex-wrap:wrap;gap:6px"></div><p id="say">Tap a pose, or drag it onto the creature.</p>
+<h2>What it weighs</h2><dl id="facts"></dl><div id="mix" aria-hidden="true"></div><div id="key"></div>
+<h2>Look inside</h2><select id="look" aria-label="What to show"><option value="hide">Skin</option><option value="tissue">Tissues, cut open</option><option value="depth">How deep</option><option value="surrounded">How surrounded</option><option value="density">Density</option></select>
+<h2>Shape</h2><select id="bone" aria-label="Part to shape"></select><div id="shape"></div>
+<h2>Made of</h2><div id="made"></div>
+<h2>Keep it</h2><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="save" class="go">Save for Blender (.glb)</button><button id="fresh">Start this animal again</button></div><p id="kept" style="color:var(--soft);font-size:14px"></p></aside>
+<script>/*PLANS*/</script><script>/*SOLVE*/</script>
+<script>{
+const $ = id => document.getElementById(id), HIDES = { Person: [.86, .66, .53], Dog: [.80, .60, .38], Horse: [.62, .40, .27], Cat: [.90, .66, .42], Elephant: [.68, .67, .66], Hen: [.94, .86, .74], Lizard: [.66, .76, .42], Frog: [.50, .74, .38], Theropod: [.76, .58, .44] };
+const INKS = [[.96, .92, .80], [.80, .26, .22], [.98, .80, .36], [.92, .62, .50], [.47, .74, .90]], css = c => `rgb(${c.map(v => Math.round(v*255))})`;
+let state = { plan: "Dog", shape: { size: 1, bones: {} }, made: { ...MADE }, pose: { root: null, turns: {} }, look: "hide", mirror: true, picked: "Neck" };
+const made_for = n => ({ ...MADE, ...PLANS[n].made });
+let past = [], next = [], bones, body, weight, world, P, N, tris, stand, centre, cam = { yaw: .85, high: .2, away: 1 }, grabbed = null, shifted = null;
+const copy = v => JSON.parse(JSON.stringify(v)), pose = () => ({ root: state.pose.root || bones[0].head, turns: bones.map(b => state.pose.turns[b.name] || Q.one) });
+const mark = () => { past.push(copy(state)); if (past.length > 80) past.shift(); next = []; };
+
+// ---- the drawing
+const gl = $("view").getContext("webgl", { antialias: true, alpha: true, premultipliedAlpha: false });
+const shader = (type, text) => { const s = gl.createShader(type); gl.shaderSource(s, text); gl.compileShader(s); return s; };
+const make = (v, f) => { const p = gl.createProgram(); gl.attachShader(p, shader(gl.VERTEX_SHADER, v)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, "precision highp float;"+f)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.error(gl.getProgramInfoLog(p)); return p; };
+const solid = gl && make("attribute vec3 p,n;uniform mat4 m;uniform vec4 flat_;varying vec3 w,q;void main(){q=p;w=n;vec3 a=p;if(flat_.w>0.){a.x+=(p.y-flat_.y)*.35;a.z-=(p.y-flat_.y)*.22;a.y=flat_.y;}gl_Position=m*vec4(a,1.);}",
+  "uniform vec4 c,flat_;uniform vec3 eye;varying vec3 w,q;void main(){if(flat_.w>0.){gl_FragColor=vec4(.02,.10,.10,.34);return;}vec3 n=normalize(w),v=normalize(eye-q);float l=max(dot(n,normalize(vec3(-.35,.85,.45))),0.),b=.5+.5*n.y,r=pow(1.-max(dot(n,v),0.),3.);vec3 k=c.rgb*(vec3(.30,.36,.38)*b+.14+vec3(.80,.74,.64)*l)+r*vec3(.30,.42,.40)*b;gl_FragColor=vec4(k,c.a);}");
+const dots = gl && make("attribute vec3 p,c;uniform mat4 m;uniform float s;varying vec3 k;void main(){k=c;gl_Position=m*vec4(p,1.);gl_PointSize=max(s/gl_Position.w,2.);}", "varying vec3 k;void main(){vec2 d=gl_PointCoord-.5;float r=dot(d,d);if(r>.25)discard;gl_FragColor=vec4(k*(1.12-1.5*r),1.);}");
+const buffers = gl && [0, 0, 0, 0, 0].map(() => gl.createBuffer()), wide = gl && gl.getExtension("OES_element_index_uint");
+const times = (a, b) => { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[4*i+j] += b[4*i+k]*a[4*k+j]; return o; };
+let sight, eye, axes, wideness, tallness;
+function aim() {
+  const o = $("over"), r = o.getBoundingClientRect(), dpr = Math.min(devicePixelRatio || 1, 2); wideness = r.width; tallness = r.height;
+  for (const c of [o, $("view")]) if (c.width !== Math.round(r.width*dpr) || c.height !== Math.round(r.height*dpr)) { c.width = Math.round(r.width*dpr); c.height = Math.round(r.height*dpr); }
+  const near = Math.min(1, r.width/r.height), D = 2.55*body.span*cam.away/Math.max(near, .5), at = cam.at, f = 1/Math.tan(.24), z = [Math.sin(cam.yaw)*Math.cos(cam.high), Math.sin(cam.high), Math.cos(cam.yaw)*Math.cos(cam.high)], x = V.unit(V.cross([0, 1, 0], z)), y = V.cross(z, x);
+  eye = V.add(at, V.mul(z, D)); axes = [x, y, z];
+  const n = D*.05, q = D*6, look = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -V.dot(x, eye), -V.dot(y, eye), -V.dot(z, eye), 1];
+  sight = times([f*r.height/r.width, 0, 0, 0, 0, f, 0, 0, 0, 0, (q+n)/(n-q), -1, 0, 0, 2*q*n/(n-q), 0], look);
+}
+const seen = p => { const w = sight[3]*p[0]+sight[7]*p[1]+sight[11]*p[2]+sight[15]; return [(.5+.5*(sight[0]*p[0]+sight[4]*p[1]+sight[8]*p[2]+sight[12])/w)*wideness, (.5-.5*(sight[1]*p[0]+sight[5]*p[1]+sight[9]*p[2]+sight[13])/w)*tallness, w]; };
+const feed = (k, data, prog, name) => { const a = gl.getAttribLocation(prog, name); gl.bindBuffer(gl.ARRAY_BUFFER, buffers[k]); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 0, 0); };
+const ramp = t => { const a = [[.16, .30, .55], [.20, .66, .62], [.97, .85, .40], [.98, .40, .22]], k = Math.min(2.999, Math.max(0, t*3)), i = Math.floor(k); return a[i].map((v, c) => v+(a[i+1][c]-v)*(k-i)); };
+/** Stand back far enough to see all of it, clear of the words above and the buttons below. */
+function frame() {
+  let a = [1e9, 1e9, 1e9], b = [-1e9, -1e9, -1e9]; for (let k = 0; k < P.length; k++) { a[k % 3] = Math.min(a[k % 3], P[k]); b[k % 3] = Math.max(b[k % 3], P[k]); }
+  cam.at = V.mul(V.add(a, b), .5); cam.away = 1;
+  for (let n = 0; n < 4; n++) {
+    aim(); let l = 1e9, r = -1e9, t = 1e9, u = -1e9; for (let k = 0; k < P.length; k += 21) { const s = seen([P[k], P[k+1], P[k+2]]); l = Math.min(l, s[0]); r = Math.max(r, s[0]); t = Math.min(t, s[1]); u = Math.max(u, s[1]); }
+    const D = V.len(V.sub(eye, cam.at)), px = 2*D*Math.tan(.24)/tallness, top = 74, low = 74;
+    cam.at = V.add(cam.at, V.add(V.mul(axes[0], ((l+r)/2-wideness/2)*px), V.mul(axes[1], ((top+tallness-low)/2-(t+u)/2)*px)));
+    cam.away *= Math.max((r-l)/(wideness*.84), (u-t)/(tallness-top-low));
+  }
+}
+function draw() {
+  aim();
+  if (gl) {
+    gl.viewport(0, 0, gl.canvas.width, gl.canvas.height); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST);
+    const u = (p, n) => gl.getUniformLocation(p, n), open = state.look !== "hide", low = stand.floor;
+    gl.useProgram(solid); feed(0, P, solid, "p"); feed(1, N, solid, "n"); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[2]); gl.uniformMatrix4fv(u(solid, "m"), false, sight); gl.uniform3fv(u(solid, "eye"), eye); gl.uniform4f(u(solid, "c"), ...HIDES[state.plan], 1);
+    gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.enable(gl.STENCIL_TEST);
+    gl.depthMask(false); gl.uniform4f(u(solid, "flat_"), 0, low, 0, 1); gl.depthFunc(gl.LESS); gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.STENCIL_TEST); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.drawElements(gl.TRIANGLES, tris.length, gl.UNSIGNED_INT, 0); gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.uniform4f(u(solid, "flat_"), 0, low, 0, 0);
+    if (!open) gl.drawElements(gl.TRIANGLES, tris.length, gl.UNSIGNED_INT, 0);
+    else {
+      const half = body.points.filter(q => q.p[0] < body.cell), at = new Float32Array(half.length*3), ink = new Float32Array(half.length*3), deep = body.points.reduce((m, q) => Math.max(m, q.depth), 0);
+      half.forEach((q, i) => { const w = q.w.reduce((s, [b, k]) => V.add(s, V.mul(carried(world, bones, b, q.p), k)), [0, 0, 0]), n = q.id; at.set(w, 3*i);
+        ink.set(state.look === "tissue" ? INKS[weight.kind[n]] : ramp(state.look === "depth" ? q.depth/deep : state.look === "surrounded" ? q.surrounded : (weight.density[n]-150)/1500), 3*i); });
+      gl.useProgram(dots); feed(3, at, dots, "p"); feed(4, ink, dots, "c"); gl.uniformMatrix4fv(u(dots, "m"), false, sight); gl.uniform1f(u(dots, "s"), Math.cbrt(body.each)*1.75*gl.canvas.height/Math.tan(.24)/2); gl.drawArrays(gl.POINTS, 0, half.length);
+    }
+  }
+  const o = $("over"), g = o.getContext("2d"), k = o.width/wideness, line = (pts, shut) => { g.beginPath(); pts.forEach((p, i) => g[i ? "lineTo" : "moveTo"](p[0], p[1])); if (shut) g.closePath(); };
+  g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, wideness, tallness);
+  const ok = stand.margin > 0, hot = "#ff6a3d", ground = stand.edge.map(([x, z]) => seen([x, stand.floor, z])), foot = seen([centre[0], stand.floor, centre[2]]), c = seen(centre);
+  line(ground, true); g.fillStyle = ok ? "#f3e7cf33" : "#ff6a3d55"; g.fill(); g.lineWidth = 2; g.strokeStyle = ok ? "#f3e7cfcc" : hot; g.stroke();
+  g.setLineDash([5, 5]); line([c, foot]); g.strokeStyle = hot; g.stroke(); g.setLineDash([]);
+  g.beginPath(); g.arc(foot[0], foot[1], 5, 0, 7); g.fillStyle = hot; g.fill();
+  g.beginPath(); g.arc(c[0], c[1], 11, 0, 7); g.fillStyle = "#fff"; g.fill(); g.strokeStyle = "#23110a"; g.stroke(); g.fillStyle = "#23110a"; for (const a of [0, Math.PI]) { g.beginPath(); g.moveTo(c[0], c[1]); g.arc(c[0], c[1], 11, a, a+Math.PI/2); g.fill(); }
+  for (const h of handles()) { const p = seen(h.at), on = grabbed?.h.key === h.key || bones[h.bone].stem === state.picked; g.beginPath(); g.arc(p[0], p[1], on ? 8 : 5.5, 0, 7); g.fillStyle = on ? hot : "#f3e7cfe6"; g.fill(); g.lineWidth = 1.5; g.strokeStyle = "#0d3b3a"; g.stroke(); }
+}
+
+// ---- handles: every bone's far end moves that bone; the first bone's near end moves the whole body over its feet
+const ends = b => bones.map((c, i) => i).filter(i => bones[i].parent === b);
+function handles() {
+  return [{ key: "body", bone: 0, at: world.places[0], whole: true }, ...bones.map((b, i) => ({ key: b.name, bone: i, at: carried(world, bones, i, b.tail) }))];
+}
+const trunk = i => !bones[i].side && ends(i).some(c => bones[c].side) || i === 0;
+function line_of(i) { const row = [i]; while (row.length < 3) { const p = bones[row[row.length-1]].parent; if (p < 0 || trunk(p) || trunk(i)) break; row.push(p); } return row; }
+const setTurn = (i, turn) => { const p = bones[i].parent; state.pose.turns[bones[i].name] = Q.unit(p < 0 ? turn : Q.mul(Q.back(world.turns[p]), turn)); };
+function reach(i, goal, row = line_of(i), rounds = 6) {
+  for (let r = 0; r < rounds; r++) for (const j of row) {
+    const from = world.places[j], now = carried(world, bones, i, bones[i].tail), a = V.sub(now, from), b = V.sub(goal, from);
+    if (V.len(a) < 1e-9 || V.len(b) < 1e-9) continue;
+    setTurn(j, Q.mul(Q.between(a, b), world.turns[j])); world = forward(bones, pose());
+  }
+}
+const alike = i => { const b = bones[i], o = b.side === "L" ? ".R" : ".L"; if (state.mirror && b.side) state.pose.turns[b.stem+o] = Q.mirror(state.pose.turns[b.name] || Q.one); };
+
+// ---- keeping everything in step
+function place() {
+  world = forward(bones, pose()); skinned(body, bones, world, P, N);
+  centre = weight.middles.reduce((s, m, i) => V.add(s, V.mul(carried(world, bones, i, m), weight.mass[i]/weight.total)), [0, 0, 0]);
+  let top = -1e9; for (let k = 1; k < P.length; k += 3) top = Math.max(top, P[k]);
+  let low = 1e9; for (let k = 1; k < P.length; k += 3) low = Math.min(low, P[k]);
+  stand = stance(P, centre, top-low); stand.tall = top-low;
+}
+/** Set it down on the ground at height 0. */
+function drop() { const r = pose().root; state.pose.root = V.sub(r, [0, stand.floor, 0]); place(); }
+const metres = v => Math.abs(v) < .01 ? (v*1000).toFixed(1)+" mm" : Math.abs(v) < 1 ? (v*100).toFixed(1)+" cm" : v.toFixed(2)+" m", heavy = k => k < 1 ? Math.round(k*1000)+" g" : k < 20 ? k.toFixed(2)+" kg" : k < 2000 ? Math.round(k)+" kg" : (k/1000).toFixed(2)+" tonnes";
+function tell() {
+  const ok = stand.margin > 0, small = stand.margin < .015*stand.tall;
+  $("verdict").firstChild.textContent = ok ? small ? "Just balanced" : "Balanced" : "Would tip over"; $("verdict").lastChild.textContent = ok ? `Its weight falls ${metres(stand.margin)} inside what it rests on.` : `Its weight falls ${metres(-stand.margin)} outside what it rests on.`;
+  const rows = [["Weight", heavy(weight.total)], ["Height as posed", metres(stand.tall)], ["Centre of mass, above ground", metres(centre[1]-stand.floor)], ["Overall density", Math.round(weight.total/(body.each*body.points.length))+" kg/m³"]];
+  $("facts").replaceChildren(...rows.flatMap(([a, b]) => { const t = document.createElement("dt"), d = document.createElement("dd"); t.textContent = a; d.textContent = b; return [t, d]; }));
+  $("mix").innerHTML = weight.shares.map((s, i) => `<i style="width:${s*100}%;background:${css(INKS[i])}"></i>`).join(""); $("key").innerHTML = TISSUES.map((t, i) => `<span style="--c:${css(INKS[i])}">${t} ${(weight.shares[i]*100).toFixed(0)}%</span>`).join("");
+  $("undo").disabled = !past.length; $("redo").disabled = !next.length; $("mirror").setAttribute("aria-pressed", state.mirror);
+  try { localStorage.setItem("creature-maker", JSON.stringify(state)); } catch {}
+}
+let due = 0; const redraw = () => { if (!due) due = requestAnimationFrame(() => { due = 0; draw(); }); };
+function shape() { bones = layOut(PLANS[state.plan], state.shape); body = build(bones); body.points.forEach((q, i) => { q.id = i; }); P = new Float32Array(body.positions.length); N = new Float32Array(P.length); tris = body.faces; if (gl) { gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[2]); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, tris, gl.STATIC_DRAW); } }
+function all(fit) { shape(); weight = weigh(body, bones, state.made); place(); drop(); if (fit || !cam.at) frame(); panel(); tell(); redraw(); }
+
+function take(name) {                                    // a plan's own resting pose
+  const said = PLANS[state.plan].poses[name]; state.pose = { root: null, turns: {} };
+  for (const [stem, d] of Object.entries(said)) if (stem !== "root") for (const b of bones) if (b.stem === stem || b.name === stem) state.pose.turns[b.name] = b.side === "R" && b.stem === stem ? Q.mirror(Q.degrees(d)) : Q.degrees(d);
+  if (said.root) state.pose.turns[bones[0].name] = Q.degrees(said.root);
+  place(); drop(); settle(.35); frame();
+}
+/** Let go of: a stiff body rolls over the edge its weight hangs past until it rests inside what it touches. */
+function settle(most = 9) {
+  let turn = 0;
+  for (let k = 0; k < 900 && turn < most && stand.margin < .004*stand.tall; k++) {
+    const e = stand.edge, q = [centre[0], centre[2]]; let best = null;
+    e.forEach((a, i) => { const b = e[(i+1) % e.length], d = [b[0]-a[0], b[1]-a[1]], t = Math.min(1, Math.max(0, ((q[0]-a[0])*d[0]+(q[1]-a[1])*d[1])/(d[0]**2+d[1]**2 || 1))), p = [a[0]+t*d[0], a[1]+t*d[1]], far = Math.hypot(p[0]-q[0], p[1]-q[1]); if (!best || far < best[1]) best = [p, far]; });
+    const out = [q[0]-best[0][0], 0, q[1]-best[0][1]], way = V.len(out) > 1e-9 ? V.mul(out, stand.margin < 0 ? 1 : -1) : [0, 0, 1], spin = Q.turn(V.cross([0, 1, 0], way), .012), pivot = [best[0][0], stand.floor, best[0][1]], now = pose();
+    state.pose.turns[bones[0].name] = Q.unit(Q.mul(spin, now.turns[0])); state.pose.root = V.add(pivot, Q.on(spin, V.sub(now.root, pivot))); place(); drop(); turn += .012;
+    if (stand.margin >= 0 && stand.margin < .004*stand.tall && k > 700) break;
+  }
+  return turn;
+}
+
+// ---- the panel
+const FIELDS = [["bone_thickness", "Bone thickness", .08, .7, .01, v => Math.round(v*100)+"% of the limb"], ["fat", "Fat", 0, .55, .01, v => Math.round(v*100)+"% of volume"], ["air", "Air", 0, .3, .01, v => Math.round(v*100)+"% of volume"], ["bone_kg_m3", "Bone density", 600, 2400, 20, v => v+" kg/m³"], ["muscle_kg_m3", "Muscle density", 900, 1200, 5, v => v+" kg/m³"], ["fat_kg_m3", "Fat density", 800, 1000, 5, v => v+" kg/m³"], ["surrounded_kg_m3", "Heavier where surrounded", -900, 900, 20, v => (v > 0 ? "+" : "")+v+" kg/m³"]];
+const slider = (id, name, from, to, by, value, words) => `<label for="${id}">${name}<output id="${id}-o">${words(value)}</output><input type="range" id="${id}" min="${from}" max="${to}" step="${by}" value="${value}"></label>`;
+function panel() {
+  $("plans").innerHTML = Object.keys(PLANS).map(n => `<button data-plan="${n}" aria-pressed="${n === state.plan}">${n}</button>`).join("");
+  $("poses").innerHTML = Object.keys(PLANS[state.plan].poses).map(n => `<button data-pose="${n}" style="touch-action:none">${n}</button>`).join("");
+  const stems = PLANS[state.plan].bones.map(b => b[0]); if (!stems.includes(state.picked)) state.picked = stems[1];
+  $("bone").innerHTML = stems.map(s => `<option${s === state.picked ? " selected" : ""}>${s}</option>`).join("");
+  const own = state.shape.bones[state.picked] || {}, x = v => "×"+(+v).toFixed(2);
+  $("shape").innerHTML = slider("long", "Length", .4, 2.2, .02, own.long || 1, x)+slider("thick", "Thickness", .4, 2.2, .02, own.thick || 1, x)+slider("size", "Whole body", .3, 3, .02, state.shape.size, x);
+  $("made").innerHTML = FIELDS.map(([k, n, a, b, s, w]) => slider("m-"+k, n, a, b, s, state.made[k], w)).join(""); $("look").value = state.look;
+}
+let held = false, wait = 0;
+document.querySelector("aside").addEventListener("input", e => {
+  const { id, value } = e.target, v = +value;
+  if (id === "look") { state.look = value; redraw(); tell(); return; }
+  if (id === "bone") { state.picked = value; panel(); redraw(); tell(); return; }
+  if (!held) { mark(); held = true; }
+  if (id.startsWith("m-")) { const f = FIELDS.find(f => "m-"+f[0] === id); state.made[f[0]] = v; $(id+"-o").value = f[5](v); weight = weigh(body, bones, state.made); place(); tell(); redraw(); return; }
+  if (id === "size") state.shape.size = v; else (state.shape.bones[state.picked] ||= {})[id] = v;
+  $(id+"-o").value = "×"+v.toFixed(2); clearTimeout(wait);
+  wait = setTimeout(() => { const was = pose(), old = bones[0].head; shape(); weight = weigh(body, bones, state.made); if (state.pose.root) state.pose.root = V.add(bones[0].head, V.sub(was.root, old)); place(); drop(); frame(); tell(); redraw(); }, 60);
+});
+document.querySelector("aside").addEventListener("change", () => { held = false; });
+const say = t => { $("say").textContent = t; }, use = n => { mark(); take(n); say(`${n}. Drag a joint to change it.`); tell(); redraw(); };
+let carrying = null;
+$("poses").addEventListener("pointerdown", e => { const n = e.target.dataset.pose; if (n) carrying = { n, x: e.clientX, y: e.clientY, tag: null }; });
+addEventListener("pointermove", e => { if (!carrying) return; if (!carrying.tag && Math.hypot(e.clientX-carrying.x, e.clientY-carrying.y) > 8) { const t = document.createElement("div"); t.id = "drag"; t.textContent = carrying.n; document.body.append(t); carrying.tag = t; } if (carrying.tag) { carrying.tag.style.left = e.clientX+"px"; carrying.tag.style.top = e.clientY+"px"; } });
+addEventListener("pointerup", e => { if (!carrying) return; const { n, tag } = carrying, r = $("over").getBoundingClientRect(); carrying = null; if (tag) { tag.remove(); if (e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom) use(n); shifted = performance.now(); } });
+addEventListener("pointercancel", () => { carrying?.tag?.remove(); carrying = null; });
+$("poses").addEventListener("click", e => { const n = e.target.dataset.pose; if (n && !(performance.now()-shifted < 300)) use(n); });
+$("plans").addEventListener("click", e => { const n = e.target.dataset.plan; if (!n) return; mark(); state = { ...state, plan: n, shape: { size: 1, bones: {} }, made: made_for(n), pose: { root: null, turns: {} } }; all(true); });
+$("mirror").onclick = () => { state.mirror = !state.mirror; tell(); };
+const go = (from, to) => { if (!from.length) return; to.push(copy(state)); state = from.pop(); all(); };
+$("undo").onclick = () => go(past, next); $("redo").onclick = () => go(next, past);
+addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? go(next, past) : go(past, next); } });
+$("settle").onclick = () => { mark(); const t = settle(); say(t < .01 ? "It rests where it is." : stand.margin > 0 ? `It rolled ${Math.round(t*180/Math.PI)}° and came to rest.` : "It is still rocking. Settle it again, or give it something to rest on."); frame(); tell(); redraw(); };
+$("fresh").onclick = () => { mark(); state = { ...state, shape: { size: 1, bones: {} }, made: made_for(state.plan), pose: { root: null, turns: {} } }; all(true); };
+const file = () => toGLB(state.plan, bones, body, pose(), state.made, HIDES[state.plan].map(v => v**2.2));
+const saving = window.claude?.use ? window.claude.use("downloads").catch(() => null) : Promise.resolve(null);
+$("save").onclick = async () => {
+  const data = new Blob([file()], { type: "model/gltf-binary" }), filename = state.plan.toLowerCase()+".glb", store = await saving;
+  try { if (store) await store.save({ filename, data }); else { const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } $("kept").textContent = `${filename}: in Blender, File, Import, glTF 2.0.`; } catch { $("kept").textContent = "The file was not saved."; }
+};
+
+// ---- hands on the creature
+const top_ = $("over"), fingers = new Map(); let spread = 0;
+const where = e => { const r = top_.getBoundingClientRect(); return [e.clientX-r.left, e.clientY-r.top]; };
+top_.addEventListener("pointerdown", e => {
+  top_.setPointerCapture(e.pointerId); const p = where(e); fingers.set(e.pointerId, p); if (fingers.size > 1) { grabbed = null; return; }
+  const near = handles().map(h => ({ h, s: seen(h.at) })).map(x => ({ ...x, d: Math.hypot(x.s[0]-p[0], x.s[1]-p[1]) })).filter(x => x.d < (e.pointerType === "touch" ? 26 : 15)).sort((a, b) => a.d-b.d || a.s[2]-b.s[2])[0];
+  if (near) { mark(); grabbed = { h: near.h, deep: near.s[2] }; if (!near.h.whole) { state.picked = bones[near.h.bone].stem; panel(); }
+    if (near.h.whole) grabbed.feet = bones.map((b, i) => i).filter(i => bones[i].side && !ends(i).length && carried(world, bones, i, bones[i].tail)[1] < stand.floor+.06*stand.tall+bones[i].r1*2).map(i => [i, carried(world, bones, i, bones[i].tail), world.turns[i]]); }
+  top_.style.cursor = "grabbing"; redraw();
+});
+top_.addEventListener("pointermove", e => {
+  const p = where(e), was = fingers.get(e.pointerId); if (!was) { return; } fingers.set(e.pointerId, p);
+  if (fingers.size === 2) { const [a, b] = [...fingers.values()], d = Math.hypot(a[0]-b[0], a[1]-b[1]); if (spread) cam.away = Math.min(2.5, Math.max(.3, cam.away*spread/d)); spread = d; redraw(); return; }
+  if (!grabbed) { cam.yaw -= (p[0]-was[0])*.009; cam.high = Math.min(1.45, Math.max(-.15, cam.high+(p[1]-was[1])*.007)); redraw(); return; }
+  const k = 2*grabbed.deep*Math.tan(.24)/tallness, step = V.add(V.mul(axes[0], (p[0]-was[0])*k), V.mul(axes[1], (was[1]-p[1])*k)), i = grabbed.h.bone;
+  if (grabbed.h.whole) {
+    if (state.mirror) step[0] = 0;
+    state.pose.root = V.add(pose().root, step); world = forward(bones, pose());
+    for (const [f, goal, turn] of grabbed.feet) { const row = line_of(f), up = row[1]; if (up !== undefined) { reach(up, V.sub(goal, Q.on(turn, V.sub(bones[f].tail, bones[f].head))), row.slice(1), 10); } setTurn(f, turn); world = forward(bones, pose()); }
+  } else { grabbed.goal = V.add(grabbed.goal || grabbed.h.at, step); reach(i, grabbed.goal); if (state.mirror && !bones[i].side) { const q = state.pose.turns[bones[i].name]; state.pose.turns[bones[i].name] = Q.unit([q[0], 0, 0, q[3]]); } line_of(i).forEach(alike); }
+  place(); tell(); redraw();
+});
+const free = e => { fingers.delete(e.pointerId); spread = 0; if (grabbed) { grabbed = null; drop(); tell(); } top_.style.cursor = ""; redraw(); };
+top_.addEventListener("pointerup", free); top_.addEventListener("pointercancel", free);
+top_.addEventListener("wheel", e => { e.preventDefault(); cam.away = Math.min(2.5, Math.max(.3, cam.away*Math.exp(e.deltaY*.001))); redraw(); }, { passive: false });
+const sized = new ResizeObserver(redraw);
+
+const begin = kept => {
+  try { kept = kept?.plan ? kept : JSON.parse(localStorage.getItem("creature-maker")); } catch {}
+  const first = !(kept && PLANS[kept.plan] && kept.pose?.turns); if (!first) state = { ...state, ...kept, made: { ...MADE, ...kept.made } };
+  if (first) { bones = layOut(PLANS.Dog, state.shape); shape(); weight = weigh(body, bones, state.made); take("Sit"); }
+  all(true); sized.observe(top_); if (!gl || !wide) say("This browser cannot draw the skin; the joints and the weighing still work.");
+};
+window.claude?.hot?.snapshot?.(() => state);
+if (window.claude?.hot?.ready) window.claude.hot.ready(begin); else begin(window.claude?.hot?.data);
+window.maker = { get state() { return state; }, get stand() { return stand; }, get weight() { return weight; }, get centre() { return centre; }, file, seen, handles, use, settle };
+}</script></body></html>

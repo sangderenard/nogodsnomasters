@@ -20,8 +20,8 @@ from .skeleton import Bone, Skeleton, _stages
 
 #: the cells a body's longest side is cut into to weigh it, and how many of them are looked at closely
 CELLS, SAMPLES = 160, 12000
-#: how far above the lowest skin still counts as sole, as a share of the body's height
-SOLE = .02
+#: how far above the lowest skin still counts as sole: a share of the body's height, or of its longest side if that is more
+SOLE, FLAT = .02, .006
 #: a bone lighter than this share of the body rides its parent; a trunk goes on through bones heavier than the other
 LIGHT, TRUNKLIKE = .0008, .06
 #: a joint's stops, where a file says nothing of them (degrees), and its strength: against the weight of all it
@@ -48,6 +48,7 @@ class Composition:
     fat_kg_m3: float = 920.
     skin_kg_m3: float = 1100.
     air_kg_m3: float = 150.
+    surrounded_kg_m3: float = 0.    # and how much heavier flesh wholly surrounded is than flesh out in the open
     neighbourhood: float = .06                  # how far around it a point looks, as a share of the body's longest side
     field: object = None
 
@@ -68,7 +69,8 @@ class Composition:
     def density(self, depth, surrounded, off, place):
         if self.field is not None:
             return np.broadcast_to(np.asarray(self.field(depth, surrounded, off, place), float), depth.shape)
-        return np.array([self.bone_kg_m3, self.muscle_kg_m3, self.fat_kg_m3, self.skin_kg_m3, self.air_kg_m3])[self.tissues(depth, surrounded, off)]
+        each = np.array([self.bone_kg_m3, self.muscle_kg_m3, self.fat_kg_m3, self.skin_kg_m3, self.air_kg_m3])[self.tissues(depth, surrounded, off)]
+        return np.maximum(each+self.surrounded_kg_m3*(surrounded-.5), 1.) if self.surrounded_kg_m3 else each
 
 
 TISSUES = ("bone", "muscle", "fat", "skin", "air")
@@ -171,9 +173,10 @@ def _flesh(rig):
 
 
 def fill(rig, neighbourhood=Composition.neighbourhood):
-    """The `Volume` a rig's skin encloses."""
+    """The `Volume` a rig's skin encloses: measured unfolded, as it was bound, and carried to the pose the file holds."""
     prims = _flesh(rig)
-    xyz = np.concatenate([p.positions for p in prims])
+    folded = rig.folded if all(p.unposed is not None for p in prims) else None
+    xyz = np.concatenate([p.positions if folded is None else p.unposed for p in prims])
     first = np.cumsum([0]+[len(p.positions) for p in prims])
     faces = np.concatenate([p.faces+k for p, k in zip(prims, first)])
     joints, weights = np.concatenate([p.joints for p in prims]), np.concatenate([p.weights for p in prims])
@@ -211,6 +214,8 @@ def fill(rig, neighbourhood=Composition.neighbourhood):
     np.add.at(owner, (np.arange(len(at))[:, None], joints[near]), weights[near])
     # how far off the bone: each point against the line its own segment runs along
     heads, best = np.array([b[2] for b in rig.bones], float), owner.argmax(1)
+    if folded is not None:
+        heads = np.array([np.linalg.solve(m, [*h, 1])[:3] for m, h in zip(folded, heads)])
     off = np.empty(len(at))
     depth = depth+.5*cell
     for i in np.unique(best):
@@ -225,6 +230,8 @@ def fill(rig, neighbourhood=Composition.neighbourhood):
             k = np.clip((at[mine]-heads[i])@d/max(d@d, 1e-12), 0, 1)
             away = np.minimum(away, np.linalg.norm(at[mine]-heads[i]-k[:, None]*d, axis=1))
         off[mine] = away/(away+depth[mine])
+    if folded is not None:
+        at = np.einsum("pb,bij,pj->pi", owner, folded[:, :3], np.pad(at, ((0, 0), (0, 1)), constant_values=1.))
     return Volume(at, count*cell**3/len(at), owner, depth, inside/(2*r+1)**3, off, cell)
 
 
@@ -248,8 +255,9 @@ def _soles(rig):
     out, prims = {}, [p for m in rig.meshes for p in m.primitives]          # shoes too: they are what stands
     ys = np.concatenate([p.positions[:, 1] for p in prims])
     floor, top = ys.min(), ys.max()
+    span = np.ptp(np.concatenate([p.positions for p in prims]), axis=0).max()
     for p in prims:
-        low = p.positions[:, 1] < floor+SOLE*(top-floor)
+        low = p.positions[:, 1] < floor+max(SOLE*(top-floor), FLAT*span)
         owner = np.take_along_axis(p.joints, p.weights.argmax(1)[:, None], 1)[:, 0]
         for i in np.unique(owner[low]):
             out.setdefault(int(i), []).append(p.positions[low & (owner == i)])
@@ -282,8 +290,15 @@ def measure(rig, made=None, volume=None):
 
     # a foot is the highest of touching bones that hang from one another
     grounded = {i: next(j for j in reversed(_line(parent, i)) if j in soles) for i in soles}
-    feet = sorted(set(grounded.values()))
-    bears = [sum(f in u for f in feet) for u in under]
+    # and toes that spread from one light bone are one foot
+    while True:
+        feet = sorted(set(grounded.values()))
+        bears = [sum(f in u for f in feet) for u in under]
+        spread = [i for i in range(n) if bears[i] >= 2 and mass[i] < TRUNKLIKE*total and parent[i] >= 0 and bears[i] < len(feet)
+                  and not any(bears[j] >= 2 for j in under[i] if j != i)]
+        if not spread:
+            break
+        grounded = {i: spread[0] if g in under[spread[0]] else g for i, g in grounded.items()}
     trunk = [i for i in range(n) if solid[i] and bears[i] >= 2] or [int(np.argmax(mass))]
     legs = [[i for i in _line(parent, f) if i not in trunk and bears[i] == 1] for f in feet]
     legged = {i for leg in legs for i in leg}
@@ -347,7 +362,7 @@ class Body:
     """A creature nobody described: its file, weighed and able to stand."""
 
     def __init__(self, rig, *, made=None):
-        self.rig, self.made = rig, made or Composition()
+        self.rig, self.made = rig, made or made_of(rig)
         self.volume = fill(rig, self.made.neighbourhood)
         self.skeleton = measure(rig, self.made, self.volume)
         self.angles, self.root, self.turn = np.zeros(len(self.skeleton.pins)), self.skeleton.heads[0].copy(), np.eye(3)
@@ -391,6 +406,13 @@ class Body:
         d.place(self.angles, self.root, self.turn)
         d.balance = "intent"
         return d
+
+
+def made_of(rig):
+    """What a file from the creature maker says its body is made of; any other body is an ordinary one."""
+    said = (rig.extras.get("made") or {}) if rig.extras.get("schema") == "creature-body-v1" else {}
+    plain = {k: float(v) for k, v in said.items() if k in Composition.__dataclass_fields__ and k != "field"}
+    return Composition(**plain)
 
 
 def load(source, *, made=None):

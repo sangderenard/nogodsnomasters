@@ -41,6 +41,7 @@ class Primitive:
     targets: list = field(default_factory=list)       # position deltas, one per Mesh.target_names
     fabric: str | None = None                         # its fabric profile, if it is cloth
     hold: np.ndarray | None = None                    # how firmly each vertex is held to the body, 0..1
+    unposed: np.ndarray | None = None                 # where the vertices were when the skin was bound
 
 
 @dataclass
@@ -71,6 +72,7 @@ class Character:
     clips: list = field(default_factory=list)
     extras: dict = field(default_factory=dict)
     vrm: dict = field(default_factory=dict)           # humanoid role -> bone name
+    folded: np.ndarray | None = None                  # (bones, 4, 4): from the shape it was bound in to this one, if they differ
 
 
 class _Buffer:
@@ -348,7 +350,7 @@ def read(source):
         # a rig that counts Spine, Spine1, Spine2 and one that says chest both land on the same three
     bones = [(names[k], -1 if up is None else row[up], place(i)[:3, 3].copy()) for k, (i, up) in enumerate(order)]
 
-    meshes = []
+    meshes, folded = [], None
     for n, node in enumerate(nodes):
         if "mesh" not in node:
             continue
@@ -358,6 +360,9 @@ def read(source):
             unbind = reader.read(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1).astype(float) if "inverseBindMatrices" in skin else np.tile(np.eye(4), (len(skin["joints"]), 1, 1))
             bind = np.array([place(j) for j in skin["joints"]]) @ unbind
             lookup = np.array([row[j] for j in skin["joints"]])
+            if len(doc["skins"]) == 1 and len(lookup) == len(order) and np.ptp(bind, axis=0).max() > 1e-4 and np.allclose(np.linalg.det(bind[:, :3, :3]), 1, atol=.01):
+                folded = np.empty_like(bind)
+                folded[lookup] = bind
         else:                                         # a rigid part: it belongs wholly to the joint above it
             up = n
             while up is not None and up not in used:
@@ -400,6 +405,7 @@ def read(source):
             targets += [np.zeros((count, 3))]*(wanted-len(targets))
             primitives.append(Primitive(turned+blend[:, :3, 3], normals, faces, lookup[joints], weights, p.get("material", -1),
                                         reader.read(at["TEXCOORD_0"]).astype(float) if "TEXCOORD_0" in at else None, targets))
+            primitives[-1].unposed = xyz if "skin" in node else None
             cloth = (doc["materials"][p["material"]].get("extras") or {}).get("fabric") if "material" in p else None
             if cloth:
                 primitives[-1].fabric = cloth["profile"]
@@ -453,7 +459,7 @@ def read(source):
         if isinstance(text, str):
             extras = json.loads(text)
             break
-    return Character(bones, meshes, materials, images, list(doc.get("textures", ())), list(doc.get("samplers", ())), clips, extras, roles)
+    return Character(bones, meshes, materials, images, list(doc.get("textures", ())), list(doc.get("samplers", ())), clips, extras, roles, folded)
 
 
 def _sample(track, times, turning):
