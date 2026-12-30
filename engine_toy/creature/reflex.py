@@ -31,7 +31,9 @@ HIDDEN, BATCH = 32, 32
 #: how far back a drive remembers itself (samples), and the size of effort the network's unit answer stands for (rad)
 MEMORY, UNIT = 5, .2
 #: what a pin feels, in numbers (Senses), and the most random effort practice is unsteadied by (rad)
-FEATURES, UNSTEADY = 116, .01
+FEATURES, UNSTEADY = 254, .01
+#: what the inner ear's oscillators ring at (Hz), from sway to tremor, and for how many cycles each remembers
+RINGS_HZ, RINGS_FOR = (.5, 1., 2., 4., 8.), .5
 #: how fast the inner ear's memories fade (s)
 EAR_FADES_S = (.04, .15, .6)
 #: the network's unit answers in the units above: (effort, allowance), so neither drowns the other in the loss
@@ -162,6 +164,55 @@ class InnerEar:
         return ear, np.concatenate([waiting[[-1]]/UNIT, waiting.mean(0)[None]/UNIT, self.sent/UNIT, self.moved, self.work/UNIT]).T
 
 
+class Oscillators:
+    """Complex oscillators driven by what is felt. A fading memory knows how much; these also know where in the swing.
+
+    Each is one complex number that turns at its own frequency while it fades, z <- pole z + drive. Turning z on by
+    `lead` samples is where that swing will be when an answer lands, if nothing else pushes it.
+    """
+
+    def __init__(self, signals, hz, lead, ring=RINGS_HZ, cycles=RINGS_FOR):
+        ring = np.array(ring)
+        fade = 1/(hz*cycles/ring)                                  # a memory of `cycles` turns, whatever the pace
+        self.pole = np.exp(2j*np.pi*ring/hz-fade)[:, None]
+        self.drive = 1-np.abs(self.pole)
+        self.ahead = np.exp(2j*np.pi*ring*lead/hz)[:, None]
+        self.z = np.zeros((len(ring), signals), complex)
+
+    def feel(self, u):
+        """One sample of the signals in; (2*rings, signals) out, real parts above imaginary."""
+        self.z = self.pole*self.z+self.drive*u
+        there = self.z*self.ahead
+        return 2*np.concatenate([there.real, there.imag])
+
+
+class Ears:
+    """Two ears, one each side of the head, each feeling the push of the world where it is.
+
+    What they feel alike is the head being carried about. Where they differ the head is turning or tilting between
+    them, so the pair hears a turn begin before it has gone anywhere. A nod turns about the line through both and
+    is the one thing they cannot tell apart; the head's own turning, felt beside them, has that.
+    """
+
+    def __init__(self, dynamics, hz):
+        s, i = dynamics.skeleton, dynamics.head
+        self.head, self.hz, self.origin = i, hz, s.heads[i]
+        self.apart = 2*s.bones[i].radius
+        self.at = .5*(s.heads[i]+s.tails[i])-self.origin+np.array([[.5, 0, 0], [-.5, 0, 0]])*self.apart
+        self.last = None
+
+    def feel(self, rotations, positions):
+        """(alike, apart), each a push in the head's own frame: in g, and in g per head's width."""
+        frame = rotations[self.head]
+        at = positions[self.head]+self.at@frame.T
+        before, speed = self.last or (at, None)
+        now = (at-before)*self.hz
+        push = np.zeros_like(at) if speed is None else (now-speed)*self.hz/9.81
+        self.last = at, now
+        push = (push+[0., 1., 0.])@frame
+        return push.mean(0), push[0]-push[1]
+
+
 class Senses:
     """What the body feels at one sample, as one row of numbers per simulated pin."""
 
@@ -171,6 +222,9 @@ class Senses:
         self.peak = d.xp.host(d.constants["peak"])
         self.past = []
         self.ear = InnerEar(d, D.CONTROL_HZ)
+        self.sways = Oscillators(13, D.CONTROL_HZ, NERVE)           # the weight off its goal, the lever, the head's turning, both ears
+        self.ears = Ears(d, D.CONTROL_HZ)
+        self.swings = Oscillators(len(d.pins), D.CONTROL_HZ, NERVE, RINGS_HZ[1:])
 
     def feel(self, rotations, positions, weight, shake, pending, landed):
         d, n = self.d, len(self.d.pins)
@@ -185,13 +239,17 @@ class Senses:
         joint[:] = [d._intent[1].rms[i-1] if i > 0 else 0. for i in d.skeleton_body]
         lean = [level@v for i in (d.chest, d.head) for v in d._lean.get(i, (np.zeros(3), np.zeros(3)))]
         ear, consequence = self.ear.feel(rotations, positions, pending, landed)
-        whole = np.concatenate([ear,
-            (level@(weight-d.goal(rotations, positions)))[[0, 2]]*15, (level@d._drift)[[0, 2]]*4,
-            (level@(weight-d._center(rotations, positions))-d.lever_asked)[[0, 2]]*15,
+        off = (level@(weight-d.goal(rotations, positions)))[[0, 2]]*15
+        lever = (level@(weight-d._center(rotations, positions))-d.lever_asked)[[0, 2]]*15
+        alike, apart = self.ears.feel(rotations, positions)
+        sways = self.sways.feel(np.concatenate([off, lever, ear[:3], alike*3, apart*10]))
+        swings = self.swings.feel(own[:, 1])
+        whole = np.concatenate([ear, off, (level@d._drift)[[0, 2]]*4, lever,
             lean[0]*5, lean[1], lean[2]*5, lean[3], (level@d.velocity[:3]), (level@d.velocity[3:6])*.5,
             [d.contact_n[row].sum()/(d.mass.sum()*9.81) for *_, row in d.feet], [1.]])
         return np.concatenate([own, self.past[0], (d.torque/self.peak)[:, None], axes@level.T, arm@level.T, joint[:, None]*300,
-                               shake[:, None]/UNIT, consequence, np.tile(whole, (n, 1)), self.names], 1).clip(-8, 8)
+                               shake[:, None]/UNIT, consequence, np.tile(whole, (n, 1)), self.names,
+                               swings.T, np.tile(sways.ravel(), (n, 1))], 1).clip(-8, 8)
 
 
 class Reflex:
@@ -210,6 +268,7 @@ class Reflex:
         return out[:, 0]*UNIT, np.clip(out[:, 1], 0, 1)
 
     def run(self, felt):
+        felt = felt[:, :len(self.weights["We"])]                    # senses are only ever added at the end
         if self.tensors == "numpy":
             return reference(self.weights, felt[None])[0]
         key = felt.shape

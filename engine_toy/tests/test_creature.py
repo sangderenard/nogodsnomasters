@@ -180,6 +180,36 @@ def test_the_trained_reflex_steadies_a_pose_it_never_practised():
     assert swing("reflex") < swing("intent")
 
 
+def test_oscillators_know_where_a_sway_will_be():
+    from creature import reflex
+    t = np.arange(600)/120
+    for hz in (.7, 1.5, 3., 6.):
+        ear = reflex.Oscillators(1, 120, reflex.NERVE)
+        heard = np.array([ear.feel(np.array([v]))[:, 0] for v in np.sin(2*np.pi*hz*t)])[200:]
+        then = np.sin(2*np.pi*hz*(t+reflex.NERVE/120))[200:]
+        assert max(abs(np.corrcoef(h, then)[0, 1]) for h in heard.T) > .98
+
+
+def test_two_ears_tell_a_turn_from_a_nod():
+    from types import SimpleNamespace
+    from creature import reflex
+    from creature.dynamics import axis_rotation
+    s = Skeleton()
+    head = s.index["Head"]
+
+    def apart(axis):
+        ears = reflex.Ears(SimpleNamespace(skeleton=s, head=head), 120)
+        for i in range(6):
+            rotations = np.repeat(np.eye(3)[None], len(s.bones), 0)
+            rotations[head] = axis_rotation(axis, 10*(i/120)**2)       # 20 rad/s2
+            _, differ = ears.feel(rotations, s.heads)
+        return np.linalg.norm(differ), 20*ears.apart/9.81
+    for axis in ((0, 1, 0), (0, 0, 1)):
+        felt, due = apart(axis)
+        assert np.isclose(felt, due, rtol=.02)
+    assert apart((1, 0, 0))[0] < 1e-9
+
+
 def test_a_case_of_the_reflex_is_its_general_network_until_it_learns():
     from creature import reflex
     general, case = reflex.fresh(44, reflex.FEATURES), reflex.fresh_case(44, reflex.FEATURES)

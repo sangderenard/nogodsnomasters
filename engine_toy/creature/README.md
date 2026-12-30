@@ -47,7 +47,8 @@ Two more controllers are there to be chosen; `"whole"` stays the default.
 - `balance = "intent"` (`righting.py`) solves the lever: where the ground should push, and the torque every pin owes for
   it. `resonance.py` finds what each joint's location shakes at (windowed FFT, RMS) and holds a vector against it.
 - `balance = "reflex"` (`reflex.py`) is a transformer over the pins, on AbstractTensor, taught what the solve will ask
-  `nerve` samples from now. It feels its joints, an inner ear in the head, and what its own efforts led to. A case is a
+  `nerve` samples from now. It feels its joints, an inner ear in the head, and what its own efforts led to. Two ears and
+  a bank of complex oscillators are newer than the shipped weights, which do not hear them yet. A case is a
   low-rank correction laid on the general network (`corrected`). `reflex_weights.npz` is the general network, trained
   on random stances; after a shove, acting 100 ms late, it lets the head swing 2.5 degrees where the solve acting as
   late lets it swing 4.6, and acting at once 1.9 (medians of 40 unseen stances). It stands no more often: no step is taken.
