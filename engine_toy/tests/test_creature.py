@@ -157,6 +157,29 @@ def test_the_lever_solve_is_the_same_on_abstract_tensor():
     assert np.allclose(here, there, atol=1e-9) and np.isclose(here.sum(), 600) and not here[inside == 0].any()
 
 
+def test_the_trained_reflex_steadies_a_pose_it_never_practised():
+    from creature import reflex
+    s = Skeleton()
+    p = poses.solve(s, "Arms crossed")
+    assert "Arms crossed" in reflex.HELD_OUT
+
+    def swing(balance):
+        d = Dynamics(s, p.surfaces)
+        d.place(p.angles, p.root, p.turn)
+        d.balance, d.nerve = balance, reflex.NERVE
+        if balance == "reflex":
+            d.reflex = reflex.Reflex(d, tensors="numpy")
+        before, most = s.forward(d.angles, d.root, d.turn)[0][d.head], 0.
+        d.velocity[2] += .25
+        for _ in range(240):
+            d.step(1/120, 2)
+            now = s.forward(d.angles, d.root, d.turn)[0][d.head]
+            most = max(most, np.degrees(np.arccos(np.clip((np.trace(now@before.T)-1)/2, -1, 1))))
+        assert d.root[1] > p.root[1]-.05
+        return most
+    assert swing("reflex") < swing("intent")
+
+
 def test_a_case_of_the_reflex_is_its_general_network_until_it_learns():
     from creature import reflex
     general, case = reflex.fresh(44, reflex.FEATURES), reflex.fresh_case(44, reflex.FEATURES)
