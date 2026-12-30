@@ -133,6 +133,8 @@ VARIANTS = {
     # Optical-bench parts the Dark Studio bench places with non-default settings.
     "kinematic-mirror-mount/dichroic-550nm": lambda: _obp().kinematic_mirror_mount(
         reflectance=0.95, dichroic_cutoff_nm=550.0),
+    "equilateral-prism/50mm": lambda: ltp.equilateral_prism(side_m=0.050, height_m=0.050),
+    "achromat-lens-housing/100mm": lambda: _obp().achromat_lens_housing(focal_length_m=0.100),
     "iris-diaphragm/opening-0.35": lambda: _obp().iris_diaphragm(opening_fraction=0.35),
 }
 

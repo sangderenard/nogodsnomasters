@@ -47,7 +47,38 @@ def test_every_height_of_each_lens_focuses_on_the_stop(lamp, name):
 def test_lamp_beam_meets_the_prism_at_minimum_deviation():
     placed = {p.name: p for p in dark_studio_bench_placements()[0]}
     prism = placed["equilateral_prism"]
+    optic = next(p.attributes["optic"] for p in prism.machine.parts if p.part_role == "optic")
     normal = np.asarray(prism.rotation) @ (0., 0., 1.)
     assert math.sin(math.acos(-normal[0])) == pytest.approx(.5 * ltp.kit("sf5_nd"), abs=1e-12)
-    face = np.asarray(prism.at_m) + normal * ltp.kit("prism_side") / (2 * math.sqrt(3))
+    face = np.asarray(prism.at_m) + normal * optic["side_m"] / (2 * math.sqrt(3))
     assert face[2] == pytest.approx(placed["lab_lamp"].at_m[2], abs=1e-12)
+
+
+def test_the_spectrum_runs_down_the_lens_axis_to_the_card():
+    placed = {p.name: p for p in dark_studio_bench_placements()[0]}
+    prism, lens, card = (placed[name] for name in ("equilateral_prism", "spectrum_lens", "sensor_card"))
+    optic = next(p.attributes["optic"] for p in prism.machine.parts if p.part_role == "optic")
+    turn = np.asarray(prism.rotation)
+    corners = np.asarray(optic["vertices_m"]) @ turn.T + prism.at_m
+    centre = corners.mean(0)
+    faces = []
+    for i in range(3):
+        middle = .5 * (corners[i] + corners[(i + 1) % 3])
+        faces.append((middle, (middle - centre) / np.linalg.norm(middle - centre)))
+    n = ltp.kit("sf5_nd")
+
+    def refract(d, normal, ratio):
+        cos = -d @ normal
+        return ratio * d + (ratio * cos - math.sqrt(1 - ratio ** 2 * (1 - cos ** 2))) * normal
+
+    # trace the lamp's axis through the glass by Snell's law alone
+    ray = np.array([1., 0., 0.])
+    enter, normal = min(faces, key=lambda f: f[1] @ ray)
+    inside = refract(ray, normal, 1 / n)
+    ahead = [((m - enter) @ k / (inside @ k), k) for m, k in faces if inside @ k > 1e-9]
+    reach, out = min(ahead, key=lambda a: a[0])
+    leave, away = enter + reach * inside, refract(inside, -out, n)
+    for part, distance in ((lens, .080), (card, .180)):
+        at = np.array([part.at_m[0], leave[1], part.at_m[2]])
+        np.testing.assert_allclose(at, leave + distance * away, atol=1e-9)
+        np.testing.assert_allclose(np.asarray(part.rotation) @ (0., 0., 1.), away, atol=1e-9)

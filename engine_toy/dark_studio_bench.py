@@ -235,12 +235,13 @@ BENCH_CATALOGUE_KEYS = {
     "laser_cyan": "laser-module/laser_488nm_cyan",
     "lab_lamp": "collimated-lab-lamp",
     "achromat_lens": "achromat-lens-housing",
+    "spectrum_lens": "achromat-lens-housing/100mm",
     "iris_diaphragm": "iris-diaphragm/opening-0.35",
     "diffraction_grating": "diffraction-grating-mount",
     "beamsplitter": "beamsplitter-cube",
     "steer_mirror": "kinematic-mirror-mount",
     "dichroic_mirror": "kinematic-mirror-mount/dichroic-550nm",
-    "equilateral_prism": "equilateral-prism",
+    "equilateral_prism": "equilateral-prism/50mm",
 }
 
 
@@ -292,8 +293,10 @@ def dark_studio_bench_placements(*, floor_y_m: float = 0.014):
 
     dichroic = obp.kinematic_mirror_mount(reflectance=0.95, dichroic_cutoff_nm=550.0)
 
-    prism = ltp.equilateral_prism(glass="SF5")
-    prism_cy = 0.5 * ltp.kit("prism_height")
+    # The lamp's beam is 25 mm wide and meets the face at a slant: 50 mm of face takes all of it.
+    prism = ltp.equilateral_prism(side_m=0.050, height_m=0.050, glass="SF5")
+    prism_optic = next(p.attributes["optic"] for p in prism.parts if p.part_role == "optic")
+    prism_cy = 0.5 * prism_optic["height_m"]
     rot_stage = obp.rotation_stage(angle_deg=22.0)
     rot_h = obp.lab_kit("rotary_h")
 
@@ -326,7 +329,18 @@ def dark_studio_bench_placements(*, floor_y_m: float = 0.014):
     entrance = np.array([-math.cos(incidence), 0.0, math.sin(incidence)])    # the face's outward normal
     prism_turn = yaw(math.atan2(entrance[0], entrance[2]))                   # the +Z face onto it
     prism_x, _, prism_z = (np.array([bx + 0.02, 0.0, bz - 0.18])
-                           - entrance * ltp.kit("prism_side") / (2.0 * math.sqrt(3.0)))
+                           - entrance * prism_optic["side_m"] / (2.0 * math.sqrt(3.0)))
+    # The spectrum leaves the prism turned by 2 i - 60 deg. A lens a little way on brings each colour to its own
+    # place one focal length further, where the sensor card stands facing it.
+    spectrum_lens = obp.achromat_lens_housing(focal_length_m=0.100)
+    deviation = 2.0 * incidence - math.pi / 3.0
+    outgoing = np.array([math.cos(deviation), 0.0, -math.sin(deviation)])
+    exit_face = np.array([outgoing[0] * math.cos(incidence) - outgoing[2] * math.sin(incidence), 0.0,
+                          outgoing[2] * math.cos(incidence) + outgoing[0] * math.sin(incidence)])
+    exit_at = np.array([prism_x, 0.0, prism_z]) + exit_face * prism_optic["side_m"] / (2.0 * math.sqrt(3.0))
+    spectrum_turn = yaw(math.atan2(outgoing[0], outgoing[2]))                # local +Z along the spectrum
+    lens_x, _, lens_z = exit_at + 0.080 * outgoing
+    card_x, _, card_z = exit_at + 0.180 * outgoing
     # The mount turns about its own origin, and its mirror stands in front of that: put the face on the beam.
     steer_turn = yaw(3.0 * math.pi / 4.0)
     steer_face = next(p.attributes["optic"]["face_center_m"] for p in mirror_m.parts if p.part_role == "optic")
@@ -391,8 +405,11 @@ def dark_studio_bench_placements(*, floor_y_m: float = 0.014):
         # Target gobo screen (photographed by the tripod camera) and optical sensor card.
         Placement("gobo_screen", ltp.gobo_screen(screen_height_m=BEAM_HEIGHT_ABOVE_BOARD_M),
                   (bx + 0.46, deck_y, bz), turn_x),
+        Placement("spectrum_lens_post", ltp.optical_block(0.03, _stand_for(spectrum_lens, achromat_cy), 0.03),
+                  (lens_x, deck_y, lens_z), spectrum_turn),
+        Placement("spectrum_lens", spectrum_lens, (lens_x, beam_y - achromat_cy, lens_z), spectrum_turn),
         Placement("sensor_card", ltp.sensor_card(sensor_height_m=BEAM_HEIGHT_ABOVE_BOARD_M),
-                  (bx + 0.46, deck_y, bz - 0.18), turn_x),
+                  (card_x, deck_y, card_z), spectrum_turn),
         # Conical beam dump catching the unused split branch at the rear edge.
         Placement("beam_dump_riser", ltp.optical_block(0.05, _stand_for(dump, dump_cy), 0.05),
                   (bx - 0.30, deck_y, bz + 0.32)),
