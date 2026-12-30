@@ -25,8 +25,9 @@ def test_sand_friction_is_derived_from_the_bed_friction_angle():
     assert c.static_friction == pytest.approx(math.tan(math.radians(.76 * phi)))
     assert c.kinetic_friction == pytest.approx(math.tan(math.radians(.54 * phi)))
     assert c.kinetic_friction < c.static_friction
-    assert mp.contact("light-table-sand")["numbers"] == [
-        pytest.approx(getattr(c, k)) for k in mp.CONTACT_FIELDS]
+    assert mp.contact("light-table-sand")["numbers"] == pytest.approx([
+        c.static_friction, c.kinetic_friction, c.restitution, c.rolling_resistance,
+    ])
 
 
 def test_materials_without_a_contact_profile_say_so():
