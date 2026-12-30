@@ -101,6 +101,31 @@ def test_unpowered_it_falls():
     assert c.root[1] < start-.3
 
 
+@needs_turing
+def test_effort_about_its_own_centre_keeps_the_head_level_through_a_shove():
+    """The weight's lever on the body's centre is answered, the weight acting elsewhere than it is; the head stays level."""
+    from creature.dynamics import turned
+    s = Skeleton()
+    placed = poses.solve(s, "Standing, arms relaxed")
+    tilt, shift = {}, {}
+    for balance in ("ankles", "whole"):
+        d = Dynamics(s, placed.surfaces)
+        d.place(placed.angles, placed.root, placed.turn)
+        d.balance = balance
+        d.step(.3, 72)
+        assert np.linalg.norm((d.illusory()-d.center_of_mass())[[0, 2]]) < .015       # at rest the two agree
+        level = s.forward(d.angles, d.root, d.turn)[0][d.head]
+        d.velocity[:3] += (0, 0, -.3)
+        tilt[balance] = shift[balance] = 0.
+        for _ in range(30):
+            d.step(.05, 12)
+            now = s.forward(d.angles, d.root, d.turn)[0][d.head]
+            tilt[balance] = max(tilt[balance], np.linalg.norm(turned(now @ level.T)))
+            shift[balance] = max(shift[balance], np.linalg.norm((d.illusory()-d.center_of_mass())[[0, 2]]))
+        assert abs(d.root[1]-placed.root[1]) < .03                                    # still standing
+    assert tilt["whole"] < .6*tilt["ankles"] and shift["whole"] > .02
+
+
 # -------------------------------------------------------------------------------------------- cloth
 def test_what_is_cloth_says_so_and_nothing_else_does():
     rig, _ = Creature(seed=3, locks={"garment": "Casual sundress"}, tensors="numpy").character()

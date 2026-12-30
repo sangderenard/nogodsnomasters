@@ -23,6 +23,28 @@ STOP_STIFFNESS_PER_NM = 60.
 CONTROL_HZ = 120
 TRIM_RATE, TRIM_MOST = 3., .25
 SWAY_GAIN, SWAY_LEAD_S, SWAY_MOST = 2.2, .30, .30
+#: what the body's own effort answers: the lever its weight has on its centre (m/m, s), the trunk's bearing and
+#: the head's (rad/rad, s), and the most a setpoint is moved for it (rad)
+LEVER_GAIN, LEVER_LEAD_S = 4.0, .30
+UPRIGHT_GAIN, HEAD_GAIN, UPRIGHT_LEAD_S = 1.5, 2.5, .10
+EFFORT_MOST = .7
+#: a body at ease spends nothing on it: how much lever (m) and turn (rad) go unanswered, and how long it takes to feel them (s)
+EASE_M, EASE_RAD, FEEL_S = .015, .015, .06
+#: the segments that are the body's centre, and the pins that bear it and the head
+TRUNK, WAIST, NECK = ("Hips", "Spine", "Chest", "UpperChest"), ("Spine", "Chest"), ("Neck", "Head")
+
+
+def turned(rotation):
+    """A rotation as one vector: its axis, as long as its angle."""
+    w = .5*np.array([rotation[2, 1]-rotation[1, 2], rotation[0, 2]-rotation[2, 0], rotation[1, 0]-rotation[0, 1]])
+    size = np.linalg.norm(w)
+    return w if size < 1e-9 else w/size*math.atan2(size, .5*(np.trace(rotation)-1))
+
+
+def beyond(error, ease):
+    """An error with what is let be taken off it, smoothly: nothing at rest, all of it when it is large."""
+    size = np.linalg.norm(error)
+    return error*size/(size+ease) if size > 0 else error
 
 
 class Surface:
@@ -110,6 +132,12 @@ class Dynamics:
         self.feet = [(s.index[f"Foot.{side}"], *(s.pin_index[f"Foot.{side}/{a}"] for a in "xz"), [i for i, b in enumerate(bone) if s.bones[b].name.endswith(f".{side}") and at[i][1] < s.floor+1e-9])
                      for side in "LR"]
         self._sole = [np.mean([at[i] for i in row], 0) for *_, row in self.feet]
+        # the body's two points are its centre of mass and its own centre, the trunk's; it steers by both
+        self.trunk = np.array([b for b, i in enumerate(bodies) if s.bones[i].name in TRUNK])
+        self.chest, self.head = s.index["UpperChest"], s.index["Head"]
+        self.waist, self.neck = ([k for name in names for k in s.pins_of[s.index[name]]] for names in (WAIST, NECK))
+        self.hips = [s.pins_of[s.index[f"UpperLeg.{side}"]] for side in "LR"]
+        self.balance = "whole"                            # or "ankles": no effort from the trunk and head
         self.held = [k for k in range(len(s.pins)) if not s.pins[k].stage.simulated]
         self.contact_n = np.zeros(len(bone))
         self.contacts, self.support_n = 0, 0.
@@ -163,6 +191,7 @@ class Dynamics:
         self.turn = np.eye(3) if turn is None else np.array(turn, float)
         self.velocity[:] = 0
         self.trim, self.sway, self._due, self._com = np.zeros(len(s.pins)), np.zeros(len(s.pins)), 0., None
+        self._lean, self._drift = {}, np.zeros(3)
         self._plan_stance()
 
     def request(self, angles):
@@ -181,7 +210,11 @@ class Dynamics:
         self.standing = [k for k, at in enumerate(soles) if at[1] < min(x[1] for x in soles)+.03]
         weight = self._weight(rotations, positions)
         away = weight-np.mean([soles[k] for k in self.standing], 0)
-        self.stance = self._heading(self.turn).T @ away
+        level = self._heading(self.turn).T
+        self.stance = level @ away
+        # what the asked pose itself looks like: its own lever and how trunk and head are borne are no error
+        self.lever_asked = level @ (weight-self._center(rotations, positions))
+        self.bearing = {i: level @ rotations[i] for i in (self.chest, self.head)}
 
     @staticmethod
     def _heading(turn):
@@ -201,6 +234,8 @@ class Dynamics:
         carried = [self.contact_n[row].sum() for *_, row in self.feet]
         if not self.powered or sum(carried) < .6*self.contact_n.sum() or sum(carried) < 1.:
             return
+        if self.balance == "whole":
+            self._bear(rotations, positions, weight, drift, dt)
         soles = self._soles(rotations, positions)
         goal = np.mean([soles[k] for k in self.standing], 0) + self._heading(self.turn) @ self.stance
         off = (weight-goal+SWAY_LEAD_S*drift)/max(weight[1]-min(x[1] for x in soles), .3)
@@ -208,6 +243,63 @@ class Dynamics:
             i, x, z, _ = self.feet[k]
             self.sway[x] = np.clip(SWAY_GAIN*off@rotations[i][:, 2], -SWAY_MOST, SWAY_MOST)
             self.sway[z] = np.clip(-SWAY_GAIN*off@rotations[i][:, 0], -SWAY_MOST, SWAY_MOST)
+
+    def _bear(self, rotations, positions, weight, drift, dt):
+        """The effort of orientation: trunk and head righted to the world, and the weight's lever answered.
+
+        The centre of mass hangs off the body's centre by a lever. Hips and waist make the couple that lever
+        would need, so the weight bears on the feet as if it were elsewhere: at `illusory`.
+        """
+        s = self.skeleton
+        axes = s.pin_axes(self.angles, rotations)
+        level = self._heading(self.turn)
+        off = {}
+        for i, asked in self.bearing.items():
+            now = turned(level @ asked @ rotations[i].T)            # the turn that would right it
+            before, rate = self._lean.get(i, (now, np.zeros(3)))
+            rate = rate+min(1., dt/FEEL_S)*((now-before)/dt-rate)
+            self._lean[i] = now, rate
+            off[i] = beyond(now+UPRIGHT_LEAD_S*rate, EASE_RAD)
+        lever = weight-self._center(rotations, positions)-level @ self.lever_asked
+        self._drift = self._drift*(1-min(1., dt/FEEL_S))+min(1., dt/FEEL_S)*drift
+        lever = beyond((lever+LEVER_LEAD_S*self._drift)*[1., 0., 1.], EASE_M)
+        height = max(weight[1]-min(x[1] for x in positions), .3)
+        # leaning the trunk after the falling weight pushes the ground the other way: the hips' share of balance
+        answer = UPRIGHT_GAIN*off[self.chest]+LEVER_GAIN*np.cross([0., 1., 0.], lever)/height
+        for k in self.waist:
+            self.sway[k] = .5*axes[k] @ answer
+        for foot in self.standing:                                  # the leg stands, so its hip turns the trunk back to front
+            for k in self.hips[foot]:
+                self.sway[k] = -.5*axes[k] @ answer
+        for k in self.neck:
+            self.sway[k] = HEAD_GAIN*axes[k] @ off[self.head]/2
+        self.sway[:] = np.clip(self.sway, -EFFORT_MOST, EFFORT_MOST)
+
+    def center(self):
+        """The body's own centre, the trunk's: what the person turns and rights themself about."""
+        return self._center(*self.skeleton.forward(self.angles, self.root, self.turn))
+
+    def _center(self, r, x):
+        b = self.trunk
+        at = x[self.bodies[b]]+np.einsum("bij,bj->bi", r[self.bodies[b]], self.com[b])
+        return (self.mass[b, None]*at).sum(0)/self.mass[b].sum()
+
+    def lever(self):
+        """From the body's centre to its centre of mass (m)."""
+        return self.center_of_mass()-self.center()
+
+    def illusory(self):
+        """Where the weight acts as if it were: over the centre of what the ground bears, at the weight's own height.
+
+        At rest it is the centre of mass. Effort moves it off, and the difference is what steers the body.
+        """
+        if self.support_n < 1.:
+            return self.center_of_mass()
+        rotations, positions = self.skeleton.forward(self.angles, self.root, self.turn)
+        i = self.bodies[self.contact_body]
+        at = positions[i]+np.einsum("cij,cj->ci", rotations[i], self.contact_at)
+        point = (self.contact_n[:, None]*at).sum(0)/self.contact_n.sum()
+        return np.array([point[0], self._weight(rotations, positions)[1], point[2]])
 
     def center_of_mass(self):
         return self._weight(*self.skeleton.forward(self.angles, self.root, self.turn))

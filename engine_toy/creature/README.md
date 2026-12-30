@@ -36,6 +36,11 @@ kernels by default; `"numpy"` and `"abstract"` run the reference law, for checki
 The first compiled run on a machine takes some minutes and is then cached by source and compiler
 (`CREATURE_NATIVE_CACHE` says where). Fingers and eyes follow their setpoints without load.
 
+The body steers by two points: its centre of mass (`center_of_mass()`) and its own centre, the trunk's (`center()`).
+Hips and waist answer the lever between them, beyond the one the asked pose has, so the weight bears on the ground as if
+it were elsewhere (`illusory()`); at rest the two agree. Trunk and head each right themselves to the world, and what is
+nearly right is left alone. `dynamics.balance = "ankles"` turns all of this off.
+
 The mid-stride walking poses are moments of a walk; held still, they fall over.
 
 ## Cloth
