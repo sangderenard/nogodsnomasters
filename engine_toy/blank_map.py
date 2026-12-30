@@ -293,14 +293,14 @@ def export_text_map(output, *, map_product, physics_scene, object_catalogue, rev
 
 
 def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS, plant_law=PLANT_LAW,
-              mounted_canvases=()):
+              mounted_canvases=(), machines=(), rooms=(), name="blank-map", head_port=BLANK_HEAD_PORT):
     import graph_physics  # Make the canonical Turing checkout visible.
     from src.compiler.abstract_ui_physics import (
         compile_symbolic_world_physics_c,
         symbolic_world_physics_equations,
     )
 
-    from blank_map_render import COOP_POSES, coop_collision_records, package_rendering
+    from blank_map_render import COOP_POSES, coop_collision_records, machine_collision_records, package_rendering, room_collision_records
     from chicken_coop import RUN_FLOOR
 
     output = Path(output).resolve()
@@ -320,9 +320,16 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
 
     mounts = [f"map_mount_canvas {json.dumps(name)} {json.dumps(Path(path).resolve(strict=True).as_posix())}"
               for name, path in mounted_canvases]
+    for placement in machines:
+        records.extend(machine_collision_records(placement))
+    if rooms:
+        records = [f"poses {1 + sum(len(room.poses) for room in rooms)}" if line.startswith("poses ") else line for line in records]
+        records.extend(line for room in rooms for line in room_collision_records(room))
+
     def save(name, scene_records, head_port, *, with_coop=False):
         folder = output / f"{name}.render"
-        scene_only, render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop, plant_law=plant_law)
+        scene_only, render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop, plant_law=plant_law,
+                                                     machines=machines, rooms=rooms)
         sunlight = next(line for line in render_scene.read_text(encoding="utf-8").splitlines() if line.startswith("sun "))
         scene = output / f"{name}.sdl.txt"
         scene.write_text("\n".join([*scene_records, *scene_only, sunlight, *play, *(() if with_coop else mounts), f"map_native_head_peer {head_port}"]) + "\n",
@@ -331,7 +338,7 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
         subprocess.run([str(builder), str(scene), str(folder), str(library), str(canvas), "--blank-map"], check=True)
         return canvas
 
-    blank = save("blank-map", records, BLANK_HEAD_PORT)
+    blank = save(name, records, head_port)
     if coop_canvas is None:
         return blank, None
     coop_file = Path(coop_canvas).resolve(strict=True).as_posix()
@@ -366,6 +373,13 @@ def main():
                         help="Export the cabinet shell and installed equipment for authoring")
     parser.add_argument("--mount-canvas", action="append", nargs=2, default=[], metavar=("MACHINE", "CANVAS"),
                         help="Mount a saved machine canvas in the blank map")
+    parser.add_argument("--machine", action="append", nargs=5, default=[], metavar=("PLACEMENT", "GRAPH", "X", "Y", "Z"),
+                        help="Stand a saved machine graph on the map's floor. The parts it names under \"collision\" are solid")
+    parser.add_argument("--room", nargs=4, metavar=("MODULE", "X", "Y", "Z"),
+                        help="Stand a room with machines of its own on the map (holodeck_room.level)")
+    parser.add_argument("--products", type=Path, help="The room's compiled laws, a folder each")
+    parser.add_argument("--name", default="blank-map", help="The level's file name")
+    parser.add_argument("--head-port", type=int, default=BLANK_HEAD_PORT, help="The first of the level's three device ports")
     args = parser.parse_args()
     if args.author_text_archetypes:
         if any((args.text_only, args.text_archetypes, args.coop_canvas, args.mount_canvas, args.studio_cabinet,
@@ -388,8 +402,23 @@ def main():
         return
     if args.map_product or args.physics_scene or args.text_archetypes:
         parser.error("--map-product, --physics-scene and --text-archetypes require --text-only")
+    from light_table_scene import Placement
+    from modular_assembly import AssembledMachine
+
+    machines = []
+    for placement, graph, *at in args.machine:
+        document = json.loads(Path(graph).read_text(encoding="utf-8"))
+        machines.append(Placement(placement, AssembledMachine(document["identity"], document["label"], "", document), tuple(map(float, at))))
+    rooms = []
+    if args.room:
+        import importlib
+
+        import graph_physics  # noqa: F401  the canonical Turing checkout
+
+        module, *at = args.room
+        rooms.append(importlib.import_module(module).level(tuple(map(float, at)), 1, args.products.resolve(strict=True)))
     save_maps(args.output, args.builder.resolve(), args.library.resolve(), args.coop_canvas, args.assets.resolve(),
-              mounted_canvases=args.mount_canvas)
+              mounted_canvases=args.mount_canvas, machines=machines, rooms=rooms, name=args.name, head_port=args.head_port)
     if args.studio_cabinet:
         from machine_obj import part_scene_archive
         from map_service_cabinet import cabinet_shell, map_service_cabinet

@@ -42,7 +42,7 @@ def plant_records(product):
         grown=STOCK_TARGET[PLANT], least=MIN_STOCK[PLANT], buried=coop_life.BURIED, yard=(RUN_END, RUN_FLOOR), origin=(0., RUN_FLOOR, 0.))]
 
 
-def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_law=None):
+def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_law=None, machines=(), rooms=()):
     from src.compiler.machine_studio_property_target import lower_property
 
     def numbers(key):
@@ -57,6 +57,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     plane.parts.append(_box("flat-plane.surface", (low[0], low[1] - .04, low[2]), tuple(high),
                             "concrete", in_view=True, part_role="yard-grade"))
     placed = [Placement("plane", plane, (0., 0., 0.)), Placement("cabinet", cabinet_shell(), MAP_POSITION)]
+    placed += [*machines, *(p for room in rooms for p in room.placements)]
     if with_coop:
         placed.append(Placement("coop", chicken_coop(count=len(SPAWNS), free_roam=True), (0., 0., 0.)))
         x, y, z = MAP_POSITION
@@ -91,7 +92,9 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                 owners[identity] = lives[identity.partition("/")[0]]
             elif with_coop and identity.rpartition(".")[2] in SERVICE_LEAF:
                 owners[identity] = DOOR_POSE
-            elif body.get("creature_view_control") or body.get("power_switch"):
+            elif moved := next((pose for room in rooms if (pose := room.pose_of(identity))), 0):
+                owners[identity] = moved
+            elif body.get("creature_view_control") or body.get("power_switch") or rooms and body.get("part_role") in ("control-button", "control-knob"):
                 controls[identity] = np.asarray(part.geometry[0]).reshape(-1, 3) @ part.frame + part.translation
             key = id(part.geometry)
             if key not in shapes:
@@ -108,6 +111,15 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                 materials[bridge] = {**profile(bridge), "studio": material}
             placements.append([first, count, material, identity, part.frame.tolist(), part.translation.tolist(),
                                -1, 0, None, None, False, scope, [], None, identity, bridge])
+        for identity, vertices, normals, at, bridge in (mesh for room in rooms for mesh in room.meshes()):
+            count = int(np.size(vertices))
+            np.asarray(vertices, dtype="<f4").tofile(geometry)
+            np.asarray(normals, dtype="<f4").tofile(geometry)
+            material = entry(bridge)["studio"]
+            materials.setdefault(bridge, {**profile(bridge), "studio": material})
+            placements.append([offset, count, material, identity, np.eye(3).tolist(), np.asarray(at, float).tolist(),
+                               -1, 0, None, None, False, identity.split("/")[1], [], None, identity, bridge])
+            offset += 2 * count
 
     eye = numbers("camera")
     low_limit, high_limit = numbers("minimum"), numbers("maximum")
@@ -142,18 +154,71 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         owner = next(node["identity"] for node in graph["nodes"] if node.get("creature_view")).rpartition("/")[0]
         data["camera_heads"] = [creature_view.camera_head(owner, hens[0])]
     document.write_text(json.dumps(data), encoding="utf-8")
-    return records, lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
+    scene_file = lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
+    if rooms:
+        records = [*records, *room_records(folder, graph, controls, rooms, [p[14] for p in placements], scene_file)]
+    return records, scene_file
 
 
-def control_records(graph, meshes):
-    """The placed buttons a hand can press, as the house's scenes declare them."""
+def room_records(folder, graph, meshes, rooms, identities, scene_file):
+    """The records of the rooms that stand in the map with machines of their own, and in the drawn scene the screens they show."""
+    lines, drawn, at = [], {}, 0
+    counts = [len(room.screens()) for room in rooms]
+    firsts = [sum(counts[:k]) for k in range(len(rooms))]        # each room's first screen among them all
+    for line in scene_file.read_text(encoding="utf-8").splitlines():
+        lines.append(line)
+        if line.startswith("instance "):
+            identity = identities[at]
+            drawn[identity] = int(line.split()[1])
+            lines += [shows for room, first in zip(rooms, firsts) if (shows := room.shown(identity, first))]
+            at += 1
+    if at != len(identities):
+        raise ValueError(f"The scene draws {at} of {len(identities)} parts")
+    for screen in (screen for room in rooms for screen in room.screens()):
+        lines.append(" ".join(["panel_screen", json.dumps(screen["identity"]), *(f"{v:.9g}" for key in ("center", "right", "up", "half", "pixels") for v in screen[key]),
+                               json.dumps(screen["shows"])]))
+    scene_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    faces = control_records(graph, meshes, every=True)
+    records = [line for line in faces if '"power"' in line]
+    for room in rooms:
+        records += room.records(folder, graph, drawn[room.floor_part], faces)
+    return records
+
+
+def control_records(graph, meshes, every=False):
+    """The placed buttons a hand can press, as the house's scenes declare them: a map's own kinds, or `every` one."""
     from src.compiler.machine_studio_property_target import _package_face_controls
     from studio_property import _face_controls
 
     lines = []
     _package_face_controls(_face_controls(graph["nodes"], meshes, board_controls={}), {}, {},
                            lambda *words: lines.append(" ".join(map(str, words))), lambda text: json.dumps(str(text)))
-    return [line for line in lines if '"creature_view"' in line or '"power"' in line]
+    return [line for line in lines if every or '"creature_view"' in line or '"power"' in line]
+
+
+def machine_collision_records(placement):
+    """What a walker meets of a placed machine: the upright box round each part its document names under "collision"."""
+    graph = compose([placement])
+    names = placement.machine.document.get("collision") or ()
+    solid = {f"{placement.name}/{name}" for name in names}
+    source = {f"node_{node['identity'].replace('/', '_').replace('.', '_')}": node["identity"] for node in graph["nodes"]}
+    found = set()
+    for part in build_engine_mesh_instances(graph):
+        identity = source.get(part.name)
+        if identity not in solid:
+            continue
+        found.add(identity)
+        points = np.asarray(part.geometry[0]).reshape(-1, 3) @ part.frame + part.translation
+        low, high = points.min(axis=0), points.max(axis=0)
+        yield "box 0 0 " + " ".join(f"{value:.9g}" for value in (*(low + high) / 2, *(high - low) / 2)) + " 1 0 0 0 1 0 0 0 1 1 1"
+    if found != solid:
+        raise ValueError(f"No such solid parts in {placement.name}: {sorted(solid - found)[:4]}")
+
+
+def room_collision_records(room):
+    for pose, low, high in room.solids():
+        low, high = np.asarray(low, float) + room.at, np.asarray(high, float) + room.at
+        yield f"box {pose} 0 " + " ".join(f"{value:.9g}" for value in (*(low + high) / 2, *(high - low) / 2)) + " 1 0 0 0 1 0 0 0 1 1 1"
 
 
 def coop_collision_records():

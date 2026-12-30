@@ -1,0 +1,487 @@
+"""The holodeck's chips: each one an AbstractTensor law that Turing compiles to a Nodus row.
+
+A law here is the chip's program and its reference at once: `reference(NAME, ...)` runs the same source eagerly, and
+the compiled row is held to it. No belt, surface, contact, sequence or linkage of the room is solved in hand-written
+native code.
+
+  holodeck_filter     the Geometry Filter: from the triangles a map server sends, how high the ground is around the
+                      room and where something solid stands on it
+  holodeck_belt       the ground's run under whoever is in the room, and where in the served place the room then stands
+  holodeck_floor      the piecewise cubic Bezier floor under them, shaped to that place's ground
+  holodeck_contact    a round foot resting on that floor, and how far it may go before a face too high to step on
+  holodeck_sequence   the order the room comes on in once its door has shut, and what it has charge of meanwhile
+  holodeck_door       the lifting wall's four-bar linkage: where its wall, arms and cylinders stand, the pressure its weight
+                      asks of the cylinders and the oil they take
+
+The floor's patches belong to the ground, not to the room: they are `PATCH` metres a side on a lattice of the served
+place, and run across the room with it, so an edge keeps its shape as it comes. `PATCHES` a side reach one past the
+room on every side; they share their edges, `CONTROLS` control heights a side, rows along x.
+"""
+
+import numpy as np
+
+from hot_light_rows import write_row_request
+
+ROOM, HEIGHT = 4.0, 3.0
+PATCH = 0.25
+PATCHES = int(ROOM / PATCH) + 3
+CONTROLS = 3 * PATCHES + 1
+CORNERS = 4 * PATCHES              # the drawn surface's rows: each patch's own two ends and two between
+BLOCK = PATCHES + 8                # patches a side of the ground the Geometry Filter hands over at once
+GROUNDS = 84                       # points a side of it, a third of a patch apart
+RISE = 1.35                        # the actuators' stroke
+MIDDLE = 0.45                      # where in it whoever is in the room is kept, as the place climbs or falls
+KERB = 0.45                        # the foot of a wall: too high to step on
+TALL = 1.20                        # ground this far over the pit is a wall too
+FOOT, BODY, STEP_UP = 0.10, 0.24, 0.202    # the walker's round foot, its half width, the most it steps up
+NEAR = 11                          # patches a side the contact looks at
+NEARS = 3 * NEAR + 1
+SEEDS, LOOKS, REACH = 5, 14, 0.98  # places a side a contact is looked for from; places along each way it may go
+RATE = 60.0
+
+STAGES = (                         # what comes on, when after the interior is turned on, and over how long
+    ("contact", 0.0, 0.05), ("sides", 0.9, 1.4), ("ends", 2.0, 1.4), ("ceiling", 3.2, 1.2), ("ground", 4.2, 1.4),
+    ("rise", 5.8, 2.6), ("belt", 8.4, 1.0), ("outside", 1.4, 3.0))
+LAST = max(start + span for _, start, span in STAGES)
+PICTURES = ("wall +x", "wall -x", "wall +z", "wall -z", "ceiling", "ground", "out +x", "out -x", "out +z", "out -z")
+SHOWN = dict(zip(PICTURES, ("ends", "ends", "sides", "sides", "ceiling", "ground", *["outside"] * 4)))
+
+TILE, CELLS, TILES = 0.5, 6, 14     # the map server's tiles: metres and ground points a side; tiles a side of the block
+assert CELLS * TILES == GROUNDS and 3 * (BLOCK - PATCHES) + CONTROLS <= GROUNDS
+FACES = 64                         # the most triangles that touch a tile
+FILL = 0.12                        # how far the ground beside is taken for ground where the place has none
+
+#: The ground under the room, from the triangles of the place near it: a row of the block's first tile, then the triangles of
+#: its tiles, `FACES` a tile, three corners each. A triangle only ever meets the points of its own tile. In every column the
+#: ground is the highest face looking up that is not over reach of the room; it is solid there when the first face over
+#: reach looks up too, for then its underside is in the ground; and where the place has no ground at all. The two and the
+#: block's first patch go out as one message, so that whoever reads them never has half of it.
+FILTER_SOURCE = f"""
+def holodeck_filter_row(near, place, points_x, points_z, spread, spread_t, ground_at, solid_at, block_at, pair):
+    faces = near[1:{FACES * TILES ** 2 + 1}, 0:9]
+    to = place[:, 1:2] + {TALL!r}
+    ax = faces[:, 0:1]
+    ay = faces[:, 1:2]
+    az = faces[:, 2:3]
+    ux = faces[:, 3:4] - ax
+    uy = faces[:, 4:5] - ay
+    uz = faces[:, 5:6] - az
+    vx = faces[:, 6:7] - ax
+    vy = faces[:, 7:8] - ay
+    vz = faces[:, 8:9] - az
+    area = uz * vx - ux * vz
+    flat = 1.0 - ((area.abs() - 1e-9) * 1e15).clamp(min=0.0, max=1.0)
+    whole = area + flat
+    # each face's three shares and its height are a part along x and a part along z
+    x = points_x + near[0:1, 0:1] * {TILE!r} - ax
+    z = points_z + near[0:1, 1:2] * {TILE!r} - az
+    bx = x * (vz / whole) * -1.0
+    bz = z * (vx / whole)
+    cx = x * (uz / whole)
+    cz = z * (ux / whole) * -1.0
+    b = bx.reshape({FACES * TILES ** 2}, {CELLS}, 1) + (bz - flat * 1e9).reshape({FACES * TILES ** 2}, 1, {CELLS})
+    c = cx.reshape({FACES * TILES ** 2}, {CELLS}, 1) + cz.reshape({FACES * TILES ** 2}, 1, {CELLS})
+    miss = (b.minimum(c).minimum(1.0 - b - c) * -1e18).clamp(min=0.0, max=1e6)
+    y = (ay + bx * uy + cx * vy).reshape({FACES * TILES ** 2}, {CELLS}, 1) + (bz * uy + cz * vy).reshape({FACES * TILES ** 2}, 1, {CELLS})
+    down = (1.0 - (area * 1e15).clamp(min=0.0, max=1.0)).reshape({FACES * TILES ** 2}, 1, 1) * 1e6
+    above = ((y - to) * 1e15).clamp(min=0.0, max=1e6)
+    lower = y * -1.0 - miss + above - 1e6
+    found = (y - miss - down - above).reshape({TILES ** 2}, {FACES}, {CELLS ** 2}).max(dim=1)
+    faced = lower.reshape({TILES ** 2}, {FACES}, {CELLS ** 2}).max(dim=1)
+    faced_up = (lower - down).reshape({TILES ** 2}, {FACES}, {CELLS ** 2}).max(dim=1)
+    under = found.reshape({TILES}, {TILES}, {CELLS}, {CELLS}).swapaxes(1, 2).reshape({GROUNDS}, {GROUNDS})
+    over = faced.reshape({TILES}, {TILES}, {CELLS}, {CELLS}).swapaxes(1, 2).reshape({GROUNDS}, {GROUNDS})
+    over_up = faced_up.reshape({TILES}, {TILES}, {CELLS}, {CELLS}).swapaxes(1, 2).reshape({GROUNDS}, {GROUNDS})
+
+    known = ((under + 5e5) * 1e9).clamp(min=0.0, max=1.0)
+    height = known * under.clamp(min=-1e4)
+    close = spread @ known @ spread_t
+    beside = (spread @ height @ spread_t) / close.clamp(min=1e-30)
+    solid = 1.0 - known * (1.0 - ((over_up + 5e5) * 1e9).clamp(min=0.0, max=1.0) * ((over_up - over + 1e-6) * 1e9).clamp(min=0.0, max=1.0))
+    return ground_at @ (height + (1.0 - known) * beside) + solid_at @ solid + block_at @ (near[0:1, 0:2] * {TILE / PATCH!r}) @ pair
+"""
+
+BELT_SOURCE = f"""
+def holodeck_belt_row(occupant, support, origin, place, belt, elapsed, running, risen, top_speed, centring, briskness, eye_slots, world_slots):
+    dt = elapsed.clamp(min=1e-4, max=0.05)
+    eye_x = occupant[:, 0:1] - origin[:, 0:1]
+    eye_y = occupant[:, 1:2] - origin[:, 1:2]
+    eye_z = occupant[:, 2:3] - origin[:, 2:3]
+    here = ((({ROOM / 2!r} - eye_x.abs()) * 1e9).clamp(min=0.0, max=1.0) * (({ROOM / 2!r} - eye_z.abs()) * 1e9).clamp(min=0.0, max=1.0)
+            * (eye_y * 1e9).clamp(min=0.0, max=1.0) * (({HEIGHT!r} - eye_y) * 1e9).clamp(min=0.0, max=1.0))
+    top = top_speed.clamp(min=1e-4)
+    wish_x = here * running * top * ((occupant[:, 5:6] + centring * eye_x) / top * -1.0).tanh()
+    wish_z = here * running * top * ((occupant[:, 6:7] + centring * eye_z) / top * -1.0).tanh()
+    ease = (briskness * dt).clamp(min=0.0, max=1.0)
+    belt_x = belt[:, 0:1] + ease * (wish_x - belt[:, 0:1])
+    belt_z = belt[:, 1:2] + ease * (wish_z - belt[:, 1:2])
+    # the place climbs or falls so that the ground here stays about the middle of the stroke; over a hole it does not follow
+    stands = support[:, 3:4] - origin[:, 1:2]
+    climb = here * risen * (3.0 * (stands - {MIDDLE!r})).clamp(min=-1.2, max=1.2) * (stands * 10.0).clamp(min=0.0, max=1.0)
+    place_x = place[:, 0:1] - dt * belt_x
+    place_y = place[:, 1:2] + dt * climb
+    place_z = place[:, 2:3] - dt * belt_z
+    eye = (eye_x * eye_slots[0:1, :] + eye_y * eye_slots[1:2, :] + eye_z * eye_slots[2:3, :]
+           + occupant[:, 3:4] * eye_slots[3:4, :] + occupant[:, 4:5] * eye_slots[4:5, :])
+    world = (place_x * world_slots[0:1, :] + place_z * world_slots[1:2, :] + belt_x * world_slots[2:3, :]
+             + belt_z * world_slots[3:4, :] + place_y * world_slots[4:5, :])
+    moved = belt_x * world_slots[0:1, 0:2] + belt_z * world_slots[1:2, 0:2]
+    place_next = place_x * world_slots[0:1, 0:3] + place_y * world_slots[1:2, 0:3] + place_z * world_slots[2:3, 0:3]
+    return place_next, moved, eye, world, (belt_x * belt_x + belt_z * belt_z).sqrt()
+"""
+
+#: `ground` is the served place's height at every control of the block that starts at patch `block`, and `solid` is 1 where
+#: something stands higher than a head. The control heights are that ground's, each seam taking the mean of its two
+#: neighbours where the ground runs on smoothly, which joins the patches without a bend, and its own height at an edge.
+FLOOR_SOURCE = f"""
+def holodeck_floor_row(area, place, eye, controls, start, elapsed, risen, retract, lift_speed,
+                       rows, block_rows, mean, mean_t, bend, bend_t, value, value_t, slope, slope_t, corners, pair):
+    ground = area[0:{GROUNDS}, :]
+    solid = area[{GROUNDS}:{2 * GROUNDS}, :]
+    block = area[{2 * GROUNDS}:{2 * GROUNDS + 1}, 0:2]
+    dt = elapsed.clamp(min=1e-4, max=0.05)
+    at_x = ((place[:, 0:1] - {ROOM / 2!r}) / {PATCH!r}).floor() - 1.0
+    at_z = ((place[:, 2:3] - {ROOM / 2!r}) / {PATCH!r}).floor() - 1.0
+    from_x = (at_x - block[:, 0:1]).clamp(min=0.0, max={float(BLOCK - PATCHES)!r}) * 3.0
+    from_z = (at_z - block[:, 1:2]).clamp(min=0.0, max={float(BLOCK - PATCHES)!r}) * 3.0
+    take_x = (1.0 - (rows + from_x - block_rows).abs()).clamp(min=0.0)
+    take_z = (1.0 - (rows + from_z - block_rows).abs()).clamp(min=0.0).swapaxes(0, 1)
+    stands = take_x @ solid @ take_z
+    over = take_x @ ground @ take_z - place[:, 1:2]
+    wall = (stands + ((over - {TALL!r}) * 1e9).clamp(min=0.0, max=1.0)).clamp(min=0.0, max=1.0)
+    low = over.clamp(min=0.0, max={TALL!r})
+    level = wall * (low * (1.0 - ((over - {TALL!r}) * 1e9).clamp(min=0.0, max=1.0)) + {KERB!r}).clamp(max={RISE!r}) + (1.0 - wall) * low
+    sharp_x = ((bend @ level).abs() * 40.0 - 1.0).clamp(min=0.0, max=1.0)
+    joined = sharp_x * level + (1.0 - sharp_x) * (mean @ level)
+    sharp_z = ((joined @ bend_t).abs() * 40.0 - 1.0).clamp(min=0.0, max=1.0)
+    joined = sharp_z * joined + (1.0 - sharp_z) * (joined @ mean_t)
+
+    # behind whoever is in the room the floor sinks, all but the ground they stand on
+    x = (rows / 3.0 + at_x) * {PATCH!r} - place[:, 0:1] - eye[:, 0:1]
+    z = ((rows / 3.0 + at_z) * {PATCH!r} - place[:, 2:3] - eye[:, 2:3]).swapaxes(0, 1)
+    away = (x * x + z * z + 1e-9).sqrt()
+    ahead = (x * eye[:, 3:4].cos() + z * eye[:, 3:4].sin()) / away
+    turned = ((ahead + 0.55) / 0.5).clamp(min=0.0, max=1.0)
+    far = ((away - 0.75) / 0.5).clamp(min=0.0, max=1.0)
+    seen = 1.0 - retract * far * far * (3.0 - 2.0 * far) * (1.0 - turned * turned * (3.0 - 2.0 * turned))
+    wanted = risen * seen * joined
+
+    # the heights held go on with their own ground as the lattice runs
+    shift_x = (1.0 - (rows + 3.0 * (at_x - start[:, 0:1]) - rows.swapaxes(0, 1)).abs()).clamp(min=0.0)
+    shift_z = (1.0 - (rows + 3.0 * (at_z - start[:, 1:2]) - rows.swapaxes(0, 1)).abs()).clamp(min=0.0).swapaxes(0, 1)
+    kept_x = shift_x.sum(dim=1, keepdim=True)
+    kept_z = shift_z.sum(dim=0, keepdim=True)
+    held = shift_x @ controls @ shift_z
+    held = held + (1.0 - kept_x * kept_z) * wanted
+    most = lift_speed * dt
+    lifted = held + (wanted - held).clamp(min=-1e9, max=1e9) * (most / ((wanted - held).abs() + 1e-12)).clamp(max=1.0)
+    across = lifted @ value_t
+    walls = wall @ value_t
+    lines_x = (corners + at_x) * {PATCH!r} - place[:, 0:1]
+    lines_z = (corners + at_z) * {PATCH!r} - place[:, 2:3]
+    return (lifted, value @ across, slope @ across, value @ (lifted @ slope_t), value @ walls, lines_x, lines_z,
+            at_x * pair[0:1, :] + at_z * pair[1:2, :], ((wanted - lifted).abs().max() * 1000.0).reshape(1, 1))
+"""
+
+CONTACT_SOURCE = f"""
+def holodeck_contact_row(controls, start, place, belt, occupant, origin, machine, seeds, ways, along, first, rows, held_rows,
+                         starts, e0, e1, e2, e3, slots):
+    size = {PATCH!r}
+    radius = {FOOT!r}
+    foot_x = occupant[:, 0:1]
+    foot_z = occupant[:, 2:3]
+    # the foot in patches of the held lattice, and the part of it that is near
+    in_x = (foot_x - origin[:, 0:1] + place[:, 0:1]) / size - start[:, 0:1]
+    in_z = (foot_z - origin[:, 2:3] + place[:, 2:3]) / size - start[:, 1:2]
+    from_x = (in_x.floor() - {NEAR // 2}.0).clamp(min=0.0, max={float(PATCHES - NEAR)!r})
+    from_z = (in_z.floor() - {NEAR // 2}.0).clamp(min=0.0, max={float(PATCHES - NEAR)!r})
+    near = ((1.0 - (rows + 3.0 * from_x - held_rows).abs()).clamp(min=0.0) @ controls
+            @ (1.0 - (rows + 3.0 * from_z - held_rows).abs()).clamp(min=0.0).swapaxes(0, 1))
+    in_x = (in_x - from_x) * size
+    in_z = (in_z - from_z) * size
+
+    # Newton from every seed, each kept to its best place: a step that rests lower, as over an edge, is halved. Every patch
+    # passed gives its last height less its first, so each sum is the one patch the point is in.
+    dx = seeds[:, 0:1]
+    dz = seeds[:, 1:2]
+    rests = dx * 0.0 - 1e9
+    gx = dx * 0.0
+    gz = dx * 0.0
+    step_x = dx * 0.0
+    step_z = dx * 0.0
+    for turn in range(9):
+        tx = dx + step_x
+        tz = dz + step_z
+        keep = {0.995 * FOOT!r} / (tx * tx + tz * tz + 1e-18).sqrt().clamp(min={0.995 * FOOT!r})
+        tx = tx * keep
+        tz = tz * keep
+        far = ((in_x + tx) / size).clamp(min=0.0, max={NEAR - 1e-9!r}) - starts
+        t = far.clamp(min=0.0, max=1.0)
+        s = 1.0 - t
+        here = (far * 1e12 + 1.0).clamp(min=0.0, max=1.0) * ((1.0 - far) * 1e12).clamp(min=0.0, max=1.0)
+        vx = first + (s * s * s - 1.0) @ e0 + (3.0 * t * s * s) @ e1 + (3.0 * t * t * s) @ e2 + (t * t * t) @ e3
+        sx = ((here * -3.0 * s * s) @ e0 + (here * (3.0 * s * s - 6.0 * t * s)) @ e1
+              + (here * (6.0 * t * s - 3.0 * t * t)) @ e2 + (here * 3.0 * t * t) @ e3) / size
+        bx = ((here * 6.0 * s) @ e0 + (here * (6.0 * t - 12.0 * s)) @ e1
+              + (here * (6.0 * s - 12.0 * t)) @ e2 + (here * 6.0 * t) @ e3) / (size * size)
+        far = ((in_z + tz) / size).clamp(min=0.0, max={NEAR - 1e-9!r}) - starts
+        t = far.clamp(min=0.0, max=1.0)
+        s = 1.0 - t
+        here = (far * 1e12 + 1.0).clamp(min=0.0, max=1.0) * ((1.0 - far) * 1e12).clamp(min=0.0, max=1.0)
+        vz = first + (s * s * s - 1.0) @ e0 + (3.0 * t * s * s) @ e1 + (3.0 * t * t * s) @ e2 + (t * t * t) @ e3
+        sz = ((here * -3.0 * s * s) @ e0 + (here * (3.0 * s * s - 6.0 * t * s)) @ e1
+              + (here * (6.0 * t * s - 3.0 * t * t)) @ e2 + (here * 3.0 * t * t) @ e3) / size
+        bz = ((here * 6.0 * s) @ e0 + (here * (6.0 * t - 12.0 * s)) @ e1
+              + (here * (6.0 * s - 12.0 * t)) @ e2 + (here * 6.0 * t) @ e3) / (size * size)
+        along_x = vx @ near
+        rising = sx @ near
+        hx = (rising * vz).sum(dim=1, keepdim=True)
+        hz = (along_x * sz).sum(dim=1, keepdim=True)
+        under = (radius * radius - tx * tx - tz * tz).clamp(min=1e-8).sqrt()
+        there = (along_x * vz).sum(dim=1, keepdim=True) + under - radius
+        ux = hx - tx / under
+        uz = hz - tz / under
+        cube = under * under * under
+        hxx = ((bx @ near) * vz).sum(dim=1, keepdim=True) - 1.0 / under - tx * tx / cube
+        hxz = (rising * sz).sum(dim=1, keepdim=True) - tx * tz / cube
+        hzz = (along_x * bz).sum(dim=1, keepdim=True) - 1.0 / under - tz * tz / cube
+        curl = hxx * hzz - hxz * hxz
+        peak = (curl * 1e9).clamp(min=0.0, max=1.0) * (hxx * -1e9).clamp(min=0.0, max=1.0)
+        safe = curl * peak + (1.0 - peak)
+        next_x = peak * (hxz * uz - hzz * ux) / safe + (1.0 - peak) * 0.02 * ux
+        next_z = peak * (hxz * ux - hxx * uz) / safe + (1.0 - peak) * 0.02 * uz
+        up = ((there - rests) * 1e15).clamp(min=0.0, max=1.0)
+        stay = 1.0 - up
+        dx = up * tx + stay * dx
+        dz = up * tz + stay * dz
+        rests = up * there + stay * rests
+        gx = up * hx + stay * gx
+        gz = up * hz + stay * gz
+        step_x = up * next_x + stay * 0.5 * step_x
+        step_z = up * next_z + stay * 0.5 * step_z
+    best = rests.max(dim=0, keepdim=True)
+    chosen = ((rests - best) * 1e12 + 1.0).clamp(min=0.0, max=1.0)
+    share = chosen / chosen.sum(dim=0, keepdim=True)
+    tilt_x = (share * gx).sum(dim=0, keepdim=True)
+    tilt_z = (share * gz).sum(dim=0, keepdim=True)
+
+    # how far each way before a face higher than a step
+    t = (((in_x + ways[:, 0:1]) / size).clamp(min=0.0, max={NEAR - 1e-9!r}) - starts).clamp(min=0.0, max=1.0)
+    s = 1.0 - t
+    wx = first + (s * s * s - 1.0) @ e0 + (3.0 * t * s * s) @ e1 + (3.0 * t * t * s) @ e2 + (t * t * t) @ e3
+    t = (((in_z + ways[:, 1:2]) / size).clamp(min=0.0, max={NEAR - 1e-9!r}) - starts).clamp(min=0.0, max=1.0)
+    s = 1.0 - t
+    wz = first + (s * s * s - 1.0) @ e0 + (3.0 * t * s * s) @ e1 + (3.0 * t * t * s) @ e2 + (t * t * t) @ e3
+    faces = ((wx @ near) * wz).sum(dim=1, keepdim=True)
+    high = ((faces - best - {STEP_UP!r}) * 1e9).clamp(min=0.0, max=1.0)
+    free = ((ways[:, 2:3] * high + 9.0 * (1.0 - high)).swapaxes(0, 1) * along + 9.0 * (1.0 - along)) * -1.0
+    free = free.max(dim=1, keepdim=True) * -1.0
+    return (machine * slots[0:1, :] + foot_x * slots[1:2, :] + foot_z * slots[2:3, :] + (origin[:, 1:2] + best) * slots[3:4, :]
+            + tilt_x * slots[4:5, :] + tilt_z * slots[5:6, :] + belt[:, 0:1] * slots[6:7, :] + belt[:, 1:2] * slots[7:8, :]
+            + free[0:1, :] * slots[8:9, :] + free[1:2, :] * slots[9:10, :] + free[2:3, :] * slots[10:11, :] + free[3:4, :] * slots[11:12, :])
+"""
+
+#: `clock` runs forward through the stages while the interior is on and four times as fast back when it is not, so the
+#: room always leaves the way it came. The door is let go only at the start of the clock, and the interior comes on
+#: only behind a shut door: asked for while the door is still closing, it waits for it.
+SEQUENCE_SOURCE = f"""
+def holodeck_sequence_row(interior_press, door_press, openness, interior, wanted, clock, elapsed, starts, spans, shows, claim, contact_slot, picture_slot):
+    dt = elapsed.clamp(min=0.0, max=0.1)
+    shut = ((0.002 - openness) * 1e9).clamp(min=0.0, max=1.0)
+    asked = (wanted - door_press).abs()
+    meant = (interior - interior_press).abs() * (1.0 - asked)
+    on = meant * shut
+    ran = (clock + dt * (on * 5.0 - 4.0)).clamp(min=0.0, max={LAST!r})
+    done = ((ran - starts) / spans).clamp(min=0.0, max=1.0)
+    levels = done * done * (3.0 - 2.0 * done)
+    begun = (levels * 1e9).clamp(min=0.0, max=1.0)
+    has = claim + begun[:, 0:1] * contact_slot + (ran * 1e9).clamp(min=0.0, max=1.0) * picture_slot
+    idle = 1.0 - (ran * 1e9).clamp(min=0.0, max=1.0)
+    return meant, asked, ran, levels @ shows, levels[:, 5:6], levels[:, 6:7], has, asked * idle
+"""
+
+
+#: The wall hangs on two arms a side: the upper turns by `SWEEP` as it opens, the lower follows, and the wall between
+#: their pins goes up and over. `openness` is taken with a little less and a little more, for the slopes that say what
+#: the cylinders must hold and how much oil a step of the wall takes.
+SWEEP, LUG = 1.75, 0.62            # rad; how far along the upper arm the cylinder's rod is pinned
+UPPER, LOWER, BASE = (-1.15, 3.08), (-1.50, 2.86), (-1.18, 1.18)          # the pivots on the building
+PIN_U, PIN_L, WALL = (-2.14, 2.86), (-2.14, 2.04), (-2.07, 1.50)          # on the shut wall: its two pins, its middle
+WALL_KG, BORES_M2 = 680.0, 2 * np.pi * 0.040 ** 2
+DOOR_SOURCE = f"""
+def holodeck_door_row(openness, around, first, stands, upper0, lower0, cylinder0, parts0, parts1, parts2, parts3,
+                      lug, was_x, was_y, at_x, at_y, ones, cosine, sine, along, up, one):
+    o = (openness + around).clamp(min=0.0, max=1.0)
+    turn = o * {-SWEEP!r}
+    cu = turn.cos()
+    su = turn.sin()
+    ux = {UPPER[0]!r} + cu * upper0[:, 0:1] - su * upper0[:, 1:2]
+    uy = {UPPER[1]!r} + su * upper0[:, 0:1] + cu * upper0[:, 1:2]
+    # the lower pin: on the lower arm's circle and one wall's hold from the upper pin, on the outer side
+    dx = ux - {LOWER[0]!r}
+    dy = uy - {LOWER[1]!r}
+    square = dx * dx + dy * dy
+    arm = lower0[:, 0:1] * lower0[:, 0:1] + lower0[:, 1:2] * lower0[:, 1:2]
+    a = (arm - {(PIN_U[1] - PIN_L[1]) ** 2!r} + square) / (2.0 * square)
+    h = ((arm - a * a * square).clamp(min=0.0) / square).sqrt()
+    side = 1.0 - 2.0 * ((dy * h * -1.0) * 1e12).clamp(min=0.0, max=1.0)
+    lx = a * dx - side * dy * h
+    ly = a * dy + side * dx * h
+    hold = {PIN_U[1] - PIN_L[1]!r}
+    wall_c = (dy - ly) / hold
+    wall_s = (lx - dx) / hold
+    lower_c = (lx * lower0[:, 0:1] + ly * lower0[:, 1:2]) / arm
+    lower_s = (ly * lower0[:, 0:1] - lx * lower0[:, 1:2]) / arm
+    # the cylinder: its barrel turns on its base, its rod follows the lug on the upper arm
+    gx = {UPPER[0]!r} + {LUG!r} * (ux - {UPPER[0]!r}) - {BASE[0]!r}
+    gy = {UPPER[1]!r} + {LUG!r} * (uy - {UPPER[1]!r}) - {BASE[1]!r}
+    long = (gx * gx + gy * gy).sqrt()
+    shut = (cylinder0[:, 0:1] * cylinder0[:, 0:1] + cylinder0[:, 1:2] * cylinder0[:, 1:2]).sqrt()
+    rod_c = (gx * cylinder0[:, 0:1] + gy * cylinder0[:, 1:2]) / (long * shut)
+    rod_s = (gy * cylinder0[:, 0:1] - gx * cylinder0[:, 1:2]) / (long * shut)
+    # what turns about a point standing at p and now at q is moved by q - R p; one row a body
+    c = parts0 @ (first @ wall_c) + parts1 @ (first @ cu) + parts2 @ (first @ lower_c) + parts3 @ (first @ rod_c)
+    s = parts0 @ (first @ wall_s) + parts1 @ (first @ su) + parts2 @ (first @ lower_s) + parts3 @ (first @ rod_s)
+    pin_y = {LOWER[1]!r} + ly
+    qx = at_x + parts0 @ (first @ ({LOWER[0]!r} + lx)) + lug @ (first @ (gx + {BASE[0]!r})) + stands[:, 0:1]
+    qy = at_y + parts0 @ (first @ pin_y) + lug @ (first @ (gy + {BASE[1]!r})) + stands[:, 1:2]
+    px = was_x + stands[:, 0:1]
+    py = was_y + stands[:, 1:2]
+    poses = c @ cosine + s @ sine + (qx - c * px + s * py) @ along + (qy - s * px - c * py) @ up + ones @ one
+    middle = pin_y + wall_s * {WALL[0] - PIN_L[0]!r} + wall_c * {WALL[1] - PIN_L[1]!r}
+    span = o[2:3, :] - o[1:2, :]
+    climbs = (middle[2:3, :] - middle[1:2, :]) / span
+    swept = (long[2:3, :] - long[1:2, :]) / span * {BORES_M2!r}
+    return poses, {WALL_KG * 9.81!r} * climbs / swept, swept
+"""
+
+
+def door_constants(stands):
+    entry = lambda *at: [float(k in at) for k in range(16)]          # noqa: E731  a pose's sixteen numbers, column by column
+    sine = np.zeros(16)
+    sine[1], sine[4] = 1.0, -1.0
+    lug0 = [UPPER[k] + LUG * (PIN_U[k] - UPPER[k]) - BASE[k] for k in (0, 1)]
+    return {"around": [0.0, -1e-3, 1e-3], "first": [1.0, 0.0, 0.0], "stands": stands,
+            "upper0": np.subtract(PIN_U, UPPER), "lower0": np.subtract(PIN_L, LOWER), "cylinder0": lug0,
+            # the wall, the upper arm, the lower arm, the barrel, the rod: which turns with what, the point each turns about
+            # as it hangs shut, and where that point stays (the wall's pin and the rod's lug are carried)
+            "parts0": [1, 0, 0, 0, 0], "parts1": [0, 1, 0, 0, 0], "parts2": [0, 0, 1, 0, 0], "parts3": [0, 0, 0, 1, 1], "lug": [0, 0, 0, 0, 1],
+            "was_x": [PIN_L[0], UPPER[0], LOWER[0], BASE[0], BASE[0] + lug0[0]], "was_y": [PIN_L[1], UPPER[1], LOWER[1], BASE[1], BASE[1] + lug0[1]],
+            "at_x": [0.0, UPPER[0], LOWER[0], BASE[0], 0.0], "at_y": [0.0, UPPER[1], LOWER[1], BASE[1], 0.0], "ones": np.ones(5),
+            "cosine": entry(0, 5), "sine": sine, "along": entry(12), "up": entry(13), "one": entry(10, 15)}
+
+
+def bernstein(t):
+    s = 1.0 - t
+    return np.array([s ** 3, 3 * t * s * s, 3 * t * t * s, t ** 3]), np.array(
+        [-3 * s * s, 3 * s * s - 6 * t * s, 6 * t * s - 3 * t * t, 3 * t * t])
+
+
+def floor_constants():
+    value, slope = np.zeros((CORNERS, CONTROLS)), np.zeros((CORNERS, CONTROLS))
+    for p in range(PATCHES):
+        for k in range(4):
+            v, d = bernstein(k / 3)
+            value[4 * p + k, 3 * p:3 * p + 4], slope[4 * p + k, 3 * p:3 * p + 4] = v, d / PATCH
+    mean, bend = np.eye(CONTROLS), np.zeros((CONTROLS, CONTROLS))
+    for k in range(3, CONTROLS - 1, 3):
+        mean[k, k - 1:k + 2] = 0.5, 0.0, 0.5
+        bend[k, k - 1:k + 2] = 1.0, -2.0, 1.0
+    corners = (np.arange(PATCHES)[:, None] + np.arange(4) / 3).reshape(-1, 1)
+    return {"rows": np.arange(CONTROLS)[:, None], "block_rows": np.arange(GROUNDS)[None], "corners": corners, "pair": np.eye(2),
+            **{n + t: m.T if t else m for n, m in (("mean", mean), ("bend", bend), ("value", value), ("slope", slope))
+               for t in ("", "_t")}}
+
+
+def filter_constants():
+    at, tile = np.arange(GROUNDS), np.arange(TILES)
+    spread = np.exp(-np.abs(at[:, None] - at[None]) * PATCH / 3 / FILL)
+    points = tile[:, None] * TILE + np.arange(CELLS)[None] * PATCH / 3           # a point just off the lattice hits no seam
+    return {"points_x": np.repeat(np.repeat(points, TILES, axis=0), FACES, axis=0) + 1.3e-7,
+            "points_z": np.repeat(np.tile(points, (TILES, 1)), FACES, axis=0) + 1.7e-7, "spread": spread, "spread_t": spread.T,
+            "ground_at": np.eye(GROUNDS * 2 + 1, GROUNDS), "solid_at": np.eye(GROUNDS * 2 + 1, GROUNDS, -GROUNDS),
+            "block_at": np.eye(GROUNDS * 2 + 1)[:, -1:], "pair": np.eye(2, GROUNDS)}
+
+
+def contact_constants(machine=1):
+    side = np.linspace(-0.7, 0.7, SEEDS) * FOOT
+    ahead = np.linspace(REACH / LOOKS, REACH, LOOKS)
+    ways, along = [], []
+    for w, (x, z) in enumerate(((1, 0), (-1, 0), (0, 1), (0, -1))):
+        for aside in (-0.8 * BODY, 0.0, 0.8 * BODY):
+            for d in ahead:
+                ways.append((x * d + abs(z) * aside, z * d + abs(x) * aside, d))
+                along.append(np.eye(4)[w])
+    return {"machine": machine, "seeds": np.stack(np.meshgrid(side, side, indexing="ij"), -1).reshape(-1, 2),
+            "ways": ways, "along": np.array(along).T, "first": np.eye(NEARS)[:1], "rows": np.arange(NEARS)[:, None],
+            "held_rows": np.arange(CONTROLS)[None], "starts": np.arange(NEAR)[None],
+            **{f"e{k}": np.eye(NEARS)[3 * np.arange(NEAR) + k] for k in range(4)}, "slots": np.eye(12)}
+
+
+def sequence_constants(machine, low, high, panels=1, first_panel=0):
+    names = [name for name, _, _ in STAGES]
+    shows = np.zeros((len(STAGES), len(PICTURES)))
+    for k, picture in enumerate(PICTURES):
+        shows[names.index(SHOWN[picture]), k] = 1.0
+    if names[0] != "contact" or names[5:7] != ["rise", "belt"]:
+        raise ValueError("The sequence law reads contact, rise and belt at 0, 5 and 6")
+    return {"starts": [s for _, s, _ in STAGES], "spans": [s for _, _, s in STAGES], "shows": shows,
+            "claim": [machine, 0, 0, *low, *high, first_panel, panels],
+            "contact_slot": np.eye(11)[1], "picture_slot": np.eye(11)[2]}
+
+
+ONE, S, W = (1, 1), len(STAGES), 4 * 3 * LOOKS
+AREA = (GROUNDS, GROUNDS)
+AREA_ROWS = 2 * GROUNDS + 1        # what the filter hands over at once: the ground, what is solid, and the block's first patch
+LAWS = {   # name: (source, {input: shape}, {output: shape})
+    "holodeck_filter": (FILTER_SOURCE, {
+        "near": (FACES * TILES ** 2 + 1, 9), "place": (1, 3), "points_x": (FACES * TILES ** 2, CELLS),
+        "points_z": (FACES * TILES ** 2, CELLS), "spread": AREA, "spread_t": AREA,
+        "ground_at": (AREA_ROWS, GROUNDS), "solid_at": (AREA_ROWS, GROUNDS), "block_at": (AREA_ROWS, 1), "pair": (2, GROUNDS)},
+        {"area": (AREA_ROWS, GROUNDS)}),
+    "holodeck_belt": (BELT_SOURCE, {
+        "occupant": (1, 8), "support": (1, 12), "origin": (1, 3), "place": (1, 3), "belt": (1, 2), "elapsed": ONE, "running": ONE,
+        "risen": ONE, "top_speed": ONE, "centring": ONE, "briskness": ONE, "eye_slots": (5, 5), "world_slots": (5, 5)},
+        {"place_next": (1, 3), "belt_next": (1, 2), "eye": (1, 5), "world": (1, 5), "belt_speed": ONE}),
+    "holodeck_floor": (FLOOR_SOURCE, {
+        "area": (AREA_ROWS, GROUNDS), "place": (1, 3), "eye": (1, 5),
+        "controls": (CONTROLS, CONTROLS), "start": (1, 2), "elapsed": ONE, "risen": ONE, "retract": ONE, "lift_speed": ONE,
+        "rows": (CONTROLS, 1), "block_rows": (1, GROUNDS), "mean": (CONTROLS, CONTROLS), "mean_t": (CONTROLS, CONTROLS),
+        "bend": (CONTROLS, CONTROLS), "bend_t": (CONTROLS, CONTROLS), "value": (CORNERS, CONTROLS), "value_t": (CONTROLS, CORNERS),
+        "slope": (CORNERS, CONTROLS), "slope_t": (CONTROLS, CORNERS), "corners": (CORNERS, 1), "pair": (2, 2)},
+        {"controls_next": (CONTROLS, CONTROLS), "height": (CORNERS, CORNERS), "slope_x": (CORNERS, CORNERS),
+         "slope_z": (CORNERS, CORNERS), "solid_at": (CORNERS, CORNERS), "lines_x": (CORNERS, 1), "lines_z": (CORNERS, 1), "start_next": (1, 2), "behind_mm": ONE}),
+    "holodeck_contact": (CONTACT_SOURCE, {
+        "controls": (CONTROLS, CONTROLS), "start": (1, 2), "place": (1, 3), "belt": (1, 2), "occupant": (1, 8), "origin": (1, 3),
+        "machine": ONE, "seeds": (SEEDS ** 2, 2), "ways": (W, 3), "along": (4, W), "first": (1, NEARS), "rows": (NEARS, 1),
+        "held_rows": (1, CONTROLS), "starts": (1, NEAR), **{f"e{k}": (NEAR, NEARS) for k in range(4)}, "slots": (12, 12)},
+        {"support": (1, 12)}),
+    "holodeck_door": (DOOR_SOURCE, {
+        "openness": ONE, "around": (3, 1), "first": (1, 3), "stands": (1, 2), "upper0": (1, 2), "lower0": (1, 2), "cylinder0": (1, 2),
+        **{n: (5, 1) for n in ("parts0", "parts1", "parts2", "parts3", "lug", "was_x", "was_y", "at_x", "at_y", "ones")}, **{n: (1, 16) for n in ("cosine", "sine", "along", "up", "one")}},
+        {"poses": (5, 16), "load_pa": ONE, "swept_m3": ONE}),
+    "holodeck_sequence": (SEQUENCE_SOURCE, {
+        "interior_press": ONE, "door_press": ONE, "openness": ONE, "interior": ONE, "wanted": ONE, "clock": ONE, "elapsed": ONE,
+        "starts": (1, S), "spans": (1, S), "shows": (S, len(PICTURES)), "claim": (1, 11), "contact_slot": (1, 11), "picture_slot": (1, 11)},
+        {"interior_next": ONE, "wanted_next": ONE, "clock_next": ONE, "levels": (1, len(PICTURES)), "risen": ONE, "running": ONE,
+         "claims": (1, 11), "door_order": ONE}),
+}
+
+
+def row_request(name, directory, *, turing_root=None):
+    source, inputs, outputs = LAWS[name]
+    return write_row_request(f"{name}_row", source, tuple(inputs), tuple(outputs), 1, directory, turing_root=turing_root,
+                             shapes={**inputs, **outputs})
+
+
+def reference(name, **values):
+    """The law run as it is written, on AbstractTensor's eager backend."""
+    from src.common.tensors.abstraction import AbstractTensor
+
+    source, inputs, outputs = LAWS[name]
+    scope = {}
+    exec(source, scope)
+    given = [AbstractTensor.get_tensor(np.asarray(values[n], np.float64).reshape(shape)) for n, shape in inputs.items()]
+    found = scope[f"{name}_row"](*given)
+    return {n: np.asarray(getattr(o, "data", o), np.float64).reshape(shape)
+            for (n, shape), o in zip(outputs.items(), found if isinstance(found, tuple) else (found,), strict=True)}

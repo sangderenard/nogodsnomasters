@@ -15,6 +15,9 @@ session or link configuration before launch. Keep credentials in the existing
 credential files. If the authorized connection is unavailable, stop before
 launch and report the missing configuration.
 
+Follow [Connect a level to Meowdoku](CONNECT_TO_MEOWDOKU.md) step by step, and run
+its checks before saying a level works.
+
 Read [Custom gateways](CUSTOM_GATEWAYS_AGENTS.md) before making a gateway or
 requesting a graph channel. It traces the existing native, browser Play, and
 HTTP publication paths from configuration through verification and cleanup.
