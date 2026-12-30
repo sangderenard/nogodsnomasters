@@ -1031,6 +1031,77 @@ def lc_adapter(identity, at, axis, up, *, fibre="om3", duplex=True, caps=True):
 
 
 # ---------------------------------------------------------------------
+#  SMPTE 304M: the broadcast camera's hybrid fibre connector
+# ---------------------------------------------------------------------
+#: SMPTE 304M (LEMO 3K.93C outline, dimensions as the catalogue drawings, rounded): two single-mode fibre contacts
+#: and four copper contacts (two power, two low-voltage control) in one keyed push-pull shell. The camera's
+#: receptacle carries male contacts, the camera control unit's female; a SMPTE 311M cable is female at its
+#: camera end and male at its CCU end.
+SMPTE_304M_CONTACTS = ("fibre_1", "fibre_2", "power_1", "power_2", "control_1", "control_2")
+SMPTE_304M_PLUG_LENGTH = 0.092
+SMPTE_304M_PLUG_RADIUS = 0.0158
+SMPTE_311M_JACKET_M = 0.0046
+
+
+def _smpte_contacts(identity, at, a, u, v, gender, depth):
+    """Two fibre contacts across the key's diameter, four copper contacts round them."""
+    parts = []
+    for k, dv in enumerate((-0.0042, 0.0042)):
+        p0 = at + a * depth + v * dv
+        parts += _ferrule(f"{identity}.fibre_{k + 1}", p0, -a if gender == "male" else a, 0.0008, 0.0040)
+    for k, ang in enumerate((math.pi / 4, 3 * math.pi / 4, 5 * math.pi / 4, 7 * math.pi / 4)):
+        name = ("power_1", "power_2", "control_1", "control_2")[k]
+        p0 = at + a * depth + 0.0075 * (u * math.sin(ang) + v * math.cos(ang))
+        profile = [[0.0, 0.0], [0.0, 0.0006], [0.0060, 0.0006], [0.0060, 0.0]] if gender == "male" else \
+                  [[0.0, 0.0010], [0.0, 0.0014], [0.0060, 0.0014], [0.0060, 0.0010]]
+        parts.append(_lathe(f"{identity}.{name}", p0, -a if gender == "male" else a, profile, "gold-plate",
+                            segments=12))
+    return parts
+
+
+def smpte_304m_receptacle(identity, at, axis, up, *, gender):
+    """A panel SMPTE 304M receptacle: square flange on the panel at `at`, `axis` the panel's outward normal,
+    the shell standing out of it with its key on `up`, the contacts recessed inside."""
+    if gender not in ("male", "female"):
+        raise ValueError("A SMPTE 304M receptacle is male (camera) or female (CCU)")
+    a, u, v = _frame(axis, up)
+    at = np.asarray(at, np.float64)
+    parts = [_lathe(f"{identity}", at, a, [[0.0, 0.0105], [0.0, 0.0122], [0.0185, 0.0122], [0.0190, 0.0115],
+                                          [0.0190, 0.0105]], "nickel-plate", role="smpte-receptacle",
+                    connector="SMPTE-304M", connector_gender=gender, contacts=list(SMPTE_304M_CONTACTS),
+                    fibre="singlemode", segments=40),
+             _box(f"{identity}.flange", at + a * 0.0010, (0.0180, 0.0180, 0.0010), [v, u, a], "nickel-plate"),
+             _box(f"{identity}.key", at + a * 0.0120 + u * 0.0108, (0.0012, 0.0006, 0.0060), [v, u, a],
+                  "nickel-plate"),
+             _lathe(f"{identity}.insert", at, a, [[0.0, 0.0], [0.0, 0.0105], [0.0080, 0.0105], [0.0080, 0.0]],
+                    "black-nylon", segments=32)]
+    parts += _smpte_contacts(identity, at, a, u, v, gender, 0.0080)
+    return parts
+
+
+def smpte_304m_plug(identity, at, axis, up, *, gender):
+    """A SMPTE 304M cable plug mated with the receptacle whose shell mouth is at `at`, `axis` out of it: the
+    knurled coupling sleeve over the shell, the body tapering to the 311M cable's boot."""
+    if gender not in ("male", "female"):
+        raise ValueError("A SMPTE 304M plug is male (CCU end) or female (camera end)")
+    a, u, v = _frame(axis, up)
+    at = np.asarray(at, np.float64)
+    r, cable = SMPTE_304M_PLUG_RADIUS, SMPTE_311M_JACKET_M
+    parts = [_lathe(f"{identity}", at - a * 0.0185, a,
+                    [[0.0, 0.0124], [0.0, r], [0.0400, r], [0.0440, 0.0130], [0.0600, 0.0110],
+                     [0.0600, 0.0124]], "nickel-plate", role="smpte-plug", connector="SMPTE-304M",
+                    connector_gender=gender, contacts=list(SMPTE_304M_CONTACTS), fibre="singlemode", segments=40),
+             _lathe(f"{identity}.grip", at + a * 0.0050, a,
+                    [[0.0, 0.0], [0.0, r + 0.0004], [0.0160, r + 0.0004], [0.0160, 0.0]], "elastomer",
+                    segments=40),
+             _lathe(f"{identity}.boot", at + a * 0.0415, a,
+                    [[0.0, 0.0], [0.0, 0.0108], [0.0300, cable + 0.0012], [SMPTE_304M_PLUG_LENGTH - 0.0600,
+                     cable + 0.0010], [SMPTE_304M_PLUG_LENGTH - 0.0600, 0.0]], "elastomer", segments=32)]
+    parts += _smpte_contacts(identity, at - a * 0.0185, a, u, v, gender, 0.0010)
+    return parts
+
+
+# ---------------------------------------------------------------------
 #  D-SUBMINIATURE: any shell, either density, either gender, any mount
 # ---------------------------------------------------------------------
 #: shell: the male shell's inside width across its top (the female shell
