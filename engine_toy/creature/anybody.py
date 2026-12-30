@@ -27,6 +27,8 @@ LIGHT, TRUNKLIKE = .0008, .06
 #: a joint's stops, where a file says nothing of them (degrees), and its strength: against the weight of all it
 #: carries held straight out, and for a leg against the body's weight at the leg's length (an adult's knee is .36)
 REACH, HOLD, LEG = 60., 3., .36
+#: and a joint the ground pushes up through, times the push of a body on half its feet, as far aside as they reach
+PUSH = 1.3
 
 
 @dataclass
@@ -335,6 +337,10 @@ def measure(rig, made=None, volume=None):
                 peak = max(peak, LEG*9.81*total*max(heads[i, 1]-floor, 2*radius)*2/len(feet))
             elif i in trunk:
                 peak = max(peak, LEG*9.81*total*max(heads[i, 1]-floor, 2*radius))
+            stands = [soles[j] for j in under[i] if j in soles and grounded[j] in feet]
+            if stands and i not in trunk:                       # the ground pushes up through it, as far aside as its soles reach
+                aside = np.concatenate(stands)[:, [0, 2]]-heads[i, [0, 2]]
+                peak = max(peak, PUSH*9.81*total*np.linalg.norm(aside, axis=1).max()*2/len(feet))
             stages = _stages(*((axis, -REACH, REACH, max(peak, .02)) for axis in ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))))
         bones.append(Bone(names[i], names[parent[i]] if parent[i] >= 0 else None, tuple(heads[i]), stages, max(mass[i]/total, 1e-9), tuple(tails[i]), radius))
     s = Measured(bones, mass, middle, tensor, floor, top)
