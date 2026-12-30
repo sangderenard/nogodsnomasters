@@ -266,7 +266,7 @@ class Dynamics:
         righted, and what the joints shake with cancelled."""
         from . import reflex, resonance, righting
         if self._intent is None:
-            self._intent = righting.Righting(self), resonance.Canceller(self, 1/dt)
+            self._intent = righting.Righting(self), (resonance.Canceller if self.balance == "reflex" else resonance.Settler)(self, 1/dt)
             self.reflex = self.reflex or (reflex.Reflex(self) if self.balance == "reflex" else None)
         solve, cancel = self._intent
         self.trim[:] = 0                                            # the solve owes the load; nothing is left to creep

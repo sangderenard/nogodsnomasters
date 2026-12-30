@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import dynamics, law, native, righting
+from . import dynamics, law, native, righting, resonance
 
 FEEL = '''
 def feel(body, com, mass, contact, contact_at, contact_radius, frame, pivot, turn, hips, contact_n, role, trunk, goal_share, stance, sense, spots, coms):
@@ -416,14 +416,57 @@ def laid(body, e):
     return s, last, carrier
 
 
+class Calm:
+    """What settles a creature's shake (resonance.settling), on the spans of its step: one chip for every creature."""
+
+    def __init__(self, one, e, hz):
+        from src.compiler.ssa_llvm_backend import prepare_artifact_execution
+        s, n, m, p = one.spans, e["N"], e["M"], e["P"]
+        self.s, self.seen, self.on = s, 0, True
+        self.hist = np.zeros((resonance.WINDOW+resonance.LAG+1, 3*m+2*n))
+        self.torque, self.body = np.zeros(n), s["body"].astype(int)
+        pins = lambda name, width: s[name].reshape(-1, width)[6:]
+        self.k = {**resonance.tables(m, n), "rate": np.full((1, 1), float(hz)), "ones_n": np.ones((1, n)), "ones_6": np.ones((1, 6)), "carries": s["carries"].reshape(m, -1)[:, 6:].copy(),
+                  "mass": s["mass"][:, None].copy(), "rotor": s["rotor"][None].copy(), "stiffness": s["stiffness"][None].copy(), "damping": s["damping"][None].copy(), "most": resonance.STRENGTH*s["peak"][None],
+                  "hist": self.hist, "axes": np.zeros((n, 3)), "pins_at": np.zeros((n, 3)), "nodes_at": np.zeros((m, 3)), "spots": np.zeros((p, 3)), "root": np.zeros((1, 3)),
+                  "spot_carries": np.zeros((p, n)), "load": np.zeros((p, 1))}
+        self.look = lambda: {"axes": pins("free_axis", 3), "pins_at": pins("free_pivot", 3), "nodes_at": s["pivot"].reshape(-1, 3)[self.body], "spots": s["spots"].reshape(p, 3),
+                             "root": s["hips"][None], "spot_carries": s["contact_carries"].reshape(p, -1)[:, 6:], "load": np.maximum(s["contact_n"], 0.)[:, None]}
+        for kernel in ("motion", "choose", "feel"):                     # one look at it standing
+            one.herd.run(kernel, s)
+        for name, value in self.look().items():
+            self.k[name][:] = value
+        self.k["load"][:] = 1/p
+        made = resonance.chip({k: v for k, v in self.k.items() if k != "hist"}, {"hist": self.hist, "load": self.k["load"]})
+        self.run = prepare_artifact_execution(made.artifact, {i: self.k[name] for name, i in made.input_value_ids.items()})
+        self.out = made.output_value_ids[0]
+
+    def watch(self):
+        """After the controller has spoken: note where every node is and what was pushed, and add what settles it."""
+        s = self.s
+        self.hist[:-1] = self.hist[1:]
+        self.hist[-1] = np.concatenate([s["pivot"].reshape(-1, 3)[self.body].T.ravel(), self.torque, self.known if self.seen else 0.*self.torque])
+        self.seen += 1
+        self.known = s["sway"]*s["stiffness"]
+        self.torque = 0.*self.torque
+        if self.on and self.seen > len(self.hist) and s["sense"][34]:
+            for name, value in self.look().items():
+                self.k[name][:] = value
+            self.k["load"] /= max(self.k["load"].sum(), 1.)
+            self.torque = self.run.run().buffers[self.out].ravel().copy()
+        s["sway"] += self.torque/s["stiffness"]
+
+
 class Live:
     """One creature of a herd, standing."""
 
     def __init__(self, herd, body):
         from src.compiler.ssa_llvm_backend import prepare_artifact_execution
+        self.herd = herd
         self.body, self.scale = body if isinstance(body, tuple) else (body, 1.)
         body, self.ticks = self.body, 0
         self.spans, self.last, self.carrier = laid(body, herd.extents)
+        self.calm = Calm(self, herd.extents, dynamics.CONTROL_HZ)
         self.runs = {}
         for kernel, (ids, artifact) in herd.kernels.items():
             feeds = {ids[name]: self.spans[name] for name in native.parameters(native.source(kernel, herd.extents)) if ids[name] in artifact.buffer_order}
@@ -438,6 +481,8 @@ class Live:
         for kernel in ORDER:
             if kernel in PAIRED and self.ticks % 2:
                 continue
+            if kernel == "masses" and not self.ticks % 2:
+                self.calm.watch()
             if kernel == "drives":
                 s["want"][:] = s["setpoint"]+s["sway"]
             self.runs[kernel].run()
@@ -477,6 +522,12 @@ class Herd(list):
         self.extents = extents(room)
         self.kernels = native.kernels(self.extents, ORDER)
         super().__init__(Live(self, b) for b in bodies)
+
+    def run(self, kernel, spans):
+        """One kernel, once, on these spans."""
+        from src.compiler.ssa_llvm_backend import prepare_artifact_execution
+        ids, artifact = self.kernels[kernel]
+        prepare_artifact_execution(artifact, {ids[n]: spans[n] for n in native.parameters(native.source(kernel, self.extents)) if ids[n] in artifact.buffer_order}).run()
 
     def wasm(self):
         """The kernels as one WebAssembly module: the LLVM Turing wrote, for another machine."""
