@@ -80,6 +80,22 @@ def test_the_whole_person_is_settled_too():
     assert tremor(True) < .7*tremor(False)
 
 
+def test_the_rock_a_shove_leaves_dies_sooner(herd):
+    def calm(on, way):
+        one = live.Live(herd, (herd[0].body, herd[0].scale))
+        one.calm.on = on
+        share, places = one.spans["mass"]/one.spans["mass"].sum(), []
+        for i in range(960):
+            if i == 240:
+                one.shove(.2*np.cos(way), .2*np.sin(way))
+            one.tick()
+            places.append(share @ one.spans["pivot"].reshape(-1, 3)[one.calm.body])
+        speed = 240*np.linalg.norm(np.diff(places, axis=0), axis=1)[240:]
+        return np.flatnonzero(speed > .02)[-1]/240
+    ways = np.arange(6)*np.pi/3+.2
+    assert np.mean([calm(True, w) for w in ways]) < .85*np.mean([calm(False, w) for w in ways])
+
+
 def test_no_joint_is_asked_for_more_than_its_share(herd):
     one = live.Live(herd, (herd[0].body, herd[0].scale))
     for i in range(300):

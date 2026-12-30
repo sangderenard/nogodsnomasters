@@ -132,6 +132,9 @@ class Canceller:
 #: (with 72 joints 24 rounds stop .4% short, where rounding decides the rest; 96 have settled to 1e-12)
 ANSWERS, LAG, TAKE, SURE, STRENGTH, ROUNDS, BASE_ROUNDS = (2, 8), 16, .3, 4, .25, 96, 12
 
+#: how fast a slow rock's momentum is taken out (1/s): at 5 and more it overdoes it and they never come to rest
+STOP = 2.
+
 
 def tables(nodes, pins, window=WINDOW, lag=LAG):
     """The constants of `settling`: the transform at four moments of one history, and what picks its columns apart."""
@@ -144,13 +147,16 @@ def tables(nodes, pins, window=WINDOW, lag=LAG):
             wide = np.zeros((ANSWERS[1]-ANSWERS[0], window+lag+1))
             wide[:, first:first+window] = k[part].T @ level
             out[f"{part}_{name}"] = wide
+    end = np.arange(window)-(window-1.)                                              # how fast it is going at the end of a parabola through it
+    going = np.zeros((1, window+lag+1))
+    going[0, lag+1:] = np.linalg.pinv(np.stack([np.ones(window), end, end*end], 1))[1]
     most = 1.5*2*np.pi/window
     slip = np.linspace(-most, most, 400)
     powers = np.stack([(slip/most)**(2*i) for i in range(7)], 1)
     fit = np.linalg.lstsq(powers, (k["hann"][:, None]*np.cos(np.outer(n, slip))).sum(0), rcond=None)[0]
     signals = 3*nodes+2*pins
     pick = np.eye(signals)
-    out.update(turn=k["turn"][:, None], turn_cos=np.cos(k["turn"])[:, None], turn_sin=np.sin(k["turn"])[:, None], gain=fit[:, None],
+    out.update(going=going, turn=k["turn"][:, None], turn_cos=np.cos(k["turn"])[:, None], turn_sin=np.sin(k["turn"])[:, None], gain=fit[:, None],
                pick_x=pick[:, :nodes], pick_y=pick[:, nodes:2*nodes], pick_z=pick[:, 2*nodes:3*nodes], pick_mine=pick[:, 3*nodes:3*nodes+pins], pick_known=pick[:, 3*nodes+pins:],
                side=np.eye(3), six=np.eye(6), every=np.eye(pins), bins=np.ones((1, ANSWERS[1]-ANSWERS[0])))
     return out
@@ -259,6 +265,8 @@ def settling(hist, axes, pins_at, nodes_at, spots, root, carries, spot_carries, 
     for _ in range(SURE-1):
         sure = sure*trust
     want = (1.-TAKE)*(seen[0][0] @ k["pick_mine"])-TAKE*sure*now
+    # a rock is too slow to be a shake: over the window it is a node going somewhere. Its momentum, stopped at STOP a second
+    want = want-STOP*on_joints((k["going"] @ hist)*rate).transpose(0, 1)
     # a joint gives what it has; what it is short of goes to the others, as far as they move the same nodes
     given = _within(want, most)
     short = want-given

@@ -137,7 +137,9 @@ All are drawn about as big as each other, and solved with the centre of mass 1 m
 2. the joint turns that best explain all of that at once, with the loaded feet staying put, and so the torque that must be behind it:
    inertia, damping and the drives' own springs;
 3. less what the balance law and this law are already pushing, so neither is answered twice;
-4. answered only as far as the shake is the same one it was 16 samples ago, so a shove is left to the balance law;
+4. answered only as far as the shake is the same one it was 16 samples ago, so what a shove leaves is not taken for one;
+   that is a rock, 2 to 6 Hz and slower and some thirty times larger, which within the window looks like a node going
+   steadily somewhere: each node's momentum is found and stopped through the same levers;
 5. put on every joint by its lever arm, each within a quarter of its strength, and what one is short of goes to the others.
 
 The trained reflex learned beside the older `Canceller` and keeps it.
