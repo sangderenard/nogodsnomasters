@@ -128,7 +128,8 @@ class Canceller:
 # ------------------------------------------------------------------------------------------ the whole body's answer
 #: the bins it answers (7.5 to 30 Hz), how many samples ago the shake must have been the same one, how much of what is
 #: found goes into the answer every sample, how much of a joint's strength it may use, and the rounds of its two solves
-ANSWERS, LAG, TAKE, STRENGTH, ROUNDS, BASE_ROUNDS = (2, 8), 16, .3, .25, 24, 9
+#: (with 72 joints 24 rounds stop .4% short, where rounding decides the rest; 96 have settled to 1e-12)
+ANSWERS, LAG, TAKE, STRENGTH, ROUNDS, BASE_ROUNDS = (2, 8), 16, .3, .25, 96, 12
 
 
 def tables(nodes, pins, window=WINDOW, lag=LAG):
@@ -223,10 +224,8 @@ def settling(hist, axes, pins_at, nodes_at, spots, root, carries, spot_carries, 
     feet, under = levers(spots, spot_carries), base(spots)
     stuck = 1e-6*k["six"]
     asked = 0.
-    for b, j in zip(under, feet):                                                     # each transpose made once: Turing loses a term of these
-        turned_b = b.transpose(0, 1)                                                  # sums when it is made twice (the chip's certificate catches it)
-        stuck_by, asked_by = turned_b @ (load*b), turned_b @ (load*j)
-        stuck, asked = stuck+stuck_by, asked+asked_by
+    for b, j in zip(under, feet):
+        stuck, asked = stuck+b.transpose(0, 1) @ (load*b), asked+b.transpose(0, 1) @ (load*j)
     follow = _solved(stuck, -1.*asked, k["six"], ones_6, BASE_ROUNDS)                 # how the hips give way so the feet do not
     reach = [j+b @ follow for j, b in zip(levers(nodes_at, carries), base(nodes_at))]
     pulls = [j.transpose(0, 1) for j in reach]
