@@ -48,6 +48,18 @@ class Out:
 
 
 @dataclass(frozen=True)
+class Packet:
+    """A field sent as the plain message an older machine's port takes: a byte for each number, or its float64s."""
+    field: str
+    numbers: int
+    width: int
+
+    @property
+    def size(self):
+        return self.numbers * self.width
+
+
+@dataclass(frozen=True)
 class Law:
     """A law of holodeck_rows. `keeps`: an output that is the next value of a field the law reads."""
     name: str
@@ -155,14 +167,15 @@ UNITS = (
     Unit(SUPERVISOR, "SUPERVISOR", "SHUT THE WALL, THEN TURN THE INTERIOR ON", 3, 35.0, (
         In(("openness",)),
         Law("holodeck_sequence", {"interior_next": "interior", "wanted_next": "wanted", "clock_next": "clock"}),
-        Out(("claims", "levels", "awake", "risen", "running", "door_order"))),
+        Out(("claims", "levels", "awake", "risen", "running", "door_order")),
+        Packet("awake", 1, 1), Packet("resident_place", 7, 8)),
         (Button("interior_press", "INTERIOR", "green", "interior"), Button("door_press", "WALL", "red", "wanted"),
          Gauge("clock", "SECONDS", "blue"))),
 )
 BY_NAME = {unit.name: unit for unit in UNITS}
 #: what each fibre carries: (from, its output), (to, its input), and how: a reader that falls behind gets only the `newest`,
 #: or `every` message; `poses` are the walker's pose edits. The walker and the raster are the level's own, not the rack's.
-WALKER, RASTER = "walker", "raster"
+WALKER, RASTER, RECEIVERS = "walker", "raster", "receivers"
 CABLES = tuple((*cable, "newest")[:3] for cable in (
     (f"{HYDRAULICS}.openness", f"{SUPERVISOR}.openness"), (f"{SUPERVISOR}.door_order", f"{HYDRAULICS}.door_order"),
     (f"{SUPERVISOR}.running", f"{TREADMILL}.running"), (f"{SUPERVISOR}.risen", f"{TREADMILL}.risen"),
@@ -176,9 +189,12 @@ CABLES = tuple((*cable, "newest")[:3] for cable in (
     (f"{WALKER}.occupant", f"{TREADMILL}.occupant"), (f"{WALKER}.occupant", f"{FLOOR}.occupant"),
     (f"{FLOOR}.support", f"{WALKER}.confine contact"), (f"{SUPERVISOR}.claims", f"{WALKER}.confine claim"),
     (f"{SUPERVISOR}.claims", f"{RASTER}.claim"), (f"{HYDRAULICS}.poses_out", f"{WALKER}.edits", "poses"),
+    # While the interior is on the Game I/O's receivers are swapped: whoever walks inside walks the body outside too.
+    (f"{SUPERVISOR}.awake_packet", f"{RECEIVERS}.receivers swapped", "packet:1"),
+    (f"{SUPERVISOR}.resident_place_packet", f"{WALKER}.Resident place", "packet:56"),
     (f"{FLOOR}.mesh_update", f"{RASTER}.mesh"), (f"{PROJECTOR}.picture", f"{RASTER}.panel 0"),
 ))
-RACKED = tuple(c for c in CABLES if not any(end.partition(".")[0] in (WALKER, RASTER) for end in c[:2]))
+RACKED = tuple(c for c in CABLES if not any(end.partition(".")[0] in (WALKER, RASTER, RECEIVERS) for end in c[:2]))
 
 
 def sockets(unit, out):
@@ -221,6 +237,8 @@ def shapes(unit):
             out |= {n: SHAPES.get(n, (1, 1)) for n in (*step.takes, *step.keeps, *step.gives) if n not in out}
         elif isinstance(step, Row):
             out |= {n: (1, 1) for n in step.reads if n not in out}
+        elif isinstance(step, Packet):
+            out.setdefault(step.field, (1, step.numbers))
         elif isinstance(step, If):
             out.setdefault(step.field, (1, 1))
         elif isinstance(step, In):
@@ -252,7 +270,7 @@ def circuit(unit):
     for step in steps(unit.program):
         if isinstance(step, If):
             continue
-        base = {In: "receiver", Out: "sender"}.get(type(step)) or (step.name if isinstance(step, (Law, Row)) else step.source.partition(":")[2])
+        base = {In: "receiver", Out: "sender", Packet: "packet"}.get(type(step)) or (step.name if isinstance(step, (Law, Row)) else step.source.partition(":")[2])
         counts[base] = counts.get(base, 0) + 1
         name = base + (str(counts[base]) if counts[base] > 1 else "")
         if isinstance(step, In):
@@ -263,6 +281,11 @@ def circuit(unit):
             pins = [pcb.Pin(n, "in", signal(n)) for n in step.fields] + [pcb.Pin(f"{n}_fibre", "out", link) for n in step.fields]
             takes, gives, kind, source = step.fields, (), "nodus", "field_tensors"
             connectors += [pcb.Connector(socket, f"{name}.{n}_fibre", kind="lc-simplex") for n in step.fields for socket in sockets(unit, n)]
+        elif isinstance(step, Packet):
+            socket = f"{step.field}_packet"
+            pins = [pcb.Pin(step.field, "in", signal(step.field)), pcb.Pin(f"{socket}_fibre", "out", pcb.Signal("bool", frame=step.size, rate_hz=laws.RATE * step.size, meaning="message bytes"))]
+            takes, gives, kind, source = (step.field,), (), "nodus", "field_tensors"
+            connectors.append(pcb.Connector(socket, f"{name}.{socket}_fibre", kind="lc-simplex"))
         elif isinstance(step, Law):
             _, reads, writes = laws.LAWS[step.name]
             kept = set(step.keeps.values())
@@ -374,7 +397,7 @@ def machine(unit):
 
 
 # ------------------------------------------------------------------------------------------------------------- the rack
-IDENTITY, RACK_UNITS = "holodeck-rack", 30
+IDENTITY, RACK_UNITS = "holodeck-rack", 32
 
 
 def _cords(doc):
@@ -395,9 +418,10 @@ def _cords(doc):
 def rack_of_units():
     """The units in an open rack, heaviest lowest, each under its own name: what it hangs is what `RACKED` joins."""
     import crt_bench
+    from house_resident import avatar_projector
 
-    return crt_bench.racked_bench(IDENTITY, "Holodeck rack", "The holodeck's eight machines, outside the room they run.", RACK_UNITS,
-                                  [[(unit.name, machine(unit))] for unit in UNITS], [], rack_style="open", keep_order=True, mau=True,
+    return crt_bench.racked_bench(IDENTITY, "Holodeck rack", "The holodeck's machines, outside the room they run.", RACK_UNITS,
+                                  [*([(unit.name, machine(unit))] for unit in UNITS), [("avatar_projector", avatar_projector())]], [], rack_style="open", keep_order=True, mau=True,
                                   binder=False, remote_wall=True, extras=_cords)
 
 
@@ -431,6 +455,7 @@ class Site:
     picture_size: tuple
     start: tuple = (0.0, 0.0)          # where in the served place the room stands at first
     machine: int = 1
+    body: tuple = (0.0, 0.0, 0.0)      # where the body outside stands at first, in the level
 
 
 EVEN = 64                              # the floor's samples a side for the projector
@@ -467,6 +492,7 @@ def starts(unit, site):
         out["start"] = [np.floor((v - laws.ROOM / 2) / laws.PATCH) - 1 for v in (x, z)]
     if unit.name == SUPERVISOR:
         out["wanted"] = 1.0            # the wall stands open for whoever comes
+        out["resident_place"] = (1, 0, 0, *site.body, 0)      # house_map.h's ResidentPlace: there, where it stands at first
     if unit.name == PANELS:            # its three switches are in, and its glass has never been held
         out |= {"screen_switch": 1.0, "lamp_switch": 1.0, "glass_switch": 1.0, "haze": np.ones(6)}
     if unit.name == HYDRAULICS:
@@ -485,6 +511,8 @@ def program_file(unit, site, products, folder):
         for step in program:
             if isinstance(step, (In, Out)):
                 rows.append(" ".join(("in" if isinstance(step, In) else "out", *step.fields)))
+            elif isinstance(step, Packet):
+                rows.append(f"packet {step.field} {step.size}")
             elif isinstance(step, If):
                 rows.append(f"if {step.field}")
                 lay(step.then)

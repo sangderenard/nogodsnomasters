@@ -405,6 +405,13 @@ def geometry_filter(*, with_los_selector=False, serviceable=False):
     return geometry
 
 
+def avatar_projector():
+    """The unit that turns a walk's receipts into the pose of `human_form`, by itself: for a level with a body to walk."""
+    unit = _device("avatar_projector", "AVATAR PROJECTOR", 2, "blue")
+    _resident_board(unit, "nodus.studio.avatar_projector", (("pose", "in", RESIDENT_RECEIPT, "avatar_projector_pose"),))
+    return unit
+
+
 def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True, public_player_seats=0,
                   seated_text=False):
     """The House Map Server's rack. With `ai`, it also carries the resident AI: the Resident, the avatar projector,

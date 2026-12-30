@@ -27,6 +27,7 @@ import print_labels
 from light_table_parts import _contact, _machine
 from light_table_scene import Placement, compose, yaw
 from modular_assembly import AssembledMachine
+from house_resident import human_form
 from room_parts import _box
 
 IDENTITY = "holodeck"
@@ -38,8 +39,9 @@ STEPS, TREAD = 3, 0.30
 TRAY = PIT - 0.13                       # the cable tray's floor
 RACK_AT = (-0.15, 0.0, OUT + 0.74)
 STATION = (-0.80, PIT + 1.50, HALF)     # the buttons inside, on the +z wall, clear of the wall that closes
-# While the ground moves it holds whoever walks at the room's middle, and an arm is 1.65 m long: the way out hangs beside them.
-PENDANT = (-0.62, PIT + 1.52, 0.55)
+# While the ground moves it holds whoever walks at the room's middle, and an arm is 1.65 m long: nobody reaches the buttons
+# from there, and that is meant. Their walking also walks the body outside (BODY), which can press the rack's.
+BODY = (-3.6, 0.0, 2.6)
 SCREEN = "electroreactive-film"
 MIDDLE = HALF + WALL / 2                # half way through a wall: its panel's middle, and the cable tray's under it
 BODIES = ("wall", "upper_arms", "lower_arms", "barrels", "rods")       # holodeck_door's poses, in its order
@@ -87,8 +89,8 @@ PANELS = {
 }
 
 
-#: the reference copy the five are made from, on a stand by the steps with its screens stood off it: its middle, its size, how far off
-REFERENCE, REFERENCE_SIZE, APART = (-3.0, 1.10, -2.4), (2.0, 1.5), 0.30
+#: the reference copy the five are made from, on a stand well clear of the room, with its screens stood off it: its middle, its size, how far off
+REFERENCE, REFERENCE_SIZE, APART = (-4.5, 1.10, -7.0), (2.0, 1.5), 0.30
 
 
 def exhibit():
@@ -202,12 +204,10 @@ def lifting(body):
 BUTTONS = {"interior_press": ("INTERIOR", "green"), "door_press": ("WALL", "red")}
 
 
-def station(name="station", cord=0.0):
-    """The two buttons inside: the supervisor's own, wired to it. On the wall, or hanging from the ceiling on `cord` metres."""
-    m = _machine(f"holodeck-{name}", f"Holodeck {name}", "The interior and the wall, from inside.")
-    m.parts.append(_box(f"{m.identity}.plate", (-0.11, -0.075, -0.05 if cord else 0.0), (0.11, 0.075, 0.012), "black-nylon" if cord else "steel-plate", role="structure"))
-    if cord:
-        m.parts.append(cbin._tube(f"{m.identity}.cord", [(0.0, 0.07, -0.02), (0.0, 0.07 + cord / 2, -0.02), (0.0, 0.07 + cord, -0.02)], 0.007, "black-nylon", role="pendant-cord"))
+def station():
+    """The two buttons on the wall inside: the supervisor's own, wired to it."""
+    m = _machine("holodeck-station", "Holodeck station", "The interior and the wall, from inside.")
+    m.parts.append(_box(f"{m.identity}.plate", (-0.11, -0.075, 0.0), (0.11, 0.075, 0.012), "steel-plate", role="structure"))
     for k, (field, (label, colour)) in enumerate(BUTTONS.items()):
         x, cap = -0.05 + 0.10 * k, 0.026            # as large as a hand's heel: they are found in the dark
         m.parts += [
@@ -285,7 +285,7 @@ def room():
     bay = tuple(np.add(RACK_AT, (rack_parts.OUTSIDE_HALF + 0.02, 0.0, -0.35)))
     parts = [Placement("shell", shell(), (0, 0, 0)), *_panels(), *exhibit(), *(Placement(body, lifting(body), (0, 0, 0)) for body in BODIES),
                         Placement("station", station(), STATION, yaw(np.pi)),
-             Placement("pendant", station("pendant", TOP - PENDANT[1] - 0.07), PENDANT, yaw(np.arctan2(-PENDANT[0], -PENDANT[2]))), Placement("rack", machines.rack_of_units(), RACK_AT),
+                        Placement("rack", machines.rack_of_units(), RACK_AT),
                         Placement("hydraulics", machines.hydraulic_bay(), bay)]
     document = compose(parts)
     document = compose([*parts, cords(document)])
@@ -340,10 +340,13 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         self.at, self.products = np.asarray(at, float), products
         self.poses = {body: first_pose + k for k, body in enumerate(BODIES)}
         self.poses["wall_panel"] = self.poses["wall"]
-        self.placements = [Placement(IDENTITY, room(), tuple(at))]
+        self.poses["body"] = first_pose + len(BODIES)
+        self.placements = [Placement(IDENTITY, room(), tuple(at)), Placement("body", human_form(), (0, 0, 0))]
         self.floor_part = f"{IDENTITY}/floor/membrane"
 
     def pose_of(self, identity):
+        if identity.startswith("body/"):
+            return self.poses["body"]
         return self.poses.get(identity.split("/")[1], 0) if identity.startswith(IDENTITY + "/") else 0
 
     def meshes(self):
@@ -410,7 +413,7 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
 
         receipts = compiled(self.products, folder)
         site = machines.Site(origin=tuple(self.at + (0, PIT, 0)), door_poses=tuple(self.poses[b] for b in BODIES),
-                             membrane=(first_vertex, len(membrane()[0])), pictures=tuple(self.pictures()), picture_size=PICTURE)
+                             membrane=(first_vertex, len(membrane()[0])), pictures=tuple(self.pictures()), picture_size=PICTURE, body=tuple(self.at * (1, 0, 1) + BODY))
         owners = {n["pcb_machine"]["name"]: n["identity"].rpartition("/")[0] for n in graph["nodes"] if n.get("pcb_machine")}
         board = {unit.name: unit.name.replace("holodeck-", "Holodeck ").replace("-", " ") for unit in machines.UNITS}
         for unit in machines.UNITS:
@@ -425,6 +428,14 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
             ends = [(board.get(m, m), port) for m, _, port in (writer.partition("."), reader.partition("."))]
             yield "map_chip_cable " + " ".join(q(word) for end in ends for word in end) + f" {kind}"
 
+        # the body outside: the level's walker walks it as the Resident, on the orders the Game I/O's receiver hands on
+        walk, projector = "Service cabinet/Walk and Collide", f"{IDENTITY}/rack/avatar_projector/avatar_projector.main"
+        yield f"resident {self.poses['body']}"
+        yield f'map_resident_rack "" {q(projector)} "" 0 0'
+        yield f'map_walk_ai {q(walk)} "Service cabinet/Game I/O"'
+        yield f'map_cable "@{walk}.walk_collide:avatar_pose > @{projector}.*:pose" "bytes 64 slots 4 empty skip"'
+        yield f'map_cable "@Avatar Projector board.avatar_projector:avatar pose > @{walk}.walk_collide:avatar pose" "bytes 144 slots 4 empty skip"'
+
         # what a press does: a knob goes one step on and round again, a button is pressed for one turn of its board
         presses = {}
         for unit in machines.UNITS:
@@ -433,9 +444,8 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
                     presses[f"{owners[unit.name]}/{unit.name}.{c.field}"] = (unit.name, c.field, 2, c.step, 0.0, c.high + c.step)
                 elif isinstance(c, machines.Button):
                     presses[f"{owners[unit.name]}/{unit.name}.button_{c.field}"] = (unit.name, c.field, 3, 1.0, 0.0, 0.0)
-        for place in ("station", "pendant"):
-            for field in BUTTONS:
-                presses[f"{IDENTITY}/{place}/holodeck-{place}.button_{field}"] = (machines.SUPERVISOR, field, 3, 1.0, 0.0, 0.0)
+        for field in BUTTONS:
+            presses[f"{IDENTITY}/station/holodeck-station.button_{field}"] = (machines.SUPERVISOR, field, 3, 1.0, 0.0, 0.0)
         pressed = {line.split('"')[3]: line for line in controls}
         for identity, (name, field, op, value, low, high) in presses.items():
             found = [i for i in pressed if i == identity or i.startswith(identity.rpartition(".")[0] + ".") and i.endswith(field)]
