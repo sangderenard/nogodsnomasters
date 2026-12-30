@@ -5,11 +5,14 @@
   FIRMWARE  `photo_orders`, a Python chip on the card. It checks an order against ANGLES, files it on the server's disk
             and returns; it never traces or draws, so a turn of the graph never waits for a picture.
   WORKER    this module run as a process of its own. It takes the filed orders one at a time: makes or extends the bake,
-            draws the view, writes the picture. It holds the disk's lock, so there is never a second one.
+            draws the view, writes the picture or clip. It holds the disk's lock, so there is never a second one.
+  FEED      this module run as another process: live video of one angle, from a leaky integrator that traces new bursts
+            of the bake's bench for as long as it is wanted. It ends with the server.
 
 The disk is the folder DARK_PHOTO_DISK names:
   <name>.lightbake/       a light bake (spectral-analyzer/docs/LIGHT_BAKES.md); its pictures/ holds the finished pictures
   orders/<number>.json    an order and how far it is; <number>.cancel beside it asks the worker to stop
+  feed/wanted.json        the feed's settings; feed/state.json what it is doing; feed/frame.jpg its newest frame
 
 AN ORDER (JSON; only `angle` and `bake` are needed)
   angle       a name in ANGLES
@@ -21,6 +24,16 @@ AN ORDER (JSON; only `angle` and `bake` are needed)
   look        {setting: number} over the angle's look
   new_bake    settings (BAKE_SETTINGS) for a bake that does not exist yet
   export      true also writes the bake's USD, glTF and ribbons
+  animation   settings (CLIP_SETTINGS) for a clip instead of a picture. The camera stands still while the window of rays
+              moves on; an angle that turns goes once round instead, each frame with its own window of saved rays
+
+THE FEED (JSON; only `angle` and `bake` are needed): angle, bake, turn, width, brightness and look as in an order, and
+  video_width the width the frames are sent at: the picture is drawn at `width`, then scaled
+  fps         frames a second at most; the feed keeps up as well as the computer lets it
+  history     bursts of rays the picture remembers
+  exposure    "held" keeps the first frame's exposure; "following" sets it again for every frame
+  Sent again while it runs, the brightness, look, video_width, fps, history and exposure change without a restart.
+  {"stop": true} ends it.
 """
 from __future__ import annotations
 
@@ -46,6 +59,8 @@ SERVICES = (
     {"method": "GET", "path": "/orders", "type": "record", "from": f"{CHIP}.orders"},
     {"method": "GET", "path": "/angles", "type": "record", "from": f"{CHIP}.angles"},
     {"method": "GET", "path": "/bakes", "type": "record", "from": f"{CHIP}.bakes"},
+    {"method": "PUT", "path": "/feed/set", "type": "record", "to": f"{CHIP}.feed_set"},
+    {"method": "GET", "path": "/feed", "type": "record", "from": f"{CHIP}.feed"},
 )
 
 LAMP, GREEN, RED, CYAN = "lamp:lab-lamp", "laser-green", "laser-red", "laser-cyan"
@@ -109,11 +124,16 @@ BAKE_SETTINGS = {
     "broadband_lanes": 12, "ray_budget": 4096, "seed": 42, "max_bounces": 8,
     "distance_fade": "divided-out", "lamp_housing_one_in": 16, "ring_wave_grids": False,
 }
+#: a clip's settings and what each is when an order leaves it out; the last is for an angle that turns, the two before
+#: it for one that stands still
+CLIP_SETTINGS = {"frames": 48, "fps": 12., "video_width": None, "kind": "avi", "history": 1000, "bursts_per_frame": 2,
+                 "chunks_per_frame": 2}
+FEED_SETTINGS = {"width": 960, "video_width": None, "fps": 12., "history": 1000, "exposure": "held"}
 WIDTHS = (320, 4096)
 #: bytes one traced ray takes on the disk, measured on the 43 million ray phase bench (1276 MB)
 RAY_BYTES = 31
 FREE_BYTES = 10 * 2 ** 30               # left free on the disk after a trace
-ORDER_KEYS = {"angle", "bake", "turn", "width", "rays", "brightness", "look", "new_bake", "export"}
+ORDER_KEYS = {"angle", "bake", "turn", "width", "rays", "brightness", "look", "new_bake", "export", "animation"}
 
 
 # ------------------------------------------------------------------------------------------------ orders
@@ -172,7 +192,59 @@ def check_order(order, disk):
     if not isinstance(order.get("export", False), bool):
         raise ValueError("export is true or false")
     full["export"] = order.get("export", False)
+    if order.get("animation") is not None:
+        if angle["camera"] == "wave":
+            raise ValueError("wave-phase is a still picture")
+        full["animation"] = _clip_settings(order["animation"], full["width"], turns=angle["camera"] == "orbit")
+        if "turn" in order:
+            raise ValueError("a clip goes all the way round; leave out turn")
     return full
+
+
+def _clip_settings(given, width, turns):
+    from camera_designer.light_window import CLIP_KINDS
+    unused = ("history", "bursts_per_frame") if turns else ("chunks_per_frame",)
+    allowed = [key for key in CLIP_SETTINGS if key not in unused]
+    full = {**{key: CLIP_SETTINGS[key] for key in allowed}, **_only(given, allowed, "animation")}
+    full["video_width"] = full["video_width"] or width
+    for key, low, high in (("frames", 2, 2400), ("history", 1, 100000), ("bursts_per_frame", 1, 1000),
+                           ("chunks_per_frame", 1, 1000), ("video_width", *WIDTHS)):
+        if key in full:
+            full[key] = _number(full[key], key, low, high, whole=True)
+    full["fps"] = _number(full["fps"], "fps", 1., 60.)
+    if full["kind"] not in CLIP_KINDS:
+        raise ValueError(f"kind is one of {', '.join(CLIP_KINDS)}")
+    return full
+
+
+def check_feed(settings, disk):
+    """The feed's settings with every one filled in, or a ValueError that says what is wrong with them."""
+    shared = ("angle", "bake", "turn", "width", "brightness", "look")
+    _only(settings, (*shared, *FEED_SETTINGS), "the feed")
+    if settings.get("angle") == "wave-phase":
+        raise ValueError("wave-phase is a still picture")
+    order = check_order({"width": FEED_SETTINGS["width"], **{k: settings[k] for k in shared if k in settings}}, disk)
+    if not (Path(disk) / f"{order['bake']}.lightbake/bake.json").exists():
+        raise ValueError(f"the bake {order['bake']} is not made yet")
+    full = {**{k: order[k] for k in shared if k in order},
+            **{k: settings.get(k, v) for k, v in FEED_SETTINGS.items() if k not in shared}}
+    full["video_width"] = _number(full["video_width"] or full["width"], "video_width", *WIDTHS, whole=True)
+    full["fps"] = _number(full["fps"], "fps", 1., 60.)
+    full["history"] = _number(full["history"], "history", 1, 100000, whole=True)
+    if full["exposure"] not in ("held", "following"):
+        raise ValueError("exposure is held or following")
+    return full
+
+
+def set_feed(disk, settings):
+    """Start the feed, change it, or stop it."""
+    folder = Path(disk) / "feed"
+    if settings.get("stop") is True and len(settings) == 1:
+        (folder / "wanted.json").unlink(missing_ok=True)
+        return
+    full = check_feed(settings, disk)
+    folder.mkdir(exist_ok=True)
+    _write(folder / "wanted.json", full)
 
 
 def _bake_settings(given):
@@ -191,8 +263,12 @@ def _bake_settings(given):
 
 
 def _write(path, record):
+    _replace(path, json.dumps(record, indent=1).encode())
+
+
+def _replace(path, data):
     part = path.with_suffix(".part")
-    part.write_text(json.dumps(record, indent=1), encoding="utf-8")
+    part.write_bytes(data)
     until = time.monotonic() + 5.
     while True:
         try:
@@ -284,6 +360,10 @@ def make_bake(folder, settings):
                                    "untraced": summary["untraced"]})
 
 
+def _ray_budget(folder):
+    return json.loads((folder / "job/config.json").read_text(encoding="utf-8"))["emitter_sampling"]["ray_budget"]
+
+
 def take(disk, number, order, report):
     """Carry one order out and return its picture's path on the disk."""
     from camera_designer.light_bake import LightBake
@@ -292,10 +372,10 @@ def take(disk, number, order, report):
         report("setting up the bench")
         make_bake(folder, order["new_bake"])
     bake = LightBake(folder)
+    budget = _ray_budget(folder)
     held = bake.rays_traced()
     if order["rays"] > held:
         report("tracing", held, order["rays"])
-        budget = json.loads((folder / "job/config.json").read_text(encoding="utf-8"))["emitter_sampling"]["ray_budget"]
         bake.trace(rays=order["rays"] - held, ray_budget=budget,
                    report=lambda more, _seed: report("tracing", held + more, order["rays"]))
     name = f"order-{number:06d}-{order['angle']}"
@@ -308,6 +388,22 @@ def take(disk, number, order, report):
         pictures.mkdir(exist_ok=True)
         path = pictures / f"{name}.png"
         wave_figure(bake).save(path)
+    elif "animation" in order:
+        from camera_designer import light_window
+        clip = dict(order["animation"])
+        kind, fps, frames, view = clip.pop("kind"), clip.pop("fps"), clip.pop("frames"), "clip"
+        common = dict(brightness=order["brightness"], report=lambda k, of: report("filming", frame=k, frames=of),
+                      **clip, **order["look"])
+        if ANGLES[order["angle"]]["camera"] == "orbit":
+            cameras = [camera({**order, "turn": k / frames}) for k in range(frames)]
+            film = light_window.moving_frames(bake, view, cameras, **common)
+        else:
+            report("filling the window")
+            bake.add_view(view, camera(order))
+            film = light_window.live_frames(bake, view, frames=frames, ray_budget=budget, **common)
+        pictures.mkdir(exist_ok=True)
+        path = pictures / f"{name}.{ {'apng': 'png'}.get(kind, kind)}"
+        light_window.write_clip(path, film, fps=fps, kind=kind)
     else:
         from camera_designer.light_bake_picture import save_picture
         report("drawing")
@@ -341,10 +437,10 @@ def work(disk):
             path, flag = disk / f"orders/{number:06d}.json", disk / f"orders/{number:06d}.cancel"
             began = time.time()
 
-            def report(doing, done=None, of=None):
+            def report(doing, done=None, of=None, **more):
                 if flag.exists():
                     raise Cancelled
-                progress = {} if of is None else {"rays": done, "of": of}
+                progress = more if of is None else {"rays": done, "of": of}
                 _write(path, {"order": row["order"], "state": "working", "doing": doing, **progress})
 
             try:
@@ -358,6 +454,87 @@ def work(disk):
             flag.unlink(missing_ok=True)
 
 
+# ------------------------------------------------------------------------------------------------ the feed
+def _ended(parent):
+    """A question to ask again and again: has the program that started this one ended?"""
+    if os.name != "nt":
+        return lambda: os.getppid() != parent
+    import _winapi
+    synchronize = 0x00100000
+    try:
+        handle = _winapi.OpenProcess(synchronize, False, parent)
+    except OSError:
+        return lambda: True
+    return lambda: _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_OBJECT_0
+
+
+def feed(disk, ended):
+    """Live video for as long as feed/wanted.json is there and `ended()` is false. Only one runs on a disk."""
+    from camera_designer.light_bake import LightBake
+    from camera_designer.light_bake_picture import drawn, exposures
+    from camera_designer.light_window import LiveLight, jpeg, scaled
+    from camera_designer.studio_field_package import artifact_lock
+
+    folder = Path(disk) / "feed"
+    wanted = folder / "wanted.json"
+
+    def read():
+        """(settings, when they were written), or None when the feed is to end."""
+        if ended():
+            return None
+        try:
+            return json.loads(wanted.read_text(encoding="utf-8")), wanted.stat().st_mtime_ns
+        except FileNotFoundError:
+            return None
+
+    def tell(state, **more):
+        _write(folder / "state.json", {"state": state, **more})
+
+    with artifact_lock(folder / "feed.lock", math.inf, None):
+        now = read()
+        try:
+            while now is not None:
+                order, when = now
+                where = {key: order.get(key) for key in ("bake", "angle", "turn", "width")}
+                tell("filling the window", feed=order)
+                bake = LightBake(Path(disk) / f"{order['bake']}.lightbake")
+                view = f"feed-{order['angle']}-{order['width']}"
+                bake.add_view(view, camera(order))
+                live = LiveLight(bake, view, history=order["history"], ray_budget=_ray_budget(bake.folder))
+                gains, sent, told, frames = None, 0, time.monotonic(), 0
+                stream = live.stream(order["fps"])
+                try:
+                    for window in stream:
+                        now = read()
+                        if now is None or {key: now[0].get(key) for key in where} != where:
+                            break
+                        if now[1] != when:
+                            if now[0]["brightness"] != order["brightness"]:
+                                gains = None
+                            restart = now[0]["fps"] != order["fps"]
+                            order, when = now
+                            window.history = float(order["history"])
+                            if restart:
+                                break
+                        film = window.film()
+                        if gains is None or order["exposure"] == "following":
+                            gains = exposures(bake, film, order["brightness"])
+                        frame = scaled(drawn(bake, view, film, gains, **order["look"]), order["video_width"])
+                        _replace(folder / "frame.jpg", jpeg(frame))
+                        sent, frames = sent + 1, frames + 1
+                        if (passed := time.monotonic() - told) >= 1.:
+                            tell("live", feed=order, picture="feed/frame.jpg", frame=sent, bursts=round(window.bursts, 1),
+                                 size=[frame.shape[1], frame.shape[0]], fps=round(frames / passed, 1), gains=gains)
+                            told, frames = time.monotonic(), 0
+                finally:
+                    stream.close()
+                    live.close()
+            tell("off")
+        except Exception as error:
+            tell("failed", why=f"{type(error).__name__}: {error}")
+            raise
+
+
 # ------------------------------------------------------------------------------------------------ the firmware
 def python_program():
     """The Python that runs the worker. Inside Nodus, sys.executable is the host program."""
@@ -366,16 +543,19 @@ def python_program():
     return str(Path(sys.base_prefix) / ("python.exe" if os.name == "nt" else "bin/python3"))
 
 
-def start_worker(disk):
+def start_worker(disk, *what):
+    """The worker; or with "feed" and this program's process number the feed, which ends when this program does."""
     quiet = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     paths = os.pathsep.join(p for p in sys.path if p)
-    return subprocess.Popen([python_program(), "-B", str(Path(__file__).resolve()), str(disk)],
+    return subprocess.Popen([python_program(), "-B", str(Path(__file__).resolve()), str(disk), *map(str, what)],
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                             env={**os.environ, "PYTHONPATH": paths}, **quiet)
 
 
 _worker = None          # the worker this chip started
 _stopped = None         # the exit code of one that broke; no other is started until a new order comes
+_feed = None            # the feed this chip started
+_feed_broke = None      # when the settings a broken feed had were written; it is not started again with the same ones
 _seen = {}              # disk: (the change times of its order folder and itself, the lists made from it)
 
 
@@ -406,15 +586,39 @@ def _angles():
                                for name, row in ANGLES.items()]}, LIST_BYTES)
 
 
-def photo_orders(submit_slot, cancel_slot, reply):
-    """The card's firmware, one turn. The two slots are mailboxes of "ticket<tab>JSON" lines, emptied here; each gets a
-    line in the reply slot. Returns (orders, angles, bakes, submit, cancel, reply)."""
+def _run_feed(disk):
+    """Keep the feed's process as the disk wants it, and return the feed's record."""
+    global _feed, _feed_broke
+    folder = Path(disk) / "feed"
+    try:
+        wanted = (folder / "wanted.json").stat().st_mtime_ns
+    except FileNotFoundError:
+        wanted = None
+    if _feed is not None and (code := _feed.poll()) is not None:
+        _feed, _feed_broke = None, wanted if code else None
+    if _feed is None and wanted is not None and wanted != _feed_broke:
+        _feed = start_worker(disk, "feed", os.getpid())
+    try:
+        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    except (FileNotFoundError, PermissionError):
+        state = {"state": "off" if _feed is None else "starting"}
+    if _feed is None and state["state"] != "failed":
+        state = {"state": "off"}
+    return _record(state, REPLY_BYTES)
+
+
+def photo_orders(submit_slot, cancel_slot, feed_slot, reply):
+    """The card's firmware, one turn. The three slots are mailboxes of "ticket<tab>JSON" lines, emptied here; each gets
+    a line in the reply slot. Returns (orders, angles, bakes, feed, submit, cancel, feed_set, reply)."""
     global _worker, _stopped
     from fab_chips import _answer, _mail
 
     where = os.environ.get("DARK_PHOTO_DISK")
     answers = []
-    for slot, act in ((submit_slot, submit), (cancel_slot, lambda d, body: cancel(d, body.get("order")))):
+    for slot, act, told in ((submit_slot, submit, lambda body, number: {"order": number}),
+                            (cancel_slot, lambda d, body: cancel(d, body.get("order")),
+                             lambda body, _: {"cancelling": body["order"]}),
+                            (feed_slot, set_feed, lambda body, _: {"feed": "stopping" if "stop" in body else "wanted"})):
         for ticket, body in _mail(slot):
             try:
                 if not where:
@@ -423,15 +627,17 @@ def photo_orders(submit_slot, cancel_slot, reply):
                 if not isinstance(record, dict):
                     raise ValueError("a request is a record")
                 number = act(where, record)
-                answers.append((ticket, json.dumps({"order": number} if number else {"cancelling": record["order"]})))
-                _stopped = None
+                answers.append((ticket, json.dumps(told(record, number))))
+                if act is submit:
+                    _stopped = None
             except (ValueError, OSError) as error:
                 answers.append((ticket, json.dumps({"refused": str(error)})))
     if answers:
         reply = _answer(reply, answers)
-    empty = bytes(len(submit_slot)), bytes(len(cancel_slot)), reply
+    empty = bytes(len(submit_slot)), bytes(len(cancel_slot)), bytes(len(feed_slot)), reply
     if not where or not Path(where).is_dir():
-        return (_record({"orders": []}, LIST_BYTES), _angles(), _record({"bakes": []}, LIST_BYTES), *empty)
+        return (_record({"orders": []}, LIST_BYTES), _angles(), _record({"bakes": []}, LIST_BYTES),
+                _record({"state": "off"}, REPLY_BYTES), *empty)
     folder = Path(where) / "orders"
     folder.mkdir(exist_ok=True)
     changed = folder.stat().st_mtime_ns, Path(where).stat().st_mtime_ns
@@ -448,7 +654,7 @@ def photo_orders(submit_slot, cancel_slot, reply):
     if _stopped is not None:
         order_list = _record({"worker": f"stopped with code {_stopped}; a new order starts it again",
                               "orders": json.loads(order_list.rstrip(b"\0"))["orders"]}, LIST_BYTES)
-    return (order_list, _angles(), bake_list, *empty)
+    return (order_list, _angles(), bake_list, _run_feed(where), *empty)
 
 
 # ------------------------------------------------------------------------------------------------ the machine
@@ -467,8 +673,10 @@ def dark_photo_server():
     pins = (pcb.Pin("orders", "out", record(LIST_BYTES, "UTF-8 order list")),
             pcb.Pin("angles", "out", record(LIST_BYTES, "UTF-8 angle list")),
             pcb.Pin("bakes", "out", record(LIST_BYTES, "UTF-8 bake list")),
+            pcb.Pin("feed", "out", record(REPLY_BYTES, "UTF-8 feed state")),
             pcb.Pin("submit", "state", record(SUBMIT_BYTES, "UTF-8 order mail")),
             pcb.Pin("cancel", "state", record(REPLY_BYTES, "UTF-8 cancel mail")),
+            pcb.Pin("feed_set", "state", record(REPLY_BYTES, "UTF-8 feed mail")),
             pcb.Pin("reply", "state", record(REPLY_BYTES, "UTF-8 reply mail")))
     controller = server_parts.server_machine(m)
     controller.boards[0].chips.append(pcb.Chip(CHIP, "python", pins, source="dark_photo_server:orders_row",
@@ -479,10 +687,13 @@ def dark_photo_server():
     return m
 
 
-def orders_row(submit, cancel, reply):
+def orders_row(submit, cancel, feed_set, reply):
     """The chip's entry: its arguments are its pins."""
-    return photo_orders(submit, cancel, reply)
+    return photo_orders(submit, cancel, feed_set, reply)
 
 
 if __name__ == "__main__":
-    work(Path(sys.argv[1]))
+    if sys.argv[2:3] == ["feed"]:
+        feed(Path(sys.argv[1]), _ended(int(sys.argv[3])))
+    else:
+        work(Path(sys.argv[1]))

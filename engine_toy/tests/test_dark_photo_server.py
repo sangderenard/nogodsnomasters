@@ -25,6 +25,8 @@ def disk(tmp_path, monkeypatch):
     monkeypatch.setattr(photo, "_worker", None)
     monkeypatch.setattr(photo, "_stopped", None)
     monkeypatch.setattr(photo, "_seen", {})
+    monkeypatch.setattr(photo, "_feed", None)
+    monkeypatch.setattr(photo, "_feed_broke", None)
     return tmp_path
 
 
@@ -105,12 +107,63 @@ def test_an_order_over_the_card_is_filed_and_the_worker_is_started_not_waited_fo
     ({"angle": "bands", "bake": "table", "rays": 10 ** 10}, "do not fit"),
     ({"angle": "bands", "bake": "fresh", "new_bake": {}}, "needs rays"),
     ({"angle": "bands", "bake": "table", "new_bake": {}, "rays": 1}, "exists"),
+    ({"angle": "bands", "bake": "table", "animation": {"kind": "mov"}}, "kind is one of"),
+    ({"angle": "bands", "bake": "table", "animation": {"chunks_per_frame": 2}}, "no chunks_per_frame"),
+    ({"angle": "orbit", "bake": "table", "turn": .5, "animation": {}}, "leave out turn"),
+    ({"angle": "wave-phase", "bake": "table", "animation": {}}, "still picture"),
 ])
 def test_an_order_that_cannot_be_taken_is_refused_with_its_reason(disk, order, why, monkeypatch):
     space = photo.shutil.disk_usage(disk)._replace(free=100 * 2 ** 30)
     monkeypatch.setattr(photo.shutil, "disk_usage", lambda _: space)
     assert why in Card().put("/orders/submit", order)["refused"]
     assert not photo.read_orders(disk)
+
+
+def test_a_clip_order_takes_the_settings_of_its_kind_of_angle(disk):
+    still = photo.check_order({"angle": "bands", "bake": "table", "animation": {"frames": 9}}, disk)["animation"]
+    assert still == {"frames": 9, "fps": 12., "video_width": 1920, "kind": "avi", "history": 1000, "bursts_per_frame": 2}
+    round_ = photo.check_order({"angle": "orbit", "bake": "table", "animation": {"kind": "gif"}}, disk)["animation"]
+    assert "history" not in round_ and round_["chunks_per_frame"] == 2
+
+
+def test_the_feed_is_started_changed_and_stopped_over_the_card(disk, monkeypatch):
+    started = []
+
+    class Running:
+        code = None
+
+        def poll(self):
+            return self.code
+
+    monkeypatch.setattr(photo, "start_worker", lambda *what: started.append(what) or Running())
+    card, wanted = Card(), disk / "feed/wanted.json"
+    assert card.get("/feed") == {"state": "off"}
+    assert "history" in card.put("/feed/set", {"angle": "bands", "bake": "table", "history": 0})["refused"]
+    assert not wanted.exists() and not started
+    assert card.put("/feed/set", {"angle": "bands", "bake": "table", "video_width": 480}) == {"feed": "wanted"}
+    assert started == [(str(disk), "feed", photo.os.getpid())]
+    settings = json.loads(wanted.read_text())
+    assert (settings["width"], settings["video_width"], settings["exposure"]) == (960, 480, "held")
+    assert card.get("/feed") == {"state": "starting"}
+    photo._feed.code = 1                    # it broke: it is not started again until it is sent new settings
+    card.turn()
+    card.turn()
+    assert len(started) == 1
+    time.sleep(.02)
+    card.put("/feed/set", {"angle": "bands", "bake": "table"})
+    assert len(started) == 2
+    assert card.put("/feed/set", {"stop": True}) == {"feed": "stopping"}
+    assert not wanted.exists()
+
+
+def test_a_feed_knows_when_its_server_has_ended():
+    import subprocess
+    server = subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE)
+    ended = photo._ended(server.pid)
+    if photo.os.name == "nt":
+        assert not ended()
+    server.communicate(b"\n")
+    assert ended()
 
 
 def test_the_worker_takes_orders_in_turn_and_tells_what_became_of_each(disk, monkeypatch):
