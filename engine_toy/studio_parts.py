@@ -130,7 +130,18 @@ VARIANTS = {
     "post-mount/pinhole-at-laser-axis": lambda: _post_aligned_to_laser(
         ltp.mounted_pinhole()),
     "optical-block/prism-at-laser-axis": _prism_block_aligned_to_laser,
+    # Optical-bench parts the Dark Studio bench places with non-default settings.
+    "kinematic-mirror-mount/dichroic-550nm": lambda: _obp().kinematic_mirror_mount(
+        reflectance=0.95, dichroic_cutoff_nm=550.0),
+    "equilateral-prism/50mm": lambda: ltp.equilateral_prism(side_m=0.050, height_m=0.050),
+    "achromat-lens-housing/100mm": lambda: _obp().achromat_lens_housing(focal_length_m=0.100),
+    "iris-diaphragm/opening-0.35": lambda: _obp().iris_diaphragm(opening_fraction=0.35),
 }
+
+
+def _obp():
+    import optical_bench_parts
+    return optical_bench_parts
 
 
 def _jsonable(value):
@@ -197,7 +208,7 @@ def studio_part(key: str, machine) -> dict:
 
 def studio_part_catalog(*, include_instruments: bool = True) -> dict:
     """Every light-table part, and every Studio-chosen variant, as Studio objects."""
-    builders = {**{key: build for key, build in ltp.LIGHT_TABLE_PARTS.items()}, **VARIANTS}
+    builders = {**ltp.LIGHT_TABLE_PARTS, **_obp().OPTICAL_BENCH_PARTS, **VARIANTS}
     catalog={"schema": SCHEMA, "unit": "m", "frame": "Y up, optical axis +Z, origin on the contact face",
             "parts": [studio_part(key, build()) for key, build in builders.items()],
             # The programmer is fixed Studio furniture, not a part to take

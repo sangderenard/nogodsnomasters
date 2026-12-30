@@ -8,6 +8,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import light_table_parts as ltp  # noqa: E402
+import optical_bench_parts  # noqa: E402
 import studio_materials  # noqa: E402
 import studio_parts  # noqa: E402
 
@@ -20,7 +21,7 @@ def catalog():
 def test_catalog_lists_every_part_and_variant(catalog):
     keys = [p["key"] for p in catalog["parts"]]
     assert catalog["schema"] == studio_parts.SCHEMA and catalog["unit"] == "m"
-    assert keys == [*ltp.LIGHT_TABLE_PARTS, *studio_parts.VARIANTS]
+    assert keys == [*ltp.LIGHT_TABLE_PARTS, *optical_bench_parts.OPTICAL_BENCH_PARTS, *studio_parts.VARIANTS]
 
 
 def test_fixed_programmer_exposes_machine_terminals_outside_optics_pile(catalog):
