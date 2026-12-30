@@ -364,9 +364,14 @@ def parameters(text):
     return [name.strip() for name in text[text.index("(")+1:text.index(")")].split(",")]
 
 
+def cache():
+    """Where compiled things are kept."""
+    return Path(os.environ.get("CREATURE_NATIVE_CACHE") or Path(tempfile.gettempdir())/"creature_native")
+
+
 def _home(kernel, e):
     key = hashlib.sha256((source(kernel, e)+EXTRA.get(kernel, "")).encode()).hexdigest()[:24]
-    return Path(os.environ.get("CREATURE_NATIVE_CACHE") or Path(tempfile.gettempdir())/"creature_native") / f"{kernel}_{key}"
+    return cache() / f"{kernel}_{key}"
 
 
 def compile_kernel(kernel, e):
@@ -486,4 +491,7 @@ class Tick:
         for run in self.runs:
             run.run()
         after = s["after"].copy()
-        return {"velocity": after, "hips": hips+dt*after[:3], "q": q+dt*after[6:], "torque": s["torque"].copy(), "contact_n": s["contact_n"].copy()}
+        # the ground's push moved the pins too, and a drive answers the motion it ends the tick with
+        answer = powered*(s["stiffness"]*(want-q-dt*after[6:])-s["damping"]*after[6:])
+        torque = s["live"]*answer+(1-s["live"])*s["torque"]
+        return {"velocity": after, "hips": hips+dt*after[:3], "q": q+dt*after[6:], "torque": torque, "contact_n": s["contact_n"].copy()}

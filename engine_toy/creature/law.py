@@ -204,6 +204,8 @@ def tick(xp, plan, k, q, hips, turn, v, want, powered, surface, dt):
         push, momentum = fresh, following
     impulse = push*scale
     after = after + spread @ impulse
+    # the ground's push moved the pins too, and a drive answers the motion it ends the tick with
+    torque = live*(stiff*(want-q-dt*after[6:]) - damp*after[6:]) + (1.-live)*torque
     return {"velocity": after, "hips": hips + dt*after[:3], "q": q + dt*after[6:], "torque": torque,
             "contact_n": impulse.reshape(p, 3)[:, 1]/dt}
 

@@ -22,6 +22,7 @@ From a shell, in `engine_toy`: `python -m creature someone.glb --seed 7 --mode e
 | `skeleton.py` | 54 bones on 84 pins from `joints.py`, each turned by a geared `ServoMotor`; `graph()` is the Machine Sim document |
 | `law.py`, `native.py` | one tick of the motion: the reference in array form, and the same law compiled by Turing |
 | `dynamics.py` | state, setpoints, contact points, balance |
+| `righting.py`, `resonance.py`, `reflex.py` | the solved effort, the shake canceller, the learned reflex |
 | `poses.py` | the 20 poses, hands placed by solving the arm's pins inside their stops |
 | `body.py` | body, face, hair, clothes, make-up and materials |
 | `fabric_profiles.json`, `fabric.py` | which parts are cloth, what cloth, and relaxing it into the pose |
@@ -40,6 +41,17 @@ The body steers by two points: its centre of mass (`center_of_mass()`) and its o
 Hips and waist answer the lever between them, beyond the one the asked pose has, so the weight bears on the ground as if
 it were elsewhere (`illusory()`); at rest the two agree. Trunk and head each right themselves to the world, and what is
 nearly right is left alone. `dynamics.balance = "ankles"` turns all of this off.
+
+Two more controllers are there to be chosen; `"whole"` stays the default.
+
+- `balance = "intent"` (`righting.py`) solves the lever: where the ground should push, and the torque every pin owes for
+  it. `resonance.py` finds what each joint's location shakes at (windowed FFT, RMS) and holds a vector against it.
+- `balance = "reflex"` (`reflex.py`) is a transformer over the pins, on AbstractTensor, taught what the solve will ask
+  `nerve` samples from now. It feels its joints, an inner ear in the head, and what its own efforts led to. A case is a
+  low-rank correction laid on the general network (`corrected`). No trained weights are shipped yet.
+
+`dynamics.nerve` is the delay between feeling and acting, in control samples. `dynamics.torque` is what the drives make
+after the ground has pushed back.
 
 The mid-stride walking poses are moments of a walk; held still, they fall over.
 

@@ -126,6 +126,67 @@ def test_effort_about_its_own_centre_keeps_the_head_level_through_a_shove():
     assert tilt["whole"] < .6*tilt["ankles"] and shift["whole"] > .02
 
 
+def test_the_solved_effort_is_what_the_drives_really_make():
+    """At rest in a lean, each pin's debt from the lever solve is the torque its drive settled at.
+
+    Front to back, toes aside: two planted feet can also squeeze sideways against each other, and a foot can share
+    its load between ball and toes as it likes. Balance decides neither.
+    """
+    from creature import righting
+    s = Skeleton()
+    p = poses.solve(s, "Leaning forward slightly")
+    d = Dynamics(s, p.surfaces)
+    d.place(p.angles, p.root, p.turn)
+    d.step(4., 960)
+    rotations, positions = s.forward(d.angles, d.root, d.turn)
+    solve = righting.Righting(d)
+    owed = solve.effort(rotations, positions, d._weight(rotations, positions), np.zeros(3))*solve.stiffness
+    assert np.abs(d.velocity).max() < .01 and np.abs(d.torque).max() > 25
+    lean = [s.pins[k].stage.letter == "x" and "Toes" not in s.bones[b].name for k, b in zip(d.pins, d.pin_bone)]
+    assert np.abs(owed-d.torque)[lean].max() < 1.
+
+
+@needs_turing
+def test_the_lever_solve_is_the_same_on_abstract_tensor():
+    from creature import righting
+    r = np.random.default_rng(0)
+    at, inside = r.normal(size=(8, 2))*.1, np.array([1., 1, 1, 0, 1, 1, 0, 1])
+    here = righting.share(law.tensors("numpy"), at, np.array([.01, -.02]), 600., inside)
+    xp = law.tensors("abstract")
+    there = xp.host(righting.share(xp, xp.array(at), xp.array(np.array([.01, -.02])), 600., xp.array(inside)))
+    assert np.allclose(here, there, atol=1e-9) and np.isclose(here.sum(), 600) and not here[inside == 0].any()
+
+
+def test_a_case_of_the_reflex_is_its_general_network_until_it_learns():
+    from creature import reflex
+    general, case = reflex.fresh(44, reflex.FEATURES), reflex.fresh_case(44, reflex.FEATURES)
+    x = np.random.default_rng(0).normal(size=(2, 44, reflex.FEATURES))
+    same = reflex.reference(reflex.corrected(general, case), x)
+    assert np.array_equal(same, reflex.reference(general, x))
+    case["O_u"] = case["O_u"]+.1
+    assert not np.allclose(reflex.reference(reflex.corrected(general, case), x), same)
+    assert sum(v.size for v in case.values()) < .25*sum(v.size for v in general.values())
+
+
+@needs_turing
+def test_a_shake_is_found_and_opposed_ahead_of_time():
+    """A tone's RMS, and its velocity `lead` samples on, from the window alone, the same on AbstractTensor."""
+    from creature import resonance
+    hz, tone, lead, size = 120., 9.3, 6, .002
+    when = np.arange(resonance.WINDOW+1)/hz
+    x = size*np.sin(2*np.pi*tone*when[:, None]+np.array([[0., 1., 2., 4.]]))
+    answers = []
+    for name in ("numpy", "abstract"):
+        xp = law.tensors(name)
+        k = {**{a: xp.array(b) for a, b in resonance.basis().items()}, "bin": 2*np.pi/resonance.WINDOW}
+        answers.append([xp.host(v) for v in resonance.cancel(xp, k, xp.array(x[1:]), xp.array(x[:-1]), lead)])
+    rms, speed = answers[0][:2]
+    turn = 2*np.pi*tone/hz
+    true = size*turn*np.cos(2*np.pi*tone*(when[-1]+lead/hz)+np.array([0., 1., 2., 4.]))
+    assert np.abs(rms/(size/np.sqrt(2))-1).max() < .1 and np.abs(speed-true).max() < .12*size*turn
+    assert all(np.allclose(a, b, atol=1e-12) for a, b in zip(*answers))
+
+
 # -------------------------------------------------------------------------------------------- cloth
 def test_what_is_cloth_says_so_and_nothing_else_does():
     rig, _ = Creature(seed=3, locks={"garment": "Casual sundress"}, tensors="numpy").character()

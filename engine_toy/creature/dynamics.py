@@ -28,6 +28,8 @@ SWAY_GAIN, SWAY_LEAD_S, SWAY_MOST = 2.2, .30, .30
 LEVER_GAIN, LEVER_LEAD_S = 4.0, .30
 UPRIGHT_GAIN, HEAD_GAIN, UPRIGHT_LEAD_S = 1.5, 2.5, .10
 EFFORT_MOST = .7
+#: with slow nerves, the share of the righting the solve itself may use, and the share it teaches the reflex to foresee
+LATE, PROMPT = .2, .5
 #: a body at ease spends nothing on it: how much lever (m) and turn (rad) go unanswered, and how long it takes to feel them (s)
 EASE_M, EASE_RAD, FEEL_S = .015, .015, .06
 #: the segments that are the body's centre, and the pins that bear it and the head
@@ -137,12 +139,15 @@ class Dynamics:
         self.chest, self.head = s.index["UpperChest"], s.index["Head"]
         self.waist, self.neck = ([k for name in names for k in s.pins_of[s.index[name]]] for names in (WAIST, NECK))
         self.hips = [s.pins_of[s.index[f"UpperLeg.{side}"]] for side in "LR"]
-        self.balance = "whole"                            # or "ankles": no effort from the trunk and head
+        self.balance = "whole"                            # "ankles": no effort from the trunk and head; "intent": righting.py's solve; "reflex": the network taught by it
+        self.unasked = 0.                                           # effort nobody meant, for practice
+        self.nerve, self.reflex, self.diary = 0, None, None     # samples from feeling to acting; the network; what it felt and was taught
         self.held = [k for k in range(len(s.pins)) if not s.pins[k].stage.simulated]
         self.contact_n = np.zeros(len(bone))
         self.contacts, self.support_n = 0, 0.
         self.torque = np.zeros(n)
         self._lay_out()
+        self.skeleton_body = [body_of[carrier[i]] for i in self.pin_bone]     # the body each pin turns
         self.tick = (native.Tick(self.plan, self.constants, len(self.bodies), len(bone)) if tensors == "compiled"
                      else lambda *a: law.tick(self.xp, self.plan, self.constants, *a))
 
@@ -191,7 +196,8 @@ class Dynamics:
         self.turn = np.eye(3) if turn is None else np.array(turn, float)
         self.velocity[:] = 0
         self.trim, self.sway, self._due, self._com = np.zeros(len(s.pins)), np.zeros(len(s.pins)), 0., None
-        self._lean, self._drift = {}, np.zeros(3)
+        self._lean, self._drift, self._intent, self._senses, self._nerves = {}, np.zeros(3), None, None, []
+        self._landed = np.zeros(len(self.pins))                     # the effort now in the drives
         self._plan_stance()
 
     def request(self, angles):
@@ -216,6 +222,11 @@ class Dynamics:
         self.lever_asked = level @ (weight-self._center(rotations, positions))
         self.bearing = {i: level @ rotations[i] for i in (self.chest, self.head)}
 
+    def goal(self, rotations, positions):
+        """Where the asked pose wants its weight, from the feet it stands on (m)."""
+        soles = self._soles(rotations, positions)
+        return np.mean([soles[k] for k in self.standing], 0) + self._heading(self.turn) @ self.stance
+
     @staticmethod
     def _heading(turn):
         yaw = math.atan2(turn[0, 2], turn[2, 2])
@@ -234,15 +245,50 @@ class Dynamics:
         carried = [self.contact_n[row].sum() for *_, row in self.feet]
         if not self.powered or sum(carried) < .6*self.contact_n.sum() or sum(carried) < 1.:
             return
+        if self.balance in ("intent", "reflex"):
+            self._intend(rotations, positions, weight, drift, dt)
+            return
         if self.balance == "whole":
             self._bear(rotations, positions, weight, drift, dt)
         soles = self._soles(rotations, positions)
-        goal = np.mean([soles[k] for k in self.standing], 0) + self._heading(self.turn) @ self.stance
+        goal = self.goal(rotations, positions)
         off = (weight-goal+SWAY_LEAD_S*drift)/max(weight[1]-min(x[1] for x in soles), .3)
         for k in self.standing:
             i, x, z, _ = self.feet[k]
             self.sway[x] = np.clip(SWAY_GAIN*off@rotations[i][:, 2], -SWAY_MOST, SWAY_MOST)
             self.sway[z] = np.clip(-SWAY_GAIN*off@rotations[i][:, 0], -SWAY_MOST, SWAY_MOST)
+
+    def _intend(self, rotations, positions, weight, drift, dt):
+        """The intentional controller: every pin's debt to the weight and its lever solved, the head and trunk
+        righted, and what the joints shake with cancelled."""
+        from . import reflex, resonance, righting
+        if self._intent is None:
+            self._intent = righting.Righting(self), resonance.Canceller(self, 1/dt)
+            self.reflex = self.reflex or (reflex.Reflex(self) if self.balance == "reflex" else None)
+        solve, cancel = self._intent
+        self.trim[:] = 0                                            # the solve owes the load; nothing is left to creep
+        self._bear(rotations, positions, weight, drift, dt)
+        cancel.lead = 1+self.nerve
+        shake = cancel.watch(rotations, positions)
+        learned = self.balance == "reflex"
+        if not learned or self.diary is not None:
+            upright, held = self.sway[self.pins].copy(), solve.effort(rotations, positions, weight, self._drift)
+            effort = np.clip((PROMPT if self.nerve else 1.)*upright+held, -EFFORT_MOST, EFFORT_MOST)
+            allow = np.array([0. if i == 0 else cancel.rms[i-1]/(cancel.rms[i-1]+resonance.LEAST) for i in self.skeleton_body])
+        if learned or self.diary is not None:
+            if self._senses is None:
+                self._senses = reflex.Senses(self)
+            felt = self._senses.feel(rotations, positions, weight, shake, self._nerves[-self.nerve:] if self.nerve else [], self._landed)
+        if self.diary is not None:
+            self.diary.append((felt, np.stack([effort/reflex.UNIT, allow], 1)))
+        if learned:
+            effort, allow = self.reflex(felt)
+        elif self.nerve:                                            # felt late, a strong righting only rings
+            effort = np.clip(LATE*upright+held, -EFFORT_MOST, EFFORT_MOST)
+        self._nerves.append(np.clip(effort+(allow*shake if learned else shake)+self.unasked, -EFFORT_MOST, EFFORT_MOST))
+        if len(self._nerves) > self.nerve:                          # what was felt `nerve` samples ago is acted on now
+            self._landed = self._nerves.pop(0)
+            self.sway[self.pins] = self._landed
 
     def _bear(self, rotations, positions, weight, drift, dt):
         """The effort of orientation: trunk and head righted to the world, and the weight's lever answered.
