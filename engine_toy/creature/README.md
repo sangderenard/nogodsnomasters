@@ -1,0 +1,60 @@
+# The creature
+
+A posable, simulated humanoid for Machine Sim, saved as standard glTF 2.0 with a VRM 1.0 humanoid in the same
+file. Blender, Unity, Unreal, Godot and three.js read it; none of them is needed to make, move or save one.
+
+```python
+from creature import Creature
+c = Creature(seed=7, mode="everyday", locks={"hairstyle": "Messy bun"})
+print(c.concept())
+c.reroll(8, keep=("hairstyle", "garment"))      # lock some, draw the rest again
+c.pose("Arms crossed").save("someone.glb")      # set down in a pose
+c.request("Holding a coffee cup")               # or ask the drives for it
+c.tick(1/60)                                    # and let them get there
+Creature.load("edited_in_blender.glb")          # its own file back, or any humanoid rig
+```
+
+From a shell, in `engine_toy`: `python -m creature someone.glb --seed 7 --mode everyday --lock hairstyle="Messy bun"`.
+
+| File | What it holds |
+|---|---|
+| `look_library.json`, `look.py` | 20 categories, 419 options, the rules between them, drawing with locks |
+| `skeleton.py` | 54 bones on 84 pins from `joints.py`, each turned by a geared `ServoMotor`; `graph()` is the Machine Sim document |
+| `law.py`, `native.py` | one tick of the motion: the reference in array form, and the same law compiled by Turing |
+| `dynamics.py` | state, setpoints, contact points, balance |
+| `poses.py` | the 20 poses, hands placed by solving the arm's pins inside their stops |
+| `body.py` | body, face, hair, clothes, make-up and materials |
+| `fabric_profiles.json`, `fabric.py` | which parts are cloth, what cloth, and relaxing it into the pose |
+| `gltf_io.py`, `creature.py` | files in and out, foreign rigs, the `Creature` itself |
+
+## Kinetics
+
+A pose is requested, never assigned: each drive makes at most its motor's torque at its present speed. The state
+is the pin angles and the free hips, so a joint cannot come apart. `Dynamics(tensors=...)` runs the compiled
+kernels by default; `"numpy"` and `"abstract"` run the reference law, for checking and where Turing is absent.
+The first compiled run on a machine takes some minutes and is then cached by source and compiler
+(`CREATURE_NATIVE_CACHE` says where). Fingers and eyes follow their setpoints without load.
+
+The mid-stride walking poses are moments of a walk; held still, they fall over.
+
+## Cloth
+
+A primitive is cloth when its material's `extras.fabric` names a profile; `_FABRIC_HOLD` on its vertices says how
+firmly each is held to the body (1 at a waistband, neckline or shoulder seam, 0 where it hangs). `c.fabrics()` lists them.
+
+Saving relaxes the cloth with `spring_network_step`, the law under the House's curtains and Nodus's
+`spring.network.batched`, over the posed body and the layers beneath. The result is a shape key, `Drape`, on in
+the `Pose` action and off in the others, where the clothes follow the skeleton. `save(..., drape=0)` skips it.
+`fabric.Wardrobe.step` carries the same cloth along with a moving body, but recorded clips do not include it yet.
+Garments do not collide with themselves. Profiles are typical handbook values, not measurements.
+
+## Blender
+
+File > Import > glTF 2.0. When exporting again, tick **Custom Properties** to keep the look, and **Attributes** to
+keep the hold; without them the rig, pose and clips still come back, cloth is recognised only if the look was
+kept, and it is held by its highest parts.
+
+## Tests
+
+`python -m pytest tests/test_creature.py`. Set `CREATURE_BLENDER_PYTHON` to a python that has `bpy` to include
+the round trip through Blender.

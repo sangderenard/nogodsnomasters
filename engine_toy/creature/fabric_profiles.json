@@ -1,0 +1,182 @@
+{
+ "schema": "creature-fabric-profiles-v1",
+ "units": {
+  "weight_g_m2": "areal weight",
+  "stretch": "strain the garment's own loads give it",
+  "bending_length_cm": "cantilever bending length: how far it holds itself out",
+  "friction": "against skin and other cloth",
+  "thickness_mm": "",
+  "drag_per_s": "air and internal damping, the row's drag"
+ },
+ "note": "Typical handbook values for each cloth, not measurements of a particular one.",
+ "profiles": {
+  "Cotton": {
+   "weight_g_m2": 140,
+   "stretch": 0.03,
+   "bending_length_cm": 2.3,
+   "friction": 0.5,
+   "thickness_mm": 0.4,
+   "drag_per_s": 5
+  },
+  "Linen": {
+   "weight_g_m2": 180,
+   "stretch": 0.02,
+   "bending_length_cm": 3.0,
+   "friction": 0.5,
+   "thickness_mm": 0.5,
+   "drag_per_s": 5
+  },
+  "Ribbed knit": {
+   "weight_g_m2": 240,
+   "stretch": 0.12,
+   "bending_length_cm": 1.6,
+   "friction": 0.6,
+   "thickness_mm": 1.0,
+   "drag_per_s": 6
+  },
+  "Cashmere": {
+   "weight_g_m2": 220,
+   "stretch": 0.09,
+   "bending_length_cm": 1.6,
+   "friction": 0.55,
+   "thickness_mm": 1.4,
+   "drag_per_s": 7
+  },
+  "Chunky knit": {
+   "weight_g_m2": 480,
+   "stretch": 0.12,
+   "bending_length_cm": 2.4,
+   "friction": 0.7,
+   "thickness_mm": 4.0,
+   "drag_per_s": 7
+  },
+  "Satin": {
+   "weight_g_m2": 130,
+   "stretch": 0.02,
+   "bending_length_cm": 1.7,
+   "friction": 0.25,
+   "thickness_mm": 0.25,
+   "drag_per_s": 4
+  },
+  "Silk": {
+   "weight_g_m2": 80,
+   "stretch": 0.02,
+   "bending_length_cm": 1.4,
+   "friction": 0.25,
+   "thickness_mm": 0.15,
+   "drag_per_s": 5
+  },
+  "Velvet": {
+   "weight_g_m2": 280,
+   "stretch": 0.05,
+   "bending_length_cm": 2.0,
+   "friction": 0.6,
+   "thickness_mm": 1.5,
+   "drag_per_s": 6
+  },
+  "Chiffon": {
+   "weight_g_m2": 45,
+   "stretch": 0.03,
+   "bending_length_cm": 1.2,
+   "friction": 0.35,
+   "thickness_mm": 0.12,
+   "drag_per_s": 9
+  },
+  "Lace": {
+   "weight_g_m2": 110,
+   "stretch": 0.06,
+   "bending_length_cm": 1.7,
+   "friction": 0.45,
+   "thickness_mm": 0.5,
+   "drag_per_s": 7
+  },
+  "Denim": {
+   "weight_g_m2": 400,
+   "stretch": 0.015,
+   "bending_length_cm": 4.6,
+   "friction": 0.6,
+   "thickness_mm": 0.9,
+   "drag_per_s": 5
+  },
+  "Leather": {
+   "weight_g_m2": 750,
+   "stretch": 0.015,
+   "bending_length_cm": 6.0,
+   "friction": 0.55,
+   "thickness_mm": 1.1,
+   "drag_per_s": 5
+  },
+  "Suede": {
+   "weight_g_m2": 600,
+   "stretch": 0.02,
+   "bending_length_cm": 5.0,
+   "friction": 0.65,
+   "thickness_mm": 1.1,
+   "drag_per_s": 5
+  },
+  "Tweed": {
+   "weight_g_m2": 380,
+   "stretch": 0.02,
+   "bending_length_cm": 4.0,
+   "friction": 0.6,
+   "thickness_mm": 1.8,
+   "drag_per_s": 6
+  },
+  "Crochet": {
+   "weight_g_m2": 300,
+   "stretch": 0.12,
+   "bending_length_cm": 1.8,
+   "friction": 0.65,
+   "thickness_mm": 2.5,
+   "drag_per_s": 7
+  },
+  "Mesh": {
+   "weight_g_m2": 70,
+   "stretch": 0.1,
+   "bending_length_cm": 1.4,
+   "friction": 0.45,
+   "thickness_mm": 0.3,
+   "drag_per_s": 8
+  },
+  "Sheer fabric": {
+   "weight_g_m2": 55,
+   "stretch": 0.03,
+   "bending_length_cm": 1.3,
+   "friction": 0.35,
+   "thickness_mm": 0.15,
+   "drag_per_s": 8
+  },
+  "Jersey": {
+   "weight_g_m2": 170,
+   "stretch": 0.12,
+   "bending_length_cm": 1.4,
+   "friction": 0.5,
+   "thickness_mm": 0.6,
+   "drag_per_s": 6
+  },
+  "Sequins": {
+   "weight_g_m2": 420,
+   "stretch": 0.03,
+   "bending_length_cm": 2.2,
+   "friction": 0.5,
+   "thickness_mm": 1.2,
+   "drag_per_s": 5
+  },
+  "Bouclé": {
+   "weight_g_m2": 420,
+   "stretch": 0.05,
+   "bending_length_cm": 3.2,
+   "friction": 0.65,
+   "thickness_mm": 3.0,
+   "drag_per_s": 6
+  },
+  "Corduroy": {
+   "weight_g_m2": 330,
+   "stretch": 0.02,
+   "bending_length_cm": 3.8,
+   "friction": 0.6,
+   "thickness_mm": 1.4,
+   "drag_per_s": 5
+  }
+ }
+}
