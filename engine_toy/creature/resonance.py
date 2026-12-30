@@ -127,9 +127,10 @@ class Canceller:
 
 # ------------------------------------------------------------------------------------------ the whole body's answer
 #: the bins it answers (7.5 to 30 Hz), how many samples ago the shake must have been the same one, how much of what is
-#: found goes into the answer every sample, how much of a joint's strength it may use, and the rounds of its two solves
+#: found goes into the answer every sample, how sure it must be of that (the power its likeness is raised to: at 1 it answers
+#: what a shove leaves behind and adds to it), how much of a joint's strength it may use, and the rounds of its two solves
 #: (with 72 joints 24 rounds stop .4% short, where rounding decides the rest; 96 have settled to 1e-12)
-ANSWERS, LAG, TAKE, STRENGTH, ROUNDS, BASE_ROUNDS = (2, 8), 16, .3, .25, 96, 12
+ANSWERS, LAG, TAKE, SURE, STRENGTH, ROUNDS, BASE_ROUNDS = (2, 8), 16, .3, 4, .25, 96, 12
 
 
 def tables(nodes, pins, window=WINDOW, lag=LAG):
@@ -254,7 +255,10 @@ def settling(hist, axes, pins_at, nodes_at, spots, root, carries, spot_carries, 
     now, was = causes
     same, a, b = now @ was.transpose(0, 1), now @ now.transpose(0, 1), was @ was.transpose(0, 1)
     trust = .5*(same+(same*same).sqrt())/(.5*(a+b+((a-b)*(a-b)).sqrt())+1e-30)
-    want = (1.-TAKE)*(seen[0][0] @ k["pick_mine"])-TAKE*trust*now
+    sure = trust
+    for _ in range(SURE-1):
+        sure = sure*trust
+    want = (1.-TAKE)*(seen[0][0] @ k["pick_mine"])-TAKE*sure*now
     # a joint gives what it has; what it is short of goes to the others, as far as they move the same nodes
     given = _within(want, most)
     short = want-given

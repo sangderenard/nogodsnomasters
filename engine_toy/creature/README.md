@@ -116,3 +116,28 @@ kept, and it is held by its highest parts.
 
 `python -m pytest tests/test_creature.py`. Set `CREATURE_BLENDER_PYTHON` to a python that has `bpy` to include
 the round trip through Blender.
+
+## All of them, live, in a window
+
+    pip install pygame moderngl
+    python -m creature.window            # all 26, or name some: python -m creature.window dog person member
+
+Nothing in it is a browser. Turing compiles the motion the first time (a few minutes, and it needs `clang` or whatever Turing builds
+with), and later starts reuse it. Drag from a creature to shove it. `T` gives every joint a 9 Hz tremor, `V` turns the settling law off
+and on, `F` draws the force each node needs. Every creature on show runs on its own thread; the corner says how near real time that is.
+All are drawn about as big as each other, and solved with the centre of mass 1 m up.
+
+`stock/animals` came from the creature maker, `stock/house` are the House's own guests.
+
+## Settling vibration
+
+`resonance.settling` is one AbstractTensor law, compiled by Turing into one chip that serves every body:
+
+1. the FFT of where every node was over the last 32 samples (7.5 to 30 Hz), which says where each will be and how hard it is thrown;
+2. the joint turns that best explain all of that at once, with the loaded feet staying put, and so the torque that must be behind it:
+   inertia, damping and the drives' own springs;
+3. less what the balance law and this law are already pushing, so neither is answered twice;
+4. answered only as far as the shake is the same one it was 16 samples ago, so a shove is left to the balance law;
+5. put on every joint by its lever arm, each within a quarter of its strength, and what one is short of goes to the others.
+
+The trained reflex learned beside the older `Canceller` and keeps it.

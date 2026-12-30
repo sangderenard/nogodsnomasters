@@ -464,7 +464,7 @@ class Live:
         from src.compiler.ssa_llvm_backend import prepare_artifact_execution
         self.herd = herd
         self.body, self.scale = body if isinstance(body, tuple) else (body, 1.)
-        body, self.ticks = self.body, 0
+        body, self.ticks, self.shaking = self.body, 0, 0.               # shaking: what its drives do that it does not know of (rad)
         self.spans, self.last, self.carrier = laid(body, herd.extents)
         self.calm = Calm(self, herd.extents, dynamics.CONTROL_HZ)
         self.runs = {}
@@ -484,7 +484,7 @@ class Live:
             if kernel == "masses" and not self.ticks % 2:
                 self.calm.watch()
             if kernel == "drives":
-                s["want"][:] = s["setpoint"]+s["sway"]
+                s["want"][:] = s["setpoint"]+s["sway"]+self.shaking
             self.runs[kernel].run()
         self.ticks += 1
 

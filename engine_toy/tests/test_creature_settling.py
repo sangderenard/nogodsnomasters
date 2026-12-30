@@ -1,0 +1,86 @@
+"""Settling vibration: the FFT of every node, the force each needs, and every joint's lever on it."""
+import os
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from creature import anybody, law, live, resonance, window
+
+STOCK = {file.stem: (group, file) for _, group, file in window.stock()}
+
+
+def test_its_transform_is_the_fft_and_so_is_its_backward():
+    law.turing()
+    from src.common.tensors.numpy_backend import NumPyTensorOperations as T
+    k, size = resonance.basis(), resonance.WINDOW
+    low, high = resonance.BINS
+    x, g = np.random.default_rng(0).normal(size=(size, 3)), np.random.default_rng(1).normal(size=(2, high-low, 3))
+    turned = np.exp(2j*np.pi*np.arange(low, high)*k["half"]/size)[:, None]           # its phase is counted from the window's middle
+    want = np.fft.fft(k["hann"][:, None]*x, axis=0)[low:high]*turned
+    a = T.get_tensor(x)
+    a.requires_grad_(True)
+    real, imaginary = resonance.phasors(None, {n: T.get_tensor(k[n]) for n in ("cos", "sin")}, a)
+    np.testing.assert_allclose(np.asarray(real.data)+1j*np.asarray(imaginary.data), want, atol=1e-12)
+    ((real*T.get_tensor(g[0])).sum()+(imaginary*T.get_tensor(g[1])).sum()).backward()
+    full = np.zeros((size, 3), complex)
+    full[low:high] = (g[0]+1j*g[1])*np.conj(turned)
+    np.testing.assert_allclose(np.asarray(a.grad.data), k["hann"][:, None]*size*np.fft.ifft(full, axis=0).real, atol=1e-12)
+
+
+@pytest.fixture(scope="module")
+def herd():
+    """Compiled, and `chip` has held it to the NumPy law on two random bodies of motion before handing it over."""
+    return live.Herd([anybody.load(STOCK[n][1]).alike() for n in ("person", "dog", "hen")])
+
+
+def shaken(one, on, seconds=2.):
+    one.calm.on = on
+    places, n = [], len(one.spans["sway"])
+    for i in range(round(240*seconds)):
+        one.shaking = .012*np.where(np.arange(n) % 5 == 2, np.sin(2*np.pi*9*i/240), 0.)
+        one.tick()
+        places.append(one.spans["pivot"].reshape(-1, 3)[one.calm.body].copy())
+    assert one.spans["turn"][4] > .95
+    last = np.array(places)[-240:]                                # one second, so its ninth bin is 9 Hz and a slow sway is not in it
+    wave = np.exp(-2j*np.pi*9*np.arange(240)/240)
+    return 1e3*2/240*np.linalg.norm(np.tensordot(wave, last, 1), axis=1).mean()
+
+
+def test_a_tremor_is_settled_through_every_joint(herd):
+    for one in herd:
+        fresh = lambda: live.Live(herd, (one.body, one.scale))
+        off, on = shaken(fresh(), False), shaken(fresh(), True)
+        assert on < .7*off, (off, on)
+
+
+def test_no_joint_is_asked_for_more_than_its_share(herd):
+    one = live.Live(herd, (herd[0].body, herd[0].scale))
+    for i in range(300):
+        if i == 120:
+            one.shove(.35, 0.)
+        one.tick()
+        assert (np.abs(one.calm.torque) <= resonance.STRENGTH*one.spans["peak"]+1e-9).all()
+    assert one.spans["turn"][4] > .9
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="needs a display (xvfb-run will do)")
+def test_the_window_shoves_what_is_dragged():
+    pygame = pytest.importorskip("pygame")
+    pytest.importorskip("moderngl")
+    w = window.Window((900, 560))
+    w.fill(["person", "dog"])
+    w.run(5)
+    x = w.here[1]
+    at = [int(v) for v in w.seen(w.hips(x))]
+    assert w.under(at) is x
+    to = [at[0]+90, at[1]]
+    for e in (pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=at), pygame.event.Event(pygame.MOUSEMOTION, pos=to, rel=(90, 0), buttons=(1, 0, 0)), pygame.event.Event(pygame.MOUSEBUTTONUP, button=1, pos=to)):
+        assert w.handle(e)
+    moving = x.live.spans["v"][[0, 2]]
+    right = np.array([np.cos(w.yaw), -np.sin(w.yaw)])
+    assert moving @ right > .2
+    w.run(5)
+    pygame.quit()
