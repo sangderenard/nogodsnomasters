@@ -315,6 +315,11 @@ class Skeleton:
             carrier[bone.name] = under
         return {"schema": "engine-toy.creature-skeleton-v1", "nodes": nodes, "edges": edges}
 
+    @property
+    def middles(self):
+        """Each segment's centre of mass, at rest."""
+        return .5*(self.heads+self.tails)
+
     def segment_inertia(self, i):
         """A segment's inertia about its own middle: a solid cylinder along its bone."""
         r, span, m = self.bones[i].radius, self.tails[i]-self.heads[i], self.masses[i]

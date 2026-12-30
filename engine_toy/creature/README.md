@@ -29,6 +29,16 @@ From a shell, in `engine_toy`: `python -m creature someone.glb --seed 7 --mode e
 | `hair_profiles.json`, `hair.py` | the optional strand solver |
 | `gltf_io.py`, `creature.py` | files in and out, foreign rigs, the `Creature` itself |
 
+## Any creature
+
+`anybody.load("hound.glb")` takes a skinned file of any species. The skin's enclosed volume gives each bone its mass, middle
+and inertia; the lowest skin gives the feet, however many; what two or more feet hang from is the trunk. `center_of_mass()`
+and `stance()` read it, and `dynamics()` stands it up on the solved righting. Joints a file says nothing about get stops of
+60 degrees each way and strength by the weight they carry. What is marked as cloth, or called hair, is not weighed.
+
+`Composition` is what it is made of: bone thickness, fat, skin, air and each one's density, laid out by how deep a point is
+and how surrounded; `remake(fat=.4)` changes it, and `field=` takes any density of your own.
+
 ## Kinetics
 
 A pose is requested, never assigned: each drive makes at most its motor's torque at its present speed. The state

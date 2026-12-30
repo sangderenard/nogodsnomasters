@@ -258,7 +258,7 @@ class Creature:
         found = {ours[role]: by_name[name] for role, name in rig.vrm.items() if role in ours and name in by_name}
         needed = [b for b in ("Hips", "Spine", "Head", *(f"{n}.{s}" for s in "LR" for n in ("UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot"))) if b not in found]
         if needed:
-            raise ValueError(f"this rig has no bone that reads as {', '.join(needed)}")
+            raise ValueError(f"this rig has no bone that reads as {', '.join(needed)}; anybody.load takes a body of any shape")
         _face_front(rig, found)
         _straighten(rig, found)
         self.skeleton = _fit(rig, found)

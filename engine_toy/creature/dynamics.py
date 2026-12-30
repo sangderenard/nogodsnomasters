@@ -103,7 +103,7 @@ class Dynamics:
         bodies = sorted(set(carrier))
         self.bodies = np.array(bodies)
         mass, first, tensor = np.zeros(len(bodies)), np.zeros((len(bodies), 3)), []
-        middle = .5*(s.heads+s.tails)
+        middle = s.middles
         for b, i in enumerate(bodies):
             members = [j for j in range(len(s.bones)) if carrier[j] == i]
             mass[b] = s.masses[members].sum()
@@ -127,18 +127,19 @@ class Dynamics:
                 self.carries[b, [c for c, bone in enumerate(pin_bone) if bone == i]] = 1.
                 i = s.parent[i]
         self.pin_bone = np.array(pin_bone)
-        bone, at, self.contact_radius = contact_points(s)
+        parts = getattr(s, "parts", None)                 # a body that was measured says what its segments are for
+        bone, at, self.contact_radius = parts.contacts if parts else contact_points(s)
         self.contact_body = np.array([body_of[carrier[i]] for i in bone])
         self.contact_at = at - s.heads[bodies][self.contact_body]
 
-        self.feet = [(s.index[f"Foot.{side}"], *(s.pin_index[f"Foot.{side}/{a}"] for a in "xz"), [i for i, b in enumerate(bone) if s.bones[b].name.endswith(f".{side}") and at[i][1] < s.floor+1e-9])
+        self.feet = parts.feet if parts else [(s.index[f"Foot.{side}"], *(s.pin_index[f"Foot.{side}/{a}"] for a in "xz"), [i for i, b in enumerate(bone) if s.bones[b].name.endswith(f".{side}") and at[i][1] < s.floor+1e-9])
                      for side in "LR"]
         self._sole = [np.mean([at[i] for i in row], 0) for *_, row in self.feet]
         # the body's two points are its centre of mass and its own centre, the trunk's; it steers by both
-        self.trunk = np.array([b for b, i in enumerate(bodies) if s.bones[i].name in TRUNK])
-        self.chest, self.head = s.index["UpperChest"], s.index["Head"]
-        self.waist, self.neck = ([k for name in names for k in s.pins_of[s.index[name]]] for names in (WAIST, NECK))
-        self.hips = [s.pins_of[s.index[f"UpperLeg.{side}"]] for side in "LR"]
+        self.trunk = np.array([b for b, i in enumerate(bodies) if (i in {carrier[j] for j in parts.trunk} if parts else s.bones[i].name in TRUNK)])
+        self.chest, self.head = (parts.chest, parts.head) if parts else (s.index["UpperChest"], s.index["Head"])
+        self.waist, self.neck = (parts.waist, parts.neck) if parts else ([k for name in names for k in s.pins_of[s.index[name]]] for names in (WAIST, NECK))
+        self.hips = parts.hips if parts else [s.pins_of[s.index[f"UpperLeg.{side}"]] for side in "LR"]
         self.balance = "whole"                            # "ankles": no effort from the trunk and head; "intent": righting.py's solve; "reflex": the network taught by it
         self.unasked = 0.                                           # effort nobody meant, for practice
         self.nerve, self.reflex, self.diary = 0, None, None     # samples from feeling to acting; the network; what it felt and was taught
@@ -255,6 +256,8 @@ class Dynamics:
         off = (weight-goal+SWAY_LEAD_S*drift)/max(weight[1]-min(x[1] for x in soles), .3)
         for k in self.standing:
             i, x, z, _ = self.feet[k]
+            if x is None:
+                continue
             self.sway[x] = np.clip(SWAY_GAIN*off@rotations[i][:, 2], -SWAY_MOST, SWAY_MOST)
             self.sway[z] = np.clip(-SWAY_GAIN*off@rotations[i][:, 0], -SWAY_MOST, SWAY_MOST)
 
