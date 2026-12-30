@@ -12,6 +12,8 @@ material decides its mass, its wear, its friction, how it carries heat and curre
                  substance in a thickness. It wears first; worn through, the part is its substrate again.
     PHYSICS      every bridge material declared as (substance, coat): a painted door is steel with a paint coat, a
                  cable band is PVC, a LED lens is polycarbonate. Declared one by one, never guessed from a name.
+    CONTACT_PROFILES  the physics profiles (2026-12-29): how a surface answers a rigid body on it (friction, restitution,
+                 rolling), parallel to the material as emission profiles are parallel to its look; CONTACT_OF names them.
 
 profile(name) returns the sixteen numbers the material library keeps per material (PROFILE_FIELDS), the substance's
 own followed by the coat's thickness. Sources: ASM Handbook vol. 1-2 and MatWeb typicals for metals; ACI 318 and
@@ -89,6 +91,12 @@ SUBSTANCES: dict[str, Substance] = {
     # --- minerals, glass and ceramics
     "concrete": _s("normal-weight concrete, 4000 psi", 2400, 25e9, 3e6, 3e6, .0001, 0, 1e-4, .60, 1.7, 880,
                    1e-4, 6, 1, .1, .92, .12),
+    # A dry, loose bed of washed silica sand, as a body: Young's modulus of a loose dry sand under light load (Das,
+    # Principles of Geotechnical Engineering, loose sand 10-25 MPa), no tensile strength, dry thermal conductivity and
+    # specific heat (Farouki 1981), oven-dry electrical and dielectric values (quartz grains in air), emissivity of
+    # dry quartz sand; bagged kiln-dried silica sand price per kilogram.
+    "silica-sand": _s("dry washed silica sand bed", 1560, .02e9, 0, 0, 0, 0, 1e-2, .45, .27, 830,
+                      1e-9, 2.7, 1, .01, .90, .25),
     "plaster": _s("gypsum plaster and drywall", 850, 2.5e9, 1.5e6, 1.5e6, .0005, 0, 5e-3, .55, .25, 1090,
                   1e-9, 2.5, 1, .02, .91, .45),
     "soil": _s("compacted subsoil", 1900, .05e9, .1e6, .1e6, .02, 0, 1e-2, .55, 1.5, 1480,
@@ -224,7 +232,7 @@ PHYSICS: dict[str, tuple[str, str | None]] = {
     "coop-treated-pine": ("pine", None), "coop-farmhouse-yellow": ("pine", "wall-paint"),
     "coop-run-bedding": ("soil", None), "coop-tar-gravel": ("paver", None),
     "garden-leaf-light": ("leaf", None), "garden-water": ("water", None), "water": ("water", None),
-    "yard-subsoil": ("soil", None), "yard-paver": ("paver", None), "rear-masonry-mortar": ("masonry", None),
+    "yard-subsoil": ("soil", None), "light-table-sand": ("silica-sand", None), "yard-paver": ("paver", None), "rear-masonry-mortar": ("masonry", None),
     "rear-masonry-0": ("masonry", None), "rear-masonry-1": ("masonry", None), "rear-masonry-2": ("masonry", None),
     "studio-oak": ("oak", None), "cork-board": ("cork", None), "bond-paper": ("paper", None),
     "studio-wall": ("plaster", "wall-paint"), "studio-sweep": ("paper", None), "darkroom-felt": ("felt", None),
@@ -339,14 +347,66 @@ AGGREGATES: dict[str, Granular] = {
     "crusher-run": Granular("crusher run (dense-graded base, 21A)", "GW", 6e-3, 40., .18, 2150, 2330, 40., 45., 5e3, 1e-5,
                             .06, 26.),
     "mulch": Granular("shredded hardwood mulch", "Pt", 20e-3, 5., .70, 300, 1000, 45., 40., 0., 1e-3, .25, 55.),
+    # kiln-dried washed silica sand, AFS 50-70 (the holography sand-table grade): narrowly graded rounded quartz
+    "silica-sand": Granular("kiln-dried washed silica sand, AFS 50-70", "SP", .25e-3, 1.6, .41, 1560, 1970, 32., 31., 0.,
+                            1e-4, .05, 160.),
     "clay": Granular("pond liner clay (bentonite-amended)", "CH", 2e-6, 20., .45, 1450, 1900, 30., 20., 30e3, 1e-10,
                      .42, 70.),
 }
 
 # The bridge materials that ARE a fluid or a granular bed (their surface is drawn; this is what they are underneath).
 FLUID_OF = {"water": "water", "garden-water": "water"}
-GRANULAR_OF = {"yard-subsoil": "clay-loam-subsoil", "yard-turf": "topsoil", "yard-paver": "concrete-sand",
+GRANULAR_OF = {"light-table-sand": "silica-sand", "yard-subsoil": "clay-loam-subsoil", "yard-turf": "topsoil", "yard-paver": "concrete-sand",
                "rear-masonry-mortar": "mason-sand"}
+
+
+# ---------------------------------------------------------------------------------------------- contact profiles
+# The PHYSICS PROFILE database: how a material answers a rigid body resting, sliding, rolling or landing on it. It is
+# parallel to the material record, as the emission profiles are parallel to the look (spectral-analyzer
+# material_db.EmissionProfileDatabase): a material names its contact profile in CONTACT_OF, and the rigid-body laws read
+# the profile's numbers, never a number typed at a call site. The fields are those the contact laws read (Studio's
+# subject `mechanics.contact`, the fountain's species): Coulomb friction, static for the stick test and kinetic for
+# sliding, the normal restitution, and the rolling resistance, each dimensionless and in [0, 1].
+#
+# A granular bed's friction is DERIVED from its own internal friction angle (AGGREGATES, one source for the number):
+# a solid on sand slides at the interface friction angle delta = ratio * phi. Potyondy (1961, Geotechnique 11(4)
+# 339-353), dry sand: smooth steel delta/phi = 0.54, rough steel 0.76. Kinetic friction is the smooth ratio (a finished
+# part's base sliding), static the rough ratio (a base seated into the bed). Restitution of a hard body landing on loose
+# dry sand is near zero (the bed takes the energy). Rolling resistance on loose dry sand, from the off-road range
+# 0.1-0.3 (Wong, Theory of Ground Vehicles), its low end for a small hard roller.
+CONTACT_FIELDS = ("static_friction", "kinetic_friction", "restitution", "rolling_resistance")
+
+
+@dataclass(frozen=True)
+class ContactProfile:
+    label: str
+    static_friction: float
+    kinetic_friction: float
+    restitution: float
+    rolling_resistance: float
+
+
+def _on_granular(key: str, static_ratio: float, kinetic_ratio: float, restitution: float,
+                 rolling_resistance: float) -> ContactProfile:
+    """A solid's contact on a granular bed: its friction from the bed's internal friction angle."""
+    from math import radians, tan
+    g = AGGREGATES[key]
+    return ContactProfile(f"a solid on {g.label}", tan(radians(static_ratio * g.friction_deg)),
+                          tan(radians(kinetic_ratio * g.friction_deg)), restitution, rolling_resistance)
+
+
+CONTACT_PROFILES: dict[str, ContactProfile] = {
+    "light-table-sand": _on_granular("silica-sand", .76, .54, .05, .10),
+}
+
+# The bridge materials whose surface a rigid body contacts by a profile (most have none yet).
+CONTACT_OF = {"light-table-sand": "light-table-sand"}
+
+
+def contact(key: str) -> dict:
+    """A contact profile's four numbers (CONTACT_FIELDS)."""
+    c = CONTACT_PROFILES[key]
+    return {"contact": key, "numbers": [float(getattr(c, k)) for k in CONTACT_FIELDS]}
 
 
 def fluid(key: str) -> dict:
@@ -423,6 +483,7 @@ def profile(name: str) -> dict:
         out.update(coat_numbers=numbers(substance(c.substance), c.price_m2), coat_m=c.thickness_m)
     out["fluid"] = fluid(FLUID_OF[name]) if name in FLUID_OF else None
     out["granular"] = granular(GRANULAR_OF[name]) if name in GRANULAR_OF else None
+    out["contact"] = contact(CONTACT_OF[name]) if name in CONTACT_OF else None
     return out
 
 
@@ -441,3 +502,14 @@ def check() -> None:
         fluid(key)
     for key in AGGREGATES:
         granular(key)
+    for name, key in CONTACT_OF.items():
+        if name not in PHYSICS or key not in CONTACT_PROFILES:
+            raise ValueError(f"material_physics: contact {name!r} -> {key!r} names no material or profile")
+    for key, c in CONTACT_PROFILES.items():
+        values = [getattr(c, k) for k in CONTACT_FIELDS]
+        if not all(0. <= v <= 1. for v in values) or c.kinetic_friction > c.static_friction:
+            raise ValueError(f"material_physics: contact profile {key!r} is out of range or slides above its stick")
+    for name, key in GRANULAR_OF.items():
+        bed, body = AGGREGATES[key], SUBSTANCES[PHYSICS[name][0]]
+        if PHYSICS[name][0] == key and body.density_kg_m3 != bed.dry_density_kg_m3:
+            raise ValueError(f"material_physics: {name!r} has two dry densities")

@@ -90,6 +90,8 @@ BRIDGE = {
     # the CAT plant's brine pool
     "water": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
     "yard-subsoil": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
+    # the Dark Studio light table's sand bed (a holography sand table: optics stand in dry washed silica sand)
+    "light-table-sand": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
     "yard-paver": {"studio": "reference_gray18_matte", "optical": None, "milspec": None, "em": None},
     "rear-masonry-mortar": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
     "rear-masonry-0": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
