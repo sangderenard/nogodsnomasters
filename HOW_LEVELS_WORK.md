@@ -15,6 +15,7 @@ done about it, and how to check your own. Joining Meowdoku has its own page: [CO
 | Machines | Rack units with boards, chips, controls and cables | Declared in Python, laid by `nodus/tools/house_build/build_chips.cpp` |
 | Laws | The arithmetic a chip runs | AbstractTensor source compiled by Turing, one product a law |
 | Render folder | Meshes, materials, shaders, the chips' programs and ROMs | Written beside the canvas by the exporter |
+| Host | The Nodus program that runs it. It must be new enough for the canvas and the page's orders | A `runtime` folder beside the canvas, named in the Play entry |
 | Play entry | How the level is started | `studio-game/instances/<Title>.json`, started by `Play.ps1` |
 
 What the game cannot do without belongs to the template and stands in the sealed service cabinet. What only this level needs
@@ -134,4 +135,4 @@ the records of its machines. Then write the Play entry and the link as the conne
 
 - The bare template has a sun and no sky, so faces turned from the sun are black. Dead panels there should look milky.
 - The cable from the service cabinet to the holodeck's rack is not drawn.
-- The interior still has to be laid against the first demo's pictures, view by view.
+- The outside faces are meant to show the visitor inside. Nobody has yet stood outside and watched somebody in there.
