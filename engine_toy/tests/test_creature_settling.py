@@ -56,6 +56,30 @@ def test_a_tremor_is_settled_through_every_joint(herd):
         assert on < .7*off, (off, on)
 
 
+def test_the_whole_person_is_settled_too():
+    """The high-quality person: a `Skeleton`, not a body that was weighed from a file."""
+    from creature import poses
+    from creature.dynamics import Dynamics
+    from creature.skeleton import Skeleton
+    s = Skeleton()
+    p = poses.solve(s, "Standing, arms relaxed")
+
+    def tremor(on):
+        d = Dynamics(s, p.surfaces)
+        d.place(p.angles, p.root, p.turn)
+        d.balance = "intent"
+        n, places = len(d.pins), []
+        d.step(1/120, 2)
+        d._intent[1].take = on
+        for i in range(300):
+            d.unasked = .012*np.where(np.arange(n) % 5 == 2, np.sin(2*np.pi*9*i/120), 0.)
+            d.step(1/120, 2)
+            places.append(s.forward(d.angles, d.root, d.turn)[1][d.bodies])
+        assert d.root[1] > p.root[1]-.05
+        return np.linalg.norm(np.tensordot(np.exp(-2j*np.pi*9*np.arange(120)/120), np.array(places)[-120:], 1), axis=1).mean()
+    assert tremor(True) < .7*tremor(False)
+
+
 def test_no_joint_is_asked_for_more_than_its_share(herd):
     one = live.Live(herd, (herd[0].body, herd[0].scale))
     for i in range(300):

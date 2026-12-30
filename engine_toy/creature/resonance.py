@@ -296,8 +296,8 @@ class Settler:
     def now(self, rotations, positions):
         """What `settling` is told that changes: the levers and the load on every foothold."""
         d = self.d
-        body, at, _ = d.skeleton.parts.contacts
-        spots = positions[body]+np.einsum("bij,bj->bi", rotations[body], at-d.skeleton.heads[body])
+        body = d.bodies[d.contact_body]
+        spots = positions[body]+np.einsum("bij,bj->bi", rotations[body], d.contact_at)
         load = np.maximum(d.contact_n, 0.)
         return {"hist": self.hist, "axes": d.skeleton.pin_axes(d.angles, rotations)[d.pins], "pins_at": positions[d.pin_bone], "nodes_at": positions[d.bodies], "spots": spots,
                 "root": positions[:1], "load": (load/max(load.sum(), 1.))[:, None]}
