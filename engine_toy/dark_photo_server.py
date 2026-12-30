@@ -109,7 +109,7 @@ ANGLES = {
                   brightness={LAMP: 1.6}, look={"surface": .012}, width=2560),
     "slits-beam": dict(shows="along the blue beam from its slits to its screen",
                        camera=_eye((3.10, 1.62, 1.62), (2.74, 1.395, 1.76), 42.),
-                       brightness={**_ALL, CYAN: 40.}, look={"surface": .05}, width=2560),
+                       brightness={LAMP: 0., GREEN: .25, RED: .25, CYAN: 1.6}, look={"surface": .012}, width=2560),
     "bands": dict(shows="the two rows of fringes on the blue laser's screen",
                   camera=_eye((2.795, 1.425, 1.95), (2.78, 1.405, 2.0795), 11., (1920, 1200)),
                   brightness={CYAN: .35}, look={"surface": .12, "bloom": .05}, width=1920),
