@@ -182,6 +182,7 @@ def optics_power():
 def dark_studio_optics_rack():
     """16U open optics rack mirroring Bright Studio's ``photo_rack``."""
     import crt_bench
+    import dark_photo_server
     from fab_support import blank
     from flash_parts import sync_distributor
 
@@ -192,7 +193,8 @@ def dark_studio_optics_rack():
 
     vol = adaptive_volumetric_light_unit()
     rows = [
-        [("blank_0", blank(4, name="optics-blank-0"))],
+        [("blank_0", blank(3, name="optics-blank-0"))],
+        [("photo_server", dark_photo_server.dark_photo_server())],
         [("blank_1", blank(4, name="optics-blank-1"))],
         [("optics_power", power)],
         [("optics_sync", sync)],
@@ -200,7 +202,7 @@ def dark_studio_optics_rack():
     ]
     return crt_bench.racked_bench(
         RACK_IDENTITY, "Dark Studio optics rack",
-        "Power, shutter/laser sync, and the Adaptive Volumetric Light Processor.",
+        "Photo server, power, shutter/laser sync, and the Adaptive Volumetric Light Processor.",
         16, rows, [], rack_style="open", keep_order=True, mau=False, binder=False, remote_wall=True,
     )
 
