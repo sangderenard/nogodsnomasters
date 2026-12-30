@@ -25,6 +25,7 @@ From a shell, in `engine_toy`: `python -m creature someone.glb --seed 7 --mode e
 | `poses.py` | the 20 poses, hands placed by solving the arm's pins inside their stops |
 | `body.py` | body, face, hair, clothes, make-up and materials |
 | `fabric_profiles.json`, `fabric.py` | which parts are cloth, what cloth, and relaxing it into the pose |
+| `hair_profiles.json`, `hair.py` | the optional strand solver |
 | `gltf_io.py`, `creature.py` | files in and out, foreign rigs, the `Creature` itself |
 
 ## Kinetics
@@ -47,6 +48,24 @@ Saving relaxes the cloth with `spring_network_step`, the law under the House's c
 the `Pose` action and off in the others, where the clothes follow the skeleton. `save(..., drape=0)` skips it.
 `fabric.Wardrobe.step` carries the same cloth along with a moving body, but recorded clips do not include it yet.
 Garments do not collide with themselves. Profiles are typical handbook values, not measurements.
+
+## Hair, strand by strand
+
+Optional, for stills. The file's own hair is a light shell; this grows and settles real strands instead.
+
+```python
+from creature.hair import Groom
+c = Creature(seed=7, figure=Figure(hair_type="Curly", hair_product="Mousse"))
+g = Groom(c, 1_000_000).settle()        # as many strands as you will wait for; g.at_rest says if it got there
+g.save("hair.usda")                     # curves in the creature's own space, beside c.save("someone.glb")
+```
+
+`hair_profiles.json` has six hair types and seven products. A type's diameter gives its stiffness against its own
+weight; a product multiplies that, adds weight and damping, and draws locks together. With no product named, a style
+gets its usual one. The style is where the hair starts and what it tries to hold; the head, the clothes and
+the crowd of other hair decide the rest. Import the `.usda` in Blender with File > Import > Universal Scene
+Description and hide the `Hair` mesh. Strands do not collide one with another, only with how dense the hair is, and
+curl is drawn onto the settled strand and not simulated.
 
 ## Blender
 

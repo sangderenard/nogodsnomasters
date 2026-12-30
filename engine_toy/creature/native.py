@@ -333,6 +333,8 @@ def contact(response, offsets, scale, spread, step, after, push, look, fresh, im
     return after, contact_n
 '''
 KERNELS = {"motion": MOTION, "masses": MASSES, "drives": DRIVES, "touch": TOUCH, "contact": CONTACT}
+TICK = tuple(KERNELS)
+SPANS, EXTRA = {}, {}       # another module's kernel: its spans, and anything else its cache should turn on
 
 
 def extents(pins, bodies, points):
@@ -363,7 +365,7 @@ def parameters(text):
 
 
 def _home(kernel, e):
-    key = hashlib.sha256(source(kernel, e).encode()).hexdigest()[:24]
+    key = hashlib.sha256((source(kernel, e)+EXTRA.get(kernel, "")).encode()).hexdigest()[:24]
     return Path(os.environ.get("CREATURE_NATIVE_CACHE") or Path(tempfile.gettempdir())/"creature_native") / f"{kernel}_{key}"
 
 
@@ -375,7 +377,7 @@ def compile_kernel(kernel, e):
     from src.compiler.native_law_kernels import route_compiler_record
     from src.compiler.ssa_llvm_backend import compile_artifact, emit_ssa_function_to_llvm
 
-    text, sizes = source(kernel, e), spans(e)
+    text, sizes = source(kernel, e), SPANS.get(kernel, spans)(e)
     values = [{"function": kernel, "parameter": name, "storage": "span", "dtype": "float64", "rank": 1, "shape": [sizes[name]],
                "python_type": "src.common.tensors.abstraction.AbstractTensor"} for name in parameters(text)]
     sheets = root/"extraction_contracts"
@@ -401,6 +403,7 @@ def compile_kernel(kernel, e):
 
 def _load(kernel, e):
     """A cached kernel, or None if there is none or another compiler built it."""
+    law.turing()
     from src.compiler.native_law_kernels import PieceCompilerRecord, piece_staleness
     from src.compiler.ssa_llvm_backend import LLVMFunctionArtifact
     home = _home(kernel, e)
@@ -417,11 +420,11 @@ def _load(kernel, e):
         buffer_dtypes=tuple(saved["buffer_dtypes"]), extent_order=tuple(tuple(r) for r in saved["extent_order"]), shortfalls=(), library_path=(home/saved["library"]).resolve())
 
 
-def kernels(e):
-    """All five, building the missing ones side by side, each in its own process."""
-    if missing := [k for k in KERNELS if _load(k, e) is None]:
-        print(f"[creature] compiling {', '.join(missing)} (kept in {_home('motion', e).parent})", file=sys.stderr, flush=True)
-        code = "import sys, json; from creature import native; native.compile_kernel(sys.argv[1], json.loads(sys.argv[2]))"
+def kernels(e, wanted=TICK):
+    """These, building the missing ones side by side, each in its own process."""
+    if missing := [k for k in wanted if _load(k, e) is None]:
+        print(f"[creature] compiling {', '.join(missing)} (kept in {_home(missing[0], e).parent})", file=sys.stderr, flush=True)
+        code = "import sys, json; from creature import hair, native; native.compile_kernel(sys.argv[1], json.loads(sys.argv[2]))"
         logs = {}
         jobs = {}
         waiting, running = list(missing), {}
@@ -440,7 +443,7 @@ def kernels(e):
             if jobs[k] or _load(k, e) is None:
                 logs[k].seek(0)
                 raise RuntimeError(f"{k} did not compile:\n{logs[k].read()[-3000:]}")
-    return {k: _load(k, e) for k in KERNELS}
+    return {k: _load(k, e) for k in wanted}
 
 
 class Tick:

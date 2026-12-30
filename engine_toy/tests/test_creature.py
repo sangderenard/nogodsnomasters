@@ -142,6 +142,40 @@ def test_cloth_settles_on_the_body_and_keeps_its_length():
     assert settled[:, 1].mean() < carried[:, 1].mean()-.005                # it came down
 
 
+# --------------------------------------------------------------------------------------------- hair
+def test_every_hairstyle_type_and_product_makes_a_groom():
+    from creature.hair import TABLE, Groom, Profile
+    for style in body.HAIR:
+        g = Groom(Creature(seed=4, locks={"hairstyle": style}, tensors="numpy"), 2048)
+        lengths = np.linalg.norm(np.diff(g.path, axis=1), axis=2).sum(1)
+        assert np.isfinite(g.path).all() and lengths.min() > .02 and lengths.max() < 1.5, style
+        assert np.isfinite(g.strands()).all()
+    held = {p: Profile.of("Fine straight", p) for p in TABLE["products"]}
+    assert held["Hairspray"].holds_m > 2*held["None"].holds_m and held["Gel"].damping > held["None"].damping
+    assert Profile.of("Coarse straight").holds_m > held["None"].holds_m > held["Oil"].holds_m
+    with pytest.raises(KeyError):
+        Profile.of("Plastic")
+
+
+@needs_turing
+def test_hair_falls_to_rest_at_its_own_length_outside_the_body(tmp_path):
+    from creature.hair import CELL, GRID, Groom
+    looks = {"hairstyle": "60s-inspired flipped ends", "pose": "Standing, arms relaxed", "garment": "Knit sweater"}
+    moved = {}
+    for product in ("None", "Hairspray"):
+        g = Groom(Creature(seed=4, locks=looks, figure=Figure(hair_product=product)), 2048).settle(threads=1, drape=0)
+        lengths = np.linalg.norm(np.diff(g.positions, axis=1), axis=2)
+        assert np.abs(lengths-g.length[:, 1:]).max() < 1e-6
+        assert np.percentile(g.drift[g.free > 0], 95) < .02
+        cell = np.clip(((g.positions-g.low)/CELL).round().astype(int), 0, np.array(GRID)-1)
+        deep = g.field.reshape(GRID)[tuple(np.moveaxis(cell, -1, 0))] < -.004
+        assert (deep & (g.free > 0)).mean() < .01
+        moved[product] = np.linalg.norm(g.positions-g._carried()[0], axis=2)[:, -1].mean()
+    assert moved["Hairspray"] < .85*moved["None"]                          # held where it was combed, or let hang
+    text = g.save(tmp_path/"h.usda").read_text()
+    assert text.startswith("#usda 1.0") and "BasisCurves" in text
+
+
 # --------------------------------------------------------------------------------------- the file
 def _same_pose(a, b, tolerance=1e-4):
     assert np.abs(a.angles-b.angles).max() < tolerance and np.abs(a.root-b.root).max() < tolerance

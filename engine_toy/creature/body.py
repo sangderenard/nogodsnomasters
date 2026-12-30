@@ -32,6 +32,8 @@ class Figure:
     height_m: float = HEIGHT_M
     build: float = 1.0          # girth of trunk and limbs
     hair_length: float = 1.0    # of the styles worn down
+    hair_type: str = "Medium straight"      # these two are for the strand solver: see hair_profiles.json
+    hair_product: str = ""                  # "" is whatever the style is usually held with
 
 
 # ------------------------------------------------------------------------------------------ profiles

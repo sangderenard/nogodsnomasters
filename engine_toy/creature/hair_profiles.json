@@ -1,0 +1,27 @@
+{
+  "note": "Diameters, curl sizes and keratin's stiffness and density are typical published values, not measurements of any head. Damping lumps air and hair rubbing on hair into one rate, and the product factors are judged by eye.",
+  "keratin": {"stiffness_gpa": 4.0, "density_kg_m3": 1300},
+  "types": {
+    "Fine straight":   {"diameter_um": 55, "curl_radius_mm": 0,   "curl_pitch_mm": 90, "volume": 0.8, "damping_per_s": 22},
+    "Medium straight": {"diameter_um": 70, "curl_radius_mm": 0,   "curl_pitch_mm": 90, "volume": 1.0, "damping_per_s": 25},
+    "Coarse straight": {"diameter_um": 90, "curl_radius_mm": 0,   "curl_pitch_mm": 90, "volume": 1.2, "damping_per_s": 25},
+    "Wavy":            {"diameter_um": 70, "curl_radius_mm": 5,   "curl_pitch_mm": 80, "volume": 1.4, "damping_per_s": 28},
+    "Curly":           {"diameter_um": 70, "curl_radius_mm": 7,   "curl_pitch_mm": 36, "volume": 2.2, "damping_per_s": 34},
+    "Coily":           {"diameter_um": 65, "curl_radius_mm": 4.5, "curl_pitch_mm": 18, "volume": 3.2, "damping_per_s": 42}
+  },
+  "products": {
+    "None":           {"stiffness": 1,  "weight": 1.0,  "damping": 1.0, "clump": 0.10, "volume": 1.0, "stray": 1.0},
+    "Mousse":         {"stiffness": 6,  "weight": 1.03, "damping": 1.3, "clump": 0.25, "volume": 1.3, "stray": 0.7},
+    "Hairspray":      {"stiffness": 25, "weight": 1.03, "damping": 1.8, "clump": 0.20, "volume": 1.1, "stray": 0.4},
+    "Gel":            {"stiffness": 40, "weight": 1.25, "damping": 2.5, "clump": 0.75, "volume": 0.5, "stray": 0.1},
+    "Pomade":         {"stiffness": 8,  "weight": 1.20, "damping": 2.0, "clump": 0.55, "volume": 0.7, "stray": 0.2},
+    "Oil":            {"stiffness": 1,  "weight": 1.15, "damping": 1.4, "clump": 0.45, "volume": 0.7, "stray": 0.3},
+    "Sea salt spray": {"stiffness": 3,  "weight": 1.02, "damping": 1.5, "clump": 0.35, "volume": 1.4, "stray": 1.6}
+  },
+  "style_products": {
+    "Sleek high bun": "Gel", "Sleek low bun": "Gel", "Sleek ponytail": "Pomade", "Wet-look slicked-back hair": "Gel",
+    "Side part, voluminous blowout": "Mousse", "Effortless bedhead": "Sea salt spray", "60s-inspired flipped ends": "Hairspray",
+    "70s-inspired feathered hair": "Mousse", "Vintage pin curls": "Hairspray"
+  },
+  "straightened": ["Hair down, straight", "Sleek high bun", "Sleek low bun", "Sleek ponytail"]
+}
