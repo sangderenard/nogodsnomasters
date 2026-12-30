@@ -202,6 +202,7 @@ SUPPLIER = "Studio-Supply"
 PRODUCT_MODULES = (
     "printed_parts", "chip_programmer", "cable_factory", "fabricator", "fab_support", "sheet_metal_parts",
     "rack_parts", "rack_catalogue", "office_store", "garage_engine_shop", "house_parts", "house_program", "room_parts",
+    "house_edit_tools",
     "in_wall_parts", "power_room_parts", "hot_light_parts", "light_modifiers", "photo_cabinet", "server_parts",
     "synth_rack_parts", "tone_generator_parts", "amplifier_parts", "arp_parts", "beat_parts", "clock_parts",
     "half_width_parts", "midi_parts", "house_compute", "house_resident", "learning_rack", "light_controls", "hal_panel",
