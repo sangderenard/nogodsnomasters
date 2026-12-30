@@ -429,7 +429,7 @@ def kernels(e, wanted=TICK):
     """These, building the missing ones side by side, each in its own process."""
     if missing := [k for k in wanted if _load(k, e) is None]:
         print(f"[creature] compiling {', '.join(missing)} (kept in {_home(missing[0], e).parent})", file=sys.stderr, flush=True)
-        code = "import sys, json; from creature import hair, native; native.compile_kernel(sys.argv[1], json.loads(sys.argv[2]))"
+        code = "import sys, json; from creature import hair, live, native; native.compile_kernel(sys.argv[1], json.loads(sys.argv[2]))"
         logs = {}
         jobs = {}
         waiting, running = list(missing), {}

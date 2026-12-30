@@ -10,13 +10,14 @@ feet hang from is the trunk. That is all `dynamics.Dynamics` and its solved righ
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, replace
 
 import numpy as np
 
 from . import gltf_io
-from .skeleton import Bone, Skeleton, _stages
+from .skeleton import Bone, Skeleton, Stage, _stages
 
 #: the cells a body's longest side is cut into to weigh it, and how many of them are looked at closely
 CELLS, SAMPLES = 160, 12000
@@ -29,6 +30,8 @@ LIGHT, TRUNKLIKE = .0008, .06
 REACH, HOLD, LEG = 60., 3., .36
 #: and a joint the ground pushes up through, times the push of a body on half its feet, as far aside as they reach
 PUSH = 1.3
+#: an axis that turns less than this from stop to stop is no joint (degrees)
+STIFF = 8.
 
 
 @dataclass
@@ -214,8 +217,9 @@ def fill(rig, neighbourhood=Composition.neighbourhood):
     n = len(rig.bones)
     owner = np.zeros((len(at), n))
     np.add.at(owner, (np.arange(len(at))[:, None], joints[near]), weights[near])
+    whose = owner.argmax(1)
     # how far off the bone: each point against the line its own segment runs along
-    heads, best = np.array([b[2] for b in rig.bones], float), owner.argmax(1)
+    heads, best = np.array([b[2] for b in rig.bones], float), whose
     if folded is not None:
         heads = np.array([np.linalg.solve(m, [*h, 1])[:3] for m, h in zip(folded, heads)])
     off = np.empty(len(at))
@@ -234,6 +238,8 @@ def fill(rig, neighbourhood=Composition.neighbourhood):
         off[mine] = away/(away+depth[mine])
     if folded is not None:
         at = np.einsum("pb,bij,pj->pi", owner, folded[:, :3], np.pad(at, ((0, 0), (0, 1)), constant_values=1.))
+    for name, share in (rig.extras.get("light") or {}).items():       # fur and feather: so much of what it looks
+        owner[:, [i for i, b in enumerate(rig.bones) if b[0] == name]] *= share
     return Volume(at, count*cell**3/len(at), owner, depth, inside/(2*r+1)**3, off, cell)
 
 
@@ -280,6 +286,7 @@ def measure(rig, made=None, volume=None):
     heads, n = np.array([b[2] for b in rig.bones], float), len(names)
     if parent.count(-1) != 1:
         raise ValueError(f"a body has one root bone, and this rig has {parent.count(-1)}")
+    jointed = rig.extras.get("joints") or {}
     volume = volume or fill(rig, (made or Composition()).neighbourhood)
     mass, middle, tensor = weigh(volume, made)
     middle[mass == 0] = heads[mass == 0]
@@ -341,7 +348,12 @@ def measure(rig, made=None, volume=None):
             if stands and i not in trunk:                       # the ground pushes up through it, as far aside as its soles reach
                 aside = np.concatenate(stands)[:, [0, 2]]-heads[i, [0, 2]]
                 peak = max(peak, PUSH*9.81*total*np.linalg.norm(aside, axis=1).max()*2/len(feet))
-            stages = _stages(*((axis, -REACH, REACH, max(peak, .02)) for axis in ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))))
+            peak = max(peak, .02)
+            if said := jointed.get(names[i]):                   # the file knows this joint: its own axes, its own stops
+                stages = tuple(Stage(tuple(axis), math.radians(low), math.radians(high), peak, letter, True)
+                               for letter, axis, (low, high) in zip("xyz", said["axes"], said["stops"]) if high-low >= STIFF)
+            else:
+                stages = _stages(*((axis, -REACH, REACH, peak) for axis in ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))))
         bones.append(Bone(names[i], names[parent[i]] if parent[i] >= 0 else None, tuple(heads[i]), stages, max(mass[i]/total, 1e-9), tuple(tails[i]), radius))
     s = Measured(bones, mass, middle, tensor, floor, top)
 
@@ -387,6 +399,51 @@ class Body:
         kind = self.made.tissues(v.depth, v.surrounded, v.off)
         rho = replace(self.made, field=None).density(v.depth, v.surrounded, v.off, v.place)
         return {name: float(rho[kind == k].sum()/rho.sum()) for k, name in enumerate(TISSUES)}
+
+    def alike(self, *, high=1., kg=60.):
+        """The same body at the size the righting is tuned for: its weight `high` up and `kg` heavy. (body, scale).
+
+        Bodies of one shape move alike whatever their size, a small one faster: `t` seconds of this one are
+        t/sqrt(scale) of the real one's.
+        """
+        scale = high/(self.center_of_mass()[1]-self.skeleton.floor)
+        denser = kg/(self.skeleton.masses.sum()*scale**3)
+        rig = copy.deepcopy(self.rig)
+        rig.bones = [(b[0], b[1], np.asarray(b[2])*scale, *b[3:]) for b in rig.bones]
+        for m in rig.meshes:
+            for p in m.primitives:
+                p.positions = p.positions*scale
+                p.unposed = None if p.unposed is None else p.unposed*scale
+        if rig.folded is not None:
+            rig.folded[:, :3, 3] *= scale
+        stuff = {f: getattr(self.made, f)*denser for f in Composition.__dataclass_fields__ if f.endswith("kg_m3")}
+        body = Body(rig, made=replace(self.made, skin_m=self.made.skin_m*scale, **stuff))
+        body.angles, body.root, body.turn = self.angles.copy(), self.root*scale, self.turn.copy()
+        return body, scale
+
+    def poise(self, most=35.):
+        """Lean on its ankles until its weight falls over the middle of its two feet, soles still flat. A body drawn
+        without a thought for its weight stands on this."""
+        s = self.skeleton
+        feet = [f[0] for f in s.parts.feet]
+        pins = [next(k for k in s.pins_of[f] if s.pins[k].stage.letter == "x") for f in feet]
+        flat = np.mean([s.parts.contacts[1][row].mean(0) for *_, row in s.parts.feet], 0)
+
+        def lean(angle):
+            self.angles[pins] = angle
+            turns, places = s.forward(self.angles, s.heads[0], np.eye(3))
+            self.turn = turns[feet[0]].T
+            self.root = s.heads[feet[0]]+self.turn @ (s.heads[0]-places[feet[0]])
+            return (self.center_of_mass()-flat)[2]
+
+        low, high = max(-math.radians(most), *s.lower[pins]), min(math.radians(most), *s.upper[pins])
+        a, b = lean(low), lean(high)
+        if a*b > 0:
+            raise ValueError("no lean its ankles have puts its weight over its feet")
+        for _ in range(40):
+            mid = (low+high)/2
+            low, high = (mid, high) if lean(mid)*a > 0 else (low, mid)
+        return self
 
     def center_of_mass(self, angles=None):
         """(m), in the pose it is in or one given."""

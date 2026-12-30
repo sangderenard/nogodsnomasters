@@ -36,6 +36,7 @@ class Plan:
     stops: dict
     made: dict
     name: str
+    hide: tuple = (.8, .7, .6)
 
     def bones(self):
         """[name, parent, head xyz, tail xyz, radius, radius, paired], in metres, leaving out what this body does not have."""
@@ -49,6 +50,13 @@ class Plan:
             if here or parent is None:
                 out.append([name, None if parent is None else stands[parent], *head[name], *tail[name], *row[6:8], int(paired)])
         return out
+
+    def page(self):
+        """It as the creature maker's page takes it."""
+        said = DATA["animals"].get(DATA["tree"][self.name].get("animal"), {}).get("poses", {})
+        plain = lambda v: [round(float(x), 6) for x in np.ravel(v)]
+        return {"bones": [[*b[:2], *plain(b[2:10]), b[10]] for b in self.bones()], "poses": {"Stand": {}, **said}, "made": self.made, "hide": plain(self.hide),
+                "joints": {n: {"axes": [plain(a) for a in j["axes"]], "stops": [plain(x) for x in j["stops"]]} for n, j in self.joints().items()}}
 
     def joints(self):
         """{bone: {axes: bend, side and twist in the body's frame, stops: degrees from how it stands}}, for the left."""
@@ -267,11 +275,16 @@ def _made(name):
 
 def _plan(value, stop, made, name):
     k = len(ROWS)*WIDTH
-    return Plan(value[:k].reshape(-1, WIDTH).copy(), math.exp(value[k+3]), value[k:k+3].copy(), stop, made, name)
+    return Plan(value[:k].reshape(-1, WIDTH).copy(), math.exp(value[k+3]), value[k:k+3].copy(), stop, made, name, tuple(value[k+4:k+7]))
 
 
 def at(name):
     return _plan(TABLE[name], stops(name), _made(name), name)
+
+
+def living():
+    """Every animal alive or dug up: the tips of the tree."""
+    return [n for n, node in DATA["tree"].items() if "animal" in node or "size" in node]
 
 
 def between(a, b, share):
@@ -311,7 +324,7 @@ def one_of(plan, seed):
     before = _stands(rows)
     _change(rows, long, thick)
     pelvis = plan.pelvis+[0., _stands(rows)-before, 0.]
-    return Plan(rows, plan.size*math.exp(APART["size"]*r.standard_normal()), pelvis, plan.stops, plan.made, plan.name)
+    return Plan(rows, plan.size*math.exp(APART["size"]*r.standard_normal()), pelvis, plan.stops, plan.made, plan.name, plan.hide)
 
 
 @dataclass

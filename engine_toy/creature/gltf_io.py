@@ -313,8 +313,6 @@ def read(source):
     reader = _Reader(source)
     doc = reader.doc
     nodes = doc.get("nodes", [])
-    if not doc.get("skins"):
-        raise ValueError("this file has no skinned character in it")
     parent = {c: i for i, n in enumerate(nodes) for c in n.get("children", ())}
     world = {}
 
@@ -323,7 +321,17 @@ def read(source):
             world[i] = _local(nodes[i]) if i not in parent else place(parent[i]) @ _local(nodes[i])
         return world[i]
 
-    used = {j for s in doc["skins"] for j in s["joints"]}
+    skins = doc.get("skins", ())
+    used = {j for s in skins for j in s["joints"]}
+    if not skins:                                      # a toy of rigid parts: what the parts hang from are its joints
+        used = {parent[i] for i, n in enumerate(nodes) if "mesh" in n and i in parent}
+        lines = [[i] for i in used]
+        for line in lines:
+            while line[-1] in parent:
+                line.append(parent[line[-1]])
+        used |= {i for i, n in enumerate(nodes) if sum(any(c in line for line in lines) for c in n.get("children", ())) > 1}      # and where they branch
+        if len(used) < 2:
+            raise ValueError("this file has no jointed character in it")
     order, seen = [], set()
 
     def visit(i):                                      # parents before children, only what is a joint
@@ -336,9 +344,8 @@ def read(source):
             seen.add(i)
             order.append((i, up))
 
-    for s in doc["skins"]:
-        for j in s["joints"]:
-            visit(j)
+    for j in [j for s in skins for j in s["joints"]] or sorted(used):
+        visit(j)
     row = {node: k for k, (node, _) in enumerate(order)}
     names = [nodes[i].get("name", f"joint{i}") for i, _ in order]
     vrm = doc.get("extensions", {}).get("VRMC_vrm", {}).get("humanoid", {}).get("humanBones", {})
@@ -360,7 +367,7 @@ def read(source):
             unbind = reader.read(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1).astype(float) if "inverseBindMatrices" in skin else np.tile(np.eye(4), (len(skin["joints"]), 1, 1))
             bind = np.array([place(j) for j in skin["joints"]]) @ unbind
             lookup = np.array([row[j] for j in skin["joints"]])
-            if len(doc["skins"]) == 1 and len(lookup) == len(order) and np.ptp(bind, axis=0).max() > 1e-4 and np.allclose(np.linalg.det(bind[:, :3, :3]), 1, atol=.01):
+            if len(skins) == 1 and len(lookup) == len(order) and np.ptp(bind, axis=0).max() > 1e-4 and np.allclose(np.linalg.det(bind[:, :3, :3]), 1, atol=.01):
                 folded = np.empty_like(bind)
                 folded[lookup] = bind
         else:                                         # a rigid part: it belongs wholly to the joint above it
