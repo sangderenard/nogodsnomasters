@@ -18,6 +18,7 @@ IDENTITY = "map-service-cabinet"
 LABEL = "Map service cabinet"
 RACK_UNITS = 23
 MINIMUM_RACK_UNITS = 26
+UNION_RACK_UNITS = 34
 UPS_MODEL = "ups-1000-lfp"
 PACK_MODEL = "pack-51-lfp"
 PACK_COUNT = 12
@@ -26,6 +27,7 @@ FRONT = 0.10
 REAR = -0.86
 HEIGHT = rack_height(RACK_UNITS) + 0.015
 WIRED_HEIGHT = rack_height(MINIMUM_RACK_UNITS) + 0.015
+UNION_HEIGHT = rack_height(UNION_RACK_UNITS) + 0.015
 SHEET = 0.002
 MAP_POSITION = (-4.8, 0., 1.8)
 
@@ -143,7 +145,7 @@ def fitted_object_library(graph):
             continue
         cable = node["identity"]
         root = cable.rsplit("/", 2)[0]
-        ends = [root + "/" + wire[k] for k in ("from", "to")]
+        ends = [wire[k] if wire[k] in nodes else root + "/" + wire[k] for k in ("from", "to")]
         if any(sum(n.get("connected_to") == end and n.get("service_connector") == "lc-plug"
                    for key, n in nodes.items() if key.startswith(cable + ".")) != 1 for end in ends):
             raise ValueError(f"{cable}: Object Library fiber disconnected")
@@ -168,13 +170,13 @@ def fitted_object_library(graph):
     return library, chip, links
 
 
-def cabinet_shell(*, hinged=False):
+def cabinet_shell(*, hinged=False, units=None):
     """The six opaque exterior panels, in the normal rack coordinate frame."""
     from fasteners import fastener, hex_washer_flats
     from house_edit_tools import SMALL_SPANNER, _small_spanner
 
     shell = _machine(IDENTITY, LABEL, "An opaque steel enclosure for map equipment.")
-    height = WIRED_HEIGHT if hinged else HEIGHT
+    height = rack_height(units) + 0.015 if units is not None else (WIRED_HEIGHT if hinged else HEIGHT)
     z = (FRONT + REAR) / 2
     half_depth = (FRONT - REAR) / 2
 
@@ -292,9 +294,9 @@ def cabinet_collision():
     return (x, y + HEIGHT / 2, z + (FRONT + REAR) / 2), (HALF_WIDTH, HEIGHT / 2, (FRONT - REAR) / 2)
 
 
-def cabinet_collision_records():
+def cabinet_collision_records(*, units=None):
     """Collision on the fixed cabinet panels. The walker supplies the moving leaf."""
-    for part in cabinet_shell(hinged=True).parts:
+    for part in cabinet_shell(hinged=True, units=units).parts:
         if part.attributes.get("map_cabinet_door"):
             continue
         centre = [a + b for a, b in zip(MAP_POSITION, part.position, strict=True)]
@@ -302,18 +304,19 @@ def cabinet_collision_records():
         yield f"box 0 0 {bounds} 1 0 0 0 1 0 0 0 1 1 0"
 
 
-def cabinet_door_records(pose):
+def cabinet_door_records(pose, *, units=None):
     x, y, z = MAP_POSITION
+    height = rack_height(units) + 0.015 if units is not None else WIRED_HEIGHT
     width = 2 * (HALF_WIDTH - SHEET)
-    centre_y = y + WIRED_HEIGHT / 2
+    centre_y = y + height / 2
     face_z = z + FRONT - SHEET / 2
     yield f'door "service cabinet" {x:.9g} {centre_y:.9g} {face_z:.9g} {width:.9g} 0 105 0'
     yield f"hinge {pose} 0 -1 0 {x - width / 2:.9g} {centre_y:.9g} {face_z:.9g}"
-    yield f"cabinet_leaf 1 0 0 0 1 0 0 0 1 {WIRED_HEIGHT - 2 * SHEET:.9g} 0"
+    yield f"cabinet_leaf 1 0 0 0 1 0 0 0 1 {height - 2 * SHEET:.9g} 0"
     rear_z = z + REAR + SHEET / 2
     yield f'door "service cabinet rear" {x:.9g} {centre_y:.9g} {rear_z:.9g} {width:.9g} 0 105 0'
     yield f"hinge {pose + 1} 0 -1 0 {x + width / 2:.9g} {centre_y:.9g} {rear_z:.9g}"
-    yield f"cabinet_leaf -1 0 0 0 1 0 0 0 -1 {WIRED_HEIGHT - 2 * SHEET:.9g} 0"
+    yield f"cabinet_leaf -1 0 0 0 1 0 0 0 -1 {height - 2 * SHEET:.9g} 0"
 
 
 MAP_SERVER = "Service cabinet/Render rack/Map Server"
@@ -323,28 +326,33 @@ FLOOR_OUTLET = "Service cabinet/floor-outlet"
 VIDEO_RACK = "Service cabinet/Render rack"
 GAME_IO = f"{VIDEO_RACK}/Game IO"
 JOYSTICK = f"{VIDEO_RACK}/Joystick Reader"
+PLAYER_SEATS = f"{VIDEO_RACK}/Player"
+SAFE = f"{VIDEO_RACK}/Safe"
+OBJECT_LIBRARY = f"{VIDEO_RACK}/Object Library"
+GEOMETRY_FILTER = f"{VIDEO_RACK}/Geometry Filter"
 
 
-def minimum_rack_placements():
-    """The installed machines behind the service cabinet doors in Blank."""
+def minimum_rack_placements(*, union_true_blank=False, ledger_path=None):
+    """The installed machines behind the service cabinet doors in Blank (and Blank U True Blank)."""
     from automator_parts import automator
     from crt_bench import stack_chain
-    from game_io_parts import joystick_reader, wired_game_io
-    from house_resident import map_server
+    from game_io_parts import blank_player_machine, joystick_reader, wired_game_io
+    from house_resident import geometry_filter, map_server
     from light_table_scene import Placement, compose
     from rack_parts import equipment_rack, slot
+    from safe_parts import safe_machine
     from token_ring_parts import ibm_8228
 
     x, y, z = MAP_POSITION
     # The rack rail sits just behind the cabinet leaf. The back of each chassis faces the rear wall.
     origin = (x, y, z + FRONT - .065)
     rack_name = VIDEO_RACK
-    frame = equipment_rack(MINIMUM_RACK_UNITS, style="open")
+    rack_units = UNION_RACK_UNITS if union_true_blank else MINIMUM_RACK_UNITS
+    frame = equipment_rack(rack_units, style="open")
     yield Placement(f"{rack_name}/Frame", frame, origin)
     unit = 0
-    # Fit separate rear outputs for the UPS, Phong, Video, Joystick Reader
-    # and Map Server installed below, plus the routed hand ribbons to Game I/O.
-    controller = automator(outputs=5, remote_panel=True)
+    # Fit separate rear outputs for every controlled machine below, plus the routed hand ribbons to Game I/O.
+    controller = automator(outputs=7 if union_true_blank else 5, remote_panel=True)
     io, hand_design, hand_jobs = wired_game_io(controller)
     supply = ups(UPS_MODEL, equipment_cards=True)
     button = next(part for part in supply.parts if part.part_role == "control-button"
@@ -352,9 +360,19 @@ def minimum_rack_placements():
                   and part.attributes.get("setting") == "power"
                   and not part.attributes.get("power_switch"))
     button.attributes["blank_ups_button"] = True
-    equipment = ((UPS, supply), *_video_units(),
+    server_unit = map_server(video=True, graph_board=True)
+    if union_true_blank:
+        _install_object_interface(server_unit, library=False)
+    equipment = [(UPS, supply), *_video_units(),
                  (GAME_IO, io), (JOYSTICK, joystick_reader(wired_head=True)),
-                 (MAP_SERVER, map_server(graph_board=True)), (AUTOMATOR, controller))
+                 (MAP_SERVER, server_unit), (AUTOMATOR, controller)]
+    if union_true_blank:
+        equipment.extend((
+            (PLAYER_SEATS, blank_player_machine()),
+            (SAFE, safe_machine(ledger_path=ledger_path)),
+            (OBJECT_LIBRARY, object_library()),
+            (GEOMETRY_FILTER, geometry_filter(with_los_selector=True)),
+        ))
     local = []
     for name, model in equipment:
         front = next(part for part in model.parts if part.attributes.get("hull") == "front-panel")
@@ -367,7 +385,7 @@ def minimum_rack_placements():
     stack = stack_chain(compose(stations), [MAP_SERVER, UPS], rack_name, lobes)
     local.extend((Placement(f"{rack_name}/IBM 8228", hub, (0., 0., 0.)),
                   Placement(f"{rack_name}/ibm-stack", stack.machine, stack.at_m)))
-    local.extend(_minimum_rack_power(local))
+    local.extend(_minimum_rack_power(local, rack_units=rack_units, union_true_blank=union_true_blank))
     fitted = [Placement(placement.name, placement.machine,
                         tuple(base + offset for base, offset in zip(origin, placement.at_m, strict=True)))
               for placement in local]
@@ -375,6 +393,12 @@ def minimum_rack_placements():
     yield from fitted
     yield hand
     yield _video_rack_cords(fitted)
+    if union_true_blank:
+        from safe_parts import patch
+
+        fitted_doc = compose(fitted)
+        yield _object_links(fitted_doc)
+        yield patch(fitted_doc, server=MAP_SERVER, safe=SAFE)
 
 
 def _hand_ribbons(fitted, design, jobs):
@@ -487,25 +511,36 @@ def video_rack_link_records(graph):
             )))
 
 
-def _minimum_rack_power(equipment):
+def _minimum_rack_power(equipment, *, rack_units=MINIMUM_RACK_UNITS, union_true_blank=False):
     import connector_bin as cbin
     from light_table_scene import Placement, compose
     import rack_power
 
-    strip = rack_power.power_strip(rack_height(MINIMUM_RACK_UNITS) - .12,
-                                   x=.250, z=-.68, bottom=.055, identity="rack-pdu")
+    strip_height = rack_height(rack_units) - .12
+    strip = rack_power.power_strip(strip_height, x=.250, z=-.68, bottom=.055, identity="rack-pdu")
     strip_placement = Placement("rack-pdu", strip, (0., 0., 0.))
-    nodes = compose([*equipment, strip_placement])
+    strips = [strip_placement]
+    aux_loads = None
+    if union_true_blank:
+        aux = rack_power.power_strip(strip_height, x=-.250, z=-.68, bottom=.055,
+                                     identity="aux_strip_1", law=False, side="aux-output")
+        strips.append(Placement("aux_strip_1", aux, (0., 0., 0.)))
+        aux_loads = {f"{VIDEO_RACK}/{name}": 1 for name in ("Worker", "Tensor Library", "Phong", "Video")}
+    nodes = compose([*equipment, *strips])
     ups_nodes = [node for node in nodes["nodes"] if node["identity"].startswith(UPS + "/")]
-    fed = next(outlet for outlet in rack_power.ups_outlets(nodes)
-               if outlet[0]["identity"].startswith(UPS + "/") and outlet[2])
+    backed_outlets = [outlet for outlet in rack_power.ups_outlets(nodes)
+                      if outlet[0]["identity"].startswith(UPS + "/") and outlet[2]]
     strip.parts.extend(rack_power.strip_feed(
-        [node for node in nodes["nodes"] if node["identity"].startswith("rack-pdu/")], fed, prefix="rack-pdu"))
-    yield strip_placement
+        [node for node in nodes["nodes"] if node["identity"].startswith("rack-pdu/")], backed_outlets[0], prefix="rack-pdu"))
+    if union_true_blank:
+        aux.parts.extend(rack_power.strip_feed(
+            [node for node in nodes["nodes"] if node["identity"].startswith("aux_strip_1/")],
+            backed_outlets[1], prefix="aux_strip_1"))
+    yield from strips
     def cord_name(name):
         return name.replace("/", "-").replace(" ", "-")
 
-    for name, cord in rack_power.power_cords(nodes, cord_name=cord_name):
+    for name, cord in rack_power.power_cords(nodes, aux_loads=aux_loads, cord_name=cord_name):
         yield Placement("mains-" + name, cord, (0., 0., 0.))
 
     line = _machine("floor-supply", "15 A Floor Outlet", "The map's sole utility connection.")

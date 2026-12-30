@@ -6,7 +6,8 @@ import json
 import subprocess
 from pathlib import Path
 
-from map_service_cabinet import MAP_SERVER, cabinet_collision, cabinet_collision_records, cabinet_door_records
+from map_service_cabinet import (MAP_SERVER, UNION_RACK_UNITS, cabinet_collision, cabinet_collision_records,
+                                 cabinet_door_records)
 
 
 ENGINE = Path(__file__).resolve().parent
@@ -295,7 +296,8 @@ def export_text_map(output, *, map_product, physics_scene, object_catalogue, rev
 def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS, plant_law=PLANT_LAW,
               object_catalogue=None, shared=False, mounted_canvases=(), video_rack=False,
               blank_head_port=BLANK_HEAD_PORT, bench_line=False, fabricator_play_set=False,
-              card_diagnostic_bench=False, diagnostic_bench_table=None, ups_chip_products=None):
+              card_diagnostic_bench=False, diagnostic_bench_table=None, ups_chip_products=None,
+              union_true_blank=False, map_product=None, ledger_path=TEXT_LEDGER):
     import graph_physics  # Make the canonical Turing checkout visible.
     from src.compiler.abstract_ui_physics import (
         compile_symbolic_world_physics_c,
@@ -317,7 +319,8 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
     law = compile_symbolic_world_physics_c().compile(output / "physics")
     defaults = {parameter.name: parameter.default for parameter in symbolic_world_physics_equations().parameters}
     records = TEMPLATE.read_text(encoding="utf-8").splitlines()
-    records.extend(cabinet_collision_records())
+    rack_units = UNION_RACK_UNITS if union_true_blank else None
+    records.extend(cabinet_collision_records(units=rack_units))
     binary = law.library_path.as_posix()
     records.append(f"physics {json.dumps(binary)} {json.dumps(law.name)}")
     records.extend(f"input {name} {defaults.get(name, 0.)}" for name in law.input_names)
@@ -339,7 +342,10 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
                                                     fabricator_play_set=fabricator_play_set and not with_coop,
                                                     card_diagnostic_bench=card_diagnostic_bench and not with_coop,
                                                     diagnostic_bench_table=None if with_coop else diagnostic_bench_table,
-                                                    ups_chip_products=ups_chip_products)
+                                                    ups_chip_products=ups_chip_products,
+                                                    union_true_blank=union_true_blank and not with_coop,
+                                                    ledger_path=ledger_path,
+                                                    map_product=map_product)
         rendered = render_scene.read_text(encoding="utf-8").splitlines()
         render_records = [line for line in rendered if line.startswith(
             ("sun ", "map_object_class ", "map_object ", "map_unit ", "panel_screen "))]
@@ -362,25 +368,34 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
             ]
         else:
             old_walker = "Service cabinet/Walk and Collide"
-            walker = f"{MAP_SERVER}/Walk and Collide"
-            scene_records = ['map_machine "Blank"' if line.startswith("map_machine ")
-                             else line.replace(old_walker, walker) for line in scene_records]
-            play_records = [line.replace(old_walker, walker)
-                            .replace("Service cabinet/pose_output", f"{MAP_SERVER}/pose_output")
-                            for line in play if not line.startswith("map_compute_fiber ")]
+            walker = f"{MAP_SERVER}/house-map-server.walk_board" if union_true_blank else f"{MAP_SERVER}/Walk and Collide"
+            if union_true_blank:
+                scene_records = [line.replace(old_walker, walker) for line in scene_records
+                                 if not line.startswith("map_machine ")]
+                play_records = [line.replace(old_walker, walker)
+                                .replace("Service cabinet/pose_output", f"{MAP_SERVER}/pose_output")
+                                for line in play
+                                if not line.startswith(("map_compute_fiber ", "map_object_store "))]
+            else:
+                scene_records = ['map_machine "Blank"' if line.startswith("map_machine ")
+                                 else line.replace(old_walker, walker) for line in scene_records]
+                play_records = [line.replace(old_walker, walker)
+                                .replace("Service cabinet/pose_output", f"{MAP_SERVER}/pose_output")
+                                for line in play if not line.startswith("map_compute_fiber ")]
         bench = ()
         if bench_line and video_rack and not with_coop:
             from cooling_parts import MAINS_NOMINAL_V
 
             bench = (f"map_blank_rack_line {MAINS_NOMINAL_V:g}",)
-        scene.write_text("\n".join([*scene_records, *scene_only, *cabinet_door_records(door_pose), *render_records, *play_records,
+        doors = cabinet_door_records(door_pose, units=None if with_coop else rack_units)
+        scene.write_text("\n".join([*scene_records, *scene_only, *doors, *render_records, *play_records,
                                     *bench, *(() if with_coop else mounts), f"map_native_head_peer {head_port}"]) + "\n",
                          encoding="utf-8")
         canvas = output / f"{name}.canvas"
         subprocess.run([str(builder), str(scene), str(folder), str(library), str(canvas), "--blank-map"], check=True)
         return canvas
 
-    name = "fabricator-map" if fabricator_play_set else "blank-map"
+    name = "blank-union-map" if union_true_blank else ("fabricator-map" if fabricator_play_set else "blank-map")
     if card_diagnostic_bench:
         name = "card-diagnostic-map"
     blank = save(name, records, blank_head_port)
@@ -401,6 +416,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--text-only", action="store_true", help="Lay the text player map without a video head")
+    parser.add_argument("--union-template", action="store_true",
+                        help="Lay the Blank U True Blank default template (full video + True Blank object config + Diagnostic controls + auto-fuse)")
     parser.add_argument("--author-text-archetypes", action="store_true",
                         help="Publish the fitted machine definitions and write their revisions without laying a map")
     parser.add_argument("--text-archetypes", type=Path, help="Pinned text-archetypes.json from the author step")
@@ -451,8 +468,10 @@ def main():
         subprocess.run([str(args.builder.resolve()), str(scene), str(scene.parent), str(args.library.resolve()),
                         str(scene.parent / "true-blank.canvas"), "--blank-map"], check=True)
         return
-    if args.map_product or args.physics_scene or args.text_archetypes:
-        parser.error("--map-product, --physics-scene and --text-archetypes require --text-only")
+    if args.union_template and not args.map_product:
+        parser.error("--union-template requires --map-product")
+    if not args.union_template and (args.map_product or args.physics_scene or args.text_archetypes):
+        parser.error("--map-product, --physics-scene and --text-archetypes require --text-only (or --map-product with --union-template)")
     if args.download_object_catalogue:
         import graph_physics  # Make the canonical Turing checkout visible.
         from examples.meowdoku.machine_catalogue_client import download
@@ -466,7 +485,10 @@ def main():
               bench_line=args.bench_line, fabricator_play_set=args.fabricator_play_set,
               card_diagnostic_bench=args.card_diagnostic_bench,
               diagnostic_bench_table=args.diagnostic_bench_table,
-              ups_chip_products=args.ups_chip_products)
+              ups_chip_products=args.ups_chip_products,
+              union_true_blank=args.union_template,
+              map_product=args.map_product,
+              ledger_path=args.ledger)
     if args.studio_cabinet:
         from machine_obj import part_scene_archive
         from map_service_cabinet import cabinet_shell, map_service_cabinet

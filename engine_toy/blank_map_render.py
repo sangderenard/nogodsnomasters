@@ -14,8 +14,9 @@ from chicken_ecology import MIN_STOCK, PLANT, STOCK_TARGET, layout, population_c
 from light_table_parts import _machine
 from light_table_scene import Placement, compose
 import plant_objects
-from house_edit_tools import precision_tool_bag
-from map_service_cabinet import (AUTOMATOR, FLOOR_OUTLET, FRONT, GAME_IO, HALF_WIDTH, WIRED_HEIGHT, JOYSTICK, MAP_POSITION, MAP_SERVER, REAR, UPS,
+from house_edit_tools import edit_tool, precision_tool_bag
+from map_service_cabinet import (AUTOMATOR, FLOOR_OUTLET, FRONT, GAME_IO, HALF_WIDTH, JOYSTICK, MAP_POSITION, MAP_SERVER,
+                                 MINIMUM_RACK_UNITS, OBJECT_LIBRARY, REAR, UNION_HEIGHT, UNION_RACK_UNITS, UPS, WIRED_HEIGHT,
                                  cabinet_shell, minimum_rack_placements, rack_automation, video_rack_link_records)
 from material_physics import profile
 from room_parts import _box
@@ -49,7 +50,7 @@ def plant_records(product):
 def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_law=None,
                       object_catalogue=None, shared=False, cabinet_pose=1,
                       fabricator_play_set=False, card_diagnostic_bench=False, diagnostic_bench_table=None,
-                      ups_chip_products=None):
+                      ups_chip_products=None, union_true_blank=False, ledger_path=None, map_product=None):
     from pcb import placed_panel_controls
     from src.compiler.machine_studio_property_target import lower_property
     from studio_property import _face_controls, _panel_role
@@ -65,14 +66,26 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     plane = _machine("flat-plane", "Flat plane", "The map's support surface.")
     plane.parts.append(_box("flat-plane.surface", (low[0], low[1] - .04, low[2]), tuple(high),
                             "concrete", in_view=True, part_role="yard-grade"))
-    placed = [Placement("plane", plane, (0., 0., 0.)), Placement("cabinet", cabinet_shell(hinged=True), MAP_POSITION)]
-    equipment = list(minimum_rack_placements()) if not with_coop else []
+    rack_units = UNION_RACK_UNITS if union_true_blank and not with_coop else MINIMUM_RACK_UNITS
+    cabinet_height = UNION_HEIGHT if union_true_blank and not with_coop else WIRED_HEIGHT
+    placed = [Placement("plane", plane, (0., 0., 0.)),
+              Placement("cabinet", cabinet_shell(hinged=True, units=rack_units), MAP_POSITION)]
+    equipment = list(minimum_rack_placements(union_true_blank=union_true_blank, ledger_path=ledger_path)) if not with_coop else []
     placed.extend(equipment)
     developer_records, catalogue_report = [], []
     bag_pose = cabinet_pose + 2
-    bag_at = (MAP_POSITION[0], WIRED_HEIGHT, MAP_POSITION[2] + .02)
+    bag_at = (MAP_POSITION[0], cabinet_height, MAP_POSITION[2] + .02)
+    union_tools = {}
     if not with_coop:
         placed.append(Placement("Precision tool bag", precision_tool_bag(), bag_at))
+        if union_true_blank:
+            for offset_index, (kind, dx) in enumerate((("room", -.18), ("placement", .18)), start=1):
+                tool = edit_tool(kind)
+                pose = bag_pose + offset_index
+                at = (MAP_POSITION[0] + dx, cabinet_height, MAP_POSITION[2] + .02)
+                pl = Placement(f"Service cabinet/{tool.label}", tool, at)
+                union_tools[pl.name] = (pl, pose)
+                placed.append(pl)
     workshop = fabricator_placements() if fabricator_play_set else ()
     placed.extend(workshop)
     portable_probes = {}
@@ -87,10 +100,10 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
             rack, outlet, crimper = wire_factory_placements()
             placed.extend((rack, outlet, *cable_jackets()))
             tools.extend((bnc_stock(), crimper))
-        for pose, probe in enumerate(tools, start=bag_pose + 1):
+        for pose, probe in enumerate(tools, start=bag_pose + len(union_tools) + 1):
             portable_probes[probe.name] = (probe, pose)
             placed.append(probe)
-    first_catalogue_pose = bag_pose + len(portable_probes) + 1
+    first_catalogue_pose = bag_pose + len(union_tools) + len(portable_probes) + 1
     low_limit, high_limit = numbers("minimum"), numbers("maximum")
     definitions = developer_parts(object_catalogue, shared, np.subtract(high_limit, low_limit),
                                   developer_records, catalogue_report,
@@ -163,6 +176,8 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                     owners[identity] = body.get("placement_pose", pose)
                 elif identity.startswith("Precision tool bag/"):
                     owners[identity] = bag_pose
+                elif (owner := next((name for name in union_tools if identity.startswith(name + "/")), None)) is not None:
+                    owners[identity] = union_tools[owner][1]
                 elif (owner := identity.split("/", 1)[0]) in portable_probes:
                     owners[identity] = portable_probes[owner][1]
                 elif body.get("map_cabinet_door"):
@@ -244,7 +259,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         from rack_power import power_budget
 
         cx, cy, cz = MAP_POSITION
-        cabinet = ((cx - HALF_WIDTH, cy, cz + REAR), (cx + HALF_WIDTH, cy + WIRED_HEIGHT, cz + FRONT))
+        cabinet = ((cx - HALF_WIDTH, cy, cz + REAR), (cx + HALF_WIDTH, cy + cabinet_height, cz + FRONT))
         bounds = defaultdict(list)
         for node in graph["nodes"]:
             if node.get("placement") and node.get("reference_position") is not None:
@@ -257,7 +272,70 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         bounds[FLOOR_OUTLET] = [(outlet["reference_position"], outlet["reference_position"])]
         bounds["Service cabinet"] = [cabinet]
         bounds["Service cabinet/Render rack"] = [cabinet]
-        records.extend(region_records(polygon, cabinet, bounds))
+        if union_true_blank:
+            from pathlib import Path
+            from map_service_cabinet import cabinet_faceplates, cabinet_object_details, fitted_object_library
+            from safe_parts import fitted_cards
+            from studio_property import _inventory_parts, living_map, player_seat_boards, rest_routes
+            from src.compiler.machine_studio_property_target import _package_map_machine, write_faceplate_cache
+
+            fitted_cards(graph)
+            library_board, library_chip, _ = fitted_object_library(graph)
+            nodes_by_id = {n["identity"]: n for n in graph["nodes"]}
+            server_board, = (n for n in graph["nodes"] if n.get("pcb_machine", {}).get("name") == "house-map-server")
+            pather_board, = (n for n in graph["nodes"] if n.get("pcb_machine", {}).get("name") == "pather")
+            pather_chip, = (c for b in pather_board["pcb_machine"]["boards"] for c in b["chips"] if c["name"] == "pather")
+            game_boards = player_seat_boards(nodes_by_id)
+            if not game_boards:
+                raise ValueError("Union template requires its fitted Player seat machine")
+            portable_prefixes = ("Precision tool bag/", *(f"{name}/" for name in union_tools))
+            portable_nodes = {k: n for k, n in nodes_by_id.items() if k.startswith(portable_prefixes)}
+            edit_items = _inventory_parts(portable_nodes)
+            walk_map = {"floor_surfaces": {"Plane": [{"polygon_m": [p.tolist() for p in polygon]}]},
+                        "connections": [], "room_contracts": {"Plane": {"parent": None}}, "spawn": {"floor": "Plane"}}
+            map_data = {
+                "map_machine": {"board": server_board["identity"], "circuit": {**server_board["pcb_machine"], "name": "Blank"}},
+                "map_occupants": [{"identity": "Player", "room": "Plane", "local_player": True, "eye_m": list(eye[:3])}],
+                "rest_routes": rest_routes(graph), "walk": walk_map, "living_map": living_map(graph, walk_map),
+                "map_display": {"levels": ["Plane"]}, "inventory_parts": edit_items,
+                "player_seat_boards": game_boards,
+            }
+            def add_union(*values):
+                if values[0] == "map_inventory_board":
+                    return
+                if values[0] == "map_place":
+                    surfaces = walk_map["floor_surfaces"][json.loads(values[1])]
+                    axes = tuple(zip(*(pt for sf in surfaces for pt in sf["polygon_m"]), strict=True))
+                    values = (*values, *map(min, axes), *map(max, axes))
+                records.append(" ".join(map(str, values)))
+            _package_map_machine(map_data, folder, None, Path(map_product).resolve(strict=True), add_union, json.dumps)
+            for name, boxes in bounds.items():
+                lows, highs = zip(*boxes, strict=True)
+                records.append(f"map_placement_bounds {json.dumps(name)} " +
+                               " ".join(f"{v:.12g}" for v in (*np.min(lows, axis=0), *np.max(highs, axis=0))))
+            records.append(f'map_object_store "{library_board["identity"]}" "{library_chip["source"]}" "objects"')
+            records.append(f'map_chip {json.dumps(pather_chip["kind"])} {json.dumps(pather_chip["source"])}')
+            for board in game_boards:
+                records.append(f'map_player_seat_board {json.dumps(board["board"])} {board["reserved"]} {board["public"]}')
+            rack_owners = {k.rsplit("/", 1)[0] for k, n in nodes_by_id.items() if "rack" in n}
+            for owner in sorted(rack_owners):
+                records.append(f"map_player_rack {json.dumps(owner)}")
+            records.append("map_player_journeys")
+            records.append("map_retain_player_inventory")
+            # Emit narrator faceplates, object details, and cabinet machine graph beside both package & scene.
+            faceplate_doc = {
+                "faceplates": data["faceplates"],
+                "machine_actions": [a for a in graph.get("actions", []) if a.get("source")],
+                "walk": walk_map,
+            }
+            details = cabinet_object_details(graph, "Service cabinet", "Plane", edit_items,
+                                             panels=data["faceplates"], bindings=bindings)
+            for target_dir in (folder, folder.parent):
+                write_faceplate_cache(faceplate_doc, target_dir / "faceplates.json")
+                (target_dir / "object_details.tsv").write_bytes(details.encode("utf-8"))
+                (target_dir / "service-cabinet.machine.json").write_text(json.dumps(graph), encoding="utf-8")
+        else:
+            records.extend(region_records(polygon, cabinet, bounds))
         ups_loads = ("Service cabinet/Render rack/", "diagnostic-instruments/") if card_diagnostic_bench else (
             "Service cabinet/Render rack/",)
         rated = power_budget({"nodes": [node for node in graph["nodes"]
@@ -267,21 +345,50 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
             records.append(f"poses {first_catalogue_pose}")
         x, y, z = bag_at
         descriptor = export_board(folder, ups_chip_products)
-        records.extend((
-            f'map_blank_service_rack "{MAP_SERVER}" "{AUTOMATOR}"',
-            "map_wired_head",
-            f'map_joystick_reader "{JOYSTICK}/joystick-reader.board" "{GAME_IO}/game-io.board"',
-            f'map_blank_power "{FLOOR_OUTLET}" "{UPS}" "{descriptor}" {rated:g}',
-            f'map_inventory_board "{MAP_SERVER}/inventory_board" "nodus.studio.inventory" {item + 1 + len(portable_probes)} 10 1',
-            f'inventory_part "Precision tool bag" "Precision tool bag" {bag_pose} 1 {x} {y} {z} 0 0 0 .13 0 0 ""',
-            f'inventory_portable {item} {x-.105} {y} {z-.067} {x+.105} {y+.050} {z+.067} "machine-service"',
-        ))
-        for index, (probe, pose) in enumerate(portable_probes.values(), start=item + 1):
+        actor_capacity = 1
+        if union_true_blank:
+            occ = next(line for line in records if line.startswith("map_occupancy "))
+            actor_capacity = int(occ.split()[1])
+            pose_map = {"Precision tool bag": bag_pose, **{name: pose for name, (_, pose) in union_tools.items()}}
+            records.extend((
+                f'map_blank_service_rack "{MAP_SERVER}" "{AUTOMATOR}"',
+                "map_wired_head",
+                f'map_joystick_reader "{JOYSTICK}/joystick-reader.board" "{GAME_IO}/game-io.board"',
+                f'map_blank_power "{FLOOR_OUTLET}" "{UPS}" "{descriptor}" {rated:g}',
+                f'map_inventory_board "{MAP_SERVER}/inventory_board" "nodus.studio.inventory" {item + len(edit_items) + len(portable_probes)} 10 {actor_capacity}',
+            ))
+            for offset, inv_item in enumerate(edit_items):
+                idx = item + offset
+                owner_key = next(k for k in pose_map if inv_item["part"].startswith(k + "/"))
+                pose = pose_map[owner_key]
+                lo, hi = inv_item["portable_bounds"]
+                records.extend((
+                    f'inventory_part {json.dumps(inv_item["part"])} {json.dumps(inv_item["label"])} {pose} {int(inv_item["tool"])} '
+                    + " ".join(f"{v:.12g}" for v in (*inv_item["position"], *inv_item["normal"], inv_item["radius"]))
+                    + f' {int(inv_item["requires_tool"])} 0 ""',
+                    f'inventory_portable {idx} ' + " ".join(f"{v:.12g}" for v in (*lo, *hi))
+                    + f' {json.dumps(inv_item["interaction_tool"])}',
+                ))
+                mounted = any(inv_item["part"] == owner or inv_item["part"].startswith(owner + "/") for owner in rack_owners)
+                allowed = 0 if mounted else 1
+                for control in ("pickup", "hold"):
+                    records.append(f"map_player_permission {json.dumps(inv_item['part'])} {json.dumps(control)} {allowed}")
+        else:
+            records.extend((
+                f'map_blank_service_rack "{MAP_SERVER}" "{AUTOMATOR}"',
+                "map_wired_head",
+                f'map_joystick_reader "{JOYSTICK}/joystick-reader.board" "{GAME_IO}/game-io.board"',
+                f'map_blank_power "{FLOOR_OUTLET}" "{UPS}" "{descriptor}" {rated:g}',
+                f'map_inventory_board "{MAP_SERVER}/inventory_board" "nodus.studio.inventory" {item + 1 + len(union_tools) + len(portable_probes)} 10 {actor_capacity}',
+                f'inventory_part "Precision tool bag" "Precision tool bag" {bag_pose} 1 {x} {y} {z} 0 0 0 .13 0 0 ""',
+                f'inventory_portable {item} {x-.105} {y} {z-.067} {x+.105} {y+.050} {z+.067} "machine-service"',
+            ))
+        for index, (probe, pose) in enumerate(portable_probes.values(), start=item + 1 + len(union_tools)):
             x, y, z = probe.at_m
             if probe.name == "bnc-patch-stock":
                 from card_diagnostic_bench import bnc_records, cable_relax_descriptor, CRIMPER, FABRICATOR, FABRICATOR_OUTLET, FINISHED_LEAD_M
 
-                crimper = item + 2 + list(portable_probes).index(CRIMPER)
+                crimper = item + 2 + len(union_tools) + list(portable_probes).index(CRIMPER)
 
                 records.extend((
                     f'inventory_part "{probe.name}" "{probe.machine.label}" {pose} 1 {x} {y+.045} {z} 0 0 0 .10 0 0 ""',
