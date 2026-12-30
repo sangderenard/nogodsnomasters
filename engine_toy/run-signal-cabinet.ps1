@@ -28,10 +28,16 @@ if ($Lay -or -not (Test-Path $canvas)) {
 if (-not (Test-Path $key)) {
     $bytes = [byte[]]::new(32); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes); [IO.File]::WriteAllBytes($key, $bytes)
 }
+# the host is the one Meowdoku's own Nodus runs, so the graph page and what it shows are always the same version; that instance's
+# --fuse-itself names the checkout an administrator's "fusing on" uses here too
+$page = (Get-Content "$root\turing\examples\meowdoku\deploy\instances.json" -Raw | ConvertFrom-Json).instances | Where-Object name -eq 'nodus-messenger'
+$hostExe = $page.nodus.tool; $fuse = $page.args[[array]::IndexOf($page.args, '--fuse-itself') + 1]
+if (-not (Test-Path $hostExe) -or $page.args -notcontains '--fuse-itself' -or -not (Test-Path $fuse)) { throw "instances.json names no host or no fusing checkout for nodus-messenger" }
 $arguments = @('--canvas', $canvas, '--offscreen', '--rate', $Rate, '--serve-graph', 47668,
-               '--keep-link', "scope:ws:127.0.0.1:47669:scope:$($key.Replace('\','/'))", '--share-graph', 'scope', '--share-samples', 'scope')
+               '--keep-link', "scope:ws:127.0.0.1:47669:scope:$($key.Replace('\','/'))", '--share-control', 'scope', '--share-samples', 'scope',
+               '--may-fuse', $fuse)
 if (-not $Always) { $arguments += '--rest-unwatched', '"Signal cabinet"' }
-$p = Start-Process "$bin\frontend_shell.exe" -ArgumentList $arguments -WindowStyle Hidden -PassThru -WorkingDirectory $here `
+$p = Start-Process $hostExe -ArgumentList $arguments -WindowStyle Hidden -PassThru -WorkingDirectory $here `
      -RedirectStandardOutput "$here\out.log" -RedirectStandardError "$here\err.log"
 [IO.File]::WriteAllText($pidFile, [string]$p.Id)
 "running as $($p.Id): http://127.0.0.1:47668/graph"
