@@ -238,6 +238,7 @@ BENCH_CATALOGUE_KEYS = {
     "spectrum_lens": "achromat-lens-housing/100mm",
     "iris_diaphragm": "iris-diaphragm/opening-0.35",
     "diffraction_grating": "diffraction-grating-mount",
+    "phase_slits": "phase-slit-slide",
     "beamsplitter": "beamsplitter-cube",
     "steer_mirror": "kinematic-mirror-mount",
     "dichroic_mirror": "kinematic-mirror-mount/dichroic-550nm",
@@ -299,6 +300,11 @@ def dark_studio_bench_placements(*, floor_y_m: float = 0.014):
     prism_cy = 0.5 * prism_optic["height_m"]
     rot_stage = obp.rotation_stage(angle_deg=22.0)
     rot_h = obp.lab_kit("rotary_h")
+
+    slits = obp.phase_slit_slide()
+    slits_cy = next(p.position[1] for p in slits.parts if p.part_role == "optic")
+    # The cyan laser has its own track across the table, between the grating and the gobo.
+    track_x = 2.44 + 0.34
 
     dump = obp.beam_dump()
     dump_cy = 0.5 * obp.lab_kit("beam_dump_od") + 0.005
@@ -365,10 +371,16 @@ def dark_studio_bench_placements(*, floor_y_m: float = 0.014):
         Placement("laser_red_post", ltp.optical_block(0.06, _stand_for(laser_red, laser_axis_y), 0.06),
                   (bx - 0.30, deck_y, bz - 0.25)),
         Placement("laser_red", laser_red, (bx - 0.30, beam_y - laser_axis_y, bz - 0.25)),
-        # 488 nm cyan laser folded in via kinematic dichroic mirror.
+        # 488 nm cyan laser through the phase slits onto its own screen: one pair's bands are bright where the
+        # other's are dark, because a film holds one slit's wave back half a cycle.
         Placement("laser_cyan_post", ltp.optical_block(0.06, _stand_for(laser_cyan, laser_axis_y), 0.06),
-                  (bx - 0.14, deck_y, bz - 0.28)),
-        Placement("laser_cyan", laser_cyan, (bx - 0.14, beam_y - laser_axis_y, bz - 0.28)),
+                  (track_x, deck_y, bz - 0.33)),
+        Placement("laser_cyan", laser_cyan, (track_x, beam_y - laser_axis_y, bz - 0.33)),
+        Placement("phase_slits_riser", ltp.optical_block(0.03, _stand_for(slits, slits_cy), 0.03),
+                  (track_x, deck_y, bz - 0.24)),
+        Placement("phase_slits", slits, (track_x, beam_y - slits_cy, bz - 0.24)),
+        Placement("fringe_screen", ltp.gobo_screen(screen_height_m=BEAM_HEIGHT_ABOVE_BOARD_M),
+                  (track_x, deck_y, bz + 0.33)),
         # Broadband collimated lab lamp aimed at the SF5 dispersing prism on the rear track.
         Placement("lab_lamp_post", ltp.optical_block(0.06, _stand_for(lab_lamp, lamp_cy), 0.06),
                   (bx - 0.4125 - lamp_front, deck_y, bz - 0.18)),

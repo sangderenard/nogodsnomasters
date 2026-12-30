@@ -63,6 +63,14 @@ LAB_KIT = {
     "rail_height": (19.0e-3, "Thorlabs RLA-series 19 mm rail height"),
     "carrier_length": (50.0e-3, "Thorlabs RC1/RC2 class 50 mm rail carrier"),
     "carrier_deck_above_rail": (12.0e-3, "Carrier top deck thickness above rail"),
+    # Foil double slits, and the film that holds one slit's wave back half a cycle
+    "slit_width": (25.0e-6, "estimate: laser-cut slit in thin foil"),
+    "slit_height": (0.24e-3, "estimate: short slit, so a wave window holds the whole pair"),
+    "slit_spacing": (100.0e-6, "estimate: centre to centre"),
+    "slit_pair_offset": (2.0e-3, "estimate: both pairs inside a 3.5 mm beam"),
+    "slit_foil_t": (12.0e-6, "estimate: thin precision-slit foil"),
+    "slit_film_wavelength": (488e-9, "the bench's cyan laser line"),
+    "bk7_n_488": (1.5224, "Schott N-BK7 data sheet, 486-488 nm"),
     # Thorlabs PT1/PT3 micrometer translation stage (25 mm travel, 0.5 mm/rev)
     "stage_footprint": (65.0e-3, "Thorlabs PT1/PT3 65 mm x 65 mm translation stage"),
     "stage_layer_h": (19.0e-3, "Single-axis micrometer stage stack height"),
@@ -752,6 +760,58 @@ def diffraction_grating_mount(
     return _joined(m, first=base.identity)
 
 
+def phase_slit_slide() -> Machine:
+    """Two double slits cut in one metal foil, the lower with a half-wave glass film over one of its slits.
+
+    Each pair paints interference bands. The film delays one slit's wave by half a cycle at 488 nm, so the
+    lower pair is bright exactly where the upper is dark: the bands show the phase. The metal and the film are
+    declared as solids; T4 marches the wave through those same solids.
+    """
+    lam = lab_kit("slit_film_wavelength")
+    slit_w, slit_h, spacing = lab_kit("slit_width"), lab_kit("slit_height"), lab_kit("slit_spacing")
+    pair_y, foil_t = 0.5 * lab_kit("slit_pair_offset"), lab_kit("slit_foil_t")
+    film_t = 0.5 * lam / (lab_kit("bk7_n_488") - 1.0)
+    clear, bar_w, frame_t, base_h = 0.012, 0.009, 0.008, 0.008
+    half, frame_w = 0.5 * clear, clear + 2.0 * 0.009
+    cy = base_h + 0.5 * frame_w
+    name = "phase-slit-slide"
+    m = _machine(name, "Phase double-slit slide",
+                 "Two foil double slits, one with a half-wave film over one slit, for reading a wave's phase.")
+    base = _bar(f"{name}.base", (-0.5 * frame_w, 0.0, -0.012), (0.5 * frame_w, base_h, 0.012),
+                BENCH_MATERIAL, role="structure")
+    _port(base, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, 0.012, role="ground-anchor")
+    frame = [_bar(f"{name}.frame_{side}", (x0, y0, -0.5 * frame_t), (x1, y1, 0.5 * frame_t), BENCH_MATERIAL)
+             for side, x0, x1, y0, y1 in (
+                 ("left", -0.5 * frame_w, -half, base_h, base_h + frame_w),
+                 ("right", half, 0.5 * frame_w, base_h, base_h + frame_w),
+                 ("bottom", -half, half, base_h, base_h + bar_w),
+                 ("top", -half, half, base_h + frame_w - bar_w, base_h + frame_w))]
+    pairs = [{"name": "plain", "offset_y_m": pair_y, "film_on": None},
+             {"name": "half-wave", "offset_y_m": -pair_y, "film_on": "+x"}]
+    # One pair's wave window: its slits and a margin of foil.
+    window = 0.5 * slit_h + 0.02e-3
+    optic = MachinePart(
+        f"{name}.foil", "optic", (0.0, cy, 0.0), (half, half, 0.5 * foil_t),
+        mass_kg=clear * clear * foil_t * STEEL_KG_M3, material="blackened_steel", part_role="optic",
+        attributes={
+            "drawn_by": "studio-optic", "optical_axis": list(AXIS),
+            "optic": {
+                "form": "phase-slit-slide", "center_m": [0.0, cy, 0.0], "axis": list(AXIS), "clear_m": clear,
+                "slit_width_m": slit_w, "slit_height_m": slit_h, "slit_spacing_m": spacing,
+                "foil_thickness_m": foil_t, "foil_material": "blackened_steel",
+                "film_thickness_m": film_t, "film_glass": "N-BK7", "design_wavelength_m": lam,
+                "pairs": pairs, "wave_window_m": window,
+            },
+        })
+    for sign, end in ((-1.0, "back"), (1.0, "front")):
+        _port(optic, f"aperture_{end}", "optical-aperture", (0.0, cy, sign * 0.5 * frame_t),
+              (0.0, 0.0, sign), half, mating=False, role=f"beam-{end}")
+    for pair in pairs:
+        _context(optic, (0.0, cy + pair["offset_y_m"], 0.0), window, kind="wave", role=pair["name"])
+    m.parts = [base, *frame, optic]
+    return _joined(m, first=base.identity)
+
+
 # ---------------------------------------------------------------------
 #  9. CEMENTED ACHROMATIC DOUBLET BARREL (N-BK7 + SF5)
 # ---------------------------------------------------------------------
@@ -1083,6 +1143,7 @@ OPTICAL_BENCH_PARTS = {
     "beamsplitter-cube": beamsplitter_cube,
     "iris-diaphragm": iris_diaphragm,
     "diffraction-grating-mount": diffraction_grating_mount,
+    "phase-slit-slide": phase_slit_slide,
     "achromat-lens-housing": achromat_lens_housing,
     "beam-dump": beam_dump,
     "collimated-lab-lamp": collimated_lab_lamp,
@@ -1098,6 +1159,7 @@ __all__ = [
     "breadboard_hole",
     "collimated_lab_lamp",
     "diffraction_grating_mount",
+    "phase_slit_slide",
     "iris_diaphragm",
     "kinematic_mirror_mount",
     "lab_kit",
