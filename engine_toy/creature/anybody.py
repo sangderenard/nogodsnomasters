@@ -418,7 +418,9 @@ class Body:
             rig.folded[:, :3, 3] *= scale
         stuff = {f: getattr(self.made, f)*denser for f in Composition.__dataclass_fields__ if f.endswith("kg_m3")}
         body = Body(rig, made=replace(self.made, skin_m=self.made.skin_m*scale, **stuff))
-        body.angles, body.root, body.turn = self.angles.copy(), self.root*scale, self.turn.copy()
+        had = {p.identity: a for p, a in zip(self.skeleton.pins, self.angles)}      # a part may be just light enough to lose its pins
+        body.angles = np.array([had.get(p.identity, 0.) for p in body.skeleton.pins])
+        body.root, body.turn = self.root*scale, self.turn.copy()
         return body, scale
 
     def poise(self, most=35.):

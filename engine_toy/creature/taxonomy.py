@@ -55,7 +55,7 @@ class Plan:
         """It as the creature maker's page takes it."""
         said = DATA["animals"].get(DATA["tree"][self.name].get("animal"), {}).get("poses", {})
         plain = lambda v: [round(float(x), 6) for x in np.ravel(v)]
-        return {"bones": [[*b[:2], *plain(b[2:10]), b[10]] for b in self.bones()], "poses": {"Stand": {}, **said}, "made": self.made, "hide": plain(self.hide),
+        return {"bones": [[*b[:2], *plain(b[2:10]), b[10]] for b in self.bones()], "poses": {"Stand": {}, **said}, "made": self.made, "light": light(self.name), "hide": plain(self.hide),
                 "joints": {n: {"axes": [plain(a) for a in j["axes"]], "stops": [plain(x) for x in j["stops"]]} for n, j in self.joints().items()}}
 
     def joints(self):
@@ -138,7 +138,7 @@ def _plain(coded):
 
 def _backward():
     """The table of every branch: tips as measured, ancestors solved so that change over time is least (the sum over
-    branches of change squared over time)."""
+    branches of change squared over time, and over how much faster than its kin a line is known to have changed)."""
     tree = DATA["tree"]
     names, at = list(tree), {n: i for i, n in enumerate(tree)}
     tips = {n: _tip(tree[n]["animal"]) for n in names if "animal" in tree[n]}
@@ -149,7 +149,7 @@ def _backward():
     for name, node in tree.items():
         if node["from"]:
             i, j = at[name], at[node["from"]]
-            w = 1/max(tree[node["from"]]["ago"]-node["ago"], 1.)
+            w = 1/(max(tree[node["from"]]["ago"]-node["ago"], 1.)*node.get("haste", 1.))
             pull[[i, j], [i, j]] += w
             pull[[i, j], [j, i]] -= w
     fixed, open_ = sorted(known), [i for i in range(n) if i not in known]
@@ -264,6 +264,11 @@ def stops(name):
     for node in reversed(lineage(name)):
         out.update(DATA["tree"][node].get("stops", {}))
     return out
+
+
+def light(name):
+    """The parts that are mostly fur or feather, and how much of each is not."""
+    return {k: v for node in reversed(lineage(name)) for k, v in DATA["tree"][node].get("light", {}).items()}
 
 
 def _made(name):

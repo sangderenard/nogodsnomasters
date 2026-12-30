@@ -1,13 +1,13 @@
 """Any body, live: one compiled step for every creature there is.
 
-The five kernels of native.py and two more, all laid out for the largest body of a group. A smaller one leaves the rest of the pins
+The five kernels of native.py and six more, all laid out for the largest body of a group. A smaller one leaves the rest of the pins
 and points idle: a spare pin turns nothing and weighs only its rotor, a spare point hangs where no floor is. So nothing is compiled again
 for a new creature, and what runs is one row of flat numbers in and out:
 
     herd = live.Herd([anybody.load("dog.glb"), anybody.load("hen.glb")])
     dog = herd[0]; dog.shove(.4, 0.); dog.step()
 
-`STEER` is the controller, `dynamics.Dynamics` on "intent", with no branch and no place it cannot be compiled; `SETTLE` ends the
+`CONTROL` is the controller, `dynamics.Dynamics` on "intent", with no branch and no place it cannot be compiled; `SETTLE` ends the
 tick. `Herd.wasm()` is the same LLVM as a WebAssembly module, for a page.
 """
 from __future__ import annotations
@@ -21,8 +21,8 @@ import numpy as np
 
 from . import dynamics, law, native, righting
 
-STEER = '''
-def steer(body, com, mass, carries, contact, contact_at, contact_radius, contact_carries, frame, pivot, free_axis, free_pivot, turn, hips, stiffness, contact_n, role, answers, rights, trunk, goal_share, stance, sense, spots, coms, pushes, sway):
+FEEL = '''
+def feel(body, com, mass, contact, contact_at, contact_radius, frame, pivot, turn, hips, contact_n, role, trunk, goal_share, stance, sense, spots, coms):
     dt = sense[17]
     total = 0.0
     wx = 0.0
@@ -92,6 +92,30 @@ def steer(body, com, mass, carries, contact, contact_at, contact_radius, contact
     sense[15] = wx
     sense[16] = wz
     sense[18] = wy
+    lx = wx - cx - c * stance[3] - s * stance[5] + __LEVER_LEAD_S__ * driftx
+    lz = wz - cz + s * stance[3] - c * stance[5] + __LEVER_LEAD_S__ * driftz
+    away = (lx * lx + lz * lz) ** 0.5
+    tall = max(wy - low, 0.3)
+    pull = __LEVER_GAIN__ * away / (away + __EASE_M__) / tall
+    sense[34] = stands
+    sense[37] = pull * lz
+    sense[38] = -pull * lx
+    sense[39] = gx
+    sense[40] = gz
+    sense[41] = ground
+    sense[42] = s
+    sense[43] = c
+    sense[44] = total * __G__
+    return sense, spots, coms
+'''
+
+BEARING = '''
+def bearing(frame, stance, sense):
+    dt = sense[17]
+    s = sense[42]
+    c = sense[43]
+    stands = sense[34]
+    keep = stands * min(1.0, dt / __FEEL_S__)
     for which in range(2):
         up = stance[which + 6]
         b = which * 9 + 8
@@ -137,14 +161,19 @@ def steer(body, com, mass, carries, contact, contact_at, contact_radius, contact
         sense[28 + which * 3] = ex * ease
         sense[29 + which * 3] = ey * ease
         sense[30 + which * 3] = ez * ease
-    lx = wx - cx - c * stance[3] - s * stance[5] + __LEVER_LEAD_S__ * driftx
-    lz = wz - cz + s * stance[3] - c * stance[5] + __LEVER_LEAD_S__ * driftz
-    away = (lx * lx + lz * lz) ** 0.5
-    tall = max(wy - low, 0.3)
-    pull = __LEVER_GAIN__ * away / (away + __EASE_M__) / tall
-    ax = __UPRIGHT_GAIN__ * sense[28] + pull * lz
-    ay = __UPRIGHT_GAIN__ * sense[29]
-    az = __UPRIGHT_GAIN__ * sense[30] - pull * lx
+    return sense
+'''
+
+SHARE = '''
+def share(sense, spots, pushes):
+    ground = sense[41]
+    gx = sense[39]
+    gz = sense[40]
+    wx = sense[15]
+    wy = sense[18]
+    wz = sense[16]
+    driftx = sense[12]
+    driftz = sense[14]
     count = 0.0
     level = 0.0
     for near in range(__P__):
@@ -187,7 +216,22 @@ def steer(body, com, mass, carries, contact, contact_at, contact_radius, contact
         bearz = bearz + pushes[bears * 2] * spots[bears * 3 + 2]
     leanx = (wx - bearx) / rise
     leanz = (wz - bearz) / rise
-    weight = total * __G__
+    sense[35] = bearx
+    sense[36] = bearz
+    sense[45] = leanx
+    sense[46] = leanz
+    return sense, pushes
+'''
+
+OWE = '''
+def owe(mass, carries, contact_carries, free_axis, free_pivot, stiffness, answers, rights, sense, spots, coms, pushes, sway):
+    stands = sense[34]
+    ax = __UPRIGHT_GAIN__ * sense[28] + sense[37]
+    ay = __UPRIGHT_GAIN__ * sense[29]
+    az = __UPRIGHT_GAIN__ * sense[30] + sense[38]
+    leanx = sense[45]
+    leanz = sense[46]
+    weight = sense[44]
     for motor in range(__N__):
         place = 6 + motor
         ux = free_axis[place * 3]
@@ -210,10 +254,7 @@ def steer(body, com, mass, carries, contact, contact_at, contact_radius, contact
         upright = max(-__EFFORT_MOST__, min(__EFFORT_MOST__, upright))
         effort = upright + owes / stiffness[motor]
         sway[motor] = stands * max(-__EFFORT_MOST__, min(__EFFORT_MOST__, effort))
-    sense[34] = stands
-    sense[35] = bearx
-    sense[36] = bearz
-    return sense, sway
+    return sway
 '''
 
 SETTLE = '''
@@ -296,23 +337,24 @@ def choose(frame, pivot, every, every_at, every_radius, every_carries, every_rol
 '''
 SAID = {name: getattr(dynamics, name) for name in ("FEEL_S", "UPRIGHT_LEAD_S", "EASE_RAD", "LEVER_LEAD_S", "LEVER_GAIN", "EASE_M", "UPRIGHT_GAIN", "HEAD_GAIN", "EFFORT_MOST")}
 SAID.update(NEAR=righting.NEAR, CATCH=righting.CATCH, CHASE=righting.CHASE, SHARE_ROUNDS=righting.ROUNDS, G=law.GRAVITY)
+CONTROL = {"choose": CHOOSE, "feel": FEEL, "bearing": BEARING, "share": SHARE, "owe": OWE}
 for name, value in SAID.items():
-    STEER = STEER.replace(f"__{name}__", str(value))
-native.KERNELS.update(choose=CHOOSE, steer=STEER, settle=SETTLE)
+    CONTROL = {kernel: text.replace(f"__{name}__", str(value)) for kernel, text in CONTROL.items()}
+native.KERNELS.update(**CONTROL, settle=SETTLE)
 #: a tick, in order; which points are lowest is looked at, and the controller speaks, on the first of every pair
-ORDER = ("motion", "choose", "steer", "masses", "drives", "touch", "contact", "settle")
+ORDER = ("motion", *CONTROL, "masses", "drives", "touch", "contact", "settle")
 #: room for every creature on the tree
 ROOM = {"pins": 72, "bodies": 28, "points": 20, "every": 40}
-PAIRED = ("choose", "steer")
+PAIRED = tuple(CONTROL)
 
 
 def spans(e):
     n, m, p, a = e["N"], e["M"], e["P"], e["A"]
-    return {**native.spans(e), "role": p, "answers": n, "rights": n, "trunk": m, "goal_share": p, "stance": 26, "sense": 37, "spots": 3*p, "coms": 3*m, "pushes": 2*p, "sway": n,
+    return {**native.spans(e), "role": p, "answers": n, "rights": n, "trunk": m, "goal_share": p, "stance": 26, "sense": 47, "spots": 3*p, "coms": 3*m, "pushes": 2*p, "sway": n,
             "setpoint": n, "target": n, "slew": n, "swing": 9, "every": a, "every_at": 3*a, "every_radius": a, "every_carries": a*e["F"], "every_role": a, "every_share": a, "every_n": a, "heights": a, "picked": p}
 
 
-native.SPANS.update(choose=spans, steer=spans, settle=spans)
+native.SPANS.update({kernel: spans for kernel in (*CONTROL, "settle")})
 
 
 def extents(room=ROOM):
@@ -443,7 +485,8 @@ class Herd(list):
             files = []
             for kernel, (_, artifact) in self.kernels.items():
                 files.append(Path(folder)/f"{kernel}.ll")
-                files[-1].write_text(re.sub(r"^target triple.*$", "", artifact.llvm_ir, flags=re.M))
+                text = re.sub(r"^target triple.*$", "", artifact.llvm_ir, flags=re.M)
+                files[-1].write_text(re.sub(r"= f(add|sub|mul) double", r"= f\1 reassoc nsz contract double", text))       # so sums may go two at a time
             out = Path(folder)/"law.wasm"
             subprocess.run(["clang", "--target=wasm32-unknown-unknown", "-O3", "-msimd128", "-mbulk-memory", "-nostdlib", "-Wno-override-module", "-Wl,--no-entry",
                             "-Wl,--allow-undefined", "-Wl,--import-memory", "-Wl,--export=__heap_base", "-Wl,-z,stack-size=1048576",

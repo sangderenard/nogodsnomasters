@@ -199,7 +199,7 @@ function stance(positions, centre, tall) {
 const jointed = plan => Object.fromEntries(Object.entries(plan.joints || {}).flatMap(([n, j]) => !plan.bones.find(b => b[0] === n)?.[10] ? [[n, j]]
   : [[n+".L", j], [n+".R", { axes: j.axes.map(a => [a[0], -a[1], -a[2]]), stops: j.stops }]]));
 
-function toGLB(name, bones, body, pose, made, colour, joints) {
+function toGLB(name, bones, body, pose, made, colour, joints, light) {
   const bytes = [], views = [], accessors = []; let size = 0;
   const add = (array, type, kind, target, bounds) => {
     const raw = new Uint8Array(array.buffer, array.byteOffset, array.byteLength), pad = (4-raw.length % 4) % 4, wide = { SCALAR: 1, VEC3: 3, VEC4: 4, MAT4: 16 }[type];
@@ -216,7 +216,7 @@ function toGLB(name, bones, body, pose, made, colour, joints) {
   bones.forEach((b, i) => unbind.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -b.head[0], -b.head[1], -b.head[2], 1], 16*i));
   const even = body.weights.slice();                                   // each vertex's weights sum to one, in 32 bits
   for (let i = 0; i < even.length; i += 4) { const t = even[i]+even[i+1]+even[i+2]+even[i+3]; for (let k = 0; k < 4; k++) even[i+k] /= t; }
-  const document = { asset: { version: "2.0", generator: "Creature maker" }, scene: 0, scenes: [{ name, nodes: [count, count+1], extras: { creature: JSON.stringify({ schema: "creature-body-v1", made, ...(joints && { joints }) }) } }], nodes,
+  const document = { asset: { version: "2.0", generator: "Creature maker" }, scene: 0, scenes: [{ name, nodes: [count, count+1], extras: { creature: JSON.stringify({ schema: "creature-body-v1", made, ...(joints && { joints }), ...(light && { light: Object.fromEntries(bones.filter(b => light[b.stem]).map(b => [b.name, light[b.stem]])) }) }) } }], nodes,
     meshes: [{ name: "Skin", primitives: [{ attributes: { POSITION: add(body.positions, "VEC3", 5126, 34962, true), NORMAL: add(body.normals, "VEC3", 5126, 34962), JOINTS_0: add(body.joints, "VEC4", 5121, 34962), WEIGHTS_0: add(even, "VEC4", 5126, 34962) }, indices: add(body.faces, "SCALAR", 5125, 34963), material: 0 }] }],
     materials: [{ name: "Hide", pbrMetallicRoughness: { baseColorFactor: [...colour, 1], metallicFactor: 0, roughnessFactor: .75 } }], skins: [{ name, joints: bones.map((_, i) => i), skeleton: count, inverseBindMatrices: add(unbind, "MAT4", 5126) }], accessors, bufferViews: views, buffers: [{ byteLength: size }] };
   let head = new TextEncoder().encode(JSON.stringify(document));
