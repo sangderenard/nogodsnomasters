@@ -89,3 +89,16 @@ The batch controller is not yet the installed factory entry. The diagnostic lay 
 1. Keep the owner's boundary between the object register, machine metadata, Inventory custody and narrator. Confirm the live node still has the matching class and column for each referenced instance, since the current consumer checks ordinal coverage. Inspect actual face discovery in the approved connected lay before claiming it plays. The fresh export is a test artefact only.
 2. For production cable routing, retain the native board's source and its Fabricator product receipts with the kit. Connect the winder's real batch source, active population and retirement/wake path before replacing anything live. Do not subdivide the job. The first two runtime-shape compiler failures are documented above if the owner wants that comparison pursued.
 3. Only proceed with a lay or lifecycle changes when authorized. Keep all other instances and the live player state alone.
+
+
+## Later owner decisions
+
+- The cable projection board belongs in a standalone 1U line-simulation machine. Feed its load meter from a windowed batch average. Connect the machine to the Tensor Library so other machines can use its kernel catalogue. Keep it independent of the Fabricator at runtime.
+- Add a stateful Llama shim table as a Nodus object for Meowdoku. Give it explicit request and result ports so token work and backpressure are visible on the graph. Use this for narrator reinterpretation without reinstating an embodied agent through HAL.
+- A supercanvas holds each copy in a separate canvas-row table with its own run mode. The graph stacks slices in the same orientation. The IBM communications machine owns one bulk link per remote superroot, routes addressed packets by child lobe, and uses ordinary FIFOs for sibling traffic. Live link promotion needs peer agreement and preservation of unread queues before changing ownership.
+
+## Active coordination checkpoint
+
+The latest parallel pass reactivated the ten project chats. Modal reported CUDA Stage T1 byte parity on two RTX 3060 fixtures against the original Vulkan outputs. Its Stage T2 sine outputs still differ for identical float32 input bits. Current House PID 81892 has an 877-table fused unit and still maps both printer radios from CPython products. The original House-size tuner needs a recovery from a deliberately planted fault with the landed warm-state tuner before its real pre-fuse run. The Phong selector has a local candidate with Auto and each fixed level 0–7, plus native board/library and authored export receipts. Its in-game detents are pending.
+
+The supercanvas, addressed root concentrator, and graph parity edits are in C:/Users/alber/.codex/worktrees/site-narrator-publish/{nodus,turing}. The native test logs are under F:/scratch/woodland-guests/house-proof/supercanvas-native. Two lobes per side exchanged the right payloads both ways through one authenticated TCP bulk connection. Each end's native graph report named the shared connection. The graph parity receipts are under F:/scratch/true-blank/seat-check/vocabulary/graph-layout. The concentrator still requires explicitly declared reciprocal routes. UDP trunk qualification and capture/drain/retirement of already-open child links remain separate work. This checkout has unrelated existing photo edits. No live service or default branch was changed.
