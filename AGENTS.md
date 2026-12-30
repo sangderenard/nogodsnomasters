@@ -19,9 +19,9 @@ Read [Custom gateways](CUSTOM_GATEWAYS_AGENTS.md) before making a gateway or
 requesting a graph channel. It traces the existing native, browser Play, and
 HTTP publication paths from configuration through verification and cleanup.
 
-## Graph tuner parked
+## Graph tuner deprecated
 
-The graph tuner is parked pending a reproducible recovery method. Keep it out
+The graph tuner is deprecated (owner, 2026-12-29). Do not run it. Keep it out
 of default instance startup and preserve the manual launchers and trial
 records for diagnosis.
 
