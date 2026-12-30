@@ -27,12 +27,13 @@ import print_labels
 import segment_display
 import synth_rack_parts as rack
 import timing_card
-from connector_bin import lc_adapter
+from connector_bin import dvi_d_panel, lc_adapter
 
 DEPTH, CRYSTAL_HZ = learning_rack.DEPTH, 16_000_000
 SUPERVISOR, TREADMILL, FILTER, FLOOR, PROJECTOR, HYDRAULICS, PLACE = (
     "holodeck-supervisor", "holodeck-treadmill", "holodeck-geometry-filter", "holodeck-floor", "holodeck-projector",
     "holodeck-hydraulics", "holodeck-place-server")
+PANELS = "holodeck-panel-driver"
 
 
 @dataclass(frozen=True)
@@ -144,10 +145,17 @@ UNITS = (
             ("occupant_eye", "world", "floor", "levels", "geometry"), ("picture",)),),
         (Knob("backface", "BACKFACE", 0.22, 0.0, 1.0, 0.05), Knob("fresnel", "FRESNEL", 0.56, 0.0, 1.0, 0.05),
          Knob("seam", "CORNER SEAM", 1.0, 0.0, 2.0, 0.1), Knob("shadow", "SHADOW", 1.0, 0.0, 2.0, 0.1)), own_thread=True),
+    Unit(PANELS, "PANEL DRIVER", "SCREENS, LAMPS AND GLASS OF SIX PANELS", 3, 45.0, (
+        In(("levels", "awake")),
+        Law("holodeck_panels", {f"{n}_next": f"{n}_switch" for n in ("screen", "lamp", "glass")}
+            | {f"{n}_next": n for n in ("supply", "haze", "lamps")}),
+        Out(("skins",))),
+        (Button("screen_press", "SCREENS", "blue", "screen_switch"), Button("lamp_press", "LAMPS", "amber", "lamp_switch"),
+         Button("glass_press", "GLASS", "green", "glass_switch"), Knob("hold", "GLASS HOLD", 0.5, 0.0, 1.0, 0.05))),
     Unit(SUPERVISOR, "SUPERVISOR", "SHUT THE WALL, THEN TURN THE INTERIOR ON", 3, 35.0, (
         In(("openness",)),
         Law("holodeck_sequence", {"interior_next": "interior", "wanted_next": "wanted", "clock_next": "clock"}),
-        Out(("claims", "levels", "risen", "running", "door_order"))),
+        Out(("claims", "levels", "awake", "risen", "running", "door_order"))),
         (Button("interior_press", "INTERIOR", "green", "interior"), Button("door_press", "WALL", "red", "wanted"),
          Gauge("clock", "SECONDS", "blue"))),
 )
@@ -158,7 +166,8 @@ WALKER, RASTER = "walker", "raster"
 CABLES = tuple((*cable, "newest")[:3] for cable in (
     (f"{HYDRAULICS}.openness", f"{SUPERVISOR}.openness"), (f"{SUPERVISOR}.door_order", f"{HYDRAULICS}.door_order"),
     (f"{SUPERVISOR}.running", f"{TREADMILL}.running"), (f"{SUPERVISOR}.risen", f"{TREADMILL}.risen"),
-    (f"{SUPERVISOR}.risen", f"{FLOOR}.risen"), (f"{SUPERVISOR}.levels", f"{PROJECTOR}.levels"),
+    (f"{SUPERVISOR}.risen", f"{FLOOR}.risen"), (f"{SUPERVISOR}.levels", f"{PANELS}.levels"), (f"{SUPERVISOR}.awake", f"{PANELS}.awake"),
+    (f"{PANELS}.skins", f"{PROJECTOR}.levels"),
     (f"{TREADMILL}.place", f"{PLACE}.place"), (f"{TREADMILL}.place", f"{FILTER}.place"), (f"{TREADMILL}.place", f"{FLOOR}.place"),
     (f"{TREADMILL}.belt", f"{FLOOR}.belt"), (f"{TREADMILL}.eye", f"{FLOOR}.eye"), (f"{TREADMILL}.eye", f"{PROJECTOR}.occupant_eye"),
     (f"{TREADMILL}.world", f"{PROJECTOR}.world"), (f"{PLACE}.near", f"{FILTER}.near"), (f"{PLACE}.geometry", f"{PROJECTOR}.geometry", "every"),
@@ -274,6 +283,8 @@ def circuit(unit):
         readers += [(n, name) for n in takes if n != "elapsed"]
         for n in gives:
             writers.setdefault(n, name)
+    if unit.name == PROJECTOR:            # and a DVI outlet for every screen, each its own part of the picture
+        connectors += [pcb.Connector(name, "room_projector.picture_fibre", kind="dvi-d") for name in laws.PICTURES]
     traces = {}
     for n, chip in readers:
         if writers.get(n) and writers[n] != chip:
@@ -339,6 +350,11 @@ def machine(unit):
         c.part = parts[1].identity
         parts[1].attributes.update(compute_fiber_owner=unit.name, compute_fiber_port=c.name)
         m.parts += parts
+    for k, c in enumerate(c for c in design.connectors if c.kind == "dvi-d"):
+        socket = dvi_d_panel(f"{unit.name}.dvi_{k + 1}", (-0.160 + 0.055 * (k % 5), y + 0.056 - 0.112 * (k // 5), -DEPTH), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0))
+        c.part = socket[2].identity
+        socket[2].attributes.update(screen_outlet=c.name, face_normal=[0.0, 0.0, -1.0])
+        m.parts += socket
     routed = board_from_pcb.lay_out(design, "main")
     if routed.unrouted:
         raise ValueError(f"{unit.name} has unrouted copper: {routed.unrouted}")
@@ -358,7 +374,7 @@ def machine(unit):
 
 
 # ------------------------------------------------------------------------------------------------------------- the rack
-IDENTITY, RACK_UNITS = "holodeck-rack", 27
+IDENTITY, RACK_UNITS = "holodeck-rack", 30
 
 
 def _cords(doc):
@@ -380,7 +396,7 @@ def rack_of_units():
     """The units in an open rack, heaviest lowest, each under its own name: what it hangs is what `RACKED` joins."""
     import crt_bench
 
-    return crt_bench.racked_bench(IDENTITY, "Holodeck rack", "The holodeck's seven machines, outside the room they run.", RACK_UNITS,
+    return crt_bench.racked_bench(IDENTITY, "Holodeck rack", "The holodeck's eight machines, outside the room they run.", RACK_UNITS,
                                   [[(unit.name, machine(unit))] for unit in UNITS], [], rack_style="open", keep_order=True, mau=True,
                                   binder=False, remote_wall=True, extras=_cords)
 
@@ -431,6 +447,7 @@ def constants(law, site):
         "holodeck_filter": laws.filter_constants,
         "holodeck_floor": laws.floor_constants,
         "holodeck_contact": lambda: {**laws.contact_constants(site.machine), "origin": site.origin},
+        "holodeck_panels": laws.panels_constants,
         "holodeck_sequence": lambda: laws.sequence_constants(site.machine, (x - half, y - 0.1, z - half), (x + half, y + laws.HEIGHT, z + half)),
     }[law]()
 
@@ -450,6 +467,8 @@ def starts(unit, site):
         out["start"] = [np.floor((v - laws.ROOM / 2) / laws.PATCH) - 1 for v in (x, z)]
     if unit.name == SUPERVISOR:
         out["wanted"] = 1.0            # the wall stands open for whoever comes
+    if unit.name == PANELS:            # its three switches are in, and its glass has never been held
+        out |= {"screen_switch": 1.0, "lamp_switch": 1.0, "glass_switch": 1.0, "haze": np.ones(6)}
     if unit.name == HYDRAULICS:
         out |= {"temp_k": 294.15, "oil_life_frac": 1.0}
     return out
@@ -518,6 +537,50 @@ def program_file(unit, site, products, folder):
     path.write_text("\n".join([*lines, *rows]) + "\n", encoding="utf-8")
     (np.concatenate(numbers) if numbers else np.zeros(0)).astype("<f8").tofile(path.with_suffix(".f64"))
     return path.relative_to(folder).as_posix()
+
+
+def fabricate(folder):
+    """Every board of the rack and of the display panel made by the house's fabricator, from its fabrication files to the
+    soldered board. Returns each board's record; its key is the `fab_revision` of the board drawn in the level."""
+    import json
+    from pathlib import Path
+
+    import display_panel
+    import network
+    import rest_chip
+    from fab_process import FabBus
+    from fabricator import fabricator_rack
+    from server_os import Server
+
+    nodes = fabricator_rack(cabled=False).build_graph()["nodes"]
+    manifests = rest_chip.fabricator_manifests({name: {"nodes": [n for n in nodes if n["identity"].startswith(name + "/")]}
+                                                for name, *_ in network.FABRICATOR})
+    clock = timing_card.machine(crystal_hz=CRYSTAL_HZ, boot=True)
+    panel = display_panel.circuit()
+    boards = {"timing-card": timing_card.layout(clock), **{unit.name: board_from_pcb.lay_out(circuit(unit), "main") for unit in UNITS},
+              **{f"{panel.name}.{board.name}": board_from_pcb.lay_out(panel, board.name) for board in panel.boards}}
+    records = {}
+    for name, routed in boards.items():
+        bus = FabBus()
+        server = Server(manifests, bus)
+        order, short = server.fabricate(routed)
+        if short:
+            raise RuntimeError(f"The fabricator has no stock for {name}: {short}")
+        for _ in range(4000):
+            server.tick(15.0)
+            if order.state in ("done", "failed"):
+                break
+        if order.state != "done" or not bus.finished_outputs:
+            raise RuntimeError(f"The fabricator left {name} {order.state}")
+        (made,) = bus.finished_outputs.values()
+        key = board_layout.fabrication_key(board_layout.fabrication_files(routed))
+        if made.fabrication_key != key:
+            raise RuntimeError(f"The fabricator made another board than {name}")
+        records[name] = {"key": key, "soldered": sorted(made.soldered)}
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "fabricated-boards.json").write_text(json.dumps(records, indent=1), encoding="utf-8")
+    return records
 
 
 import manufacture  # noqa: E402

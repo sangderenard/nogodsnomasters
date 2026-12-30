@@ -17,7 +17,9 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+import cable_factory
 import connector_bin as cbin
+import display_panel
 import holodeck_machines as machines
 import holodeck_rows as laws
 import led_parts
@@ -33,9 +35,13 @@ OUT, TOP = HALF + WALL, PIT + HEIGHT
 EYE = 1.48                              # the wall cameras' height over the floor at rest
 ARM_Z, ROD_Z = OUT + 0.10, OUT + 0.19   # the lifting arms and the cylinders, either side of the room
 STEPS, TREAD = 3, 0.30
+TRAY = PIT - 0.13                       # the cable tray's floor
 RACK_AT = (-0.15, 0.0, OUT + 0.74)
 STATION = (-0.80, PIT + 1.50, HALF)     # the buttons inside, on the +z wall, clear of the wall that closes
-SCREEN = "black_anodize"
+# While the ground moves it holds whoever walks at the room's middle, and an arm is 1.65 m long: the way out hangs beside them.
+PENDANT = (-0.62, PIT + 1.52, 0.55)
+SCREEN = "electroreactive-film"
+MIDDLE = HALF + WALL / 2                # half way through a wall: its panel's middle, and the cable tray's under it
 BODIES = ("wall", "upper_arms", "lower_arms", "barrels", "rods")       # holodeck_door's poses, in its order
 
 X, Y, Z = np.eye(3)
@@ -71,12 +77,39 @@ def _bar(identity, p0, p1, half_width, half_depth, material, **attributes):
                      (along, across, np.cross(along, across)), material, **attributes)
 
 
-def _screen(identity, name, thick):
-    """The panel whose face shows picture `name`: its face where FACES says, `thick` deep behind it."""
-    centre, right, up, half_w, half_h = FACES[name]
-    normal = np.cross(right, up)
-    return cbin._box(identity, np.asarray(centre) - normal * thick / 2 * (1 if not name.startswith("out") else -1),
-                     (half_w, half_h, thick / 2), (right, up, normal), SCREEN, role="holodeck-screen", screen_face=name)
+#: the room's five panels (display_panel): where each hangs, its middle, right and up, its size, and the pictures on its faces
+PANELS = {
+    "panel_px": ((MIDDLE, PIT + HEIGHT / 2, 0), Z, Y, (2 * HALF, HEIGHT), "wall +x", "out +x"),
+    "panel_pz": ((0, PIT + HEIGHT / 2, MIDDLE), -X, Y, (2 * HALF, HEIGHT), "wall +z", "out +z"),
+    "panel_nz": ((0, PIT + HEIGHT / 2, -MIDDLE), X, Y, (2 * HALF, HEIGHT), "wall -z", "out -z"),
+    "panel_top": ((0, TOP + WALL / 2, 0), -X, -Z, (2 * HALF, 2 * HALF), "ceiling", None),
+    "wall_panel": ((-MIDDLE, PIT + HEIGHT / 2, 0), -Z, Y, (2 * HALF, HEIGHT), "wall -x", "out -x"),
+}
+
+
+#: the reference copy the five are made from, on a stand by the steps with its screens stood off it: its middle, its size, how far off
+REFERENCE, REFERENCE_SIZE, APART = (-3.0, 1.10, -2.4), (2.0, 1.5), 0.30
+
+
+def exhibit():
+    """The reference copy and its stand."""
+    m = _machine("display-panel-stand", "Display panel stand", "Holds the reference copy at eye height, open to look into.")
+    w, h = REFERENCE_SIZE[0] / 2, REFERENCE_SIZE[1] / 2
+    low = -REFERENCE[1]
+    for side, s in (("left", -1.0), ("right", 1.0)):
+        x = sorted((s * (w + 0.004), s * (w + 0.044)))
+        m.parts += [_box(f"{m.identity}.post_{side}", (x[0], low + 0.03, -0.02), (x[1], h * 0.6, 0.02), "steel-plate", role="stand-post"),
+                    _box(f"{m.identity}.foot_{side}", (x[0], low, -0.45), (x[1], low + 0.03, 0.45), "steel-plate", role="stand-foot")]
+        for face, f in (("front", 1.0), ("back", -1.0)):          # the arms the screens hang on, off the frame
+            z = sorted((f * 0.02, f * (WALL / 2 + APART)))
+            m.parts.append(_box(f"{m.identity}.arm_{face}_{side}", (x[0], h * 0.6 - 0.02, z[0]), (x[1], h * 0.6, z[1]), "steel-plate", role="stand-arm"))
+    return [Placement("reference", display_panel.reference(*REFERENCE_SIZE, apart=APART), REFERENCE), Placement("reference_stand", _held(m), REFERENCE)]
+
+
+def _panels():
+    for place, (middle, right, up, size, *_) in PANELS.items():
+        yield Placement(place, display_panel.reference(*size, f"holodeck-{place.replace('_', '-')}", sealed=True), tuple(middle),
+                        np.column_stack([right, up, np.cross(right, up)]))
 
 
 def _held(m):
@@ -86,12 +119,16 @@ def _held(m):
 
 def shell():
     """All that stands still: the pit, three walls, the ceiling, their screens and cameras, the steps, what the arms hang on."""
-    m = _machine("holodeck-shell", "Holodeck shell", "The pit, three walls and the ceiling, each a screen on both faces.")
+    m = _machine("holodeck-shell", "Holodeck shell", "The pit, and the frame three walls and the ceiling hang in.")
     at = lambda name: f"{m.identity}.{name}"          # noqa: E731
     box = lambda name, low, high, material, role: m.parts.append(_box(at(name), low, high, material, role=role))   # noqa: E731
     box("pit_base", (-OUT, 0, -OUT), (OUT, 0.06, OUT), "steel-plate", "pit-base")
-    for name, low, high in (("north", (-OUT, 0.06, -OUT), (OUT, PIT, -HALF)), ("south", (-OUT, 0.06, HALF), (OUT, PIT, OUT)),
-                            ("east", (HALF, 0.06, -HALF), (OUT, PIT, HALF)), ("west", (-OUT, 0.06, -HALF), (-HALF, PIT, HALF))):
+    # behind each skirt a tray, open to the outside: what the panels' undersides are plugged into runs in it
+    thin = HALF + 0.02
+    for name, low, high in (("north", (-OUT, 0.06, -thin), (OUT, PIT, -HALF)), ("south", (-OUT, 0.06, HALF), (OUT, PIT, thin)),
+                            ("east", (HALF, 0.06, -HALF), (thin, PIT, HALF)), ("west", (-OUT, 0.06, -HALF), (-HALF, PIT, HALF)),
+                            ("north_tray", (-OUT, TRAY - 0.01, -OUT), (OUT, TRAY, -thin)), ("south_tray", (-OUT, TRAY - 0.01, thin), (OUT, TRAY, OUT)),
+                            ("east_tray", (thin, TRAY - 0.01, -HALF), (OUT, TRAY, HALF))):
         box(f"pit_skirt_{name}", low, high, "black_matte_paint", "pit-skirt")
     # an actuator under every fourth patch corner; the membrane on them is the level's (`level`), bent by the floor machine
     grid = np.arange(-1.75, 2.0, 0.5)
@@ -99,13 +136,16 @@ def shell():
         for k, z in enumerate(grid):
             m.parts.append(cbin._lathe(at(f"actuator_{i}_{k}"), (x, 0.06, z), (0, 1, 0), [(0, 0.05), (0.20, 0.05), (0.20, 0.03), (0.33, 0.03)],
                                        "steel-plate", role="floor-actuator", segments=12))
-    skin = 0.02
-    box("wall_px_armor", (HALF + skin, PIT, -OUT), (OUT, TOP + WALL, OUT), "black_matte_paint", "exterior-armor")
-    box("wall_nz_armor", (-HALF, PIT, -OUT), (HALF, TOP + WALL, -HALF - skin), "black_matte_paint", "exterior-armor")
-    box("wall_pz_armor", (-HALF, PIT, HALF + skin), (HALF, TOP + WALL, OUT), "black_matte_paint", "exterior-armor")
-    box("ceiling_armor", (-HALF, TOP + skin, -HALF), (HALF, TOP + WALL, HALF), "black_matte_paint", "exterior-armor")
-    for name in ("wall +x", "wall +z", "wall -z", "ceiling", "out +x", "out +z", "out -z"):
-        m.parts.append(_screen(at("screen_" + name.replace(" ", "_").replace("+", "p").replace("-", "n")), name, skin if not name.startswith("out") else 0.012))
+    # the posts the walls stand between, and the ring round the ceiling, hollow over the +z wall for the ceiling's cords
+    for name, s in (("n", -1.0), ("p", 1.0)):
+        z = sorted((s * HALF, s * OUT))
+        box(f"post_{name}", (HALF, 0.06, z[0]), (OUT, TOP + WALL, z[1]), "black_matte_paint", "corner-post")
+    box("ring_nz", (-HALF, TOP, -OUT), (HALF, TOP + WALL, -HALF), "black_matte_paint", "roof-ring")
+    box("ring_px", (HALF, TOP, -HALF), (OUT, TOP + WALL, HALF), "black_matte_paint", "roof-ring")
+    box("ring_pz", (-HALF, TOP, OUT - 0.01), (HALF, TOP + WALL, OUT), "black_matte_paint", "roof-ring")
+    box("ring_pz_lid", (-HALF, TOP + WALL - 0.01, HALF), (HALF, TOP + WALL, OUT - 0.01), "black_matte_paint", "roof-ring")
+    # what the lifting wall's panel is fed through: it is joined up when the wall is down, and dead when it is not
+    box("dock", (-OUT + 0.02, PIT - 0.035, 1.55), (-HALF - 0.02, PIT - 0.001, 1.95), "aluminium", "panel-dock")
     for name, centre, into in (("px", (HALF, PIT + EYE, 0), -X), ("pz", (0, PIT + EYE, HALF), -Z), ("nz", (0, PIT + EYE, -HALF), Z)):
         m.parts.append(cbin._lathe(at(f"camera_{name}"), centre, into, [(0, 0.016), (0.004, 0.013)], "clear-glass", role="camera-lens"))
     for k in range(STEPS):
@@ -134,8 +174,9 @@ def lifting(body):
     base, tip = np.array(laws.BASE), np.array(lug)
     end = base + (tip - base) * 0.80                  # where the barrel ends with the rod drawn in
     if body == "wall":
-        m.parts += [_box(at("slab"), (-OUT, PIT, -OUT), (-HALF - 0.02, TOP + WALL, OUT), "black_matte_paint", role="trunk-wall"),
-                    _screen(at("screen_in"), "wall -x", 0.02), _screen(at("screen_out"), "out -x", 0.012),
+        m.parts += [_box(at("post_n"), (-OUT, PIT, -OUT), (-HALF, TOP + WALL, -HALF), "black_matte_paint", role="trunk-wall"),
+                    _box(at("post_p"), (-OUT, PIT, HALF), (-HALF, TOP + WALL, OUT), "black_matte_paint", role="trunk-wall"),
+                    _box(at("lintel"), (-OUT, TOP, -HALF), (-HALF, TOP + WALL, HALF), "black_matte_paint", role="trunk-wall"),
                     cbin._lathe(at("camera_nx"), (-HALF, PIT + EYE, 0), (1, 0, 0), [(0, 0.016), (0.004, 0.013)], "clear-glass", role="camera-lens")]
     for side, s in (("n", -1.0), ("p", 1.0)):
         if body == "wall":
@@ -161,10 +202,12 @@ def lifting(body):
 BUTTONS = {"interior_press": ("INTERIOR", "green"), "door_press": ("WALL", "red")}
 
 
-def station():
-    """The two buttons inside: the supervisor's own, wired to it."""
-    m = _machine("holodeck-station", "Holodeck wall station", "The interior and the wall, from inside.")
-    m.parts.append(_box(f"{m.identity}.plate", (-0.11, -0.075, 0.0), (0.11, 0.075, 0.012), "steel-plate", role="structure"))
+def station(name="station", cord=0.0):
+    """The two buttons inside: the supervisor's own, wired to it. On the wall, or hanging from the ceiling on `cord` metres."""
+    m = _machine(f"holodeck-{name}", f"Holodeck {name}", "The interior and the wall, from inside.")
+    m.parts.append(_box(f"{m.identity}.plate", (-0.11, -0.075, -0.05 if cord else 0.0), (0.11, 0.075, 0.012), "black-nylon" if cord else "steel-plate", role="structure"))
+    if cord:
+        m.parts.append(cbin._tube(f"{m.identity}.cord", [(0.0, 0.07, -0.02), (0.0, 0.07 + cord / 2, -0.02), (0.0, 0.07 + cord, -0.02)], 0.007, "black-nylon", role="pendant-cord"))
     for k, (field, (label, colour)) in enumerate(BUTTONS.items()):
         x, cap = -0.05 + 0.10 * k, 0.026            # as large as a hand's heel: they are found in the dark
         m.parts += [
@@ -177,14 +220,75 @@ def station():
     return _held(m)
 
 
+def cords(document):
+    """What the panels are plugged into: a DVI cord from the projector to each screen, and from each mains inlet a cord to the
+    trunk in the tray. A cord leaves its panel downward and runs in the tray, each in a lane of its own."""
+    m = _machine("holodeck-cords", "Holodeck cords", "Ten DVI cords and fifteen mains cords, in the tray under the walls.")
+    at = lambda name: f"{m.identity}.{name}"          # noqa: E731
+    outlets = {n["screen_outlet"]: n for n in document["nodes"] if n.get("screen_outlet")}
+    inputs = {(n["identity"].split("/")[0], n["dvi_input"]): n for n in document["nodes"] if n.get("dvi_input") and n["identity"].split("/")[0] in PANELS}
+    corner = lambda x, z, off, y: (x * (MIDDLE - 0.035 + off), y, z * (MIDDLE - 0.035 + off))         # noqa: E731
+    sockets = {}
+    for place, (_, right, up, _, front, back) in PANELS.items():
+        sockets |= {front: (place, "front", up), **({back: (place, "back", up)} if back else {})}
+    for lane, (name, outlet) in enumerate(outlets.items()):
+        off, y = 0.009 * (lane % 5) + 0.015, TRAY + 0.010 + 0.010 * (lane // 5)
+        start = np.asarray(outlet["reference_position"], float) - (0, 0, 0.013)
+        m.parts.append(cbin._box(at(f"outlet_plug_{lane + 1}"), start, (0.018, 0.007, 0.013), (X, Y, Z), "black_matte_paint", role="dvi-plug",
+                                 connected_to=outlet["identity"]))
+        run = [start - (0, 0, 0.013), start - (0, 0, 0.055 + 0.006 * lane), (start[0], y, start[2] - 0.055 - 0.006 * lane)]
+        line = lambda x, z: corner(x, z, off, y)      # noqa: E731
+        run.append((start[0], y, line(0, 1)[2]))
+        place, side, up = sockets.get(name, ("floor", "", Y))
+        if place == "floor":              # the membrane's own cord goes in through the skirt
+            end = np.array((1.2, y, HALF - 0.10))
+            run += [(1.2, y, line(0, 1)[2]), tuple(end)]
+        else:
+            socket = inputs[place, side]
+            end = np.asarray(socket["reference_position"], float) - 0.013 * up
+            axes = (np.cross(up, X), up, X) if abs(up[1]) and place in ("panel_px", "wall_panel") else (X, up, np.cross(X, up))
+            m.parts.append(cbin._box(at(f"panel_plug_{lane + 1}"), end, (0.018, 0.013, 0.007), axes, "black_matte_paint", role="dvi-plug",
+                                     connected_to=socket["identity"]))
+            leave = end - 0.030 * up
+            if place == "panel_pz":
+                run.append((end[0], y, line(0, 1)[2]))
+            elif place == "wall_panel":   # as far as the dock: the wall carries the rest away with it
+                m.parts.pop()
+                end = np.array((-MIDDLE, PIT - 0.035, 1.62 + 0.05 * (side == "back")))
+                run += [line(-1, 1), (-MIDDLE, y, end[2])]
+            elif place == "panel_top":    # along the hollow of the ring to the post, and down it
+                run += [line(1, 1), (line(1, 1)[0], leave[1], line(1, 1)[2]), (end[0], leave[1], leave[2])]
+            else:
+                run += [line(1, 1)] + ([(line(1, 0)[0], y, end[2])] if place == "panel_px" else [line(1, -1), (end[0], y, line(0, -1)[2])])
+            run.append(tuple(end - 0.013 * up) if place != "wall_panel" else tuple(end))
+        m.parts.append(cbin._tube(at(f"dvi_{lane + 1}"), cable_factory._fillet([np.asarray(p, float) for p in run], 0.02), 0.004, "black_matte_paint",
+                                  role="dvi-cable", screen=name))
+    # the mains trunk under each panel's inlets, and a cord up to each
+    for n in [n for n in document["nodes"] if n.get("part_role") == "power-inlet" and n["identity"].split("/")[0] in PANELS]:
+        place, name = n["identity"].split("/")[0], n["identity"].split("/")[1]
+        if place in ("wall_panel", "panel_top"):
+            continue                      # fed from the dock and from the ring
+        _, right, up, *_ = PANELS[place]
+        end = np.asarray(n["reference_position"], float) - 0.004 * up
+        m.parts += cbin.iec_c13(at(f"{place}_{name}"), end, -up, np.cross(right, up))
+        m.parts.append(cbin._tube(at(f"{place}_{name}_cord"), [end - 0.030 * up, (end[0], TRAY + 0.035, end[2])], 0.0045, "black-nylon", role="mains-cord"))
+    for name, low, high in (("px", (MIDDLE + 0.02, TRAY, -HALF), (OUT - 0.005, TRAY + 0.035, HALF)), ("pz", (-HALF, TRAY, MIDDLE + 0.02), (HALF, TRAY + 0.035, OUT - 0.005)),
+                            ("nz", (-HALF, TRAY, -OUT + 0.005), (HALF, TRAY + 0.035, -MIDDLE - 0.02))):
+        m.parts.append(_box(at(f"trunk_{name}"), low, high, "aluminium", role="mains-trunk"))
+    return Placement("cords", _held(m), (0, 0, 0))
+
+
 def room():
     """The room, its rack and its hydraulic unit as one machine."""
     import rack_parts
 
     bay = tuple(np.add(RACK_AT, (rack_parts.OUTSIDE_HALF + 0.02, 0.0, -0.35)))
-    document = compose([Placement("shell", shell(), (0, 0, 0)), *(Placement(body, lifting(body), (0, 0, 0)) for body in BODIES),
-                        Placement("station", station(), STATION, yaw(np.pi)), Placement("rack", machines.rack_of_units(), RACK_AT),
-                        Placement("hydraulics", machines.hydraulic_bay(), bay)])
+    parts = [Placement("shell", shell(), (0, 0, 0)), *_panels(), *exhibit(), *(Placement(body, lifting(body), (0, 0, 0)) for body in BODIES),
+                        Placement("station", station(), STATION, yaw(np.pi)),
+             Placement("pendant", station("pendant", TOP - PENDANT[1] - 0.07), PENDANT, yaw(np.arctan2(-PENDANT[0], -PENDANT[2]))), Placement("rack", machines.rack_of_units(), RACK_AT),
+                        Placement("hydraulics", machines.hydraulic_bay(), bay)]
+    document = compose(parts)
+    document = compose([*parts, cords(document)])
     return AssembledMachine(IDENTITY, "Holodeck", "A room whose every wall is a screen, on a floor that is the ground it shows.", document)
 
 
@@ -194,7 +298,8 @@ SOLID = (
     ("wall -z", (-HALF, PIT, -OUT - 0.06), (HALF, TOP, -HALF)), ("wall +z", (-HALF, PIT, HALF), (HALF, TOP, OUT + 0.06)),
     ("ceiling", (-HALF, TOP, -HALF), (HALF, TOP + WALL, HALF)),
     *((f"step {k + 1}", (-OUT - TREAD * (STEPS - k), 0, -0.9), (-OUT - TREAD * (STEPS - k - 1), PIT / STEPS * (k + 1), 0.9)) for k in range(STEPS)),
-    ("rack", (RACK_AT[0] - 0.32, 0, OUT + 0.06), (RACK_AT[0] + 0.72, 1.45, RACK_AT[2] + 0.06)),
+    ("reference", (REFERENCE[0] - 1.05, 0, REFERENCE[2] - 0.45), (REFERENCE[0] + 1.05, 1.9, REFERENCE[2] + 0.45)),
+    ("rack", (RACK_AT[0] - 0.32, 0, OUT + 0.06), (RACK_AT[0] + 0.72, 1.60, RACK_AT[2])),        # no further than its panels, or a hand meets it first
 )
 DOOR_SOLID = ((-OUT, PIT, -OUT), (-HALF, TOP + WALL, OUT))
 
@@ -234,6 +339,7 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
     def __init__(self, at, first_pose, products):
         self.at, self.products = np.asarray(at, float), products
         self.poses = {body: first_pose + k for k, body in enumerate(BODIES)}
+        self.poses["wall_panel"] = self.poses["wall"]
         self.placements = [Placement(IDENTITY, room(), tuple(at))]
         self.floor_part = f"{IDENTITY}/floor/membrane"
 
@@ -257,14 +363,19 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
 
     def shown(self, identity, first_panel=0):
         """What follows a part's instance line where the part is one of the screens."""
-        name = {self.floor_part: "ground", f"{IDENTITY}/wall/holodeck-wall.screen_in": "wall -x",
-                f"{IDENTITY}/wall/holodeck-wall.screen_out": "out -x"}.get(identity)
-        if name is None and ".screen_" in identity:
-            name = identity.partition(".screen_")[2].replace("_", " ").replace("p", "+").replace("n", "-") if "ceiling" not in identity else "ceiling"
+        name = "ground" if identity == self.floor_part else None
+        for side, end in enumerate((".front_screen", ".back_screen")):
+            if identity.startswith(IDENTITY + "/") and identity.endswith(end):
+                place = identity.split("/")[1]
+                name = ("wall -z", "out -z")[side] if place == "reference" else PANELS[place][4 + side]
         if name is None:
             return None
         x, y, w, h = REGIONS[name]
         centre, right, up, half_w, half_h = FACES[name]
+        if identity.startswith(f"{IDENTITY}/reference/"):       # it shows what the -z wall shows
+            facing = 1.0 if name.startswith("wall") else -1.0
+            centre, right = np.add(REFERENCE, (0, 0, facing * (WALL / 2 + APART))), facing * X
+            half_w, half_h = np.array(REFERENCE_SIZE) / 2
         numbers = (x / PICTURE[0], y / PICTURE[1], w / PICTURE[0], h / PICTURE[1], *(self.at + centre), *right, *up, half_w, half_h)
         return f"panel_surface {first_panel} " + " ".join(f"{v:.9g}" for v in numbers)
 
@@ -322,8 +433,9 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
                     presses[f"{owners[unit.name]}/{unit.name}.{c.field}"] = (unit.name, c.field, 2, c.step, 0.0, c.high + c.step)
                 elif isinstance(c, machines.Button):
                     presses[f"{owners[unit.name]}/{unit.name}.button_{c.field}"] = (unit.name, c.field, 3, 1.0, 0.0, 0.0)
-        for field in BUTTONS:
-            presses[f"{IDENTITY}/station/holodeck-station.button_{field}"] = (machines.SUPERVISOR, field, 3, 1.0, 0.0, 0.0)
+        for place in ("station", "pendant"):
+            for field in BUTTONS:
+                presses[f"{IDENTITY}/{place}/holodeck-{place}.button_{field}"] = (machines.SUPERVISOR, field, 3, 1.0, 0.0, 0.0)
         pressed = {line.split('"')[3]: line for line in controls}
         for identity, (name, field, op, value, low, high) in presses.items():
             found = [i for i in pressed if i == identity or i.startswith(identity.rpartition(".")[0] + ".") and i.endswith(field)]

@@ -41,7 +41,7 @@ uniform float uZMax;              // 1.35 m
 uniform float uBackfaceAlpha;     // 0.22 default translucent rear LED matrix
 uniform float uFresnelScale;      // 0.56 default side-wall Fresnel reflection
 uniform float uCornerSeamGain;    // 1.0 default 90-deg bezel seam sheen
-flat in float vLevel;             // this picture's brightness: the power-up brings the screens in with it
+flat in vec4 vSkin;               // what the picture is worn with: how much of it is there, the core's glow in the middle and at the rim, the glass's own white
 uniform float uShadowGain;        // 1.0 default occupant wall shadow strength
 
 // Live LLVM-evaluated 48x48 Robofluid Bezier floor textures:
@@ -51,6 +51,15 @@ uniform sampler2D uFloorStateTex;
 vec4 sampleFloor(vec2 xz) {
     vec2 uv = clamp((xz / uRoomSize) + 0.5, 0.0, 1.0);
     return texture(uFloorStateTex, uv);
+}
+
+// A screen is lit by the core behind it, and by the room's light that the milky glass sends back: with the lamps dead a ghost of
+// the picture is left, and with the screen dead the bare core.
+vec3 worn(vec3 picture) {
+    const vec3 GLASS = vec3(0.93, 0.97, 1.0);
+    vec2 out_of = (vUV * 2.0 - 1.0) * (vUV * 2.0 - 1.0);
+    float glow = vSkin.y + (vSkin.z - vSkin.y) * (out_of.x + out_of.y);
+    return clamp((glow + vSkin.w) * mix(GLASS, picture, vSkin.x), 0.0, 1.0);
 }
 
 // The world around the occupant's eye (robofluid_holodeck_world.vert/.frag draw it), by direction from that eye.
@@ -194,7 +203,7 @@ void main() {
             }
         }
         rgb = clamp(rgb * 0.96 + vec3(0.018, 0.024, 0.030), 0.0, 1.0);
-        fragColor = vec4(vLevel * pow(rgb, vec3(1.0 / 1.15)), 1.0);
+        fragColor = vec4(worn(pow(rgb, vec3(1.0 / 1.15))), 1.0);
     } else {
         // MODE 1: DEVIOUS CENTER-WALL WIDE-LENS (BACKFACE ALPHA + FRESNEL REFLECTION)
         vec3 camPos = vec3(0.0, 1.48, 0.0) - vInto * (halfS + 0.14);
@@ -256,6 +265,6 @@ void main() {
             finalRgb = mix(interiorRgb, bfGhost, bfA);
         }
         float vig = clamp(1.0 - 0.34 * pow(rNorm, 2.4), 0.52, 1.0);
-        fragColor = vec4(vLevel * pow(clamp(finalRgb * vig, 0.0, 1.0), vec3(1.0 / 1.15)), 1.0);
+        fragColor = vec4(worn(pow(clamp(finalRgb * vig, 0.0, 1.0), vec3(1.0 / 1.15))), 1.0);
     }
 }

@@ -20,6 +20,8 @@ room on every side; they share their edges, `CONTROLS` control heights a side, r
 
 import numpy as np
 
+import display_panel_law
+
 from hot_light_rows import write_row_request
 
 ROOM, HEIGHT = 4.0, 3.0
@@ -284,6 +286,7 @@ def holodeck_contact_row(controls, start, place, belt, occupant, origin, machine
 #: `clock` runs forward through the stages while the interior is on and four times as fast back when it is not, so the
 #: room always leaves the way it came. The door is let go only at the start of the clock, and the interior comes on
 #: only behind a shut door: asked for while the door is still closing, it waits for it.
+#: `awake`: the panels' lamps are lit from the clock's first moment, before any picture.
 SEQUENCE_SOURCE = f"""
 def holodeck_sequence_row(interior_press, door_press, openness, interior, wanted, clock, elapsed, starts, spans, shows, claim, contact_slot, picture_slot):
     dt = elapsed.clamp(min=0.0, max=0.1)
@@ -297,8 +300,39 @@ def holodeck_sequence_row(interior_press, door_press, openness, interior, wanted
     begun = (levels * 1e9).clamp(min=0.0, max=1.0)
     has = claim + begun[:, 0:1] * contact_slot + (ran * 1e9).clamp(min=0.0, max=1.0) * picture_slot
     idle = 1.0 - (ran * 1e9).clamp(min=0.0, max=1.0)
-    return meant, asked, ran, levels @ shows, levels[:, 5:6], levels[:, 6:7], has, asked * idle
+    return meant, asked, ran, levels @ shows, levels[:, 5:6], levels[:, 6:7], has, asked * idle, 1.0 - idle
 """
+
+#: The room's six panels (display_panel_law), the floor's membrane among them: it is the same layers cast in silicone. A
+#: button switches the mains of all their screens, lamps or glass. A panel's glass is milky until its picture comes, and is
+#: then held half way: the room lights up white, and the place appears in it. `skins` is what a picture is worn with: how much
+#: of it is there, how the core glows in the middle and at the rim, and what the glass sends back of the light in the hall.
+PANELS = ("wall +x", "wall -x", "wall +z", "wall -z", "ceiling", "ground")
+HALL, LIT = 0.50, 0.85             # the light round the room, and a core's own under a picture
+PANELS_SOURCE = f"""
+def holodeck_panels_row(screen_press, lamp_press, glass_press, screen_switch, lamp_switch, glass_switch, supply, haze, lamps,
+                        levels, awake, hold, elapsed, wide, high, gain, supplies, inner, of, slots):
+    dt = elapsed.clamp(min=0.0, max=0.1)
+    screens_on = (screen_switch - screen_press).abs()
+    lamps_on = (lamp_switch - lamp_press).abs()
+    glass_on = (glass_switch - glass_press).abs()
+    mains = screens_on * supplies[0:1, :] + lamps_on * supplies[1:2, :] + glass_on * supplies[2:3, :]
+{display_panel_law.SUPPLY}
+    picture = levels.swapaxes(0, 1) * supply_now[:, 0:1]
+    held = (inner @ levels.swapaxes(0, 1)) * supply_now[:, 2:3] * hold
+    fed = supply_now[:, 1:2] * awake
+{display_panel_law.CORE}
+    skins = (picture * slots[0:1, :] + (of @ middle) * slots[1:2, :] + (of @ edge) * slots[2:3, :]
+             + (of @ dull) * {HALL!r} * slots[3:4, :])
+    return screens_on, lamps_on, glass_on, supply_now, haze_now, lamps_now, skins
+"""
+
+
+def panels_constants():
+    wide, high = np.array([[ROOM]] * 6), np.array([[HEIGHT]] * 4 + [[ROOM]] * 2)
+    of = np.array([[p == name.replace("out", "wall") for p in PANELS] for name in PICTURES], float)
+    return {"wide": wide, "high": high, "gain": LIT * display_panel_law.gain(wide, high), "supplies": np.eye(3), "slots": np.eye(4), "of": of,
+            "inner": np.array([[p == name for name in PICTURES] for p in PANELS], float)}
 
 
 #: The wall hangs on two arms a side: the upper turns by `SWEEP` as it opens, the lower follows, and the wall between
@@ -464,7 +498,13 @@ LAWS = {   # name: (source, {input: shape}, {output: shape})
         "interior_press": ONE, "door_press": ONE, "openness": ONE, "interior": ONE, "wanted": ONE, "clock": ONE, "elapsed": ONE,
         "starts": (1, S), "spans": (1, S), "shows": (S, len(PICTURES)), "claim": (1, 11), "contact_slot": (1, 11), "picture_slot": (1, 11)},
         {"interior_next": ONE, "wanted_next": ONE, "clock_next": ONE, "levels": (1, len(PICTURES)), "risen": ONE, "running": ONE,
-         "claims": (1, 11), "door_order": ONE}),
+         "claims": (1, 11), "door_order": ONE, "awake": ONE}),
+    "holodeck_panels": (PANELS_SOURCE, {
+        **{f"{n}_{what}": ONE for what in ("press", "switch") for n in ("screen", "lamp", "glass")}, "supply": (1, 3), "haze": (6, 1),
+        "lamps": (6, 1), "levels": (1, len(PICTURES)), "awake": ONE, "hold": ONE, "elapsed": ONE, "wide": (6, 1), "high": (6, 1), "gain": (6, 1),
+        "supplies": (3, 3), "inner": (6, len(PICTURES)), "of": (len(PICTURES), 6), "slots": (4, 4)},
+        {"screen_next": ONE, "lamp_next": ONE, "glass_next": ONE, "supply_next": (1, 3), "haze_next": (6, 1), "lamps_next": (6, 1),
+         "skins": (len(PICTURES), 4)}),
 }
 
 

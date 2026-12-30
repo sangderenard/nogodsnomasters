@@ -156,6 +156,10 @@ SUBSTANCES: dict[str, Substance] = {
                         1e-14, 2.9, 1, .009, .90, 5.60),
     "ptfe": _s("PTFE", 2200, .5e9, 12e6, 25e6, 3.0, 0, 2.5e-5, .05, .25, 1000,
                1e-16, 2.1, 1, .0002, .92, 22.0, em="ptfe"),
+    # liquid crystal droplets in a cured polymer between two polyester carriers: the structure is the polyester's, the
+    # permittivity between the crystal's two (5 across its axis, 14 along it)
+    "dispersed-liquid-crystal": _s("polymer-dispersed liquid crystal film", 1300, 3.0e9, 80e6, 160e6, .90, 0, 1e-5, .35, .17, 1400,
+                                   1e-10, 8.0, 1, .05, .90, 200.0),
     "polyimide": _s("Kapton polyimide film", 1420, 2.5e9, 69e6, 231e6, .72, 0, 1e-5, .40, .12, 1090,
                     1e-15, 3.4, 1, .0018, .90, 180.0),
     "elastomer": _s("neoprene / EPDM rubber", 1250, .005e9, 10e6, 15e6, 4.0, 0, 1e-3, .90, .20, 2000,
@@ -217,7 +221,8 @@ PHYSICS: dict[str, tuple[str, str | None]] = {
     "aluminum_mirror": ("soda-lime-glass", "mirror"), "blackened_steel": ("carbon-steel", "black-oxide"),
     "N-BK7": ("optical-glass", None), "SF5": ("optical-glass", None),
     "steel-plate": ("carbon-steel", None), "a36": ("carbon-steel", None),
-    "concrete": ("concrete", None), "laminated-glass": ("soda-lime-glass", None), "plastic": ("abs", None),
+    "concrete": ("concrete", None), "laminated-glass": ("soda-lime-glass", None),
+    "electroreactive-film": ("dispersed-liquid-crystal", None), "plastic": ("abs", None),
     "stainless-sheet": ("stainless", None), "stainless-plate": ("stainless", None),
     "stainless-steel": ("stainless", None), "steel-sheet": ("carbon-steel", None),
     "galvanized-sheet": ("carbon-steel", "galvanized"), "steel-mesh": ("carbon-steel", None),

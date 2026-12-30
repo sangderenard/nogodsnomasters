@@ -323,7 +323,7 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
     for placement in machines:
         records.extend(machine_collision_records(placement))
     if rooms:
-        records = [f"poses {1 + sum(len(room.poses) for room in rooms)}" if line.startswith("poses ") else line for line in records]
+        records = [f"poses {1 + sum(len(set(room.poses.values())) for room in rooms)}" if line.startswith("poses ") else line for line in records]
         records.extend(line for room in rooms for line in room_collision_records(room))
 
     def save(name, scene_records, head_port, *, with_coop=False):
