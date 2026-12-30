@@ -6,6 +6,12 @@ Read [NODUS + MACHINE SIM: NO MAGIC CODE, NO STATIC HARDCODING](NODUS_MACHINE_SI
 before changing Nodus, Machine Sim, a shell, or a service connection. Reuse the installed
 machines, state, and graph contracts, and verify them through the real entry point.
 
+## Levels
+
+Read [How levels work](HOW_LEVELS_WORK.md) before making, changing or reporting on a level. A level
+starts with Play, every machine in it runs on its graph, and it has been played before it is
+called done.
+
 ## Instance launch and Meowdoku graph visibility
 
 Before launching any interactive or headless Nodus instance, configure its
