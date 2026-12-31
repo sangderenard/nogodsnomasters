@@ -395,12 +395,167 @@ def _on_granular(key: str, static_ratio: float, kinetic_ratio: float, restitutio
                           tan(radians(kinetic_ratio * g.friction_deg)), restitution, rolling_resistance)
 
 
+# ---- SOLID SURFACES (2026-12-31). The surface a hard body touches, per substance: dry friction against steel (static, kinetic),
+# the restitution of a hard steel sphere landing on a thick body of it at about 1 m/s, the surface roughness Ra of the material as it
+# is supplied and used, and its indentation hardness H (Vickers, Knoop, Brinell or ball indentation, converted to a pressure; None
+# where an indentation hardness has no meaning: fabrics, felt, carpet, paper). A coat's restitution is None: a thin coat's bounce is
+# its substrate's. Every value carries its source and grade in ``source``: T tabulated (read from a table), M read off a measured
+# plot, V vendor datasheet, S secondary (a page quoting a handbook), E estimate (reasoned, no measurement found); "*" marks a value
+# seen only in a search summary. The research with full references: bulletin/material-contact-research-2026-12-31/.
+@dataclass(frozen=True)
+class Surface:
+    static_friction: float
+    kinetic_friction: float
+    restitution: float | None
+    roughness_ra_m: float
+    hardness_pa: float | None
+    source: str
+
+
+_ET = "Engineering ToolBox friction table"
+_RM = "RoyMech friction table"
+_SANDIA = "Baca, Reu, Aragon, Brake et al., SAND2016-5693 (440C sphere)"
+_WH = "Wood Handbook FPL-GTR-282"
+_AP = "Angst+Pfister APSOplast tables"
+SURFACES: dict[str, Surface] = {
+    # metals and their finishes
+    "carbon-steel": Surface(.74, .57, .60, 12.5e-6, 1.37e9, f"mu S {_ET}; e E; Ra S* hot-rolled plate; H S* HB 140"),
+    "alloy-steel": Surface(.78, .42, .85, 1.6e-6, 3.53e9, f"mu S {_ET}; e E (hardened); Ra E ground; H S* HB 360"),
+    "chromoly": Surface(.74, .57, .70, 1.6e-6, 1.93e9, "mu E (as carbon steel); e E; Ra E machined; H V* HB 197"),
+    "stainless": Surface(.60, .50, .70, .3e-6, 2.03e9, f"mu E; e M {_SANDIA}; Ra S* 2B sheet; H M HB 207 ({_SANDIA})"),
+    "cast-iron": Surface(.40, .21, .65, 12.5e-6, 2.11e9, f"mu T/S {_ET}; e E; Ra S* as cast; H S* HB 215"),
+    "aluminium": Surface(.61, .47, .65, 1.6e-6, 9.74e8, f"mu T {_ET} (aluminium on mild steel); e M {_SANDIA}; Ra S*; H M HB 99"),
+    "copper": Surface(.53, .36, .55, .8e-6, 8.51e8, f"mu T {_ET}; e E from M {_SANDIA} (annealed 0.27); Ra S*; H M HB 87"),
+    "brass": Surface(.51, .44, .65, .8e-6, 1.18e9, f"mu T {_ET}; e E (phosphor bronze M as proxy); Ra S*; H S/V* HV 120"),
+    "lead": Surface(.95, .95, .15, 3.2e-6, 9.8e7, f"mu S {_RM} (row ambiguous: 0.95/0.95 or 0.5/0.3); e E; Ra E; H S* HB 10"),
+    "tungsten": Surface(.50, .40, .85, .4e-6, 3.43e9, "mu E; e E; Ra E drawn wire; H S HV (low end)"),
+    "zinc": Surface(.50, .45, None, 2.0e-6, 6.9e8, "mu S; e substrate; Ra E hot-dip; H E DPN 70"),
+    "nickel": Surface(.40, .35, None, .8e-6, 5.4e9, "mu T Advanced Plating Tech EN properties (0.4 dry); e substrate; Ra E; H T HV 550"),
+    "gold": Surface(.35, .30, None, .2e-6, 1.62e9, "mu E; e substrate; Ra E; H S* Knoop 165"),
+    "tin": Surface(.40, .32, None, .8e-6, 7.8e7, "mu E / S* (0.32 on cast iron); e substrate; Ra E; H V* HV 8"),
+    "anodic-oxide": Surface(.30, .30, None, .8e-6, 2.9e9, "mu S*; e substrate; Ra E Type II; H E HV 300"),
+    "black-oxide": Surface(.60, .45, None, 1.6e-6, 1.37e9, "mu E; e substrate; Ra E (substrate's); H E (substrate's)"),
+    "mirror-aluminium": Surface(.61, .47, None, 5e-9, 6e8, "mu E (as aluminium); e substrate (glass); Ra S* film; H S* film"),
+    # minerals, glass, ceramics, building
+    "concrete": Surface(.57, .45, .60, 2e-6, 5e8, "mu T Rabbat & Russell 1985 / S RoyMech; e S (4.2 m/s); Ra S* trowelled; H S* cement paste HV"),
+    "plaster": Surface(.50, .40, .30, 4e-6, 1.5e7, "mu E; e E; Ra E; H E (Knauf surface hardness >= 6e6, other indenter)"),
+    "masonry": Surface(.60, .45, .55, 2e-5, 1e9, f"mu E (S {_ET} brick on masonry 0.6-0.7); e E; Ra E; H E"),
+    "paver": Surface(.57, .45, .60, 1.5e-5, 6e8, "mu E (as concrete); e E; Ra E; H E"),
+    "soda-lime-glass": Surface(.60, .45, .90, 3e-10, 5.9e9, f"mu S {_ET} glass on metal 0.5-0.7; e E (glass ball 0.86-0.93 M Sandeep et al.); Ra S* float AFM; H V* AGC Planibel HK 6 GPa"),
+    "optical-glass": Surface(.60, .45, .90, 1e-9, 5.98e9, "mu E; e E; Ra E polished; H V Schott N-BK7 HK 610 (SF5 HK 410)"),
+    "quartz": Surface(.60, .45, .93, 1e-9, 5.12e9, "mu E; e E; Ra E polished; H V* Corning HPFS 7980 HK 522"),
+    "porcelain": Surface(.50, .40, .85, 3e-7, 5.5e9, "mu E; e E; Ra E glazed (S* 0.19-0.65 um polished); H E (HV 2.5-8 GPa S)"),
+    "phosphor": Surface(.55, .45, .50, 2e-6, 2.2e9, "mu E; e E; Ra E (grains ~8 um S*); H S* bulk ZnS HK (upper bound: a porous layer is softer)"),
+    "fr4": Surface(.35, .25, .60, 1e-6, 3.5e8, "mu E; e E; Ra E; H E (datasheet gives Rockwell M110 only)"),
+    # woods, boards, papers, fabrics
+    "pine": Surface(.50, .40, .55, 5e-6, 2.0e7, f"mu E / T {_WH} ch.4 p.4-19 (kinetic 0.3-0.5); e E; Ra S*; H T {_WH} Table 5-3a side hardness ~2000 N / 1e-4 m2"),
+    "oak": Surface(.50, .40, .60, 4e-6, 6.0e7, f"mu S {_ET} (on cast iron) / T {_WH}; e E; Ra S*; H T {_WH} Table 5-3a white oak 6000 N"),
+    "plywood": Surface(.45, .35, .60, 4e-6, 5.6e7, f"mu E; e E; Ra S*; H T {_WH} Table 5-3a yellow birch 5600 N"),
+    "cork": Surface(.60, .50, .60, 2e-5, 1e6, "mu S* (0.4-1.2); e E; Ra E; H E"),
+    "paper": Surface(.25, .20, .40, 3e-6, None, f"mu E / S {_ET} (on cast iron); e E thick card; Ra E"),
+    "felt": Surface(.60, .50, .20, 5e-5, None, "mu V* synthetic felt; e E; Ra E"),
+    "cotton": Surface(.35, .30, .20, 2e-5, None, "mu E / S*; e E (as felt); Ra E"),
+    "carpet": Surface(.50, .40, .15, 1e-4, None, "mu E; e E; Ra E"),
+    # polymers, rubber
+    "pvc": Surface(.60, .50, .60, 8e-7, 9e6, "mu E; e E; Ra E; H E"),
+    "pvc-rigid": Surface(.45, .40, .90, 8e-7, 1.2e8, f"mu E; e T Meyer et al. 2022 (30 mm steel sphere, 0.87-0.92); Ra E; H V {_AP}"),
+    "nylon": Surface(.40, .30, .85, 1e-6, 1.8e8, f"mu S {_ET}; e E; Ra E; H V {_AP} dry (1.0e8 conditioned)"),
+    "polypropylene": Surface(.30, .25, .80, 8e-7, 8e7, "mu E (Pouzada et al. 2006 S* 0.11/0.08, a Lube Magazine table 0.26 dynamic); e E; Ra E; H E"),
+    "polyethylene": Surface(.20, .20, .80, 1e-6, 4.0e7, f"mu S {_ET}; e E; Ra E; H V {_AP}"),
+    "abs": Surface(.35, .30, .75, 8e-7, 9.0e7, f"mu S* Pouzada et al. 2006; e E; Ra E; H V {_AP}"),
+    "acrylic": Surface(.45, .40, .90, 5e-8, 1.75e8, f"mu S {_ET} (0.4-0.5); e E; Ra E cast sheet; H V* Evonik"),
+    "polycarbonate": Surface(.38, .34, .90, 5e-8, 1.15e8, "mu S*; e E; Ra E; H V* Covestro"),
+    "ptfe": Surface(.09, .07, .70, 1.5e-6, 2.5e7, f"mu V {_AP} (ASTM D1894 / D3702); e E; Ra E; H V {_AP} 2.3-2.7e7"),
+    "polyimide": Surface(.40, .35, .85, 3e-8, 3e8, "mu E (DuPont film on film V* 0.63/0.48); e E bulk polyimide; Ra E; H E"),
+    "elastomer": Surface(.90, .70, .70, 2e-6, 5e6, "mu E; e E from a vendor resilience range (e = sqrt(R)); Ra E; H E Gent, Shore A 60-70"),
+    # paints and inks (coats)
+    "alkyd-enamel": Surface(.35, .30, None, 5e-7, 1.5e8, "mu E; e substrate; Ra E; H E"),
+    "latex-paint": Surface(.55, .45, None, 2e-6, 3e7, "mu E; e substrate; Ra E; H E"),
+    "powder-coat": Surface(.35, .30, None, 2e-6, 1.8e8, "mu E; e substrate; Ra S* 1.5-3.5 um; H E"),
+    "silkscreen": Surface(.40, .35, None, 2e-6, 1e8, "mu E; e substrate; Ra E; H E"),
+}
+
+# ---- ROLLING RESISTANCE FROM ROUGHNESS AND YIELD (the owner, 2026-12-31: "use material roughness and yeild"). The BREAKAWAY
+# rolling resistance mu_r = M / (N R) of a hard sphere resting on the surface: the moment that tips it over a step of height h is
+# N sqrt(2 R h - h^2) (rigid step, exact geometry), so mu_r = sqrt(2 R h - h^2) / R. The step is the surfaces' combined roughness
+# sqrt(Ra1^2 + Ra2^2) (the composite RMS roughness, Hamrock; the equation catalogue's eq_WI5_3) plus the dimple the sphere has pressed
+# into the softer body where the contact yields: when the Hertz peak pressure p0 = (6 N E*^2 / (pi^3 R^2))^(1/3) passes first yield,
+# 1.6 Y (Johnson, Contact Mechanics, 1985), the contact is taken as fully plastic at the hardness H = 3 Y (Tabor), carrying N on the
+# projected area 2 pi R d: the dimple is d = N / (2 pi R H). This is a breakaway (static) value, the hold a resting body has against
+# rolling (the fountain's held turn holds up to it); it is not the steady loss of a rolling body (elastic hysteresis, about 1e-4 for
+# steel on steel: Alaci et al. 2020, Materials 13, 5032), which this database does not model. Combining roughness and the plastic
+# dimple as one step is this database's engineering choice, not a cited law (research: bulletin/material-contact-research-2026-12-31).
+# Poisson's ratio is not in the substance records: E* takes 0.3 for both bodies (it moves E* by at most 9 %).
+#
+# A profile's ``rolling_resistance`` is the value at the REFERENCE CONTACT: a 10 mm radius steel BEARING BALL (the hard probe the
+# friction values are measured against) resting under its own weight in standard gravity. ``rolling_breakaway`` gives the value
+# for any pair, radius and load. The ball is the alloy steel's substance (E, density) with a bearing ball's finish and hardness.
+REFERENCE_PROBE = "alloy-steel"
+PROBE_SURFACE = Surface(.78, .42, .85, .025e-6, 6.9e9, "ISO 3290-1 grade G25 bearing ball: Ra 0.025 um (V, the standard's grade "
+                        "table, as quoted by ball makers); 52100 steel HRC 60-66, about HV 700 (S)")
+REFERENCE_RADIUS_M = .010
+STANDARD_GRAVITY = 9.80665
+POISSON = .3
+
+
+def _surface_of(base: str, coat: str | None) -> Surface:
+    if base == "probe":
+        return PROBE_SURFACE
+    return SURFACES[COATS[coat].substance if coat else base]
+
+
+def _bulk_hardness(base: str) -> float | None:
+    """The hardness that yields under a sphere: the body's own (a thin coat is not what a dimple presses into)."""
+    if base == "probe":
+        return PROBE_SURFACE.hardness_pa
+    return SURFACES[base].hardness_pa if base in SURFACES else None
+
+
+def rolling_breakaway(a: tuple[str, str | None], b: tuple[str, str | None], radius_m: float, load_n: float) -> float:
+    """Breakaway rolling resistance (M / (N R)) of a sphere of radius ``radius_m`` with surface ``a`` resting on surface ``b`` under
+    ``load_n``; ``a`` and ``b`` are (substance, coat) as in PHYSICS, or ("probe", None) for the reference bearing ball."""
+    from math import pi, sqrt
+    sa, sb = _surface_of(*a), _surface_of(*b)
+    step = sqrt(sa.roughness_ra_m ** 2 + sb.roughness_ra_m ** 2)
+    ea, eb = (substance(REFERENCE_PROBE if k == "probe" else k).youngs_pa for k in (a[0], b[0]))
+    hardness = [h for h in (_bulk_hardness(a[0]), _bulk_hardness(b[0])) if h]
+    if ea > 0 and eb > 0 and hardness:
+        modulus = 1.0 / ((1 - POISSON ** 2) / ea + (1 - POISSON ** 2) / eb)
+        peak = (6 * load_n * modulus ** 2 / (pi ** 3 * radius_m ** 2)) ** (1 / 3)
+        soft = min(hardness)                          # the softer body yields (the bulk under a thin coat: its substance's)
+        if peak > 1.6 * soft / 3.0:
+            step += load_n / (2 * pi * radius_m * soft)
+    step = min(step, radius_m)
+    return sqrt(2 * radius_m * step - step * step) / radius_m
+
+
+def reference_load_n() -> float:
+    from math import pi
+    return substance(REFERENCE_PROBE).density_kg_m3 * 4 / 3 * pi * REFERENCE_RADIUS_M ** 3 * STANDARD_GRAVITY
+
+
+def _on_solid(base: str, coat: str | None) -> ContactProfile:
+    """A hard body's contact on a solid surface: its friction and roughness are the surface's (the coat's, if coated), its bounce the
+    body's (a coat's is its substrate's), its rolling resistance at the reference contact (``rolling_breakaway``)."""
+    surface = _surface_of(base, coat)
+    bounce = surface.restitution if surface.restitution is not None else SURFACES[base].restitution
+    label = SUBSTANCES[base].label + (f" with {coat}" if coat else "")
+    return ContactProfile(f"a hard body on {label}", surface.static_friction, surface.kinetic_friction, bounce,
+                          rolling_breakaway(("probe", None), (base, coat), REFERENCE_RADIUS_M, reference_load_n()))
+
+
+def _contact_key(base: str, coat: str | None) -> str:
+    return f"{base}+{coat}" if coat else base
+
+
+#: A bridge material carries the contact profile of the surface it shows: its PHYSICS (substance, coat), the same record that names
+#: its look (studio_materials.BRIDGE "studio") and, for a lamp's emitter or envelope, the body its emission profile shines from. A
+#: granular bed's profile is its own (light-table sand); a material without a solid surface record (water, the section plane, the
+#: soils and turf, a living leaf, the LFP sleeve, the unresolved composite) has none.
 CONTACT_PROFILES: dict[str, ContactProfile] = {
     "light-table-sand": _on_granular("silica-sand", .76, .54, .05, .10),
 }
-
-# The bridge materials whose surface a rigid body contacts by a profile (most have none yet).
-CONTACT_OF = {"light-table-sand": "light-table-sand"}
+CONTACT_OF: dict[str, str] = {"light-table-sand": "light-table-sand"}
 
 
 def contact(key: str) -> dict:
@@ -439,6 +594,17 @@ def substance(key: str) -> Substance:
         s = replace(s, electrical_s_m=e.conductivity_s_m, permittivity=e.relative_permittivity,
                     permeability=e.relative_permeability, loss_tangent=e.loss_tangent)
     return s
+
+
+# the solid contact profiles (CONTACT_PROFILES, CONTACT_OF above), built once substance() exists
+for _name, (_base, _coat) in PHYSICS.items():
+    if _name in CONTACT_OF or _base not in SURFACES or (_coat and COATS[_coat].substance not in SURFACES):
+        continue
+    _key = _contact_key(_base, _coat)
+    if _key not in CONTACT_PROFILES:
+        CONTACT_PROFILES[_key] = _on_solid(_base, _coat)
+    CONTACT_OF[_name] = _key
+del _name, _base, _coat, _key
 
 
 def bend_ductility(material: str) -> tuple[float, float]:
@@ -484,7 +650,19 @@ def profile(name: str) -> dict:
     out["fluid"] = fluid(FLUID_OF[name]) if name in FLUID_OF else None
     out["granular"] = granular(GRANULAR_OF[name]) if name in GRANULAR_OF else None
     out["contact"] = contact(CONTACT_OF[name]) if name in CONTACT_OF else None
+    out["surface"] = surface(name)
     return out
+
+
+def surface(name: str) -> dict | None:
+    """A bridge material's solid surface record (the coat's, if coated), with its sources; None without one."""
+    base, coat = PHYSICS[name]
+    key = COATS[coat].substance if coat else base
+    if key not in SURFACES or name not in CONTACT_OF or CONTACT_OF[name] == name and name in GRANULAR_OF:
+        return None
+    s = SURFACES[key]
+    return {"surface": key, "static_friction": s.static_friction, "kinetic_friction": s.kinetic_friction,
+            "restitution": s.restitution, "roughness_ra_m": s.roughness_ra_m, "hardness_pa": s.hardness_pa, "source": s.source}
 
 
 def check() -> None:
@@ -505,6 +683,12 @@ def check() -> None:
     for name, key in CONTACT_OF.items():
         if name not in PHYSICS or key not in CONTACT_PROFILES:
             raise ValueError(f"material_physics: contact {name!r} -> {key!r} names no material or profile")
+    for key, s in SURFACES.items():
+        if key not in SUBSTANCES or not (0. <= s.kinetic_friction <= s.static_friction) or s.roughness_ra_m <= 0. \
+                or (s.restitution is not None and not 0. <= s.restitution <= 1.) or (s.hardness_pa is not None and s.hardness_pa <= 0.):
+            raise ValueError(f"material_physics: surface {key!r} names no substance, is out of range or slides above its stick")
+        if not s.source:
+            raise ValueError(f"material_physics: surface {key!r} has no source")
     for key, c in CONTACT_PROFILES.items():
         values = [getattr(c, k) for k in CONTACT_FIELDS]
         if not all(0. <= v <= 1. for v in values) or c.kinetic_friction > c.static_friction:
