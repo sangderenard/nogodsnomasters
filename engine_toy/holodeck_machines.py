@@ -1,4 +1,4 @@
-"""The holodeck's machines: nine rack units, each one board whose chips are named here once and used for everything.
+"""The holodeck's machines: ten rack units, each one board whose chips are named here once and used for everything.
 
 A unit's `program` is the order its chips run in. The board's circuit, the front panel's contacts and the Nodus table that
 runs it (`program_file`) are all made from it, so what is drawn is what runs. The laws are Turing's compiled products
@@ -14,7 +14,9 @@ from functools import lru_cache
 import numpy as np
 
 import automation
+import avatar_battery
 import avatar_card
+import avatar_cord
 import board_from_pcb
 import board_layout
 import connector_bin as cbin
@@ -39,6 +41,7 @@ SUPERVISOR, TREADMILL, FILTER, FLOOR, PROJECTOR, HYDRAULICS, PLACE = (
     "holodeck-hydraulics", "holodeck-place-server")
 PANELS, BREAKERS, SCREENS = "holodeck-panel-driver", "holodeck-breakers", "holodeck-panels"
 DISPLAYS = "holodeck-displays"
+CHARGER, PACK = "holodeck-avatar-charger", "avatar-pack"
 
 
 @dataclass(frozen=True)
@@ -197,13 +200,24 @@ UNITS = (
         (Button("interior_press", "INTERIOR", "green", "interior"), Button("door_press", "WALL", "red", "wanted"),
          Gauge("clock", "SECONDS", "blue")), wired=("station_interior", "station_door")),
     Unit(BREAKERS, "ROOM MAINS", "TWO LEGS, 125 A MAIN, 70 A FLOOR, 20 A A PANEL", 4, 15.0, (
-        Volts("line_v"), In(("load_a", "floor_a"), copper=True),
+        Volts("line_v"), In(("load_a", "floor_a", "charger_a"), copper=True),
         Law("holodeck_breakers", {f"{n}_next": n for n in ("closed", "tripped", "heat")}),
-        Out(("branch_v",), copper=True)),
+        Out(("branch_v", "leg_volts"), copper=True)),
         (*(Button(f"{b}_press", label, "red" if b == "main" else "amber", f"{b}_on") for b, label in zip(
             laws.BREAKERS, ("MAIN", "WALL +X", "WALL -X", "WALL +Z", "WALL -Z", "CEILING", "FLOOR", "STAND"), strict=True)),
          Gauge("room_a", "AMPS", "red"), Gauge("leg_volts", "VOLTS", "green"))),
+    Unit(CHARGER, "AVATAR CHARGER", "48 V DOWN THE UMBILICAL; IT HOLDS THE BODY UP FIRST", 3, 25.0, (
+        In(("leg_volts", "asks"), copper=True), Law("avatar_charger"), Out(("supply_a", "mains_a"), copper=True)),
+        (Knob("charge_a", "CHARGE A", 20.0, 0.0, 30.0, 1.0), Gauge("charge_pct", "PACK %", "green"), Gauge("mains_a", "AMPS", "red"))),
 )
+#: What the second body wears (avatar_pack): its battery and the board that manages it and the cord in its head. It is not in the
+#: rack. Its own cells are what it runs on.
+PACKED = Unit(PACK, "AVATAR PACK", "14 CELLS AND THE CORD", 0, 0.0, (
+    In(("seat", "supply_a"), copper=True), Volts("charger_v"),
+    Law("avatar_cord", {f"{n}_next": n for n in ("points", "speeds", "plugged")}),
+    Law("avatar_battery", {"soc_next": "soc", "last_next": "last"}), Out(("reins", "asks"), copper=True),
+    Law("avatar_jacket"), Row("field_mesh", ("mesh",), outs=("mesh_update",))),
+    (Button("socket_press", "UNPLUG", "blue", "plugged"),))
 #: The panels themselves, all in one table: each law here is the program of a chip on every panel's own boards
 #: (display_panel.circuit), a row of its numbers for each panel. They stand in the room, not in the rack.
 WALLS = Unit(SCREENS, "PANELS", "", 0, 0.0, (
@@ -233,6 +247,7 @@ POINTERS = tuple(f"{unit.name}.pointer_{c.field}" for unit in UNITS for c in uni
 #: what each fibre carries: (from, its output), (to, its input), and how: a reader that falls behind gets only the `newest`,
 #: or `every` message; `poses` are the walker's pose edits. The walker and the raster are the level's own, not the rack's.
 WALKER, RASTER, MAINS = "walker", "raster", "mains.load"
+DESK = "desk"                      # what aims the hands at the buttons
 CABLES = tuple((*cable, "newest")[:3] for cable in (
     (f"{HYDRAULICS}.openness", f"{SUPERVISOR}.openness"), (f"{HYDRAULICS}.openness", f"{PANELS}.openness"), (f"{SUPERVISOR}.door_order", f"{HYDRAULICS}.door_order"),
     (f"{SUPERVISOR}.running", f"{TREADMILL}.running"), (f"{SUPERVISOR}.risen", f"{TREADMILL}.risen"),
@@ -254,6 +269,11 @@ CABLES = tuple((*cable, "newest")[:3] for cable in (
     (f"{SUPERVISOR}.claims", f"{RASTER}.claim"), (f"{HYDRAULICS}.poses_out", f"{WALKER}.edits", "poses"),
     # While the interior is on, whoever walks inside also walks the second player's body outside (avatar_card).
     (f"{SUPERVISOR}.awake_packet", avatar_card.SWAP, "packet:1"),
+    # the charger hangs on the room's first leg, and the pack on the charger, down the cord; the pack's other two go by its aerial
+    (f"{BREAKERS}.leg_volts", f"{CHARGER}.leg_volts"), (f"{CHARGER}.mains_a", f"{BREAKERS}.charger_a"), (f"{CHARGER}.supply_a", f"{PACK}.supply_a"),
+    (f"{CHARGER}.volts", f"{PACK}.charger_v", "packet:8"), (f"{PACK}.asks", f"{CHARGER}.asks"),
+    (f"{avatar_card.BOARD}.seat", f"{PACK}.seat"), (f"{PACK}.reins", f"{avatar_card.BOARD}.reins"), (f"{PACK}.mesh_update", f"{RASTER}.mesh"),
+    (f"{avatar_card.BOARD}.poses_out", f"{DESK}.moved parts", "poses"),
     (f"{FLOOR}.mesh_update", f"{RASTER}.mesh"), (f"{PROJECTOR}.picture", f"{SCREENS}.picture"), (f"{SCREENS}.shown", f"{RASTER}.panel 0"),
 ))
 
@@ -286,23 +306,39 @@ def place_roms():
 
 def level_rom(nodes):
     """The level the machine stands in, for the second body's view: the ground, and the largest of its parts as plain solids in their
-    own materials' colours, as many as the Place Server's ROM for it takes."""
+    own materials' colours, as many as the Place Server's ROM for it takes. A cable is a thin solid for each straight piece of it."""
     import studio_materials
 
     reach, colours = 16.0, {}
     ground = np.array([[-reach, 0, -reach], [reach, 0, -reach], [reach, 0, reach], [-reach, 0, reach]])
     faces, tints = [ground], [np.array([0.40, 0.41, 0.40])]
-    solid = [n for n in nodes if n.get("in_view", True)]
-    size = lambda n: float(np.sum(np.asarray(n["body_half_extent_m"]) * np.roll(n["body_half_extent_m"], 1)))          # noqa: E731
+    solids = []
+    for n in nodes:
+        if not n.get("in_view", True):
+            continue
+        at = np.asarray(n["reference_position"], float)
+        if "sweep_points_m" not in n:
+            solids.append((at, np.asarray(n["body_half_extent_m"], float), np.asarray(n.get("box_axes", np.eye(3)), float), n["material"]))
+            continue
+        path = at + np.asarray(n["sweep_points_m"], float)
+        path = path[[0, *(k for k in range(1, len(path) - 1) if np.linalg.norm(np.cross(path[k] - path[k - 1], path[k + 1] - path[k])) > 1e-9), len(path) - 1]]
+        for a, b in zip(path, path[1:]):
+            long = np.linalg.norm(b - a)
+            if long > 1e-6:
+                along = (b - a) / long
+                across = np.cross(along, (0.0, 0.0, 1.0) if abs(along[2]) < 0.9 else (0.0, 1.0, 0.0))
+                across /= np.linalg.norm(across)
+                r = n["sweep_radius_m"]
+                solids.append(((a + b) / 2, np.array([long / 2, r, r]), np.stack([along, across, np.cross(along, across)]), n["material"]))
+    size = lambda s: float(np.sum(s[1] * np.roll(s[1], 1)))          # noqa: E731
     signs = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)])
-    for n in sorted(solid, key=size, reverse=True)[:(place_server.LEVEL * place_server.SLICE - 2) // 12]:
-        half, axes = np.asarray(n["body_half_extent_m"], float), np.asarray(n.get("box_axes", np.eye(3)), float)
-        tint = colours.setdefault(n["material"], np.asarray(studio_materials.transport_row(n["material"])["albedo"], float))
+    for at, half, axes, material in sorted(solids, key=size, reverse=True)[:(place_server.LEVEL * place_server.SLICE - 2) // 12]:
+        tint = colours.setdefault(material, np.asarray(studio_materials.transport_row(material)["albedo"], float))
         for k in range(3):
             for side in (-1.0, 1.0):
                 corner = np.zeros((4, 3))
                 corner[:, k], corner[:, [(k + 1) % 3, (k + 2) % 3]] = side, signs
-                faces.append(np.asarray(n["reference_position"], float) + corner * half @ axes)
+                faces.append(at + corner * half @ axes)
                 tints.append(tint)
     faces = np.array(faces)[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3, 3)
     normal = np.cross(faces[:, 1] - faces[:, 0], faces[:, 2] - faces[:, 0])
@@ -324,7 +360,7 @@ def steps(program):
 
 #: what goes by copper from a terminal block, and the cables drawn as fibres in the rack
 COPPER = {f"{unit.name}.{n}" for unit in UNITS for step in steps(unit.program) if isinstance(step, Out) and step.copper for n in step.fields}
-RACKED = tuple(c for c in CABLES if c[0] not in COPPER and not any(end.partition(".")[0] in (WALKER, RASTER, "mains", SCREENS, avatar_card.BOARD) for end in c[:2]))
+RACKED = tuple(c for c in CABLES if c[0] not in COPPER and not any(end.partition(".")[0] in (WALKER, RASTER, "mains", SCREENS, avatar_card.BOARD, PACK, DESK) for end in c[:2]))
 
 
 def shapes(unit):
@@ -382,7 +418,7 @@ def circuit(unit):
             kind, source = "nodus", "field_tensors"
             pins = [pcb.Pin(n, "in" if takes else "out", signal(n)) for n in fields] + [pcb.Pin(f"{n}_terminal", "out" if takes else "in", signal(n)) for n in fields]
             # the load is sensed by transformers round the branches' own copper: it has no terminal of its own
-            connectors += [pcb.Connector(n, f"{name}.{n}_terminal", kind="terminal-block") for n in fields if n not in ("load_a", "floor_a")]
+            connectors += [pcb.Connector(n, f"{name}.{n}_terminal", kind="terminal-block") for n in fields if n not in ("load_a", "floor_a", "charger_a", "mains_a")]
         elif isinstance(step, In):
             pins = [pcb.Pin(f"{n}_fibre", "in", link) for n in step.fields] + [pcb.Pin(n, "out", signal(n)) for n in step.fields]
             takes, gives, kind, source = (), step.fields, "nodus", "field_tensors"
@@ -527,7 +563,7 @@ def machine(unit):
 
 
 # ------------------------------------------------------------------------------------------------------------- the rack
-IDENTITY, RACK_UNITS = "holodeck-rack", 34
+IDENTITY, RACK_UNITS = "holodeck-rack", 37
 
 
 def _cords(doc):
@@ -549,7 +585,7 @@ def rack_of_units():
     """The units in an open rack, heaviest lowest, each under its own name: what it hangs is what `RACKED` joins."""
     import crt_bench
 
-    return crt_bench.racked_bench(IDENTITY, "Holodeck rack", "The holodeck's nine machines, outside the room they run.", RACK_UNITS,
+    return crt_bench.racked_bench(IDENTITY, "Holodeck rack", "The holodeck's ten machines, outside the room they run.", RACK_UNITS,
                                   [[(unit.name, machine(unit))] for unit in UNITS], [], rack_style="open", keep_order=True, mau=True,
                                   binder=False, remote_wall=True, extras=_cords)
 
@@ -587,6 +623,10 @@ class Site:
     glass: tuple = ()                  # the pose of each part in GLASS
     stands: tuple = (0.0, 0.0, 0.0)    # the level's floor under the room's middle
     level: object = None               # the level itself as the Place Server holds it (level_rom)
+    seat: tuple = ()                   # the second body's eye and where it looks, at first
+    plug: tuple = ()                   # where its cord leaves the post, and which way
+    jacket: tuple = ()                 # the drawn cord's first vertex in the package, and how many it has
+    cord_boxes: tuple = ()             # what stands on the floor that the cord lies round: low and high corners
     double: str = "human"              # whose body (avatar_card.BODIES) walks in the shown place
 
 
@@ -616,7 +656,9 @@ def constants(law, site):
         "holodeck_drive": laws.drive_constants,
         "holodeck_breakers": laws.breakers_constants,
         "display_feed": lambda: display_panel_law.feed_constants(np.array([display_panel.rated(*size) for size in laws.SIZES])),
-        "display_supply": dict,
+        "display_supply": dict, "avatar_charger": dict, "avatar_battery": avatar_battery.constants,
+        "avatar_cord": lambda: avatar_cord.constants() | {"harness": site.plug[0], "harness_out": site.plug[1]} | avatar_cord.box_constants(site.cord_boxes),
+        "avatar_jacket": lambda: avatar_cord.jacket_constants() | {"harness": site.plug[0]},
         "display_panel": laws.panel_constants,
         "holodeck_displays": lambda: laws.displays_constants(
             [(k, LIT.index(name)) for k, (name, _, _, gauge) in enumerate(SHOWN) if gauge],
@@ -646,6 +688,9 @@ def starts(unit, site):
         out["closed"] = np.ones(laws.N + 1)
     if unit.name == SCREENS:           # its rockers are in, and its glass has never been held
         out |= {"rockers": np.ones((laws.N, 3)), "haze": np.ones(laws.N)}
+    if unit.name == PACK:              # plugged in, and the cord as the diagnostic bench's simulator lays it from there to the post
+        points = avatar_cord.rest(site.seat, *site.plug)[0]
+        out |= {"soc": avatar_battery.START, "seat": site.seat, "last": site.seat[:3], "plugged": 1.0, "points": points}
     if unit.name == HYDRAULICS:
         out |= {"temp_k": 294.15, "oil_life_frac": 1.0}
     return out
@@ -655,7 +700,7 @@ def unrun(nodes):
     """Every chip on a board of the room that no row of its machine's table runs: there must be none, or the board is only
     drawn. The display drivers of all the units run in one table (FACES), as the panels' chips do in theirs. A rack unit's board is made from its program; a panel's own boards were designed apart (display_panel), and all
     the panels run in one table, so there each chip's program is looked for among that table's."""
-    steps_of = {name: [*steps(unit.program), *(steps(FACES.program) if name in LIT else ())] for name, unit in {**BY_NAME, SCREENS: WALLS}.items()}
+    steps_of = {name: [*steps(unit.program), *(steps(FACES.program) if name in LIT else ())] for name, unit in {**BY_NAME, SCREENS: WALLS, PACK: PACKED}.items()}
 
     def runs(program, chip):
         module, _, name = chip["source"].partition(":")
@@ -724,6 +769,8 @@ def program_file(unit, site, products, folder):
                 rows.append(f'python "chips/chip.{unit.name}.{chips[step.source]}.pyrow"')
             elif step.name == "field_poses":
                 rows.append(" ".join(("poses", *step.reads, *map(str, site.glass if step.reads == ("glass_poses",) else site.door_poses))))
+            elif step.name == "field_mesh":
+                rows.append(" ".join(map(str, ("mesh", *step.reads, *site.jacket))))
             elif step.name == "lattice_surface":
                 first, capacity = site.membrane
                 half = laws.ROOM / 2
@@ -776,7 +823,7 @@ def fabricate(folder):
                                                 for name, *_ in network.FABRICATOR})
     clock = timing_card.machine(crystal_hz=CRYSTAL_HZ, boot=True)
     panel = display_panel.circuit()
-    boards = {"timing-card": timing_card.layout(clock), **{unit.name: board_from_pcb.lay_out(circuit(unit), "main") for unit in UNITS},
+    boards = {"timing-card": timing_card.layout(clock), **{unit.name: board_from_pcb.lay_out(circuit(unit), "main") for unit in (*UNITS, PACKED)},
               **{f"{panel.name}.{board.name}": board_from_pcb.lay_out(panel, board.name) for board in panel.boards}}
     records = {}
     for name, routed in boards.items():

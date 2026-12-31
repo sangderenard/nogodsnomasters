@@ -130,7 +130,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         next_pose = room.seat(next_pose)
     player_poses = {}
     for card, _ in players:
-        placed.append(Placement(f"{card.seat} body", avatar_card.BODIES[card.body](), (0., 0., 0.)))
+        placed.append(Placement(f"{card.seat} body", avatar_card.body(card), (0., 0., 0.)))
         player_poses[card.seat] = next_pose
         next_pose += 1
     if with_coop:
@@ -550,7 +550,7 @@ def room_records(folder, graph, faces, rooms, identities, scene_file):
     scene_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     records = []
     for room in rooms:
-        records += room.records(folder, graph, drawn[room.floor_part], faces)
+        records += room.records(folder, graph, drawn, faces)
     return records
 
 

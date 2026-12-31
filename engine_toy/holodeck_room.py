@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 
 import avatar_card
+import avatar_cord
+import avatar_pack
 import cable_factory
 import chip_products
 import connector_bin as cbin
@@ -42,6 +44,8 @@ STATION = (-0.80, PIT + 1.50, HALF)     # the buttons inside, on the +z wall, cl
 # While the ground moves it holds whoever walks at the room's middle, and an arm is 1.65 m long: nobody reaches the buttons
 # from there, and that is meant. Their walking also walks the body outside (BODY), which can press the rack's.
 BODY = (-3.6, 0.0, 2.6)
+BODY_PLACE, FACING = "Player two body", (0.581, 0.0, -0.814)      # its placement in the level, and where it looks at first (the map's first look)
+CORD_ROUND = ("pit", "rack", "step 1")  # what its cord lies round
 SCREEN = "electroreactive-film"
 MIDDLE = HALF + WALL / 2                # half way through a wall: its panel's middle, and the cable tray's under it
 BODIES = ("wall", "upper_arms", "lower_arms", "barrels", "rods")       # holodeck_door's poses, in its order
@@ -321,7 +325,19 @@ def cords(document):
     # the breakers' copper: the line in from a floor box behind the rack, and the branches out to the trunk
     for n in [n for n in document["nodes"] if n.get("terminal")]:
         p = middle(n) - (0, 0, 0.012)
-        if n["terminal"] == "line_v":
+        owner = n["identity"].rpartition("/")[2].rpartition(".")[0]
+        if (owner, n["terminal"]) == (machines.CHARGER, "leg_volts"):
+            continue                      # the other end of the breakers' own run to it
+        if n["terminal"] == "leg_volts":
+            to = middle(next(m for m in document["nodes"] if m["identity"].endswith(f"{machines.CHARGER}.leg_volts_block"))) - (0, 0, 0.012)
+            run = [p, p - (0, 0, 0.09), (p[0], to[1], p[2] - 0.09), (to[0], to[1], p[2] - 0.09), to] if abs(p[0] - to[0]) > 0.01 else [p, p - (0, 0, 0.09), to - (0, 0, 0.09), to]
+        elif owner == machines.CHARGER:   # down behind the rack, over the floor to the post, and up it into the breakout box
+            k = ("asks", "supply_a").index(n["terminal"])
+            post, back, low = np.asarray(avatar_pack.POST, float), p[2] - 0.15 - 0.03 * k, 0.014 + 0.026 * k
+            side = -0.62 - 0.03 * k       # clear of the rack's side
+            run = [p, (p[0], p[1], back), (side, p[1], back), (side, low, back), (side, low, post[2] - 0.20), (post[0] - 0.05 + 0.1 * k, low, post[2] - 0.20),
+                   (post[0] - 0.05 + 0.1 * k, low, post[2] - 0.055), (post[0] - 0.05 + 0.1 * k, avatar_pack.PLUG_HEIGHT - 0.10, post[2] - 0.055)]
+        elif n["terminal"] == "line_v":
             box = np.array((p[0], 0.0, p[2] - 0.10))
             m.parts.append(_box(at("mains_floor_box"), box - (0.05, 0.0, 0.04), box + (0.05, 0.07, 0.04), "steel-plate", role="floor-box"))
             run = [p, p - (0, 0, 0.10), box + (0, 0.07, 0)]
@@ -351,7 +367,7 @@ def room():
                         Placement("station", station(), STATION, yaw(np.pi)),
                         Placement("floor_bay", display_panel.bay(laws.ROOM - 0.5, laws.ROOM, "holodeck-floor-bay"), BAY_AT, BAY_FACES),
                         Placement("rack", machines.rack_of_units(), RACK_AT),
-                        Placement("hydraulics", machines.hydraulic_bay(), bay)]
+                        Placement("hydraulics", machines.hydraulic_bay(), bay), Placement("umbilical", avatar_pack.harness(), avatar_pack.POST)]
     document = compose(parts)
     document = compose([*parts, cords(document)])
     for n in document["nodes"]:         # nothing that hangs behind the rack may come through the wall
@@ -368,6 +384,7 @@ SOLID = (
     ("wall -z", (-HALF, PIT, -OUT - 0.06), (HALF, TOP, -HALF)), ("wall +z", (-HALF, PIT, HALF), (HALF, TOP, OUT + 0.06)),
     ("ceiling", (-HALF, TOP, -HALF), (HALF, TOP + WALL, HALF)),
     *((f"step {k + 1}", (-OUT - TREAD * (STEPS - k), 0, -0.9), (-OUT - TREAD * (STEPS - k - 1), PIT / STEPS * (k + 1), 0.9)) for k in range(STEPS)),
+    ("umbilical post", tuple(np.add(avatar_pack.POST, (-0.08, 0, -0.06))), tuple(np.add(avatar_pack.POST, (0.08, 1.06, 0.06)))),
     ("reference", (REFERENCE[0] - 1.05, 0, REFERENCE[2] - 0.45), (REFERENCE[0] + 1.05, 1.9, REFERENCE[2] + 0.45)),
     ("rack", (RACK_AT[0] - 0.32, 0, OUT + 0.06), (RACK_AT[0] + 0.72, 1.78, RACK_AT[2])),        # no further than its panels, or a hand meets it first
 )
@@ -396,9 +413,11 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
     def __init__(self, at, products):
         self.at, self.products = np.asarray(at, float), products
         # who walks outside while the player walks inside: the avatar on the card, and where its eye is at first
-        self.players = [(avatar_card.Card("Player two"), tuple(self.at + BODY + (0, avatar_card.SEAT_EYE, 0)))]
+        self.players = [(avatar_card.Card("Player two", wears="pack"), tuple(self.at + BODY + (0, avatar_card.SEAT_EYE, 0)))]
         self.placements = [Placement(IDENTITY, room(), tuple(at))]
-        self.floor_part = f"{IDENTITY}/floor/membrane"
+        self.floor_part, self.cord_part = f"{IDENTITY}/floor/membrane", f"{IDENTITY}/umbilical/cord"
+        self.first_seat = (*self.players[0][1], *FACING)
+        self.plug = avatar_pack.plug_at(self.at)
 
     def seat(self, first_pose):
         """Give the moving bodies their poses -> the next free one."""
@@ -407,7 +426,8 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         first_pose += len(BODIES)
         glass = (*machines.GLASS, *machines.POINTERS)
         self.glass = {part: first_pose + k for k, part in enumerate(glass)}
-        return first_pose + len(glass)
+        self.body_pose = first_pose + len(glass)       # the avatar's own comes next (blank_map_render)
+        return self.body_pose
 
     def pose_of(self, identity):
         if not identity.startswith(IDENTITY + "/"):
@@ -418,6 +438,8 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         """Parts drawn from a mesh of their own: identity, vertices and normals about their place, the place, the material."""
         points, normals = membrane()
         yield self.floor_part, points, normals, self.at + (0, PIT, 0), SCREEN
+        skin = avatar_cord.drawn(avatar_cord.rest(self.first_seat, *self.plug)[0], self.plug[0])
+        yield self.cord_part, skin[:, :3], skin[:, 3:], self.plug[0], "elastomer"
 
     def screens(self):
         """The one picture the projector sends; the room's parts show its regions."""
@@ -485,7 +507,7 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         yield from photo.led_records(board[machines.DISPLAYS], digits, lamps)
         yield from (f"map_hidden_pose {self.glass[part]}" for part in machines.GLASS)      # dark until their law says otherwise
 
-    def records(self, folder, graph, first_vertex, controls):
+    def records(self, folder, graph, drawn, controls):
         """The level's records of the room, and in the package what they name. `controls` is every face_control line."""
         import json
 
@@ -500,15 +522,18 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
             shutil.copyfile(shaders / source, chips / name)
         receipts = {law: chip_products.install(self.products, folder, law) for law in laws.LAWS}
         site = machines.Site(glass=tuple(self.glass[part] for part in machines.GLASS), origin=tuple(self.at + (0, PIT, 0)), stands=tuple(self.at), double=self.players[0][0].body, door_poses=tuple(self.poses[b] for b in BODIES),
-                             level=machines.level_rom(graph["nodes"]), membrane=(first_vertex, len(membrane()[0])), pictures=tuple(self.pictures()), picture_size=PICTURE)
+                             level=machines.level_rom([n for n in graph["nodes"] if not n["identity"].startswith(BODY_PLACE + "/")]), membrane=(drawn[self.floor_part], len(membrane()[0])),
+                             seat=self.first_seat, plug=self.plug, jacket=(drawn[self.cord_part], avatar_cord.VERTICES),
+                             cord_boxes=tuple((self.at + low, self.at + high) for name, low, high in SOLID if name in CORD_ROUND), pictures=tuple(self.pictures()), picture_size=PICTURE)
         if idle := machines.unrun([n | {"identity": n["identity"].removeprefix(IDENTITY + "/")} for n in graph["nodes"]
-                                   if n.get("pcb_machine") and n["identity"].startswith(IDENTITY + "/")]):
+                                   if n.get("pcb_machine") and n["identity"].startswith((IDENTITY + "/", BODY_PLACE + "/"))]):
             raise ValueError("The room has chips that nothing runs: " + "; ".join(idle))
         owners = {n["pcb_machine"]["name"]: n["identity"].rpartition("/")[0] for n in graph["nodes"] if n.get("pcb_machine")}
         board = {unit.name: unit.name.replace("holodeck-", "Holodeck ").replace("-", " ") for unit in machines.UNITS}
+        board[machines.PACK] = "Avatar pack"
         owners[machines.SCREENS], board[machines.SCREENS] = f"{IDENTITY}/panel_px", "Holodeck panels"
         owners[machines.DISPLAYS], board[machines.DISPLAYS] = owners[machines.SUPERVISOR], "Holodeck displays"
-        for unit in (*machines.UNITS, machines.WALLS, machines.FACES):
+        for unit in (*machines.UNITS, machines.PACKED, machines.WALLS, machines.FACES):
             for chip in () if unit.passive else machines.circuit(unit).chips().values():
                 if chip.kind == "python":        # its program goes with the level, and runs from there
                     module = chip.source.partition(":")[0] + ".py"
@@ -533,7 +558,12 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
                     presses[f"{owners[unit.name]}/{unit.name}.button_{c.field}"] = (unit.name, c.field, 3, 1.0, 0.0, 0.0)
         for field in BUTTONS:
             presses[f"{IDENTITY}/station/holodeck-station.button_{field}"] = (machines.SUPERVISOR, STATION_FIELDS[field], 3, 1.0, 0.0, 0.0)
+        presses[f"{BODY_PLACE}/resident-avatar.{avatar_pack.COLLAR}"] = (machines.PACK, "socket_press", 3, 1.0, 0.0, 0.0)
         pressed = {line.split('"')[3]: line for line in controls}
+        collar = f"{BODY_PLACE}/resident-avatar.{avatar_pack.COLLAR}"
+        words = pressed[collar].split()
+        words[-9] = str(self.body_pose)                # it is pressed where the body has it now
+        pressed[collar] = " ".join(words)
         for identity, press in presses.items():
             found = [i for i in pressed if i == identity or i.startswith(identity.rpartition(".")[0] + ".") and i.endswith(identity.rpartition(".")[2].removeprefix("button_"))]
             if len(found) != 1:

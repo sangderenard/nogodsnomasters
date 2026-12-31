@@ -25,6 +25,7 @@ class Card:
     body: str = "human"            # BODIES
     eye_m: float = SEAT_EYE        # how high the eyes of the body as it is modelled are
     build: float = 1.0             # its width and depth beside the model's
+    wears: str = ""                # GEAR
 
     def numbers(self):
         return [self.eye_m, self.build]
@@ -36,7 +37,19 @@ def _human():
     return human_form()
 
 
+def _pack(body):
+    import avatar_pack
+
+    return avatar_pack.wear(body)
+
+
 BODIES = {"human": _human}
+GEAR = {"": lambda body: body, "pack": _pack}
+
+
+def body(card):
+    """The body a card says, with what it wears."""
+    return GEAR[card.wears](BODIES[card.body]())
 
 # observation: the eye, yaw, pitch, eye level, look and walking speed (ActorWalkObservation after its receipt and room)
 SOURCE = """

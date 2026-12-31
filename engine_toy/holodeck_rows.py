@@ -22,6 +22,8 @@ room on every side; they share their edges, `CONTROLS` control heights a side, r
 import numpy as np
 
 import display_panel_law
+import avatar_battery
+import avatar_cord
 import holodeck_double
 
 from hot_light_rows import write_row_request
@@ -399,7 +401,8 @@ def panel_constants():
 
 #: The room's mains: a breaker for each panel and a main one, on two legs of 120 V. The floor's own is as large as the most
 #: its supply passes (DRIVE_A) asks for, with its own heavier copper: on a panel's 20 A it opened under a long run at a wall,
-#: and whoever was inside walked out over a dead floor. The main carries that and the panels of the same leg. A pole's heat gathers with the square of
+#: and whoever was inside walked out over a dead floor. The main carries that and the panels of the same leg.
+#: The Avatar Charger hangs on the first leg behind the main breaker, on a fuse of its own. A pole's heat gathers with the square of
 #: what it carries over its rating (dimmer_law's thermal breaker) and opens it; ten times the rating opens it at once. A press
 #: opens a closed one, closes an open one, and sets a tripped one back, open. The legs sag with what they carry, and so does
 #: each branch's own cord.
@@ -407,11 +410,11 @@ BREAKERS = ("main", *PANELS)
 BRANCH_A, FLOOR_BRANCH_A, MAIN_A, BREAKER_S = 20.0, 70.0, 125.0, 30.0
 LEG_OHM, BRANCH_OHM, FLOOR_OHM = 0.015, 0.060, 0.0094         # 1 AWG, 12 AWG and 4 AWG copper, there and back
 BREAKERS_SOURCE = f"""
-def holodeck_breakers_row({", ".join(f"{b}_press" for b in BREAKERS)}, line_v, load_a, floor_a, bay, closed, tripped, heat, elapsed, which, rated, branches, legs):
+def holodeck_breakers_row({", ".join(f"{b}_press" for b in BREAKERS)}, line_v, load_a, floor_a, charger_a, bay, closed, tripped, heat, elapsed, which, rated, branches, legs, first_leg):
     dt = elapsed.clamp(min=0.0, max=0.1)
     pressed = {" + ".join(f"{b}_press * which[:, {k}:{k + 1}]" for k, b in enumerate(BREAKERS))}
     branch_a = (load_a + bay * floor_a) * (branches @ (closed * (1.0 - tripped)))
-    leg_a = legs @ branch_a
+    leg_a = legs @ branch_a + charger_a * first_leg * closed[0:1, :] * (1.0 - tripped[0:1, :])
     most = (leg_a[0:1, :] + leg_a[1:2, :] + (leg_a[0:1, :] - leg_a[1:2, :]).abs()) * 0.5
     amps = branches.swapaxes(0, 1) @ branch_a + most * which[:, 0:1]
     warm = (heat + dt * (amps * amps - rated * rated)).clamp(min=0.0)
@@ -430,7 +433,7 @@ def holodeck_breakers_row({", ".join(f"{b}_press" for b in BREAKERS)}, line_v, l
 
 def breakers_constants():
     return {"which": np.eye(N + 1), "rated": np.array([[MAIN_A]] + [[FLOOR_BRANCH_A if name == "floor_bay" else BRANCH_A] for name in PANELS]), "branches": np.eye(N + 1)[1:],
-            "bay": np.array([[name == "floor_bay"] for name in PANELS], float), "legs": np.array([[k % 2 == leg for k in range(N)] for leg in (0, 1)], float)}
+            "bay": np.array([[name == "floor_bay"] for name in PANELS], float), "legs": np.array([[k % 2 == leg for k in range(N)] for leg in (0, 1)], float), "first_leg": [[1.0], [0.0]]}
 
 
 #: The wall hangs on two arms a side: the upper turns by `SWEEP` as it opens, the lower follows, and the wall between
@@ -566,11 +569,13 @@ ONE, S, W = (1, 1), len(STAGES), 4 * 3 * LOOKS
 AREA = (GROUNDS, GROUNDS)
 AREA_ROWS = 2 * GROUNDS + 1        # what the filter hands over at once: the ground, what is solid, and the block's first patch
 DOUBLE_SOURCE = holodeck_double.SOURCE
+AVATAR_CORD_SOURCE, AVATAR_JACKET_SOURCE, AVATAR_BATTERY_SOURCE = avatar_cord.SOURCE, avatar_cord.JACKET_SOURCE, avatar_battery.SOURCE
+AVATAR_CHARGER_SOURCE = avatar_battery.CHARGER_SOURCE
 #: The displays and the lamps on the rack's faces, as the diagnostic bench has its own: a digit is seven fitted strokes, each
 #: shown or hidden by its pose, and a lamp is one. Every number is shown whole and is -1 while its unit has no supply, which
 #: is a blank display. The numbers are read five times a second, as a meter's are, so a reading can be read; lamps follow at once.
 #: `poses` has a row for each stroke, then one for each lamp.
-GAUGES, DIGITS, LAMPS, UNITS_LIT = 8, 3, 15, 6
+GAUGES, DIGITS, LAMPS, UNITS_LIT = 10, 3, 15, 7
 STROKES = GAUGES * DIGITS * 7
 VALUES = GAUGES + 13               # the station's two lamps show what the Supervisor's two do
 DISPLAY_VOLTS, DISPLAY_EVERY_S = 60.0, 0.2
@@ -656,11 +661,12 @@ LAWS = {   # name: (source, {input: shape}, {output: shape})
         "of_back": (len(PICTURES), N), "slots": (4, 4)},
         {"screen_next": ONE, "lamp_next": ONE, "glass_next": ONE, "drive": (N, 4), "skins": (len(PICTURES), 4)}),
     "holodeck_breakers": (BREAKERS_SOURCE, {
-        **{f"{b}_press": ONE for b in BREAKERS}, "line_v": ONE, "load_a": (N, 1), "floor_a": ONE, "bay": (N, 1), "closed": (N + 1, 1), "tripped": (N + 1, 1), "heat": (N + 1, 1),
-        "elapsed": ONE, "which": (N + 1, N + 1), "rated": (N + 1, 1), "branches": (N, N + 1), "legs": (2, N)},
+        **{f"{b}_press": ONE for b in BREAKERS}, "line_v": ONE, "load_a": (N, 1), "floor_a": ONE, "charger_a": ONE, "bay": (N, 1), "closed": (N + 1, 1), "tripped": (N + 1, 1), "heat": (N + 1, 1),
+        "elapsed": ONE, "which": (N + 1, N + 1), "rated": (N + 1, 1), "branches": (N, N + 1), "legs": (2, N), "first_leg": (2, 1)},
         {"closed_next": (N + 1, 1), "tripped_next": (N + 1, 1), "heat_next": (N + 1, 1), "branch_v": (N, 1), "room_a": ONE, "leg_volts": ONE,
          **{f"{b}_on": ONE for b in BREAKERS}}),
     "holodeck_double": holodeck_double.LAW,
+    **avatar_cord.LAWS, **avatar_battery.LAWS,
     **display_panel_law.batch(N),
 }
 

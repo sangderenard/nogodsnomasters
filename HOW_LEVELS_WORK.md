@@ -71,7 +71,7 @@ the running level.
 
 ## What it is now
 
-Nine rack units, each a board the fabricator made, each a table that runs:
+Ten rack units, each a board the fabricator made, each a table that runs:
 
 | Unit | Does | Chips |
 |---|---|---|
@@ -149,6 +149,37 @@ their buttons, with that body.
   as the renderer's second feed it held the game's own picture to one every three seconds.)
 - The place begins again at its beginning when the interior has gone off.
 - The card and the seat's place go through a compiled law on the Player machine's memory board, and out comes the body's pose.
+
+### The second trap: the cord in its head
+
+The body outside has a cord in the back of its head. Once you walk it you are held again, this time by what it hangs on.
+
+| Part | What it is | Runs |
+|---|---|---|
+| Avatar Charger | A rack unit on the room's first leg, behind the main breaker. `CHARGE A` sets how fast it fills the pack | `avatar_charger` |
+| Umbilical | A post with a breakout box, a wiring harness and a military power plug; the charger's conduits come to it over the floor | |
+| Cord | 7.5 m of trunk cable, 28 mm thick, from that plug to the skull | `avatar_cord`, `avatar_jacket` |
+| Socket | A machined ring at the base of the skull with eight contacts and a locking collar, facing backward | |
+| Pack | Fourteen LFP cells (269 Wh) and the board that manages them, on the body's back. It is what the avatar's memory card says it `wears` | `avatar_battery` |
+
+- **It holds.** The pack tells the Player machine's seat chip how taut the cord is and which way. From 6.6 m of the plug the
+  body's steps that way grow shorter, and at 7.2 m there are none left. It can still walk round the post.
+- **It feeds.** The charger carries the body first and fills the pack with what `CHARGE A` allows. That is 9 A of the room's mains
+  while it stands and up to 13 A walking, on the same breakers as the walls and the floor. Out goes the main, and the pack carries it.
+- **The body pays for moving.** 45 W standing, 160 W more for each m/s, and 60 W for its square. A full pack is 22 minutes of walking.
+  Below 6 % the steps get shorter, and at 1 % it stands where it is until somebody plugs it in.
+- **It cannot let go by itself.** The collar is behind the head, so neither its eyes nor its hands reach it. Walk the body to the
+  rack, press WALL, and the interior goes off and the wall opens: now you are in your own body. Go behind the other one and press
+  the collar. The plug falls out, and the next time you are inside you walk it as far as the pack lasts.
+- Press the collar again to plug it back in. The end has to reach: within 7.2 m of the post.
+
+**Whose cable it is.** The bench's cable simulator (`cable_bake`) finds the shape a lead rests in, and takes 40 seconds for this one. A
+cord on a walking head needs its next shape sixty times a second. So `avatar_cord` takes the bench's own energy, floor friction and
+link projection and moves the cable by them, 64 steps a turn, compiled by Turing: 1.3 ms with its skin and the pack. It starts
+from the shape the bench found, and left alone it stays within 6 cm of it. The bench's simulator itself is not changed.
+
+A button on something that moves needs two things. Its `face_control` names the pose it rides on, and whoever sends that pose is
+cabled to the desk as well as to the walker (`"moved parts"`, `poses`). Without the second it is pressed where it was built.
 
 ### The display panel
 
