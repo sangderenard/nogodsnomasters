@@ -30,20 +30,93 @@ def _socket(mesh, pin, at):
     mesh.parts.extend(parts)
 
 
-def _unit(name, label, tool, board_pins, connectors, *, watts, units=2, device=None, banks=()):
+def _fit_timing_card(mesh, name, panel_y, *, boot=False):
+    import timing_card
+
+    gate = timing_card.machine(crystal_hz=16_000_000, boot=boot)
+    parts = board_layout.board_mesh(timing_card.layout(gate), f"{mesh.identity}.{name}",
+                                    (-.120, panel_y+.006, -.200), (1, 0, 0), (0, 0, 1))
+    parts[0].attributes["pcb_machine"] = asdict(gate)
+    mesh.parts.extend(parts)
+
+
+def _fit_main_board(mesh, design, panel_y):
+    import board_from_pcb
+
+    routed = board_from_pcb.lay_out(design, design.boards[0].name)
+    if routed.unrouted:
+        raise ValueError(f"{design.name} has unrouted copper: {routed.unrouted}")
+    parts = board_layout.board_mesh(routed, f"{mesh.identity}.main", (-.150, panel_y-.022, -.240),
+                                    (1, 0, 0), (0, 0, 1))
+    parts[0].attributes["pcb_machine"] = asdict(design)
+    mesh.parts.extend(parts)
+
+
+def _fit_case_board(mesh, design, part, x, z, *, job=None, **attributes):
+    """Seat a fabricated board on printed feet fastened to its bottom pan."""
+    import board_from_pcb
+    from fasteners import fastener
+    from light_table_parts import _contact
+    from printed_parts import CASE_BRACKET_SCREW, PARTS, _circle
+
+    if job is None:
+        job = board_from_pcb.lay_out(design, design.boards[0].name)
+    if job.unrouted:
+        raise ValueError(f"{part} has unrouted copper: {job.unrouted}")
+    pan = next(p for p in mesh.parts if p.attributes.get("hull") == "bottom-pan")
+    px, py, pz = pan.position
+    hx, hy, hz = pan.half_extent_m
+    bracket = PARTS["board-bracket"]
+    inside = py + hy
+    underside = py - hy
+    deck = inside + bracket.height + .0016
+    parts = board_layout.board_mesh(job, part, (x, deck, z), (1, 0, 0), (0, 0, -1))
+    parts[0].attributes.update(pcb_machine=asdict(design), **attributes)
+    mesh.parts.extend(parts)
+    pan.attributes.update(shape="panel", keyed_axis=[0., 1., 0.], keyed_u=[1., 0., 0.],
+                          panel_corners_m=[(-hx, 0., -hz), (hx, 0., -hz), (hx, 0., hz), (-hx, 0., hz)],
+                          panel_thickness_m=2 * hy)
+    drills = pan.attributes.setdefault("panel_holes_m", [])
+    for hole in (c for c in job.design.components if c.kind == "mount-hole"):
+        bx = x + .001 * hole.at[0]
+        bz = z - .001 * hole.at[1]
+        cx = bx + .012
+        if not (px - hx < bx - .006 < cx + .006 < px + hx and abs(bz - pz) + .007 < hz):
+            raise ValueError(f"{part}.{hole.ref} does not fit on {pan.identity}")
+        foot = bracket.mesh(f"{part}.{hole.ref}.foot", (bx + .004, inside + bracket.height / 2, bz),
+                            board_mount_hole=hole.ref, case_tab_m=(cx, bz))
+        drills.append([(dx, 0., dz) for dx, dz in _circle(cx - px, bz - pz, .0011, 16)])
+        board_screw = fastener(f"{foot.identity}.board_screw", (bx, deck, bz), (0, 1, 0),
+                               thread="M3", shank_m=.005)
+        case_screw = fastener(f"{foot.identity}.case_screw", (cx, underside, bz), (0, -1, 0),
+                              **CASE_BRACKET_SCREW)
+        mesh.parts.extend((foot, board_screw, case_screw))
+        for suffix, a, b in (("board_seat", part, foot.identity), ("case_seat", pan.identity, foot.identity),
+                             ("board_fastener", foot.identity, board_screw.identity),
+                             ("case_fastener", pan.identity, case_screw.identity)):
+            mesh.lines.append(_contact(f"{foot.identity}.{suffix}", a, b))
+
+
+def _unit(name, label, tool, board_pins, connectors, *, watts, units=2, device=None, banks=(), printed_mount=False):
     mesh, (_, y), face = rack.rack_chassis(name, label, label, units=units, depth=DEPTH, rated_w=watts)
     mesh.parts.append(print_labels.decal(f"{name}.legend", label, (-.15, y, face+.002),
                                         (1, 0, 0), (0, 0, 1), .004, ink="pad-white"))
     settings = {"prototype": True, "canvas": "compute"}
-    if device is not None:
+    case_mount = printed_mount or device is not None
+    if case_mount:
         settings["device"] = device
     firmware = pcb.Chip("native", "nodus", tuple(pcb.Pin(pin, flow, TENSOR) for pin, flow in board_pins),
                         source=tool, settings=settings)
     sockets = [pcb.Connector(pin, f"native.{pin}", f"{name}.{pin}.flange", CONNECTOR)
                for pin in connectors]
     design = pcb.Machine(name, [pcb.Board("main", [firmware])], sockets)
-    mesh.parts.append(_box(f"{name}.main", (-.15, y-.025, -.275), (.15, y-.022, .08),
-                           "fr4-laminate", role="circuit-board", pcb_machine=asdict(design)))
+    if device is not None:
+        _fit_case_board(mesh, design, f"{name}.main", -.145, .105)
+    elif tool.startswith("nodus.volunteer."):
+        _fit_main_board(mesh, design, y)
+    else:
+        mesh.parts.append(_box(f"{name}.main", (-.15, y-.025, -.275), (.15, y-.022, .08),
+                               "fr4-laminate", role="circuit-board", pcb_machine=asdict(design)))
     if banks:
         for k, (title, pins) in enumerate(banks):
             row = y+.031*(1-k)
@@ -56,6 +129,13 @@ def _unit(name, label, tool, board_pins, connectors, *, watts, units=2, device=N
     else:
         for k, pin in enumerate(connectors):
             _socket(mesh,pin,(-.141+.086*k,y,-DEPTH))
+    if case_mount:
+        import timing_card
+
+        gate = timing_card.machine(crystal_hz=16_000_000, boot=True)
+        _fit_case_board(mesh, gate, f"{name}.timing", -.145, .015, job=timing_card.layout(gate))
+    else:
+        _fit_timing_card(mesh, "timing", y, boot=True)
     return mesh, design
 
 
@@ -308,7 +388,7 @@ LAB_VCR_UNITS = 2
 LAB_TV_PIXELS = (640, 360)
 
 
-def video_mixer(*, relay=False):
+def video_mixer(*, relay=False, wired_head=False):
     import lab_instrument as lab
     import server_parts
     from video_buffer import FRAME_DESCRIPTOR, buffer_board, matrix_board
@@ -325,6 +405,9 @@ def video_mixer(*, relay=False):
     )
     if relay:
         routes = (("dt_output_source", "OUTPUT", -.135, ("Slime","Aux","Off")),)
+    elif wired_head:
+        routes = (("shell_source", "SCREEN", -.157, ("Player","Studio")),
+                  ("projector_source", "PROJECTOR", -.030, ("Player","Studio","Off")))
     for key, label, x, positions in routes:
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"control_label":label,
                  "control_role":"switch","control_positions":list(positions)}
@@ -336,7 +419,7 @@ def video_mixer(*, relay=False):
             at = x+.032+(i%2)*.032
             mesh.parts.append(server_parts._label(f"{name}.{key}_{i}",position.upper(),at,cy-.009*(i//2),
                                                  face+.001,.0019))
-    matrix = matrix_board(name, relay=relay)
+    matrix = matrix_board(name, relay=relay, wired_head=wired_head)
     if relay:
         for contact, x, tags in (
             ("player_video", -.115, {"timing_slime_dvi":"in"}),
@@ -347,26 +430,29 @@ def video_mixer(*, relay=False):
             plugs[2].attributes.update(face_normal=[0,0,-1], **tags)
             mesh.parts.extend(plugs)
     else:
-        tv_dvi = cbin.dvi_d_panel(f"{name}.tv_video",(.069,cy,-DEPTH),(0,0,-1),(0,1,0))
-        tv_dvi[2].attributes.update(lab_tv_dvi="out",face_normal=[0,0,-1])
-        mesh.parts.extend(tv_dvi)
         dvi_parts = cbin.dvi_d_panel(f"{name}.projector_video",(.13,cy,-DEPTH),(0,0,-1),(0,1,0))
         dvi_parts[2].attributes.update(live_video_direction="out",face_normal=[0,0,-1])
         mesh.parts.extend(dvi_parts)
+    if not relay and not wired_head:
+        tv_dvi = cbin.dvi_d_panel(f"{name}.tv_video",(.069,cy,-DEPTH),(0,0,-1),(0,1,0))
+        tv_dvi[2].attributes.update(lab_tv_dvi="out",face_normal=[0,0,-1])
+        mesh.parts.extend(tv_dvi)
         dvi_input = cbin.dvi_d_panel(f"{name}.map_video",(.006,cy,-DEPTH),(0,0,-1),(0,1,0))
         dvi_input[2].attributes.update(map_console_dvi="in",face_normal=[0,0,-1])
         mesh.parts.extend(dvi_input)
         slime_dvi = cbin.dvi_d_panel(f"{name}.slime_video",(-.115,cy,-DEPTH),(0,0,-1),(0,1,0))
         slime_dvi[2].attributes.update(slime_dvi="in",face_normal=[0,0,-1])
         mesh.parts.extend(slime_dvi)
-    mesh.parts.append(_box(f"{name}.main",(-.145,cy-.018,-.18),(.14,cy-.015,-.065),
-                           "fr4-laminate",role="circuit-board",pcb_machine=asdict(matrix),timing_video_matrix=relay))
-    feeds = ("player","studio") if relay else ("player","studio","map","slime")
+    if wired_head:
+        server_parts.fit_rj45(mesh, name="head", label="WIRED DISPLAY", serves=False, at=(.182,cy))
+    _fit_case_board(mesh, matrix, f"{name}.main", -.145, .105, timing_video_matrix=relay)
+    feeds = ("player","studio") if relay or wired_head else ("player","studio","map","slime")
     for index, feed in enumerate(feeds):
         buffer = buffer_board(signal=FRAME_DESCRIPTOR)
-        x = -.144+.064*index
-        mesh.parts.append(_box(f"{name}.buffer_{feed}",(x,cy-.005,-.17),(x+.054,cy-.002,-.105),
-                               "fr4-laminate", role="circuit-board",pcb_machine=asdict(buffer),**({"timing_video_feed":feed} if relay else {"video_feed":feed})))
+        x = -.145 + .095 * (index % 2)
+        z = .035 - .070 * (index // 2)
+        _fit_case_board(mesh, buffer, f"{name}.buffer_{feed}", x, z,
+                         **({"timing_video_feed":feed} if relay else {"video_feed":feed}))
     return mesh
 
 

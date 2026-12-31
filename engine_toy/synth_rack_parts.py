@@ -275,7 +275,7 @@ def cv_plate_labels(controls):
     return out
 
 
-def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0), rack=True):
+def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0), rack=True, live_lcd=False):
     """Three tone generator inserts stacked tight in 2U, the top one carrying
     the column labels, and a 3x3 matrix cell packed to their right, its rows
     beside the oscillators that feed them (the oscillators' OUTPUT normalled
@@ -330,7 +330,7 @@ def triple_oscillator(*, frequencies=(110.0, 220.0, 330.0), rack=True):
     fits = []
     for (name, labels), f in zip(rows, frequencies):
         glyphs, kilo = lcd_digits.frequency_state(f)
-        cell = _prefix_cell(tone.tone_cell(name, lcd_glyphs=glyphs, lcd_k=kilo, labels=labels), name,
+        cell = _prefix_cell(tone.tone_cell(name, lcd_glyphs=glyphs, lcd_k=kilo, labels=labels, live_lcd=live_lcd), name,
                             {"frequency": float(f)})
         fits.append(modular.Fit(name, cell, name, "chassis"))
     matrix = matrix_cell(3, 3)

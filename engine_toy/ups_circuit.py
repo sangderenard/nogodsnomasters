@@ -34,8 +34,6 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
-import numpy as np
-
 import ups_chips
 import ups_parts
 
@@ -74,74 +72,88 @@ class Network:
     def size(self):
         return len(self.nodes) - 1 + len(self.extras())
 
-    def stamp(self, values: dict, omega: float):
-        """the batch of real MNA systems [2N x 2N], [2N] from the value columns (each (B,), complex where it is)."""
-        batch = len(next(iter(values.values())))
-        n = self.size()
-        A = np.zeros((batch, n, n), complex)
-        b = np.zeros((batch, n), complex)
+    def stamp_into(self, values, omega, add_matrix, add_rhs, *, imaginary=1j):
+        """Stamp the same circuit into a numerical batch or a symbolic law."""
         idx = lambda t: self.nodes.index(t) - 1                  # noqa: E731  ground is -1, dropped
         extra = {name: len(self.nodes) - 1 + k for k, name in enumerate(self.extras())}
 
         def admit(a, c, y):
             ia, ic = idx(a), idx(c)
             if ia >= 0:
-                A[:, ia, ia] += y
+                add_matrix(ia, ia, y)
             if ic >= 0:
-                A[:, ic, ic] += y
+                add_matrix(ic, ic, y)
             if ia >= 0 and ic >= 0:
-                A[:, ia, ic] -= y
-                A[:, ic, ia] -= y
+                add_matrix(ia, ic, -y)
+                add_matrix(ic, ia, -y)
         for kind, name, t in self.elements:
-            v = np.asarray(values[name], complex)
+            v = values[name]
             if kind == "R":
                 admit(t[0], t[1], 1.0 / v)
             elif kind == "Z":
                 admit(t[0], t[1], 1.0 / v)
             elif kind == "L":
-                admit(t[0], t[1], 1.0 / (1j * omega * v) if omega > 0 else 1.0 / R_ON)
+                admit(t[0], t[1], 1.0 / (imaginary * omega * v) if omega > 0 else 1.0 / R_ON)
             elif kind == "C":
-                admit(t[0], t[1], 1j * omega * v if omega > 0 else 1.0 / R_OFF)
+                admit(t[0], t[1], imaginary * omega * v if omega > 0 else 1.0 / R_OFF)
             elif kind == "S":
                 admit(t[0], t[1], v / R_ON + (1.0 - v) / R_OFF)
             elif kind == "I":
                 ia, ic = idx(t[0]), idx(t[1])
                 if ia >= 0:
-                    b[:, ia] -= v
+                    add_rhs(ia, -v)
                 if ic >= 0:
-                    b[:, ic] += v
+                    add_rhs(ic, v)
             elif kind == "V":
                 k, ia, ic = extra[name], idx(t[0]), idx(t[1])
                 for i, s in ((ia, 1.0), (ic, -1.0)):
                     if i >= 0:
-                        A[:, i, k] += s
-                        A[:, k, i] += s
-                b[:, k] = v
+                        add_matrix(i, k, s)
+                        add_matrix(k, i, s)
+                add_rhs(k, v)
             elif kind == "T":
                 k = extra[name]
                 ia, ib, ic, id_ = (idx(x) for x in t)
                 # the primary current ip (into a, out of b) is the unknown; the secondary's is -ip / n (into c)
                 for i, s in ((ia, 1.0), (ib, -1.0)):
                     if i >= 0:
-                        A[:, i, k] += s
+                        add_matrix(i, k, s)
                 for i, s in ((ic, -1.0), (id_, 1.0)):
                     if i >= 0:
-                        A[:, i, k] += s / v
+                        add_matrix(i, k, s / v)
                 # the ratio: V(c) - V(d) - n (V(a) - V(b)) = 0
                 for i, s in ((ic, 1.0), (id_, -1.0)):
                     if i >= 0:
-                        A[:, k, i] += s
+                        add_matrix(k, i, s)
                 for i, s in ((ia, -1.0), (ib, 1.0)):
                     if i >= 0:
-                        A[:, k, i] += s * v
+                        add_matrix(k, i, s * v)
             else:
                 raise ValueError(f"unknown element kind {kind!r}")
+    def stamp(self, values: dict, omega: float):
+        """the batch of real MNA systems [2N x 2N], [2N] from the value columns."""
+        import numpy as np
+
+        batch = len(next(iter(values.values())))
+        n = self.size()
+        A = np.zeros((batch, n, n), complex)
+        b = np.zeros((batch, n), complex)
+
+        def matrix(row, col, value):
+            A[:, row, col] += value
+
+        def rhs(row, value):
+            b[:, row] += value
+
+        self.stamp_into({name: np.asarray(value, complex) for name, value in values.items()}, omega, matrix, rhs)
         real_A = np.block([[A.real, -A.imag], [A.imag, A.real]])
         real_b = np.concatenate([b.real, b.imag], axis=1)
         return real_A, real_b
 
     def solve(self, values: dict, omega: float):
         """node voltages {name: (B,) complex} and extra currents {name: (B,) complex}: one batched solve."""
+        import numpy as np
+
         AT, linalg = _at()
         real_A, real_b = self.stamp(values, omega)
         x = linalg.solve(AT.get_tensor(real_A), AT.get_tensor(real_b))
@@ -153,6 +165,12 @@ class Network:
             volts[name] = z[:, k]
         currents = {name: z[:, len(self.nodes) - 1 + k] for k, name in enumerate(self.extras())}
         return volts, currents
+
+    def solve_one(self, values, omega):
+        """Scalar bench adapter for a half-cycle of one unit."""
+        volts, currents = self.solve({name: [value] for name, value in values.items()}, omega)
+        return ({name: complex(value[0]) for name, value in volts.items()},
+                {name: complex(value[0]) for name, value in currents.items()})
 
 
 # ---------------------------------------------------------------------------------------------------- the UPS
@@ -257,6 +275,8 @@ class Bank:
         self.rating_a = float(spec["protection"][1])
 
     def ocv(self, soc):
+        import numpy as np
+
         xs, ys = OCV[self.chemistry][0], OCV[self.chemistry][1]
         return np.interp(soc, xs, ys) * self.series
 
@@ -278,11 +298,12 @@ def _relays(relays):
     return {"K1": k1, "K5": k1, "K2": float(tap > 0), "K3": float(tap < 0), "K4.line": k4, "K4.inverter": feeds}
 
 
-def ac_path(bank: Bank, fields: dict):
+def ac_path(bank: Bank, fields: dict, solve=None):
     """the conditioner's linear chip: the AC network read off the mesh's components, solved at line frequency.
     Its loads draw constant power, so their impedances are iterated to the operating point inside the chip."""
     bridge = next(c for c in bank.components if c.kind == "BRIDGE")
     ratios = bank.ref["T1"].value
+    solve = solve or bank.ac.solve_one
 
     def run(chip, read, inputs):
         line_v = float(inputs.get("ac_path.line", 0.0))
@@ -298,64 +319,68 @@ def ac_path(bank: Bank, fields: dict):
         rect_w = float(read("charge_w")) + (float(read("dc_draw_a")) * bus_v if feeds_line else 0.0) + 15.0
         v_out = float(fields.get("ac_path.out_v", NOMINAL_V)) or NOMINAL_V
         v_in = float(fields.get("ac_path.filtered_v", line_v)) or max(line_v, 1.0)
+        if sw["K1"] > 0.5 and v_in <= 1.0:
+            # After K1 closes, seed the constant-power rectifier from the
+            # energized inlet instead of the discharged filter's voltage floor.
+            v_in = max(float(fields.get("ac_path.inlet_v", 0.0)), line_v, 1.0)
         sin = math.sin(math.acos(LOAD_PF))
         s_load = load_w / LOAD_PF * (LOAD_PF + 1j * sin) + 1e-9
         for _ in range(ITERATIONS):
-            load_z = v_out ** 2 / np.conj(s_load) if v_out > 1.0 else 1.0e6 + 0j
+            load_z = v_out ** 2 / s_load.conjugate() if v_out > 1.0 else 1.0e6 + 0j
             pass_z = v_in ** 2 / (pass_w + 0j) if (v_in > 1.0 and pass_w > 0.5) else 1.0e6 + 0j
             rect_z = v_in ** 2 / rect_w + 0j if sw["K1"] > 0.5 else 1.0e6 + 0j
-            values = {"line": np.array([line_v * (tripped < 0.5) + 0j]), "wiring": np.array([0.15]),
-                      "bond": np.array([0.5]), "load": np.array([load_z]), "pass_load": np.array([pass_z]),
-                      "U1.in": np.array([rect_z]), bridge.ref: np.array([inverter_v + 0j]),
-                      f"{bridge.ref}.rds": np.array([bridge.value]), f"{bridge.ref}.float": np.array([R_OFF]),
-                      "T1": np.array([ratio])}
+            values = {"line": line_v * (tripped < 0.5), "wiring": 0.15, "bond": 0.5,
+                      "load": load_z, "pass_load": pass_z, "U1.in": rect_z, bridge.ref: inverter_v,
+                      f"{bridge.ref}.rds": bridge.value, f"{bridge.ref}.float": R_OFF, "T1": ratio}
             for c in bank.components:
                 if c.kind == "F":
-                    values[c.ref] = np.array([1.0 - tripped])
+                    values[c.ref] = 1.0 - tripped
                 elif c.kind == "K" and len(c.nodes) == 2:
-                    values[c.ref] = np.array([sw.get(c.ref, 1.0)])
+                    values[c.ref] = sw.get(c.ref, 1.0)
                 elif c.kind == "K" and len(c.nodes) == 3:
-                    values[f"{c.ref}.line"] = np.array([sw["K4.line"]])
-                    values[f"{c.ref}.inverter"] = np.array([sw["K4.inverter"]])
+                    values[f"{c.ref}.line"] = sw["K4.line"]
+                    values[f"{c.ref}.inverter"] = sw["K4.inverter"]
                 elif c.kind in ("R", "L", "C") and c.side == "ac":
-                    values[c.ref] = np.array([c.value])
+                    values[c.ref] = c.value
                 elif c.kind == "MOV":
-                    values[c.ref] = np.array([R_OFF])
+                    values[c.ref] = R_OFF
                 elif c.kind == "T" and c.ref != "T1":
-                    values[c.ref] = np.array([c.value])
-            volts, currents = bank.ac.solve(values, 2 * math.pi * LINE_HZ)
-            v_out = float(np.abs(volts["out"][0]))
-            v_in = max(float(np.abs(volts["filt"][0])), 1.0)
-        line_a = float(np.abs(currents["line"][0]))
-        return {"out": v_out, "pass_through": float(np.abs(volts["inlet"][0])), "filtered_v": v_in,
+                    values[c.ref] = c.value
+            volts, currents = solve(values, 2 * math.pi * LINE_HZ)
+            v_out = abs(volts["out"])
+            v_in = max(abs(volts["filt"]), 1.0)
+        line_a = abs(currents["line"])
+        inlet_v = abs(volts["inlet"])
+        return {"out": v_out, "pass_through": inlet_v, "inlet_v": inlet_v, "filtered_v": v_in,
                 "out_v": v_out, "line_a": line_a, "load_w": load_w if v_out > 1.0 else 0.0,
-                "line_draw_w": float(np.real(volts["inlet"][0] * np.conj(currents["line"][0])))}
+                "line_draw_w": (volts["inlet"] * currents["line"].conjugate()).real}
     return run
 
 
-def dc_path(bank: Bank):
+def dc_path(bank: Bank, solve=None):
     """the inverter board's linear chip: the DC network (the pack, its leads, the bus capacitors, the charger
     feeding it, the bridge drawing from it) solved at DC. On the line the PFC carries the bridge; off it, the pack."""
     bridge = next(c for c in bank.components if c.kind == "BRIDGE")
+    solve = solve or bank.dc.solve_one
 
     def run(chip, read, inputs):
         line_ok = float(read("relays")[0]) > 0.5
         draw_a = 0.0 if line_ok else float(read("dc_draw_a"))
-        values = {"BT1.ocv": np.array([float(read("ocv")) + 0j]), "BT1.r": np.array([bank.pack_r]),
-                  f"{bridge.ref}.draw": np.array([draw_a + 0j]), "U1.out": np.array([float(read("charge_a")) + 0j])}
+        values = {"BT1.ocv": float(read("ocv")), "BT1.r": bank.pack_r,
+                  f"{bridge.ref}.draw": draw_a, "U1.out": float(read("charge_a"))}
         external = "BT2" in bank.ref
         if external:                                   # the EXT BATTERY port: [open circuit, ohms]; 0 ohms: nothing on it
             ext_v, ext_r = (float(x) for x in (inputs.get("dc_path.external") or (0.0, 0.0)))
             ext_r = ext_r if ext_r > 0.0 else 1.0e9
-            values.update({"BT2.ocv": np.array([ext_v + 0j]), "BT2.r": np.array([ext_r])})
+            values.update({"BT2.ocv": ext_v, "BT2.r": ext_r})
         for c in bank.components:
             if c.side == "dc" and c.kind in ("R", "C"):
-                values[c.ref] = np.array([c.value])
-        volts, _ = bank.dc.solve(values, 0.0)
-        bus = float(np.real(volts[bridge.nodes[0]][0]))
+                values[c.ref] = c.value
+        volts, _ = solve(values, 0.0)
+        bus = volts[bridge.nodes[0]].real
         return {"bus_v": bus,
-                "battery_a": float(np.real((volts["cells_int"][0] - volts["cells"][0]) / bank.pack_r)),
-                "external_a": float(np.real(volts["bus_int"][0]) - bus) / ext_r if external else 0.0}
+                "battery_a": ((volts["cells_int"] - volts["cells"]) / bank.pack_r).real,
+                "external_a": (volts["bus_int"].real - bus) / ext_r if external else 0.0}
     return run
 
 
@@ -363,7 +388,7 @@ class UPS:
     """PROTOTYPE runner: one UPS's boards (pcb_ups) ticked as its table would be, at pcb_ups.STEP_HZ. The python
     chips run as nodus's Python row runs them; the two linear chips are the solver above."""
 
-    def __init__(self, mesh, soc=1.0, external=None):
+    def __init__(self, mesh, soc=1.0, external=None, *, ac_solver=None, dc_solver=None):
         import pcb_ups
         import ups_chips
         self.mesh = mesh
@@ -372,12 +397,12 @@ class UPS:
         self.bank = Bank([mesh])
         self.dt = 1.0 / pcb_ups.STEP_HZ
         b = self.bank
-        ocv = float(b.ocv(np.array([soc]))[0])
+        ocv = ups_chips._ocv(soc, int(b.chemistry == "lifepo4")) * b.series
         self.fields = {"battery.soc": soc, "battery.ocv": ocv, "dc_path.bus_v": ocv, "bridge.duty": 0.8,
                        "line_sense.line_sense": NOMINAL_V, "line_sense.out_sense": NOMINAL_V,
                        "ac_path.out_v": NOMINAL_V, "ac_path.filtered_v": NOMINAL_V,
                        "mcu.relays": [1, 1, 0, 0], "led_driver.segments": [0] * ups_chips.DIGITS}
-        self.linear = {"ac_path": ac_path(b, self.fields), "dc_path": dc_path(b)}
+        self.linear = {"ac_path": ac_path(b, self.fields, ac_solver), "dc_path": dc_path(b, dc_solver)}
         # what's on the EXT BATTERY port: an object with source() -> (open circuit, ohms) and draw(amps, dt)
         # (battery_harness.ExternalString), or None
         self.external = external

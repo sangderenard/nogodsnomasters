@@ -33,9 +33,14 @@ def bench(cabled=True, analyser=True):
 
 def _dsub_mouth(doc, placement):
     """(mouth, outward axis, the panel connector's gender) of the automation port placed as `placement`."""
-    import numpy as np
     node = next(n for n in doc["nodes"] if n.get("part_role") == "automation-port"
                 and n["identity"].startswith(f"{placement}/"))
+    return _panel_mouth(node)
+
+
+def _panel_mouth(node):
+    import numpy as np
+
     a = np.asarray(node["sheet_axis"], float)                 # from the mouth into the machine
     mouth = np.asarray(node["reference_position"], float) - a * float(node["sheet_half_length_m"])
     return mouth, -a, node["connector_gender"]
@@ -44,21 +49,28 @@ def _dsub_mouth(doc, placement):
 def automation_cable(doc):
     """The automator's AUTOMATION OUT to the oscillator's automation port: a DE-9 cable (cable_factory), its
     plugs the panels' opposite genders, run down behind the stack."""
+    a, b = (next(n for n in doc["nodes"] if n.get("part_role") == "automation-port"
+                 and n["identity"].startswith(f"{placement}/")) for placement in ("automator", "osc"))
+    return [automation_link("automation_link", a, b, source="automator.automation_out", destination="osc.automation")]
+
+
+def automation_link(name, sender, receiver, *, source=None, destination=None):
+    """Mate a cable to the two fitted DE-9 sockets in their placed coordinates."""
     import numpy as np
     import cable_factory as cf
     from light_table_scene import Placement
-    a_at, a_out, a_gender = _dsub_mouth(doc, "automator")
-    b_at, b_out, b_gender = _dsub_mouth(doc, "osc")
+
+    a_at, a_out, a_gender = _panel_mouth(sender)
+    b_at, b_out, b_gender = _panel_mouth(receiver)
     other = {"male": "female", "female": "male"}
     behind = min(a_at[2], b_at[2]) - 0.08
     route = [a_at + a_out * 0.05, (a_at[0], a_at[1], behind), (b_at[0], b_at[1], behind), b_at + b_out * 0.05]
     cable = cf.build(cf.CableSpec(
-        "automation_link", cf.Conductor("automation_link", 24, "grey"),
-        (cf.End("de9-plug", tuple(a_at), tuple(a_out), "automator.automation_out", gender=other[a_gender]),
-         cf.End("de9-plug", tuple(b_at), tuple(b_out), "osc.automation", gender=other[b_gender])),
+        name, cf.Conductor(name, 24, "grey"),
+        (cf.End("de9-plug", tuple(a_at), tuple(a_out), source or sender["identity"], gender=other[a_gender]),
+         cf.End("de9-plug", tuple(b_at), tuple(b_out), destination or receiver["identity"], gender=other[b_gender])),
         route=[np.asarray(p, float) for p in route]))
-    return [Placement("automation_link", cf.Harness("automation_link", [cable]).machine("Automation link"),
-                      (0.0, 0.0, 0.0))]
+    return Placement(name, cf.Harness(name, [cable]).machine("Automation link"), (0., 0., 0.))
 
 
 SYNTH_BENCH_PARTS = {"synth-bench": bench, "synth-bench/uncabled": lambda: bench(cabled=False)}

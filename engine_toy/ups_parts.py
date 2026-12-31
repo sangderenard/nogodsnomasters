@@ -271,7 +271,7 @@ def _heatsink_bar(ident, name, x0, x1, top, z, height, fins=10):
 #  THE UPS
 # ---------------------------------------------------------------------
 def ups(model="ups-1500-vrla", *, mode="ONLINE", avr=True, colour="blue", load=0.42, battery=0.97,
-        line_v=120.0):
+        line_v=120.0, equipment_cards=False):
     """A rack UPS of `MODELS[model]`, built as set: `mode` ONLINE (always on)
     or STANDBY (emergency), `avr` its line conditioner, `colour` its
     readouts, showing `load` and `battery` (fractions) at `line_v`."""
@@ -281,16 +281,23 @@ def ups(model="ups-1500-vrla", *, mode="ONLINE", avr=True, colour="blue", load=0
     rate = ratings(model, load)
     ident = model
     units, depth = spec["units"], spec["depth"]
+    chassis_units = max(units, 2) if equipment_cards else units
+    if equipment_cards:
+        depth += .100
     m, (cx, cy), face = srp.rack_chassis(
         ident, f"UPS {spec['va']} VA ({rate['chemistry']})",
-        f"A {units}U rack UPS, {spec['va']} VA / {spec['watts']} W: {rate['chemistry']} at {spec['bus_v']:.0f} V, "
+        f"A {chassis_units}U rack UPS, {spec['va']} VA / {spec['watts']} W: {rate['chemistry']} at {spec['bus_v']:.0f} V, "
         f"{rate['nominal_wh']:.0f} Wh; a {spec['inverter']} inverter; ONLINE or STANDBY, a switchable line "
         "conditioner, big LED readouts in blue, red or green; backed and pass-through outlets on the back.",
-        units=units, depth=0.5 * depth, rated_w=25.0, supply="smps", cooling="rear" if units > 1 else "heatsink",
+        units=chassis_units, depth=0.5 * depth, rated_w=25.0, supply="smps",
+        cooling="rear" if units > 1 else "heatsink",
         full=True)
-    # a UPS is fed from the wall on its own cord: no IEC inlet, no back rocker (its POWER is on the front)
+    # The wall cord is captive. On the updated assembly the rear rocker isolates
+    # utility input, and the front POWER button still switches the backed load.
     gone = {p.identity for p in m.parts if p.part_role == "power-inlet"
-            or p.identity.endswith((".power_bezel", ".power_switch"))}
+            or (not equipment_cards and p.identity.endswith((".power_bezel", ".power_switch")))
+            or p.identity.rsplit(".", 1)[-1] in {
+                "switch_header", "switch_line", "switch_common", "switch_ground", "switch_feed"}}
     inlet_at = next(p.position for p in m.parts if p.part_role == "power-inlet")
     m.parts = [p for p in m.parts if p.identity not in gone]
     m.lines = [ln for ln in m.lines if not any(g in str(vars(ln)) for g in gone)]
@@ -305,7 +312,7 @@ def ups(model="ups-1500-vrla", *, mode="ONLINE", avr=True, colour="blue", load=0
     sx0 = supply.position[0] - supply.half_extent_m[0]
     sz1 = supply.position[2] + supply.half_extent_m[2]
     # ---- the boards behind the batteries
-    zb0, zb1 = back + 0.012, bz0 - 0.010
+    zb0, zb1 = back + (.112 if equipment_cards else .012), bz0 - .010
     span = sx0 - 0.006 - (-hx + 0.004)
     cols = {"inverter": 0.42, "charger": 0.22, "conditioner": 0.36}
     x = -hx + 0.004
@@ -449,6 +456,16 @@ def ups(model="ups-1500-vrla", *, mode="ONLINE", avr=True, colour="blue", load=0
            battery=battery, line_v=line_v)
     # ---- the back
     _back(m, ident, spec, room, inlet_at, 0.5 * depth)
+    power_board = next(part for part in m.parts if part.identity == f"{ident}.power_board")
+    power_board.attributes.pop("switch_circuit", None)
+    power_board.attributes["power_latch"] = cool.power_latch(m)
+    if equipment_cards:
+        gland = next(part for part in m.parts if part.part_role == "cable-gland")
+        x, y, z = power_board.position
+        hx, hy, hz = power_board.half_extent_m
+        circuit, conductors = cool.switch_circuit(m, x + hx, z - hz, y + hy, inlet=gland)
+        power_board.attributes["switch_circuit"] = circuit
+        m.parts.extend(conductors)
     # ---- the power harnesses between the cord, the boards and the outlets
     import ups_harness
     ups_harness.fit(m, ident, room)
@@ -458,6 +475,10 @@ def ups(model="ups-1500-vrla", *, mode="ONLINE", avr=True, colour="blue", load=0
     m.attributes = dict(getattr(m, "attributes", None) or {})
     m.attributes["ups"] = {"model": model, **{k: v for k, v in spec.items() if k != "pack"}, "pack": dict(spec["pack"]),
                            "ratings": rate, "mode": mode, "avr": bool(avr), "display_colour": colour}
+    if equipment_cards:
+        from ups_equipment import fit_cards
+
+        fit_cards(m, room)
     return m
 
 
@@ -557,7 +578,8 @@ def _back(m, ident, spec, room, inlet_at, half_depth):
     occupied = []
     for p in m.parts:
         near = p.position[2] - p.half_extent_m[2] < back + 0.03
-        if near and (p.attributes.get("back_keepout") or p.part_role in ("ground-terminal-block", "heatsink")
+        if near and (p.attributes.get("back_keepout") or p.attributes.get("power_switch") or
+                     p.identity.endswith(".power_bezel") or p.part_role in ("ground-terminal-block", "heatsink")
                      or p.identity.split(".")[-1].startswith(("ground", "fan", "heatsink"))):
             occupied.append((p.position[0] - p.half_extent_m[0] - 0.004, p.position[0] + p.half_extent_m[0] + 0.004,
                              p.position[1] - p.half_extent_m[1], p.position[1] + p.half_extent_m[1]))

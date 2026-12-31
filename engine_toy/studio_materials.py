@@ -52,6 +52,8 @@ BRIDGE = {
                     "em": "steel-plate"},
     "a36": {"studio": "metal_steel", "optical": None, "milspec": "a36", "em": "steel-plate"},
     "concrete": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
+    # a dispersed-liquid-crystal film between panes: milky with no field across it (display_panel_law says how it glows)
+    "electroreactive-film": {"studio": "fabric_muslin_white", "optical": None, "milspec": None, "em": "glass"},
     "laminated-glass": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
     "plastic": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},
     "stainless-sheet": {"studio": "metal_steel", "optical": None, "milspec": None, "em": "steel-plate"},
