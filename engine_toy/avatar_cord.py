@@ -13,6 +13,7 @@ that energy's forces and moves the cable by them, `STEPS` times a turn; left alo
 """
 import numpy as np
 
+import avatar_body
 import cable_bake
 
 STOCK = "avatar-trunk"
@@ -23,8 +24,8 @@ LENGTH, LINKS = 7.5, 60
 NODES, REST = LINKS + 1, LENGTH / LINKS
 STEPS = 64                         # a turn; each ends with one even and one odd half of the projection
 BOXES = 4                          # solid things on the floor it is kept out of
-SOCKET_UP, SOCKET_BACK = -0.09, 0.115      # m: the skull socket from between the eyes
-BODY = 0.17                        # m: how near the body's middle it may come
+SOCKET_UP, SOCKET_BACK = avatar_body.SKULL_UP - avatar_body.EYES, avatar_body.SKULL_BACK + 0.028      # m: the skull socket's mouth from between the eyes
+BODY = 0.25                        # m: how near the body's middle it may come, with a battery on its back
 KB = SPEC["ei"] / REST ** 3
 MASS = SPEC["kg_per_m"] * REST
 

@@ -250,6 +250,8 @@ BRIDGE = {
     # Fictional soft-bodied game avatar. Its visual glass remains independent
     # of the synthetic material used for damage and circulation gameplay.
     "avatar-sim-tissue": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": None},
+    # the creature workshop's person: drawn with the finish its model gives it (avatar_body.finish)
+    "avatar-hide": {"studio": "fibre_beige", "optical": None, "milspec": None, "em": None},
     "unresolved-polymer": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                            "em": None},
 }

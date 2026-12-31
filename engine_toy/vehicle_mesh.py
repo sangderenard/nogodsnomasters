@@ -518,6 +518,7 @@ _SHAPE_FIELDS = {
     "ring": ("ring_axis", "ring_outer_radius_m", "ring_inner_radius_m", "ring_thickness_m", "draw_segments"),
     "annulus": ("annulus_axis", "outer_radius_m", "inner_radius_m", "thickness_m", "draw_segments"),
     "panel": ("panel_corners_m", "panel_thickness_m", "panel_holes_m"),
+    "model-mesh": ("model_mesh",),
     "folded-sheet": ("sheet_path_m", "sheet_thickness_m", "sheet_axis", "sheet_half_length_m", "sheet_u", "sheet_v",
                      "sheet_windows_m", "sheet_bores_m"),
     "lathe": ("lathe_axis", "lathe_u", "lathe_profile_m", "lathe_segments", "lathe_phase_deg",
@@ -730,6 +731,11 @@ def _node_solid_geometry(node):
     if shape == "plate-cell":
         vertices, normals = _plate_cell_mesh(node)
         return vertices, normals
+    if shape == "model-mesh":                 # a region of a body modelled elsewhere, by its own triangles
+        import avatar_body
+
+        vertices, normals = avatar_body.triangles(node["model_mesh"])
+        return vertices + center, normals
     if (node.get("of_engine") == "agt1500-abrams-turbine"
             and str(shape).startswith("agt1500-")):
         vertices, normals = _agt1500_module_geometry(node)
