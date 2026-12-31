@@ -360,3 +360,37 @@ def test_the_stable_takes_a_creature_and_lays_it_out(tmp_path, monkeypatch):
     with pytest.raises(Exception):
         stable.add(b"not a creature", "junk")
     assert len(stable.names()) == 2
+
+
+def test_tipping_feels_like_nothing_and_then_like_everything(herd):
+    c = live.Live(herd, herd[0].body)
+    s = c.spans
+    for _ in range(80):
+        c.tick()
+    assert s["tip"][0] < .05 and s["tip"][1] < .5
+    felt = []
+    for v in np.linspace(0, 1.2, 13):
+        s["sense"][12] = v*c.tall**.5                       # only what it senses of its speed
+        herd.run("past", s)
+        felt.append((s["tip"][1], s["tip"][0]))
+    near, urgent = np.array(felt).T
+    assert (np.diff(near) > -1e-9).all() and near[-1] > 1.5 and urgent[-1] > .8 and s["tip"][2] > .7             # it says which way
+    np.testing.assert_allclose(urgent, near**4/(1+near**4), atol=1e-9)
+
+
+def test_the_off_foot_shifts_before_the_other_catches():
+    hen = live.Herd([anybody.load(STOCK["hen"][1])])
+    c = live.Live(hen, hen[0].body)
+    c.stepping.strength = 1.
+    s, seen = c.spans, []
+    for i in range(420):
+        if i == 40:
+            c.shove(.7*c.tall**.5*np.sin(.3), .7*c.tall**.5*np.cos(.3))
+        c.tick()
+        now = int(s["shift"][1]), int(s["stride"][1])
+        assert not now[0] or now[0] != now[1]              # never the same foot
+        if not seen or seen[-1] != now:
+            seen.append(now)
+    assert s["shift"][4] >= 1 and any(a for a, _ in seen), seen
+    c.stepping.shifts = 0.
+    assert c.stepping.strength == 1.

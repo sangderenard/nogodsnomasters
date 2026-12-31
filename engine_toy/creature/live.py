@@ -358,10 +358,10 @@ AWARE = {k: v.replace("__N1__", "(__N__ + 1)").replace("__RAYS__", str(aware.RAY
          .replace("__G__", str(law.GRAVITY)) for k, v in aware.KERNELS.items()}
 native.KERNELS.update(**CONTROL, **AWARE, settle=SETTLE)
 #: a tick, in order; which points are lowest is looked at, and the controller speaks, on the first of every pair
-ORDER = ("motion", *CONTROL, "see", "footing", "past", "goals", "plan", "leg", "reach", "carry", "poise", "masses", "drives", "touch", "contact", "settle", "hurt", "lead")
+ORDER = ("motion", *CONTROL, "see", "footing", "past", "goals", "goals:shift", "decide:shift", "decide", "plan:shift", "plan", "leg:shift", "reach:shift", "carry:shift", "leg", "reach", "carry", "poise", "masses", "drives", "touch", "contact", "settle", "hurt", "lead")
 #: room for every creature on the tree
 ROOM = {"pins": 72, "bodies": 28, "points": 20, "every": 40}
-PAIRED = (*CONTROL, "see", "footing", "past", "goals", "plan", "leg", "reach", "carry")
+PAIRED = (*CONTROL, "see", "footing", "past", *(k for k in ORDER if k.split(":")[0] in ("goals", "decide", "plan", "leg", "reach", "carry")))
 
 
 def spans(e):
@@ -566,8 +566,9 @@ class Live:
         self.pain = Pain(self)                         # what every joint suffers
         self.cord = False                              # a robot's: `cord` True hangs it from the base of the skull, plugged into the floor
         self.runs = {}
-        for kernel, (ids, artifact) in herd.kernels.items():
-            feeds = {ids[name]: self.spans[name] for name in native.parameters(native.source(kernel, herd.extents)) if ids[name] in artifact.buffer_order}
+        for kernel in ORDER:
+            ids, artifact = herd.kernels[kernel.split(":")[0]]
+            feeds = {ids[name]: self.spans[aware.BOUND.get(kernel, {}).get(name, name)] for name in native.parameters(native.source(kernel.split(":")[0], herd.extents)) if ids[name] in artifact.buffer_order}
             run = prepare_artifact_execution(artifact, feeds)
             if any(not np.shares_memory(run.buffers[i], v) for i, v in feeds.items()):
                 raise RuntimeError(f"{kernel}: a span was copied, not shared")
@@ -645,7 +646,7 @@ class Herd(list):
     def __init__(self, bodies, room=ROOM):
         law.turing()
         self.extents = extents(room)
-        self.kernels = native.kernels(self.extents, ORDER)
+        self.kernels = native.kernels(self.extents, tuple(dict.fromkeys(k.split(":")[0] for k in ORDER)))
         super().__init__(Live(self, b) for b in bodies)
 
     def run(self, kernel, spans):
@@ -673,6 +674,15 @@ class Herd(list):
                             *(f"-Wl,--export=creature_{k}" for k in self.kernels), *(f"-Wl,--export={a.name}" for a in chips), *map(str, files), "-o", str(out)], check=True)
             return out.read_bytes()
 
+    def bound(self):
+        """{kernel, as in ORDER: the spans it is given, in the order it takes them}."""
+        out = {}
+        for kernel in ORDER:
+            ids, artifact = self.kernels[kernel.split(":")[0]]
+            name = {i: n for n, i in ids.items()}
+            out[kernel] = [aware.BOUND.get(kernel, {}).get(name[i], name[i]) for i in artifact.buffer_order]
+        return out
+
     def chips(self):
         """{name: (the chip, what the first creature gives it)} of the laws that watch."""
         one = self[0]
@@ -692,7 +702,7 @@ class Herd(list):
         import zlib
         c, pack = self[which], lambda tables: base64.b64encode(zlib.compress(np.concatenate([np.ravel(t).astype(float) for t in tables]).tobytes(), 9)).decode()
         fresh = laid(c.body, self.extents)[0]
-        used = {n for k, (ids, artifact) in self.kernels.items() for n, i in ids.items() if i in artifact.buffer_order} | {"want", "setpoint", "sway", "stand"} | WATCHES
+        used = {n for names in self.bound().values() for n in names} | {"want", "setpoint", "sway", "stand"} | WATCHES
         first = [n for n in fresh if n in used and fresh[n].any()]
         chips = {}
         for chip, (made, _) in self.chips().items():
@@ -723,10 +733,7 @@ class Herd(list):
         from .maker import HERE
         e, text = self.extents, lambda b: base64.b64encode(b).decode()
         sizes = spans(e)
-        order = {}
-        for kernel, (ids, artifact) in self.kernels.items():
-            name = {i: n for n, i in ids.items()}
-            order[kernel] = [name[i] for i in artifact.buffer_order]
+        order = self.bound()
         fresh = [laid(c.body, e)[0] for c in self]
         pack = lambda tables: text(zlib.compress(np.concatenate([np.ravel(t).astype(float) for t in tables] or [np.zeros(0)]).tobytes(), 9))
         used = {n for names in order.values() for n in names} | {"want", "setpoint", "sway", "stand"} | WATCHES

@@ -303,6 +303,8 @@ class Window:
             # what it is (its weight) and where it holds itself from (its being), and the lever between
             a, b, reach = self.seen(being), self.seen(weight), .2*x.high
             self.pg.draw.line(page, (240, 240, 235), a, b, 2)
+            if s["tip"][0] > .02:                                       # a ring that fills as it nears tipping over
+                self.pg.draw.arc(page, (255, 209, 102) if s["tip"][0] < .5 else (255, 106, 61), (b[0]-14, b[1]-14, 28, 28), math.pi/2, math.pi/2+2*math.pi*s["tip"][0], 4)
             self.pg.draw.line(page, (90, 220, 230), a, self.seen(being+[0., reach, 0.]), 2)          # upright, as it means to be
             self.pg.draw.line(page, (240, 120, 200), a, self.seen(being+reach*s["being"][3:]), 3)     # as it is
             self.pg.draw.polygon(page, (90, 220, 230), [(a[0], a[1]-7), (a[0]+7, a[1]), (a[0], a[1]+7), (a[0]-7, a[1])])

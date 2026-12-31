@@ -159,6 +159,10 @@ All compiled with the step, so window and page run the same thing.
 - **Stepping** (`one.stepping.strength = 1`, `G`): when the weight is heading past the edge of its feet, a foot goes up, over and down
   to where the weight will be, never across to the other side, and its leg braces and damps for the landing. In twelve shoves each at
   .5 and .7 m/s it keeps the theropod and the person up longer and costs the dog and the hen some. `stepping.k` is one row a foot, for training to set.
+- **Two urges to step, overlapping**: the off foot shifts early, low and quick, and the other makes the catch before it has finished.
+  `stepping.k` and `stepping.shift` hold each one's numbers. Over six shoves the hen gains half a second by it; the theropod loses some.
+- **Tipping** (`one.spans["tip"]`): how near the weight is to going over, from its place, its speed and its footing, and how urgent that
+  feels, which rises steeply about the edge. It is the ring round the weight.
 - **Pose indifference** (`one.spans["adrift"][0] = aware.LETS`, `I`): at trouble the resting pose stops pulling, and is only taken up
   again as the ears settle. As it is it buys no time by itself.
 - **Pain** (`one.pain`, `P`): a row for the hips and each joint, a column for impact, overextension, overexertion and jerking: `now`, the `worst`, and
