@@ -269,6 +269,8 @@ def instrument_builders() -> dict:
     # every machine with controls servo'd, its automation port on its back, its back jacks and front controls on
     # boards of their own (routed once, then read back from board_layout.ROUTE_DIR)
     builders = {k: (lambda b=b: _with_boards(automation.fit(b()))) for k, b in found.items()}
+    from safe_parts import safe_machine
+    builders["acme-safe"] = safe_machine
     builders["geometry-filter-los"] = lambda: _with_boards(geometry_filter(with_los_selector=True))
     builders["tone-generator-waveform"] = lambda: _with_boards(waveform_generator())
     builders["wavetable-sd-card"] = wavetable_card
