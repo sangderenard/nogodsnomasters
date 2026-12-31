@@ -40,6 +40,8 @@ BRIDGE = {
     # first-surface aluminium mirror coating
     "aluminum_mirror": {"studio": "aluminum_mirror", "optical": "aluminum_mirror",
                         "milspec": "6061t6", "em": "aluminium"},
+    # a ruled grating's opaque film: the optical catalogue's chrome mirror
+    "chrome_mirror": {"studio": "chrome_mirror", "optical": "chrome_mirror", "milspec": None, "em": None},
     # pinhole foil: the optical catalogue's blackened steel
     "blackened_steel": {"studio": "blackened_steel", "optical": "blackened_steel", "milspec": None,
                         "em": None},
@@ -52,6 +54,8 @@ BRIDGE = {
                     "em": "steel-plate"},
     "a36": {"studio": "metal_steel", "optical": None, "milspec": "a36", "em": "steel-plate"},
     "concrete": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
+    # a dispersed-liquid-crystal film between panes: milky with no field across it (display_panel_law says how it glows)
+    "electroreactive-film": {"studio": "fabric_muslin_white", "optical": None, "milspec": None, "em": "glass"},
     "laminated-glass": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
     "plastic": {"studio": "black_matte_paint", "optical": None, "milspec": None, "em": None},
     "stainless-sheet": {"studio": "metal_steel", "optical": None, "milspec": None, "em": "steel-plate"},
@@ -90,6 +94,8 @@ BRIDGE = {
     # the CAT plant's brine pool
     "water": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": "glass"},
     "yard-subsoil": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
+    # the Dark Studio light table's sand bed (a holography sand table: optics stand in dry washed silica sand)
+    "light-table-sand": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
     "yard-paver": {"studio": "reference_gray18_matte", "optical": None, "milspec": None, "em": None},
     "rear-masonry-mortar": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
     "rear-masonry-0": {"studio": "stucco_plaster", "optical": None, "milspec": None, "em": None},
@@ -246,6 +252,8 @@ BRIDGE = {
     # Fictional soft-bodied game avatar. Its visual glass remains independent
     # of the synthetic material used for damage and circulation gameplay.
     "avatar-sim-tissue": {"studio": "marble_clear_glass", "optical": None, "milspec": None, "em": None},
+    # the creature workshop's person: drawn with the finish its model gives it (avatar_body.finish)
+    "avatar-hide": {"studio": "fibre_beige", "optical": None, "milspec": None, "em": None},
     "unresolved-polymer": {"studio": "black_gloss_paint", "optical": None, "milspec": None,
                            "em": None},
 }

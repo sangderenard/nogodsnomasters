@@ -1365,11 +1365,22 @@ def build_drivetrain_graph(engine, *, external_fuel_supply: dict | None = None) 
     exhaust = engine.exhaust_system
     intake_radius_m = max(0.003, intake.runner_diameter_mm / 2000.0)
     exhaust_radius_m = max(0.003, exhaust.primary_diameter_mm / 2000.0)
+    cam_flow = {}
+    if engine.architecture.cam_profile is not None:
+        from port_flow import AIR_DENSITY_KG_M3, CHOKE_MACH_INDEX, SPEED_OF_SOUND_M_S, engine_port_set
+
+        mass_flux = AIR_DENSITY_KG_M3 * CHOKE_MACH_INDEX * SPEED_OF_SOUND_M_S
+        cam_flow = {side: mass_flux * engine_port_set(engine, side).flow_area_m2
+                    for side in ("intake", "exhaust")}
     for e in edges:
         if e["identity"].endswith(".intake_runner"):
             e["radius"] = intake_radius_m
+            if cam_flow:
+                e["flow_capacity_kg_s"] = cam_flow["intake"]
         elif e["identity"].endswith(".exhaust_primary"):
             e["radius"] = exhaust_radius_m
+            if cam_flow:
+                e["flow_capacity_kg_s"] = cam_flow["exhaust"]
 
     # The production subunit places each cylinder's intake/exhaust port
     # at a FIXED +-0.02m either side of the cylinder center, regardless
@@ -3573,6 +3584,8 @@ class DrivetrainSolver:
     # the sim sets this -- it exists so a tool can report every massless
     # drive component in a build at once instead of one per run.
     allow_inertia_shortfalls: bool = False
+    drive_node: str | None = None
+    load_node: str | None = None
 
     STABILITY_MARGIN = 0.03   # dt * omega_n must stay under this
     SUBSTEP_CAP = 200
@@ -3643,6 +3656,21 @@ class DrivetrainSolver:
         # net_torque by iteration, so the order is part of the result.
         self._node_ids: frozenset = frozenset(n["identity"] for n in self.graph["nodes"])
         self._net_torque: dict = {n["identity"]: 0.0 for n in self.graph["nodes"]}
+        self._solve_edges = self.graph["edges"]
+        self._prescribed_shafts = ("powertrain.engine", "powertrain.crank_shaft.front")
+        if self.drive_node is not None:
+            terminals = (self.drive_node, self.load_node)
+            if any(self._inertia.get(node, 0.0) <= 0.0 for node in terminals):
+                raise ValueError("Drive and load ports must name shafts with positive inertia")
+            roots = self._shaft_roots
+            self._prescribed_shafts = (roots[self.drive_node],)
+            self._solve_edges = tuple(
+                {**edge, "a": roots[edge["a"]], "b": roots[edge["b"]]}
+                for edge in self.graph["edges"]
+                if edge["constraint"] in self.TORQUE_CARRYING_KINDS
+                and roots[edge["a"]] != roots[edge["b"]]
+            )
+            self._net_torque = dict.fromkeys(roots.values(), 0.0)
         # Every real fan/rotor node in the graph, keyed by identity, with
         # its own declared aerodynamic spec -- one shared lookup used for
         # (a) the mechanical fan's real crank-reaction drag torque, (b)
@@ -3780,8 +3808,11 @@ class DrivetrainSolver:
                 x = root[x]
             return x
 
+        hub_kinds = self.RIGID_HUB_KINDS
+        if self.drive_node is not None:
+            hub_kinds += ("direct-torque-shaft",)
         for e in self.graph["edges"]:
-            if e.get("constraint") not in self.RIGID_HUB_KINDS:
+            if e.get("constraint") not in hub_kinds:
                 continue
             a, b = e.get("a"), e.get("b")
             if a not in root or b not in root:
@@ -3794,7 +3825,8 @@ class DrivetrainSolver:
         for ident in nodes:
             group_total[find(ident)] = group_total.get(find(ident), 0.0) + own[ident]
 
-        inertia: dict[str, float] = {ident: group_total[find(ident)] for ident in nodes}
+        self._shaft_roots = {ident: find(ident) for ident in nodes}
+        inertia: dict[str, float] = {ident: group_total[sha] for ident, sha in self._shaft_roots.items()}
 
         # Anything the solver will INTEGRATE has to have an inertia --
         # it divides torque by it. That is a wider set than the
@@ -3843,7 +3875,9 @@ class DrivetrainSolver:
               starting_air_kg_s: float = 0.0,
               pneumatic_idle_assist_active: bool = False,
               pneumatic_idle_assist_port_area_m2: float = 0.0,
-              regulator_map_frac: float = 1.0) -> dict[str, float]:
+              regulator_map_frac: float = 1.0,
+              shaft_load_torque_nm: float = 0.0,
+              shaft_loads_nm: dict[str, float] | None = None) -> dict[str, float]:
         # the AC clutch coil is either energized or it isn't -- a real
         # magnetic clutch has no "half disabled" state, unlike the
         # tanh's own smooth torque saturation once it IS engaged. Same
@@ -3920,9 +3954,21 @@ class DrivetrainSolver:
                 electric_fan_on_frac = max(0.0, min(1.0, (coolant_temp_k - ELECTRIC_FAN_ON_TEMP_K) / ELECTRIC_FAN_BAND_K))
             self.omega["powertrain.cooling_fan_electric"] = electric_fan_on_frac * electric_fan_spec["rated_omega"]
 
+        prescribed = self._prescribed_shafts
+        explicit = self.drive_node is not None
+        applied_loads = {}
+        if explicit:
+            applied_loads[self._shaft_roots[self.load_node]] = shaft_load_torque_nm
+            for name, torque in (shaft_loads_nm or {}).items():
+                shaft = self._shaft_roots[name]
+                applied_loads[shaft] = applied_loads.get(shaft, 0.0) + torque
+        prescribed_load = sum(applied_loads.get(shaft, 0.0) for shaft in prescribed)
         for _ in range(substeps):
-            self.omega["powertrain.engine"] = crank_omega
-            if "powertrain.crank_shaft.front" in self.omega:
+            if explicit:
+                self.omega[prescribed[0]] = crank_omega
+            else:
+                self.omega["powertrain.engine"] = crank_omega
+            if not explicit and "powertrain.crank_shaft.front" in self.omega:
                 # rigidly keyed to the crank nose -- unlike crank_shaft.
                 # rear (only ever touched by physics-inert "torque-shaft"/
                 # "synchronized-positive-dog-clutch-bypass" edges), .front
@@ -3939,6 +3985,8 @@ class DrivetrainSolver:
             net_torque = self._net_torque
             for _k in net_torque:
                 net_torque[_k] = 0.0
+            for shaft, torque in applied_loads.items():
+                net_torque[shaft] += torque
             if "dyno_absorber" in net_torque:
                 net_torque["dyno_absorber"] -= dyno_load_torque_nm
                 if self._propeller_rated_torque_nm > 0.0:
@@ -3967,10 +4015,10 @@ class DrivetrainSolver:
                 alt_omega = self.omega.get("electrical.alternator", 0.0)
                 net_torque["electrical.alternator"] -= alternator_shaft_load_w / max(alt_omega, ALTERNATOR_TORQUE_OMEGA_FLOOR_RAD_S)
                 outputs["alternator_delivered_w"] = alternator_shaft_load_w
-            crank_reaction = 0.0
+            crank_reaction = -prescribed_load
             friction_contacts = []
 
-            for e in self.graph["edges"]:
+            for e in self._solve_edges:
                 if e["identity"] in disabled_edges:
                     continue
                 kind, a, b = e["constraint"], e["a"], e["b"]
@@ -4052,12 +4100,14 @@ class DrivetrainSolver:
                     st.last_torque_nm = t
                     net_torque[a] -= t
                     net_torque[b] += t / ratio
-                    if a == "powertrain.engine" or a == "powertrain.crank_shaft.front":
+                    if a in prescribed:
                         # see the friction-clutch-shaft branch above --
                         # crank_shaft.front is rigidly keyed to the
                         # crank (alternator/water_pump/fan belts attach
                         # here now)
                         crank_reaction += t
+                    elif explicit and b in prescribed:
+                        crank_reaction -= t / ratio
                     slack = min(1.0, abs(st.relative_angle_rad) / max(gap, 1e-9))
                     if e["identity"] == "camshaft_timing_drive":
                         outputs["cam_phase_lag_rad"] = st.relative_angle_rad
@@ -4066,7 +4116,7 @@ class DrivetrainSolver:
                         outputs["supercharger_belt_slack_frac"] = slack
 
             for identity, torque in net_torque.items():
-                if identity in ("powertrain.engine", "powertrain.crank_shaft.front"):
+                if identity in prescribed:
                     continue
                 inertia = self._inertia.get(identity, 0.0)
                 if inertia <= 0.0:
@@ -4086,11 +4136,13 @@ class DrivetrainSolver:
                 # going negative in this sim's convention
                 self.omega[identity] = self.omega[identity] + torque / inertia * sub_dt
 
-            prescribed = {"powertrain.engine", "powertrain.crank_shaft.front"}
             for e in friction_contacts:
                 a, b, kind = e["a"], e["b"], e["constraint"]
                 st = self._edge_state[e["identity"]]
-                slip = self.omega[a] - self.omega[b]
+                # A tire and roller agree at their contact patch, with
+                # opposite angular directions if their axes are aligned.
+                ratio = float(e.get("speed_ratio", 1.0)) if kind == "rolling-friction-contact" else 1.0
+                slip = self.omega[a] - self.omega[b] / ratio
                 if kind == "friction-clutch-shaft":
                     cap = max(0.0, float(e.get("max_torque_nm", 500.0)))
                     limit = cap * abs(math.tanh(
@@ -4107,12 +4159,12 @@ class DrivetrainSolver:
                              * abs(slip))
                 ia = 0.0 if a in prescribed else 1.0 / self._inertia[a]
                 ib = 0.0 if b in prescribed else 1.0 / self._inertia[b]
-                impulse, heat_j = friction_impulse(slip, limit, ia + ib, sub_dt)
+                impulse, heat_j = friction_impulse(slip, limit, ia + ib / ratio**2, sub_dt)
                 self.omega[a] -= impulse * ia
-                self.omega[b] += impulse * ib
+                self.omega[b] += impulse * ib / ratio
                 t = impulse / sub_dt
                 st.last_torque_nm = t
-                st.engaged = abs(self.omega[a] - self.omega[b]) < 1e-6
+                st.engaged = abs(self.omega[a] - self.omega[b] / ratio) < 1e-6
                 st.dissipated_heat_j += heat_j
                 friction_heat_j += heat_j
                 # A declared sink or one unambiguous touching liquid circuit
@@ -4131,7 +4183,7 @@ class DrivetrainSolver:
                 if a in prescribed:
                     crank_reaction += t
                 if b in prescribed:
-                    crank_reaction -= t
+                    crank_reaction -= t / ratio
                 if e["identity"] == "dyno_friction_clutch":
                     outputs["dyno_locked"] = st.engaged
                 elif e["identity"] == "front_to_ac_compressor_clutch":
@@ -4144,6 +4196,9 @@ class DrivetrainSolver:
             outputs["crank_reaction_torque_nm"] += crank_reaction / substeps
             outputs["dyno_absorber_omega"] = self.omega.get("dyno_absorber", 0.0)
 
+        if explicit:
+            for identity, shaft in self._shaft_roots.items():
+                self.omega[identity] = self.omega[shaft]
         outputs["friction_heat_w"] = friction_heat_j / dt
         # fluid circuits step once per outer call, not per torque substep
         # -- their own physics (thermal mass, line volume fill lag) is

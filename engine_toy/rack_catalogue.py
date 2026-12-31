@@ -23,6 +23,7 @@ import numpy as np
 
 import amplifier_parts as amp
 import dc_supply_parts as dc
+from grand_tensor_press import grand_tensor_press
 import half_width_parts as half
 import oscilloscope_parts as scope
 import raster_source_parts as raster
@@ -40,6 +41,7 @@ RACK_MACHINES = {
     "av-sampler": (lambda: half.stereo_sampler({"width": 0.5, "side": "right"}),
                    ("audio", "video", "media", "floppy", "half-rack")),
     "dc-supply": (lambda: dc.dc_supply(channels=2), ("power", "dc", "supply", "bench", "laser", "lv")),
+    "grand-tensor-press": (grand_tensor_press, ("photo", "handwheel", "tensor", "printing press")),
 }
 
 

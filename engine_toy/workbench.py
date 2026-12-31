@@ -26,6 +26,12 @@ class PanelDraft:
     machine: Machine
     moves_mm: dict
     catalogue_key: str = ""
+    internal_boards: tuple[Job, ...] = ()
+
+    @property
+    def order_layouts(self):
+        rear = (self.rear_board,) if self.rear_board is not None else ()
+        return self.front_boards + rear + self.internal_boards
 
 
 @dataclass(frozen=True)
@@ -102,7 +108,7 @@ def load_panel_draft(path: Path):
     return parse_panel_draft(json.loads(path.read_text(encoding="utf-8")))
 
 
-def parse_panel_draft(source):
+def parse_panel_draft(source, *, fabricator_order=False):
     from machines import Machine
     from studio_parts import instrument_builders
     from tone_generator_parts import tone_generator
@@ -110,7 +116,10 @@ def parse_panel_draft(source):
     if not isinstance(source,dict) or not isinstance(source.get("machine"),str):
         raise ValueError("Select the source machine for the panel draft")
     key = source["machine"]
-    if key == "tone-generator-waveform":
+    if key == "acme-safe":
+        from safe_parts import safe_machine, SLOTS
+        machine = safe_machine(installed=source.get("installed", SLOTS), enabled=source.get("enabled"))
+    elif key == "tone-generator-waveform":
         from tone_waveform_board import waveform_generator
 
         machine = waveform_generator()
@@ -128,6 +137,26 @@ def parse_panel_draft(source):
     if not isinstance(moves,dict):
         raise ValueError("Give panel offsets by fitting identity")
     draft = panel_draft(machine,k_factor=.4,return_radius_m=.0004,moves_mm=moves)
+    if fabricator_order or source.get("include_internal_boards") is True:
+        import pcb
+        from board_from_pcb import lay_out
+
+        layouts = []
+        for part in draft.machine.parts:
+            board = part.attributes.get("workbench_order_board")
+            if board is None:
+                continue
+            layout = lay_out(pcb.machine_from_record(part.attributes["pcb_machine"]), board)
+            if layout.unrouted:
+                raise ValueError(f"{layout.design.name}: {len(layout.unrouted)} connections are still unrouted")
+            layouts.append(layout)
+        draft = replace(draft, internal_boards=tuple(layouts))
+    if key == "acme-safe":
+        # the Safe's boards are its own authored layouts, ordered with its case
+        from safe_parts import layouts as safe_layouts
+        jobs = safe_layouts()
+        draft = replace(draft, internal_boards=tuple(jobs[p.attributes["safe_board"]] for p in machine.parts
+                                                     if "safe_board" in p.attributes))
     return machine.label,replace(draft,catalogue_key=key)
 
 
@@ -247,11 +276,25 @@ def put_panel_order(disk, machine, manifests):
 
     if not re.fullmatch(r"[A-Za-z0-9_-]+",machine):
         raise ValueError("Select the saved machine draft")
-    source = (disk / "workbench" / "panel-drafts" / f"{machine}.json").read_bytes()
-    label,draft = parse_panel_draft(json.loads(source))
+    draft_path = disk / "workbench" / "panel-drafts" / f"{machine}.json"
+    missing_draft = None
+    try:
+        source = draft_path.read_bytes()
+        definition = json.loads(source)
+    except FileNotFoundError as error:
+        missing_draft = error
+        definition = {"machine": machine}
+    label,draft = parse_panel_draft(definition, fabricator_order=True)
+    if missing_draft is not None and not draft.internal_boards:
+        raise missing_draft
+    if draft.internal_boards:
+        # The stored draft tells the acceptance path to replay the full order.
+        # Older stored panel-only orders still replay their original boards.
+        definition["include_internal_boards"] = True
+        source = json.dumps(definition, sort_keys=True).encode("utf-8")
     if draft.catalogue_key != machine:
         raise ValueError("The draft belongs to a different machine")
-    layouts = draft.front_boards + ((draft.rear_board,) if draft.rear_board else ())
+    layouts = draft.order_layouts
     if not layouts:
         raise ValueError("The saved draft has no panel boards")
     server = Server(manifests,FabBus())

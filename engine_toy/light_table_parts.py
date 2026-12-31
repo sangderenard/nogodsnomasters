@@ -109,6 +109,9 @@ KIT = {
     "cps_supply_current_a": (0.15, "estimate"),
     "cps_threshold_fraction": (0.6, "estimate: driver current below which the diode does not lase"),
     "nbk7_nd": (1.5168, "Schott N-BK7 n_d"),
+    "nbk7_vd": (64.17, "Schott N-BK7 Abbe number V_d"),
+    "sf5_nd": (1.67270, "Schott SF5 n_d"),
+    "sf5_vd": (32.21, "Schott SF5 Abbe number V_d"),
     "lens_edge_thickness": (1.8e-3, "estimate"),
     "mirror_liner_thickness": (0.2e-3, "estimate"),
     "hookup_wire_awg": (20, "estimate: 20 AWG hook-up wire"),
@@ -783,19 +786,26 @@ def laser_module(profile: str = "laser_532nm_green", gain: float = 1.0,
 # ---------------------------------------------------------------------
 def plano_convex(focal_length_m: float, diameter_m: float = 1.0 * INCH,
                  n_d: float = KIT["nbk7_nd"][0],
-                 edge_thickness_m: float = KIT["lens_edge_thickness"][0]) -> dict:
+                 edge_thickness_m: float = KIT["lens_edge_thickness"][0],
+                 aspheric: bool = False) -> dict:
     """A plano-convex singlet from the thin-lens lensmaker relation,
-    R = f (n - 1); the centre thickness is the edge plus the sag."""
+    R = f (n - 1); the centre thickness is the edge plus the sag.
+
+    `aspheric` turns the curved face to the hyperbola of conic constant -n^2:
+    light crossing the flat face parallel to the axis then meets at one point,
+    `focal_length_m` beyond the curved vertex, whatever its height."""
     f, d = float(focal_length_m), float(diameter_m)
     radius = f * (n_d - 1.0)
     half = 0.5 * d
     if not radius > half:
         raise ValueError("the curved face cannot cover the lens diameter at this focal length")
-    sag = radius - math.sqrt(radius * radius - half * half)
+    conic = -float(n_d) ** 2 if aspheric else 0.0
+    sag = half * half / (radius + math.sqrt(radius * radius - (1.0 + conic) * half * half))
     return {"form": "plano-convex", "glass": "N-BK7", "focal_length_m": f,
             "radius_of_curvature_m": radius, "diameter_m": d,
             "center_thickness_m": float(edge_thickness_m) + sag,
-            "edge_thickness_m": float(edge_thickness_m)}
+            "edge_thickness_m": float(edge_thickness_m),
+            **({"conic_constant": conic} if aspheric else {})}
 
 
 def lamp_housing(tube: str = "SM1L30", focal_length_m: float = 0.05,

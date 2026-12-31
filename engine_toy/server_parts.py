@@ -97,7 +97,7 @@ def fit_network_board(m, port, jack_at, *, services=(), addressed=True, address=
 
 
 def server(*, name="server", job_spooler=False, addressed=True, disk_image=None, address=None, services=(),
-           units=1, panel_display=False):
+           units=1, panel_display=False, graph_board=False):
     _ifaces, _switch, srv = network.fabricator_network(disk_image=disk_image)
     m, (cx, cy), face = srp.rack_chassis(name, "Server", "a small 1U server: boots its compressed disk image, "
                                          "answers the rack's REST rows", units=units, depth=0.19, rated_w=40.0, full=True)
@@ -173,7 +173,39 @@ def server(*, name="server", job_spooler=False, addressed=True, disk_image=None,
         pcb.check_memory(controller)
         board = next(part for part in m.parts if part.identity == f"{name}.eth0_board")
         board.attributes["pcb_machine"] = asdict(controller)
+    if graph_board:
+        fit_graph_board(m)
     return m
+
+
+def fit_graph_board(server):
+    """Fit the Graph board as a real IBM station in a REST server."""
+    from assembler_ring import mount_stack_card, stack_card
+    import board_from_pcb
+
+    design = stack_card()
+    design.name = f"{server.identity}.graph_board"
+    (board,) = design.boards
+    request = pcb.Signal("i64", 1, 1, 60., "graph request tensor handle")
+    reply = pcb.Signal("i64", 1, 1, 60., "graph reply tensor handle")
+    station = next(chip for chip in board.chips if chip.name == "station")
+    station.pins += (pcb.Pin("replies", "out", reply),)
+    board.chips.append(pcb.Chip("stream", "nodus", (pcb.Pin("ask", "out", request), pcb.Pin("reply", "in", reply)),
+                                source="tcp_byte_stream"))
+    board.traces.extend((pcb.Trace("stream.ask", ("station.requests",)),
+                         pcb.Trace("station.replies", ("stream.reply",))))
+    for connector, end in zip(design.connectors, ("in", "out"), strict=True):
+        connector.part = f"{server.identity}.stack_card.stack_{end}"
+    job = board_from_pcb.lay_out(design, board.name)
+    if job.unrouted:
+        raise ValueError(f"Graph board has unrouted copper: {job.unrouted}")
+    wrapper = next(part for part in server.parts if part.identity == f"{server.identity}.wrapper")
+    left_wall = wrapper.attributes["sheet_path_m"][-2][1]
+    if job.design.height * .001 + .008 > left_wall:
+        raise ValueError("The Graph board needs a taller REST server chassis")
+    mounted = mount_stack_card(server, job, center_height=left_wall / 2)
+    mounted[0].attributes.update(graph_board=True, pcb_machine=asdict(design))
+    mounted[0].attributes["pcb_machine"]["boards"][0]["ring_header"] = {"address": True, "data": True}
 
 
 def server_machine(mesh):

@@ -1,6 +1,15 @@
-param([string]$Label,[string]$Extra='')
-$g='C:\dev\Powershell\studio-game'; $p="$g\tools-2026-12-22\restart-all.ps1"
-Remove-Item F:\scratch\restart.txt,F:\scratch\restart.err -ErrorAction SilentlyContinue
-Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile','-File',$p,'-Label',$Label,'-Canvas',"$g\actor-house\studio-house-vine-native.canvas",'-Package','lit-plant-house','-Head','studio-house-vine-native.head.canvas' -RedirectStandardOutput F:\scratch\restart.txt -RedirectStandardError F:\scratch\restart.err
-$t=0; while($t -lt 90){Start-Sleep 2;$t+=2; if((Get-Content F:\scratch\restart.txt -Raw -ErrorAction SilentlyContinue) -match 'Gateway'){break}}
-Get-Content F:\scratch\restart.txt,F:\scratch\restart.err; "after $t s"
+param([string]$Label = 'house', [string]$Extra = '')
+
+$game = 'C:/dev/Powershell/studio-game'
+$deployment = 'C:/Users/alber/.codex/worktrees/next-lay-1227'
+$package = 'lit-go-to-house'
+$launch = @{
+    Label       = $Label
+    Canvas      = "$game/actor-house/studio-house-go-to-native.canvas"
+    Package     = $package
+    Head        = 'studio-house-go-to-native.head.canvas'
+    RuntimeRoot = "$game/$package/runtime"
+    NodusRoot   = "$deployment/nodus"
+    Profile     = $true
+}
+& "$game/tools-2026-12-22/restart-all.ps1" @launch

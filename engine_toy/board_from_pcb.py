@@ -286,11 +286,22 @@ def design(machine: pcb.Machine, board_name: str, *, title=""):
                 loose += [(c.name, x) for x in conductors(p)]
             elif p.direction == "out" and (c.name, p.name) not in read:
                 loose += [(c.name, x) for x in conductors(p)]
-    if loose:
-        size = _idc_size(len(loose) + 2)
-        ref = "J_IO"
+    # Each physical ribbon has its own two returns and at most 48 signals.
+    # Don't split a pin's lanes across connectors.
+    banks = []
+    for c in board.chips:
+        for pin in c.pins:
+            group = [(c.name, name) for name in conductors(pin) if (c.name, name) in loose]
+            if not group:
+                continue
+            if not banks or len(banks[-1]) + len(group) > max(IDCS) - 2:
+                banks.append([])
+            banks[-1].extend(group)
+    for index, bank in enumerate(banks, 1):
+        size = _idc_size(len(bank) + 2)
+        ref = "J_IO" if len(banks) == 1 else f"J_IO{index}"
         comps.append(bl.Component(ref, bl.idc(size), f"IDC {size} I/O", None, kind="header"))
-        for k, (cn, cname) in enumerate(loose):
+        for k, (cn, cname) in enumerate(bank):
             cref, cpad = pad_of[(cn, cname)]
             net(f"{cn}.{cname}", ref, k + 1)
             net(f"{cn}.{cname}", cref, cpad)

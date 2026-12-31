@@ -414,7 +414,11 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
                   (stage_x,height-.068,stage_z+stand["overhead"])),
     ]
     if camera_media:
+        import camera_link
+
         handheld = studio_camera_with_media()
+        # the removable camera reaches PLAYER CAMERA over the photo rack's Wi-Fi router
+        camera_link.wifi_adapter(handheld, (-.070, .054, .020))
         for part in handheld.parts:
             part.attributes.pop("camera_head", None)
             if part.identity == f"{handheld.identity}.body":
@@ -686,7 +690,7 @@ def basement_footprints(plan):
 
 
 def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet_panels=None,studio_front=None,
-                  rack_printer=False):
+                  rack_printer=False,cable_products=()):
     """Kitchen, living room, garage and a paired bedroom floor over the living area."""
     from garage_engine_shop import garage_engine_shop
     from game_reloader import reloader_station
@@ -838,7 +842,8 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
         basement=(
             *basement_program(entry_x,basement_x,garage_x+garage_width,HOUSE_BACK,HOUSE_FRONT,CUTAWAY_HEIGHT,
                               garage_width,lab_front=lab_face,sectioned=sectioned,sheet_panels=sheet_panels,
-                              network_players=plan.network_players,rack_printer=rack_printer),
+                              network_players=plan.network_players,rack_printer=rack_printer,cable_products=cable_products,
+                              public_player_seats=plan.public_player_seats,seated_text=plan.seated_text),
             Placement("rumpus_entry",party_wall("rumpus-entry",HOUSE_FRONT-HOUSE_BACK,CUTAWAY_HEIGHT,
                       1.76-HOUSE_BACK,open_deg=30 if sectioned else 0,finishes=white),(entry_x,0,HOUSE_BACK)),
             Placement("clinical_entry",party_wall("clinical-entry",LAB_ENTRY_WALL+2.16,CUTAWAY_HEIGHT,
@@ -934,11 +939,11 @@ def dwelling_wing(entry_x,*,garage_pose="closed",plan=None,sectioned=False,sheet
 
 
 def studio_house(*, omit=(), door_open_deg=0., cable_paths=None, technical_work=False, garage_pose="closed",
-                 plan=None,sheet_panels=None,rear_draft=None,assembler_station=False,camera_media=False):
+                 plan=None,sheet_panels=None,rear_draft=None,assembler_station=False,camera_media=False,cable_products=()):
     """Build the complete Machine Sim house from its room and site recipe."""
     return _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan,sectioned=False,
                          sheet_panels=sheet_panels,rear_draft=rear_draft,assembler_station=assembler_station,
-                         camera_media=camera_media)
+                         camera_media=camera_media,cable_products=cable_products)
 
 
 def studio_cutaway(*, omit=(), door_open_deg=78.0, cable_paths=None, technical_work=False,
@@ -948,7 +953,7 @@ def studio_cutaway(*, omit=(), door_open_deg=78.0, cable_paths=None, technical_w
 
 
 def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan,*,sectioned,sheet_panels=None,
-                  rear_draft=None,assembler_station=False,camera_media=False):
+                  rear_draft=None,assembler_station=False,camera_media=False,cable_products=()):
     omitted = set(omit)
     plan=HousePlan() if plan is None else plan
     together = not (omitted & {"equipment","photo_studio"})
@@ -1004,7 +1009,8 @@ def _studio_house(omit,door_open_deg,cable_paths,technical_work,garage_pose,plan
                                 (CUTAWAY_RIGHT+DARK_WIDTH,GRADE,DARK_BACK)))
         placed.extend(p for p in dwelling_wing(DWELLING_X,garage_pose=garage_pose,
                                               plan=plan,sectioned=sectioned,sheet_panels=sheet_panels,
-                                              studio_front=studio_front,rack_printer=assembler_station)
+                                              studio_front=studio_front,rack_printer=assembler_station,
+                                              cable_products=cable_products)
                       if p.name not in omitted)
     if stair and "equipment" not in omitted:
         placed.append(Placement("stair_portal",party_wall("stair-party-wall",CUTAWAY_DEPTH,CUTAWAY_HEIGHT,2.04,

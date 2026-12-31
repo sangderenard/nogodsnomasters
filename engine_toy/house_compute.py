@@ -30,20 +30,93 @@ def _socket(mesh, pin, at):
     mesh.parts.extend(parts)
 
 
-def _unit(name, label, tool, board_pins, connectors, *, watts, units=2, device=None, banks=()):
+def _fit_timing_card(mesh, name, panel_y, *, boot=False):
+    import timing_card
+
+    gate = timing_card.machine(crystal_hz=16_000_000, boot=boot)
+    parts = board_layout.board_mesh(timing_card.layout(gate), f"{mesh.identity}.{name}",
+                                    (-.120, panel_y+.006, -.200), (1, 0, 0), (0, 0, 1))
+    parts[0].attributes["pcb_machine"] = asdict(gate)
+    mesh.parts.extend(parts)
+
+
+def _fit_main_board(mesh, design, panel_y):
+    import board_from_pcb
+
+    routed = board_from_pcb.lay_out(design, design.boards[0].name)
+    if routed.unrouted:
+        raise ValueError(f"{design.name} has unrouted copper: {routed.unrouted}")
+    parts = board_layout.board_mesh(routed, f"{mesh.identity}.main", (-.150, panel_y-.022, -.240),
+                                    (1, 0, 0), (0, 0, 1))
+    parts[0].attributes["pcb_machine"] = asdict(design)
+    mesh.parts.extend(parts)
+
+
+def _fit_case_board(mesh, design, part, x, z, *, job=None, **attributes):
+    """Seat a fabricated board on printed feet fastened to its bottom pan."""
+    import board_from_pcb
+    from fasteners import fastener
+    from light_table_parts import _contact
+    from printed_parts import CASE_BRACKET_SCREW, PARTS, _circle
+
+    if job is None:
+        job = board_from_pcb.lay_out(design, design.boards[0].name)
+    if job.unrouted:
+        raise ValueError(f"{part} has unrouted copper: {job.unrouted}")
+    pan = next(p for p in mesh.parts if p.attributes.get("hull") == "bottom-pan")
+    px, py, pz = pan.position
+    hx, hy, hz = pan.half_extent_m
+    bracket = PARTS["board-bracket"]
+    inside = py + hy
+    underside = py - hy
+    deck = inside + bracket.height + .0016
+    parts = board_layout.board_mesh(job, part, (x, deck, z), (1, 0, 0), (0, 0, -1))
+    parts[0].attributes.update(pcb_machine=asdict(design), **attributes)
+    mesh.parts.extend(parts)
+    pan.attributes.update(shape="panel", keyed_axis=[0., 1., 0.], keyed_u=[1., 0., 0.],
+                          panel_corners_m=[(-hx, 0., -hz), (hx, 0., -hz), (hx, 0., hz), (-hx, 0., hz)],
+                          panel_thickness_m=2 * hy)
+    drills = pan.attributes.setdefault("panel_holes_m", [])
+    for hole in (c for c in job.design.components if c.kind == "mount-hole"):
+        bx = x + .001 * hole.at[0]
+        bz = z - .001 * hole.at[1]
+        cx = bx + .012
+        if not (px - hx < bx - .006 < cx + .006 < px + hx and abs(bz - pz) + .007 < hz):
+            raise ValueError(f"{part}.{hole.ref} does not fit on {pan.identity}")
+        foot = bracket.mesh(f"{part}.{hole.ref}.foot", (bx + .004, inside + bracket.height / 2, bz),
+                            board_mount_hole=hole.ref, case_tab_m=(cx, bz))
+        drills.append([(dx, 0., dz) for dx, dz in _circle(cx - px, bz - pz, .0011, 16)])
+        board_screw = fastener(f"{foot.identity}.board_screw", (bx, deck, bz), (0, 1, 0),
+                               thread="M3", shank_m=.005)
+        case_screw = fastener(f"{foot.identity}.case_screw", (cx, underside, bz), (0, -1, 0),
+                              **CASE_BRACKET_SCREW)
+        mesh.parts.extend((foot, board_screw, case_screw))
+        for suffix, a, b in (("board_seat", part, foot.identity), ("case_seat", pan.identity, foot.identity),
+                             ("board_fastener", foot.identity, board_screw.identity),
+                             ("case_fastener", pan.identity, case_screw.identity)):
+            mesh.lines.append(_contact(f"{foot.identity}.{suffix}", a, b))
+
+
+def _unit(name, label, tool, board_pins, connectors, *, watts, units=2, device=None, banks=(), printed_mount=False):
     mesh, (_, y), face = rack.rack_chassis(name, label, label, units=units, depth=DEPTH, rated_w=watts)
     mesh.parts.append(print_labels.decal(f"{name}.legend", label, (-.15, y, face+.002),
                                         (1, 0, 0), (0, 0, 1), .004, ink="pad-white"))
     settings = {"prototype": True, "canvas": "compute"}
-    if device is not None:
+    case_mount = printed_mount or device is not None
+    if case_mount:
         settings["device"] = device
     firmware = pcb.Chip("native", "nodus", tuple(pcb.Pin(pin, flow, TENSOR) for pin, flow in board_pins),
                         source=tool, settings=settings)
     sockets = [pcb.Connector(pin, f"native.{pin}", f"{name}.{pin}.flange", CONNECTOR)
                for pin in connectors]
     design = pcb.Machine(name, [pcb.Board("main", [firmware])], sockets)
-    mesh.parts.append(_box(f"{name}.main", (-.15, y-.025, -.275), (.15, y-.022, .08),
-                           "fr4-laminate", role="circuit-board", pcb_machine=asdict(design)))
+    if device is not None:
+        _fit_case_board(mesh, design, f"{name}.main", -.145, .105)
+    elif tool.startswith("nodus.volunteer."):
+        _fit_main_board(mesh, design, y)
+    else:
+        mesh.parts.append(_box(f"{name}.main", (-.15, y-.025, -.275), (.15, y-.022, .08),
+                               "fr4-laminate", role="circuit-board", pcb_machine=asdict(design)))
     if banks:
         for k, (title, pins) in enumerate(banks):
             row = y+.031*(1-k)
@@ -56,6 +129,13 @@ def _unit(name, label, tool, board_pins, connectors, *, watts, units=2, device=N
     else:
         for k, pin in enumerate(connectors):
             _socket(mesh,pin,(-.141+.086*k,y,-DEPTH))
+    if case_mount:
+        import timing_card
+
+        gate = timing_card.machine(crystal_hz=16_000_000, boot=True)
+        _fit_case_board(mesh, gate, f"{name}.timing", -.145, .015, job=timing_card.layout(gate))
+    else:
+        _fit_timing_card(mesh, "timing", y, boot=True)
     return mesh, design
 
 
@@ -67,6 +147,8 @@ PROFILE_FIELDS = (
 PHONG_UNITS = 5
 #: the SHADER switch's positions, in the order the panel chip counts them (nodus phong_board.h PhongShader)
 PHONG_SHADERS = ("Studio","Base","Cartoon","Auto")
+#: Auto followed by the renderer's fixed levels (nodus phong_board.h phong_level_steps).
+PHONG_QUALITY_POSITIONS = ("Auto", "0", "1", "2", "3", "4", "5", "6", "7")
 #: the LAYERS switch's positions, in the panel chip's order: (the position's name, the layer it turns off, by the
 #: name the raster row's own switches have; "" turns none off). nodus phong_board.h phong_layer_names is the same list.
 PHONG_LAYERS = (("All",""),("No lamps","direct"),("No shadows","shadows"),("No specular","specular"),
@@ -124,6 +206,7 @@ def phong_renderer():
         # The MARKS switch, across from it: what the cartoon shader draws its shade with (PHONG_MARKS).
         ("marks","MARKS",-.190,cy+.076,("DOT","OFF"),PHONG_MARKS),
         ("lane","FEED LANE",.190,cy+.030,("PLR","SLM"),("Player","Studio","Map","Slime")),
+        ("manual_quality","FRAME LEVEL",-.190,cy+.030,("AUTO","7"),PHONG_QUALITY_POSITIONS),
     ):
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"law_column":key,"control_label":label,
                  "control_role":"switch","control_positions":list(detents)}
@@ -206,6 +289,7 @@ def phong_renderer():
                      pcb.Pin("sample","out",TENSOR),*(pcb.Pin(key,"in",panel_signal) for key in settings)),
                      source="nodus.studio.phong.raster",settings={"canvas":"phong"})
     resolve = pcb.Chip("resolve","nodus",(pcb.Pin("linear","in",TENSOR),pcb.Pin("gpu_work","out",TENSOR),
+                       pcb.Pin("manual_quality","in",panel_signal),
                        pcb.Pin("image_2","in",image_order),pcb.Pin("image_3","in",image_order),
                        pcb.Pin("slime_video","out",FRAME_DESCRIPTOR), pcb.Pin("vcr_video","out",FRAME_DESCRIPTOR)),
                        source="nodus.studio.phong.exposure", settings={"image_inputs":{
@@ -213,10 +297,12 @@ def phong_renderer():
                            "image_3":{"contract":"background Ethernet image spool","priority":3},
                        }})
     panel = pcb.Chip("panel","nodus",(pcb.Pin("sample","in",TENSOR),
+                     pcb.Pin("manual_quality","state",panel_signal),
                      *(pcb.Pin(key,"state",panel_signal) for key in settings)),source="nodus.studio.phong.panel")
     design = pcb.Machine(name,[pcb.Board("main",[scene,shade,resolve,panel],[
         pcb.Trace("scene.context",("shade.context",)), pcb.Trace("shade.linear",("resolve.linear",)),
         pcb.Trace("shade.sample",("panel.sample",)),
+        pcb.Trace("panel.manual_quality",("resolve.manual_quality",)),
         pcb.Trace("rest.images.spool",("resolve.image_3",)),
         pcb.Trace("rest.stills.spool",("spool.order",)),
         *(pcb.Trace(f"panel.{key}",(f"shade.{key}",)) for key in settings),
@@ -302,7 +388,7 @@ LAB_VCR_UNITS = 2
 LAB_TV_PIXELS = (640, 360)
 
 
-def video_mixer(*, relay=False):
+def video_mixer(*, relay=False, wired_head=False):
     import lab_instrument as lab
     import server_parts
     from video_buffer import FRAME_DESCRIPTOR, buffer_board, matrix_board
@@ -319,6 +405,9 @@ def video_mixer(*, relay=False):
     )
     if relay:
         routes = (("dt_output_source", "OUTPUT", -.135, ("Slime","Aux","Off")),)
+    elif wired_head:
+        routes = (("shell_source", "SCREEN", -.157, ("Player","Studio")),
+                  ("projector_source", "PROJECTOR", -.030, ("Player","Studio","Off")))
     for key, label, x, positions in routes:
         attrs = {"control_pointer":f"{name}.pointer_{key}","setting":key,"control_label":label,
                  "control_role":"switch","control_positions":list(positions)}
@@ -330,7 +419,7 @@ def video_mixer(*, relay=False):
             at = x+.032+(i%2)*.032
             mesh.parts.append(server_parts._label(f"{name}.{key}_{i}",position.upper(),at,cy-.009*(i//2),
                                                  face+.001,.0019))
-    matrix = matrix_board(name, relay=relay)
+    matrix = matrix_board(name, relay=relay, wired_head=wired_head)
     if relay:
         for contact, x, tags in (
             ("player_video", -.115, {"timing_slime_dvi":"in"}),
@@ -341,26 +430,29 @@ def video_mixer(*, relay=False):
             plugs[2].attributes.update(face_normal=[0,0,-1], **tags)
             mesh.parts.extend(plugs)
     else:
-        tv_dvi = cbin.dvi_d_panel(f"{name}.tv_video",(.069,cy,-DEPTH),(0,0,-1),(0,1,0))
-        tv_dvi[2].attributes.update(lab_tv_dvi="out",face_normal=[0,0,-1])
-        mesh.parts.extend(tv_dvi)
         dvi_parts = cbin.dvi_d_panel(f"{name}.projector_video",(.13,cy,-DEPTH),(0,0,-1),(0,1,0))
         dvi_parts[2].attributes.update(live_video_direction="out",face_normal=[0,0,-1])
         mesh.parts.extend(dvi_parts)
+    if not relay and not wired_head:
+        tv_dvi = cbin.dvi_d_panel(f"{name}.tv_video",(.069,cy,-DEPTH),(0,0,-1),(0,1,0))
+        tv_dvi[2].attributes.update(lab_tv_dvi="out",face_normal=[0,0,-1])
+        mesh.parts.extend(tv_dvi)
         dvi_input = cbin.dvi_d_panel(f"{name}.map_video",(.006,cy,-DEPTH),(0,0,-1),(0,1,0))
         dvi_input[2].attributes.update(map_console_dvi="in",face_normal=[0,0,-1])
         mesh.parts.extend(dvi_input)
         slime_dvi = cbin.dvi_d_panel(f"{name}.slime_video",(-.115,cy,-DEPTH),(0,0,-1),(0,1,0))
         slime_dvi[2].attributes.update(slime_dvi="in",face_normal=[0,0,-1])
         mesh.parts.extend(slime_dvi)
-    mesh.parts.append(_box(f"{name}.main",(-.145,cy-.018,-.18),(.14,cy-.015,-.065),
-                           "fr4-laminate",role="circuit-board",pcb_machine=asdict(matrix),timing_video_matrix=relay))
-    feeds = ("player","studio") if relay else ("player","studio","map","slime")
+    if wired_head:
+        server_parts.fit_rj45(mesh, name="head", label="WIRED DISPLAY", serves=False, at=(.182,cy))
+    _fit_case_board(mesh, matrix, f"{name}.main", -.145, .105, timing_video_matrix=relay)
+    feeds = ("player","studio") if relay or wired_head else ("player","studio","map","slime")
     for index, feed in enumerate(feeds):
         buffer = buffer_board(signal=FRAME_DESCRIPTOR)
-        x = -.144+.064*index
-        mesh.parts.append(_box(f"{name}.buffer_{feed}",(x,cy-.005,-.17),(x+.054,cy-.002,-.105),
-                               "fr4-laminate", role="circuit-board",pcb_machine=asdict(buffer),**({"timing_video_feed":feed} if relay else {"video_feed":feed})))
+        x = -.145 + .095 * (index % 2)
+        z = .035 - .070 * (index // 2)
+        _fit_case_board(mesh, buffer, f"{name}.buffer_{feed}", x, z,
+                         **({"timing_video_feed":feed} if relay else {"video_feed":feed}))
     return mesh
 
 
@@ -638,20 +730,46 @@ def _rack_fiber_cords(doc, fifos, *, identity, title, contract, skip=None):
     return Placement(identity, harness, (0.,0.,0.))
 
 
-def compute_rack(gpu_count=3, *, power_drop=None):
+def cable_kernel_unit(products):
+    """Fit retained cable projection products to a powered 1U worker."""
+    from pathlib import Path
+    import led_parts
+    jobs = [str(Path(product).resolve()) for product in products]
+    if not jobs or len(jobs) != len(set(jobs)):
+        raise ValueError("The cable worker needs distinct retained row products")
+    pins = (("work", "in"), ("completed", "out"))
+    unit, design = _unit("cable-kernel", "LINE DROOP", "nodus.law.worker",
+                         pins, ("work", "completed"), watts=12., units=1)
+    board = next(part for part in unit.parts if part.attributes.get("pcb_machine"))
+    chip = design.boards[0].chips[0]
+    chip.settings["cable_products"] = jobs
+    board.attributes["pcb_machine"] = asdict(design)
+    for i, color in enumerate(("green",)*8 + ("amber",)*3 + ("red",)):
+        lamp = led_parts.led(unit.identity, f"load_{i:02}", -.10 + .018*i,
+                             .019, DEPTH, color, {"column": "batch_load", "threshold": (i+1)/12})
+        lamp.attributes["cable_meter_segment"] = i
+        unit.parts.append(lamp)
+    return unit, design
+
+
+def compute_rack(gpu_count=3, *, power_drop=None, cable_products=()):
     if not 0 <= gpu_count <= 6:
         raise ValueError("The library panel has six GPU fiber pairs")
     worker_pins = (("work", "in"), ("completed", "out"))
     cpu_pins = tuple((f"cpu_{i}_{pin}", flow)
-                     for i in range(6) for pin, flow in (("work", "out"), ("completed", "in")))
+                     for i in range(5 if cable_products else 6)
+                     for pin, flow in (("work", "out"), ("completed", "in")))
     gpu_pins = tuple((f"gpu_{i}_{pin}", flow)
                      for i in range(6) for pin, flow in (("work", "out"), ("completed", "in")))
     order_pins = tuple((f"order_{i}", "in") for i in range(12))
+    law_pins = (("law_0_work", "out"), ("law_0_completed", "in")) if cable_products else ()
     banks = tuple((title, tuple(pin for pin, _ in pins)) for title, pins in
-                  (("CPU", cpu_pins), ("GPU", gpu_pins), ("ORDERS", order_pins)))
+                  (("CPU / LAW" if law_pins else "CPU", cpu_pins + law_pins),
+                   ("GPU", gpu_pins), ("ORDERS", order_pins))
+                  if pins)
     connectors = tuple(pin for _, pins in banks for pin in pins)
     library, library_board = _unit("tensor_library", "STATE TENSOR LIBRARY", "nodus.volunteer.library",
-        (("control", "in"), ("payload", "in"), ("result", "out"), *cpu_pins, *gpu_pins, *order_pins),
+        (("control", "in"), ("payload", "in"), ("result", "out"), *cpu_pins, *gpu_pins, *order_pins, *law_pins),
         connectors, watts=65., units=3, banks=banks)
     cpu, cpu_board = _unit("cpu_worker", "CPU WORKER", "nodus.volunteer.work.cpu",
         worker_pins, ("work", "completed"), watts=240.)
@@ -668,6 +786,9 @@ def compute_rack(gpu_count=3, *, power_drop=None):
     hdr, hdr_board = hdr_processor()
     monitors, monitor_boards = hdr_monitors()
     workers = [("cpu_0",cpu_board), *((f"gpu_{i}", board) for i, (_, board) in enumerate(gpus))]
+    cable = cable_kernel_unit(cable_products) if cable_products else None
+    if cable:
+        workers.append(("law_0", cable[1]))
     fibers = [pcb.Cable("phong-renderer.gpu_work", "tensor_library.order_0", slots=4),
               pcb.Cable("light.ray_work", "tensor_library.order_2", slots=4),
               pcb.Cable("hdr.accumulator", "linear-monitor.image", slots=2),
@@ -688,8 +809,9 @@ def compute_rack(gpu_count=3, *, power_drop=None):
 
     return crt_bench.racked_bench(
         "house-compute-rack", "Laboratory compute rack", "Addressed tensor state and native job workers.",
-        5+LAB_TV_UNITS+LAB_VCR_UNITS+LIGHT_UNITS+PHONG_UNITS+MATERIAL_LIBRARY_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count,
+        5+LAB_TV_UNITS+LAB_VCR_UNITS+LIGHT_UNITS+PHONG_UNITS+MATERIAL_LIBRARY_UNITS+VIDEO_MIXER_UNITS+light_controls.UNITS+HDR_UNITS+2*HDR_MONITOR_UNITS+4*gpu_count+bool(cable),
         [[(board.name, gpu)] for gpu, board in gpus] +
+        ([[("cable-kernel", cable[0])]] if cable else []) +
         [[("cpu_worker", cpu)], [("tensor_library", library)], [("phong-renderer",phong)],
          [("material-library",materials)], [("video-mixer",mixer)],
          [("lab-tv",tv)], [("lab-vcr",vcr)],
@@ -775,7 +897,10 @@ def installed_compute(graph):
     if vcr_video:
         vcr_video["board"], = (node["identity"] for node in graph["nodes"]
                                if node.get("pcb_machine", {}).get("name") == "lab-vcr")
+    meter = sorted((node["cable_meter_segment"], node["identity"]) for node in graph["nodes"]
+                   if "cable_meter_segment" in node)
     return {"identity": rack, "boards": boards, "links": links, "slime":slime,
+            "cable_meter": [identity for _, identity in meter],
             "video_matrix": {"board":matrix,"buffers":video_buffers,"map_video":map_video,"slime_video":slime_video,"tv_video":tv_video,"vcr_video":vcr_video} if matrix else None,
             "light_panel": panel,
             "light": {**light["light_ethernet"],

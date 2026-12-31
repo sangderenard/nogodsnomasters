@@ -40,6 +40,16 @@ def studio_camera_head(*, sync_channel=None, shoe_flash=None):
                          "control_label":"Look through Studio Camera"}),
         server_parts._label(f"{name}.view_label","VIEW",.052,.008,.0545,.004),
     ]
+    sampling_controls = (
+        ("direct_mis", "MIS", -.046),
+        ("manifold_nee", "MANIFOLD", -.016),
+    )
+    for setting, label, x in sampling_controls:
+        camera.parts.append(lab.push_button(name, setting, x, .025, .054,
+            {"setting": setting, "law_column": setting, "control_role": "button",
+             "control_label": label}))
+        camera.parts.append(server_parts._label(
+            f"{name}.{setting}_label", label, x, .008, .0545, .003))
     foot_x, foot_y, foot_z = SHOE_FOOT
     shoe_height = .054
     shoe = _box(f"{name}.shoe", (-foot_x-.002, .052, -foot_z), (foot_x+.002, shoe_height, foot_z),
@@ -63,20 +73,79 @@ def studio_camera_head(*, sync_channel=None, shoe_flash=None):
         camera.lines.extend(accessory.lines)
         mount = "transmitter" if shoe_flash is None else "flash"
         camera.lines.append(_contact(f"{name}.{mount}_mount", shoe.identity, accessory.identity + ".foot"))
+    design = camera_head_circuit(name, sampling_controls, f"{name}.pose", "lc-duplex")
+    camera.parts.append(_box(f"{name}.head",(-.069,-.033,-.036),(.069,-.030,.038),"fr4-laminate",
+                             role="circuit-board",pcb_machine=asdict(design),camera_head=f"{name}.front_glass"))
+    fiber_port(camera,"pose",(-.053,-.022,.054),(0.,0.,1.),"studio_camera_pose")
+    return camera
+
+
+def camera_head_circuit(name, sampling_controls, pose_part, pose_kind):
+    """The head's board: the native camera chip, its pose and photo pins on the head's link connector, its
+    view and sampling buttons. Every Studio camera head carries this one circuit."""
+    from blueprint_machine import FIBER
+    import pcb
+
     photo_taken = pcb.Signal("i64", 2, 1, 60., "PhotoTaken: shutter ticket and image tensor handle")
     pins = (pcb.Pin("pose", "out", FIBER),
             pcb.Pin("view", "in", pcb.Signal("i64", 1, 1, 60., "view pushbutton")),
             pcb.Pin("photo_order", "in", pcb.TENSOR_HANDLE),
             pcb.Pin("shutter", "out", pcb.TENSOR_HANDLE),
             pcb.Pin("image", "in", photo_taken),
-            pcb.Pin("photo_taken", "out", photo_taken))
+            pcb.Pin("photo_taken", "out", photo_taken),
+            *(pcb.Pin(setting, "in", pcb.Signal("i32", 1, 1, 60., label))
+              for setting, label, _ in sampling_controls))
     chip = pcb.Chip("native","nodus",pins,source="nodus.studio.camera.head",settings={"prototype":True})
-    design = pcb.Machine(name,[pcb.Board("head",[chip],rules="fine")],
-                         [pcb.Connector("pose","native.pose",f"{name}.pose","lc-duplex"),
-                          pcb.Connector("view","native.view",f"{name}.button_finder","panel-control")])
-    camera.parts.append(_box(f"{name}.head",(-.069,-.033,-.036),(.069,-.030,.038),"fr4-laminate",
-                             role="circuit-board",pcb_machine=asdict(design),camera_head=f"{name}.front_glass"))
-    fiber_port(camera,"pose",(-.053,-.022,.054),(0.,0.,1.),"studio_camera_pose")
+    return pcb.Machine(name,[pcb.Board("head",[chip],rules="fine")],
+                       [pcb.Connector("pose","native.pose",pose_part,pose_kind),
+                        pcb.Connector("view","native.view",f"{name}.button_finder","panel-control"),
+                        *(pcb.Connector(setting, f"native.{setting}", f"{name}.button_{setting}", "panel-control")
+                          for setting, _, _ in sampling_controls)])
+
+
+#: the broadcast head's sampling buttons on its rear operator panel: (setting, label, x)
+BROADCAST_SAMPLING = (("direct_mis", "MIS", -.036), ("manifold_nee", "MANIFOLD", -.006))
+
+
+def broadcast_camera_head(name="broadcast-camera"):
+    """A studio box camera on the house's fibre: a tall body, a 7-inch studio viewfinder on top, a box lens
+    housing in front (its glass is the installed Studio lens; this is its housing), and the SMPTE 304M male
+    receptacle low on the rear panel that its SMPTE 311M cable plugs into. One circuit with the tripod head."""
+    from dataclasses import asdict
+    import lab_instrument as lab
+    import server_parts
+    from room_parts import _box
+
+    camera = optics._machine(name, "Broadcast camera",
+                             "Studio box camera on SMPTE hybrid fibre: body, viewfinder, box lens housing.")
+    camera.parts += [
+        _box(f"{name}.body", (-.066,-.120,-.030), (.066,.100,.300), "black_anodize"),
+        _box(f"{name}.rear_panel", (-.062,-.116,.300), (.062,.096,.308), "black_matte_paint"),
+        _box(f"{name}.viewfinder", (-.105,.108,.020), (.105,.250,.150), "black_matte_paint", role="viewfinder"),
+        _box(f"{name}.viewfinder_screen", (-.090,.122,.150), (.090,.236,.152), "display-screen"),
+        _box(f"{name}.viewfinder_yoke", (-.020,.100,.060), (.020,.108,.110), "black_anodize"),
+        _box(f"{name}.lens_housing", (-.110,-.125,-.400), (.110,.105,-.030), "black_matte_paint",
+             role="camera-lens"),
+        _box(f"{name}.lens_hood", (-.118,-.133,-.440), (.118,.113,-.400), "black_matte_paint"),
+        _box(f"{name}.carry_handle", (-.015,.250,.060), (.015,.270,.140), "black_anodize"),
+        cbin._lathe(f"{name}.front_glass", (0.,-.010,-.401), (0.,0.,-1.),
+                    [(0.,.070),(.004,.066),(.008,0.)], "clear-glass", role="camera-pupil", segments=96),
+        lab.push_button(name, "finder", .040, .060, .308,
+                        {"setting":"view","law_column":"view","control_role":"button",
+                         "control_label":"Look through Broadcast Camera"}),
+        server_parts._label(f"{name}.view_label", "VIEW", .040, .043, .3085, .004),
+    ]
+    for setting, label, x in BROADCAST_SAMPLING:
+        camera.parts.append(lab.push_button(name, setting, x, .060, .308,
+            {"setting": setting, "law_column": setting, "control_role": "button", "control_label": label}))
+        camera.parts.append(server_parts._label(f"{name}.{setting}_label", label, x, .043, .3085, .003))
+    receptacle = cbin.smpte_304m_receptacle(f"{name}.smpte", (.030,-.085,.308), (0.,0.,1.), (0.,1.,0.),
+                                            gender="male")
+    receptacle[0].attributes.update(smpte_face="camera", face_normal=[0.,0.,1.])
+    camera.parts += receptacle
+    design = camera_head_circuit(name, BROADCAST_SAMPLING, f"{name}.smpte", "smpte-304m")
+    camera.parts.append(_box(f"{name}.head", (-.060,-.110,.280), (.060,.090,.284), "fr4-laminate",
+                             role="circuit-board", pcb_machine=asdict(design), camera_head=f"{name}.front_glass"))
     return camera
 from modular_assembly import AssembledMachine
 from room_parts import _box, hung_door, stud_wall
@@ -238,15 +307,39 @@ def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, we
     if east_wall:
         shell.parts.append(_box("dark-studio-shell.east",(DARK_WIDTH,0,DARK_BACK),
                                 (DARK_WIDTH+.110,height,DARK_FRONT),"darkroom-felt"))
+    import light_table_breadboard as sand_board
+    import light_table_rails as rails
+    # The sand-well breadboard (2.40 x 1.20 m, a 1.20 x 0.60 m well of light-table sand in
+    # the middle) on the felt. Rails bolt only to the tapped border: two 1.4 m rails along x
+    # at z = 2.20 and 1.30. A 1.0 m rail spans the well on carriers of both, one at the
+    # laser and one at the sensor, and each carries the instrument over the sand on the
+    # beam line z = 1.65.
+    board = Placement("breadboard", sand_board.sand_well_breadboard(), (2.44,1.219,1.75))
+    deck_y = 1.219 + next(p for p in board.machine.parts if "breadboard" in p.attributes).attributes["breadboard"]["deck_y_m"]
+    front = rails.rail_on_table("front_rail", rails.table_rail(1.40), board, (0,18), along="x")
+    back = rails.rail_on_table("back_rail", rails.table_rail(1.40), board, (0,-18), along="x")
+    rail_set, mounts = [front, back], {}
+    for tag, x in (("laser", 1.88), ("sensor", 3.015)):
+        ends = [rails.carrier_on_rail(f"{tag}_{side}_carrier", rails.bound_carrier(1.40, x-2.44), rail)
+                for side, rail in (("front", front), ("back", back))]
+        span = rails.rail_on_carriers(f"{tag}_span", rails.table_rail(1.00), ends,
+                                      carried_by=f"{tag}_front_carrier")
+        # the span runs along -z, so the beam line 0.10 m north of its centre is station +0.10
+        mounts[tag] = rails.carrier_on_rail(f"{tag}_carrier", rails.bound_carrier(1.00, 1.75-1.65), span)
+        rail_set += [*ends, span, mounts[tag]]
     bench = [
         Placement("product_stage", product_stage(optics_table=True), (2.44,0,1.75)),
-        Placement("supply", optics.bench_supply(), (1.56,1.219,1.40)),
-        Placement("laser", optics.laser_module(profile="laser_532nm_green"), (1.88,1.31,1.65),yaw(math.pi/2)),
-        Placement("post", optics.optical_block(.13,.091,.13), (1.88,1.219,1.65)),
-        Placement("sensor", optics.sensor_card(sensor_height_m=.097), (3.02,1.219,1.65),yaw(math.pi/2)),
+        # the table's overhead view: a Wi-Fi digital camera on a ceiling bracket over the stage
+        Placement("overhead_camera", __import__("camera_link").overhead_camera(), (2.44,height,1.75)),
+        Placement("supply", optics.bench_supply(), (1.56,deck_y,1.40)),
+        board, *rail_set,
+        rails.mount_on_carrier("post", optics.optical_block(.13,.091,.13), mounts["laser"]),
+        rails.mount_on_carrier("laser", optics.laser_module(profile="laser_532nm_green"), mounts["laser"],
+                    yaw(math.pi/2), lift_m=.091),
+        rails.mount_on_carrier("sensor", optics.sensor_card(sensor_height_m=.097), mounts["sensor"], yaw(math.pi/2)),
     ]
     wires = [Wire(pole,f"supply/light_table.supply.case.jack_{pole}",f"laser/light_table.laser.back_plate.contact_{pole}",
-                  f"laser_drive_{pole}",lay_y_m=1.23) for pole in ("positive","negative")]
+                  f"laser_drive_{pole}",lay_y_m=deck_y+.01) for pole in ("positive","negative")]
     optics_bench = compose(bench,wires)
     optics_bench.update(identity="optics-bench",label="Optics bench",automation=False)
     stand = optics._machine("patch-stand","Optics patch stand","Floor mount for the signal riser patch panel.")

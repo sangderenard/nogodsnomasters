@@ -1,6 +1,5 @@
-map_joystick_reader "Service cabinet/Joystick Reader" "Service cabinet/Game I/O"
-map_av_dish "Service cabinet/AV"
 map_blueprint "Service cabinet/Geometry"
+map_object_store "Service cabinet/Objects" "nodus.studio.interior_design" "objects"
 map_view_rack "Service cabinet/Player Camera" "Service cabinet/Geometry Filter"
 map_compute_rack "Service cabinet/Render rack"
 map_compute_board "Service cabinet/Render rack/Worker" "nodus.volunteer.work"

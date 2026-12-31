@@ -73,8 +73,14 @@ class HousePlan:
     chicken_count: int = 4
     # The network players in the lab's avatar rack (1 to 5) whose rear rockers start ON; the others start OFF.
     network_players: tuple = (1,)
+    public_player_seats: int = 0
+    seated_text: bool = False
 
     def __post_init__(self):
+        if type(self.public_player_seats) is not int or not 0 <= self.public_player_seats <= 255:
+            raise ValueError("Public seats must fit the Player machine's eight switches")
+        if type(self.seated_text) is not bool:
+            raise ValueError("Seated text must be enabled or disabled")
         if type(self.chicken_count) is not int or self.chicken_count < 1:
             raise ValueError("chicken_count must be a positive integer")
         if self.chicken_free_roam and not self.chicken_coop:

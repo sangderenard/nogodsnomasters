@@ -127,6 +127,54 @@ def studio_lamps(nodes):
     return lamps
 
 
+def studio_lasers(nodes):
+    """Each placed laser's beam, from its emitting face's own declaration: its light group, the room it stands in, its
+    named profile and gain, and where the beam leaves, which way, how wide."""
+    return [{"group": node["identity"].rpartition("/")[0], "room": node["identity"].partition("/")[0],
+             "profile": beam["profile"], "gain": beam["gain"], "face_m": beam["face_center_m"],
+             "direction": beam["direction"], "diameter_m": beam["beam_diameter_m"]}
+            for node in nodes if (beam := node.get("emitter")) and beam.get("coherent")]
+
+
+def optical_media(nodes):
+    """{material: catalogue glass} of the drawn parts whose material is a glass with a known dispersion: the light bake
+    marches the light through them (spectral-analyzer docs/VOLUME_MARCH.md)."""
+    from studio_materials import transport_row
+
+    media = {}
+    for material in {node["material"] for node in nodes if node.get("material") and not node.get("drawn_by")}:
+        try:
+            glass = transport_row(material)["glass"]
+        except KeyError:        # a material with physics but no look
+            continue
+        if glass:
+            media[material] = glass
+    return media
+
+
+def player_seat_boards(nodes):
+    """Read the fitted switch positions through the controller's declared PCB contacts."""
+    from pcb import placed_panel_controls
+
+    boards = {node["identity"]: {"board": node["identity"]} for node in nodes.values()
+              if node.get("game_io_ai_board") and "player_seats" in node}
+    if not boards:
+        return []
+    pins = {"reserved_seats": "reserved", "public_seats": "public"}
+    for part, binding in placed_panel_controls(nodes.values(), orphaned=[]).items():
+        board = boards.get(binding["placement"])
+        bank = pins.get(binding["pin"])
+        if board is None or bank is None:
+            continue
+        bits = nodes[part].get("control_bits", ())
+        if bank in board or len(bits) != 8 or any(type(bit) is not int or bit not in (0, 1) for bit in bits):
+            raise ValueError(f"Invalid player seat switch bank at {part}")
+        board[bank] = sum(bit << index for index, bit in enumerate(bits))
+    if any(set(board) != {"board", "reserved", "public"} for board in boards.values()):
+        raise ValueError("Each player board needs its two fitted seat switch banks")
+    return list(boards.values())
+
+
 def _face_controls(nodes, meshes, *, board_controls=None):
     from pcb import placed_panel_controls
     from src.compiler.abstract_ui_machine_page import machine_region_interaction
@@ -164,7 +212,8 @@ def _face_controls(nodes, meshes, *, board_controls=None):
             continue
         identity = node["identity"]
         owner = identity.rpartition("/")[0]
-        face = faces.get(owner)
+        # A control that is not on its machine's panel says so, and faces the way its own box does.
+        face = None if node.get("own_face") else faces.get(owner)
         if face:
             axes, origin, half = face
         else:
@@ -193,7 +242,7 @@ def _face_controls(nodes, meshes, *, board_controls=None):
         control["interaction"] = machine_region_interaction(control,owner)
         for key in ("map_control", "blueprint_control", "light_control", "geometry_control", "phong_control",
                     "hdr_control", "clock_control", "divider_control", "joystick_control", "game_control",
-                    "photo_rack_control", "creature_view_control"):
+                    "photo_rack_control", "creature_view_control", "ups_control"):
             if key in node:
                 control.update(machine=key.removesuffix("_control"), action=node[key])
         if node.get("power_switch"):
@@ -446,6 +495,7 @@ def cable_grip(node):
 
 def _inventory_parts(nodes):
     """Service targets from the rack mounts, fasteners and seated cable ends."""
+    from fasteners import hex_washer_flats
     parts = []
     groups, fronts, cables = {}, {}, {}
     for name,node in nodes.items():
@@ -549,7 +599,11 @@ def _inventory_parts(nodes):
             parts.append({"part": name, "label": "Phillips driver", "tool": True,
                           "members": [key for key in nodes if key.startswith(group)],
                           "position": node["reference_position"], "normal": [0, 0, 0], "radius": .036})
-        elif service and node.get("fastener", {}).get("drive") == "phillips":
+        elif service and (node.get("fastener", {}).get("drive") == "phillips" or
+                          (service == "cover" and node.get("tool_drive") == "hex-washer"
+                           and node.get("fastener", {}).get("head") == "hex-washer"
+                           and node["fastener"]["drive"] is None
+                           and node.get("across_flats_m") == hex_washer_flats(node["fastener"]["thread"]))):
             axis = np.asarray(node["drum_axis"])
             head = np.asarray(node["reference_position"]) + axis*node["drum_length_m"]*.5
             part = {"part": name, "label": f"{service.title()} screw", "tool": False,
@@ -557,6 +611,9 @@ def _inventory_parts(nodes):
                           "members": [name, *(key for key in nodes if key.startswith(name + "."))],
                           "position": head.tolist(), "normal": node["drum_axis"],
                           "radius": max(.012, node["drum_radius_m"])}
+            if node["fastener"]["head"] == "hex-washer" and node["fastener"]["drive"] is None:
+                part.update(label=node["control_label"], tool_drive=node["tool_drive"],
+                            across_flats_m=node["across_flats_m"])
             if service == "cover" and owner in cover_fasteners:
                 cover_fasteners[owner].append(part)
             else:
@@ -1111,7 +1168,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                     programmer_nodus=None, programmer_turing=None, workbench_draft=None, plan=None, authoring_inputs=None,
                     existing_programmer_canvas=None, existing_tone_table=None, rack_photo_source=None,
                     rack_photos=False, assembler_station=False,
-                    camera_media=False):
+                    camera_media=False, cable_products=()):
     """Write one topology and instanced scene, retaining Machine Sim part identities."""
     destination=Path(destination)
     destination.mkdir(parents=True,exist_ok=True)
@@ -1142,7 +1199,8 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 write(board,face_dir/revision)
     plan = plan or HousePlan()
     graph=studio_house(cable_paths=cable_paths,sheet_panels=flat_cuts,rear_draft=draft,plan=plan,
-                       assembler_station=assembler_station,camera_media=camera_media).build_graph()
+                       assembler_station=assembler_station,camera_media=camera_media,
+                       cable_products=cable_products).build_graph()
     from print_contrast import legible_inks
 
     legible_inks(graph["nodes"])
@@ -1274,12 +1332,15 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     control_meshes={}
     from mesh_primitives import panel_mesh
     from printed_parts import PARTS
+    from fitted_cable_skin import settle
 
+    render_graph, cable_takeover = settle(graph, floor_y=None)
+    render_nodes = {node["identity"]: node for node in render_graph["nodes"]}
     knob_mesh = PARTS["knob"].mesh("printed-knob",(0.,0.,0.)).attributes
     printed_knob = panel_mesh((0.,0.,0.),knob_mesh["panel_corners_m"],knob_mesh["panel_thickness_m"],
                               knob_mesh["panel_holes_m"])
     mounted_models = {**mounted_boards,**{
-        model:(members,mounted_surfaces({"nodes":[nodes[name] for name in members],"edges":[]}),np.eye(3),np.zeros(3))
+        model:(members,mounted_surfaces({"nodes":[render_nodes[name] for name in members],"edges":[]}),np.eye(3),np.zeros(3))
         for model,members in harnesses.items()}}
     mounted_members = {name for members,_,_,_ in mounted_models.values() for name in members}
     offset=0
@@ -1302,7 +1363,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
 
         import office_store
         bought_finishes = office_store.finishes()
-        for scene, moving in ((graph, False), (avatar, True)):
+        for scene, moving in ((render_graph, False), (avatar, True)):
             sources={f"{prefix}_{row['identity'].replace('/', '_').replace('.', '_')}":row
                      for prefix,rows in (("node",scene["nodes"]),("edge",scene["edges"])) for row in rows}
             for part in build_engine_mesh_instances(scene):
@@ -1322,7 +1383,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 physical_material=authored.get("physical_material",made_of) if moving else made_of
                 # Keep the paired blades and grip addressable even though the
                 # cabinet itself is fixed in the generator room.
-                owned=identity if identity in poses or authored.get("part_role") in {
+                owned=identity if identity in poses or "cable_meter_segment" in authored or authored.get("part_role") in {
                     "transfer-handle","switch-blade"} else None
                 architecture = (authored.get("room_finish") in {"walls","floor","ceiling"} or
                                 authored.get("part_role") in {"room-wall","exterior-wall","roof-panel",
@@ -1422,6 +1483,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     document["units"] = ledger.records
     document["studio_units"] = units
     document["studio_cords"] = cords
+    document["cable_takeover"] = cable_takeover
     import material_physics, studio_materials
     material_physics.check()
     # Every bridge material's physics, for the material library (its render record is its Studio material's).
@@ -1466,6 +1528,24 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             for node in nodes.values() if node.get("ai_receiver") and node["identity"].startswith(scope+"/")]
     if travel := next((node for node in nodes.values() if node.get("go_to_board")), None):
         document["go_to"] = {"board": travel["identity"], "revision": travel["fabrication_key"]}
+    if seat_boards := player_seat_boards(nodes):
+        document["player_seat_boards"] = seat_boards
+    if plan.seated_text:
+        from machine_object_export import json_graph
+        from safe_parts import fitted_cards
+
+        if not seat_boards:
+            raise ValueError("Seated text requires a fitted Player machine")
+        safe, = (node for node in nodes.values() if node.get("safe_board") == "main")
+        rack_prefix = safe["identity"].rsplit("/", 2)[0] + "/"
+        rack_nodes = [node for node in graph["nodes"] if node["identity"].startswith(rack_prefix)]
+        rack_edges = [edge for edge in graph["edges"]
+                      if edge["a"].startswith(rack_prefix) and edge["b"].startswith(rack_prefix)]
+        safe_fitting = json_graph({"nodes": rack_nodes, "edges": rack_edges})
+        fitted_cards(safe_fitting)
+        (destination / "safe-cabinet.machine.json").write_text(json.dumps(safe_fitting), encoding="utf-8")
+        document["seated_safe"] = safe["identity"]
+        document["seated_text"] = True
     if reader := next((node for node in nodes.values() if node.get("joystick_reader_board")),None):
         game_io_board=next((node["identity"] for node in nodes.values() if node.get("game_io_ai_board")),None)
         if game_io_board is None:
@@ -1713,9 +1793,17 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         document["photo_desk"] = {"board": board, **survey(graph)}
     document["panel_screens"] = panel_screens(graph)
     document["studio_lamps"] = studio_lamps(graph["nodes"])
+    document["studio_lasers"] = studio_lasers(graph["nodes"])
+    document["optical_media"] = optical_media(graph["nodes"])
+    import camera_link
+    import photo_control
     import photo_rack
     if rack := photo_rack.survey(graph, document["studio_lamps"]):
         document["photo_rack"] = rack
+    if wifi := camera_link.survey(graph):
+        document["camera_wifi"] = wifi
+    if units := photo_control.survey(graph):
+        document["photo_settings"] = units
     from server_parts import export_panel_order_board
     if panel_order := export_panel_order_board(graph["nodes"],destination):
         document["fabricator_panel_order"] = panel_order
@@ -2085,6 +2173,8 @@ def main():
     parser.add_argument("--native-physics",action="store_true")
     parser.add_argument("--assembler-station",action="store_true",help="lay the Fabricator's addressed assembler station")
     parser.add_argument("--camera-media", action="store_true", help="fit the firing Studio camera's rear card stack")
+    parser.add_argument("--cable-kernel-product", action="append", type=Path, default=[],
+                        help="Fit the 1U line-droop worker with this retained projection product (repeat per width)")
     parser.add_argument("--fabricator-output",type=Path)
     parser.add_argument("--workbench-draft",type=Path)
     parser.add_argument("--programmer-nodus",type=Path)
@@ -2094,6 +2184,8 @@ def main():
     parser.add_argument("--rack-photo-source",type=Path,help="reuse prebaked rack photos for a room edition")
     parser.add_argument("--rack-photos",action="store_true",help="prebake the installed rack faces through Studio Phong")
     parser.add_argument("--plan",type=Path,help="load a saved house plan")
+    parser.add_argument("--public-player-seats",type=int,help="Set the fitted Player's public seat switches")
+    parser.add_argument("--seated-text",action="store_true",help="Fit the shared House player journey contacts")
     parser.add_argument("--chicken-coop", action="store_true", help="add the farmhouse coop and flock carrier")
     parser.add_argument("--chicken-free-roam", action="store_true", help="lay the coop with its yard gate open")
     parser.add_argument("--chicken-count", type=int, help="lay the coop with this many hens")
@@ -2104,6 +2196,11 @@ def main():
         args.programmer_turing = args.programmer_turing or workspace / "turing"
     from house_config import HousePlan
     plan=HousePlan.load(args.plan) if args.plan else None
+    if args.public_player_seats is not None or args.seated_text:
+        from dataclasses import replace
+        plan=plan or HousePlan()
+        plan=replace(plan,public_player_seats=plan.public_player_seats if args.public_player_seats is None
+                     else args.public_player_seats,seated_text=args.seated_text or plan.seated_text)
     if args.chicken_coop or args.chicken_free_roam or args.chicken_count is not None:
         from dataclasses import replace
 
@@ -2118,7 +2215,7 @@ def main():
                           existing_programmer_canvas=args.existing_programmer_canvas,
                           existing_tone_table=args.existing_tone_table,rack_photo_source=args.rack_photo_source,
                           rack_photos=args.rack_photos,assembler_station=args.assembler_station,
-                          camera_media=args.camera_media,
+                          camera_media=args.camera_media,cable_products=args.cable_kernel_product,
                           plan=plan,authoring_inputs={key:str(path.resolve()) for key in
                             ("cable_bake","fabricator_output","workbench_draft") if (path:=getattr(args,key)) is not None}))
 

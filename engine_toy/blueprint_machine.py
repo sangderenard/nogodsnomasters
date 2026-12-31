@@ -37,6 +37,14 @@ def video_port(machine, at, normal, direction):
     machine.parts.extend(parts)
 
 
+def interior_design_chip():
+    """The passive object store, shared by the desk and rack-mounted library."""
+    return pcb.Chip("interior_design", "nodus",
+        (pcb.Pin("class_changes", "in", pcb.Signal("bool", 65536, 1, 60., "changed cells of a class's object")),
+         pcb.Pin("changes", "out", pcb.Signal("bool", 65536, 1, 60., "changed cells of the reference copy"))),
+        source="nodus.studio.interior_design")
+
+
 def blueprint_machine():
     name = "blueprint-projector"
     machine = _machine(name, "Blueprint drafting desk", "Upward rear projection and reference library.")
@@ -113,10 +121,7 @@ def blueprint_machine():
     # The interior design layer: the house's objects, a table per class with every instance as columns (bulletin
     # object-register-2026-12-17), each class announcing its changes on its own cable. It holds the reference copy of
     # every object, beside the geometry the Blueprint already sources, and sends each new reference copy on as a delta.
-    interior = pcb.Chip("interior_design", "nodus",
-        (pcb.Pin("class_changes", "in", pcb.Signal("bool", 65536, 1, 60., "changed cells of a class's object")),
-         pcb.Pin("changes", "out", pcb.Signal("bool", 65536, 1, 60., "changed cells of the reference copy"))),
-        source="nodus.studio.interior_design")
+    interior = interior_design_chip()
     design = pcb.Machine(name, [pcb.Board("main", [firmware, transmitter, geometry, interior])],
                          [pcb.Connector("fiber", "blueprint_state.map", f"{name}.fiber", "lc-duplex"),
                           pcb.Connector("dvi", "video_tx.frame", f"{name}.dvi", "dvi-d"),

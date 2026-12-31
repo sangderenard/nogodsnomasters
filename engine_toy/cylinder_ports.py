@@ -39,10 +39,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from mesh_primitives import tube_mesh, cuboid_mesh, capped_tube_mesh, prism_mesh
+
+if TYPE_CHECKING:
+    from engines import CamProfile
 
 Vec3 = tuple[float, float, float]
 
@@ -129,6 +133,8 @@ class CylinderGeometry:
     # rotary only: eccentricity (the rotor's orbit radius); crank_radius_m
     # is unused, the eccentric shaft is the crank
     eccentricity_m: float = 0.0
+    cam_profile: CamProfile | None = None
+    firing_angle_deg: float = 0.0
 
 
 def _unit(v) -> np.ndarray:
@@ -293,6 +299,7 @@ def cylinder_geometries(engine) -> list[CylinderGeometry]:
     rod = arch.rod_length_m if arch.rod_length_m > 0.0 else stroke * 1.75
     r = stroke / 2.0
     throws = throw_angles_deg(engine)
+    firing_angles = dict(zip(arch.firing_order, arch.slot_angles_deg())) if arch.cam_profile else {}
     if arch.two_stroke:
         wall_ports = "uniflow" if arch.has_poppet_valves else "loop"
     else:
@@ -308,13 +315,17 @@ def cylinder_geometries(engine) -> list[CylinderGeometry]:
         axis = _unit(radial) if np.linalg.norm(radial) > 1e-9 else np.array([0.0, 1.0, 0.0])
         crank_c = np.array([pos[0], 0.0, 0.0])
         # the bore's foot: just below the piston skirt at BDC
-        base = crank_c + axis * (rod - r - bore * 0.35)
+        block_stroke = arch.block_stroke_m or stroke
+        base = crank_c + axis * (rod - r - bore * 0.35 - (block_stroke - stroke))
+        firing = firing_angles.get(site.number)
+        throw = throws.get(site.number, 0.0) if firing is None else (-firing) % 360.0
         out.append(CylinderGeometry(number=site.number, kind=kind, base=tuple(base), axis=tuple(axis),
-                                    bore_m=bore, length_m=stroke + bore * 0.75,
+                                    bore_m=bore, length_m=block_stroke + bore * 0.75,
                                     crank_centre=tuple(crank_c), crank_radius_m=r, rod_length_m=rod,
-                                    throw_angle_deg=throws.get(site.number, 0.0), finned=finned,
+                                    throw_angle_deg=throw, finned=finned,
                                     wall_ports=wall_ports, valves_per_cylinder=valves, valvetrain=valvetrain,
-                                    cooling=cooling, twin_flywheels=hit_and_miss))
+                                    cooling=cooling, twin_flywheels=hit_and_miss,
+                                    cam_profile=arch.cam_profile, firing_angle_deg=firing or 0.0))
     return out
 
 
@@ -465,12 +476,27 @@ def serialize_layout(layout) -> list[dict]:
     the cylinder bodies from the graph alone, the way it builds
     everything else."""
     import dataclasses
-    return [{"geometry": dataclasses.asdict(g), "ports": [dataclasses.asdict(p) for p in ports]}
-            for g, ports in layout]
+    out = []
+    for geometry, ports in layout:
+        data = dataclasses.asdict(geometry)
+        if geometry.cam_profile is None:
+            del data["cam_profile"]
+            del data["firing_angle_deg"]
+        out.append({"geometry": data, "ports": [dataclasses.asdict(port) for port in ports]})
+    return out
 
 
 def deserialize_layout(data: list[dict]):
-    return [(CylinderGeometry(**d["geometry"]), [PortSpec(**pd) for pd in d["ports"]]) for d in data]
+    from engines import CamLobe, CamProfile
+
+    layout = []
+    for entry in data:
+        geometry = dict(entry["geometry"])
+        profile = geometry.get("cam_profile")
+        if profile is not None:
+            geometry["cam_profile"] = CamProfile(CamLobe(**profile["intake"]), CamLobe(**profile["exhaust"]))
+        layout.append((CylinderGeometry(**geometry), [PortSpec(**port) for port in entry["ports"]]))
+    return layout
 
 
 def build_cylinder_solid_parts(engine, piston_travel_frac: float | dict[int, float] = 0.5) -> list:

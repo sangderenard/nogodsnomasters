@@ -1013,6 +1013,7 @@ def publish(server, job, files_dir=None, *, pin_revision=False):
     """Write a routed board to the server's drive and retain its manufacturing layout."""
     import pathlib
     from board_layout import fabrication_files, fabrication_key
+    from front_panel import circuit_file
     name = job.design.name
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*",name):
         raise ValueError(f"Invalid board name: {name!r}")
@@ -1022,7 +1023,7 @@ def publish(server, job, files_dir=None, *, pin_revision=False):
         files = {filename:(folder/filename).read_text(encoding="utf-8") for filename in files}
     key = fabrication_key(files)
     path = f"/boards/{key}/{name}" if pin_revision else f"/boards/{name}"
-    server.store.put_files({f"{path}/{filename}":text for filename,text in files.items()})
+    server.store.put_files({f"{path}/{filename}":text for filename,text in (files | circuit_file(job)).items()})
     if hasattr(server.bus, "layouts"):
         layout = copy.deepcopy(job)
         if not pin_revision:

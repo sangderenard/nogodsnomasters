@@ -1,5 +1,10 @@
 # GNN and network timing: crossover document
 
+**DEPRECATED, 2026-12-29, on the owner's word. Do not run the tuner, and do not follow section 6 or the first message in section 9.** The owner: "the
+tuner passes trivial stupid networks but has never once shown to be worth it on anything complex, it should be depreciated and not on
+by default". What its trials showed holds for small mock networks only. No launcher, saved instance or recent canvas started it when this was written;
+`--tune-first` and `--offer-tuning` of the native host do only when somebody gives them. The rest of this document is kept as a record.
+
 Lane: a tuner that makes a Nodus graph cheaper to run; the timing it reads; and, later, a network that learns the whole graph.
 Written 2026-12-25, last changed that night. **The work is finished and on nodus's default branch** (`110fa2d2` and what it stands on).
 Nothing here needs a claude branch, a bundle or a folder of the old session.

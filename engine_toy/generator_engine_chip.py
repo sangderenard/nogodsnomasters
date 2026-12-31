@@ -75,33 +75,42 @@ def _step(engine_id, period_s, start, demand_w, engine, requested, demand_var=0.
         sim = EngineCycleSim(get(engine_id))
         sim.stop()
         _SIMS[engine_id] = (sim, abi)
+    start, was = bool(start), bool(requested)
+    advance_generator(sim, period_s, start, start and not was, was and not start, demand_w, demand_var)
+    readings, var = generator_readings(sim, start)
+    out = np.zeros(abi.state_stride, dtype="<f8")
+    engine_state.pack(sim, abi, out)
+    return (*readings, out.tobytes(), int(start), var)
+
+
+def advance_generator(sim, period_s, run, engage, release, demand_w, demand_var=0.0):
+    """Apply the starter contacts and advance the time domain of the fitted engine and head."""
     seconds = float(period_s)
     if not (math.isfinite(seconds) and seconds >= 0.0):
         raise ValueError("Invalid generator period")
-    start = bool(start)
-    was = bool(requested)
-    if start and not was:
+    if engage:
         sim.engage_starter()
-    elif was and not start:
+    elif release:
         sim.starter.release()
         sim.state.ignition_cut = True
     sim.generator_demand_w = max(0.0, float(demand_w)) if math.isfinite(float(demand_w)) else 0.0
     sim.generator_demand_var = float(demand_var) if math.isfinite(float(demand_var)) else 0.0
-    if seconds > 0.0 and (start or sim.state.rpm > 0.0):
+    if seconds > 0.0 and (run or sim.state.rpm > 0.0):
         sim.step(min(seconds, 0.1))
         # what the engine tells a listener (its firings and backfires) is no part of its state, and nothing
         # listens to the card: left alone, the two lists grow for as long as the house runs
         sim.drain_events()
         sim.drain_backfires()
+
+
+def generator_readings(sim, run):
+    """Read the simulated engine and generator terminals after an elapsed period."""
     state = sim.state
-    running = start and not state.cranking and not state.stalled and not state.ignition_cut and state.rpm > 0.0
+    running = run and not state.cranking and not state.stalled and not state.ignition_cut and state.rpm > 0.0
     head = sim.generator_head.reading
-    out = np.zeros(abi.state_stride, dtype="<f8")
-    engine_state.pack(sim, abi, out)
     fuel = float(getattr(sim, "_drivetrain_out", {}).get("fuel_fill_frac", 1.0))
-    return (float(state.rpm), float(state.crank_angle_deg), int(running), float(head.phase_v),
-            float(head.line_v), float(head.frequency_hz), float(head.output_w), fuel,
-            out.tobytes(), int(start), float(head.output_var))
+    return ((float(state.rpm), float(state.crank_angle_deg), int(running), float(head.phase_v),
+             float(head.line_v), float(head.frequency_hz), float(head.output_w), fuel), float(head.output_var))
 
 
 def split_phase_genset(period_s, start, demand_w, engine, requested):
