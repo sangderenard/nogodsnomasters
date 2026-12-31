@@ -40,3 +40,10 @@ def test_every_unit_gives_its_controls_as_fields():
     assert controls["camera_estimator"]["positions"] == ["gpu-caustic", "native-t5", "light-bake"]
     assert controls["light_bake.style"]["positions"] == ["bench", "diagram", "beams"]
     assert sum(bool(unit["selector"]) for unit in found["units"]) == 1
+
+
+def test_the_camera_router_leaves_the_printers_its_own():
+    """The house pairs the printer with the one antenna marked router_wifi_peer; the cameras' router is another machine."""
+    nodes = camera_link.fibre_router().build_graph()["nodes"]
+    assert any(node.get("camera_wifi") for node in nodes)
+    assert not any(node.get("router_wifi_peer") for node in nodes)
