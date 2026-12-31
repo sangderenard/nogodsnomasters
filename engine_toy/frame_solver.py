@@ -622,7 +622,7 @@ class FrameSolver:
             "mass_matrix": np.diag(mass[physical_dofs]),
         }
 
-    def applied_force_vector(self) -> np.ndarray:
+    def applied_force_vector(self, *, loads=None) -> np.ndarray:
         """Constant graph loads in physical coordinates.
 
         This is also the runtime gravity/preload vector when a mechanism is
@@ -649,14 +649,14 @@ class FrameSolver:
                 f[i * DOF_PER_NODE + 1] -= (
                     self.solver_node_mass[i] * GRAVITY
                     * float(self.gravity_scale))
-        for ident, force in self.loads.items():
+        for ident, force in (self.loads if loads is None else loads).items():
             i = self.index[ident]
             self._add_endpoint_wrench(
                 f, i, np.r_[np.asarray(force, float), np.zeros(3)])
         return f
 
     # ------------------------------------------------------------------
-    def solve(self) -> dict:
+    def solve(self, *, loads=None) -> dict:
         n_dof = len(self.document["nodes"]) * DOF_PER_NODE
         K = np.zeros((n_dof, n_dof))
         f = np.zeros(n_dof)
@@ -685,13 +685,11 @@ class FrameSolver:
         # and trying to introduce them on the first live tick creates a false
         # store of energy in a pose that was never jointly settled.
         self._assemble_plain_springs(K)
-        f = self.applied_force_vector()
+        f = self.applied_force_vector(loads=loads)
 
         # --- supports and solve ---------------------------------------
         fixed = set(self._fixed_dofs())
-        free = np.array([d for d in range(n_dof) if d not in fixed])
-        if len(free) == 0:
-            raise ValueError("every degree of freedom is fixed")
+        free = np.array([d for d in range(n_dof) if d not in fixed], dtype=np.intp)
         u = np.zeros(n_dof)
         Kff = K[np.ix_(free, free)]
         try:
@@ -854,7 +852,7 @@ class FrameSolver:
         # substitute for it.
         M[M <= 0.0] = ROTARY_FLOOR_KG_M2
         fixed = set(self._fixed_dofs())
-        free = np.array([d for d in range(n_dof) if d not in fixed])
+        free = np.array([d for d in range(n_dof) if d not in fixed], dtype=np.intp)
         Kff = K[np.ix_(free, free)]
         Mff = np.diag(1.0 / np.sqrt(M[free]))
         # symmetric standard form: M^-1/2 K M^-1/2
