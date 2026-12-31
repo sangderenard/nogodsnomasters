@@ -42,6 +42,8 @@ The fixed:3 native lane uses CPU BVH intersection, optical refinement and materi
 
 ## Shared camera and renderer choices
 
+The [linear HDR denoising and selective sampling note](studio-linear-hdr-denoising-and-sampling.md) records the Woodland display finish, the proposed sensor-statistics handoff to the HDR rack, and the adaptive-sampling acceptance run for glass and caustics.
+
 The rack agent's live candidate exercised the Photo Desk shutter, the placed camera, the **Marble Studio GPU** renderer and the album. The saved fixed:3 reference took 30.078 s with 2,949,120 sensor sites and 623,648 forward ray jobs. Its album pixels matched the GPU worker PNG. The earlier CPU exposure-card run used a disposable canvas. The Oracle run used the standalone House camera command. Neither is a receipt for the live rack dispatching CPU work remotely.
 
 Spectral's transport work orders already express renderer selection and split same-engine orders by independent seed. Their reducer requires one scene digest, one engine, one budget and distinct seeds. The Studio GLSL route has a fixed sensor seed in this interface. The native GPU route has geometry restrictions, and GPU VCM is a separate estimator. Pair the existing **native CPU** and **native GPU connections-only** lanes on one supported fixed:3 analytical-lens scene for the closest parity check. The rack's **Studio GLSL** result is a useful additional comparison and fallback for the hero still. Compare linear outputs with existing calibration checks and report normalization and sampling. Normalize for display after reduction. [Transport order implementation](https://github.com/sangderenard/spectral-analyzer/blob/1b97e3cc52ffddb56efad8b3b663e473f0b4a0a2/camera_designer/studio_transport_parity.py)

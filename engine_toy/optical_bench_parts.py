@@ -41,6 +41,7 @@ from light_table_parts import (
     _machine,
     _port,
     kit,
+    plano_convex,
 )
 from linkage import Linkage
 from machines import Machine, MachinePart
@@ -62,6 +63,14 @@ LAB_KIT = {
     "rail_height": (19.0e-3, "Thorlabs RLA-series 19 mm rail height"),
     "carrier_length": (50.0e-3, "Thorlabs RC1/RC2 class 50 mm rail carrier"),
     "carrier_deck_above_rail": (12.0e-3, "Carrier top deck thickness above rail"),
+    # Foil double slits, and the film that holds one slit's wave back half a cycle
+    "slit_width": (25.0e-6, "estimate: laser-cut slit in thin foil"),
+    "slit_height": (0.24e-3, "estimate: short slit, so a wave window holds the whole pair"),
+    "slit_spacing": (100.0e-6, "estimate: centre to centre"),
+    "slit_pair_offset": (2.0e-3, "estimate: both pairs inside a 3.5 mm beam"),
+    "slit_foil_t": (12.0e-6, "estimate: thin precision-slit foil"),
+    "slit_film_wavelength": (488e-9, "the bench's cyan laser line"),
+    "bk7_n_488": (1.5224, "Schott N-BK7 data sheet, 486-488 nm"),
     # Thorlabs PT1/PT3 micrometer translation stage (25 mm travel, 0.5 mm/rev)
     "stage_footprint": (65.0e-3, "Thorlabs PT1/PT3 65 mm x 65 mm translation stage"),
     "stage_layer_h": (19.0e-3, "Single-axis micrometer stage stack height"),
@@ -443,6 +452,15 @@ def kinematic_mirror_mount(
         (1.0, 0.0, 0.0), -4.0, 4.0, "pitch", value_deg=pitch_deg,
         origin_offset=(pivot - np.asarray(pitch_plate.position)).tolist(),
     )
+    # The plate is bored for the cell it carries; a solid one would cover the optic, whose face is flush with it.
+    half = np.asarray(pitch_plate.half_extent_m)
+    turn = np.linspace(0.0, 2.0 * math.pi, 48, endpoint=False)
+    bore = np.stack((np.cos(turn), np.sin(turn), np.zeros(48)), 1) * (mirror_r + 0.002)
+    pitch_plate.attributes.update(
+        shape="panel", panel_thickness_m=float(2.0 * half[2]),
+        panel_corners_m=[[x * half[0], y * half[1], 0.0] for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))],
+        panel_holes_m=[(bore + (0.0, cy - pitch_plate.position[1], 0.0)).tolist()],
+    )
 
     # Mirror cell and front-surface optical mirror face (+Z).
     mirror_z = 0.5 * gap + plate_t
@@ -742,6 +760,58 @@ def diffraction_grating_mount(
     return _joined(m, first=base.identity)
 
 
+def phase_slit_slide() -> Machine:
+    """Two double slits cut in one metal foil, the lower with a half-wave glass film over one of its slits.
+
+    Each pair paints interference bands. The film delays one slit's wave by half a cycle at 488 nm, so the
+    lower pair is bright exactly where the upper is dark: the bands show the phase. The metal and the film are
+    declared as solids; T4 marches the wave through those same solids.
+    """
+    lam = lab_kit("slit_film_wavelength")
+    slit_w, slit_h, spacing = lab_kit("slit_width"), lab_kit("slit_height"), lab_kit("slit_spacing")
+    pair_y, foil_t = 0.5 * lab_kit("slit_pair_offset"), lab_kit("slit_foil_t")
+    film_t = 0.5 * lam / (lab_kit("bk7_n_488") - 1.0)
+    clear, bar_w, frame_t, base_h = 0.012, 0.009, 0.008, 0.008
+    half, frame_w = 0.5 * clear, clear + 2.0 * 0.009
+    cy = base_h + 0.5 * frame_w
+    name = "phase-slit-slide"
+    m = _machine(name, "Phase double-slit slide",
+                 "Two foil double slits, one with a half-wave film over one slit, for reading a wave's phase.")
+    base = _bar(f"{name}.base", (-0.5 * frame_w, 0.0, -0.012), (0.5 * frame_w, base_h, 0.012),
+                BENCH_MATERIAL, role="structure")
+    _port(base, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, 0.012, role="ground-anchor")
+    frame = [_bar(f"{name}.frame_{side}", (x0, y0, -0.5 * frame_t), (x1, y1, 0.5 * frame_t), BENCH_MATERIAL)
+             for side, x0, x1, y0, y1 in (
+                 ("left", -0.5 * frame_w, -half, base_h, base_h + frame_w),
+                 ("right", half, 0.5 * frame_w, base_h, base_h + frame_w),
+                 ("bottom", -half, half, base_h, base_h + bar_w),
+                 ("top", -half, half, base_h + frame_w - bar_w, base_h + frame_w))]
+    pairs = [{"name": "plain", "offset_y_m": pair_y, "film_on": None},
+             {"name": "half-wave", "offset_y_m": -pair_y, "film_on": "+x"}]
+    # One pair's wave window: its slits and a margin of foil.
+    window = 0.5 * slit_h + 0.02e-3
+    optic = MachinePart(
+        f"{name}.foil", "optic", (0.0, cy, 0.0), (half, half, 0.5 * foil_t),
+        mass_kg=clear * clear * foil_t * STEEL_KG_M3, material="blackened_steel", part_role="optic",
+        attributes={
+            "drawn_by": "studio-optic", "optical_axis": list(AXIS),
+            "optic": {
+                "form": "phase-slit-slide", "center_m": [0.0, cy, 0.0], "axis": list(AXIS), "clear_m": clear,
+                "slit_width_m": slit_w, "slit_height_m": slit_h, "slit_spacing_m": spacing,
+                "foil_thickness_m": foil_t, "foil_material": "blackened_steel",
+                "film_thickness_m": film_t, "film_glass": "N-BK7", "design_wavelength_m": lam,
+                "pairs": pairs, "wave_window_m": window,
+            },
+        })
+    for sign, end in ((-1.0, "back"), (1.0, "front")):
+        _port(optic, f"aperture_{end}", "optical-aperture", (0.0, cy, sign * 0.5 * frame_t),
+              (0.0, 0.0, sign), half, mating=False, role=f"beam-{end}")
+    for pair in pairs:
+        _context(optic, (0.0, cy + pair["offset_y_m"], 0.0), window, kind="wave", role=pair["name"])
+    m.parts = [base, *frame, optic]
+    return _joined(m, first=base.identity)
+
+
 # ---------------------------------------------------------------------
 #  9. CEMENTED ACHROMATIC DOUBLET BARREL (N-BK7 + SF5)
 # ---------------------------------------------------------------------
@@ -886,47 +956,107 @@ def beam_dump() -> Machine:
 # ---------------------------------------------------------------------
 #  11. BROADBAND COLLIMATED LAB LAMP (BROADBAND CONDENSER SOURCE)
 # ---------------------------------------------------------------------
-def collimated_lab_lamp(profile: str = "tungsten_3200k", gain: float = 1.0) -> Machine:
-    """Broadband collimated tungsten/LED optical-bench illuminator with rear 5 VDC contacts."""
-    outer_r = 0.022
-    length = 0.095
-    ap_r = 0.013
-    cy = outer_r
+def collimated_lab_lamp(profile: str = "tungsten_3200k", gain: float = 1.0,
+                        focal_length_m: float = 0.050, stop_diameter_m: float = 1.0e-3) -> Machine:
+    """A tungsten-halogen bulb in a parabolic mirror, its light made parallel by two lenses and a stop.
+
+    The coil stands at the mirror's focus. A coil is no point, so the mirror's
+    beam still spreads by the coil's size over its distance to the glass (some
+    six degrees). An aspheric lens gathers that beam onto a small stop, and a
+    second one a focal length past the stop sends it out parallel: the beam's
+    half angle is the stop's radius over the lens's focal length.
+    """
+    outer_r, bore_r = 0.022, 0.013
+    ring_t, stop_t, cap_t = kit("sm1rr_thickness"), 0.2e-3, 0.006
+    clear = 0.5 * kit("sm1rr_clear_d")
+    lens = plano_convex(focal_length_m, aspheric=True)
+    lens_r, tc, f = 0.5 * lens["diameter_m"], lens["center_thickness_m"], lens["focal_length_m"]
+    stop_r = 0.5 * float(stop_diameter_m)
+    # The mirror r^2 = 4 p z, bored at its vertex for the bulb's stem.
+    p, rim_r, stem_r, wall = 0.0055, 0.0120, 0.0035, 0.8e-3
+    if not 0.0 < stop_r < clear:
+        raise ValueError("the stop must be smaller than the lens's clear aperture")
+    depth, socket_len = rim_r ** 2 / (4.0 * p), 0.008
+    length = 2.0 * (ring_t + tc + f) + ring_t + depth + socket_len + cap_t
+    cy, half = outer_r, 0.5 * length
+    # From the front face back: ring, collimating lens, stop, condensing lens, ring, mirror.
+    flat_out = half - ring_t
+    vertex_out = flat_out - tc
+    z_stop = vertex_out - f
+    vertex_in = z_stop - f
+    flat_in = vertex_in - tc
+    z_rim = flat_in - 2.0 * ring_t
+    z_mirror = z_rim - depth
+    z_focus = z_mirror + p
+
     name = "collimated-lab-lamp"
     m = _machine(name, f"Collimated lab lamp ({profile})",
-                 "Broadband condenser bench lamp for white-light prism dispersion and lens testing.")
+                 "Halogen bulb at the focus of a parabolic mirror, condensed onto a stop and "
+                 f"collimated to +/-{math.degrees(math.atan(stop_r / f)):.2f} degrees.")
 
-    barrel = MachinePart(
-        f"{name}.barrel", "structural-member", (0.0, cy, 0.0), (outer_r, outer_r, 0.5 * length),
-        mass_kg=_annulus_mass(outer_r, ap_r, length, ALUMINIUM_KG_M3),
-        material=BENCH_MATERIAL, part_role="structure",
-        attributes={"shape": "annulus", "annulus_axis": list(AXIS),
-                    "outer_radius_m": outer_r, "inner_radius_m": ap_r,
-                    "thickness_m": length, "optical_axis": list(AXIS)},
-    )
+    def tube(part, z, thickness, inner, outer=bore_r, role="structure"):
+        return MachinePart(
+            f"{name}.{part}", "structural-member", (0.0, cy, z), (outer, outer, 0.5 * thickness),
+            mass_kg=_annulus_mass(outer, inner, thickness, ALUMINIUM_KG_M3),
+            material=BENCH_MATERIAL, part_role=role,
+            attributes={"shape": "annulus", "annulus_axis": list(AXIS), "outer_radius_m": outer,
+                        "inner_radius_m": inner, "thickness_m": thickness, "optical_axis": list(AXIS)})
+
+    barrel = tube("barrel", 0.0, length, bore_r, outer_r)
     _port(barrel, "outside", "structural-mount", (0.0, 0.0, 0.0), DOWN, outer_r, role="ground-anchor")
-    back = _drum(f"{name}.back_cap", (0.0, cy, -0.5 * length), AXIS, 0.006, outer_r,
+    back = _drum(f"{name}.back_cap", (0.0, cy, -half), AXIS, cap_t, bore_r,
                  BENCH_MATERIAL, role="structure")
     for sign, pole in ((-1.0, "negative"), (1.0, "positive")):
         _port(back, f"contact_{pole}", "electrical-contact",
-              (sign * 0.008, cy, -0.5 * length), (0.0, 0.0, -1.0), 0.0015, mating=False,
+              (sign * 0.008, cy, -half), (0.0, 0.0, -1.0), 0.0015, mating=False,
               role=f"drive-{pole}")
-    emitter = _drum(
-        f"{name}.condenser_face", (0.0, cy, 0.5 * length - 0.004), AXIS, 0.003, ap_r,
-        "fresnel-lens-lit", density=GLASS_BK7_KG_M3, role="emitter",
+    socket = _drum(f"{name}.socket", (0.0, cy, z_mirror - socket_len), AXIS, socket_len, 0.0045,
+                   BENCH_MATERIAL, role="lamp-socket")
+
+    bowl = [[r * r / (4.0 * p), r] for r in np.linspace(stem_r, rim_r, 33)]
+    mirror = cbin._lathe(f"{name}.mirror", (0.0, cy, z_mirror), AXIS,
+                         bowl + [[z, r + wall] for z, r in reversed(bowl)], "aluminum_mirror",
+                         role="reflector", segments=192, reflector={"form": "paraboloid", "focal_length_m": p})
+    coil_r, coil_len = 0.5e-3, 2.0e-3
+    filament = _drum(
+        f"{name}.filament", (0.0, cy, z_focus - 0.5 * coil_len), AXIS, coil_len, coil_r, "tungsten-filament", role="emitter",
         emitter={
             "profile": profile,
             "gain": float(gain),
             "direction": list(AXIS),
+            "faces": "all",
             "coherent": False,
-            "face_center_m": [0.0, cy, 0.5 * length - 0.001],
-            "beam_diameter_m": 2.0 * ap_r,
+            "face_center_m": [0.0, cy, z_focus],
+            "beam_diameter_m": 2.0 * coil_r,
             "electrical": "drive",
         },
     )
-    _port(emitter, "aperture_front", "optical-aperture", (0.0, cy, 0.5 * length), AXIS, ap_r,
+    envelope = cbin._lathe(f"{name}.envelope", (0.0, cy, z_mirror), AXIS,
+                           [[0.0, 0.0], [0.0, 0.0030], [0.0025, 0.0035], [p + 0.0015, 0.0035],
+                            [p + 0.0035, 0.0020], [p + 0.0040, 0.0]], "clear-quartz", role="lamp-envelope")
+
+    def optic(part, flat, vertex, toward):
+        z = 0.5 * (flat + vertex)
+        glass = MachinePart(
+            f"{name}.{part}", "optic", (0.0, cy, z), (lens_r, lens_r, 0.5 * tc),
+            mass_kg=math.pi * lens_r ** 2 * tc * GLASS_BK7_KG_M3, material="N-BK7", part_role="optic",
+            attributes={"drawn_by": "studio-optic", "optical_axis": list(AXIS),
+                        "optic": {**lens, "vertex_m": [0.0, cy, vertex], "flat_m": [0.0, cy, flat],
+                                  "axis": [0.0, 0.0, toward]}})
+        _context(glass, (0.0, cy, z), math.hypot(lens_r, 0.5 * tc), kind="geometric", role="lens")
+        return glass
+
+    stop = tube("stop", z_stop, stop_t, stop_r, role="field-stop")
+    front, rear = tube("ring_front", half - 0.5 * ring_t, ring_t, clear), tube(
+        "ring_rear", flat_in - 0.5 * ring_t, ring_t, clear)
+    for part, z, radius, thick in ((stop, z_stop, stop_r, stop_t), (front, half - 0.5 * ring_t, clear, ring_t)):
+        _aperture(part, (0.0, cy, z), AXIS, radius, thick)
+        _context(part, (0.0, cy, z), math.hypot(radius, 0.5 * thick), role=part.part_role)
+    _port(front, "aperture_front", "optical-aperture", (0.0, cy, half), AXIS, clear,
           mating=False, role="beam-front")
-    m.parts = [barrel, back, emitter]
+    m.parts = [barrel, back, socket, mirror, filament, envelope, rear,
+               optic("condenser", flat_in, vertex_in, 1.0), stop,
+               optic("collimator", flat_out, vertex_out, -1.0), front]
     return _joined(m, first=barrel.identity)
 
 
@@ -1013,6 +1143,7 @@ OPTICAL_BENCH_PARTS = {
     "beamsplitter-cube": beamsplitter_cube,
     "iris-diaphragm": iris_diaphragm,
     "diffraction-grating-mount": diffraction_grating_mount,
+    "phase-slit-slide": phase_slit_slide,
     "achromat-lens-housing": achromat_lens_housing,
     "beam-dump": beam_dump,
     "collimated-lab-lamp": collimated_lab_lamp,
@@ -1028,6 +1159,7 @@ __all__ = [
     "breadboard_hole",
     "collimated_lab_lamp",
     "diffraction_grating_mount",
+    "phase_slit_slide",
     "iris_diaphragm",
     "kinematic_mirror_mount",
     "lab_kit",

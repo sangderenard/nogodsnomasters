@@ -55,9 +55,10 @@ AWG = {0: (0.008252, 0.0003224, 0.0068), 2: (0.006544, 0.0005127, 0.0058), 4: (0
 #: clean post, a crimp, an Anderson contact's spring face
 CONTACT_OHM = {"post-clamp": 0.00020, "ring-lug": 0.00010, "sb50-contact": 0.00030, "crimp": 0.00005,
                "rj45-plug": 0.020, "dupont-female": 0.010, "dupont-male": 0.010, "ferrule": 0.0005, "de9-plug": 0.010, "da15-plug": 0.010,
-               "din5-plug": 0.010, "db25-plug": 0.010, "bnc-plug": 0.005, "breakout-boot": 0.0}
+               "din5-plug": 0.010, "db25-plug": 0.010, "bnc-plug": 0.005, "breakout-boot": 0.0,
+               "smpte-304m-plug": 0.005}
 #: a multicore's jacket (m, outer radius): a DB-25 snake's 25 x 26 AWG under foil; a breakout tail's RG-174
-JACKET_M = {"db25-snake": 0.0045, "rg174": 0.00140}
+JACKET_M = {"db25-snake": 0.0045, "rg174": 0.00140, "smpte-311m": cbin.SMPTE_311M_JACKET_M}
 #: an inline part's resistance (ohm): a MIDI fuse by rating (its strip)
 MIDI_FUSE_OHM = {30: 0.0024, 40: 0.0017, 60: 0.0011, 80: 0.0008, 100: 0.0006, 125: 0.0005}
 #: insulation colours as catalogue materials
@@ -85,6 +86,8 @@ class End:
     # "din5-plug": a 5-pin 180-degree DIN plug in the DIN socket whose mouth is at `at`, `toward` out of it
     # "db25-plug": a DB-25 on the cable mated with the panel D-sub whose mouth is at `at`, `toward` out of it
     # "bnc-plug": a BNC plug in the jack whose face is at `at`, `toward` out of the panel
+    # "smpte-304m-plug": a SMPTE 304M plug over the receptacle whose shell mouth is at `at`, `toward` out of it;
+    # `gender` the cable end's (female at the camera, male at the CCU)
     # "breakout-boot": where a multicore splits into tails: a moulded boot at `at`, the wires leaving `toward`
     gender: str = "male"
     service_port: str | None = None  # Placed socket identity when the net has a local name.
@@ -234,6 +237,12 @@ def _end(identity, end: End, gauge):
         reach = max(float(np.dot(np.asarray(p.position, float) - np.asarray(end.at, float), a)) + max(p.half_extent_m)
                     for p in parts)
         return parts, np.asarray(end.at, float) + a * reach, a
+    if end.kind == "smpte-304m-plug":                   # a hybrid plug over a SMPTE 304M receptacle
+        a = np.asarray(end.toward, float)
+        a /= np.linalg.norm(a)
+        up = (0.0, 1.0, 0.0) if abs(a[1]) < 0.9 else (0.0, 0.0, 1.0)
+        parts = cbin.smpte_304m_plug(identity, end.at, a, up, gender=end.gender)
+        return parts, np.asarray(end.at, float) + a * (cbin.SMPTE_304M_PLUG_LENGTH - 0.0185), a
     if end.kind == "breakout-boot":                     # the moulded split a multicore's tails leave
         a = np.asarray(end.toward, float)
         a /= np.linalg.norm(a)
@@ -304,6 +313,23 @@ def midi_cable(name, a_at, a_toward, b_at, b_toward, *, route=(), jacket="black"
     cable = build(spec)
     cable.schema.update(pins=dict(cbin.MIDI_PINOUT), conductors=2, shield=True, baud=31250,
                         loop_ma=5.0, signal="midi")
+    return cable
+
+
+def smpte_hybrid_cable(name, camera_at, camera_toward, ccu_at, ccu_toward, *, route=(), camera_port="",
+                       ccu_port=""):
+    """A SMPTE 311M camera cable: two single-mode fibres, two power and two control conductors under one jacket,
+    a SMPTE 304M plug on each end (female on the camera's receptacle, male on the CCU's). `*_toward` out of each."""
+    spec = CableSpec(name, Conductor("smpte-311m", 22, "black"),
+                     (End("smpte-304m-plug", tuple(camera_at), tuple(camera_toward), camera_port or f"{name}:camera",
+                          gender="female"),
+                      End("smpte-304m-plug", tuple(ccu_at), tuple(ccu_toward), ccu_port or f"{name}:ccu",
+                          gender="male")),
+                     list(route), jacket_m=JACKET_M["smpte-311m"])
+    cable = build(spec)
+    cable.schema.update(standard="SMPTE 311M", connector="SMPTE 304M", fibres=("singlemode", "singlemode"),
+                        contacts=list(cbin.SMPTE_304M_CONTACTS), transport_domain="optical-fifo",
+                        fifo=optical_fifo())
     return cable
 
 

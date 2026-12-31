@@ -414,7 +414,11 @@ def photo_studio(*, east_wall=True, studio_service=False, inset_panel=False, fro
                   (stage_x,height-.068,stage_z+stand["overhead"])),
     ]
     if camera_media:
+        import camera_link
+
         handheld = studio_camera_with_media()
+        # the removable camera reaches PLAYER CAMERA over the photo rack's Wi-Fi router
+        camera_link.wifi_adapter(handheld, (-.070, .054, .020))
         for part in handheld.parts:
             part.attributes.pop("camera_head", None)
             if part.identity == f"{handheld.identity}.body":
