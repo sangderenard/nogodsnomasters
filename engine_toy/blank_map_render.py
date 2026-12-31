@@ -464,14 +464,14 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         records = [*service_door_records(DOOR_POSE), coop_life.record(len(SPAWNS), LIFE_POSE), *plant_records(plant_law), *creature_view.records(graph, living), *control_records(data["faceplates"])]
         owner = next(node["identity"] for node in graph["nodes"] if node.get("creature_view")).rpartition("/")[0]
         data["camera_heads"] = [creature_view.camera_head(owner, hens[0])]
+    if players:
+        (bay, card), = avatar_card.read(graph)
+        data["camera_heads"] = [*data.get("camera_heads", ()), avatar_card.camera_head(bay.rpartition("/")[0], dict((c.seat, at) for c, at in players)[card.seat])]
     document.write_text(json.dumps(data), encoding="utf-8")
     if equipment:
         (folder / "automation-inspection.json").write_text(json.dumps(automation_findings, indent=2), encoding="utf-8")
     if object_catalogue is not None and not with_coop:
         (folder / "catalogue-layout.json").write_text(json.dumps(catalogue_report, indent=2), encoding="utf-8")
-    if players:
-        (bay, card), = avatar_card.read(graph)
-        data["camera_heads"] = [*data.get("camera_heads", ()), avatar_card.camera_head(bay.rpartition("/")[0], dict((c.seat, at) for c, at in players)[card.seat])]
     scene_file = lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
     if players:
         (bay, card), = avatar_card.read(graph)

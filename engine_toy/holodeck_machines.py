@@ -145,6 +145,7 @@ class Unit:
     rated_w: float
     program: tuple
     panel: tuple = ()
+    wired: tuple = ()                  # buttons that hang elsewhere, each on a pair of its own from a terminal block behind
     own_thread: bool = False
     passive: bool = False              # what it is goes on without power: its table has no switch and no latch
 
@@ -193,7 +194,7 @@ UNITS = (
         Out(("claims", "levels", "awake", "risen", "running", "door_order")),
         Packet("awake", 1, 1)),
         (Button("interior_press", "INTERIOR", "green", "interior"), Button("door_press", "WALL", "red", "wanted"),
-         Gauge("clock", "SECONDS", "blue"))),
+         Gauge("clock", "SECONDS", "blue")), wired=("station_interior", "station_door")),
     Unit(BREAKERS, "ROOM MAINS", "TWO LEGS, 70 A MAIN, 20 A A PANEL", 4, 15.0, (
         Volts("line_v"), In(("load_a", "floor_a"), copper=True),
         Law("holodeck_breakers", {f"{n}_next": n for n in ("closed", "tripped", "heat")}),
@@ -334,11 +335,11 @@ def circuit(unit):
         return pcb.Signal("f64", frame=n, rate_hz=laws.RATE * n, meaning="chip field")
 
     chips, connectors, writers, readers = [], [], {}, []
-    knobs = [c for c in unit.panel if isinstance(c, (Knob, Button))]
-    if knobs:
-        chips.append(pcb.Chip("panel", "nodus", tuple(pcb.Pin(c.field, "state", signal(c.field)) for c in knobs), source="board_controls"))
-        writers |= {c.field: "panel" for c in knobs}
-        connectors += [pcb.Connector(c.field, f"panel.{c.field}", kind="panel-control") for c in knobs]
+    pressed = {**{c.field: "panel-control" for c in unit.panel if isinstance(c, (Knob, Button))}, **{n: "terminal-block" for n in unit.wired}}
+    if pressed:
+        chips.append(pcb.Chip("panel", "nodus", tuple(pcb.Pin(n, "state", signal(n)) for n in pressed), source="board_controls"))
+        writers |= {n: "panel" for n in pressed}
+        connectors += [pcb.Connector(n, f"panel.{n}", kind=kind) for n, kind in pressed.items()]
     counts = {}
     for step in steps(unit.program):
         if isinstance(step, If):
@@ -417,7 +418,7 @@ def _made(unit):
             out |= {step.keeps.get(n, n) for n in laws.LAWS[step.name][2]}
         elif isinstance(step, Python):
             out |= {*step.gives, *step.keeps}
-    return out | {c.field for c in unit.panel if isinstance(c, (Knob, Button))}
+    return out | {c.field for c in unit.panel if isinstance(c, (Knob, Button))} | {*unit.wired}
 
 
 # ------------------------------------------------------------------------------------------------------------- the unit

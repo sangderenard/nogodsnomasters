@@ -287,6 +287,15 @@ def cords(document):
         m.parts.append(cbin._tube(at(f"dvi_{name}" if screen else f"fibre_{name}"), cable_factory._fillet(path, 0.02), 0.004 if screen else 0.0015,
                                   "black_matte_paint" if screen else "fibre-aqua", role="dvi-cable" if screen else "fibre-cord",
                                   **({"screen": screen} if screen else {"panel": place, "carries": side})))
+    # the station's two pairs: down the wall, in through the skirt, along the tray and over to the supervisor's terminals
+    for k, field in enumerate(STATION_FIELDS.values()):
+        block = middle(next(n for n in document["nodes"] if n.get("terminal") == field)) - (0, 0, 0.012)
+        x, y, wall = STATION[0] + 0.012 * k, TRAY + 0.034 + 0.006 * k, STATION[2] - 0.003
+        lane = corner(0, 1, 0.012 + 0.006 * k, y)[2]
+        run = [(x, STATION[1] - 0.070, wall), (x, y, wall), (x, y, lane), (block[0], y, lane), (block[0], y, block[2] - 0.045 - 0.006 * k),
+               (block[0], block[1], block[2] - 0.045 - 0.006 * k), tuple(block)]
+        m.parts.append(cbin._tube(at(f"{field}_pair"), cable_factory._fillet([np.asarray(q, float) for q in run], 0.012), 0.002, "black_matte_paint",
+                                  role="signal-pair", carries=field))
     # the mains trunk under each panel's inlets, and a cord up to each
     for n in [n for n in document["nodes"] if n.get("part_role") == "power-inlet" and place_of(n) in ups]:
         place, name = n["identity"].split("/")[:2]
