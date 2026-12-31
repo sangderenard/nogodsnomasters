@@ -456,7 +456,7 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
         assert {edge["b"] for edge in legs}=={drop["outlet"],drop["inlet"]}
         assert all(edge["jacket"] in nodes for edge in legs)
     for name in ("house_fiber/blueprint_strand","house_fiber/phong_view","house_fiber/phong_studio_view",
-                 "house_fiber/phong_importance",
+                 "house_fiber/phong_importance", "house_fiber/camera_status", "house_fiber/frame_orders",
                  "map_console_dvi/dvi","projection_cable/dvi","live_projection_cable/dvi"):
         part=nodes[name]
         path=paths[part["service_raceway"]]
@@ -464,6 +464,20 @@ def test_home_utilities_keep_water_networks_separate_and_feed_solar_into_the_ban
         points=np.asarray(part["sweep_points_m"])+part["reference_position"]
         assert np.isclose(points[:,1],path["height_m"]).any()
         assert points[:,2].min()>z1
+    for name in ("house_fiber/camera_status", "house_fiber/frame_orders"):
+        line = nodes[name]["optical_fiber"]
+        assert nodes[name + ".tx"]["connected_to"] == line["from"]
+        assert nodes[name + ".rx"]["connected_to"] == line["to"]
+        assert (edges[name + ".link"]["a"], edges[name + ".link"]["b"]) == (line["from"], line["to"])
+    stem = next(name for name, node in nodes.items() if node.get("render_timing_card")).removesuffix(".render_timing")
+    ribbon = stem + ".frame_ribbon"
+    assert nodes[ribbon + ".socket_a"]["connected_to"] == stem + ".render_timing.J_IO"
+    assert nodes[ribbon + ".socket_b"]["connected_to"] == stem + ".frame_header"
+    assert edges[ribbon + ".link"]["jacket"] == ribbon + ".run_0"
+    for name in ("projection_cable", "live_projection_cable"):
+        link = edges[f"{name}/dvi.link"]
+        assert nodes[f"{name}/desk_dvi_shell"]["connected_to"] == link["a"]
+        assert nodes[f"{name}/ceiling_dvi_shell"]["connected_to"] == link["b"]
     assert not nodes["lab_vcr_dvi/dvi"].get("service_raceway")
     assert not nodes["house_fiber/camera_plan"].get("service_raceway")
     assert any(n["identity"].startswith("house_fiber/trunk_") for n in bundles)

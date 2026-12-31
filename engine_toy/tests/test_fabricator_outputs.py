@@ -68,6 +68,37 @@ def test_finished_boards_keep_distinct_custody_until_pickup():
     assert any(part.attributes.get("fabricator_output") for part in output_bin().parts)
 
 
+def test_lab_vcr_installs_soldered_boards_and_passes_inspection():
+    from numpy import asarray
+
+    from house_compute import lab_vcr
+    from light_table_scene import Placement, compose
+    from office_store import prebuilt_dropin
+    from pcb import placed_panel_controls
+    from studio_property import _face_controls, _panel_role, build_engine_mesh_instances, fabricated_boards, machine_health
+
+    fitted = prebuilt_dropin(lab_vcr())
+    graph = compose([Placement("lab-vcr", fitted, (0., 0., 0.))])
+    nodes = graph["nodes"]
+    by_mesh_name = {"node_" + n["identity"].replace("/", "_").replace(".", "_"): n for n in nodes}
+    control_meshes = {}
+    for mesh in build_engine_mesh_instances(graph):
+        node = by_mesh_name.get(mesh.name)
+        if node and _panel_role(node):
+            control_meshes[node["identity"]] = asarray(mesh.geometry[0]).reshape(-1, 3) @ mesh.frame + mesh.translation
+
+    orphaned = []
+    bindings = placed_panel_controls(nodes, orphaned=orphaned)
+    faces = _face_controls(nodes, control_meshes, board_controls=bindings)
+    health, = machine_health(nodes, faces, bindings, orphaned)
+    assert health["findings"] == []
+    assert {binding["pin"] for binding in bindings.values()} == {"codec", "record", "stop"}
+    installed = {n["identity"]: n["identity"] for n in nodes if n.get("render_primitive", True)}
+    records = fabricated_boards(nodes, [health], installed)
+    assert records.keys() == {"lab-vcr/lab-vcr.main", "lab-vcr/lab-vcr.timing"}
+    assert all(len(record["key"]) == 64 and record["soldered"] for record in records.values())
+
+
 def test_programmer_target_replays_keep_blank_ic_custody():
     rack = FabBus()
     programmer = rack.programmer

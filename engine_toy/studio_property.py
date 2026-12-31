@@ -406,6 +406,21 @@ def machine_health(nodes, faceplates, bindings, orphaned):
             for owner, machine in sorted(machines.items())]
 
 
+def fabricated_boards(nodes, health, installed):
+    """Record the Fabricator workpieces seated in machines that pass assembly inspection."""
+    workpieces = {node["identity"]: node for node in nodes if node.get("fabricated")}
+    inspected = {part for machine in health for part in machine["parts"]}
+    if missing := workpieces.keys() - (inspected & installed.keys()):
+        raise ValueError(f"Fabricated boards missing from the rendered assembly or inspection: {sorted(missing)}")
+    failures = [f"{machine['machine']}: {finding['part']} ({finding['issue']})"
+                for machine in health if workpieces.keys() & set(machine["parts"])
+                for finding in machine["findings"]]
+    if failures:
+        raise ValueError("Fabricated machines failed inspection: " + " | ".join(failures))
+    return {installed[identity]: {"key": node["fab_revision"], "soldered": node["pcb"]["soldered"]}
+            for identity, node in workpieces.items()}
+
+
 def _printed_geometry(pool, node):
     from print_labels import ink_triangles
 
@@ -1861,6 +1876,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                 "inspection": rack_inspection(rack, graph["nodes"], document["faceplates"], bindings, orphaned),
             })
     document["machine_health"] = machine_health(graph["nodes"], document["faceplates"], bindings, orphaned)
+    document["fabricated_boards"] = fabricated_boards(graph["nodes"], document["machine_health"], ledger.identities)
     import office_store
     document["equipment_catalogue"] = office_store.catalogue(document["machine_health"], graph["nodes"])
     document["safe"] = office_store.safe_ledger()
@@ -1901,7 +1917,19 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     render_cards = [node for node in graph["nodes"] if node.get("render_timing_card")]
     if render_cards:
         card, = render_cards
-        document["render_timing"] = {"card": card["identity"], "circuit": card["pcb_machine"]}
+        owner = card["identity"].rpartition("/")[0]
+        ribbon, = (node for node in nodes.values() if node["identity"].rpartition("/")[0] == owner
+                   and node.get("render_timing_link"))
+        link = ribbon["render_timing_link"]
+        source, sink = (f"{owner}/{link[key]}" for key in ("from", "to"))
+        seats = {node["connected_to"] for node in nodes.values()
+                 if node["identity"].rpartition("/")[0] == owner
+                 and node.get("service_cable") == ribbon["service_cable"] and node.get("connected_to")}
+        if seats != {source, sink} or not seats <= nodes.keys():
+            raise ValueError("The render timing ribbon must be seated at the timing card and Phong board")
+        document["render_timing"] = {"card": card["identity"], "circuit": card["pcb_machine"],
+                                     "frame_link": {**link, "from": source, "to": sink,
+                                                    "jacket": ribbon["identity"]}}
     walk_boards = [node for node in graph["nodes"] if node.get("pcb_machine", {}).get("name") == "walk_collide"]
     if walk_boards:
         board, = walk_boards
@@ -1940,6 +1968,13 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
             compute["slime"]["local_clock"] = any(
                 crystal["board"] == compute["slime"]["dt-system"] for crystal in document["timing_crystals"])
         document["compute_rack"] = compute
+        from rack_photo_regions import selector_layers
+
+        for board, circuit in compute["boards"].items():
+            if circuit["name"] == "phong-renderer":
+                owner = board.rpartition("/")[0]
+                document["work_photo_selectors"] = list(selector_layers(
+                    nodes, document["faceplates"][owner], board, {"shader", "layers", "lane"}))
         if tv := compute["video_matrix"].get("tv_video"):
             display, = (node for node in graph["nodes"]
                         if node["identity"].rpartition("/")[0] == tv["board"].rpartition("/")[0]
@@ -2128,6 +2163,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
                         for parameter in symbolic_world_physics_equations().parameters},
         }
     manifest=destination/"studio-property.json"
+    (destination / "fabricated-boards.json").write_text(json.dumps(document["fabricated_boards"], indent=1), encoding="utf-8")
     manifest.write_text(json.dumps(document,separators=(",",":")),encoding="utf-8")
     return manifest
 
