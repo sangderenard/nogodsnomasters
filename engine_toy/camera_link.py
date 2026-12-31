@@ -80,20 +80,33 @@ def fibre_router(name="camera-router"):
 
 
 def wifi_adapter(camera, at, *, up=Y):
-    """Fit a camera with its Wi-Fi peer: the printer Wi-Fi's peer card behind a stub antenna standing on `up` at
-    `at`. The router's access point (fibre_router) is its other end. Returns the antenna's identity."""
+    """Fit a camera with its Wi-Fi card, which is its own spooler: the peer card's radio behind a stub antenna standing
+    on `up` at `at`, and the queue of the shots ordered of this camera (fab_chips.camera_wifi_board). The router's access
+    point (fibre_router) is its other end. Returns the antenna's identity."""
     import fab_chips as fc
 
     name = camera.identity
     antenna = cbin._lathe(f"{name}.wifi_antenna", at, up, [(0., .0035), (.055, .0025), (.060, 0.)], "black-nylon",
                           role="antenna", camera_wifi_peer=True)
     camera.parts.append(antenna)
-    design = pcb.Machine(f"{name}-wifi", [fc.wifi_network_board()],
+    design = pcb.Machine(f"{name}-wifi", [fc.camera_wifi_board()],
                          [pcb.Connector("radio", "phy.radio_rx", antenna.identity, "wifi")])
     x, y, z = at
     camera.parts.append(_box(f"{name}.wifi_card", (x - .012, y - .030, z - .020), (x + .012, y - .028, z + .020),
                              "fr4-laminate", role="circuit-board", pcb_machine=asdict(design)))
     return antenna.identity
+
+
+def survey(graph):
+    """Every camera's Wi-Fi card in the placed house: the camera, the card its spool runs on, and whether it is the one the
+    player carries."""
+    import fab_chips as fc
+
+    carried = {node["identity"].rsplit("/", 1)[0] for node in graph["nodes"] if node.get("handheld_camera")}
+    return [{"owner": (owner := node["identity"].rsplit("/", 1)[0]), "board": node["identity"], "carried": owner in carried}
+            for node in graph["nodes"]
+            if any(chip["source"] == fc.CAMERA_SPOOL for board in (node.get("pcb_machine") or {}).get("boards", ())
+                   for chip in board["chips"])]
 
 
 #: the overhead camera's sampling buttons (none: it is driven, not operated)

@@ -216,7 +216,10 @@ def install_cords(document):
         inlet = nodes[f"{ROOM}/photo_rack/power_strip/power-strip.body"]
         back = np.asarray(multipin["lathe_axis"], float)
         tail = np.asarray(multipin["reference_position"], float) + back * .014
-        rear = tail + back * .05
+        # it leaves behind the rack's frame before it goes down: the units under the switches are deeper than they are
+        bar = nodes[f"{ROOM}/photo_rack/rack/equipment-rack.base_bar_rear"]
+        half = np.abs(back @ np.asarray(bar.get("box_axes", np.eye(3)), float).T) @ np.asarray(bar["body_half_extent_m"], float)
+        rear = tail + back * (np.dot(np.asarray(bar["reference_position"], float) - tail, back) + half + 1.5 * LOOM_RADIUS)
         along_wall = floor + LOOM_RADIUS
         feed.append(cbin._tube("photo-rack.multicore", [
             leaves, leaves + (0., 0., .05), (leaves[0], along_wall, leaves[2] + .12), (leaves[0], along_wall, rear[2] - .10),
