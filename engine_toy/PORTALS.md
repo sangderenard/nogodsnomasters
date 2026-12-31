@@ -133,3 +133,11 @@ video game enemy to shoot at pathing through the dungeon with you, but only exis
   walls of its tiles, the way to the player, the others. They are one batch in one chip, not a chip each.
 - They live in the cache's block and nowhere else. A tile that is made brings its own; when a tile is let go, whoever is on it is gone, and is not remembered.
 - The laser pistol is an item, held like any other; its trigger is the hand's own control, and the beam stops at the first wall or enemy.
+
+## A level of its own on Blank Union
+
+A level that says `veils = True` (its `level` class, in the module `--room` names) shows nothing of the template: Blank Union's floor, its
+service cabinet and every rack of it stand on one pose, which starts hidden (`map_hidden_pose`). A part on a hidden pose is not drawn, is
+not in anybody's way, holds nobody up and cannot be aimed at. Its machines run all the same. Whoever is to have them, by a key, a card or
+a place, is given that pose back with a pose edit at Walk and Collide, and they stand there again. The cabinet's doors and the tools have
+poses of their own and are hidden with it. The station is the first level that does this.

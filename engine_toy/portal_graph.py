@@ -40,6 +40,7 @@ HABITAT, BESIDE = 0.13, 1.3                   # of SIZE: its radius at least; an
 BOUND, APART = 4, 2.6                        # so many cables are bound, by a clamp every so many metres
 SHEATHED, LONG, WIDE, LEAST = 8, 1.8, 1.45, 0.09   # and so many, over so many metres, go through a sheath: so much wider than they are, and that much at least
 STARS, SKY, FAR = 2600, 600.0, 900.0           # how many, how far out (m), and how far the level can be seen
+PLATED, CAGE = 1.045, 0.15                     # of SIZE: how far out the plating of what runs as one is, and how big a bud's ball
 LOW = 30.0                                    # the least height over the ground
 #: packets a tick at which the paint changes, and its colours: nothing seen, then blue to red
 STEPS = (0.0, 0.003, 0.03, 0.3, 1.0, 3.0)
@@ -47,7 +48,8 @@ PAINT = ((0.10, 0.30, 0.62), (0.04, 0.20, 1.0), (0.0, 0.75, 0.95), (0.05, 0.95, 
 FINISHES = {                                  # colour, roughness, metal, what it shines
     "graph-hull": ((0.46, 0.50, 0.58), 0.38, 0.35, 0.0), "graph-tube": ((0.40, 0.44, 0.52), 0.32, 0.45, 0.0),
     "graph-clamp": ((0.62, 0.56, 0.40), 0.30, 0.8, 0.0), "graph-sheath": ((0.60, 0.63, 0.68), 0.35, 0.3, 0.0),
-    "graph-paint": ((0.02, 0.025, 0.035), 0.5, 0.0, 0.0),
+    "graph-iron": ((0.115, 0.105, 0.10), 0.55, 0.85, 0.0), "graph-plate": ((0.15, 0.16, 0.18), 0.52, 0.55, 0.0), "graph-armor": ((0.085, 0.09, 0.105), 0.45, 0.6, 0.0), "graph-deep": ((0.07, 0.075, 0.085), 0.7, 0.3, 0.0),
+    "graph-forge": ((1.0, 0.34, 0.06), 0.5, 0.0, 2.4), "graph-paint": ((0.02, 0.025, 0.035), 0.5, 0.0, 0.0),
     "graph-lamp": ((1.0, 0.90, 0.72), 0.5, 0.0, 3.0), **{f"graph-flow-{k}": (c, 0.5, 0.0, 0.9 if k else 0.30) for k, c in enumerate(PAINT)}}
 
 
@@ -61,6 +63,17 @@ class Graph:
     rate: np.ndarray                          # packets a tick over each
     lines: list                               # each cable's line on the page
     cable: list = ()                          # which one it is to the graph: (edge or wire, canvas, number)
+    units: list = ()                          # its tables that run as one row: a Unit each
+
+
+class Unit(NamedTuple):
+    name: str
+    tables: list                              # which of the graph's they are
+    seat: np.ndarray                          # the middle of its bud, or none when it is plating over the shell
+    lifted: np.ndarray                        # where in the bud each table is
+    strands: list                             # the bud's tendrils, from its tables' cables to it, and what ties it to the table that runs
+    ribs: list                                # the plating's girders: a line, and whether it is the rim
+    cells: np.ndarray                         # and its plates: where round, how high, half as wide, half as high (radians)
 
 
 def read(path):
@@ -73,7 +86,11 @@ def read(path):
     return Graph([n["name"] for n in nodes], np.array([n["s"] / max(n["runs"], 1) for n in nodes]), up([n["p"] for n in nodes]),
                  np.array([n["core"] > 0 for n in nodes]), np.array([(number[c["a"]], number[c["b"]]) for c in page["paths"]], int).reshape(-1, 2),
                  np.array([c["pps"] / beat for c in page["paths"]], float), [up(c["pts"]) for c in page["paths"]],
-                 [tuple(c["at"]) if c.get("at") else None for c in page["paths"]])
+                 [tuple(c["at"]) if c.get("at") else None for c in page["paths"]], [
+                     Unit(b["name"], [number[t] for t in b["tables"]], None if b["shell"] else up(b["seat"]), up([q for _, q in b["lifted"]] or np.zeros((0, 3))),
+                          [up(x["pts"]) for x in b["strips"] if x["b0"] >= 2 and len(x["pts"]) > 9], [(up(x["pts"]), x["w0"] > 2) for x in b["strips"]] if b["shell"] else [],
+                          np.array(b["cells"], float).reshape(-1, 4))
+                     for b in page["buds"] if b.get("unit")])
 
 
 def _unit(v):
@@ -533,6 +550,8 @@ class Station(NamedTuple):
     left: np.ndarray
     sheaths: list
     paint: np.ndarray                         # of each corner of the paint: its place in the graph's light, across and down
+    buds: list                                # the middles of the balls of what runs as one
+    platings: list                            # and of the shells over what runs as one all over the station
     light: list                               # of each line: which cable of the graph it is, or None; and its metres
 
 
@@ -555,9 +574,18 @@ def build(graph):
         if len(line) - since > 3:
             _tube(heap, line[since:], rate, row, far[since], far[-1])
     if room[-1]:
-        _habitat(heap, at[-1], room[-1], float(rates[(ends == len(at) - 1).any(1)].sum()))
-    for p, r, busy in zip(at, room, graph.busy):
+        _habitat(heap, at[-1], room[-1], float(rates[(ends == len(at) - 1).any(1)].sum()),
+                 [line[0 if a == len(at) - 1 else -1] for line, (a, b) in zip(lines, ends) if len(at) - 1 in (a, b)])
+    buds = [seat for unit in graph.units if (seat := _iron(heap, unit, lift)) is not None]
+    asleep = {t for unit in graph.units for t in unit.tables}
+    for k, (p, r, busy) in enumerate(zip(at, room, graph.busy)):
         if not r:
+            continue
+        if k in asleep:                       # its table runs in the unit's row; the room is shut
+            for rim_at, rim in _hexagons(2)[0]:
+                _panel(heap, "graph-iron", p, rim_at, rim, 0.9 * r, r, 0.05)
+            ball = _ball(12)
+            heap.add("graph-deep", p + 0.93 * r * ball, ball)
             continue
         ball = _ball(int(np.clip(14 * np.sqrt(r / ROOM), 12, 28)))
         # a belt of light round its middle, as broad as a run of the table takes long
@@ -570,7 +598,8 @@ def build(graph):
     paint = np.concatenate(heap.paint)
     paint[:, 1] = (paint[:, 1] + 0.5) / (len(lines) + 1)          # the last line only shines
     light = [(graph.cable[e] if len(graph.cable) else None, far[-1]) for e, far in zip(of, metres)]
-    return Station({f: tuple(np.concatenate(rows) for rows in zip(*each)) for f, each in heap.items()}, at, room, lines, left, sheaths, paint, light)
+    return Station({f: tuple(np.concatenate(rows) for rows in zip(*each)) for f, each in heap.items()}, at, room, lines, left, sheaths, paint, buds,
+                   [lift + SIZE * PLATED * _unit(np.concatenate([line for line, _ in unit.ribs]).mean(0)) for unit in graph.units if unit.seat is None], light)
 
 
 def finish(name):
@@ -603,18 +632,170 @@ def _stars(heap, middle, row):
     heap.paint.append(np.column_stack([np.repeat(bright, 3), np.full(3 * STARS, row)]))
 
 
-def _habitat(heap, at, r, rate):
-    """The great ball in the middle: rings of windows with somebody in, and a belt that shines as much comes and goes."""
-    ball = _ball(48)
-    height, turn = ball.mean(1)[:, 1], np.arctan2(ball.mean(1)[:, 2], ball.mean(1)[:, 0])
-    band = np.floor(np.degrees(np.arcsin(np.clip(height, -1, 1))) / 7.5).astype(int)
-    pane = np.floor(turn / (2 * np.pi) * 96).astype(int)
-    lit = (band % 3 == 0) & (np.abs(band) < 9) & (pane % 4 != 0)
-    step = int(np.searchsorted(STEPS, rate, side="right")) if rate > 0 else 1
-    belt = band == 1
-    lit &= ~belt
-    for name, part in (("graph-sheath", ball[~lit & ~belt]), ("graph-lamp", ball[lit]), (f"graph-flow-{step}", ball[belt])):
-        heap.add(name, at + r * part, part)
+@lru_cache(maxsize=4)
+def _hexagons(parts):
+    """A ball laid out in six sided panels (and twelve of five): each panel's rim, and how near it is to one of the thirty seams."""
+    g = (1 + 5 ** 0.5) / 2
+    top = _unit(np.array([(0, a, b * g) for a in (-1, 1) for b in (-1, 1)] + [(a, b * g, 0) for a in (-1, 1) for b in (-1, 1)] + [(a * g, 0, b) for a in (-1, 1) for b in (-1, 1)], float))
+    edge = np.linalg.norm(top[0] - top[np.argsort(np.linalg.norm(top - top[0], axis=1))[1]])
+    near = np.abs(np.linalg.norm(top[:, None] - top[None], axis=2) - edge) < 1e-6
+    faces = [(a, b, c) for a in range(12) for b in range(a) for c in range(b) if near[a, b] and near[b, c] and near[a, c]]
+    points, triangles = {}, []
+    def corner(p):
+        p = _unit(p)
+        return points.setdefault(tuple(np.round(p, 6) + 0.0), (len(points), p))[0]
+    for a, b, c in faces:
+        a, b, c = top[a], top[b], top[c]
+        at = lambda i, k: corner(a + (b - a) * i / parts + (c - a) * k / parts)          # noqa: E731, B023
+        for i in range(parts):
+            for k in range(parts - i):
+                triangles.append((at(i, k), at(i + 1, k), at(i, k + 1)))
+                if i + k < parts - 1:
+                    triangles.append((at(i + 1, k), at(i + 1, k + 1), at(i, k + 1)))
+    where = np.array([p for _, p in points.values()])
+    middles, round_ = _unit(where[np.array(triangles)].mean(1)), [[] for _ in where]
+    for t, three in enumerate(triangles):
+        for q in three:
+            round_[q].append(t)
+    out = []
+    for p, mine in zip(where, round_):
+        side, up = _across(p)
+        rim = middles[mine]
+        out.append((p, rim[np.argsort(np.arctan2(rim @ up, rim @ side))]))
+    ends = np.array([(top[a], top[b]) for a in range(12) for b in range(a) if near[a, b]])
+    across = _unit(np.cross(ends[:, 0], ends[:, 1]))
+    off = np.abs(where @ across.T)
+    span = (ends[:, 0] * ends[:, 1]).sum(1) - 1e-9
+    beside = (where @ ends[:, 0].T > span) & (where @ ends[:, 1].T > span)
+    return out, np.where(beside, off, 9.0).min(1)
+
+
+def _panel(heap, finish, at, p, rim, low, high, inset, under=False):
+    """One plate of a ball: its top from `inset` within its rim, its sides down to `low`, and its under side when that is seen."""
+    if ((np.cross(rim, np.roll(rim, -1, 0))) @ p).mean() < 0:
+        rim = rim[::-1]
+    rim = _unit(p + (rim - p) * (1 - inset))
+    n = np.roll(np.arange(len(rim)), -1)
+    face = np.stack([np.tile(p, (len(rim), 1)), rim, rim[n]], 1)
+    heap.add(finish, at + high * face, np.tile(p, (3 * len(rim), 1)))
+    if under:
+        heap.add(finish, at + low * face[:, [0, 2, 1]], np.tile(-p, (3 * len(rim), 1)))
+    side = np.stack([low * rim, low * rim[n], high * rim[n], low * rim, high * rim[n], high * rim], 1)
+    out = _unit(np.cross(rim[n] - rim, p))
+    heap.add(finish, at + side, np.repeat(out, 6, 0))
+
+
+def _patch(heap, finish, at, p, r, wide, high, turn, thick=0.0):
+    """A small plate or lamp flat on the ball at `p`."""
+    u, v = _across(p)
+    u, v = np.cos(turn) * u + np.sin(turn) * v, np.cos(turn) * v - np.sin(turn) * u
+    top = [at + r * p + thick * p + a * wide * u + b * high * v for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    if np.cross(top[1] - top[0], top[2] - top[0]) @ p < 0:
+        top = top[::-1]
+    heap.add(finish, [top[k] for k in (0, 1, 2, 0, 2, 3)], np.tile(p, (6, 1)))
+    if thick:
+        for a, b in zip(top, top[1:] + top[:1]):
+            heap.add(finish, [a, a - thick * p, b - thick * p, a, b - thick * p, b], np.tile(_unit(np.cross(p, a - b)), (6, 1)))
+
+
+def _habitat(heap, at, r, rate, doors):
+    """The great ball in the middle, armoured: six sided plates that stand at five heights, a net of sunken seams with what the roots carry
+    shining at the bottom, a few small lamps, and a collar round every tube that comes in at `doors`. It has no windows."""
+    dice = np.random.default_rng(7)
+    panels, seam = _hexagons(11)
+    step = max(1, int(np.searchsorted(STEPS, rate, side="right")))
+    ball = _ball(40)
+    heap.add("graph-deep", at + 0.925 * r * ball, ball)
+    where = np.array([p for p, _ in panels])
+    bump = sum(np.sin(where @ (f * _unit(dice.normal(size=3))) + dice.random() * 6) for f in (3, 5, 8, 13)) / 4
+    for (p, rim), off, rough in zip(panels, seam, bump):
+        if off < 0.035:                       # a seam: its floor, and a strip of light along some of it
+            _panel(heap, "graph-deep", at, p, rim, 0.92 * r, 0.935 * r, 0.02)
+            if dice.random() < 0.55:
+                _panel(heap, f"graph-flow-{step}", at, p, rim, 0.935 * r, 0.938 * r, 0.62)
+            continue
+        level = np.round((0.5 + 0.5 * rough + 0.35 * dice.random()) * 4) / 4
+        top = r * (0.968 + 0.032 * min(1.0, level))
+        _panel(heap, "graph-plate" if dice.random() < 0.72 else "graph-armor", at, p, rim, 0.92 * r, top, 0.05)
+        reach = float(np.linalg.norm(rim - p, axis=1).min()) * r
+        for _ in range(dice.integers(0, 5)):  # what is bolted to it
+            q = _unit(p + (reach / r) * 0.62 * _unit(np.cross(p, dice.normal(size=3))) * dice.random() ** 0.5)
+            _patch(heap, "graph-armor" if dice.random() < 0.7 else "graph-iron", at, q, top - 0.004, *(reach * dice.uniform(0.06, 0.26, 2)), dice.random() * 3, 0.02 + 0.05 * dice.random())
+        if dice.random() < 0.22:
+            for _ in range(dice.integers(1, 6)):
+                q = _unit(p + (reach / r) * 0.8 * _unit(np.cross(p, dice.normal(size=3))) * dice.random() ** 0.5)
+                _patch(heap, "graph-lamp", at, q, top + 0.012, 0.016, 0.010, 0.0)
+    turn = 2 * np.pi * np.arange(12) / 12
+    for door in doors:
+        p = _unit(door - at)
+        u, v = _across(p)
+        ring = np.cos(turn)[:, None] * u + np.sin(turn)[:, None] * v
+        inner, outer = OPEN * THROAT * 0.98, OPEN * THROAT + 0.05
+        grid = np.stack([at + h * p + w * ring for h, w in ((0.92 * r, outer), (r + 0.05, outer), (r + 0.07, outer - 0.015), (r + 0.07, inner), (r - 0.05, inner))])
+        _rows(heap, "graph-iron", grid, np.stack([ring, ring, np.tile(p, (12, 1)), np.tile(p, (12, 1)), -ring]))
+
+
+def _rows(heap, finish, grid, lean):
+    """The faces between the closed rows of `grid`, each lit the way its corners lean."""
+    i, j = (k.ravel() for k in np.meshgrid(np.arange(len(grid) - 1), np.arange(grid.shape[1]), indexing="ij"))
+    n = (j + 1) % grid.shape[1]
+    corner = lambda g: np.stack([g[i, j], g[i, n], g[i + 1, n], g[i, j], g[i + 1, n], g[i + 1, j]], 1)          # noqa: E731
+    at, lean = corner(grid), corner(lean)
+    wrong = (np.cross(at[:, 1] - at[:, 0], at[:, 2] - at[:, 0]) * lean.mean(1)).sum(1) < 0
+    at[wrong], lean[wrong] = at[wrong][:, [0, 2, 1, 3, 5, 4]], lean[wrong][:, [0, 2, 1, 3, 5, 4]]
+    heap.add(finish, at, lean)
+
+
+def _bar(heap, finish, line, thick, sides=6):
+    """A round bar along `line`, as thick at each point as `thick` says."""
+    line = np.asarray(line, float)
+    keep = np.concatenate([[True], np.linalg.norm(np.diff(line, axis=0), axis=1) > 1e-6])
+    line, thick = line[keep], np.broadcast_to(thick, len(keep))[keep]
+    if len(line) < 2:
+        return
+    way = _unit(np.gradient(line, axis=0))
+    side = np.zeros_like(line)
+    side[0] = _across(way[0])[0]
+    for k in range(1, len(line)):
+        side[k] = _unit(side[k - 1] - way[k] * (side[k - 1] @ way[k]))
+    turn = 2 * np.pi * np.arange(sides) / sides
+    out = np.cos(turn)[None, :, None] * side[:, None] + np.sin(turn)[None, :, None] * np.cross(way, side)[:, None]
+    _rows(heap, finish, line[:, None] + thick[:, None, None] * out, out)
+
+
+def _iron(heap, unit, middle):
+    """What runs as one row is forged together. Tables near each other are a bud: an iron ball of open plates, their rooms glowing in it, that
+    stands on the tendrils of all their cables. Tables all over the station are plating instead, a girdered shell over where they are."""
+    dice = np.random.default_rng(len(unit.tables))
+    if unit.seat is None:
+        out = SIZE * PLATED
+        for l, b, w, h in unit.cells:
+            p = lambda x, y: np.array([np.cos(y) * np.cos(x), np.sin(y), -np.cos(y) * np.sin(x)])          # noqa: E731
+            rim = np.array([p(l + a * w * 0.93, b + c * h * 0.93) for a, c in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+            _panel(heap, "graph-iron" if dice.random() < 0.75 else "graph-plate", middle, _unit(rim.mean(0)), rim, out, out + 0.10 + 0.14 * dice.integers(0, 3), 0.0, under=True)
+        for line, rim in unit.ribs:
+            _bar(heap, "graph-clamp" if rim else "graph-iron", middle + (out + 0.12) * _unit(line), 0.15 if rim else 0.07)
+        return None
+    seat = middle + SIZE * unit.seat
+    r = SIZE * CAGE
+    panels, seam = _hexagons(4)
+    for (p, rim), off in zip(panels, seam):
+        for a, b in zip(rim, np.roll(rim, -1, 0)):
+            if tuple(a) < tuple(b):
+                _bar(heap, "graph-iron", seat + r * _unit(a + (b - a) * np.linspace(0, 1, 4)[:, None]), 0.10)
+        if dice.random() < 0.5:
+            _panel(heap, "graph-iron" if dice.random() < 0.7 else "graph-plate", seat, p, rim, 0.965 * r, r * (1.0 + 0.03 * dice.random()), 0.14, under=True)
+    ball = _ball(16)
+    spots = middle + SIZE * unit.lifted
+    for spot in spots:
+        heap.add("graph-forge", spot + 0.55 * ball, ball)
+        _bar(heap, "graph-iron", [spot, seat], 0.09)
+    heap.add("graph-forge", seat + 0.9 * ball, ball)
+    for strand in unit.strands:
+        line = _smooth(middle + SIZE * strand)[::2]
+        q = np.linspace(0, 1, len(line))
+        _bar(heap, "graph-iron", line, 0.105 - 0.065 * q)
+    return seat
 
 
 @lru_cache(maxsize=1)
@@ -632,10 +813,19 @@ def views(station):
     yield "station-above", middle + 2.0 * SIZE * _unit(np.array([-0.55, 0.62, -0.60])), middle, 48
     yield "station-habitat", middle + 4.6 * max(room[-1], 1) * _unit(np.array([0.5, 0.2, 0.8])), middle, 48
     yield "station-portholes", middle + 1.9 * max(room[-1], 1) * _unit(np.array([-0.7, 0.35, 0.5])), middle, 55
+    for k, plating in enumerate(station.platings):
+        away = _unit(plating - middle)
+        yield f"station-plating-{k + 1}", plating + SIZE * (0.62 * away + 0.25 * _unit(np.cross(away, (0.0, 1.0, 0.0)))), plating - 0.12 * SIZE * away, 55
+    for k, seat in enumerate(station.buds):
+        away = _unit(seat - middle)
+        beside = _unit(np.cross(away, (0.0, 1.0, 0.0)))
+        yield f"station-bud-{k + 1}", seat + SIZE * (0.42 * beside + 0.30 * away), seat - 0.10 * SIZE * away, 50
     yield "station-room", at[big] + 5.5 * out + 3.0 * aside, at[big] - 1.5 * out, 45
 
 
 class level:            # noqa: N801  blank_map.py calls it by this name in whatever module --room says
+    veils = True                              # nothing but the station is seen
+
     players, placements = (), ()
 
     def __init__(self, at, products):

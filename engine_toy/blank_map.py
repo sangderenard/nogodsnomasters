@@ -350,6 +350,9 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
                                                     ledger_path=ledger_path,
                                                     map_product=map_product, machines=machines, products=products,
                                                     rooms=() if with_coop else rooms)
+        if veil := 0 if with_coop else next((room.veil for room in rooms if getattr(room, "veil", 0)), 0):
+            scene_records = [" ".join([*line.split()[:10], str(veil)]) if line.startswith("surface ") and line.split()[10:] in ([], ["0"]) else
+                             f"box {veil} {line[6:]}" if line.startswith("box 0 ") else line for line in scene_records]
         rendered = render_scene.read_text(encoding="utf-8").splitlines()
         render_records = [line for line in rendered if line.startswith(
             ("sun ", "map_object_class ", "map_object ", "map_unit ", "panel_screen "))]

@@ -133,6 +133,14 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         placed.append(Placement(f"{card.seat} body", avatar_card.body(card), (0., 0., 0.)))
         player_poses[card.seat] = next_pose
         next_pose += 1
+    # A world of its own keeps the template's floor, cabinet and racks out of sight and out of the way: they stand on one pose, which starts
+    # unseen and not solid. Everything in them runs, and whoever may have them gets them back with that pose.
+    veil = next_pose if any(getattr(room, "veils", False) for room in rooms) else 0
+    if veil:
+        next_pose += 1
+        own = {placement.name for room in rooms for placement in room.placements}
+        for room in rooms:
+            room.veil = veil
     if with_coop:
         placed.append(Placement("coop", chicken_coop(count=len(SPAWNS), free_roam=True), (0., 0., 0.)))
         x, y, z = MAP_POSITION
@@ -220,6 +228,8 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                     owners[identity] = lives[identity.partition("/")[0]]
                 elif with_coop and identity.rpartition(".")[2] in SERVICE_LEAF:
                     owners[identity] = DOOR_POSE
+                elif veil and identity.partition("/")[0] not in own:
+                    owners[identity] = veil
                 if _panel_role(body) is not None:
                     controls[identity] = np.asarray(part.geometry[0]).reshape(-1, 3) @ part.frame + part.translation
                 shape = body.get("print") and _printed_geometry(prints, body) or part.geometry     # a label is its letters, not its plate
@@ -495,6 +505,8 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     if rooms:
         records.extend(line for room in rooms for line in room_collision_records(room))
         records.extend(room_records(folder, graph, control_records(data["faceplates"], every=True), rooms, [p[14] for p in placements], scene_file))
+    if veil:
+        records.extend(f"map_hidden_pose {pose}" for pose in (veil, cabinet_pose, cabinet_pose + 1, bag_pose, *(pose for _, pose in union_tools.values())))
     if rooms or players:
         records = [line for line in records if not line.startswith("poses ")] + [f"poses {next_pose}", chip_products.timing(folder)]
     return records, scene_file
