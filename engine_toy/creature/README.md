@@ -151,9 +151,16 @@ All are drawn about as big as each other, and solved with the centre of mass 1 m
 2. the ground pushes only inside the footprint; what of x hangs over its edge is owed by what is free to swing: head, trunk,
    arms, tail. Never a leg, which is there to catch, and nothing that bears weight;
 3. of all swings that pay it, the one that takes least motion energy, with every part's own moment of inertia counted;
-4. then the limbs come home. Past what limbs can pay for they come home at once, and the rest is a step's to do.
+4. then the limbs come home.
 
-It does not save falls by itself. Of 480 shoves (six animals, eight ways, 0.3 to 1.2 m/s) 269 are stood with it and 269
-without. By the finer edge, before the last two rules, the person held 0.48 m/s with it and 0.455 without.
+They take up turning in the way of the fall, as a person's arms do, which leaves the body less. It buys time rather than saving
+falls: shoved too hard to stand, a body takes this much longer to lean 30 degrees (median of 13 to 16 falls):
+
+| | no swing | counter-rotate | push the weight back |
+|---|---|---|---|
+| person | 0.88 s | +221 ms | -4 ms |
+| horse | 0.68 s | +123 ms | -154 ms |
+| theropod | 0.84 s | +67 ms | +92 ms |
+| hen | 0.86 s | +40 ms | +29 ms |
 
 The trained reflex learned beside the older `Canceller` and keeps it.

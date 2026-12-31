@@ -23,9 +23,9 @@ from . import law, resonance
 EDGE = .85
 #: how much of a joint's torque, and of the room to its stops, a swing may use
 STRENGTH, ROOM = .8, .9
-#: how much of the overhang the limbs push the weight back by, and how much turning about the edge they take up. Asking for
-#: turning as well held 3 to 6 % less of a shove than asking that the swing add none, so none it is
-PUSH, TURN = 1., 0.
+#: how much of the overhang the limbs push the weight back by, and how much turning about the edge they take up. A fall is put off
+#: longest by turning alone: by 221 ms (person), 123 (horse), 67 (theropod), 40 (hen), the median of 13 to 16 falls each
+PUSH, TURN = 0., 1.
 #: how many times heavier a joint is at its stop or its top speed
 #: At 30 a limb goes round instead of stopping, which so far holds no more of a shove than 0
 CROWD = 0.
@@ -35,8 +35,6 @@ STROKE = 1.
 AWAY = .01
 #: a weight this near where it should be (m), and this slow (m/s), asks nothing of the limbs; a limb this near home (rad) is home
 STILL, HOME = .02, 1e-3
-#: the most overhang (m, for a body 1 m high) that limbs can pay; from there on they come home and leave it to a step
-PAYS = .3
 #: a joint whose limb carries this much of the weight is a leg to stand on, not a counterweight
 BEARS = .02
 
@@ -74,8 +72,6 @@ def swinging(axes, pins_at, nodes_at, spots, root, carries, spot_carries, load, 
     most = most*most*most*most
     edge = .1*(ones_like(most) @ (most*along))/(ones_like(most) @ most+1e-30)          # the farthest foothold that way
     over = 2.*_above(far-EDGE*edge)
-    lost = over*over/(PAYS*PAYS)
-    over = over/(1.+lost*lost*lost*lost)                                                # past saving by a swing: that takes a step
     # only a limb that bears no weight can be swung, and never a leg: one in the air is there to catch the fall
     bears = (load.transpose(0, 1) @ spot_carries)/BEARS
     bears = bears*bears
