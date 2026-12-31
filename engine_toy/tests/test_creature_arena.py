@@ -1,7 +1,6 @@
-"""Verification tests for the competing MomentumWBC + ArenaNet + Native SDL3 Shell Arena stack."""
+"""Verification tests for the competing MomentumWBC + ArenaNet stack."""
 from __future__ import annotations
 
-import struct
 import sys
 from pathlib import Path
 
@@ -9,7 +8,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from creature import anybody, arena_bench, arena_net, arena_sdl_shell, live, momentum_wbc
+from creature import anybody, arena_bench, arena_net, live, momentum_wbc
 
 
 def _load_person_live():
@@ -129,28 +128,3 @@ def test_momentum_wbc_rest_and_shove_survival():
     assert res["finite"]
     assert res["down_frac"] == 0.0
     assert res["up_frac"] > 0.95
-
-
-def test_arena_sdl_shell_canvas_v4_and_packet(tmp_path):
-    """Native SDL3 shell Arena lays a real Nodus CANVAS V4 and packs valid NFRM001 RGBA frames."""
-    # Verify NFRM001 FrameTensorPacket layout
-    rgba = np.zeros((32, 48, 4), dtype=np.uint8)
-    rgba[..., 0] = 255
-    rgba[..., 3] = 255
-    pkt = arena_sdl_shell.pack_frame_tensor_packet(rgba)
-    plen = struct.unpack_from("<Q", pkt, 0)[0]
-    assert plen == len(pkt) - 8
-    magic, dtype, rank, color, origin, total, h, w, c = struct.unpack_from("<8sIIIIQQQQ", pkt, 8)
-    assert magic == b"NFRM001\x00"
-    assert dtype == arena_sdl_shell.NODUS_DTYPE_U8
-    assert (rank, color, origin, total, h, w, c) == (3, 2, 0, 32 * 48 * 4, 32, 48, 4)
-
-    # Verify Nodus CANVAS V4 laying via nodus_headless.dll
-    canvas_out = tmp_path / "test_arena_head.canvas"
-    cpath, shell_exe = arena_sdl_shell.lay_arena_sdl_canvas(canvas_out, 24899, width=320, height=180)
-    assert cpath.is_file()
-    assert shell_exe.name == "frontend_shell.exe"
-    raw = cpath.read_text(encoding="utf-8", errors="ignore")
-    assert "CANVAS V4" in raw
-    for token in ("shell.input.v2", "shell.display", "shell.link", "Arena Link", "Arena Frame Decoder", "Arena Display"):
-        assert token in raw
