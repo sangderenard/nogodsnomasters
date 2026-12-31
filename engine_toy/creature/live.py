@@ -507,7 +507,7 @@ class Swing:
         row = lambda name: s[name][None]
         shared = {name: self.calm.k[name] for name in ("axes", "pins_at", "spots", "root", "spot_carries", "load", "rotor", "stiffness", "damping", "size", "snag")}
         self.k = {**counterweight.tables(n, m), **shared, **self.state, "carries": s["carries"].reshape(m, -1)[:, 6:].copy(), "mass": s["mass"][:, None].copy(), "catches": ((s["every_role"] @ s["every_carries"].reshape(e["A"], -1)[:, 6:]) > 0)[None].astype(float), "peak": row("peak"), "quick": row("top_speed"), "step": np.full((1, 1), 1/hz), "nodes_at": np.zeros((m, 3)),
-                  "near": np.ones((p, 1)), "goal": np.zeros((1, 2)), "low": np.zeros((1, n)), "high": np.zeros((1, n)), "part_turn": np.zeros((6+n, 3*m)), "part_spin": np.zeros((6+n, 3*m)), "hips": np.zeros((1, 6)), "rates": np.zeros((1, n))}
+                  "cost": np.full((1, 1), counterweight.COST), "near": np.ones((p, 1)), "goal": np.zeros((1, 2)), "low": np.zeros((1, n)), "high": np.zeros((1, n)), "part_turn": np.zeros((6+n, 3*m)), "part_spin": np.zeros((6+n, 3*m)), "hips": np.zeros((1, 6)), "rates": np.zeros((1, n))}
         room = lambda: counterweight.ROOM*np.stack([np.minimum(s["lower"]-s["target"], 0.), np.maximum(s["upper"]-s["target"], 0.)])
         self.look = lambda: {**self.calm.look(), "nodes_at": s["coms"].reshape(m, 3), "near": s["pushes"].reshape(p, 2)[:, 1:], "goal": s["sense"][None, 39:41],
                              "low": room()[:1], "high": room()[1:], "part_turn": s["jw"].reshape(6+n, -1), "part_spin": s["ww"].reshape(6+n, -1), "hips": s["v"][None, :6], "rates": s["v"][None, 6:6+n]}

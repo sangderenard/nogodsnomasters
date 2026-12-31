@@ -44,17 +44,18 @@ def places(one):
 def names():
     from . import aware, live
     knobs = [f"{urge} {k}" for urge, table in (("catch", aware.CATCH), ("shift", aware.SHIFT)) for k, v in zip(aware.KNOBS, table) if v]
-    return [*STRENGTHS, *(f"{law} {place}" for law in live.LAWS for place in PLACES), *knobs]
+    return [*STRENGTHS, *(f"{law} {place}" for law in live.LAWS for place in PLACES), "swing cost", *knobs]
 
 
 def wear(one, changes):
     """Lay a set of changes (logarithms of what each strength is multiplied by) on a creature."""
-    from . import aware, live
+    from . import aware, counterweight, live
     by = {k: math.exp(min(max(v, -3.), 2.)) for k, v in zip(names(), changes)}
     step = one.stepping
     step.strength = min(by["steps"], 1.)
     step.shifts = min(by["shifts"], 1.)
     one.crouch.strength, one.ease.core, one.spans["adrift"][0] = min(by["crouches"], 1.5), .5*by["braces"], min(.3*by["lets go"], 1.)
+    one.swing.k["cost"][:] = counterweight.COST*by["swing cost"]
     where = places(one)
     for law in live.LAWS:
         one.scale[law][:] = sum(by[f"{law} {place}"]*w for place, w in zip(PLACES, where))

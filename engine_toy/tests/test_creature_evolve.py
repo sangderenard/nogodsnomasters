@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from creature import anybody, aware, evolve, live, window
+from creature import anybody, aware, counterweight, evolve, live, window
 
 STOCK = {file.stem: file for _, group, file in window.stock()}
 
@@ -18,7 +18,9 @@ def test_a_set_of_strengths_is_laid_where_it_says():
     changes = np.zeros(len(evolve.names()))
     changes[evolve.names().index("settle legs")] = np.log(2)
     changes[evolve.names().index("catch lift")] = np.log(.5)
+    changes[evolve.names().index("swing cost")] = np.log(.1)
     evolve.wear(one, changes)
+    np.testing.assert_allclose(one.swing.k["cost"], .1*counterweight.COST)
     np.testing.assert_allclose(one.scale["settle"], np.where(where[0], 2., 1.))
     np.testing.assert_allclose(one.scale["balance"], 1.)
     np.testing.assert_allclose(one.stepping.k["lift"], .5*dict(zip(aware.KNOBS, aware.CATCH))["lift"])

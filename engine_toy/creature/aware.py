@@ -267,7 +267,8 @@ def decide(stride, other, tip, foot_bone, foot_k, foot_now, foot_load, foot_rest
         chosen = one * 1.0 if cost < best else chosen
         best = min(best, cost)
         edge = min(edge, foot_k[one * 16 + 4]) if leg_first[one] > 0.5 else edge
-    goes = 1.0 if asked > 0.0 and flies < 0.5 and wait <= 0.0 and best < 100000.0 and past < 100000.0 and tip[1] >= edge and (busy < 0.5 or (stride[27] < 0.5 and other[19] >= foot_k[chosen * 16 + 13])) else 0.0
+    mine = 1.0 if chosen != other[1] else 0.0
+    goes = 1.0 if asked > 0.0 and mine > 0.5 and flies < 0.5 and wait <= 0.0 and best < 100000.0 and past < 100000.0 and tip[1] >= edge and (busy < 0.5 or (stride[27] < 0.5 and other[19] >= foot_k[chosen * 16 + 13])) else 0.0
     stride[26] = chosen
     foot = chosen if goes > 0.5 else foot
     borne = 0.000000000001
