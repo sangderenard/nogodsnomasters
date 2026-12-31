@@ -40,6 +40,8 @@ BRIDGE = {
     # first-surface aluminium mirror coating
     "aluminum_mirror": {"studio": "aluminum_mirror", "optical": "aluminum_mirror",
                         "milspec": "6061t6", "em": "aluminium"},
+    # a ruled grating's opaque film: the optical catalogue's chrome mirror
+    "chrome_mirror": {"studio": "chrome_mirror", "optical": "chrome_mirror", "milspec": None, "em": None},
     # pinhole foil: the optical catalogue's blackened steel
     "blackened_steel": {"studio": "blackened_steel", "optical": "blackened_steel", "milspec": None,
                         "em": None},

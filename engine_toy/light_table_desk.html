@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Light table</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template:auto 1fr auto/250px 1fr 300px;background:#15171a;color:#d9dde2;font:13px/1.45 system-ui,sans-serif}
+header{grid-column:1/-1;display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid #2c3036}
+h1{font-size:15px;margin:0 12px 0 0}aside{overflow:auto;padding:10px 12px;border-right:1px solid #2c3036}aside:last-of-type{border:0;border-left:1px solid #2c3036}
+footer{grid-column:1/-1;padding:7px 12px;border-top:1px solid #2c3036;min-height:32px}footer.no{color:#ffb4a4}
+button,select,input{background:#23272c;color:inherit;border:1px solid #3a4048;border-radius:5px;padding:4px 8px;font:inherit}
+button:hover{border-color:#77808c}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #7db4ff}
+.item{display:block;width:100%;text-align:left;margin:0 0 4px;cursor:grab;touch-action:none}.item small{color:#8f98a3;display:block}
+svg{width:100%;height:100%;display:block;touch-action:none}h2{font-size:12px;color:#9aa3ae;margin:14px 0 6px;font-weight:600}h2:first-child{margin-top:0}
+.row{display:flex;gap:4px;flex-wrap:wrap;margin:4px 0;align-items:center}.v{font-variant-numeric:tabular-nums}
+.part{fill:#39414a;fill-opacity:.75;stroke:#808b97;stroke-width:1;vector-effect:non-scaling-stroke;cursor:grab}.part.on{stroke:#fff;stroke-width:2}
+.ghost{fill:none;stroke:#7db4ff;stroke-dasharray:4 3;vector-effect:non-scaling-stroke}label{display:flex;justify-content:space-between;gap:8px;margin:4px 0;align-items:center}
+</style>
+<header><h1>Light table</h1><select id="tables" aria-label="Table"></select><input id="name" placeholder="new-table-name" size="16" aria-label="Name for a new table">
+<button id="new">New empty</button><button id="copy">Save a copy as</button><span style="flex:1"></span>
+<select id="side" aria-label="View"><option value="top">From above</option><option value="front">From the front</option><option value="end">From the end</option></select></header>
+<aside><h2>Inventory: drag onto the table</h2><input id="find" placeholder="Find a part" style="width:100%;margin-bottom:8px"><div id="stock"></div></aside>
+<svg id="bench" viewBox="-0.64 -0.42 1.28 0.84" role="img" aria-label="The table"></svg>
+<aside><h2>Chosen part</h2><div id="chosen">Click a part on the table.</div><h2>Aim by wavelength</h2><div id="aim"></div><div id="report"></div></aside>
+<footer id="say" role="status">Pick a table, or name a new one.</footer>
+<script>
+const $=i=>document.getElementById(i),NS='http://www.w3.org/2000/svg';let T=null,stock=[],picked=null,drag=null;
+const el=(t,a={},...k)=>{const e=document.createElementNS(NS,t);for(const n in a)e.setAttribute(n,a[n]);e.append(...k);return e},
+h=(t,a={},...k)=>{const e=document.createElement(t);Object.assign(e,a);e.append(...k);return e};
+const say=(t,no)=>{$('say').textContent=t;$('say').className=no?'no':''};
+let busy=0;const hold=on=>{busy+=on?1:-1;for(const e of [document.querySelector('header'),...document.querySelectorAll('aside'),$('bench')]){e.inert=busy>0;e.style.opacity=busy>0?.6:1}};
+async function ask(order){hold(true);say('Working…');try{return await send(order)}catch(e){say('The desk did not answer: '+e.message,true);return null}finally{hold(false)}}
+async function send(order){const r=await fetch('/do',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(order)}),a=await r.json();
+ if(!r.ok){say('Not done: '+a.refused+'.',true);draw();return null}T=a;if(picked&&!T.parts.some(p=>p.id===picked))picked=null;draw();return a}
+const act=(o,done)=>ask({table:T.scene.name,...o}).then(a=>{if(a)say(done||'Done and saved.');return a});
+async function list(now){const {tables}=await(await fetch('/tables')).json();$('tables').replaceChildren(h('option',{value:'',textContent:tables.length?'Open a table':'No tables yet'}),...tables.map(t=>h('option',{value:t,textContent:t,selected:t===now})))}
+$('tables').onchange=async e=>{if(e.target.value&&await ask({table:e.target.value}))say('Opened '+e.target.value+'.')};
+$('new').onclick=async()=>{const n=$('name').value.trim();if(await ask({table:n,new:true})){say('Made '+n+'.');list(n)}};
+$('copy').onclick=async()=>{if(!T)return say('Open a table first.',true);const n=$('name').value.trim(),from=T.scene.name;if(await ask({table:n,copy_of:from})){say('Saved a copy as '+n+'.');list(n)}};
+$('side').onchange=draw;$('find').oninput=shelf;
+const colour=nm=>{let r=0,g=0,b=0;if(nm<440){r=(440-nm)/60;b=1}else if(nm<490){g=(nm-440)/50;b=1}else if(nm<510){g=1;b=(510-nm)/20}else if(nm<580){r=(nm-510)/70;g=1}else if(nm<645){r=1;g=(645-nm)/65}else r=1;return`rgb(${[r,g,b].map(v=>Math.round(60+195*Math.max(0,Math.min(1,v))))})`};
+const poly=p=>{const s=$('side').value;if(s==='top')return p.corners;const i=s==='front'?0:1,v=p.corners.map(c=>c[i]),a=Math.min(...v),b=Math.max(...v),[l,u]=p.y;return[[a,-l],[b,-l],[b,-u],[a,-u]]};
+function draw(){const g=$('bench');g.replaceChildren();if(!T){return}const B=T.scene.board,w=B.width_m,d=B.depth_m,H=T.pitch_m,top=$('side').value==='top';
+ g.setAttribute('viewBox',top?`${-w/2-.03} ${-d/2-.03} ${w+.06} ${d+.06}`:`${-w/2-.03} -.2 ${w+.06} .5`);
+ if(top){g.append(el('rect',{x:-w/2,y:-d/2,width:w,height:d,fill:'#1d2024',stroke:'#4b535d','vector-effect':'non-scaling-stroke'}));let s='';
+  for(let x=Math.ceil((-w/2+H)/H);x*H<=w/2-H+1e-9;x++)for(let z=Math.ceil((-d/2+H)/H);z*H<=d/2-H+1e-9;z++)s+=`M${x*H-.0015} ${z*H}h.003`;g.append(el('path',{d:s,stroke:'#3b424a','stroke-width':.003}))}
+ else g.append(el('rect',{x:-w/2,y:T.scene.beam_height_m,width:w,height:.02,fill:'#2b3036'}));
+ for(const p of [...T.parts].sort((a,b)=>a.y[1]-b.y[1])){const q=el('polygon',{points:poly(p).map(c=>c.join()).join(' '),class:'part'+(p.id===picked?' on':'')},el('title',{},p.id+' ('+p.item+')'));
+  q.onpointerdown=e=>{e.preventDefault();picked=p.id;draw();if(top)start(e,{part:p,size:null})};g.append(q)}
+ if(top)for(const l of T.light)g.append(el('line',{x1:l.from[0],y1:l.from[1],x2:l.to[0],y2:l.to[1],stroke:colour(l.wavelength_nm),'stroke-width':l.order?1.5:2.5,'stroke-opacity':l.order?.8:1,'vector-effect':'non-scaling-stroke','pointer-events':'none'}));
+ panel();aimer()}
+const at=e=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform($('bench').getScreenCTM().inverse());return[p.x,p.y]};
+const inside=(p,c)=>{let s=0;return c.every((a,i)=>{const b=c[(i+1)%c.length],v=(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]);if(!s)s=Math.sign(v);return v*s>=0})};
+function start(e,what){if(busy)return;drag={...what,x:e.clientX,y:e.clientY,moved:false};addEventListener('pointermove',move);addEventListener('pointerup',drop,{once:true})}
+const under=(p,id)=>[...T.parts].sort((a,b)=>b.y[1]-a.y[1]).find(q=>q.id!==id&&q.takes&&inside(p,q.corners)&&!T.parts.some(r=>r.mount.on===q.id&&q.takes==='part'&&r.id!==id));
+function ghost(e){document.querySelector('.ghost')?.remove();const p=at(e),n=under(p,drag.part?.id),H=T.pitch_m;
+ $('bench').append(n?el('polygon',{class:'ghost',points:n.corners.map(c=>c.join()).join(' ')}):el('circle',{class:'ghost',cx:Math.round(p[0]/H)*H,cy:Math.round(p[1]/H)*H,r:.012}));say(n?'Put it on '+n.id:'Put it in hole '+Math.round(p[0]/H)+', '+Math.round(p[1]/H))}
+function move(e){if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>5)drag.moved=true;if(drag.moved&&T)ghost(e)}
+async function drop(e){removeEventListener('pointermove',move);const d=drag;drag=null;document.querySelector('.ghost')?.remove();if(!d?.moved)return;
+ if(!T)return say('Open or make a table first.',true);const b=$('bench').getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)return say('Dropped off the table: nothing changed.');
+ const p=at(e),H=T.pitch_m,n=under(p,d.part?.id),where=n?{on:n.id}:{hole:[Math.round(p[0]/H),Math.round(p[1]/H)]};
+ if(d.part)return act({do:'move',id:d.part.id,...where},'Moved '+d.part.id+'.');
+ let base=d.item.split('/')[0].replace(/[^a-z0-9]+/g,'_').slice(0,30),i=1;while(T.parts.some(q=>q.id===base+'_'+i))i++;const row=stock.find(s=>s.item===d.item);const id=row.name||base+'_'+i;
+ if(await act({do:'place',item:d.item,id,...where,post:row.post},'Placed '+id+'.')){picked=id;draw()}}
+function shelf(){const f=$('find').value.toLowerCase();$('stock').replaceChildren(...stock.filter(s=>(s.item+s.label).toLowerCase().includes(f)).map(s=>{const b=h('button',{className:'item'},s.label,h('small',{textContent:s.item}));b.onpointerdown=e=>{e.preventDefault();start(e,{item:s.item})};return b}))}
+const show=(v,u)=>u==='deg'?v.toFixed(2)+'°':Math.abs(v)>=1e-3?(v*1e3).toFixed(6)+' mm':(v*1e6).toFixed(4)+' µm';
+const other=id=>h('button',{textContent:id,onclick:()=>{picked=id;draw()}});
+const size=s=>s.unit==='deg'?s.step.toFixed(3)+'°':s.step>=1e-5?(s.step*1e3).toPrecision(3)+' mm':s.step>=1e-7?(s.step*1e6).toPrecision(3)+' µm':(s.step*1e9).toPrecision(3)+' nm';
+function panel(){const p=T.parts.find(q=>q.id===picked),c=$('chosen');if(!p){c.textContent='Click a part on the table.';return}
+ const turn=a=>h('button',{textContent:(a>0?'+':'−')+Math.abs(a)+'°',onclick:()=>act({do:'move',id:p.id,yaw_deg:p.yaw_deg+a},'Turned '+p.id+'.')});
+ c.replaceChildren(h('b',{textContent:p.id}),h('div',{textContent:p.item}),h('div',{},...(p.mount.on?['on ',other(p.mount.on)]:['in hole '+p.mount.hole.join(', ')]),...T.parts.filter(q=>q.mount.on===p.id).flatMap(q=>[', under ',other(q.id)])),
+  h('div',{className:'row'},'Turned '+p.yaw_deg+'°',turn(-90),turn(-1),turn(1),turn(90)),
+  ...p.stages.map(s=>h('div',{},h('div',{className:'v',textContent:s.action.replace('_',' ')+': '+show(s.value,s.unit)}),
+   h('div',{className:'row'},...[-100,-10,-1,1,10,100].map(n=>h('button',{textContent:(n>0?'+':'−')+Math.abs(n),onclick:()=>act({do:'nudge',id:p.id,action:s.action,steps:n},'Moved '+p.id+' '+n+' × '+size(s)+'.')}))),h('small',{textContent:'one step is '+size(s)+', '+s.drive}))),
+  h('div',{className:'row'},...(p.role==='laser'?[0,1,2].map(n=>h('button',{textContent:'Wire to channel '+n,onclick:()=>act({do:'wire',kind:'lasers',channel:n,id:p.id})})):[]),
+   ...(p.item==='convenience-pot'?[0,1,2].map(n=>h('button',{textContent:'Trim channel '+n,onclick:()=>act({do:'wire',kind:'pots',channel:n,id:p.id})})):[]),
+   h('button',{textContent:'Put back in the inventory',onclick:()=>act({do:'remove',id:p.id},'Put '+p.id+' back.')})))}
+const was={};
+function aimer(){const pick=(k,role)=>{const s=h('select',{},...T.parts.filter(p=>p.role===role).map(p=>h('option',{value:p.id,textContent:p.id,selected:p.id===was[k]})));s.onchange=()=>was[k]=s.value;return s};
+ const l=pick('laser','laser'),g=pick('grating','grating'),t=pick('target','target'),o=h('input',{type:'number',value:was.order??1,style:'width:70px'}),w=h('input',{placeholder:"the laser's",value:was.nm??'',style:'width:90px'});o.onchange=()=>was.order=o.value;w.onchange=()=>was.nm=w.value;
+ const go=h('button',{textContent:'Slide the target there',onclick:async()=>{const a=await act({do:'aim',laser:l.value,grating:g.value,target:t.value,order:+o.value,...(w.value?{wavelength_m:+w.value*1e-9}:{})},'Aimed.');
+  if(a){const r=a.report;$('report').replaceChildren(h('div',{className:'v',textContent:(r.wavelength_m*1e9).toFixed(3)+' nm leaves at '+r.angle_deg.toFixed(5)+'°, '+(r.distance_m*1e3).toFixed(3)+' mm to the card.'}),...r.moves.map(m=>h('div',{className:'v',textContent:m.id+' '+m.action.replace('_',' ')+': '+show(m.value_m,'m')+' ('+m.steps+' steps)'})),h('div',{className:'v',textContent:'Left over: '+(r.left_m*1e9).toFixed(3)+' nm'}))}}});
+ $('aim').replaceChildren(h('label',{},'Laser',l),h('label',{},'Grating',g),h('label',{},'Target',t),h('label',{},'Order',o),h('label',{},'Wavelength, nm',w),go)}
+fetch('/stock').then(r=>r.json()).then(a=>{stock=a.stock;shelf()});list();
+</script></html>
