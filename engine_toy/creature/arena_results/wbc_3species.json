@@ -1,0 +1,284 @@
+{
+  "hen": {
+    "evolve": {
+      "laws-built": {
+        "finite": true,
+        "suite": "evolve",
+        "count": 24,
+        "evolve_score": 1.0266,
+        "winners_merit": 0.93,
+        "down_pct": 0.89,
+        "up_pct": 98.83,
+        "never_down": 23,
+        "damage": [
+          0.0159,
+          0.0115,
+          20.1065,
+          4.0671
+        ],
+        "worst": [
+          0.9372,
+          0.0113,
+          0.5361,
+          9.6459
+        ]
+      },
+      "wbc-default": {
+        "finite": true,
+        "suite": "evolve",
+        "count": 24,
+        "evolve_score": 1.2021,
+        "winners_merit": 0.9117,
+        "down_pct": 1.88,
+        "up_pct": 97.86,
+        "never_down": 23,
+        "damage": [
+          0.0287,
+          0.0253,
+          19.896,
+          1.4024
+        ],
+        "worst": [
+          0.7288,
+          0.0208,
+          0.5221,
+          2.2981
+        ]
+      }
+    },
+    "winners": {
+      "laws-built": {
+        "finite": true,
+        "suite": "winners",
+        "count": 32,
+        "evolve_score": 1.3629,
+        "winners_merit": 0.7895,
+        "down_pct": 12.1,
+        "up_pct": 85.78,
+        "never_down": 24,
+        "damage": [
+          0.0874,
+          0.1116,
+          16.6896,
+          17.7794
+        ],
+        "worst": [
+          2.9961,
+          0.1001,
+          0.68,
+          22.7908
+        ]
+      },
+      "wbc-default": {
+        "finite": true,
+        "suite": "winners",
+        "count": 32,
+        "evolve_score": 1.5988,
+        "winners_merit": 0.7421,
+        "down_pct": 14.11,
+        "up_pct": 82.78,
+        "never_down": 23,
+        "damage": [
+          0.1896,
+          0.1631,
+          15.4978,
+          6.4094
+        ],
+        "worst": [
+          4.9649,
+          0.1475,
+          0.6145,
+          10.252
+        ]
+      }
+    }
+  },
+  "dog": {
+    "evolve": {
+      "laws-built": {
+        "finite": true,
+        "suite": "evolve",
+        "count": 24,
+        "evolve_score": 0.75,
+        "winners_merit": 0.9489,
+        "down_pct": 0.0,
+        "up_pct": 100.0,
+        "never_down": 24,
+        "damage": [
+          0.0,
+          0.0,
+          14.4189,
+          0.4064
+        ],
+        "worst": [
+          0.0023,
+          0.0,
+          0.6394,
+          0.3437
+        ]
+      },
+      "wbc-default": {
+        "finite": true,
+        "suite": "evolve",
+        "count": 24,
+        "evolve_score": 0.5092,
+        "winners_merit": 0.9358,
+        "down_pct": 0.0,
+        "up_pct": 100.0,
+        "never_down": 24,
+        "damage": [
+          0.0,
+          0.0,
+          25.5937,
+          0.242
+        ],
+        "worst": [
+          0.0,
+          0.0,
+          0.8638,
+          0.121
+        ]
+      }
+    },
+    "winners": {
+      "laws-built": {
+        "finite": true,
+        "suite": "winners",
+        "count": 32,
+        "evolve_score": 1.163,
+        "winners_merit": 0.8803,
+        "down_pct": 5.43,
+        "up_pct": 93.75,
+        "never_down": 29,
+        "damage": [
+          0.0239,
+          0.0361,
+          12.6764,
+          9.0206
+        ],
+        "worst": [
+          0.9952,
+          0.068,
+          0.7015,
+          28.5821
+        ]
+      },
+      "wbc-default": {
+        "finite": true,
+        "suite": "winners",
+        "count": 32,
+        "evolve_score": 1.1365,
+        "winners_merit": 0.834,
+        "down_pct": 8.98,
+        "up_pct": 90.81,
+        "never_down": 28,
+        "damage": [
+          0.0344,
+          0.0108,
+          18.9058,
+          2.6154
+        ],
+        "worst": [
+          1.6843,
+          0.0166,
+          0.8819,
+          6.4151
+        ]
+      }
+    }
+  },
+  "horse": {
+    "evolve": {
+      "laws-built": {
+        "finite": true,
+        "suite": "evolve",
+        "count": 24,
+        "evolve_score": 1.0469,
+        "winners_merit": 0.9269,
+        "down_pct": 1.56,
+        "up_pct": 98.24,
+        "never_down": 23,
+        "damage": [
+          0.0173,
+          0.0021,
+          13.3389,
+          2.4905
+        ],
+        "worst": [
+          0.8055,
+          0.008,
+          0.5813,
+          5.5081
+        ]
+      },
+      "wbc-default": {
+        "finite": true,
+        "suite": "evolve",
+        "count": 24,
+        "evolve_score": 1.1454,
+        "winners_merit": 0.9085,
+        "down_pct": 2.38,
+        "up_pct": 97.52,
+        "never_down": 23,
+        "damage": [
+          0.0156,
+          0.0061,
+          22.4397,
+          0.8592
+        ],
+        "worst": [
+          0.6152,
+          0.0029,
+          0.7985,
+          1.459
+        ]
+      }
+    },
+    "winners": {
+      "laws-built": {
+        "finite": true,
+        "suite": "winners",
+        "count": 32,
+        "evolve_score": 1.3279,
+        "winners_merit": 0.8098,
+        "down_pct": 10.93,
+        "up_pct": 87.53,
+        "never_down": 26,
+        "damage": [
+          0.0631,
+          0.0163,
+          11.7059,
+          9.1535
+        ],
+        "worst": [
+          3.0484,
+          0.0451,
+          0.692,
+          21.123
+        ]
+      },
+      "wbc-default": {
+        "finite": true,
+        "suite": "winners",
+        "count": 32,
+        "evolve_score": 2.4486,
+        "winners_merit": 0.6866,
+        "down_pct": 18.58,
+        "up_pct": 80.28,
+        "never_down": 22,
+        "damage": [
+          0.1072,
+          0.0676,
+          16.2403,
+          9.4481
+        ],
+        "worst": [
+          4.4325,
+          0.0996,
+          0.8403,
+          42.0318
+        ]
+      }
+    }
+  }
+}
