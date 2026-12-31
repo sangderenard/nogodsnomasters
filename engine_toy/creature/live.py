@@ -584,20 +584,54 @@ class Live:
                 raise RuntimeError(f"{kernel}: a span was copied, not shared")
             self.runs[kernel] = run
 
+    @classmethod
+    def blank(cls, herd):
+        """A creature with zeroed spans bound to `herd`'s compiled LLVM kernels, for stateless row execution (`creature.row`)."""
+        from src.compiler.ssa_llvm_backend import prepare_artifact_execution
+        self = cls.__new__(cls)
+        self.herd = herd
+        self.body = None
+        self.ticks, self.shaking = 0, 0.
+        self.spans = {name: np.zeros(size) for name, size in spans(herd.extents).items()}
+        self.last, self.carrier = [], []
+        self.dt, self.tall = 1/240, 1.
+        self.scale = {**{law: self.spans["scale_"+law] for law in instinct.SCALES}, "swing": np.ones(len(self.spans["sway"])), "indifference": self.spans["let_go"]}
+        self.calm = None
+        self.swing = None
+        self.crouch = Crouch(self)
+        self.tremor = Tremor(self)
+        self.ease = Tranquil(self)
+        self.stepping = Stepping(self)
+        self.pain = Pain(self)
+        self.cord = False
+        self.summed = True
+        self.known = None
+        self.mind = None
+        self.laws = np.zeros(len(self.spans["sway"]))
+        self.runs = {}
+        for kernel in ORDER:
+            ids, artifact = herd.kernels[kernel.split(":")[0]]
+            feeds = {ids[name]: self.spans[aware.BOUND.get(kernel, {}).get(name, name)] for name in native.parameters(native.source(kernel.split(":")[0], herd.extents)) if ids.get(name) in artifact.buffer_order}
+            run = prepare_artifact_execution(artifact, feeds)
+            if any(not np.shares_memory(run.buffers[i], v) for i, v in feeds.items()):
+                raise RuntimeError(f"{kernel}: a span was copied, not shared")
+            self.runs[kernel] = run
+        return self
+
     def tick(self):
         """`dt` seconds: 1/240 s for a body whose weight stands 1 m up, less for a smaller one, as the root of its height."""
         s = self.spans
         shaken = np.any(self.shaking)
         summed = self.summed and not self.mind
-        whole.put(s, on=float(summed), swing=float(bool(self.swing.on)))
+        whole.put(s, on=float(summed), swing=float(bool(self.swing.on)) if self.swing is not None else 1.0)
         for kernel in ORDER:
             if kernel in PAIRED and self.ticks % 2:
                 continue
             if kernel == "lead" and not self.cord:
                 continue
-            if kernel == "heed":
+            if kernel == "heed" and self.calm is not None:
                 self.calm.say()
-            if kernel == "tremble" and not self.summed:                # in the sum a counterweight needs no law of its own
+            if kernel == "tremble" and not self.summed and self.swing is not None:  # in the sum a counterweight needs no law of its own
                 self.swing.watch()
             if kernel == "poise" and not self.ticks % 2:
                 self.laws[:] = s["sway"]

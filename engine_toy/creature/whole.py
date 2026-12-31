@@ -21,14 +21,14 @@ from __future__ import annotations
 import numpy as np
 
 #: how much each miss counts, and the limits. Where to start: they are parameters, for training to set
-KNOBS = {"on": 1., "weight": 30., "height": 30., "chest": 10., "head": 2., "pose": 1., "plant": 100., "torque": .002, "force": .001, "foot": 60.,
+KNOBS = {"on": 1., "weight": 30., "height": 30., "chest": 24., "head": 4., "pose": 1., "plant": 100., "torque": .002, "force": .001, "foot": 60.,
          "rise": .05,        # how long a motor takes to build all its torque (s for a weight 1 m up)
          "slew": 1.,         # the fastest a joint may turn, in `slew`, the rate its drive is given
          "swing": 1.,        # 1 lets the limbs that carry nothing swing; 0 holds them to the pose
          "stood": 0., "fresh": 1., "miss": 0.,
          "kick": 3.}         # the push off by a loaded foot before it hops
 AT = {name: i for i, name in enumerate(KNOBS)}
-ROUNDS = 40
+ROUNDS = 48
 ROWS = 21                    # misses that are not a foothold's: weight 2, height 1, chest 3, head 3, two feet of 6
 
 WANTS = '''
@@ -127,20 +127,27 @@ def wants(whole_set, whole_feet, whole_grip, whole_unit, whole_a, whole_b, whole
     return whole_set, whole_feet, whole_grip, whole_unit, whole_a, whole_b, whole_c, whole_diag
 '''
 HOLDS = '''
-def holds(whole_set, whole_home, whole_feet, whole_unit, whole_a, whole_b, v, mass, body, carries, free_axis, free_slide, free_pivot, frame, spin, bend, leg_of, stance, step):
+def holds(whole_set, whole_home, whole_feet, whole_unit, whole_a, whole_b, v, mass, body, carries, free_axis, free_slide, free_pivot, frame, spin, bend, leg_of, stance, sense, step):
     tall = step[4]
     beat = tall ** 0.5
     g = __G__
-    fresh = whole_set[14]
+    s_y = sense[42]
+    c_y = sense[43]
     total = 0.0
     for part in range(__M__):
         total = total + mass[part]
     stiff = 8.0 / beat
     for upright in range(2):
         bone = stance[6 + upright]
-        for keep in range(9):
-            whole_home[upright * 9 + keep] = frame[bone * 9 + keep] if fresh > 0.5 else whole_home[upright * 9 + keep]
         h = upright * 9
+        sb = upright * 9 + 8
+        for col in range(3):
+            a0 = stance[sb + col]
+            a1 = stance[sb + 3 + col]
+            a2 = stance[sb + 6 + col]
+            whole_home[h + col] = c_y * a0 + s_y * a2
+            whole_home[h + 3 + col] = a1
+            whole_home[h + 6 + col] = c_y * a2 - s_y * a0
         b = bone * 9
         t21 = whole_home[h + 6] * frame[b + 3] + whole_home[h + 7] * frame[b + 4] + whole_home[h + 8] * frame[b + 5]
         t12 = whole_home[h + 3] * frame[b + 6] + whole_home[h + 4] * frame[b + 7] + whole_home[h + 5] * frame[b + 8]
@@ -150,7 +157,7 @@ def holds(whole_set, whole_home, whole_feet, whole_unit, whole_a, whole_b, v, ma
         t01 = whole_home[h] * frame[b + 3] + whole_home[h + 1] * frame[b + 4] + whole_home[h + 2] * frame[b + 5]
         much = (whole_set[3] if upright < 1 else whole_set[4]) ** 0.5 * tall / g
         whole_b[3 + upright * 3] = much * (stiff * stiff * 0.5 * (t21 - t12) - 2.0 * stiff * spin[bone * 3] - bend[bone * 3])
-        whole_b[4 + upright * 3] = much * (stiff * stiff * 0.5 * (t02 - t20) - 2.0 * stiff * spin[bone * 3 + 1] - bend[bone * 3 + 1])
+        whole_b[4 + upright * 3] = 0.25 * much * (stiff * stiff * 0.5 * (t02 - t20) - 2.0 * stiff * spin[bone * 3 + 1] - bend[bone * 3 + 1])
         whole_b[5 + upright * 3] = much * (stiff * stiff * 0.5 * (t10 - t01) - 2.0 * stiff * spin[bone * 3 + 2] - bend[bone * 3 + 2])
         own = 0.0
         for seek in range(__M__):
@@ -158,7 +165,7 @@ def holds(whole_set, whole_home, whole_feet, whole_unit, whole_a, whole_b, v, ma
         for turns in range(__F__):
             bears = carries[own * __F__ + turns] * much * whole_unit[turns]
             whole_a[(3 + upright * 3) * __F__ + turns] = bears * free_axis[turns * 3]
-            whole_a[(4 + upright * 3) * __F__ + turns] = bears * free_axis[turns * 3 + 1]
+            whole_a[(4 + upright * 3) * __F__ + turns] = 0.25 * bears * free_axis[turns * 3 + 1]
             whole_a[(5 + upright * 3) * __F__ + turns] = bears * free_axis[turns * 3 + 2]
     quick = 16.0 / beat
     soft = 0.3 * tall
@@ -372,7 +379,7 @@ def sums(whole_set, whole_a, whole_b, whole_c, whole_said, whole_kick, whole_k, 
 '''
 
 SOLVES = '''
-def solves(whole_set, whole_c, whole_low, whole_high, whole_said, whole_unit, whole_grip, whole_k, whole_g, whole_x, whole_r, whole_y, whole_z, whole_pull, effort, load, v, drag, peak, top_speed, step, stiffness, damping, q, known, said):
+def solves(whole_set, whole_c, whole_low, whole_high, whole_said, whole_unit, whole_grip, whole_k, whole_g, whole_x, whole_r, whole_y, whole_z, whole_pull, effort, load, v, drag, peak, top_speed, step, stiffness, damping, q, target, tension, firm, soak, known, said):
     grips = 0.9 * step[2]
     fresh = whole_set[14]
     dt = 2.0 * step[0]
@@ -428,23 +435,34 @@ def solves(whole_set, whole_c, whole_low, whole_high, whole_said, whole_unit, wh
             m0 = 1.6 * whole_x[w] - 0.6 * whole_z[p]
             m1 = 1.6 * whole_x[w + 1] - 0.6 * whole_z[p + 1]
             m2 = 1.6 * whole_x[w + 2] - 0.6 * whole_z[p + 2]
-            c0 = m0 + whole_y[p] / __RHO__
-            c1 = max(m1 + whole_y[p + 1] / __RHO__, 0.0) * whole_grip[foothold]
-            c2 = m2 + whole_y[p + 2] / __RHO__
-            slip = (c0 * c0 + c2 * c2 + 0.000000000001) ** 0.5
-            grip = min(1.0, grips * c1 / slip)
-            whole_y[p] = whole_y[p] + __RHO__ * (m0 - c0 * grip)
-            whole_y[p + 1] = whole_y[p + 1] + __RHO__ * (m1 - c1)
-            whole_y[p + 2] = whole_y[p + 2] + __RHO__ * (m2 - c2 * grip)
-            whole_z[p] = c0 * grip
-            whole_z[p + 1] = c1
-            whole_z[p + 2] = c2 * grip
+            px = m0 + whole_y[p] / __RHO__
+            py = m1 + whole_y[p + 1] / __RHO__
+            pz = m2 + whole_y[p + 2] / __RHO__
+            rad = (px * px + pz * pz + 0.0000000000000001) ** 0.5
+            on_g = whole_grip[foothold]
+            zero_c = 1.0 if py <= -grips * rad or on_g < 0.5 else 0.0
+            in_c = 1.0 if rad <= grips * py and zero_c < 0.5 else 0.0
+            ny = (py + grips * rad) / (1.0 + grips * grips)
+            sc = grips * ny / rad
+            z0 = 0.0 if zero_c > 0.5 else (px if in_c > 0.5 else px * sc)
+            z1 = 0.0 if zero_c > 0.5 else (py if in_c > 0.5 else ny)
+            z2 = 0.0 if zero_c > 0.5 else (pz if in_c > 0.5 else pz * sc)
+            whole_y[p] = whole_y[p] + __RHO__ * (m0 - z0)
+            whole_y[p + 1] = whole_y[p + 1] + __RHO__ * (m1 - z1)
+            whole_y[p + 2] = whole_y[p + 2] + __RHO__ * (m2 - z2)
+            whole_z[p] = z0
+            whole_z[p + 1] = z1
+            whole_z[p + 2] = z2
     whole_set[15] = worst
     for motor in range(__N__):
         f = 6 + motor
         held = load[f] + drag[motor] * v[f] + said[motor]
         asked = min(max(whole_r[f], whole_low[f]), whole_high[f]) / whole_said[f] + held
-        effort[motor] = asked if whole_set[0] > 0.5 else 0.0
+        m_tight = 0.35 * tension[motor] * min(firm[motor], 1.5) * stiffness[motor]
+        m_damped = 0.30 * tension[motor] * min(soak[motor], 1.5) * damping[motor]
+        stretch = min(max(target[motor] - q[motor], -0.05), 0.05)
+        passive_m = min(max(m_tight * stretch - m_damped * v[f], -0.45 * peak[motor]), 0.45 * peak[motor])
+        effort[motor] = asked - passive_m if whole_set[0] > 0.5 else 0.0
         whole_pull[motor] = asked
         known[motor] = asked - said[motor] if whole_set[0] > 0.5 else known[motor]
     whole_set[14] = 0.0
@@ -454,7 +472,7 @@ KERNELS = {"wants": WANTS, "holds": HOLDS, "grips": GRIPS, "bounds": BOUNDS, "su
 
 
 def text(kernel):
-    return KERNELS[kernel].replace("__ROWS__", str(ROWS)).replace("__D__", "(__F__ + 3 * __P__)").replace("__WHOLE_ROUNDS__", str(ROUNDS)).replace("__STRICT__", "300.0").replace("__RHO__", "0.3").replace("__EASY__", "0.0025")
+    return KERNELS[kernel].replace("__ROWS__", str(ROWS)).replace("__D__", "(__F__ + 3 * __P__)").replace("__WHOLE_ROUNDS__", str(ROUNDS)).replace("__STRICT__", "40.0").replace("__RHO__", "0.5").replace("__EASY__", "0.02")
 
 
 def spans(e):

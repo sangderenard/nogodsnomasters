@@ -204,6 +204,7 @@ def test_trouble_bends_the_knees_and_stiffens_the_core_and_then_lets_go(herd):
 def test_every_law_can_be_scaled_at_every_joint(herd):
     def run(law=None, by=1.):
         c = live.Live(herd, herd[1].body)
+        c.summed = False                                            # per-law scaling (`balance`, `swing`, ...) runs on the spring-law controller
         c.ease.strength, c.ease.core, c.ease.local, c.crouch.strength = .6, 1., 1., 1.
         c.spans["adrift"][0] = .6
         if law:

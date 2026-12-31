@@ -199,13 +199,17 @@ def drives(matrix, load, v, q, want, step, lower, upper, peak, top_speed, rotor,
             change[fresh] = passive[fresh]
         for motor in range(__N__):
             place = 6 + motor
-            soft = power * live[motor] * sprung
+            on_m = power * live[motor]
             corner = factor[place * __F__ + place]
             tight = tension[motor] * firm[motor] * stiffness[motor]
             damped = tension[motor] * soak[motor] * damping[motor]
-            goal = target[motor] + (want[motor] - target[motor]) / tension[motor]
-            factor[place * __F__ + place] = corner + soft * (dt * damped + dt * dt * tight)
-            pull = soft * (tight * (goal - q[motor] - dt * v[place]) - damped * v[place]) + power * live[motor] * (summed * effort[motor] + shaken[motor])
+            m_tight = tight if sprung > 0.5 else 0.35 * tension[motor] * min(firm[motor], 1.5) * stiffness[motor]
+            m_damped = damped if sprung > 0.5 else 0.30 * tension[motor] * min(soak[motor], 1.5) * damping[motor]
+            goal = target[motor] + (want[motor] - target[motor]) / tension[motor] if sprung > 0.5 else target[motor]
+            stretch = min(max(target[motor] - q[motor], -0.05), 0.05)
+            goal_err = (goal - q[motor]) if sprung > 0.5 else stretch
+            factor[place * __F__ + place] = corner + on_m * (dt * m_damped + dt * dt * m_tight)
+            pull = on_m * (m_tight * (goal_err - dt * v[place]) - m_damped * v[place] + summed * effort[motor] + shaken[motor])
             change[place] = passive[place] + pull + (1.0 - live[motor]) * torque[motor]
         for pivot in range(__F__):
             root = factor[pivot * __F__ + pivot] ** 0.5
@@ -226,9 +230,15 @@ def drives(matrix, load, v, q, want, step, lower, upper, peak, top_speed, rotor,
             change[line] = total / factor[line * __F__ + line]
         for drive in range(__N__):
             later = v[6 + drive] + dt * change[6 + drive]
-            aimed = target[drive] + (want[drive] - target[drive]) / tension[drive]
-            sprang = tension[drive] * (firm[drive] * stiffness[drive] * (aimed - q[drive] - dt * later) - soak[drive] * damping[drive] * later)
-            asked = power * (sprung * sprang + summed * effort[drive] + shaken[drive])
+            tight_d = tension[drive] * firm[drive] * stiffness[drive]
+            damped_d = tension[drive] * soak[drive] * damping[drive]
+            m_tight_d = tight_d if sprung > 0.5 else 0.35 * tension[drive] * min(firm[drive], 1.5) * stiffness[drive]
+            m_damped_d = damped_d if sprung > 0.5 else 0.30 * tension[drive] * min(soak[drive], 1.5) * damping[drive]
+            aimed = target[drive] + (want[drive] - target[drive]) / tension[drive] if sprung > 0.5 else target[drive]
+            stretch_d = min(max(target[drive] - q[drive], -0.05), 0.05)
+            aim_err = (aimed - q[drive]) if sprung > 0.5 else stretch_d
+            sprang = m_tight_d * (aim_err - dt * later) - m_damped_d * later
+            asked = power * (sprang + summed * effort[drive] + shaken[drive])
             held = min(ceiling[drive], max(floor[drive], asked))
             torque[drive] = live[drive] * held + (1.0 - live[drive]) * torque[drive]
             live[drive] = 0.0 if abs(asked - held) > 0.000000001 * step[3] * step[4] else live[drive]

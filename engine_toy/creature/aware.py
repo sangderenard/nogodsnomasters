@@ -65,7 +65,7 @@ SHIFT = .16, .03, 0., OWN, .12, FIRM, SOAK, .2, 0., 0., 0., 0., .6, 0., .3, -1.
 #: stance. How near the precipice it has been (remembered, `holds`, s for a weight 1 m up) for that to go, how much of the push the launch works
 #: out to, how long the push has and how long the body is then in the air (s for a weight 1 m up), how firmly the legs go to the stance,
 #: and how `steep` the urgency is: both hops push exp(steep*(how near the precipice - edge)) times as hard
-LEAP = dict(edge=.25, strength=1., push=.12, air=.22, holds=.6, poses=30., steep=1.5)
+LEAP = dict(edge=.25, strength=1., push=.12, air=.22, holds=.6, poses=30., steep=.45)
 LEAPS = dict(edge=5, strength=6, push=7, air=8, holds=10, poses=12, steep=14)
 #: how steeply the feeling of tipping (`tip` 0) rises about the precipice
 STEEP = 4.
@@ -331,7 +331,7 @@ def plan(stride, foot_k, foot_now, foot_load, foot_goal, foot_brace, leg_of, sen
     for sole in range(__FEET__ - 1):
         borne = borne + foot_load[sole + 1]
     kept = 1.0 - foot_load[foot] / borne
-    left = max(dt - time, dt)
+    left = max(dt - time, 0.35 * foot_k[foot * 16 + 11] * beat + dt)
     reach = whole + (sense[47] / __G__) ** 0.5
     gox = (goalx - sense[15]) / reach
     goz = (goalz - sense[16]) / reach
@@ -339,13 +339,16 @@ def plan(stride, foot_k, foot_now, foot_load, foot_goal, foot_brace, leg_of, sen
     weight = sense[44]
     pushes = 1.0 if flies > 0.5 and t < 0.0 else 0.0
     strong = foot_k[foot * 16 + 10]
-    upward = weight * (1.0 - kept + (goy - sense[13]) / left / __G__)
-    stride[23] = -strong * weight * (gox - sense[12]) / left / __G__ if pushes > 0.5 else stride[23]
-    stride[24] = -strong * max(upward, 0.0) if pushes > 0.5 else stride[24]
-    stride[25] = -strong * weight * (goz - sense[14]) / left / __G__ if pushes > 0.5 else stride[25]
-    stride[37] = strong * (gox - sense[12]) / left
-    stride[38] = strong * (goy - sense[13]) / left
-    stride[39] = strong * (goz - sense[14]) / left
+    ax_p = min(max(strong * (gox - sense[12]) / left, -0.8 * __G__), 0.8 * __G__)
+    ay_p = min(max(strong * (goy - sense[13]) / left, -0.3 * __G__), 0.35 * __G__)
+    az_p = min(max(strong * (goz - sense[14]) / left, -0.8 * __G__), 0.8 * __G__)
+    upward = min(max(weight * (1.0 - kept + ay_p / __G__), 0.0), 1.35 * weight)
+    stride[23] = -min(max(weight * ax_p / __G__, -0.8 * weight), 0.8 * weight) if pushes > 0.5 else stride[23]
+    stride[24] = -upward if pushes > 0.5 else stride[24]
+    stride[25] = -min(max(weight * az_p / __G__, -0.8 * weight), 0.8 * weight) if pushes > 0.5 else stride[25]
+    stride[37] = ax_p
+    stride[38] = ay_p
+    stride[39] = az_p
     touches = 1.0 if t > 0.6 and foot_now[foot * 4 + 3] > 0.5 else 0.0
     lands = 1.0 if flies > 0.5 and (touches > 0.5 or t > 1.6) else 0.0
     for pin in range(__N__):
@@ -580,7 +583,7 @@ def bout(leap, stride, shift, tip, foot_now, sense):
         stood = stood + foot_now[(foot + 1) * 4 + 3]
     landed = 1.0 if stride[4] > leap[13] and stride[1] < 0.5 else 0.0
     leap[13] = stride[4] if landed > 0.5 else leap[13]
-    due = 1.0 if landed > 0.5 and leap[0] > 0.0 and held >= leap[5] else leap[3]
+    due = 1.0 if landed > 0.5 and leap[0] > 0.0 and tip[1] >= max(leap[5], 0.85) else leap[3]
     begins = 1.0 if due > 0.5 and shift[1] < 0.5 and stood > 0.5 and leap[1] < 0.5 and leap[11] < 0.5 else 0.0
     time = 0.0 if begins > 0.5 else leap[2] + dt
     pushing = 1.0 if begins > 0.5 else leap[1]
@@ -594,7 +597,7 @@ def bout(leap, stride, shift, tip, foot_now, sense):
     leap[4] = leap[4] + begins
     leap[9] = tip[1] if down > 0.5 else held
     leap[11] = 0.0 if down > 0.5 else flying
-    leap[15] = min((leap[14] * (leap[9] - leap[5])).exp(), 12.0)
+    leap[15] = min(max((leap[14] * max(tip[1] - leap[5], 0.0)).exp(), 1.0), 1.5)
     return leap
 '''
 #: a hop's push is one more force in the sum, beside balance, height, pose and planting; it takes the place of none of them
@@ -606,12 +609,15 @@ def launch(leap, stride, sense, whole_set, whole_b, whole_kick, whole_grip, whol
     push = 0.25 * weight
     hops = 1.0 if stride[1] > 0.5 and stride[19] < 0.0 else 0.0
     leaps = 1.0 if leap[1] > 0.5 else 0.0
-    left = max(leap[7] * beat - leap[2], sense[17])
-    urge = leap[15]
+    left = max(leap[7] * beat - leap[2], 0.35 * leap[7] * beat + sense[17])
+    urge = min(max(leap[15], 1.0), 1.5)
     strong = leap[6] * urge
     ax = -strong * sense[12] / left if leaps > 0.5 else urge * stride[37]
     ay = strong * (0.5 * __G__ * leap[8] * beat - sense[13]) / left if leaps > 0.5 else urge * stride[38]
     az = -strong * sense[14] / left if leaps > 0.5 else urge * stride[39]
+    ax = min(max(ax, -0.8 * __G__), 0.8 * __G__)
+    ay = min(max(ay, -0.3 * __G__), 0.55 * __G__)
+    az = min(max(az, -0.8 * __G__), 0.8 * __G__)
     many = 0.0
     floor = 0.0
     lowest = 1000000.0
@@ -627,9 +633,9 @@ def launch(leap, stride, sense, whole_set, whole_b, whole_kick, whole_grip, whol
         floor = floor + whole_grip[near] * spots[near * 3 + 1]
         lowest = min(lowest, spots[near * 3 + 1])
     floor = floor / count if count > 0.0 else lowest
-    fx = weight * ax / __G__ if leaps > 0.5 else -urge * stride[23]
-    fy = max(weight * (1.0 + ay / __G__), 0.0) if leaps > 0.5 else -urge * stride[24]
-    fz = weight * az / __G__ if leaps > 0.5 else -urge * stride[25]
+    fx = min(max(weight * ax / __G__ if leaps > 0.5 else -urge * stride[23], -0.8 * weight), 0.8 * weight)
+    fy = min(max(weight * (1.0 + ay / __G__) if leaps > 0.5 else -urge * stride[24], 0.0), 1.55 * weight)
+    fz = min(max(weight * az / __G__ if leaps > 0.5 else -urge * stride[25], -0.8 * weight), 0.8 * weight)
     for point in range(__P__):
         portion = whole_kick[point * 4] / max(many, 1.0) / push
         whole_kick[point * 4 + 1] = portion * fx

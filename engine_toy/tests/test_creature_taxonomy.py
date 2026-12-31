@@ -71,6 +71,7 @@ def test_the_compiled_step_is_dynamics(tmp_path):
     subprocess.run([sys.executable, Path(toys.__file__).parents[1]/"guest_avatars/build.py", tmp_path], check=True)
     body = toys.load(tmp_path/"hare.glb")
     one, d = live.Herd([body])[0], body.dynamics()
+    one.summed = False                                              # compare spring-law intent against dynamics.Dynamics
     from creature import resonance
     kept, resonance.GAIN = resonance.GAIN, 0.                       # the live step leaves out the shake canceller
     try:

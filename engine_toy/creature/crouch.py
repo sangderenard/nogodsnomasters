@@ -46,36 +46,65 @@ def offsets(d, drop=DROP, out=OUT, rounds=60, wide=WIDE):
         return np.concatenate([spots.ravel()/d.tall*30, com/d.tall*30, *[10*(r[b] @ held[b].T-np.eye(3))[[2, 0, 1], [1, 2, 0]] for b in held],
                                *[3*(masses[b] @ parts[b]/masses[b].sum())[:1]/d.tall for b in limbs]])
     held = {b: skeleton.forward(d.angles, d.root, d.turn)[0][b] for b in {d.chest, d.head}}
-    x = np.zeros(n+6)
-    goal = state(x)
+    base_x = np.zeros(n+6)
+    base_goal = state(base_x)
     m = 3*len(rows)
-    goal[m+1] -= 30*drop
-    k, middle = 0, goal[:m].reshape(-1, 3).mean(0)
+    r0, at0 = skeleton.forward(d.angles, d.root, d.turn)
+    parts0 = at0+np.einsum("bij,bj->bi", r0, middles)
+    rest_spots = at0[on[rows]]+np.einsum("bij,bj->bi", r0[on[rows]], d.contact_at[rows])
+    rest_ptp = []
+    k0 = 0
     for f in standing:
-        spots = goal[3*k:3*(k+len(f[-1]))].reshape(-1, 3)                    # one foot: out to its own side, and forward or back of its pair
-        aside, ahead = (spots.mean(0)-middle)[[0, 2]]
-        spots[:, 0] += 30*wide*np.sign(aside)*(abs(aside) > .5)
-        spots[:, 2] += 30*STAGGER*wide/WIDE*(np.sign(ahead) if abs(ahead) > 2 else np.sign(aside))
-        k += len(f[-1])
-    r, at = skeleton.forward(d.angles, d.root, d.turn)
-    parts = at+np.einsum("bij,bj->bi", r, middles)
-    for k, b in enumerate(limbs):
-        middle = (masses[b] @ parts[b]/masses[b].sum()-at[b[0]])
-        aside = (masses[b] @ parts[b]/masses[b].sum())[0]-d.center_of_mass()[0]
-        if abs(aside) > .05*d.tall:
-            goal[m+3+3*len(held)+k] += 3*np.sign(aside)*out*2*np.linalg.norm(middle)/d.tall
+        rest_ptp.append(float(np.ptp(rest_spots[k0:k0+len(f[-1]), 1])))
+        k0 += len(f[-1])
     low, high = skeleton.lower[pins]-d.angles[pins], skeleton.upper[pins]-d.angles[pins]
     leg = np.array([skeleton.pins[p].bone in legs for p in pins])
-    x[:n] = .15*leg*(low+high)                                              # a straight knee does not know which way to bend
     free = np.concatenate([np.where([skeleton.pins[p].bone in trunk or skeleton.pins[p].bone == d.head for p in pins], .2, 1.), np.full(6, 30.)])
-    for _ in range(rounds):
-        now = state(x)
-        slope = np.stack([(state(x+1e-5*e)-now)/1e-5 for e in np.eye(n+6)], 1)
-        step = goal-now+slope @ x                                           # the least change that gets there, from where it stood
-        a = slope*free
-        x = x+.5*(free*(a.T @ np.linalg.solve(a @ a.T+1e-3*np.eye(len(a)), step))-x)
-        x[:n] = np.clip(x[:n], .9*np.minimum(low, 0), .9*np.maximum(high, 0))
-    return x[:n]
+
+    def _solve(cand_wide):
+        goal = base_goal.copy()
+        goal[m+1] -= 30*drop
+        k, middle = 0, goal[:m].reshape(-1, 3).mean(0)
+        for f in standing:
+            spots = goal[3*k:3*(k+len(f[-1]))].reshape(-1, 3)                    # one foot: out to its own side, and forward or back of its pair
+            aside, ahead = (spots.mean(0)-middle)[[0, 2]]
+            spots[:, 0] += 30*cand_wide*np.sign(aside)*(abs(aside) > .5)
+            spots[:, 2] += 30*STAGGER*(cand_wide/WIDE if WIDE > 0 else 0.)*(np.sign(ahead) if abs(ahead) > 2 else np.sign(aside))
+            k += len(f[-1])
+        for k, b in enumerate(limbs):
+            middle_l = (masses[b] @ parts0[b]/masses[b].sum()-at0[b[0]])
+            aside = (masses[b] @ parts0[b]/masses[b].sum())[0]-d.center_of_mass()[0]
+            if abs(aside) > .05*d.tall:
+                goal[m+3+3*len(held)+k] += 3*np.sign(aside)*out*2*np.linalg.norm(middle_l)/d.tall
+        x = np.zeros(n+6)
+        x[:n] = .15*leg*(low+high)                                              # a straight knee does not know which way to bend
+        for _ in range(rounds):
+            now = state(x)
+            slope = np.stack([(state(x+1e-5*e)-now)/1e-5 for e in np.eye(n+6)], 1)
+            step = goal-now+slope @ x                                           # the least change that gets there, from where it stood
+            a = slope*free
+            x = x+.5*(free*(a.T @ np.linalg.solve(a @ a.T+1e-3*np.eye(len(a)), step))-x)
+            x[:n] = np.clip(x[:n], .9*np.minimum(low, 0), .9*np.maximum(high, 0))
+        angles = d.angles.copy()
+        angles[pins] += x[:n]
+        r1, at1 = skeleton.forward(angles, d.root+x[n:n+3], _turn(x[n+3:]) @ d.turn)
+        posed = at1[on[rows]]+np.einsum("bij,bj->bi", r1[on[rows]], d.contact_at[rows])
+        max_tilt, kk = 0.0, 0
+        for fi, f in enumerate(standing):
+            tilt = float(np.ptp(posed[kk:kk+len(f[-1]), 1])) - rest_ptp[fi]
+            max_tilt = max(max_tilt, tilt)
+            kk += len(f[-1])
+        leg_max = float(np.abs(x[:n][leg]).max()) if leg.any() else 0.0
+        return x[:n], max_tilt, leg_max
+
+    # Automatically narrow `wide` whenever kinematic leg limits would pry a standing foot sole off level
+    best = None
+    for scale in (1.0, 0.5, 0.25, 0.0):
+        cand, max_tilt, leg_max = _solve(wide * scale)
+        best = cand
+        if max_tilt <= 0.006 * d.tall and leg_max <= 0.85:
+            return cand
+    return best
 
 
 def _up(parent, i):
