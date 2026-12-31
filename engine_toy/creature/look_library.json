@@ -1,0 +1,1988 @@
+{
+ "schema": "creature-look-library-v1",
+ "draw_order": [
+  "garment",
+  "neckline",
+  "sleeves",
+  "fabric",
+  "bottoms",
+  "palette",
+  "hairstyle",
+  "pose",
+  "accessories",
+  "makeup",
+  "expression",
+  "setting",
+  "style",
+  "lighting",
+  "background",
+  "season",
+  "mood",
+  "treatment",
+  "camera_angle",
+  "framing"
+ ],
+ "categories": {
+  "hairstyle": {
+   "label": "Hairstyle",
+   "layer": "appearance and clothing",
+   "optional": false,
+   "options": [
+    "Hair down, loose waves",
+    "Hair down, straight",
+    "Messy bun",
+    "Sleek high bun",
+    "Loose low chignon",
+    "Sleek low bun",
+    "Casual ponytail",
+    "Sleek ponytail",
+    "Half-up, half-down",
+    "Claw clip updo",
+    "Loose braids",
+    "Side part, voluminous blowout",
+    "Tucked behind one ear",
+    "Wet-look slicked-back hair",
+    "Effortless bedhead",
+    "60s-inspired flipped ends",
+    "70s-inspired feathered hair",
+    "Vintage pin curls"
+   ]
+  },
+  "garment": {
+   "label": "Garment type",
+   "layer": "appearance and clothing",
+   "optional": false,
+   "options": [
+    "Fitted baby tee",
+    "Oversized graphic tee",
+    "Basic T-shirt",
+    "Cropped top",
+    "Fitted tank top",
+    "Bodysuit",
+    "Button-down shirt",
+    "Oversized button-down",
+    "Blouse",
+    "Wrap top",
+    "Corset top",
+    "Knit sweater",
+    "Cardigan",
+    "Turtleneck sweater",
+    "Off-the-shoulder top",
+    "Camisole",
+    "Vest",
+    "Structured blazer",
+    "Leather jacket",
+    "Denim jacket",
+    "Casual sundress",
+    "Cocktail dress",
+    "Maxi dress",
+    "Mini dress",
+    "Midi dress",
+    "Slip dress"
+   ]
+  },
+  "neckline": {
+   "label": "Neckline",
+   "layer": "appearance and clothing",
+   "optional": false,
+   "options": [
+    "Crew neck",
+    "Scoop neck",
+    "Square neck",
+    "Sweetheart",
+    "V-neck",
+    "Deep V-neck",
+    "Boat neck",
+    "Off-the-shoulder",
+    "One-shoulder",
+    "Asymmetrical",
+    "Halter",
+    "Cowl neck",
+    "Mock neck",
+    "Turtleneck",
+    "Strapless",
+    "Button-down collar",
+    "Notched neckline"
+   ]
+  },
+  "sleeves": {
+   "label": "Sleeve length and style",
+   "layer": "appearance and clothing",
+   "optional": false,
+   "options": [
+    "Sleeveless",
+    "Spaghetti straps",
+    "Thin straps",
+    "Cap sleeves",
+    "Short sleeves",
+    "Elbow-length sleeves",
+    "Three-quarter sleeves",
+    "Long sleeves",
+    "Bell sleeves",
+    "Puff sleeves",
+    "Bishop sleeves",
+    "Cold-shoulder sleeves",
+    "Rolled-up sleeves",
+    "Fitted long sleeves",
+    "Oversized sleeves"
+   ]
+  },
+  "fabric": {
+   "label": "Fabric and texture",
+   "layer": "appearance and clothing",
+   "optional": false,
+   "options": [
+    "Cotton",
+    "Linen",
+    "Ribbed knit",
+    "Cashmere",
+    "Chunky knit",
+    "Satin",
+    "Silk",
+    "Velvet",
+    "Chiffon",
+    "Lace",
+    "Denim",
+    "Leather",
+    "Suede",
+    "Tweed",
+    "Crochet",
+    "Mesh",
+    "Sheer fabric",
+    "Jersey",
+    "Sequins",
+    "Bouclé",
+    "Corduroy"
+   ]
+  },
+  "palette": {
+   "label": "Color palette",
+   "layer": "appearance and clothing",
+   "optional": false,
+   "options": [
+    "All black",
+    "All white/cream",
+    "Earth tones",
+    "Chocolate brown and beige",
+    "Burgundy and wine",
+    "Olive and forest green",
+    "Pastel colors",
+    "Baby blue and white",
+    "Red statement piece",
+    "Monochromatic grey",
+    "Warm autumn colors",
+    "Cool jewel tones",
+    "Bright primary colors",
+    "Muted neutrals",
+    "Color blocking",
+    "Floral prints",
+    "Stripes",
+    "Polka dots",
+    "Plaid",
+    "Abstract prints"
+   ]
+  },
+  "bottoms": {
+   "label": "Bottoms and outfit silhouette",
+   "layer": "appearance and clothing",
+   "optional": false,
+   "options": [
+    "Straight-leg jeans",
+    "Skinny jeans",
+    "Wide-leg jeans",
+    "Baggy jeans",
+    "Bootcut jeans",
+    "Flared jeans",
+    "Denim mini skirt",
+    "Satin midi skirt",
+    "Pleated skirt",
+    "Leather skirt",
+    "Tailored trousers",
+    "Wide-leg trousers",
+    "Linen pants",
+    "Leggings",
+    "Tailored shorts",
+    "Mini dress",
+    "Midi dress",
+    "Maxi dress",
+    "Matching two-piece set",
+    "Not visible / unspecified"
+   ]
+  },
+  "makeup": {
+   "label": "Makeup style / beauty vibe",
+   "layer": "beauty and posing",
+   "optional": false,
+   "options": [
+    "Minimal everyday makeup",
+    "Clean girl makeup",
+    "Glowy natural makeup",
+    "Soft glam",
+    "Full glam",
+    "Smoky brown eyes",
+    "Smoky black eyes",
+    "90s supermodel makeup",
+    "60s mod makeup",
+    "70s earthy makeup",
+    "80s colorful makeup",
+    "90s grunge makeup",
+    "Romantic feminine makeup",
+    "Peachy summer makeup",
+    "Berry-toned makeup",
+    "Bold red lip",
+    "Glossy nude lip",
+    "Matte neutral makeup",
+    "Editorial avant-garde makeup",
+    "Fresh-faced, barely-there makeup"
+   ]
+  },
+  "expression": {
+   "label": "Facial expression",
+   "layer": "beauty and posing",
+   "optional": false,
+   "options": [
+    "Natural relaxed smile",
+    "Big genuine laugh",
+    "Closed-mouth smile",
+    "Slight smirk",
+    "Looking unimpressed",
+    "Playfully sticking out tongue",
+    "Pout",
+    "Serious editorial expression",
+    "Looking contemplative",
+    "Raised eyebrow",
+    "Eyes closed, smiling",
+    "Mid-conversation expression",
+    "Looking surprised",
+    "Soft dreamy expression",
+    "Confident direct gaze",
+    "Looking away, distracted"
+   ]
+  },
+  "pose": {
+   "label": "Pose and body positioning",
+   "layer": "beauty and posing",
+   "optional": false,
+   "options": [
+    "Standing, hands on hips",
+    "Standing, arms relaxed",
+    "One hand touching hair",
+    "Both hands in pockets",
+    "Sitting with elbows on table",
+    "Leaning against a wall",
+    "Sitting sideways in a chair",
+    "Looking over shoulder",
+    "Arms crossed",
+    "Holding a coffee cup",
+    "Holding a handbag",
+    "One hand on chin",
+    "Adjusting an earring",
+    "Looking down at phone",
+    "Sitting cross-legged",
+    "Leaning forward slightly",
+    "One shoulder toward camera",
+    "Hand resting on neck",
+    "Walking candidly",
+    "Looking back while walking"
+   ]
+  },
+  "accessories": {
+   "label": "Accessories",
+   "layer": "beauty and posing",
+   "optional": true,
+   "options": [
+    "Small diamond studs",
+    "Gold hoops",
+    "Silver hoops",
+    "Pearl earrings",
+    "Delicate necklace",
+    "Layered necklaces",
+    "Statement earrings",
+    "Chunky gold bracelet",
+    "Watch",
+    "Sunglasses",
+    "Hair bow",
+    "Headband",
+    "Silk scarf",
+    "Baseball cap",
+    "No accessories"
+   ]
+  },
+  "setting": {
+   "label": "Setting / location",
+   "layer": "photography direction",
+   "optional": true,
+   "options": [
+    "Bedroom",
+    "Living room",
+    "Kitchen",
+    "Bathroom",
+    "Home office",
+    "Apartment balcony",
+    "Front porch",
+    "Backyard",
+    "Coffee shop",
+    "Casual restaurant",
+    "Upscale restaurant",
+    "Bar or cocktail lounge",
+    "Bookstore",
+    "Library",
+    "Art gallery",
+    "Museum",
+    "Clothing boutique",
+    "Shopping mall",
+    "Grocery store",
+    "Flower shop",
+    "Bakery",
+    "City sidewalk",
+    "Downtown street",
+    "Park",
+    "Botanical garden",
+    "Beach",
+    "Swimming pool",
+    "Hotel lobby",
+    "Hotel room",
+    "Rooftop terrace",
+    "Parking garage",
+    "Inside a car",
+    "Outside a car",
+    "Staircase",
+    "Elevator",
+    "University campus",
+    "Vintage diner",
+    "Concert venue",
+    "Friend’s house",
+    "Outdoor patio"
+   ]
+  },
+  "background": {
+   "label": "Background / environment",
+   "layer": "photography direction",
+   "optional": true,
+   "options": [
+    "Plain white wall",
+    "Warm beige wall",
+    "Concrete wall",
+    "Exposed brick",
+    "Dark wood paneling",
+    "Colorful painted wall",
+    "Large abstract artwork",
+    "Gallery-style artwork",
+    "Andy Warhol pop art",
+    "Bookshelves",
+    "Floor-to-ceiling windows",
+    "Sheer curtains",
+    "Marble countertops",
+    "Vintage wallpaper",
+    "Floral wallpaper",
+    "Large houseplants",
+    "Kitchen cabinetry",
+    "Open shelving",
+    "Modern minimalist interior",
+    "Cozy lived-in apartment",
+    "Blurred city lights",
+    "Busy city street",
+    "Green foliage",
+    "Flower arrangements",
+    "Vintage furniture",
+    "Mid-century modern furniture",
+    "Colorful tiled walls",
+    "Industrial interior",
+    "Neutral studio backdrop",
+    "Patterned curtains"
+   ]
+  },
+  "season": {
+   "label": "Season / time of year",
+   "layer": "photography direction",
+   "optional": true,
+   "options": [
+    "Early spring",
+    "Peak spring",
+    "Late spring",
+    "Early summer",
+    "Midsummer",
+    "Late summer",
+    "Early autumn",
+    "Peak autumn",
+    "Late autumn",
+    "Early winter",
+    "Midwinter",
+    "Late winter",
+    "Christmas season",
+    "New Year’s season",
+    "Valentine’s season",
+    "Halloween season",
+    "Easter season",
+    "Fourth of July",
+    "Transitional weather"
+   ]
+  },
+  "mood": {
+   "label": "Mood / overall aesthetic",
+   "layer": "photography direction",
+   "optional": true,
+   "options": [
+    "Effortlessly casual",
+    "Girl-next-door",
+    "Cool girl",
+    "Quiet luxury",
+    "Old money",
+    "Romantic feminine",
+    "Coquette",
+    "Minimalist",
+    "Artsy intellectual",
+    "Indie sleaze",
+    "Vintage-inspired",
+    "Retro glamour",
+    "French girl aesthetic",
+    "Scandinavian minimalism",
+    "Coastal chic",
+    "Bohemian",
+    "Edgy and alternative",
+    "Grunge",
+    "Preppy",
+    "Sporty casual",
+    "Downtown chic",
+    "Model off-duty",
+    "Soft girl",
+    "Y2K",
+    "Eclectic maximalist",
+    "Sophisticated and polished",
+    "Playful and quirky",
+    "Dark academia",
+    "Contemporary editorial",
+    "90s supermodel"
+   ]
+  },
+  "lighting": {
+   "label": "Lighting",
+   "layer": "photography direction",
+   "optional": false,
+   "options": [
+    "Soft natural daylight",
+    "Direct afternoon sunlight",
+    "Golden-hour sunlight",
+    "Overcast diffused daylight",
+    "Window light from the left",
+    "Window light from the right",
+    "Backlit sunlight",
+    "Warm indoor lighting",
+    "Cool indoor lighting",
+    "Soft studio lighting",
+    "Dramatic directional lighting",
+    "Rembrandt lighting",
+    "Ring light",
+    "Direct on-camera flash",
+    "Harsh vintage flash",
+    "Neon lighting",
+    "Candlelight",
+    "Moody low-key lighting",
+    "Bright high-key lighting",
+    "Sunset lighting",
+    "Blue-hour lighting",
+    "Mixed ambient lighting"
+   ]
+  },
+  "style": {
+   "label": "Photography style / composition",
+   "layer": "photography direction",
+   "optional": false,
+   "options": [
+    "Casual iPhone photograph",
+    "Mirror selfie",
+    "Professional lifestyle photography",
+    "Editorial fashion photography",
+    "Film photography",
+    "35mm film aesthetic",
+    "Vintage flash photography",
+    "Candid snapshot",
+    "Studio portrait",
+    "Soft natural window light",
+    "Direct flash",
+    "Golden hour",
+    "Moody cinematic lighting",
+    "High-fashion magazine aesthetic",
+    "Polaroid aesthetic",
+    "Slightly grainy photograph",
+    "Clean commercial photography"
+   ]
+  },
+  "camera_angle": {
+   "label": "Camera angle",
+   "layer": "photography direction",
+   "optional": false,
+   "options": [
+    "Straight-on eye-level",
+    "Slightly above eye-level",
+    "Slightly below eye-level",
+    "High-angle photograph",
+    "Low-angle photograph",
+    "Three-quarter angle",
+    "Side profile",
+    "Over-the-shoulder angle",
+    "Camera positioned slightly to the left",
+    "Camera positioned slightly to the right",
+    "Looking down toward the camera",
+    "Looking up toward the camera",
+    "Shot from across the room",
+    "Shot from a seated photographer’s perspective",
+    "Slightly tilted candid angle"
+   ]
+  },
+  "framing": {
+   "label": "Framing / composition",
+   "layer": "photography direction",
+   "optional": false,
+   "options": [
+    "Extreme close-up beauty portrait",
+    "Close-up face portrait",
+    "Head and shoulders",
+    "Chest-up",
+    "Waist-up",
+    "Hip-up",
+    "Three-quarter body",
+    "Full-body portrait",
+    "Wide environmental portrait",
+    "Centered composition",
+    "Subject positioned on the left",
+    "Subject positioned on the right",
+    "Subject positioned off-center",
+    "Rule-of-thirds composition",
+    "Candid cropped composition",
+    "Subject in foreground with blurred background",
+    "Portrait with generous negative space",
+    "Over-the-shoulder composition"
+   ]
+  },
+  "treatment": {
+   "label": "Photography treatment / image quality",
+   "layer": "photography direction",
+   "optional": false,
+   "options": [
+    "Crisp modern digital photography",
+    "Natural iPhone snapshot",
+    "35mm film grain",
+    "35mm point-and-shoot aesthetic",
+    "Disposable camera aesthetic",
+    "Polaroid photograph",
+    "Slightly faded vintage photograph",
+    "High-contrast editorial photography",
+    "Soft-focus romantic photography",
+    "Flash photography with hard shadows",
+    "Fine-art portrait photography",
+    "Fashion campaign photography",
+    "Candid documentary photography",
+    "Analog film color grading",
+    "Warm nostalgic color grading",
+    "Cool muted color grading",
+    "Rich saturated colors",
+    "Muted pastel colors",
+    "Black-and-white photography",
+    "Cinematic color grading"
+   ]
+  }
+ },
+ "groups": {
+  "dresses": [
+   "Casual sundress",
+   "Cocktail dress",
+   "Maxi dress",
+   "Mini dress",
+   "Midi dress",
+   "Slip dress"
+  ],
+  "jackets": [
+   "Structured blazer",
+   "Leather jacket",
+   "Denim jacket"
+  ],
+  "tees": [
+   "Fitted baby tee",
+   "Oversized graphic tee",
+   "Basic T-shirt"
+  ],
+  "shirts": [
+   "Button-down shirt",
+   "Oversized button-down"
+  ],
+  "knits": [
+   "Knit sweater",
+   "Cardigan",
+   "Turtleneck sweater"
+  ],
+  "long": [
+   "Three-quarter sleeves",
+   "Long sleeves",
+   "Bell sleeves",
+   "Bishop sleeves",
+   "Rolled-up sleeves",
+   "Fitted long sleeves",
+   "Oversized sleeves"
+  ],
+  "bare": [
+   "Sleeveless",
+   "Spaghetti straps",
+   "Thin straps"
+  ],
+  "skirts": [
+   "Denim mini skirt",
+   "Satin midi skirt",
+   "Pleated skirt",
+   "Leather skirt",
+   "Mini dress",
+   "Midi dress",
+   "Maxi dress",
+   "Leggings"
+  ],
+  "dress_bottoms": [
+   "Mini dress",
+   "Midi dress",
+   "Maxi dress"
+  ],
+  "outdoors": [
+   "Apartment balcony",
+   "Front porch",
+   "Backyard",
+   "City sidewalk",
+   "Downtown street",
+   "Park",
+   "Botanical garden",
+   "Beach",
+   "Swimming pool",
+   "Rooftop terrace",
+   "Outside a car",
+   "Outdoor patio",
+   "University campus"
+  ],
+  "earrings": [
+   "Small diamond studs",
+   "Gold hoops",
+   "Silver hoops",
+   "Pearl earrings",
+   "Statement earrings"
+  ],
+  "winter": [
+   "Early winter",
+   "Midwinter",
+   "Late winter",
+   "Christmas season",
+   "New Year’s season",
+   "Valentine’s season",
+   "Late autumn"
+  ],
+  "sun": [
+   "Direct afternoon sunlight",
+   "Golden-hour sunlight",
+   "Overcast diffused daylight",
+   "Backlit sunlight",
+   "Sunset lighting",
+   "Blue-hour lighting"
+  ],
+  "indoor_light": [
+   "Window light from the left",
+   "Window light from the right",
+   "Warm indoor lighting",
+   "Cool indoor lighting",
+   "Soft studio lighting",
+   "Ring light",
+   "Candlelight"
+  ],
+  "dark_light": [
+   "Candlelight",
+   "Moody low-key lighting",
+   "Neon lighting",
+   "Blue-hour lighting"
+  ],
+  "outdoor_backgrounds": [
+   "Blurred city lights",
+   "Busy city street",
+   "Green foliage",
+   "Concrete wall",
+   "Exposed brick",
+   "Colorful painted wall",
+   "Colorful tiled walls",
+   "Flower arrangements"
+  ],
+  "tight": [
+   "Extreme close-up beauty portrait",
+   "Close-up face portrait"
+  ],
+  "casual_style": [
+   "Casual iPhone photograph",
+   "Mirror selfie",
+   "Candid snapshot"
+  ],
+  "editorial_style": [
+   "Editorial fashion photography",
+   "High-fashion magazine aesthetic",
+   "Studio portrait",
+   "Clean commercial photography"
+  ],
+  "walking": [
+   "Walking candidly",
+   "Looking back while walking"
+  ],
+  "updos": [
+   "Sleek high bun",
+   "Messy bun",
+   "Claw clip updo",
+   "Vintage pin curls",
+   "Half-up, half-down"
+  ]
+ },
+ "rules": [
+  {
+   "when": {
+    "garment": [
+     "Mini dress"
+    ]
+   },
+   "only": {
+    "bottoms": [
+     "Mini dress",
+     "Not visible / unspecified"
+    ]
+   },
+   "why": "a dress is its own bottom half"
+  },
+  {
+   "when": {
+    "garment": [
+     "Midi dress"
+    ]
+   },
+   "only": {
+    "bottoms": [
+     "Midi dress",
+     "Not visible / unspecified"
+    ]
+   },
+   "why": "a dress is its own bottom half"
+  },
+  {
+   "when": {
+    "garment": [
+     "Maxi dress"
+    ]
+   },
+   "only": {
+    "bottoms": [
+     "Maxi dress",
+     "Not visible / unspecified"
+    ]
+   },
+   "why": "a dress is its own bottom half"
+  },
+  {
+   "when": {
+    "garment": [
+     "Casual sundress",
+     "Slip dress"
+    ]
+   },
+   "only": {
+    "bottoms": [
+     "Mini dress",
+     "Midi dress",
+     "Maxi dress",
+     "Not visible / unspecified"
+    ]
+   },
+   "why": "a dress is its own bottom half"
+  },
+  {
+   "when": {
+    "garment": [
+     "Cocktail dress"
+    ]
+   },
+   "only": {
+    "bottoms": [
+     "Mini dress",
+     "Midi dress",
+     "Not visible / unspecified"
+    ]
+   },
+   "why": "a dress is its own bottom half"
+  },
+  {
+   "when": {
+    "bottoms": [
+     "@dress_bottoms"
+    ]
+   },
+   "only": {
+    "garment": [
+     "@dresses"
+    ]
+   },
+   "why": "a dress silhouette needs a dress"
+  },
+  {
+   "when": {
+    "garment": [
+     "@tees"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Crew neck",
+     "Scoop neck",
+     "V-neck"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Cropped top"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Crew neck",
+     "Scoop neck",
+     "Square neck",
+     "V-neck",
+     "Halter",
+     "One-shoulder",
+     "Boat neck",
+     "Strapless",
+     "Asymmetrical",
+     "Mock neck"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Fitted tank top"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Crew neck",
+     "Scoop neck",
+     "Square neck",
+     "V-neck",
+     "Halter"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Bodysuit"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Crew neck",
+     "Scoop neck",
+     "Square neck",
+     "V-neck",
+     "Deep V-neck",
+     "Mock neck",
+     "Turtleneck",
+     "One-shoulder",
+     "Asymmetrical"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "@shirts"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Button-down collar"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Blouse"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "V-neck",
+     "Boat neck",
+     "Cowl neck",
+     "Mock neck",
+     "Button-down collar",
+     "Square neck",
+     "Notched neckline"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Wrap top"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "V-neck",
+     "Deep V-neck"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Corset top"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Sweetheart",
+     "Strapless",
+     "Square neck",
+     "Off-the-shoulder"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Knit sweater"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Crew neck",
+     "V-neck",
+     "Boat neck",
+     "Mock neck",
+     "Off-the-shoulder",
+     "One-shoulder"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Cardigan"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "V-neck",
+     "Crew neck",
+     "Deep V-neck"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Turtleneck sweater"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Turtleneck"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Off-the-shoulder top"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Off-the-shoulder"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Camisole"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "V-neck",
+     "Cowl neck",
+     "Sweetheart",
+     "Square neck",
+     "Scoop neck"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Vest"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "V-neck",
+     "Deep V-neck",
+     "Notched neckline",
+     "Crew neck"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Structured blazer"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Notched neckline",
+     "Deep V-neck"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Leather jacket",
+     "Denim jacket"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Button-down collar",
+     "Notched neckline"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Slip dress"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "V-neck",
+     "Cowl neck",
+     "Sweetheart",
+     "Square neck",
+     "Scoop neck"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Casual sundress",
+     "Cocktail dress",
+     "Maxi dress",
+     "Mini dress",
+     "Midi dress"
+    ]
+   },
+   "only": {
+    "neckline": [
+     "Scoop neck",
+     "Square neck",
+     "Sweetheart",
+     "V-neck",
+     "Deep V-neck",
+     "Boat neck",
+     "Off-the-shoulder",
+     "One-shoulder",
+     "Asymmetrical",
+     "Halter",
+     "Cowl neck",
+     "Mock neck",
+     "Turtleneck",
+     "Strapless",
+     "Crew neck"
+    ]
+   },
+   "why": "the garment decides its neckline"
+  },
+  {
+   "when": {
+    "garment": [
+     "Fitted baby tee"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Cap sleeves",
+     "Short sleeves"
+    ]
+   },
+   "why": "the garment decides its sleeves"
+  },
+  {
+   "when": {
+    "garment": [
+     "Basic T-shirt"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Cap sleeves",
+     "Short sleeves",
+     "Elbow-length sleeves",
+     "Long sleeves"
+    ]
+   },
+   "why": "the garment decides its sleeves"
+  },
+  {
+   "when": {
+    "garment": [
+     "Oversized graphic tee"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Short sleeves",
+     "Elbow-length sleeves",
+     "Oversized sleeves"
+    ]
+   },
+   "why": "the garment decides its sleeves"
+  },
+  {
+   "when": {
+    "garment": [
+     "Fitted tank top"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Sleeveless",
+     "Thin straps"
+    ]
+   },
+   "why": "the garment decides its sleeves"
+  },
+  {
+   "when": {
+    "garment": [
+     "Camisole",
+     "Slip dress"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Spaghetti straps",
+     "Thin straps"
+    ]
+   },
+   "why": "the garment decides its sleeves"
+  },
+  {
+   "when": {
+    "garment": [
+     "Vest"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Sleeveless"
+    ]
+   },
+   "why": "the garment decides its sleeves"
+  },
+  {
+   "when": {
+    "garment": [
+     "Corset top"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Sleeveless",
+     "Spaghetti straps",
+     "Thin straps",
+     "Puff sleeves",
+     "Bell sleeves",
+     "Long sleeves"
+    ]
+   },
+   "why": "the garment decides its sleeves"
+  },
+  {
+   "when": {
+    "garment": [
+     "@shirts"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Long sleeves",
+     "Rolled-up sleeves",
+     "Oversized sleeves",
+     "Short sleeves"
+    ]
+   },
+   "why": "the garment decides its sleeves"
+  },
+  {
+   "when": {
+    "garment": [
+     "@jackets"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Long sleeves",
+     "Rolled-up sleeves",
+     "Oversized sleeves"
+    ]
+   },
+   "why": "the garment decides its sleeves"
+  },
+  {
+   "when": {
+    "garment": [
+     "Turtleneck sweater",
+     "Knit sweater",
+     "Cardigan"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Long sleeves",
+     "Three-quarter sleeves",
+     "Oversized sleeves",
+     "Fitted long sleeves",
+     "Bishop sleeves",
+     "Bell sleeves"
+    ]
+   },
+   "why": "the garment decides its sleeves"
+  },
+  {
+   "when": {
+    "neckline": [
+     "Strapless"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Sleeveless"
+    ]
+   },
+   "why": "the neckline has to hold the sleeve up"
+  },
+  {
+   "when": {
+    "neckline": [
+     "Halter"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Sleeveless"
+    ]
+   },
+   "why": "the neckline has to hold the sleeve up"
+  },
+  {
+   "when": {
+    "neckline": [
+     "Off-the-shoulder"
+    ]
+   },
+   "never": {
+    "sleeves": [
+     "@bare",
+     "Cold-shoulder sleeves",
+     "Cap sleeves"
+    ]
+   },
+   "why": "the neckline has to hold the sleeve up"
+  },
+  {
+   "when": {
+    "neckline": [
+     "Turtleneck",
+     "Mock neck",
+     "Boat neck",
+     "Crew neck"
+    ]
+   },
+   "never": {
+    "sleeves": [
+     "Spaghetti straps",
+     "Thin straps"
+    ]
+   },
+   "why": "the neckline has to hold the sleeve up"
+  },
+  {
+   "when": {
+    "neckline": [
+     "Sweetheart"
+    ]
+   },
+   "only": {
+    "sleeves": [
+     "Sleeveless",
+     "Spaghetti straps",
+     "Thin straps",
+     "Puff sleeves",
+     "Bell sleeves",
+     "Long sleeves",
+     "Cap sleeves"
+    ]
+   },
+   "why": "the neckline has to hold the sleeve up"
+  },
+  {
+   "when": {
+    "neckline": [
+     "One-shoulder",
+     "Asymmetrical"
+    ]
+   },
+   "never": {
+    "sleeves": [
+     "Spaghetti straps",
+     "Thin straps",
+     "Cold-shoulder sleeves"
+    ]
+   },
+   "why": "the neckline has to hold the sleeve up"
+  },
+  {
+   "when": {
+    "garment": [
+     "Denim jacket"
+    ]
+   },
+   "only": {
+    "fabric": [
+     "Denim"
+    ]
+   },
+   "why": "the garment is made of what it is made of"
+  },
+  {
+   "when": {
+    "garment": [
+     "Leather jacket"
+    ]
+   },
+   "only": {
+    "fabric": [
+     "Leather",
+     "Suede"
+    ]
+   },
+   "why": "the garment is made of what it is made of"
+  },
+  {
+   "when": {
+    "garment": [
+     "@tees"
+    ]
+   },
+   "only": {
+    "fabric": [
+     "Cotton",
+     "Jersey",
+     "Ribbed knit"
+    ]
+   },
+   "why": "the garment is made of what it is made of"
+  },
+  {
+   "when": {
+    "garment": [
+     "Fitted tank top",
+     "Bodysuit"
+    ]
+   },
+   "only": {
+    "fabric": [
+     "Cotton",
+     "Jersey",
+     "Ribbed knit",
+     "Satin",
+     "Lace",
+     "Velvet",
+     "Mesh"
+    ]
+   },
+   "why": "the garment is made of what it is made of"
+  },
+  {
+   "when": {
+    "garment": [
+     "@shirts"
+    ]
+   },
+   "only": {
+    "fabric": [
+     "Cotton",
+     "Linen",
+     "Silk",
+     "Satin",
+     "Denim",
+     "Corduroy"
+    ]
+   },
+   "why": "the garment is made of what it is made of"
+  },
+  {
+   "when": {
+    "garment": [
+     "@knits"
+    ]
+   },
+   "only": {
+    "fabric": [
+     "Ribbed knit",
+     "Cashmere",
+     "Chunky knit",
+     "Crochet",
+     "Bouclé"
+    ]
+   },
+   "why": "the garment is made of what it is made of"
+  },
+  {
+   "when": {
+    "garment": [
+     "Structured blazer",
+     "Vest"
+    ]
+   },
+   "only": {
+    "fabric": [
+     "Tweed",
+     "Linen",
+     "Velvet",
+     "Corduroy",
+     "Cotton",
+     "Bouclé",
+     "Suede",
+     "Leather"
+    ]
+   },
+   "why": "the garment is made of what it is made of"
+  },
+  {
+   "when": {
+    "garment": [
+     "Camisole",
+     "Slip dress"
+    ]
+   },
+   "only": {
+    "fabric": [
+     "Satin",
+     "Silk",
+     "Lace",
+     "Chiffon",
+     "Velvet",
+     "Jersey"
+    ]
+   },
+   "why": "the garment is made of what it is made of"
+  },
+  {
+   "when": {
+    "garment": [
+     "Cocktail dress"
+    ]
+   },
+   "only": {
+    "fabric": [
+     "Satin",
+     "Silk",
+     "Velvet",
+     "Chiffon",
+     "Lace",
+     "Sequins",
+     "Jersey"
+    ]
+   },
+   "why": "the garment is made of what it is made of"
+  },
+  {
+   "when": {
+    "garment": [
+     "Casual sundress"
+    ]
+   },
+   "only": {
+    "fabric": [
+     "Cotton",
+     "Linen",
+     "Jersey",
+     "Crochet",
+     "Chiffon"
+    ]
+   },
+   "why": "the garment is made of what it is made of"
+  },
+  {
+   "when": {
+    "pose": [
+     "Both hands in pockets"
+    ]
+   },
+   "never": {
+    "bottoms": [
+     "@skirts",
+     "Not visible / unspecified"
+    ]
+   },
+   "why": "pockets need something with pockets"
+  },
+  {
+   "when": {
+    "pose": [
+     "Adjusting an earring"
+    ]
+   },
+   "only": {
+    "accessories": [
+     "@earrings"
+    ]
+   },
+   "why": "there has to be an earring to adjust"
+  },
+  {
+   "when": {
+    "accessories": [
+     "Baseball cap"
+    ]
+   },
+   "never": {
+    "garment": [
+     "Cocktail dress",
+     "Corset top",
+     "Slip dress",
+     "Structured blazer"
+    ]
+   },
+   "why": "formal looks keep formal accessories"
+  },
+  {
+   "when": {
+    "accessories": [
+     "Baseball cap"
+    ]
+   },
+   "never": {
+    "hairstyle": [
+     "@updos"
+    ]
+   },
+   "why": "the hair is where the cap goes"
+  },
+  {
+   "when": {
+    "accessories": [
+     "Headband",
+     "Hair bow"
+    ]
+   },
+   "never": {
+    "hairstyle": [
+     "Wet-look slicked-back hair"
+    ]
+   },
+   "why": "nothing to hold"
+  },
+  {
+   "when": {
+    "garment": [
+     "Cocktail dress"
+    ]
+   },
+   "never": {
+    "makeup": [
+     "Fresh-faced, barely-there makeup",
+     "90s grunge makeup"
+    ]
+   },
+   "why": "formal looks keep formal makeup"
+  },
+  {
+   "when": {
+    "accessories": [
+     "Sunglasses"
+    ]
+   },
+   "never": {
+    "lighting": [
+     "@dark_light"
+    ]
+   },
+   "why": "nobody wears sunglasses in the dark"
+  },
+  {
+   "when": {
+    "accessories": [
+     "Sunglasses"
+    ]
+   },
+   "never": {
+    "expression": [
+     "Eyes closed, smiling"
+    ]
+   },
+   "why": "the eyes would not show"
+  },
+  {
+   "when": {
+    "setting": [
+     "@outdoors"
+    ]
+   },
+   "only": {
+    "background": [
+     "@outdoor_backgrounds"
+    ]
+   },
+   "why": "an outdoor place has an outdoor background"
+  },
+  {
+   "when": {
+    "setting": [
+     "@outdoors"
+    ]
+   },
+   "never": {
+    "lighting": [
+     "@indoor_light"
+    ]
+   },
+   "why": "an outdoor place has outdoor light"
+  },
+  {
+   "when": {
+    "setting": [
+     "Beach",
+     "Swimming pool"
+    ]
+   },
+   "never": {
+    "season": [
+     "@winter"
+    ]
+   },
+   "why": "wrong weather"
+  },
+  {
+   "when": {
+    "setting": [
+     "Elevator",
+     "Parking garage",
+     "Concert venue"
+    ]
+   },
+   "only": {
+    "lighting": [
+     "Warm indoor lighting",
+     "Cool indoor lighting",
+     "Dramatic directional lighting",
+     "Direct on-camera flash",
+     "Harsh vintage flash",
+     "Neon lighting",
+     "Moody low-key lighting",
+     "Mixed ambient lighting"
+    ]
+   },
+   "why": "no daylight gets in"
+  },
+  {
+   "when": {
+    "setting": [
+     "Elevator"
+    ]
+   },
+   "never": {
+    "pose": [
+     "@walking"
+    ]
+   },
+   "why": "nowhere to walk"
+  },
+  {
+   "when": {
+    "setting": [
+     "Inside a car"
+    ]
+   },
+   "only": {
+    "pose": [
+     "Sitting with elbows on table",
+     "Sitting sideways in a chair",
+     "One hand touching hair",
+     "One hand on chin",
+     "Looking down at phone",
+     "Adjusting an earring",
+     "Hand resting on neck",
+     "Holding a coffee cup"
+    ]
+   },
+   "why": "sitting in a car"
+  },
+  {
+   "when": {
+    "pose": [
+     "@walking"
+    ]
+   },
+   "never": {
+    "framing": [
+     "@tight"
+    ]
+   },
+   "why": "the walk would not show"
+  },
+  {
+   "when": {
+    "style": [
+     "Studio portrait"
+    ]
+   },
+   "only": {
+    "background": [
+     "Neutral studio backdrop",
+     "Plain white wall",
+     "Warm beige wall"
+    ]
+   },
+   "why": "a studio has a backdrop"
+  },
+  {
+   "when": {
+    "style": [
+     "Studio portrait"
+    ]
+   },
+   "only": {
+    "lighting": [
+     "Soft studio lighting",
+     "Dramatic directional lighting",
+     "Rembrandt lighting",
+     "Ring light",
+     "Bright high-key lighting",
+     "Moody low-key lighting"
+    ]
+   },
+   "why": "a studio has studio light"
+  },
+  {
+   "when": {
+    "style": [
+     "Golden hour"
+    ]
+   },
+   "only": {
+    "lighting": [
+     "Golden-hour sunlight",
+     "Sunset lighting",
+     "Backlit sunlight"
+    ]
+   },
+   "why": "golden hour is a light"
+  },
+  {
+   "when": {
+    "style": [
+     "Soft natural window light"
+    ]
+   },
+   "only": {
+    "lighting": [
+     "Window light from the left",
+     "Window light from the right",
+     "Soft natural daylight"
+    ]
+   },
+   "why": "window light is a light"
+  },
+  {
+   "when": {
+    "style": [
+     "Direct flash",
+     "Vintage flash photography"
+    ]
+   },
+   "only": {
+    "lighting": [
+     "Direct on-camera flash",
+     "Harsh vintage flash"
+    ]
+   },
+   "why": "flash is a light"
+  },
+  {
+   "when": {
+    "style": [
+     "Moody cinematic lighting"
+    ]
+   },
+   "only": {
+    "lighting": [
+     "Moody low-key lighting",
+     "Dramatic directional lighting",
+     "Neon lighting",
+     "Candlelight",
+     "Blue-hour lighting",
+     "Rembrandt lighting"
+    ]
+   },
+   "why": "moody is a light"
+  },
+  {
+   "when": {
+    "style": [
+     "Polaroid aesthetic"
+    ]
+   },
+   "only": {
+    "treatment": [
+     "Polaroid photograph"
+    ]
+   },
+   "why": "it is a Polaroid"
+  },
+  {
+   "when": {
+    "style": [
+     "Casual iPhone photograph"
+    ]
+   },
+   "only": {
+    "treatment": [
+     "Natural iPhone snapshot",
+     "Crisp modern digital photography"
+    ]
+   },
+   "why": "it is a phone photograph"
+  },
+  {
+   "when": {
+    "style": [
+     "Film photography",
+     "35mm film aesthetic"
+    ]
+   },
+   "only": {
+    "treatment": [
+     "35mm film grain",
+     "35mm point-and-shoot aesthetic",
+     "Analog film color grading",
+     "Disposable camera aesthetic",
+     "Slightly faded vintage photograph",
+     "Black-and-white photography"
+    ]
+   },
+   "why": "it is film"
+  },
+  {
+   "when": {
+    "style": [
+     "Mirror selfie"
+    ]
+   },
+   "never": {
+    "camera_angle": [
+     "Over-the-shoulder angle",
+     "Shot from across the room",
+     "Side profile",
+     "Shot from a seated photographer’s perspective"
+    ]
+   },
+   "why": "the subject holds the camera"
+  }
+ ],
+ "modes": {
+  "everyday": {
+   "never": {
+    "style": [
+     "@editorial_style"
+    ],
+    "treatment": [
+     "High-contrast editorial photography",
+     "Fashion campaign photography",
+     "Fine-art portrait photography"
+    ],
+    "makeup": [
+     "Editorial avant-garde makeup",
+     "80s colorful makeup"
+    ],
+    "expression": [
+     "Serious editorial expression"
+    ],
+    "mood": [
+     "Contemporary editorial",
+     "90s supermodel",
+     "Retro glamour"
+    ],
+    "background": [
+     "Neutral studio backdrop"
+    ],
+    "lighting": [
+     "Dramatic directional lighting",
+     "Rembrandt lighting"
+    ]
+   },
+   "note": "everyday Instagram content"
+  },
+  "editorial": {
+   "never": {
+    "style": [
+     "@casual_style"
+    ],
+    "treatment": [
+     "Natural iPhone snapshot",
+     "Disposable camera aesthetic"
+    ],
+    "makeup": [
+     "Minimal everyday makeup",
+     "Fresh-faced, barely-there makeup"
+    ],
+    "mood": [
+     "Effortlessly casual",
+     "Girl-next-door",
+     "Sporty casual"
+    ],
+    "camera_angle": [
+     "Slightly tilted candid angle"
+    ],
+    "framing": [
+     "Candid cropped composition"
+    ]
+   },
+   "note": "editorial / conceptual content"
+  }
+ }
+}

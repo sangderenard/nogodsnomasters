@@ -1,0 +1,187 @@
+# The creature
+
+A posable, simulated humanoid for Machine Sim, saved as standard glTF 2.0 with a VRM 1.0 humanoid in the same
+file. Blender, Unity, Unreal, Godot and three.js read it; none of them is needed to make, move or save one.
+
+```python
+from creature import Creature
+c = Creature(seed=7, mode="everyday", locks={"hairstyle": "Messy bun"})
+print(c.concept())
+c.reroll(8, keep=("hairstyle", "garment"))      # lock some, draw the rest again
+c.pose("Arms crossed").save("someone.glb")      # set down in a pose
+c.request("Holding a coffee cup")               # or ask the drives for it
+c.tick(1/60)                                    # and let them get there
+Creature.load("edited_in_blender.glb")          # its own file back, or any humanoid rig
+```
+
+From a shell, in `engine_toy`: `python -m creature someone.glb --seed 7 --mode everyday --lock hairstyle="Messy bun"`.
+
+| File | What it holds |
+|---|---|
+| `look_library.json`, `look.py` | 20 categories, 419 options, the rules between them, drawing with locks |
+| `skeleton.py` | 54 bones on 84 pins from `joints.py`, each turned by a geared `ServoMotor`; `graph()` is the Machine Sim document |
+| `law.py`, `native.py` | one tick of the motion: the reference in array form, and the same law compiled by Turing |
+| `dynamics.py` | state, setpoints, contact points, balance |
+| `righting.py`, `resonance.py`, `reflex.py` | the solved effort, the shake canceller, the learned reflex |
+| `poses.py` | the 20 poses, hands placed by solving the arm's pins inside their stops |
+| `body.py` | body, face, hair, clothes, make-up and materials |
+| `fabric_profiles.json`, `fabric.py` | which parts are cloth, what cloth, and relaxing it into the pose |
+| `hair_profiles.json`, `hair.py` | the optional strand solver |
+| `gltf_io.py`, `creature.py` | files in and out, foreign rigs, the `Creature` itself |
+
+## Any creature
+
+`anybody.load("hound.glb")` takes a skinned file of any species. The skin's enclosed volume gives each bone its mass, middle
+and inertia; the lowest skin gives the feet, however many; what two or more feet hang from is the trunk. `center_of_mass()`
+and `stance()` read it, and `dynamics()` stands it up on the solved righting. Joints a file says nothing about get stops of
+60 degrees each way and strength by the weight they carry. What is marked as cloth, or called hair, is not weighed.
+
+`Composition` is what it is made of: bone thickness, fat, skin, air and each one's density, laid out by how deep a point is
+and how surrounded; `remake(fat=.4)` changes it, and `field=` takes any density of your own.
+
+## Creature maker
+
+`python -m creature.maker` opens one page: a person, dog, horse, cat, elephant, hen, lizard, frog or theropod, smooth-skinned
+over its bones. Drag joints, tap or drop a resting pose, change any part's length and thickness and what the flesh is made
+of, look inside, and see the weight, the centre of mass and what it rests on as you go. It saves a glTF that holds the pose
+and the composition; `anybody.load` reads both, weighing the body unfolded, as it was skinned.
+
+`maker/plans.js` is the animals and their poses, `solve.js` the skin, tissues and stance, `page.html` the hands on it.
+
+## Kinetics
+
+A pose is requested, never assigned: each drive makes at most its motor's torque at its present speed. The state
+is the pin angles and the free hips, so a joint cannot come apart. `Dynamics(tensors=...)` runs the compiled
+kernels by default; `"numpy"` and `"abstract"` run the reference law, for checking and where Turing is absent.
+The first compiled run on a machine takes some minutes and is then cached by source and compiler
+(`CREATURE_NATIVE_CACHE` says where). Fingers and eyes follow their setpoints without load.
+
+The body steers by two points: its centre of mass (`center_of_mass()`) and its own centre, the trunk's (`center()`).
+Hips and waist answer the lever between them, beyond the one the asked pose has, so the weight bears on the ground as if
+it were elsewhere (`illusory()`); at rest the two agree. Trunk and head each right themselves to the world, and what is
+nearly right is left alone. `dynamics.balance = "ankles"` turns all of this off.
+
+Two more controllers are there to be chosen; `"whole"` stays the default.
+
+- `balance = "intent"` (`righting.py`) solves the lever: where the ground should push, and the torque every pin owes for
+  it. `resonance.py` finds what each joint's location shakes at (windowed FFT, RMS) and holds a vector against it.
+- `balance = "reflex"` (`reflex.py`) is a transformer over the pins, on AbstractTensor, taught what the solve will ask
+  `nerve` samples from now. It feels its joints, an inner ear in the head, and what its own efforts led to. Two ears and
+  a bank of complex oscillators are newer than the shipped weights, which do not hear them yet. A case is a
+  low-rank correction laid on the general network (`corrected`). `reflex_weights.npz` is the general network, trained
+  on random stances; after a shove, acting 100 ms late, it lets the head swing 2.5 degrees where the solve acting as
+  late lets it swing 4.6, and acting at once 1.9 (medians of 40 unseen stances). It stands no more often: no step is taken.
+
+`dynamics.nerve` is the delay between feeling and acting, in control samples. `dynamics.torque` is what the drives make
+after the ground has pushed back.
+
+The mid-stride walking poses are moments of a walk; held still, they fall over.
+
+## Cloth
+
+A primitive is cloth when its material's `extras.fabric` names a profile; `_FABRIC_HOLD` on its vertices says how
+firmly each is held to the body (1 at a waistband, neckline or shoulder seam, 0 where it hangs). `c.fabrics()` lists them.
+
+Saving relaxes the cloth with `spring_network_step`, the law under the House's curtains and Nodus's
+`spring.network.batched`, over the posed body and the layers beneath. The result is a shape key, `Drape`, on in
+the `Pose` action and off in the others, where the clothes follow the skeleton. `save(..., drape=0)` skips it.
+`fabric.Wardrobe.step` carries the same cloth along with a moving body, but recorded clips do not include it yet.
+Garments do not collide with themselves. Profiles are typical handbook values, not measurements.
+
+## Hair, strand by strand
+
+Optional, for stills. The file's own hair is a light shell; this grows and settles real strands instead.
+
+```python
+from creature.hair import Groom
+c = Creature(seed=7, figure=Figure(hair_type="Curly", hair_product="Mousse"))
+g = Groom(c, 1_000_000).settle()        # as many strands as you will wait for; g.at_rest says if it got there
+g.save("hair.usda")                     # curves in the creature's own space, beside c.save("someone.glb")
+```
+
+`hair_profiles.json` has six hair types and seven products. A type's diameter gives its stiffness against its own
+weight; a product multiplies that, adds weight and damping, and draws locks together. With no product named, a style
+gets its usual one. The style is where the hair starts and what it tries to hold; the head, the clothes and
+the crowd of other hair decide the rest. Import the `.usda` in Blender with File > Import > Universal Scene
+Description and hide the `Hair` mesh. Strands do not collide one with another, only with how dense the hair is, and
+curl is drawn onto the settled strand and not simulated.
+
+## Blender
+
+File > Import > glTF 2.0. When exporting again, tick **Custom Properties** to keep the look, and **Attributes** to
+keep the hold; without them the rig, pose and clips still come back, cloth is recognised only if the look was
+kept, and it is held by its highest parts.
+
+## Tests
+
+`python -m pytest tests/test_creature.py`. Set `CREATURE_BLENDER_PYTHON` to a python that has `bpy` to include
+the round trip through Blender.
+
+## All of them, live, in a window
+
+    pip install pygame moderngl
+    python -m creature.window            # all 26, or name some: python -m creature.window dog person member
+
+Nothing in it is a browser. Turing compiles the motion the first time (a few minutes, and it needs `clang` or whatever Turing builds
+with), and later starts reuse it. Drag from a creature to shove it. `T` gives every joint a 9 Hz tremor, `V` turns the settling law off
+and on, `F` draws the force each node needs. Every creature on show runs on its own thread; the corner says how near real time that is.
+All are drawn about as big as each other, and solved at their own size: real metres, kilograms and each limb's own moment. Every
+length, time and force in the laws goes with the height of the body's weight, its mass and `sqrt(height)`, so a 35 mg ladybug
+and an 80 t mech run on one compiled step, each at its own tick. What stands lower than a metre is shown slowed.
+
+`stock/animals` came from the creature maker, `stock/house` are the House's own guests.
+
+## Machines
+
+`machines.py` builds walking machines from rows: what a part hangs from, its joint, its weight, its stops and its blocks. They are at
+their real size (Heron 30 t and 7.4 m, Bastion 80 t and 11.9 m), and `extras["mass"]` in the file holds each part to its weight.
+`machines.write("heron", "heron.glb")`; the built files are in `stock/machines`.
+
+## Insects
+
+`insects.py` has a ladybug (7 mm, 35 mg, six legs) and a praying mantis (3.4 g, four legs and two claws) in the same rows as the
+machines. Their weights are typical adults', shared among the parts by eye.
+
+## Tranquilizer
+
+`tranquil.py`: tension fades while two low-passed ears are quiet, and is back in a moment when they feel motion. A muscle that keeps
+pushing earns its tension back (`tolerance`, which leaks away). `one.ease.strength = .6` turns it on; it is off by default.
+A tremor that comes from the muscle's own tension falls by 50 to 59% (person) and 14% (hen). One forced from outside does not: it
+grows by 6 to 37%, because there is less spring against it. If the muscles let go of the load too (`keeps=False`) the hen rocks and a
+shoved theropod falls; with the tolerance it stays up.
+
+## Settling vibration
+
+`resonance.settling` is one AbstractTensor law, compiled by Turing into one chip that serves every body:
+
+1. the FFT of where every node was over the last 32 samples (7.5 to 30 Hz), which says where each will be and how hard it is thrown;
+2. the joint turns that best explain all of that at once, with the loaded feet staying put, and so the torque that must be behind it:
+   inertia, damping and the drives' own springs;
+3. less what the balance law and this law are already pushing, so neither is answered twice;
+4. answered only as far as the shake is the same one it was 16 samples ago, so what a shove leaves is not taken for one;
+   that is a rock, 2 to 6 Hz and slower and some thirty times larger, which within the window looks like a node going
+   steadily somewhere: each node's momentum is found and stopped through the same levers;
+5. put on every joint by its lever arm, each within a quarter of its strength, and what one is short of goes to the others.
+
+## Counterweights
+
+`counterweight.swinging` is a second chip, for when the ground alone cannot turn the weight back:
+
+1. where the weight is heading is x = place + speed/w, with w = sqrt(g/h). It comes back as fast as it can without rocking
+   past when the ground's push and the body's turning act together at 2x, so there is no strength to tune;
+2. the ground pushes only inside the footprint; what of x hangs over its edge is owed by what is free to swing: head, trunk,
+   arms, tail. Never a leg, which is there to catch, and nothing that bears weight;
+3. of all swings that pay it, the one that takes least motion energy, with every part's own moment of inertia counted;
+4. then the limbs come home.
+
+They take up turning in the way of the fall, as a person's arms do, which leaves the body less. It buys time rather than saving
+falls: shoved too hard to stand, a body takes this much longer to lean 30 degrees (median of 13 to 16 falls):
+
+| | no swing | counter-rotate | push the weight back |
+|---|---|---|---|
+| person | 0.88 s | +221 ms | -4 ms |
+| horse | 0.68 s | +123 ms | -154 ms |
+| theropod | 0.84 s | +67 ms | +92 ms |
+| hen | 0.86 s | +40 ms | +29 ms |
+
+The trained reflex learned beside the older `Canceller` and keeps it.
