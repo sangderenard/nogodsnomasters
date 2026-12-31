@@ -826,8 +826,7 @@ def significant_crank_angles(graph: dict, base_step_deg: float = DENSE_ANIMATION
     nothing the sim schedules falls between frames: a dense uniform
     grid, plus -- for every cylinder, off its own real throw phase --
     both dead centres, the intake and exhaust valve opening, peak-lift
-    and closing angles (valvetrain_parts.py's own lift trace: opens at
-    throw+180 / throw+540, open for 0.32 of the cycle), the firing TDC
+    and closing angles from valvetrain_parts.py, the firing TDC
     and each burn phase the combustion kernel bakes. Event angles
     already within 1 degree of a grid angle are not duplicated. Users
     render their own engine with this, so it is dense by default.
@@ -848,25 +847,36 @@ def significant_crank_angles(graph: dict, base_step_deg: float = DENSE_ANIMATION
     # burn phases land on the SAME relative frame phase (a V8's 90-degree
     # interval -> 5 degrees; a 14-cylinder's 51.43 -> 4.68), instead of
     # each cylinder's events scattering between grid lines differently
-    fire_angles = set()
-    for entry in layout:
-        g = entry.get("geometry", entry) if isinstance(entry, dict) else (entry[0] if isinstance(entry, (list, tuple)) else entry)
-        throw = float(g.get("throw_angle_deg", 0.0) if isinstance(g, dict) else getattr(g, "throw_angle_deg", 0.0))
-        fire_angles.add(round((-throw) % CYCLE_DEG, 3))
+    from cylinder_ports import deserialize_layout
+
+    if isinstance(layout[0], dict) and "ports" in layout[0]:
+        geometries = [geometry for geometry, _ in deserialize_layout(layout)]
+    else:
+        geometries = [entry[0] if isinstance(entry, (list, tuple)) else entry for entry in layout]
+    cylinders = []
+    for geom in geometries:
+        if isinstance(geom, dict):
+            geom = geom.get("geometry", geom)
+            cylinders.append(((-float(geom.get("throw_angle_deg", 0.0))) % CYCLE_DEG, None))
+        else:
+            profile = getattr(geom, "cam_profile", None)
+            fire = geom.firing_angle_deg if profile else (-getattr(geom, "throw_angle_deg", 0.0)) % CYCLE_DEG
+            cylinders.append((fire, profile))
+    fire_angles = {round(fire, 3) for fire, _ in cylinders}
     interval = CYCLE_DEG / max(1, len(fire_angles))
     step = interval / max(1, math.ceil(interval / base_step_deg - 1e-9))
     angles = set(float(a) for a in np.arange(0.0, CYCLE_DEG - 1e-9, step))
-    for entry in layout:
-        # the graph carries cylinder_ports' serialised form: {"geometry": {...}, "ports": [...]}
-        g = entry.get("geometry", entry) if isinstance(entry, dict) else (entry[0] if isinstance(entry, (list, tuple)) else entry)
-        throw = float(g.get("throw_angle_deg", 0.0) if isinstance(g, dict) else getattr(g, "throw_angle_deg", 0.0))
-        events = []
-        fire = (-throw) % CYCLE_DEG
-        events += [fire, (fire + 180.0) % CYCLE_DEG, (fire + 360.0) % CYCLE_DEG, (fire + 540.0) % CYCLE_DEG]   # TDC/BDC x2
-        open_len = VALVE_OPEN_FRAC_OF_CYCLE * CYCLE_DEG
-        for base in (540.0, 180.0):   # intake opens at throw+180 -> crank 540-throw; exhaust at throw+540 -> 180-throw
-            o = (base - throw) % CYCLE_DEG
-            events += [o, (o + open_len * 0.5) % CYCLE_DEG, (o + open_len) % CYCLE_DEG]
+    for fire, profile in cylinders:
+        events = [(fire + offset) % CYCLE_DEG for offset in (0.0, 180.0, 360.0, 540.0)]
+        if profile is not None:
+            for lobe in (profile.intake, profile.exhaust):
+                angles.update((fire + lobe.opening_deg + fraction * lobe.duration_deg) % CYCLE_DEG
+                              for fraction in (0.0, 0.5, 1.0))
+        else:
+            open_len = VALVE_OPEN_FRAC_OF_CYCLE * CYCLE_DEG
+            for offset in (540.0, 180.0):
+                events.extend((fire + offset + open_len * fraction) % CYCLE_DEG
+                              for fraction in (0.0, 0.5, 1.0))
         # the burn itself is covered by the grid (the combustion kernel
         # picks its own phase frame per tick, independent of these), so
         # only events more than half a step from any grid frame are

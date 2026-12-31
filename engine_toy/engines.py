@@ -23,6 +23,43 @@ from generator_head import GeneratorHeadSpec, SPLIT_PHASE_5500, THREE_PHASE_480V
 RPM_TO_RAD_S = 2 * math.pi / 60.0
 
 
+@dataclass(frozen=True)
+class CamLobe:
+    """Valve lift and seat-to-seat timing in crank degrees after firing TDC."""
+
+    lift_mm: float
+    duration_deg: float
+    center_deg: float
+
+    def __post_init__(self):
+        if not math.isfinite(self.lift_mm) or self.lift_mm <= 0:
+            raise ValueError("Cam lift must be positive and finite")
+        if not 0 < self.duration_deg < 360 or not 0 <= self.center_deg < 720:
+            raise ValueError("Cam duration must be below 360° and center must be within the 720° cycle")
+
+    @property
+    def opening_deg(self) -> float:
+        return self.center_deg - self.duration_deg / 2
+
+    def lift_fraction(self, angle_deg: float) -> float:
+        phase = ((angle_deg - self.opening_deg) % 720.0) / self.duration_deg
+        return math.sin(math.pi * phase) if phase < 1.0 else 0.0
+
+
+@dataclass(frozen=True)
+class CamProfile:
+    intake: CamLobe
+    exhaust: CamLobe
+
+
+# Generic simulated grinds, stated in crank degrees after firing TDC.
+CAM_PROFILE_PRESETS = {
+    "mild": CamProfile(CamLobe(7.0, 210.0, 470.0), CamLobe(7.0, 210.0, 250.0)),
+    "street": CamProfile(CamLobe(9.0, 236.0, 468.0), CamLobe(8.5, 234.0, 252.0)),
+    "race": CamProfile(CamLobe(11.0, 264.0, 464.0), CamLobe(10.0, 260.0, 256.0)),
+}
+
+
 @dataclass
 class EngineArchitecture:
     layout: str
@@ -146,6 +183,10 @@ class EngineArchitecture:
     # derive_gross_bmep_pa below). 10.0 is a generic naturally-aspirated
     # gasoline default, not a claim about any specific engine.
     compression_ratio: float = 10.0
+    cam_profile: CamProfile | None = None
+    # Original casting dimensions when a build uses a shorter crank throw.
+    block_displacement_l: float = 0.0
+    block_stroke_m: float = 0.0
 
     @property
     def crank_radius_m(self) -> float:

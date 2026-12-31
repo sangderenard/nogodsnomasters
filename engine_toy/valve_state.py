@@ -110,6 +110,7 @@ class ValveState:
     @classmethod
     def from_engine(cls, engine, layout=None, seed: int | None = None) -> "ValveState":
         from cylinder_ports import cylinder_port_layout
+        from valvetrain_parts import valve_peak_lift_m
         if layout is None:
             layout = cylinder_port_layout(engine)
         spring = engine.lifter_spring
@@ -122,7 +123,7 @@ class ValveState:
             for p in ports:
                 if p.port_kind in ("intake-valve-port", "exhaust-valve-port"):
                     cyl.append(g.number); intake.append(p.fluid_role == "intake")
-                    lift.append(p.radius_m * 0.55); bore.append(g.bore_m)
+                    lift.append(valve_peak_lift_m(g, p)); bore.append(g.bore_m)
         n = len(cyl)
         rng = np.random.default_rng(_seed(engine.identity) if seed is None else seed)
         cyl = np.array(cyl, dtype=int); intake = np.array(intake, dtype=bool)

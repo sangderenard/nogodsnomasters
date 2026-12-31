@@ -13,11 +13,12 @@ typing fifteen numbers for a first pass).
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import replace
+import math
 
 from engines import (
-    Engine, EngineArchitecture, Accessories, ForcedInduction, IntakeSystem, ExhaustSystem,
-    LifterSpring, LIFTER_SPRING_PRESETS, RPM_TO_RAD_S, derive_gross_bmep_pa,
+    Engine, EngineArchitecture, Accessories, CamProfile, ForcedInduction, IntakeSystem, ExhaustSystem,
+    LifterSpring, LIFTER_SPRING_PRESETS, _piston_geometry, _ROD_TO_STROKE_RATIO, derive_gross_bmep_pa,
 )
 import crank_phase
 
@@ -55,10 +56,74 @@ PERFORMANCE_PART_DEFAULTS: dict[str, dict] = {
 BRAKING_BMEP_FRAC = 0.14
 
 
+def _swept_l(cylinders: int, bore_m: float, stroke_m: float) -> float:
+    return math.pi / 4 * bore_m ** 2 * stroke_m * cylinders * 1000.0
+
+
+def _positive_dimension(mm: float, label: str) -> float:
+    if not math.isfinite(mm) or mm <= 0:
+        raise ValueError(f"{label} must be positive and finite")
+    return mm / 1000.0
+
+
+def _spring_for_cam(spring: LifterSpring, cam: CamProfile | None, bore: float) -> LifterSpring:
+    if cam is None:
+        return spring
+    from valvetrain_parts import SpringState
+
+    peak = max(cam.intake.lift_mm, cam.exhaust.lift_mm)
+    free_length = bore * 0.55
+    spring_state = SpringState(free_length, spring.spring_rate_n_per_mm * 1000,
+                               free_length * 0.82, peak / 1000)
+    if spring_state.coil_bind_margin_m <= 0:
+        raise ValueError(f"The modeled valve spring binds at {peak:g} mm of lift")
+    return replace(spring, valve_lift_mm=peak)
+
+
+def build_from_block(identity: str, label: str, donor: Engine, *,
+                     bore_mm: float | None = None, stroke_mm: float | None = None,
+                     cam_profile: CamProfile | None = None) -> Engine:
+    """Keep the donor's fixed cylinder layout and head geometry.
+
+    A shorter throw uses the corresponding longer rod to keep piston TDC
+    fixed. The original stroke is the modeled cylinder's travel limit.
+    """
+    arch = donor.architecture
+    if (donor.kind != "combustion" or arch.two_stroke or arch.rotary or arch.radial
+            or not arch.has_poppet_valves or arch.bore_m <= 0 or arch.stroke_m <= 0
+            or arch.rod_length_m <= 0):
+        raise ValueError("Choose a four-stroke piston block with modeled valve gear")
+
+    if bore_mm is not None:
+        bore = _positive_dimension(bore_mm, "Bore")
+        if abs(bore - arch.bore_m) > 1e-9:
+            raise ValueError(f"This block is bored to {arch.bore_m * 1000:.6g} mm")
+    max_stroke = arch.block_stroke_m or arch.stroke_m
+    stroke = arch.stroke_m if stroke_mm is None else _positive_dimension(stroke_mm, "Stroke")
+    if stroke - max_stroke > 1e-9:
+        raise ValueError(f"This block allows up to {max_stroke * 1000:.6g} mm of modeled piston travel")
+    stroke = min(stroke, max_stroke)
+    cam = arch.cam_profile if cam_profile is None else cam_profile
+    return replace(
+        donor, identity=identity, label=label,
+        displacement_l=_swept_l(arch.cylinders, arch.bore_m, stroke),
+        rated_power_kw=None,
+        architecture=replace(arch, stroke_m=stroke,
+                             rod_length_m=arch.rod_length_m + (arch.stroke_m - stroke) / 2,
+                             block_stroke_m=max_stroke,
+                             block_displacement_l=arch.block_displacement_l or donor.displacement_l,
+                             compression_ratio=1 + (arch.compression_ratio - 1) * stroke / arch.stroke_m,
+                             cam_profile=cam),
+        lifter_spring=_spring_for_cam(donor.lifter_spring, cam, arch.bore_m),
+    )
+
+
 def build_custom_engine(
     identity: str, label: str, *,
     cylinders: int, banks: int, bank_angle_degrees: float,
-    displacement_l: float, redline_rpm: float,
+    displacement_l: float | None = None, redline_rpm: float,
+    bore_mm: float | None = None, stroke_mm: float | None = None,
+    cam_profile: CamProfile | None = None,
     kind: str = "combustion",
     performance: str = "sport",
     compression_ratio: float | None = None,
@@ -89,6 +154,22 @@ def build_custom_engine(
     part_defaults = PERFORMANCE_PART_DEFAULTS.get(performance, PERFORMANCE_PART_DEFAULTS["sport"])
     cr = part_defaults["compression_ratio"] if compression_ratio is None else compression_ratio
     spring = lifter_spring or LIFTER_SPRING_PRESETS[part_defaults["lifter_spring"]]
+    piston_engine = kind == "combustion" and cylinders > 0
+    if (bore_mm is None) != (stroke_mm is None):
+        raise ValueError("Supply bore and stroke together")
+    if not piston_engine and (bore_mm is not None or cam_profile is not None):
+        raise ValueError("Bore, stroke and cam require a piston engine")
+    if bore_mm is not None and stroke_mm is not None:
+        bore = _positive_dimension(bore_mm, "Bore")
+        stroke = _positive_dimension(stroke_mm, "Stroke")
+        displacement_l = _swept_l(cylinders, bore, stroke)
+        rod = stroke * _ROD_TO_STROKE_RATIO
+    else:
+        if displacement_l is None or not math.isfinite(displacement_l) or displacement_l <= 0:
+            raise ValueError("Supply a positive displacement or specify bore and stroke")
+        bore, stroke, rod = (_piston_geometry(displacement_l, cylinders, redline_rpm)
+                             if piston_engine else (0.0, 0.0, 0.0))
+    spring = _spring_for_cam(spring, cam_profile, bore)
     intake = intake_system or IntakeSystem()
     exhaust = exhaust_system or ExhaustSystem()
     induction = forced_induction or ForcedInduction()
@@ -124,6 +205,7 @@ def build_custom_engine(
         wobble_amt=(0.35 if banks >= 2 and 60.0 <= bank_angle_degrees <= 100.0 else
                     (0.12 if banks >= 2 else 0.0)) if wobble_amt is None else wobble_amt,
         compression_ratio=cr,
+        bore_m=bore, stroke_m=stroke, rod_length_m=rod, cam_profile=cam_profile,
     )
 
     gross_bmep_pa = derive_gross_bmep_pa(

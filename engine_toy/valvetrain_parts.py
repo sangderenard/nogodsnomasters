@@ -172,6 +172,14 @@ class ValveAssembly:
         return self.seat + self.axis * self.stem_length_m
 
 
+def valve_peak_lift_m(geometry, port) -> float:
+    profile = geometry.cam_profile
+    if profile is None:
+        return port.radius_m * 0.55
+    lobe = profile.intake if port.fluid_role == "intake" else profile.exhaust
+    return lobe.lift_mm / 1000.0
+
+
 def valve_assemblies(layout, engine=None, crank_angle_deg: float = 0.0, valve_state=None) -> list:
     """One assembly per poppet-valve port in the layout, with the
     spring dimensioned off the engine's own LifterSpring when given
@@ -186,17 +194,23 @@ def valve_assemblies(layout, engine=None, crank_angle_deg: float = 0.0, valve_st
                 continue
             axis = _unit(p.direction)
             head_r = p.radius_m
-            lift = head_r * 0.55
+            lift = valve_peak_lift_m(g, p)
             stem_len = g.bore_m * 0.95
             free = g.bore_m * 0.55
             installed = free * 0.82
             spring = SpringState(free_length_m=free, rate_n_per_m=rate, installed_height_m=installed, lift_m=lift)
             # a first-order lift trace: the valve opens for ~a quarter of the cycle, phased by the throw
-            cycle = 720.0
-            phase = ((crank_angle_deg + g.throw_angle_deg + (180.0 if p.fluid_role == "intake" else 540.0)) % cycle) / cycle
-            lift_now = lift * max(0.0, math.sin(math.pi * (phase / 0.32))) if phase < 0.32 else 0.0
+            local_angle = crank_angle_deg + g.throw_angle_deg
+            if g.cam_profile is None:
+                offset = 180.0 if p.fluid_role == "intake" else 540.0
+                phase = ((local_angle + offset) % 720.0) / (0.32 * 720.0)
+                lift_fraction = math.sin(math.pi * phase) if phase < 1.0 else 0.0
+            else:
+                lobe = g.cam_profile.intake if p.fluid_role == "intake" else g.cam_profile.exhaust
+                lift_fraction = lobe.lift_fraction(crank_angle_deg - g.firing_angle_deg)
             if valve_state is not None and len(out) < len(valve_state.cylinder):
                 spring = valve_state.spring_state(len(out))
+            lift_now = lift_fraction * (lift if g.cam_profile is None else spring.lift_m)
             out.append(ValveAssembly(identity=f"powertrain.cylinder_{g.number}.{p.name}.valve", cylinder=g.number,
                                      port_name=p.name, role=p.fluid_role, seat=np.array(p.position), axis=axis,
                                      head_radius_m=head_r, stem_radius_m=max(0.003, head_r * 0.14),

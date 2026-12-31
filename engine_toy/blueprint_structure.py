@@ -87,3 +87,99 @@ def catalogue(nodes):
 def _key(value):
     # Fit the positive signed i64 lane without making keys depend on list order.
     return int.from_bytes(blake2b(value.encode(),digest_size=8).digest(),"little") & ((1<<63)-1)
+
+
+def analysis_scopes(nodes, *, members=()):
+    """Resolve Blueprint room and part keys without cutting their load paths."""
+    rooms = {}
+    for node in nodes:
+        if room := node.get("room_id"):
+            rooms.setdefault(room, []).append(node["identity"])
+    scopes = {0: ("whole structure", tuple(node["identity"] for node in nodes))}
+    for room, identities in rooms.items():
+        scopes[_key(room)] = (room, tuple(identities))
+    for node in nodes:
+        identity = node["identity"]
+        scopes[_key(identity)] = (identity, (identity,))
+    for member in members:
+        identity = member["identity"]
+        scopes[member["key"]] = (identity, tuple(part["identity"] for part in member["components"]))
+    return scopes
+
+
+def analysis_key(edition, identity=None):
+    """Build the two signed integer lanes for a room, member or whole structure."""
+    return edition, _key(identity) if identity is not None else 0
+
+
+SERVICE_BAY = "clinical_service_bay"
+
+
+def service_bay_primary_frame(house):
+    """The installed main beams over the bay and their outside bearings and posts."""
+    import numpy as np
+
+    from house_parts import BEAM
+    from milspec import SheetSection, WeldedISection
+    from turret_production import ProductionGraph
+
+    nodes = house["nodes"]
+    depth, width, flange, web = BEAM
+    section = WeldedISection(depth, width, web, flange, material="a36")
+    graph = ProductionGraph("clinical-service-bay-primary-steel")
+
+    for side in ("rear", "front"):
+        suffix = f"/garage-steel.main_{side}_top"
+        member, = (node for node in nodes if node["identity"].endswith(suffix))
+        center = np.asarray(member["reference_position"], dtype=float)
+        low, high = center[0] + np.array([-1., 1.]) * member["body_half_extent_m"][0]
+        center[1] -= (depth - flange) / 2
+        post, = (node for node in nodes if node.get("part_role") == "floor-post"
+                 and node["identity"].startswith(member["identity"].split(suffix)[0] + "/")
+                 and abs(node["reference_position"][2] - center[2]) < 1e-6
+                 and abs(node["reference_position"][0] - low - width / 2) < 1e-6)
+        post_center = np.asarray(post["reference_position"], dtype=float)
+        px, _, pz = post_center
+        half = np.asarray(post["body_half_extent_m"], dtype=float)
+        positions = ((low, "west_wall"), (float(px), "post_head"), ((low + high) / 2, "midspan"),
+                     (high, "east_wall"))
+        for x, name in positions:
+            identity = f"{side}.{name}"
+            attachment = {"fixed_to": "adjacent foundation wall"} if name.endswith("wall") else {"room_id": SERVICE_BAY}
+            graph.node(identity, (x, *center[1:]), "load-bearing-structure", mass_kg=0.,
+                       render_primitive=False, **attachment)
+        for (_, a), (_, b) in zip(positions, positions[1:]):
+            graph.edge(f"{side}.main.{a}", f"{side}.{a}", f"{side}.{b}", "rigid-distance",
+                       radius=width / 2, alloy=section.material, section_properties=section.graph_properties(),
+                       section_up=[0., 1., 0.])
+
+        # The exposed upper support meets the beam's underside. The end
+        # connection carries the real offset from that face to the beam axis.
+        graph.node(f"{side}.post_top", (px, post_center[1] + half[1], pz), "load-bearing-structure",
+                   room_id=SERVICE_BAY, mass_kg=0., render_primitive=False)
+        graph.node(f"{side}.footing", (px, post_center[1] - half[1], pz), "load-bearing-structure",
+                   fixed_to="foundation below the bay", mass_kg=0., render_primitive=False)
+        b, t = 2 * half[[0, 2]]
+        post_section = SheetSection(b, t, material="a36")
+        graph.edge(f"{side}.post", f"{side}.footing", f"{side}.post_top", "rigid-distance",
+                   section=post_section, section_up=[0., 0., 1.],
+                   section_properties={"second_moment_z_m4": t * b**3 / 12})
+        graph.edge(f"{side}.post_cap", f"{side}.post_top", f"{side}.post_head", "rigid-distance", rigid=True)
+
+    return graph.as_document()
+
+
+def stage_service_bay_card(house, destination):
+    """Fit a structural edition of the bay to the Blueprint desk's socket."""
+    from pathlib import Path
+
+    from machine_sim_card import deploy_card
+    from structural_analysis import StructuralAnalysis, export_structural_card
+
+    frame = service_bay_primary_frame(house)
+    analysis = StructuralAnalysis(frame)
+    identity = f"service-bay-{analysis.edition:x}"
+    descriptor = export_structural_card(frame, identity, Path(destination).resolve(), refresh=True)
+    canvas = deploy_card(descriptor)
+    return {"canvas": canvas.as_posix(), "member_key": analysis_key(analysis.edition, SERVICE_BAY),
+            "pose_lanes": 6 * len(analysis.node_order), "room": SERVICE_BAY}
