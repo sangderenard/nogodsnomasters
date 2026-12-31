@@ -47,6 +47,7 @@ A crossing must not stop either level. Planting and building the kit takes secon
 To settle by trying it, smallest first:
 
 1. Two small instances on this PC, a link, one table with three cables. Hand it over and back, and count that no token is lost.
+   Nodus has this already: `nodus/tests/kit_test.cpp` does it, with a canvas carried whole on three roots, while tokens flow.
 2. The same with the avatar's table between two copies of Blank Union Template.
 3. The house and the holodeck.
 
