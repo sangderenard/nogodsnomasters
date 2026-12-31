@@ -121,9 +121,12 @@ def holodeck_belt_row(occupant, support, origin, place, belt, elapsed, running, 
     ease = (briskness * dt).clamp(min=0.0, max=1.0)
     belt_x = belt[:, 0:1] + ease * (wish_x - belt[:, 0:1])
     belt_z = belt[:, 1:2] + ease * (wish_z - belt[:, 1:2])
-    # the place climbs or falls so that the ground here stays about the middle of the stroke; over a hole it does not follow
+    # the place climbs or falls so that the ground here stays about the middle of the stroke; over a hole it does not
+    # follow, nor over a wall that has come up under them, which they do not stand on
     stands = support[:, 3:4] - origin[:, 1:2]
-    climb = here * risen * (3.0 * (stands - {MIDDLE!r})).clamp(min=-1.2, max=1.2) * (stands * 10.0).clamp(min=0.0, max=1.0)
+    foot = occupant[:, 7:8] - origin[:, 1:2]
+    on_it = 1.0 - ((stands - foot - {STEP_UP + 0.1!r}) * 1e9).clamp(min=0.0, max=1.0)
+    climb = here * risen * on_it * (3.0 * (stands - {MIDDLE!r})).clamp(min=-1.2, max=1.2) * (stands * 10.0).clamp(min=0.0, max=1.0)
     place_x = place[:, 0:1] - dt * belt_x
     place_y = place[:, 1:2] + dt * climb
     place_z = place[:, 2:3] - dt * belt_z
@@ -320,7 +323,8 @@ def holodeck_contact_row(controls, start, place, belt, occupant, origin, machine
     free = free.max(dim=1, keepdim=True) * -1.0
     return (machine * slots[0:1, :] + foot_x * slots[1:2, :] + foot_z * slots[2:3, :] + (origin[:, 1:2] + best) * slots[3:4, :]
             + tilt_x * slots[4:5, :] + tilt_z * slots[5:6, :] + belt[:, 0:1] * slots[6:7, :] + belt[:, 1:2] * slots[7:8, :]
-            + free[0:1, :] * slots[8:9, :] + free[1:2, :] * slots[9:10, :] + free[2:3, :] * slots[10:11, :] + free[3:4, :] * slots[11:12, :])
+            + free[0:1, :] * slots[8:9, :] + free[1:2, :] * slots[9:10, :] + free[2:3, :] * slots[10:11, :] + free[3:4, :] * slots[11:12, :]
+            + occupant[:, 8:9] * slots[12:13, :] + occupant[:, 9:10] * slots[13:14, :])
 """
 
 #: `clock` runs forward through the stages while the interior is on and four times as fast back when it is not, so the
@@ -393,13 +397,15 @@ def panel_constants():
     return {**display_panel_law.constants(wide, high), "gain": LIT * display_panel_law.gain(wide, high)}
 
 
-#: The room's mains: a breaker for each panel and a main one, on two legs of 120 V. A pole's heat gathers with the square of
+#: The room's mains: a breaker for each panel and a main one, on two legs of 120 V. The floor's own is as large as the most
+#: its supply passes (DRIVE_A) asks for, with its own heavier copper: on a panel's 20 A it opened under a long run at a wall,
+#: and whoever was inside walked out over a dead floor. The main carries that and the panels of the same leg. A pole's heat gathers with the square of
 #: what it carries over its rating (dimmer_law's thermal breaker) and opens it; ten times the rating opens it at once. A press
 #: opens a closed one, closes an open one, and sets a tripped one back, open. The legs sag with what they carry, and so does
 #: each branch's own cord.
 BREAKERS = ("main", *PANELS)
-BRANCH_A, MAIN_A, BREAKER_S = 20.0, 70.0, 30.0
-LEG_OHM, BRANCH_OHM = 0.030, 0.060         # 4 AWG and 12 AWG copper, there and back
+BRANCH_A, FLOOR_BRANCH_A, MAIN_A, BREAKER_S = 20.0, 70.0, 125.0, 30.0
+LEG_OHM, BRANCH_OHM, FLOOR_OHM = 0.015, 0.060, 0.0094         # 1 AWG, 12 AWG and 4 AWG copper, there and back
 BREAKERS_SOURCE = f"""
 def holodeck_breakers_row({", ".join(f"{b}_press" for b in BREAKERS)}, line_v, load_a, floor_a, bay, closed, tripped, heat, elapsed, which, rated, branches, legs):
     dt = elapsed.clamp(min=0.0, max=0.1)
@@ -417,13 +423,13 @@ def holodeck_breakers_row({", ".join(f"{b}_press" for b in BREAKERS)}, line_v, l
     heat_now = warm * (1.0 - out)
     on = closed_now * (1.0 - tripped_now)
     leg_v = line_v * on[0:1, :] - leg_a * {LEG_OHM!r}
-    branch_v = ((legs.swapaxes(0, 1) @ leg_v - branch_a * {BRANCH_OHM!r}) * (branches @ on)).clamp(min=0.0)
+    branch_v = ((legs.swapaxes(0, 1) @ leg_v - branch_a * ({BRANCH_OHM!r} - bay * {BRANCH_OHM - FLOOR_OHM!r})) * (branches @ on)).clamp(min=0.0)
     return closed_now, tripped_now, heat_now, branch_v, leg_a[0:1, :] + leg_a[1:2, :], leg_v[0:1, :], {", ".join(f"on[{k}:{k + 1}, :]" for k in range(len(BREAKERS)))}
 """
 
 
 def breakers_constants():
-    return {"which": np.eye(N + 1), "rated": np.array([[MAIN_A]] + [[BRANCH_A]] * N), "branches": np.eye(N + 1)[1:],
+    return {"which": np.eye(N + 1), "rated": np.array([[MAIN_A]] + [[FLOOR_BRANCH_A if name == "floor_bay" else BRANCH_A] for name in PANELS]), "branches": np.eye(N + 1)[1:],
             "bay": np.array([[name == "floor_bay"] for name in PANELS], float), "legs": np.array([[k % 2 == leg for k in range(N)] for leg in (0, 1)], float)}
 
 
@@ -541,7 +547,7 @@ def contact_constants(machine=1):
     return {"machine": machine, "seeds": np.stack(np.meshgrid(side, side, indexing="ij"), -1).reshape(-1, 2),
             "ways": ways, "along": np.array(along).T, "first": np.eye(NEARS)[:1], "rows": np.arange(NEARS)[:, None],
             "held_rows": np.arange(CONTROLS)[None], "starts": np.arange(NEAR)[None],
-            **{f"e{k}": np.eye(NEARS)[3 * np.arange(NEAR) + k] for k in range(4)}, "slots": np.eye(12)}
+            **{f"e{k}": np.eye(NEARS)[3 * np.arange(NEAR) + k] for k in range(4)}, "slots": np.eye(14)}
 
 
 def sequence_constants(machine, low, high, panels=1, first_panel=0):
@@ -619,7 +625,7 @@ LAWS = {   # name: (source, {input: shape}, {output: shape})
         "ground_at": (AREA_ROWS, GROUNDS), "solid_at": (AREA_ROWS, GROUNDS), "block_at": (AREA_ROWS, 1), "pair": (2, GROUNDS)},
         {"area": (AREA_ROWS, GROUNDS)}),
     "holodeck_belt": (BELT_SOURCE, {
-        "occupant": (1, 8), "support": (1, 12), "origin": (1, 3), "place": (1, 3), "belt": (1, 2), "elapsed": ONE, "running": ONE,
+        "occupant": (1, 10), "support": (1, 14), "origin": (1, 3), "place": (1, 3), "belt": (1, 2), "elapsed": ONE, "running": ONE,
         "risen": ONE, "branch_v": (N, 1), "bay": (1, N), "top_speed": ONE, "centring": ONE, "briskness": ONE, "eye_slots": (5, 5), "world_slots": (5, 5)},
         {"place_next": (1, 3), "belt_next": (1, 2), "eye": (1, 5), "world": (1, 5), "belt_speed": ONE}),
     "holodeck_floor": (FLOOR_SOURCE, {
@@ -631,10 +637,10 @@ LAWS = {   # name: (source, {input: shape}, {output: shape})
         {"controls_next": (CONTROLS, CONTROLS), "height": (CORNERS, CORNERS), "slope_x": (CORNERS, CORNERS),
          "slope_z": (CORNERS, CORNERS), "solid_at": (CORNERS, CORNERS), "lines_x": (CORNERS, 1), "lines_z": (CORNERS, 1), "start_next": (1, 2), "behind_mm": ONE, "floor_a": ONE}),
     "holodeck_contact": (CONTACT_SOURCE, {
-        "controls": (CONTROLS, CONTROLS), "start": (1, 2), "place": (1, 3), "belt": (1, 2), "occupant": (1, 8), "origin": (1, 3),
+        "controls": (CONTROLS, CONTROLS), "start": (1, 2), "place": (1, 3), "belt": (1, 2), "occupant": (1, 10), "origin": (1, 3),
         "machine": ONE, "seeds": (SEEDS ** 2, 2), "ways": (W, 3), "along": (4, W), "first": (1, NEARS), "rows": (NEARS, 1),
-        "held_rows": (1, CONTROLS), "starts": (1, NEAR), **{f"e{k}": (NEAR, NEARS) for k in range(4)}, "slots": (12, 12)},
-        {"support": (1, 12)}),
+        "held_rows": (1, CONTROLS), "starts": (1, NEAR), **{f"e{k}": (NEAR, NEARS) for k in range(4)}, "slots": (14, 14)},
+        {"support": (1, 14)}),
     "holodeck_door": (DOOR_SOURCE, {
         "openness": ONE, "around": (3, 1), "first": (1, 3), "stands": (1, 2), "upper0": (1, 2), "lower0": (1, 2), "cylinder0": (1, 2),
         **{n: (5, 1) for n in ("parts0", "parts1", "parts2", "parts3", "lug", "was_x", "was_y", "at_x", "at_y", "ones")}, **{n: (1, 16) for n in ("cosine", "sine", "along", "up", "one")}},

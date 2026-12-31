@@ -500,7 +500,7 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
             shutil.copyfile(shaders / source, chips / name)
         receipts = {law: chip_products.install(self.products, folder, law) for law in laws.LAWS}
         site = machines.Site(glass=tuple(self.glass[part] for part in machines.GLASS), origin=tuple(self.at + (0, PIT, 0)), stands=tuple(self.at), double=self.players[0][0].body, door_poses=tuple(self.poses[b] for b in BODIES),
-                             membrane=(first_vertex, len(membrane()[0])), pictures=tuple(self.pictures()), picture_size=PICTURE)
+                             level=machines.level_rom(graph["nodes"]), membrane=(first_vertex, len(membrane()[0])), pictures=tuple(self.pictures()), picture_size=PICTURE)
         if idle := machines.unrun([n | {"identity": n["identity"].removeprefix(IDENTITY + "/")} for n in graph["nodes"]
                                    if n.get("pcb_machine") and n["identity"].startswith(IDENTITY + "/")]):
             raise ValueError("The room has chips that nothing runs: " + "; ".join(idle))

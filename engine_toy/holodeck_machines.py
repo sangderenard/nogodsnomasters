@@ -167,7 +167,8 @@ UNITS = (
         Python("place_server:ask", ("place", "elapsed", "held", "pose_came"), ("sent", "since", "asked"), ("near_due", "draw_due", "slice_due")),
         If("near_due", (Python("place_server:near", ("tiles", "sent"), (), ("near",)), Out(("near", "sent")))),
         If("pose_came", (Law("holodeck_double"),)),
-        If("slice_due", (Python("place_server:draw", ("drawn", "figure", "draw_due"), ("cursor",), ("geometry",)), Out(("geometry",)))))),
+        If("slice_due", (Python("place_server:draw", ("drawn", "figure", "draw_due"), ("cursor",), ("geometry",)), Out(("geometry",)))),
+        If("draw_due", (Python("place_server:serve", ("level",), ("turn",), ("level_slice",)), Out(("level_slice",)))))),
     Unit(FILTER, "GEOMETRY FILTER", "THE GROUND UNDER THE ROOM", 3, 60.0, (
         In(("near", "place", "holds")), If("near_came", (Law("holodeck_filter"), Out(("area", "holds"))))), own_thread=True),
     Unit(FLOOR, "BEZIER FLOOR", "361 CUBIC PATCHES AND THEIR CONTACT", 4, 60.0, (
@@ -179,7 +180,7 @@ UNITS = (
          Gauge("behind_mm", "BEHIND MM", "red"), Gauge("floor_a", "AMPS", "red"))),
     Unit(PROJECTOR, "ROOM PROJECTOR", "TEN PICTURES IN ONE", 4, 220.0, (
         Row("room_projector", ("backface", "fresnel", "seam", "shadow"),
-            ("occupant_eye", "world", "floor", "levels", "geometry", "camera"), ("picture",)),),
+            ("occupant_eye", "world", "floor", "levels", "geometry", "seat", "level"), ("picture",)),),
         (Knob("backface", "BACKFACE", 0.22, 0.0, 1.0, 0.05), Knob("fresnel", "FRESNEL", 0.56, 0.0, 1.0, 0.05),
          Knob("seam", "CORNER SEAM", 1.0, 0.0, 2.0, 0.1), Knob("shadow", "SHADOW", 1.0, 0.0, 2.0, 0.1)), own_thread=True),
     Unit(PANELS, "PANEL DRIVER", "SCREENS, LAMPS AND GLASS OF SEVEN PANELS", 3, 45.0, (
@@ -195,7 +196,7 @@ UNITS = (
         Packet("awake", 1, 1)),
         (Button("interior_press", "INTERIOR", "green", "interior"), Button("door_press", "WALL", "red", "wanted"),
          Gauge("clock", "SECONDS", "blue")), wired=("station_interior", "station_door")),
-    Unit(BREAKERS, "ROOM MAINS", "TWO LEGS, 70 A MAIN, 20 A A PANEL", 4, 15.0, (
+    Unit(BREAKERS, "ROOM MAINS", "TWO LEGS, 125 A MAIN, 70 A FLOOR, 20 A A PANEL", 4, 15.0, (
         Volts("line_v"), In(("load_a", "floor_a"), copper=True),
         Law("holodeck_breakers", {f"{n}_next": n for n in ("closed", "tripped", "heat")}),
         Out(("branch_v",), copper=True)),
@@ -231,7 +232,7 @@ GLASS = (*STROKES, *(part for part, *_ in LAMPS))
 POINTERS = tuple(f"{unit.name}.pointer_{c.field}" for unit in UNITS for c in unit.panel if isinstance(c, Knob))
 #: what each fibre carries: (from, its output), (to, its input), and how: a reader that falls behind gets only the `newest`,
 #: or `every` message; `poses` are the walker's pose edits. The walker and the raster are the level's own, not the rack's.
-WALKER, RASTER, CAMERA, MAINS = "walker", "raster", "camera", "mains.load"
+WALKER, RASTER, MAINS = "walker", "raster", "mains.load"
 CABLES = tuple((*cable, "newest")[:3] for cable in (
     (f"{HYDRAULICS}.openness", f"{SUPERVISOR}.openness"), (f"{HYDRAULICS}.openness", f"{PANELS}.openness"), (f"{SUPERVISOR}.door_order", f"{HYDRAULICS}.door_order"),
     (f"{SUPERVISOR}.running", f"{TREADMILL}.running"), (f"{SUPERVISOR}.risen", f"{TREADMILL}.risen"),
@@ -243,8 +244,8 @@ CABLES = tuple((*cable, "newest")[:3] for cable in (
     (f"{TREADMILL}.place", f"{PLACE}.place"), (f"{TREADMILL}.place", f"{FILTER}.place"), (f"{TREADMILL}.place", f"{FLOOR}.place"),
     (f"{TREADMILL}.belt", f"{FLOOR}.belt"), (f"{TREADMILL}.eye", f"{FLOOR}.eye"), (f"{TREADMILL}.eye", f"{PROJECTOR}.occupant_eye"),
     (f"{TREADMILL}.world", f"{PROJECTOR}.world"), (f"{PLACE}.near", f"{FILTER}.near"), (f"{PLACE}.sent", f"{FILTER}.holds"), (f"{FILTER}.holds", f"{PLACE}.held"),
-    # the second body has a Player Camera head at its eyes: the renderer's second picture, which hangs on the wall that opens
-    (f"{avatar_card.BOARD}.head", f"{CAMERA}.4"), (f"{RASTER}.1", f"{PROJECTOR}.camera"),
+    # where the second body's eyes are in the level, and the level itself: the projector draws what it sees on the wall that opens
+    (f"{avatar_card.BOARD}.seat", f"{PROJECTOR}.seat"), (f"{PLACE}.level_slice", f"{PROJECTOR}.level", "every"),
     ("Player machine.pose", f"{PLACE}.pose"), (f"{PLACE}.geometry", f"{PROJECTOR}.geometry", "every"),
     (f"{FILTER}.area", f"{FLOOR}.area"),
     (f"{FLOOR}.support", f"{TREADMILL}.support"), (f"{FLOOR}.even_grid", f"{PROJECTOR}.floor"),
@@ -283,8 +284,35 @@ def place_roms():
     return place_server.roms(holodeck_world.triangles(), laws.FACES, more=1)
 
 
+def level_rom(nodes):
+    """The level the machine stands in, for the second body's view: the ground, and the largest of its parts as plain solids in their
+    own materials' colours, as many as the Place Server's ROM for it takes."""
+    import studio_materials
+
+    reach, colours = 16.0, {}
+    ground = np.array([[-reach, 0, -reach], [reach, 0, -reach], [reach, 0, reach], [-reach, 0, reach]])
+    faces, tints = [ground], [np.array([0.40, 0.41, 0.40])]
+    solid = [n for n in nodes if n.get("in_view", True)]
+    size = lambda n: float(np.sum(np.asarray(n["body_half_extent_m"]) * np.roll(n["body_half_extent_m"], 1)))          # noqa: E731
+    signs = np.array([(-1, -1), (1, -1), (1, 1), (-1, 1)])
+    for n in sorted(solid, key=size, reverse=True)[:(place_server.LEVEL * place_server.SLICE - 2) // 12]:
+        half, axes = np.asarray(n["body_half_extent_m"], float), np.asarray(n.get("box_axes", np.eye(3)), float)
+        tint = colours.setdefault(n["material"], np.asarray(studio_materials.transport_row(n["material"])["albedo"], float))
+        for k in range(3):
+            for side in (-1.0, 1.0):
+                corner = np.zeros((4, 3))
+                corner[:, k], corner[:, [(k + 1) % 3, (k + 2) % 3]] = side, signs
+                faces.append(np.asarray(n["reference_position"], float) + corner * half @ axes)
+                tints.append(tint)
+    faces = np.array(faces)[:, [0, 1, 2, 0, 2, 3]].reshape(-1, 3, 3)
+    normal = np.cross(faces[:, 1] - faces[:, 0], faces[:, 2] - faces[:, 0])
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
+    rest = np.concatenate([normal, np.repeat(tints, 2, axis=0), np.zeros((len(faces), 1))], axis=1)
+    return place_server.slices(np.concatenate([faces, np.repeat(rest[:, None], 3, axis=1)], axis=2), place_server.LEVEL)
+
+
 #: the fields no law shapes
-SHAPES = {"drawn": (1, len(place_roms()["drawn"])), "tiles": (1, len(place_roms()["tiles"])), "sent": (1, 4), "held": (1, 4), "holds": (1, 4), "pose": (1, 16), "near": (laws.FACES * laws.TILES ** 2 + 1, 9), "geometry": (place_server.SLICE + 1, place_server.WIDTH)}
+SHAPES = {"level": (1, place_server.LEVEL * (place_server.SLICE + 1) * place_server.WIDTH), "level_slice": (place_server.SLICE + 1, place_server.WIDTH), "drawn": (1, len(place_roms()["drawn"])), "tiles": (1, len(place_roms()["tiles"])), "sent": (1, 4), "held": (1, 4), "holds": (1, 4), "pose": (1, 16), "near": (laws.FACES * laws.TILES ** 2 + 1, 9), "geometry": (place_server.SLICE + 1, place_server.WIDTH)}
 
 
 def steps(program):
@@ -296,7 +324,7 @@ def steps(program):
 
 #: what goes by copper from a terminal block, and the cables drawn as fibres in the rack
 COPPER = {f"{unit.name}.{n}" for unit in UNITS for step in steps(unit.program) if isinstance(step, Out) and step.copper for n in step.fields}
-RACKED = tuple(c for c in CABLES if c[0] not in COPPER and not any(end.partition(".")[0] in (WALKER, RASTER, CAMERA, "mains", SCREENS, avatar_card.BOARD) for end in c[:2]))
+RACKED = tuple(c for c in CABLES if c[0] not in COPPER and not any(end.partition(".")[0] in (WALKER, RASTER, "mains", SCREENS, avatar_card.BOARD) for end in c[:2]))
 
 
 def shapes(unit):
@@ -558,6 +586,7 @@ class Site:
     machine: int = 1
     glass: tuple = ()                  # the pose of each part in GLASS
     stands: tuple = (0.0, 0.0, 0.0)    # the level's floor under the room's middle
+    level: object = None               # the level itself as the Place Server holds it (level_rom)
     double: str = "human"              # whose body (avatar_card.BODIES) walks in the shown place
 
 
@@ -606,7 +635,7 @@ def starts(unit, site):
     if unit.name in (TREADMILL, FILTER, FLOOR, PLACE):
         out["place"] = (x, y, z)
     if unit.name == PLACE:
-        out |= place_roms()
+        out |= place_roms() | {"level": level_rom(()) if site.level is None else site.level}
     if unit.name == FLOOR:
         out["start"] = [np.floor((v - laws.ROOM / 2) / laws.PATCH) - 1 for v in (x, z)]
     if unit.name == SUPERVISOR:
@@ -700,7 +729,7 @@ def program_file(unit, site, products, folder):
                 half = laws.ROOM / 2
                 rows.append(f"surface {first} {capacity} {laws.CORNERS} {EVEN} {-half} {-half} {half} {half} 0 -0.02 0 0 0")
             else:
-                slices = 1 + len(place_roms()["drawn"]) // ((place_server.SLICE + 1) * place_server.WIDTH)
+                slices = max(place_server.LEVEL, 1 + len(place_roms()["drawn"]) // ((place_server.SLICE + 1) * place_server.WIDTH))
                 rows.append(f'projector "chips/world.vert" "chips/world.frag" "chips/screens.frag" {place_server.SLICE} {slices} '
                             f"{laws.ROOM} {laws.HEIGHT} {laws.RISE} {EVEN} {EVEN} {CUBE} {site.picture_size[0]} {site.picture_size[1]}")
                 for name, *numbers in site.pictures:

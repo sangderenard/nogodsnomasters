@@ -105,6 +105,21 @@ The supply passes 60 A at the most. By the law: about 0.6 A standing, 4 A at a s
 one, 14 A at a run, 22 A on steep ground. The current goes through the main breaker with everything else. When the volts
 sag the floor lifts more slowly, and without them it does not lift. The belt under your feet is on the same bill (`FLOOR AMPS`):
 friction times your weight times its speed. A run beside walls that are climbing takes the whole 60 A.
+The floor therefore has a 70 A breaker of its own on heavier copper, and the main is 125 A a leg. It first hung on a panel's 20 A:
+on a busy computer that opened after eleven seconds of running at a wall, the floor and the belt went dead, and whoever was inside
+walked out. Size a breaker by the most its machine can ask for, not by what it usually takes.
+
+### Why nobody walks out of it
+
+- The contact a machine solves is a pass or two old when the walker uses it. The walker sends how far it has gone over the machine's
+  ground, the contact brings the number back, and the difference is taken off the distance to the wall. A runner stops at the wall
+  whatever the level's rate.
+- Ground that comes up higher than a step under somebody does not let them through: they stay where they are until it is in reach.
+- However long a step is, nobody inside a space whose contact a machine holds leaves it through a wall.
+- The belt follows the ground they stand on, not a wall that has come up under them.
+- The two buttons inside are dead from the first moment of the sequence. Only the rack ends it.
+
+`walk_confine_test` (Nodus) checks the first three.
 
 ### You see yourself
 
@@ -128,8 +143,10 @@ their buttons, with that body.
   It takes its volts from the floor bay's breaker: below about 80 V a run gains on it, and at 60 V it stands still. The two buttons
   inside are dead from the moment the interior starts to come on; only the rack ends it. In the air the belt still counts, so a
   jump does not get you over a wall.
-- **You see what it sees.** A Player Camera head stands at the second body's eyes. The Player machine's own chip gives its pose.
-  Its picture is the renderer's second feed, goes by cable into the Room Projector, and hangs on the wall that opens.
+- **You see what it sees.** No camera is involved. The Player machine sends where the body's eyes are in the level's map and where
+  they look. The Place Server holds the level itself as a second place, its largest parts as plain solids in their materials'
+  colours. The Room Projector draws one from the other and hangs it on the wall that opens. (A Player Camera head was tried first:
+  as the renderer's second feed it held the game's own picture to one every three seconds.)
 - The place begins again at its beginning when the interior has gone off.
 - The card and the seat's place go through a compiled law on the Player machine's memory board, and out comes the body's pose.
 
