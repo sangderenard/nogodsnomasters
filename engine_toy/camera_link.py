@@ -67,7 +67,7 @@ def fibre_router(name="camera-router"):
     uplink = _lc(m, "uplink", (cx + .040, cy, back), ROUTER_UPLINK)
     antenna = cbin._lathe(f"{name}.antenna", (cx + .190, cy + .012, back), Y,
                           [(0., .004), (.150, .003), (.158, 0.)], "black-nylon", role="antenna",
-                          router_wifi_peer=True, camera_wifi=True)
+                          camera_wifi=True)
     m.parts.append(antenna)
     radio = fc.wifi_network_board(access_point=True)
     design = pcb.Machine(name, [radio], [pcb.Connector("radio", "phy.radio_rx", antenna.identity, "wifi"),
