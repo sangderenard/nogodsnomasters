@@ -263,6 +263,8 @@ None of these showed in a test of one piece.
 | Cords came through the wall | The rack's links hang behind it in lanes, 0.95 m deep, and it stood 0.74 m from the wall | It stands 0.98 m off, and the export stops when one comes through |
 | The oil gauge flickered between 0 and 1 | The wall was let down a little each turn it was already up, and pumped up again | It is let down only when it stands higher than it is wanted |
 | Unsoldered boards when chips changed place | A board's pins came from a set, in a new order at each run | They are ordered |
+| Pressing the plug's collar did nothing | A button is pressed against its face, and the collar's faced into the skull | It faces backward. A button that is not on a front panel needs `box_axes` whose third row points at whoever presses it |
+| The avatar's view had a cyan wall across it | What it sees is drawn as plain solids, and a cable's solid was the box round all of its bends | A cable is a thin solid for each straight piece |
 
 ## Making a level
 
@@ -281,8 +283,8 @@ the records of its machines. Then write the Play entry and the link as the conne
 3. Find each of its machines on the graph page and see its runs count up. After a few minutes Nodus fuses the tables into one
    row, and the first ones then stand still. That is right: look for the row that took them.
 4. Use every control from inside the game, as a player.
-5. Play the level the way it is meant to be played, to the end. For the holodeck: go in, switch it on, be held, and let
-   yourself out with the second body.
+5. Play the level the way it is meant to be played, to the end. For the holodeck: go in, switch it on, be held, let
+   yourself out with the second body, unplug it, go in again and walk it past the end of its cord.
 6. Run the inspection and the fabricator.
 7. Take pictures from the running level, and say that is what they are.
 
@@ -291,4 +293,7 @@ the records of its machines. Then write the Play entry and the link as the conne
 - The bare template has a sun and no sky, so outside faces turned from the sun are black.
 - The knobs of a rack turn in its photograph (V) and not on the rack itself.
 - The cable from the service cabinet to the holodeck's rack is not drawn.
+- The avatar's pack is on its memory card (`wears`). It is not an item in an inventory, so it cannot be taken off, swapped or
+  carried, and it has no power switch of its own.
+- The body the avatar sees of itself inside the hall wears no pack and no cord.
 - The outside faces are meant to show the visitor inside. Nobody has yet stood outside and watched somebody in there.
