@@ -21,6 +21,31 @@ The package adds the existing Turing world-physics law. Its gravity is 9.81 m/sÂ
 
 For a fixed-setting board, keep the machine's PCB, law, and signal ports. A Fabricator revision can seat the fixed values in the corresponding chip settings and omit the panel-control connectors and the associated holes and knobs. Preserve fixed values in the revision record so a fabricated replacement reproduces the configuration. See [PCB chip settings](../pcb.py) and [the existing PCB-to-board layout path](../board_from_pcb.py).
 
+## True Blank text player
+
+The text lay takes the single support plane from `flat-plane.sdl.txt`. The cabinet fits the Player controller with its memory board and the Map server with its inventory board, Walk / Collide and the installed Pather card. The Player board supplies both eight-bit seat banks. Its Blank setting offers four public places and reserves four for accounts. The Safe uses the Blank purchase ledger. A Room editor and a Placement tool rest on the cabinet top.
+
+With the native builder and the two existing compiled products installed, the base lay is reproducible from the workspace root.
+
+```powershell
+& srv/python/python.exe -B engine_toy/blank_map.py F:/scratch/true-blank/seat-check/text-map --text-only --map-product studio-game/actor-house/game/map-machine/product --physics-scene studio-game/actor-house/assembler-development/fabrication-template/blank-map.sdl.txt
+```
+
+The export writes `service-cabinet.machine.json`, `true-blank.sdl.txt`, the MapState package and `true-blank.canvas` with its modules. The single place has no crossings. The builder checks its spawn against the one traversal node and checks the edge count against the traversal canvas. No video head, renderer, data dish or VCR is declared. The assembly uses the uncabled rack option, so the installed UPS does not supply the running boards. The native Player boundaries still need their narrator and Safe connections on the final play canvas. The base lay does not start a host.
+
+### Player Safe
+
+The server holds the ledger. The seated narrator forwards the original order and the Safe checks that order against the admitted player and pending turn. The server supplies the mill price, geography, dates and saved entries. The compiled `player_safe` Nodus CPU law handles balances, duplicate receipts, tariffs, taxes, interest and spending approval. The gateway loads its DLL on startup and refuses a missing or mismatched product. From the workspace root, build it with the project's Turing environment.
+
+```powershell
+$env:PYTHONPATH = "$PWD/engine_toy;$PWD/turing"
+python -B engine_toy/safe_chip.py studio-game/artifacts/true-blank/safe
+```
+
+Use `accounts` to list terms, `choose savings` to change plans and `balance` to read posted interest and available cash. The first visit assigns a random occupational credit union with basic member terms. All plans keep the same balance. Interest posts for elapsed UTC days using APR divided by 365. Simple interest excludes earnings since the last plan change. Daily compounding includes previously posted cents. Fractions carry forward. Switching settles the old terms before adopting the new terms.
+
+Use `stock`, `quote 1 a36-sheet-16ga` and `buy 1 a36-sheet-16ga`. The editable [game schedules](true-blank-economy.json) use fictional locations and rates in basis points. The destination selects the tax code. The origin territory, destination territory and stock class select the tariff. The code specifies whether duty is taxable. Duty and tax round separately to the nearest cent, with half cents rounded up. Receipts retain their original amounts and the mill heat retains its source. Changes to the schedules take effect when the gateway next loads them. Existing accounts retain their accepted terms until the player chooses again.
+
 ## Build and open
 
 From the workspace root, build the existing `nodus_house_build` target and run:

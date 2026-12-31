@@ -1,10 +1,11 @@
-"""The Bright Studio's photo rack: the sync and the power of the photographic lamps.
+"""The Bright Studio's photo rack: the sync and the power of the photographic lamps, and the cameras' link.
 
   * SYNC: the 2U sync distributor (flash_parts), an output for each flash head. Its card holds the Nodus row `SOURCE`: the
     photo desk's shutter goes through it, so the heads whose toggles are up fire and settle before the picture is taken.
     TEST fires them without a picture.
   * POWER: a 1U unit of eight lit switches, one for each lamp, in the order of the floor strip's outlets. A multicore
     takes the eight circuits to the strip (studio_cords), where the lamps are plugged in.
+  * CAMERAS: the broadcast head's CCU and the camera Wi-Fi router (camera_link), on the fibre to PLAYER CAMERA.
 
 It stands against the west wall between the set and the photo desk, its front to the room, its units at a player's hand.
 """
@@ -93,10 +94,15 @@ def photo_rack():
     from fab_support import blank
     from hot_light_parts import dimmer_pack
 
+    import camera_link
+
     rows = [[(f"blank_{k}", blank(units, name=f"blank-{k}"))] for k, units in enumerate(BLANKS[:-1])]
+    # the cameras' units take the upper blank's four: a 1U blank, the router, the broadcast head's CCU
+    rows[-1:] = [[("blank_1", blank(1, name="blank-1"))], [("camera_router", camera_link.fibre_router())],
+                 [("camera_ccu", camera_link.camera_ccu())]]
     rows += [[("photo_power", photo_power())], [("photo_sync", photo_sync())]]
     rows.append([("dimmer", dimmer_pack(levels=[.5, .5, .5, 0.], modes=[1, 1, 1, 0]))])
-    return crt_bench.racked_bench(IDENTITY, "Photo rack", "The studio lamps' sync and power.", UNITS, rows, [],
+    return crt_bench.racked_bench(IDENTITY, "Photo rack", "The studio lamps' sync and power, and the cameras' CCU and router.", UNITS, rows, [],
                                   rack_style="open", keep_order=True, mau=False, binder=False, remote_wall=True)
 
 

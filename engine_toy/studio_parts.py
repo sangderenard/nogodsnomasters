@@ -130,7 +130,16 @@ VARIANTS = {
     "post-mount/pinhole-at-laser-axis": lambda: _post_aligned_to_laser(
         ltp.mounted_pinhole()),
     "optical-block/prism-at-laser-axis": _prism_block_aligned_to_laser,
+    # Optical-bench parts the Dark Studio bench places with non-default settings.
+    "kinematic-mirror-mount/dichroic-550nm": lambda: _obp().kinematic_mirror_mount(
+        reflectance=0.95, dichroic_cutoff_nm=550.0),
+    "iris-diaphragm/opening-0.35": lambda: _obp().iris_diaphragm(opening_fraction=0.35),
 }
+
+
+def _obp():
+    import optical_bench_parts
+    return optical_bench_parts
 
 
 def _jsonable(value):
@@ -197,7 +206,7 @@ def studio_part(key: str, machine) -> dict:
 
 def studio_part_catalog(*, include_instruments: bool = True) -> dict:
     """Every light-table part, and every Studio-chosen variant, as Studio objects."""
-    builders = {**{key: build for key, build in ltp.LIGHT_TABLE_PARTS.items()}, **VARIANTS}
+    builders = {**ltp.LIGHT_TABLE_PARTS, **_obp().OPTICAL_BENCH_PARTS, **VARIANTS}
     catalog={"schema": SCHEMA, "unit": "m", "frame": "Y up, optical axis +Z, origin on the contact face",
             "parts": [studio_part(key, build()) for key, build in builders.items()],
             # The programmer is fixed Studio furniture, not a part to take
@@ -258,6 +267,8 @@ def instrument_builders() -> dict:
     # every machine with controls servo'd, its automation port on its back, its back jacks and front controls on
     # boards of their own (routed once, then read back from board_layout.ROUTE_DIR)
     builders = {k: (lambda b=b: _with_boards(automation.fit(b()))) for k, b in found.items()}
+    from safe_parts import safe_machine
+    builders["acme-safe"] = safe_machine
     builders["geometry-filter-los"] = lambda: _with_boards(geometry_filter(with_los_selector=True))
     builders["tone-generator-waveform"] = lambda: _with_boards(waveform_generator())
     builders["wavetable-sd-card"] = wavetable_card

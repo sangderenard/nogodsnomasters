@@ -506,7 +506,10 @@ def _dot(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 def _unit(value: Sequence[float]) -> tuple[float, float, float]:
-    x, y, z = (float(component) for component in value)
+    x, y, z = value
+    x = float(x)
+    y = float(y)
+    z = float(z)
     norm = math.sqrt(x * x + y * y + z * z)
     if norm <= 1e-12:
         return (1.0, 0.0, 0.0)

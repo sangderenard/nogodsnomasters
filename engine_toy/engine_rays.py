@@ -162,11 +162,12 @@ def impact_path_from_ray(crossed_m, direction, normal, has_shell, shell_wall_m):
 def prepare_impact_geometry_columns(crossed_m, segment_direction, projectile_velocity, normal, has_shell, shell_wall_m):
     """Expose the existing ray and terminal geometry laws to native columns."""
     resisting, fluid_path = impact_path_from_ray(crossed_m, _unit(segment_direction), normal, has_shell, shell_wall_m)
-    direction = _unit(projectile_velocity)
+    dx, dy, dz = _unit(projectile_velocity)
+    direction = (dx, dy, dz)
     incidence_cos, incidence_angle = impact_incidence(direction, normal)
-    reflected = impact_direction_after(direction, normal, True)
+    rx, ry, rz = impact_direction_after(direction, normal, True)
     return (resisting, fluid_path, incidence_cos, incidence_angle,
-            direction[0], direction[1], direction[2], reflected[0], reflected[1], reflected[2])
+            dx, dy, dz, rx, ry, rz)
 
 
 class RayMesh:
