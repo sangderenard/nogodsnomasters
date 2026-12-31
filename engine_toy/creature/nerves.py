@@ -112,7 +112,10 @@ def build(batch=BATCH, *, learns=True):
 
 # ------------------------------------------------------------------------------------------ what it learns from
 def describe(one):
-    """What each joint of a fresh `live.Live` is like, whatever creature it is in: (joints, 11), in the body's own measure."""
+    """What each joint of a `live.Live` is like, whatever creature it is in: (joints, 11), in the body's own measure.
+
+    Looked at on another of the same body, just stood up, so that this one is not moved."""
+    one = type(one)(one.herd, one.body)
     one.tick()
     s, n = one.spans, len(one.body.dynamics().pins)
     at = (s["free_pivot"][18:18+3*n].reshape(n, 3)-s["hips"])/one.tall
