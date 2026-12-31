@@ -144,7 +144,7 @@ def test_a_machine_is_as_heavy_as_it_is_built_and_stands():
     from creature import machines
     for name, tonnes, high in (("heron", 30., 7.4), ("bastion", 80., 11.9)):
         body = anybody.load(Path(machines.__file__).with_name("stock")/"machines"/f"{name}.glb")
-        rows, s = machines.parts(name), body.skeleton
+        rows, s = machines.parts(machines.MACHINES[name]), body.skeleton
         assert abs(s.masses.sum()/1e3-tonnes) < 1e-6 and abs(s.height-high) < .1
         for i, bone in enumerate(s.bones):                      # every part its own weight, and a moment a solid of its size could have
             assert abs(s.masses[i]-rows[bone.name][2]) < 1e-6*s.masses[i]

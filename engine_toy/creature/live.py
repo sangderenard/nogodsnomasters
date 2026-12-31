@@ -19,11 +19,14 @@ from pathlib import Path
 
 import numpy as np
 
-from . import dynamics, law, native, righting, counterweight, resonance
+from . import dynamics, law, native, righting, counterweight, resonance, tranquil
+from .tranquil import Tranquil
 
 FEEL = '''
-def feel(body, com, mass, contact, contact_at, contact_radius, frame, pivot, turn, hips, contact_n, role, trunk, goal_share, stance, sense, spots, coms):
+def feel(body, com, mass, contact, contact_at, contact_radius, frame, pivot, turn, hips, contact_n, role, trunk, goal_share, stance, ghost_at, sense, spots, coms, ghosts):
     dt = sense[17]
+    tall = sense[47]
+    beat = sense[48]
     total = 0.0
     wx = 0.0
     wy = 0.0
@@ -40,6 +43,10 @@ def feel(body, com, mass, contact, contact_at, contact_radius, frame, pivot, tur
         coms[part * 3] = px
         coms[part * 3 + 1] = py
         coms[part * 3 + 2] = pz
+        for ghost in range(4):
+            g = part * 12 + ghost * 3
+            for side in range(3):
+                ghosts[g + side] = pivot[up * 3 + side] + frame[up * 9 + side * 3] * ghost_at[g] + frame[up * 9 + side * 3 + 1] * ghost_at[g + 1] + frame[up * 9 + side * 3 + 2] * ghost_at[g + 2]
         total = total + mass[part]
         wx = wx + mass[part] * px
         wy = wy + mass[part] * py
@@ -52,6 +59,7 @@ def feel(body, com, mass, contact, contact_at, contact_radius, frame, pivot, tur
     wx = wx / total
     wy = wy / total
     wz = wz / total
+    felt = total / 60.0
     cx = cx / inner
     cz = cz / inner
     low = hips[1]
@@ -72,16 +80,16 @@ def feel(body, com, mass, contact, contact_at, contact_radius, frame, pivot, tur
         spots[point * 3 + 2] = sz
         borne = borne + contact_n[point]
         footed = footed + contact_n[point] * role[point]
-        ground = min(ground, sy) if contact_n[point] > 1.0 else ground
+        ground = min(ground, sy) if contact_n[point] > felt else ground
         gx = gx + goal_share[point] * sx
         gz = gz + goal_share[point] * sz
-    stands = 1.0 if footed >= 1.0 and footed >= 0.6 * borne else 0.0
+    stands = 1.0 if footed >= felt and footed >= 0.6 * borne else 0.0
     yaw = (turn[2] * turn[2] + turn[8] * turn[8] + 0.000000000001) ** 0.5
     s = turn[2] / yaw
     c = turn[8] / yaw
     gx = gx + c * stance[0] + s * stance[2]
     gz = gz - s * stance[0] + c * stance[2]
-    slow = min(1.0, dt / __FEEL_S__)
+    slow = min(1.0, dt / (__FEEL_S__ * beat))
     keep = stands * slow
     driftx = sense[12] + keep * ((wx - sense[15]) / dt - sense[12])
     drifty = sense[13] + keep * ((wy - sense[18]) / dt - sense[13])
@@ -92,11 +100,11 @@ def feel(body, com, mass, contact, contact_at, contact_radius, frame, pivot, tur
     sense[15] = wx
     sense[16] = wz
     sense[18] = wy
-    lx = wx - cx - c * stance[3] - s * stance[5] + __LEVER_LEAD_S__ * driftx
-    lz = wz - cz + s * stance[3] - c * stance[5] + __LEVER_LEAD_S__ * driftz
+    lx = wx - cx - c * stance[3] - s * stance[5] + __LEVER_LEAD_S__ * beat * driftx
+    lz = wz - cz + s * stance[3] - c * stance[5] + __LEVER_LEAD_S__ * beat * driftz
     away = (lx * lx + lz * lz) ** 0.5
-    tall = max(wy - low, 0.3)
-    pull = __LEVER_GAIN__ * away / (away + __EASE_M__) / tall
+    rise = max(wy - low, 0.3 * tall)
+    pull = __LEVER_GAIN__ * away / (away + __EASE_M__ * tall) / rise
     sense[34] = stands
     sense[37] = pull * lz
     sense[38] = -pull * lx
@@ -106,7 +114,7 @@ def feel(body, com, mass, contact, contact_at, contact_radius, frame, pivot, tur
     sense[42] = s
     sense[43] = c
     sense[44] = total * __G__
-    return sense, spots, coms
+    return sense, spots, coms, ghosts
 '''
 
 BEARING = '''
@@ -115,7 +123,8 @@ def bearing(frame, stance, sense):
     s = sense[42]
     c = sense[43]
     stands = sense[34]
-    keep = stands * min(1.0, dt / __FEEL_S__)
+    beat = sense[48]
+    keep = stands * min(1.0, dt / (__FEEL_S__ * beat))
     for which in range(2):
         up = stance[which + 6]
         b = which * 9 + 8
@@ -153,9 +162,9 @@ def bearing(frame, stance, sense):
         sense[o + 3] = rx
         sense[o + 4] = ry
         sense[o + 5] = rz
-        ex = nx + __UPRIGHT_LEAD_S__ * rx
-        ey = ny + __UPRIGHT_LEAD_S__ * ry
-        ez = nz + __UPRIGHT_LEAD_S__ * rz
+        ex = nx + __UPRIGHT_LEAD_S__ * beat * rx
+        ey = ny + __UPRIGHT_LEAD_S__ * beat * ry
+        ez = nz + __UPRIGHT_LEAD_S__ * beat * rz
         far = (ex * ex + ey * ey + ez * ez) ** 0.5
         ease = far / (far + __EASE_RAD__)
         sense[28 + which * 3] = ex * ease
@@ -166,6 +175,8 @@ def bearing(frame, stance, sense):
 
 SHARE = '''
 def share(sense, spots, pushes):
+    tall = sense[47]
+    inch = 10.0 / tall
     ground = sense[41]
     gx = sense[39]
     gz = sense[40]
@@ -177,20 +188,20 @@ def share(sense, spots, pushes):
     count = 0.0
     level = 0.0
     for near in range(__P__):
-        inside = 1.0 if spots[near * 3 + 1] < ground + __NEAR__ else 0.0
+        inside = 1.0 if spots[near * 3 + 1] < ground + __NEAR__ * tall else 0.0
         pushes[near * 2 + 1] = inside
         count = count + inside
         level = level + inside * spots[near * 3 + 1]
     count = max(count, 1.0)
     level = level / count
-    rise = max(wy - level, 0.3)
+    rise = max(wy - level, 0.3 * tall)
     fall = (rise / __G__) ** 0.5
     aimx = gx + __CATCH__ * (wx - gx) + __CHASE__ * driftx * fall
     aimz = gz + __CATCH__ * (wz - gz) + __CHASE__ * driftz * fall
     wide = 1.0
     for reach in range(__P__):
-        ox = (spots[reach * 3] - aimx) * 10.0
-        oz = (spots[reach * 3 + 2] - aimz) * 10.0
+        ox = (spots[reach * 3] - aimx) * inch
+        oz = (spots[reach * 3 + 2] - aimz) * inch
         wide = wide + pushes[reach * 2 + 1] * (ox * ox + oz * oz)
         pushes[reach * 2] = pushes[reach * 2 + 1] / count
     pace = 0.5 / wide
@@ -198,12 +209,12 @@ def share(sense, spots, pushes):
         missx = 0.0
         missz = 0.0
         for miss in range(__P__):
-            missx = missx + pushes[miss * 2] * (spots[miss * 3] - aimx) * 10.0
-            missz = missz + pushes[miss * 2] * (spots[miss * 3 + 2] - aimz) * 10.0
+            missx = missx + pushes[miss * 2] * (spots[miss * 3] - aimx) * inch
+            missz = missz + pushes[miss * 2] * (spots[miss * 3 + 2] - aimz) * inch
         summed = 0.000000000001
         for fix in range(__P__):
             on = pushes[fix * 2 + 1]
-            moved = pushes[fix * 2] - pace * ((spots[fix * 3] - aimx) * 10.0 * missx + (spots[fix * 3 + 2] - aimz) * 10.0 * missz) - pace * 0.01 * (pushes[fix * 2] - on / count)
+            moved = pushes[fix * 2] - pace * ((spots[fix * 3] - aimx) * inch * missx + (spots[fix * 3 + 2] - aimz) * inch * missz) - pace * 0.01 * (pushes[fix * 2] - on / count)
             moved = max(moved, 0.0) * on
             pushes[fix * 2] = moved
             summed = summed + moved
@@ -350,7 +361,7 @@ PAIRED = tuple(CONTROL)
 
 def spans(e):
     n, m, p, a = e["N"], e["M"], e["P"], e["A"]
-    return {**native.spans(e), "role": p, "answers": n, "rights": n, "trunk": m, "goal_share": p, "stance": 26, "sense": 47, "spots": 3*p, "coms": 3*m, "pushes": 2*p, "sway": n,
+    return {**native.spans(e), "role": p, "answers": n, "rights": n, "trunk": m, "goal_share": p, "stance": 26, "sense": 49, "spots": 3*p, "coms": 3*m, "ghosts": 12*m, "ghost_at": 12*m, "pushes": 2*p, "sway": n,
             "setpoint": n, "target": n, "slew": n, "swing": 9, "every": a, "every_at": 3*a, "every_radius": a, "every_carries": a*e["F"], "every_role": a, "every_share": a, "every_n": a, "heights": a, "picked": p}
 
 
@@ -381,7 +392,9 @@ def laid(body, e):
         rows = s[name].reshape(-1, f)
         rows[:len(table), :6], rows[:len(table), 6:6+n] = 1., table
     s["free_slide"][[0, 4, 8]] = 1.
-    s["step"][:] = 1/240, 1., k["friction"]
+    s["step"][:] = d.sample/2, 1., k["friction"], d.heavy, d.tall
+    s["sense"][47:] = d.tall, d.beat
+    s["ghost_at"][:12*m] = resonance.ghosts(d.mass, d.com, d.tensor).ravel()
     for name, nowhere in (("height", -1e6), ("x0", 1.), ("x1", -1.), ("z0", 1.), ("z1", -1.)):
         s[name][:] = nowhere
         s[name][0] = np.asarray(d._surfaces()[name])[0]
@@ -409,7 +422,7 @@ def laid(body, e):
     s["stance"][6:8] = last[d.chest], last[d.head]
     s["stance"][8:17], s["stance"][17:26] = d.bearing[d.chest].ravel(), d.bearing[d.head].ravel()
     x, y, z = d.center_of_mass()
-    s["sense"][[15, 16, 18]], s["sense"][17] = (x, z, y), 1/dynamics.CONTROL_HZ
+    s["sense"][[15, 16, 18]], s["sense"][17] = (x, z, y), d.sample
     s["hips"][:], s["turn"][:] = d.root, d.turn.ravel()
     s["q"][:n] = s["setpoint"][:n] = s["target"][:n] = d.angles[d.pins]
     s["slew"][:n] = .8*d.skeleton.rate[d.pins]
@@ -418,7 +431,7 @@ def laid(body, e):
 
 #: what the watching laws are given anew each time, and the spans they read it from
 WATCHED = {"hist", "axes", "pins_at", "nodes_at", "spots", "root", "spot_carries", "load", "near", "goal", "low", "high", "part_turn", "part_spin", "hips", "rates", "away", "going"}
-WATCHES = {"free_axis", "free_pivot", "pivot", "body", "spots", "hips", "contact_carries", "contact_n", "sense", "coms", "pushes", "jw", "ww", "v", "lower", "upper", "target", "stiffness"}
+WATCHES = {"free_axis", "free_pivot", "pivot", "body", "spots", "hips", "contact_carries", "contact_n", "sense", "coms", "pushes", "jw", "ww", "v", "lower", "upper", "target", "stiffness", "damping", "torque", "peak", "step", "ghosts"}
 #: what `resonance.needing` is given
 NEEDS = ("cos_now", "sin_now", "cos_before", "sin_before", "turn_cos", "turn_sin", "gain", "turn", "bins", "rate", "hist", "load", "to_needs")
 
@@ -428,16 +441,16 @@ class Calm:
 
     def __init__(self, one, e, hz):
         from src.compiler.ssa_llvm_backend import prepare_artifact_execution
-        s, n, m, p = one.spans, e["N"], e["M"], e["P"]
-        self.s, self.seen, self.on = s, 0, True
+        s, n, m, p = one.spans, e["N"], 4*e["M"], e["P"]
+        self.s, self.seen, self.on, self.felt = s, 0, True, s["step"][3]
         self.hist = np.zeros((resonance.WINDOW+resonance.LAG+1, 3*m+2*n))
-        self.torque, self.body = np.zeros(n), s["body"].astype(int)
+        self.torque = np.zeros(n)
         pins = lambda name, width: s[name].reshape(-1, width)[6:]
-        self.k = {**resonance.tables(m, n), "rate": np.full((1, 1), float(hz)), "ones_n": np.ones((1, n)), "ones_6": np.ones((1, 6)), "carries": s["carries"].reshape(m, -1)[:, 6:].copy(),
-                  "mass": s["mass"][:, None].copy(), "rotor": s["rotor"][None].copy(), "stiffness": s["stiffness"][None].copy(), "damping": s["damping"][None].copy(), "most": resonance.STRENGTH*s["peak"][None],
+        self.k = {**resonance.tables(m, n), **resonance.scales(s["step"][3:], hz), "ones_n": np.ones((1, n)), "ones_6": np.ones((1, 6)), "carries": np.repeat(s["carries"].reshape(e["M"], -1)[:, 6:], 4, 0),
+                  "mass": np.repeat(s["mass"], 4)[:, None]/4, "rotor": s["rotor"][None].copy(), "stiffness": s["stiffness"][None].copy(), "damping": s["damping"][None].copy(), "most": resonance.STRENGTH*s["peak"][None],
                   "hist": self.hist, "axes": np.zeros((n, 3)), "pins_at": np.zeros((n, 3)), "nodes_at": np.zeros((m, 3)), "spots": np.zeros((p, 3)), "root": np.zeros((1, 3)),
                   "spot_carries": np.zeros((p, n)), "load": np.zeros((p, 1))}
-        self.look = lambda: {"axes": pins("free_axis", 3), "pins_at": pins("free_pivot", 3), "nodes_at": s["pivot"].reshape(-1, 3)[self.body], "spots": s["spots"].reshape(p, 3),
+        self.look = lambda: {"axes": pins("free_axis", 3), "pins_at": pins("free_pivot", 3), "nodes_at": s["ghosts"].reshape(m, 3), "spots": s["spots"].reshape(p, 3),
                              "root": s["hips"][None], "spot_carries": s["contact_carries"].reshape(p, -1)[:, 6:], "load": np.maximum(s["contact_n"], 0.)[:, None]}
         for kernel in ("motion", "choose", "feel"):                     # one look at it standing
             one.herd.run(kernel, s)
@@ -450,8 +463,8 @@ class Calm:
 
     def needs(self):
         """(resonance.needing as a chip, what it is given)."""
-        n, m = len(self.torque), len(self.body)
-        pick = np.concatenate([np.diag(np.tile(self.k["mass"].ravel(), 3)), np.zeros((2*n, 3*m))])
+        n, m = len(self.torque), len(self.k["mass"])
+        pick = np.concatenate([np.kron(np.eye(3*m//4), np.ones((4, 1)))*np.tile(self.k["mass"], (3, 1)), np.zeros((2*n, 3*m//4))])
         k = {**{name: self.k[name] for name in (*resonance.tables(m, n), "rate", "hist", "load")}, "to_needs": pick}
         k = {name: v for name, v in k.items() if name in NEEDS}
         return resonance.chip({name: v for name, v in k.items() if name not in ("hist", "load")}, {"hist": k["hist"], "load": k["load"]}, resonance.needing), k
@@ -460,14 +473,14 @@ class Calm:
         """After the controller has spoken: note where every node is and what was pushed, and add what settles it."""
         s = self.s
         self.hist[:-1] = self.hist[1:]
-        self.hist[-1] = np.concatenate([s["pivot"].reshape(-1, 3)[self.body].T.ravel(), self.torque, self.known if self.seen else 0.*self.torque])
+        self.hist[-1] = np.concatenate([s["ghosts"].reshape(-1, 3).T.ravel(), self.torque, self.known if self.seen else 0.*self.torque])
         self.seen += 1
         self.known = s["sway"]*s["stiffness"]
         self.torque = 0.*self.torque
         if self.on and self.seen > len(self.hist) and s["sense"][34]:
             for name, value in self.look().items():
                 self.k[name][:] = value
-            self.k["load"] /= max(self.k["load"].sum(), 1.)
+            self.k["load"] /= max(self.k["load"].sum(), self.felt)
             self.torque = self.run.run().buffers[self.out].ravel().copy()
         s["sway"] += self.torque/s["stiffness"]
 
@@ -480,8 +493,8 @@ class Swing:
         s, n, m, p = one.spans, e["N"], e["M"], e["P"]
         self.torque, self.state = np.zeros(n), {"away": np.zeros((1, n)), "going": np.zeros((1, n))}
         row = lambda name: s[name][None]
-        shared = {name: self.calm.k[name] for name in ("axes", "pins_at", "spots", "root", "carries", "spot_carries", "load", "mass", "rotor", "stiffness", "damping")}
-        self.k = {**counterweight.tables(n, m), **shared, **self.state, "catches": ((s["every_role"] @ s["every_carries"].reshape(e["A"], -1)[:, 6:]) > 0)[None].astype(float), "peak": row("peak"), "quick": row("top_speed"), "step": np.full((1, 1), 1/hz), "nodes_at": np.zeros((m, 3)),
+        shared = {name: self.calm.k[name] for name in ("axes", "pins_at", "spots", "root", "spot_carries", "load", "rotor", "stiffness", "damping", "size", "snag")}
+        self.k = {**counterweight.tables(n, m), **shared, **self.state, "carries": s["carries"].reshape(m, -1)[:, 6:].copy(), "mass": s["mass"][:, None].copy(), "catches": ((s["every_role"] @ s["every_carries"].reshape(e["A"], -1)[:, 6:]) > 0)[None].astype(float), "peak": row("peak"), "quick": row("top_speed"), "step": np.full((1, 1), 1/hz), "nodes_at": np.zeros((m, 3)),
                   "near": np.ones((p, 1)), "goal": np.zeros((1, 2)), "low": np.zeros((1, n)), "high": np.zeros((1, n)), "part_turn": np.zeros((6+n, 3*m)), "part_spin": np.zeros((6+n, 3*m)), "hips": np.zeros((1, 6)), "rates": np.zeros((1, n))}
         room = lambda: counterweight.ROOM*np.stack([np.minimum(s["lower"]-s["target"], 0.), np.maximum(s["upper"]-s["target"], 0.)])
         self.look = lambda: {**self.calm.look(), "nodes_at": s["coms"].reshape(m, 3), "near": s["pushes"].reshape(p, 2)[:, 1:], "goal": s["sense"][None, 39:41],
@@ -506,13 +519,13 @@ class Swing:
         """After the controller has spoken: add what swings its free limbs, and note how far they are out."""
         s, sense = self.s, self.s["sense"]
         self.torque = 0.*self.torque
-        moved = abs(sense[[12, 14]]).max() > counterweight.STILL or abs(sense[[15, 16]]-sense[[39, 40]]).max() > counterweight.STILL
+        moved = abs(sense[[12, 14]]).max() > counterweight.STILL*sense[48] or abs(sense[[15, 16]]-sense[[39, 40]]).max() > counterweight.STILL*sense[47]
         if not (self.on and sense[34]) or not (moved or abs(self.state["away"]).max() > counterweight.HOME):
             for value in self.state.values():
                 value *= .9
             return
         self.see()
-        self.k["load"] /= max(self.k["load"].sum(), 1.)
+        self.k["load"] /= max(self.k["load"].sum(), self.calm.felt)
         self.torque, away, going = np.asarray(self.run()).reshape(3, -1).copy()
         self.state["away"][:], self.state["going"][:] = away, going
         self.calm.known = self.calm.known+self.torque                   # the shake it leaves is not a tremor
@@ -525,11 +538,13 @@ class Live:
     def __init__(self, herd, body):
         from src.compiler.ssa_llvm_backend import prepare_artifact_execution
         self.herd = herd
-        self.body, self.scale = body if isinstance(body, tuple) else (body, 1.)
-        body, self.ticks, self.shaking = self.body, 0, 0.               # shaking: what its drives do that it does not know of (rad)
+        self.body = body
+        self.ticks, self.shaking = 0, 0.               # shaking: what its drives do that it does not know of (rad)
         self.spans, self.last, self.carrier = laid(body, herd.extents)
-        self.calm = Calm(self, herd.extents, dynamics.CONTROL_HZ)
-        self.swing = Swing(self, herd.extents, dynamics.CONTROL_HZ)
+        self.dt, self.tall = self.spans["step"][[0, 4]]                         # (s), and how high its weight stands (m)
+        self.calm = Calm(self, herd.extents, .5/self.dt)
+        self.swing = Swing(self, herd.extents, .5/self.dt)
+        self.ease = Tranquil(self)                     # `ease.strength` 0 leaves every drive as stiff as it was built
         self.runs = {}
         for kernel, (ids, artifact) in herd.kernels.items():
             feeds = {ids[name]: self.spans[name] for name in native.parameters(native.source(kernel, herd.extents)) if ids[name] in artifact.buffer_order}
@@ -539,25 +554,36 @@ class Live:
             self.runs[kernel] = run
 
     def tick(self):
-        """1/240 s."""
+        """`dt` seconds: 1/240 s for a body whose weight stands 1 m up, less for a smaller one, as the root of its height."""
         s = self.spans
+        built = None
         for kernel in ORDER:
             if kernel in PAIRED and self.ticks % 2:
                 continue
             if kernel == "masses" and not self.ticks % 2:
                 self.calm.watch()
                 self.swing.watch()
+                if self.ease.strength:
+                    self.ease.watch(2*self.dt)
             if kernel == "drives":
-                s["want"][:] = s["setpoint"]+s["sway"]+self.shaking
+                s["want"][:] = s["setpoint"]+s["sway"]
+                if self.ease.strength:
+                    s["want"][:] = self.ease.want(s["want"], s["target"])
+                    built = s["stiffness"].copy(), s["damping"].copy()
+                    s["stiffness"] *= self.ease.tension
+                    s["damping"] *= self.ease.tension
+                s["want"] += self.shaking
             self.runs[kernel].run()
+        if built:
+            s["stiffness"][:], s["damping"][:] = built
         self.ticks += 1
 
-    def step(self, dt=1/120):
-        for _ in range(round(dt*240)):
+    def step(self, seconds=1/120):
+        for _ in range(round(seconds/self.dt)):
             self.tick()
 
     def shove(self, x, z):
-        """Set it moving (m/s, at the size it is solved at)."""
+        """Set it moving (m/s). What a body withstands goes as the root of its height: `one.tall**.5`."""
         self.spans["v"][[0, 2]] += x, z
 
     def pose(self):
@@ -649,9 +675,10 @@ class Herd(list):
         first = [n for n in sizes if n in used and any(s[n].any() for s in fresh)]
         heads = lambda c: c.body.skeleton.heads
         said = {"sizes": {n: sizes[n] for n in sizes if n in used}, "kernels": order, "order": ORDER, "paired": PAIRED, "first": first, "wasm": text(self.wasm()), "chips": self._given(pack),
-                "room": {n: e[n] for n in "NMP"}, "rows": resonance.WINDOW+resonance.LAG+1, "far": counterweight.STILL, "near": counterweight.HOME, "roomy": counterweight.ROOM,
+                "room": {n: e[n] for n in "NMP"}, "rows": resonance.WINDOW+resonance.LAG+1, "networks": json.loads(Path(__file__).with_name("networks.json").read_text(encoding="utf-8"))["networks"], "eased": {"strength": .6, "push": tranquil.PUSH, "turn": tranquil.TURN, "settles": tranquil.SETTLES, "wakes": tranquil.WAKES, "hard": tranquil.HARD, "builds": tranquil.BUILDS, "leaks": tranquil.LEAKS, "slow": tranquil.SLOW},
+                "far": counterweight.STILL, "near": counterweight.HOME, "roomy": counterweight.ROOM,
                 "start": text(zlib.compress(np.concatenate([s[n] for s in fresh for n in first]).tobytes(), 9)),
-                "creatures": [{**({"name": p, "drawn": _drawn(c.body.rig)} if isinstance(p, str) else {"name": p.name, "hide": list(map(float, p.hide)), "scale": c.scale, "bones": p.page()["bones"]}),
+                "creatures": [{"ears": [int(c.ease.pin), *map(float, c.ease.ears.ravel())], "kg": float(c.body.skeleton.masses.sum()), **({"name": p, "drawn": _drawn(c.body.rig)} if isinstance(p, str) else {"name": p.name, "hide": list(map(float, p.hide)), "bones": p.page()["bones"]}),
                                "parts": {b.name: [int(c.last[i]), [round(float(x), 6) for x in heads(c)[c.carrier[i]]]] for i, b in enumerate(c.body.skeleton.bones)}} for c, p in zip(self, plans)]}
         page = Path(__file__).with_name("live.html").read_text(encoding="utf-8")
         return page.replace("/*SOLVE*/", (HERE/"solve.js").read_text(encoding="utf-8")).replace("/*HERD*/", json.dumps(said, separators=(",", ":")))

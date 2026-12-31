@@ -11,7 +11,7 @@ Bone names are Blender's mirrored style (UpperArm.L); VRM_BONES gives each its V
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -36,10 +36,11 @@ class Stage:
     peak_nm: float
     letter: str
     simulated: bool = True  # a finger's drive holds its pose; its inertia is the hand's
+    build: tuple = (1., 1.)  # the body it is built for: how many times 60 kg, and how high its weight stands (m)
 
     @property
     def rate(self):
-        return MOTOR_RPM / GEAR_RATIO * math.tau / 60.0
+        return MOTOR_RPM / GEAR_RATIO * math.tau / 60.0 / math.sqrt(self.build[1])
 
 
 @dataclass(frozen=True)
@@ -145,7 +146,16 @@ def rotation_vector(m):
 
 
 def servo(identity, stage):
-    """The motor this pin needs: its rotor is a real steel disc, sized up with the torque it has to make."""
+    """The motor this pin needs: its rotor is a real steel disc, sized up with the torque it has to make.
+
+    A joint of a small body turns faster, as the root of its height, and its drive's rotor and drag go with that:
+    the same machine at the body's own size.
+    """
+    if stage.build != (1., 1.):
+        heavy, tall = stage.build
+        like, beat = servo(identity, replace(stage, peak_nm=stage.peak_nm/(heavy*tall), build=(1., 1.))), math.sqrt(tall)
+        return replace(like, continuous_torque_nm=like.continuous_torque_nm*heavy*tall, peak_torque_nm=like.peak_torque_nm*heavy*tall, rated_rpm=MOTOR_RPM/beat,
+                       bearing_drag_nm_s_rad=like.bearing_drag_nm_s_rad*heavy*tall*beat, motor_rotor_inertia_kg_m2=like.motor_rotor_inertia_kg_m2*heavy*tall*tall)
     peak = stage.peak_nm / (GEAR_RATIO * .75)
     radius = .011 * max(stage.peak_nm / 50., .02) ** .25
     mass = STEEL_KG_M3 * math.pi * radius**2 * (1.2 * radius)

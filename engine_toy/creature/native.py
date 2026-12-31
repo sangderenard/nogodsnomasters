@@ -224,7 +224,7 @@ def drives(matrix, load, v, q, want, step, lower, upper, peak, top_speed, rotor,
             asked = power * (stiffness[drive] * (want[drive] - q[drive] - dt * later) - damping[drive] * later)
             held = min(ceiling[drive], max(floor[drive], asked))
             torque[drive] = live[drive] * held + (1.0 - live[drive]) * torque[drive]
-            live[drive] = 0.0 if abs(asked - held) > 0.000000001 else live[drive]
+            live[drive] = 0.0 if abs(asked - held) > 0.000000001 * step[3] * step[4] else live[drive]
     for last in range(__F__):
         after[last] = v[last] + dt * change[last]
     return torque, factor, after
@@ -240,11 +240,11 @@ def touch(contact, contact_at, contact_radius, contact_carries, height, x0, x1, 
         pz = pivot[up * 3 + 2] + frame[up * 9 + 6] * contact_at[point * 3] + frame[up * 9 + 7] * contact_at[point * 3 + 1] + frame[up * 9 + 8] * contact_at[point * 3 + 2]
         ground = -1000.0
         for rest in range(__S__):
-            inside = px >= x0[rest] and px <= x1[rest] and pz >= z0[rest] and pz <= z1[rest] and py >= height[rest] - 0.08
+            inside = px >= x0[rest] and px <= x1[rest] and pz >= z0[rest] and pz <= z1[rest] and py >= height[rest] - 0.08 * step[4]
             ground = max(ground, height[rest]) if inside else ground
         gap = py - ground
         aim[point * 3] = 0.0
-        aim[point * 3 + 1] = -gap / dt if gap > 0.0 else min(-0.15 * gap / dt, 0.5)
+        aim[point * 3 + 1] = -gap / dt if gap > 0.0 else min(-0.15 * gap / dt, 0.5 * step[4] ** 0.5)
         aim[point * 3 + 2] = 0.0
         for free in range(__F__):
             carried = contact_carries[point * __F__ + free]
@@ -280,7 +280,7 @@ def touch(contact, contact_at, contact_radius, contact_carries, height, x0, x1, 
             for freedom in range(__F__):
                 meet = meet + j[one * __F__ + freedom] * spread[other * __F__ + freedom]
             response[one * __P3__ + other] = meet
-        scale[one] = 1.0 / (response[one * __P3__ + one] + 0.000000001) ** 0.5
+        scale[one] = 1.0 / (response[one * __P3__ + one] + 0.000000001 / step[3]) ** 0.5
     return j, spread, offsets, response, scale
 '''
 
@@ -313,7 +313,7 @@ def contact(response, offsets, scale, spread, step, after, push, look, fresh, im
             free_y = (look[point * 3 + 1] - pace * upward) * scale[point * 3 + 1]
             free_z = (look[point * 3 + 2] - pace * onward) * scale[point * 3 + 2]
             normal = max(free_y, 0.0)
-            slip = (free_x * free_x + free_z * free_z + 0.000000000000000001) ** 0.5
+            slip = (free_x * free_x + free_z * free_z + 0.000000000000000001 * step[3] * step[4]) ** 0.5
             grip = min(1.0, grip_limit * normal / slip)
             fresh[point * 3] = free_x * grip / scale[point * 3]
             fresh[point * 3 + 1] = normal / scale[point * 3 + 1]
@@ -347,7 +347,7 @@ def spans(e):
     n, f, m, p, s = e["N"], e["F"], e["M"], e["P"], e["S"]
     return {"before": n, "axis": 3*n, "offset": 3*n, "hips": 3, "turn": 9, "v": f, "q": n, "frame": 9*n+9, "pivot": 3*n+3, "spin": 3*n+3, "bend": 3*n+3, "rush": 3*n+3,
             "free_axis": 3*f, "free_slide": 3*f, "free_pivot": 3*f, "body": m, "com": 3*m, "tensor": 9*m, "mass": m, "carries": m*f, "half": 9*m, "inertia": 9*m,
-            "jv": 3*m*f, "jw": 3*m*f, "wv": 3*m*f, "ww": 3*m*f, "matrix": f*f, "load": f, "want": n, "step": 3, "lower": n, "upper": n, "peak": n, "top_speed": n, "rotor": n,
+            "jv": 3*m*f, "jw": 3*m*f, "wv": 3*m*f, "ww": 3*m*f, "matrix": f*f, "load": f, "want": n, "step": 5, "lower": n, "upper": n, "peak": n, "top_speed": n, "rotor": n,
             "drag": n, "stiffness": n, "damping": n, "stop": n, "passive": f, "extra": f, "ceiling": n, "floor": n, "live": n, "torque": n, "factor": f*f, "change": f, "after": f,
             "contact": p, "contact_at": 3*p, "contact_radius": p, "contact_carries": p*f, "height": s, "x0": s, "x1": s, "z0": s, "z1": s, "j": 3*p*f, "spread": 3*p*f,
             "aim": 3*p, "scale": 3*p, "offsets": 3*p, "response": 9*p*p, "push": 3*p, "look": 3*p, "fresh": 3*p, "impulse": 3*p, "contact_n": p}
@@ -469,7 +469,7 @@ class Tick:
         for name, table in (("carries", constants["carries"]), ("contact_carries", constants["touch_carries"])):
             s[name][:] = np.hstack([np.ones((len(table), 6)), table]).ravel()
         s["free_slide"][[0, 4, 8]] = 1.
-        s["step"][2] = constants["friction"]
+        s["step"][2:] = constants["friction"], constants["heavy"], constants["tall"]
         self.runs = []
         for kernel, (ids, artifact) in kernels(e).items():
             feeds = {ids[name]: s[name] for name in parameters(source(kernel, e)) if ids[name] in artifact.buffer_order}

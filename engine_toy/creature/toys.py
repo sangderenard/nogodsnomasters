@@ -24,6 +24,8 @@ KIN = {"member": "Person", "red-fox": "Red fox", "raccoon": "Raccoon", "badger":
 
 #: how much of a brush, or an ear as thick as these, is more than fur
 FUR = .15
+#: a guest is a costume more than flesh: as heavy for its height as a slim person (kg/m2), with a head no heavier than this share of it
+SLIM, HEAD = 20., .10
 
 
 def load(source, kind=None, *, made=None):
@@ -35,7 +37,8 @@ def load(source, kind=None, *, made=None):
     chest, hips = names.index("Chest"), names.index("Hips")
     for p in (p for m in rig.meshes for p in m.primitives):
         p.joints[(p.joints[:, 0] == chest) & (p.positions[:, 1] < rig.bones[chest][2][1]), 0] = hips
-    rig.extras = {**rig.extras, "joints": joints(rig, kind), "light": {"Tail": FUR, "Ear.L": FUR, "Ear.R": FUR}}
+    high = float(np.ptp(np.concatenate([p.positions[:, 1] for m in rig.meshes for p in m.primitives])))
+    rig.extras = {**rig.extras, "joints": joints(rig, kind), "light": {"Tail": FUR, "Ear.L": FUR, "Ear.R": FUR}, "weight": {"kg": SLIM*high**2, "shares": {"Head": HEAD}}}
     return anybody.Body(rig, made=made).poise()
 
 

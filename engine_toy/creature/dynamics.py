@@ -85,6 +85,11 @@ class Dynamics:
         self.xp = law.NumPy if tensors == "compiled" else law.tensors(tensors)
         self.skeleton = s = skeleton
         self.surfaces = list(surfaces or [Surface(s.floor)])
+        # every length, time and force below is an adult's; a body that was measured has them at its own size:
+        # `tall` its weight's height, `beat` the time a fall from there takes, `felt` the least push that counts (N)
+        heavy, self.tall = getattr(s, "build", (1., 1.))
+        self.heavy, self.beat, self.felt = heavy, math.sqrt(self.tall), heavy
+        self.sample = self.beat/CONTROL_HZ
         self.pins = [k for k, p in enumerate(s.pins) if p.stage.simulated]
         self.angles = np.zeros(len(s.pins))
         self.setpoint = np.zeros(len(s.pins))
@@ -185,8 +190,8 @@ class Dynamics:
             "touch_carries": self.carries[self.contact_body], "lower": s.lower[self.pins], "upper": s.upper[self.pins],
             "peak": peak, "top_speed": np.radians([d.output_rate_deg_s for d in drives]),
             "rotor": [d.reflected_inertia_kg_m2 for d in drives], "drag": [d.bearing_drag_nm_s_rad for d in drives],
-            "stiffness": STIFFNESS_PER_NM*peak, "damping": DAMPING_PER_NM*peak, "stop": STOP_STIFFNESS_PER_NM*peak,
-            "eye": np.eye(3), "identity": np.eye(6+n), "zero": np.zeros(3), "up": [0., 1., 0.], "friction": FRICTION}.items()}
+            "stiffness": STIFFNESS_PER_NM*peak, "damping": DAMPING_PER_NM*self.beat*peak, "stop": STOP_STIFFNESS_PER_NM*peak,
+            "eye": np.eye(3), "identity": np.eye(6+n), "zero": np.zeros(3), "up": [0., 1., 0.], "friction": FRICTION, "heavy": self.heavy, "tall": self.tall}.items()}
 
     def place(self, angles, root=None, turn=None):
         """Set down at rest in a pose: the start of a run, never a step of one."""
@@ -214,7 +219,7 @@ class Dynamics:
         s = self.skeleton
         rotations, positions = s.forward(self.target, self.root, self.turn)
         soles = self._soles(rotations, positions)
-        self.standing = [k for k, at in enumerate(soles) if at[1] < min(x[1] for x in soles)+.03]
+        self.standing = [k for k, at in enumerate(soles) if at[1] < min(x[1] for x in soles)+.03*self.tall]
         weight = self._weight(rotations, positions)
         away = weight-np.mean([soles[k] for k in self.standing], 0)
         level = self._heading(self.turn).T
@@ -237,14 +242,14 @@ class Dynamics:
         """Correct the setpoints: trim out the drives' sag under load, and lean on the ankles against sway."""
         s, pins = self.skeleton, self.pins
         slack = self.setpoint-self.angles
-        self.trim[pins] = np.clip(self.trim[pins]+TRIM_RATE*dt*slack[pins], -TRIM_MOST, TRIM_MOST)
+        self.trim[pins] = np.clip(self.trim[pins]+TRIM_RATE/self.beat*dt*slack[pins], -TRIM_MOST, TRIM_MOST)
         rotations, positions = s.forward(self.angles, self.root, self.turn)
         weight = self._weight(rotations, positions)
         drift = np.zeros(3) if self._com is None else (weight-self._com)/dt
         self._com = weight
         self.sway[:] = 0
         carried = [self.contact_n[row].sum() for *_, row in self.feet]
-        if not self.powered or sum(carried) < .6*self.contact_n.sum() or sum(carried) < 1.:
+        if not self.powered or sum(carried) < .6*self.contact_n.sum() or sum(carried) < self.felt:
             return
         if self.balance in ("intent", "reflex"):
             self._intend(rotations, positions, weight, drift, dt)
@@ -253,7 +258,7 @@ class Dynamics:
             self._bear(rotations, positions, weight, drift, dt)
         soles = self._soles(rotations, positions)
         goal = self.goal(rotations, positions)
-        off = (weight-goal+SWAY_LEAD_S*drift)/max(weight[1]-min(x[1] for x in soles), .3)
+        off = (weight-goal+SWAY_LEAD_S*self.beat*drift)/max(weight[1]-min(x[1] for x in soles), .3*self.tall)
         for k in self.standing:
             i, x, z, _ = self.feet[k]
             if x is None:
@@ -306,13 +311,13 @@ class Dynamics:
         for i, asked in self.bearing.items():
             now = turned(level @ asked @ rotations[i].T)            # the turn that would right it
             before, rate = self._lean.get(i, (now, np.zeros(3)))
-            rate = rate+min(1., dt/FEEL_S)*((now-before)/dt-rate)
+            rate = rate+min(1., dt/FEEL_S/self.beat)*((now-before)/dt-rate)
             self._lean[i] = now, rate
-            off[i] = beyond(now+UPRIGHT_LEAD_S*rate, EASE_RAD)
+            off[i] = beyond(now+UPRIGHT_LEAD_S*self.beat*rate, EASE_RAD)
         lever = weight-self._center(rotations, positions)-level @ self.lever_asked
-        self._drift = self._drift*(1-min(1., dt/FEEL_S))+min(1., dt/FEEL_S)*drift
-        lever = beyond((lever+LEVER_LEAD_S*self._drift)*[1., 0., 1.], EASE_M)
-        height = max(weight[1]-min(x[1] for x in positions), .3)
+        self._drift = self._drift*(1-min(1., dt/FEEL_S/self.beat))+min(1., dt/FEEL_S/self.beat)*drift
+        lever = beyond((lever+LEVER_LEAD_S*self.beat*self._drift)*[1., 0., 1.], EASE_M*self.tall)
+        height = max(weight[1]-min(x[1] for x in positions), .3*self.tall)
         # leaning the trunk after the falling weight pushes the ground the other way: the hips' share of balance
         answer = UPRIGHT_GAIN*off[self.chest]+LEVER_GAIN*np.cross([0., 1., 0.], lever)/height
         for k in self.waist:
@@ -342,7 +347,7 @@ class Dynamics:
 
         At rest it is the centre of mass. Effort moves it off, and the difference is what steers the body.
         """
-        if self.support_n < 1.:
+        if self.support_n < self.felt:
             return self.center_of_mass()
         rotations, positions = self.skeleton.forward(self.angles, self.root, self.turn)
         i = self.bodies[self.contact_body]
@@ -358,6 +363,8 @@ class Dynamics:
         return (self.mass[:, None]*at).sum(0)/self.mass.sum()
 
     def step(self, dt, substeps=1):
+        """`dt` seconds, in steps no longer than one sample of the controller."""
+        substeps = max(int(substeps), math.ceil(dt/self.sample-1e-9))
         for _ in range(int(substeps)):
             self._substep(dt/substeps)
 
@@ -365,8 +372,8 @@ class Dynamics:
         s, xp = self.skeleton, self.xp
         self._due -= dt
         if self._due <= 1e-12:
-            self._steer(1/CONTROL_HZ)
-            self._due += max(1/CONTROL_HZ, dt)
+            self._steer(self.sample)
+            self._due += max(self.sample, dt)
         slew = s.rate * dt * .8
         self.setpoint += np.clip(self.target-self.setpoint, -slew, slew)
         out = self.tick(xp.array(self.angles[self.pins]), xp.array(self.root), xp.array(self.turn), xp.array(self.velocity), xp.array((self.setpoint+self.trim+self.sway)[self.pins]),
@@ -374,7 +381,7 @@ class Dynamics:
         self.velocity, self.root = xp.host(out["velocity"]).copy(), xp.host(out["hips"]).copy()
         self.angles[self.pins], self.torque = xp.host(out["q"]), xp.host(out["torque"])
         self.contact_n = xp.host(out["contact_n"])
-        self.support_n, self.contacts = float(self.contact_n.sum()), int((self.contact_n > 1.).sum())
+        self.support_n, self.contacts = float(self.contact_n.sum()), int((self.contact_n > self.felt).sum())
         speed = np.linalg.norm(self.velocity[3:6])
         if speed > 1e-12:
             u, _, vt = np.linalg.svd(axis_rotation(self.velocity[3:6]/speed, speed*dt) @ self.turn)

@@ -280,6 +280,16 @@ def _line(parent, i):
     return out
 
 
+def _solid(rig, i, kg):
+    """(mass, middle, inertia about it) of a rigid part built of closed shapes, exactly, from its faces."""
+    corners = np.concatenate([p.positions[p.faces[p.joints[p.faces[:, 0], 0] == i]] for m in rig.meshes for p in m.primitives])
+    share = np.einsum("fi,fi->f", corners[:, 0], np.cross(corners[:, 1], corners[:, 2]))/6      # a tetrahedron from the origin to every face
+    volume, summed = share.sum(), corners.sum(1)
+    middle = share @ summed/4/volume
+    square = (np.einsum("f,fa,fb->ab", share, summed, summed)+np.einsum("f,fka,fkb->ab", share, corners, corners))/20/volume-np.outer(middle, middle)
+    return kg, middle, kg*(np.trace(square)*np.eye(3)-square)
+
+
 def measure(rig, made=None, volume=None):
     """A `Measured` skeleton of any rig, with its `parts`."""
     names, parent = [b[0] for b in rig.bones], [b[1] for b in rig.bones]
@@ -291,14 +301,22 @@ def measure(rig, made=None, volume=None):
     mass, middle, tensor = weigh(volume, made)
     for name, kg in (rig.extras.get("mass") or {}).items():            # a machine's parts have known weights: their shapes say the rest
         i = names.index(name)
-        mass[i], tensor[i] = kg, tensor[i]*(kg/max(mass[i], 1e-12))
+        mass[i], middle[i], tensor[i] = _solid(rig, i, kg)
+    if said := rig.extras.get("weight"):                               # and a toy's whole weight is known, and how much of it some parts are
+        given = np.array([said["shares"].get(name, 0.) for name in names])
+        rest = np.where(given > 0, 0., mass)
+        now = said["kg"]*(given+(1-given.sum())*rest/rest.sum())
+        tensor *= (now/np.maximum(mass, 1e-30))[:, None, None]
+        mass = now
     middle[mass == 0] = heads[mass == 0]
     size = volume.owner.sum(0)*volume.each_m3
     total = mass.sum()
     soles, floor, top = _soles(rig)
     under = [[j for j in range(n) if i in _line(parent, j)] for i in range(n)]
     whole = np.array([mass[u].sum() for u in under])
-    solid = mass > LIGHT*total
+    solid = (mass > LIGHT*total) | np.isin(names, list(rig.extras.get("mass") or {}))
+    tall = float(mass @ middle[:, 1]/total-floor)                        # how high its weight stands, and how heavy it is
+    build = (float(total/60.), tall)
 
     # a foot is the highest of touching bones that hang from one another
     grounded = {i: next(j for j in reversed(_line(parent, i)) if j in soles) for i in soles}
@@ -337,7 +355,7 @@ def measure(rig, made=None, volume=None):
     for i in range(n):
         below = [j for j in range(n) if parent[j] == i and solid[under[j]].any()]
         tails[i] = heads[max(below, key=lambda j: whole[j])] if below else heads[i]+2*(middle[i]-heads[i]) if solid[i] else heads[i]
-        length = max(np.linalg.norm(tails[i]-heads[i]), 1e-3)
+        length = max(np.linalg.norm(tails[i]-heads[i]), 1e-3*(top-floor))
         radius = math.sqrt(size[i]/(math.pi*length))
         stages = ()
         if parent[i] >= 0 and solid[i]:
@@ -351,14 +369,15 @@ def measure(rig, made=None, volume=None):
             if stands and i not in trunk:                       # the ground pushes up through it, as far aside as its soles reach
                 aside = np.concatenate(stands)[:, [0, 2]]-heads[i, [0, 2]]
                 peak = max(peak, PUSH*9.81*total*np.linalg.norm(aside, axis=1).max()*2/len(feet))
-            peak = max(peak, .02)
+            peak = max(peak, .02*build[0]*tall)
             if said := jointed.get(names[i]):                   # the file knows this joint: its own axes, its own stops
-                stages = tuple(Stage(tuple(axis), math.radians(low), math.radians(high), peak, letter, True)
+                stages = tuple(Stage(tuple(axis), math.radians(low), math.radians(high), peak, letter, True, build)
                                for letter, axis, (low, high) in zip("xyz", said["axes"], said["stops"]) if high-low >= STIFF)
             else:
-                stages = _stages(*((axis, -REACH, REACH, peak) for axis in ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.))))
+                stages = tuple(replace(s, build=build) for s in _stages(*((axis, -REACH, REACH, peak) for axis in ((1., 0., 0.), (0., 1., 0.), (0., 0., 1.)))))
         bones.append(Bone(names[i], names[parent[i]] if parent[i] >= 0 else None, tuple(heads[i]), stages, max(mass[i]/total, 1e-9), tuple(tails[i]), radius))
     s = Measured(bones, mass, middle, tensor, floor, top)
+    s.build = build
 
     rows, spots = [], []
     for f in feet:
@@ -372,7 +391,7 @@ def measure(rig, made=None, volume=None):
         spots += [(owner[k], np.array([mine[k, 0], floor, mine[k, 2]]), 0.) for k in chosen]
     for i in range(n):
         if solid[i] and i not in feet and i not in soles:
-            spots.append((i, heads[i], min(bones[i].radius, heads[i, 1]-floor-1e-3)))
+            spots.append((i, heads[i], min(bones[i].radius, heads[i, 1]-floor-1e-3*tall)))
     pins = lambda row: [k for i in row for k in s.pins_of[i]]
     s.parts = Parts(tuple(map(np.array, zip(*spots))), [(f, None, None, r) for f, r in zip(feet, rows)], trunk, trunk[-1], head,
                     pins(trunk[1:]), pins([i for i in _line(parent, head) if i not in trunk]), [pins(leg[-1:]) for leg in legs])
@@ -402,31 +421,6 @@ class Body:
         kind = self.made.tissues(v.depth, v.surrounded, v.off)
         rho = replace(self.made, field=None).density(v.depth, v.surrounded, v.off, v.place)
         return {name: float(rho[kind == k].sum()/rho.sum()) for k, name in enumerate(TISSUES)}
-
-    def alike(self, *, high=1., kg=60.):
-        """The same body at the size the righting is tuned for: its weight `high` up and `kg` heavy. (body, scale).
-
-        Bodies of one shape move alike whatever their size, a small one faster: `t` seconds of this one are
-        t/sqrt(scale) of the real one's.
-        """
-        scale = high/(self.center_of_mass()[1]-self.skeleton.floor)
-        denser = kg/(self.skeleton.masses.sum()*scale**3)
-        rig = copy.deepcopy(self.rig)
-        rig.bones = [(b[0], b[1], np.asarray(b[2])*scale, *b[3:]) for b in rig.bones]
-        for m in rig.meshes:
-            for p in m.primitives:
-                p.positions = p.positions*scale
-                p.unposed = None if p.unposed is None else p.unposed*scale
-        if rig.folded is not None:
-            rig.folded[:, :3, 3] *= scale
-        if "mass" in rig.extras:
-            rig.extras = {**rig.extras, "mass": {n: m*denser*scale**3 for n, m in rig.extras["mass"].items()}}
-        stuff = {f: getattr(self.made, f)*denser for f in Composition.__dataclass_fields__ if f.endswith("kg_m3")}
-        body = Body(rig, made=replace(self.made, skin_m=self.made.skin_m*scale, **stuff))
-        had = {p.identity: a for p, a in zip(self.skeleton.pins, self.angles)}      # a part may be just light enough to lose its pins
-        body.angles = np.array([had.get(p.identity, 0.) for p in body.skeleton.pins])
-        body.root, body.turn = self.root*scale, self.turn.copy()
-        return body, scale
 
     def poise(self, most=35.):
         """Lean on its ankles until its weight falls over the middle of its two feet, soles still flat. A body drawn

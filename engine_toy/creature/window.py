@@ -5,11 +5,12 @@ compiled step (`live`) with the compiled settling law (`resonance`) on every cor
     python -m creature.window          # in engine_toy; the first start compiles, later ones do not
 
     drag from a creature   shove it that way, harder the longer the drag       1 2 3 4 animals, relatives, House guests, mechs
-    click it               shove it away from you at the strength shown        5       all of them
-    [ ]                    strength                                            T       a 9 Hz tremor in every joint
+    click it               shove it away from you at the strength shown5 6     insects, all of them
+    [ ]                    strength: m/s for a weight 1 m up, less for less    T       a 9 Hz tremor in every joint
     right drag, wheel      look around, come closer                            V       settle vibration, on or off
     R, space, Esc          stand them up, pause, leave                         F       the force each node needs, drawn
                                                                                C       swing what is free as a counterweight
+                                                                               Z       let tension fade while the ears are quiet
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from . import anybody, live, resonance, toys
 
 STOCK = Path(__file__).with_name("stock")
 NINE = "person dog cat horse hen elephant frog lizard theropod".split()
-ALL = 4                                                          # the key after the last group's shows them together
+ALL = 5                                                          # the key after the last group's shows them together
 TREMOR = .012                                                    # rad, the drives' own shake that T turns on
 
 BODY_V = """#version 330
@@ -61,10 +62,11 @@ def stock():
     """(name, group, file) of every creature that comes with the window."""
     animals = sorted((STOCK/"animals").glob("*.glb"), key=lambda f: (NINE.index(f.stem) if f.stem in NINE else 99, f.stem))
     house = [STOCK/"house"/f"{kind}.glb" for kind in toys.KIN]
-    machines = sorted((STOCK/"machines").glob("*.glb"))
+    machines, insects = (sorted((STOCK/kind).glob("*.glb")) for kind in ("machines", "insects"))
     return ([(f.stem.replace("-", " ").capitalize(), 0 if f.stem in NINE else 1, f) for f in animals]
             + [("House "+("person" if f.stem == "member" else f.stem.replace("-", " ")), 2, f) for f in house]
-            + [(f.stem.capitalize()+" (mech)", 3, f) for f in machines])
+            + [(f.stem.capitalize()+" (mech)", 3, f) for f in machines]
+            + [("Praying mantis" if f.stem == "mantis" else f.stem.capitalize(), 4, f) for f in insects])
 
 
 class Standing:
@@ -73,6 +75,7 @@ class Standing:
     def __init__(self, name, group, motion):
         self.name, self.group, self.live = name, group, motion
         self.owed, self.spot, self.tremor = 0., np.zeros(3), False
+        self.slow, self.pace = max(1., 1/240/motion.dt), motion.tall**.5
         rig = motion.body.rig
         self.rest = np.array([b[2] for b in rig.bones], float)
         prims = [p for m in rig.meshes for p in m.primitives]
@@ -86,8 +89,12 @@ class Standing:
         self.high, self.wide = self.size*self.high, self.size*self.wide
 
     def advance(self, seconds):
-        """This much of its time, as far as whole ticks go. Returns the ticks made."""
-        self.owed += 240*seconds
+        """`seconds` of the window's time, as far as whole ticks go. Returns the ticks made.
+
+        A small body is quick: a ladybug's fall is over in a fortieth of a second. So whatever stands lower than a metre is
+        shown slowed (`slow` times), at 240 ticks a second; what stands higher moves as slowly as it really does.
+        """
+        self.owed += seconds/self.slow/self.live.dt
         many, s = int(self.owed), self.live.spans
         self.owed -= many
         for _ in range(many):
@@ -111,11 +118,11 @@ class Standing:
 
     def needs(self):
         """(node places, the force each would take to be still, in newtons)."""
-        calm = self.live.calm
+        calm, coms = self.live.calm, self.live.spans["coms"].reshape(-1, 3)
         k = {n: np.asarray(v).view(resonance._Plain) for n, v in calm.k.items()}
-        m = len(k["mass"])
-        thrown = np.asarray(resonance._carried(k, "now", "before", k["hist"], 1.)[2])[0, :3*m].reshape(3, m).T
-        return self.live.spans["pivot"].reshape(-1, 3)[calm.body], -thrown*calm.k["rate"][0, 0]**2*calm.k["mass"]*(calm.seen > len(calm.hist))
+        thrown = np.asarray(resonance._carried(k, "now", "before", k["hist"], 1.)[2])[0, :12*len(coms)].reshape(3, -1).T
+        force = -thrown*calm.k["rate"][0, 0]**2*calm.k["mass"]*(calm.seen > len(calm.hist))
+        return coms, force.reshape(len(coms), 4, 3).sum(1)
 
 
 def look(eye, at, up=(0., 1., 0.)):
@@ -155,7 +162,7 @@ class Window:
         self.workers = workers or os.cpu_count() or 2
         self.pool = ThreadPoolExecutor(self.workers)
         self.cast, self.group, self.strength = [], 0, .4
-        self.settle, self.swing, self.tremor, self.forces, self.paused = True, True, False, False, False
+        self.ease, self.settle, self.swing, self.tremor, self.forces, self.paused = False, True, True, False, False, False
         self.yaw, self.pitch, self.near, self.pace, self.held = .3, .26, 1., 1., None
         self.say("Compiling the creatures. The first start takes a few minutes.")
 
@@ -165,7 +172,7 @@ class Window:
         bodies = []
         for name, group, file in chosen:
             self.say(f"Weighing {name}")
-            bodies.append((toys.load(file) if group == 2 else anybody.load(file)).alike())
+            bodies.append(toys.load(file) if group == 2 else anybody.load(file))
         self.say("Compiling the creatures. The first start takes a few minutes.")
         self.herd = live.Herd(bodies)
         self.cast = [Standing(name, group, motion) for (name, group, _), motion in zip(chosen, self.herd)]
@@ -199,7 +206,7 @@ class Window:
         self.middle = np.array([0., .45*high, -.5*deep])
 
     def stand(self):
-        self.herd[:] = [live.Live(self.herd, (x.live.body, x.live.scale)) for x in self.cast]
+        self.herd[:] = [live.Live(self.herd, x.live.body) for x in self.cast]
         for x, motion in zip(self.cast, self.herd):
             x.live, x.owed = motion, 0.
 
@@ -208,7 +215,7 @@ class Window:
         """Every creature on show, this much further, on all the cores."""
         for x in self.here:
             x.live.calm.on, x.live.swing.on, x.tremor = self.settle, self.swing, self.tremor
-        return sum(self.pool.map(lambda x: x.advance(seconds), self.here))/(240*len(self.here))
+        return sum(self.pool.map(lambda x: x.advance(seconds)*x.live.dt*x.slow, self.here))/len(self.here)
 
     # -------------------------------------------------------------- pictures
     def camera(self):
@@ -264,11 +271,12 @@ class Window:
         for x in self.here:
             if len(self.here) < 20:
                 px, py = self.seen(x.spot+[0., -.07*self.span/3, .35])
-                label = self.small.render(x.name+(" (down)" if x.fallen else ""), True, (255, 190, 120) if x.fallen else (205, 225, 220))
+                label = self.small.render(x.name+(f", slowed {x.slow:.0f}x" if x.slow > 1.5 else "")+(" (down)" if x.fallen else ""), True, (255, 190, 120) if x.fallen else (205, 225, 220))
                 page.blit(label, (px-label.get_width()/2, py))
         if self.forces:                                          # as long as the square root of the force: a tremor and a shove both show
             for x in self.here:
                 for p, f in zip(*x.needs()):
+                    f = f/x.live.spans["step"][3]                # as a share of its weight, so a ladybug's shows beside a horse's
                     size = np.linalg.norm(f)
                     if size > .05:
                         self.arrow(page, x.at(p), x.at(p)+.1*f/math.sqrt(size), (255, 160, 70), 2)
@@ -276,8 +284,8 @@ class Window:
             top = self.hips(self.held[0])
             self.arrow(page, top, top+self.held[1], (255, 220, 110), 5)
         on = lambda flag: "on" if flag else "off"
-        top = [f"Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tremor {on(self.tremor)} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f} m/s  [ ]",
-               "Drag from a creature to shove it. R stands them up. 1 animals, 2 relatives, 3 House, 4 mechs, 5 all."]
+        top = [f"Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Tremor {on(self.tremor)} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f}  [ ]",
+               "Drag from a creature to shove it. R stands them up. 1 animals, 2 relatives, 3 House, 4 mechs, 5 insects, 6 all."]
         for i, words in enumerate(top):
             page.blit(self.small.render(words, True, (205, 225, 220)), (16, 14+22*i))
         pace = "paused" if self.paused else f"{100*self.pace:.0f}% of real time"
@@ -334,7 +342,7 @@ class Window:
         return best and best[1]
 
     def way(self, start, now):
-        """A drag across the window as a shove along the floor (m/s): a third of the window is a hard one."""
+        """A drag across the window as a shove along the floor: a third of the window is a hard one."""
         across, up = now[0]-start[0], start[1]-now[1]
         right, ahead = np.array([math.cos(self.yaw), 0., -math.sin(self.yaw)]), np.array([-math.sin(self.yaw), 0., -math.cos(self.yaw)])
         push = (across*right+up*ahead)/(.33*self.pg.display.get_window_size()[1])
@@ -346,9 +354,9 @@ class Window:
         if e.type == pg.QUIT or e.type == pg.KEYDOWN and e.key == pg.K_ESCAPE:
             return False
         if e.type == pg.KEYDOWN:
-            if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5) and (e.key == pg.K_5 or any(x.group == e.key-pg.K_1 for x in self.cast)):
+            if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5, pg.K_6) and (e.key == pg.K_6 or any(x.group == e.key-pg.K_1 for x in self.cast)):
                 self.show(e.key-pg.K_1)
-            for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_t, "tremor"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
+            for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_t, "tremor"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
                 if e.key == key:
                     setattr(self, name, not getattr(self, name))
             if e.key == pg.K_r:
@@ -369,7 +377,7 @@ class Window:
             x, way, _ = self.held
             if way is None:
                 way = self.strength*np.array([-math.sin(self.yaw), 0., -math.cos(self.yaw)])
-            x.live.shove(way[0], way[2])
+            x.live.shove(way[0]*x.pace, way[2]*x.pace)            # m/s: as hard for its height, whatever that is
             self.held = None
         elif e.type == pg.MOUSEWHEEL:
             self.near = min(3., max(.25, self.near*.9**e.y))

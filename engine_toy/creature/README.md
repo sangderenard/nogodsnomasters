@@ -125,7 +125,9 @@ the round trip through Blender.
 Nothing in it is a browser. Turing compiles the motion the first time (a few minutes, and it needs `clang` or whatever Turing builds
 with), and later starts reuse it. Drag from a creature to shove it. `T` gives every joint a 9 Hz tremor, `V` turns the settling law off
 and on, `F` draws the force each node needs. Every creature on show runs on its own thread; the corner says how near real time that is.
-All are drawn about as big as each other, and solved with the centre of mass 1 m up.
+All are drawn about as big as each other, and solved at their own size: real metres, kilograms and each limb's own moment. Every
+length, time and force in the laws goes with the height of the body's weight, its mass and `sqrt(height)`, so a 35 mg ladybug
+and an 80 t mech run on one compiled step, each at its own tick. What stands lower than a metre is shown slowed.
 
 `stock/animals` came from the creature maker, `stock/house` are the House's own guests.
 
@@ -134,6 +136,19 @@ All are drawn about as big as each other, and solved with the centre of mass 1 m
 `machines.py` builds walking machines from rows: what a part hangs from, its joint, its weight, its stops and its blocks. They are at
 their real size (Heron 30 t and 7.4 m, Bastion 80 t and 11.9 m), and `extras["mass"]` in the file holds each part to its weight.
 `machines.write("heron", "heron.glb")`; the built files are in `stock/machines`.
+
+## Insects
+
+`insects.py` has a ladybug (7 mm, 35 mg, six legs) and a praying mantis (3.4 g, four legs and two claws) in the same rows as the
+machines. Their weights are typical adults', shared among the parts by eye.
+
+## Tranquilizer
+
+`tranquil.py`: tension fades while two low-passed ears are quiet, and is back in a moment when they feel motion. A muscle that keeps
+pushing earns its tension back (`tolerance`, which leaks away). `one.ease.strength = .6` turns it on; it is off by default.
+A tremor that comes from the muscle's own tension falls by 50 to 59% (person) and 14% (hen). One forced from outside does not: it
+grows by 6 to 37%, because there is less spring against it. If the muscles let go of the load too (`keeps=False`) the hen rocks and a
+shoved theropod falls; with the tolerance it stays up.
 
 ## Settling vibration
 

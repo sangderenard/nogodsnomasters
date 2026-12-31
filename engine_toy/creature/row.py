@@ -11,7 +11,6 @@ The step is live.py's compiled one. Its kernels are built once for all creatures
 """
 from __future__ import annotations
 
-import math
 import sys
 from pathlib import Path
 
@@ -29,10 +28,8 @@ from .skeleton import quaternion
 
 #: what a body is, and what of it goes on from one turn to the next; every other span is worked out anew each step
 BODY = ("before", "axis", "offset", "free_slide", "body", "com", "tensor", "mass", "carries", "step", "lower", "upper", "peak", "top_speed", "rotor", "drag", "stiffness", "damping", "stop",
-        "height", "x0", "x1", "z0", "z1", "answers", "rights", "trunk", "stance", "slew", "every", "every_at", "every_radius", "every_carries", "every_role", "every_share")
+        "height", "x0", "x1", "z0", "z1", "answers", "rights", "trunk", "stance", "slew", "every", "every_at", "every_radius", "every_carries", "every_role", "every_share", "ghost_at")
 STATE = ("hips", "turn", "v", "q", "free_axis", "contact_n", "sense", "picked", "setpoint", "target")
-#: the controller speaks on every other tick, so a creature is always left after a pair of them
-PAIR_S = 1/120
 PORTS = {"INPUT": (("body", "bytes"), ("state", "bytes"), ("push_x", "float64"), ("push_z", "float64"), ("step_s", "float64")), "OUTPUT": (("state", "bytes"), ("pose", "bytes"))}
 
 _ONE = None
@@ -40,12 +37,11 @@ _ONE = None
 
 def pack(body):
     """(body, state): the bytes of a standing creature. `body` is an `anybody.Body`, at its own size."""
-    alike, scale = body.alike()
     e = live.extents()
-    spans, last, carrier = live.laid(alike, e)
-    heads = alike.skeleton.heads
+    spans, last, carrier = live.laid(body, e)
+    heads = body.skeleton.heads
     bones = np.column_stack([last, heads, heads-heads[carrier]])
-    return (np.concatenate([[scale, len(bones)], *(spans[n] for n in BODY), bones.ravel()]).tobytes(),
+    return (np.concatenate([[len(bones)], *(spans[n] for n in BODY), bones.ravel()]).tobytes(),
             np.concatenate([[0.], *(spans[n] for n in STATE)]).tobytes())
 
 
@@ -56,8 +52,7 @@ def step(body, state, push_x, push_z, step_s):
         _ONE = live.Live.blank(live.Herd([]))
     s = _ONE.spans
     given, now = np.frombuffer(body), np.frombuffer(state)
-    scale, count = given[0], int(given[1])
-    at = 2
+    count, at = int(given[0]), 1
     for name in BODY:
         s[name][:] = given[at:at+s[name].size]
         at += s[name].size
@@ -66,20 +61,21 @@ def step(body, state, push_x, push_z, step_s):
     for name in STATE:
         s[name][:] = now[at:at+s[name].size]
         at += s[name].size
-    # it is solved at one size, where lengths are `scale` times its own and time runs by the root of that
-    s["v"][[0, 2]] += push_x*math.sqrt(scale), push_z*math.sqrt(scale)
-    owed += max(step_s, 0.)*math.sqrt(scale)
-    pairs = int(owed/PAIR_S+1e-9)
+    s["v"][[0, 2]] += push_x, push_z
+    # the controller speaks on every other tick, so a creature is always left after a pair of them
+    pair = 2*s["step"][0]
+    owed += max(step_s, 0.)
+    pairs = int(owed/pair+1e-9)
     _ONE.ticks = 0
     for _ in range(2*pairs):
         _ONE.tick()
     _ONE.runs["motion"].run()                          # where that leaves every bone
-    after = np.concatenate([[owed-pairs*PAIR_S], *(s[n] for n in STATE)])
+    after = np.concatenate([[owed-pairs*pair], *(s[n] for n in STATE)])
     if not np.isfinite(after).all():
         raise ValueError("the creature's solve ran away")
     last = bones[:, 0].astype(int)
     turns = s["frame"].reshape(-1, 3, 3)[last]
-    places = (s["pivot"].reshape(-1, 3)[last]+np.einsum("bij,bj->bi", turns, bones[:, 4:]))/scale
+    places = (s["pivot"].reshape(-1, 3)[last]+np.einsum("bij,bj->bi", turns, bones[:, 4:]))
     pose = np.column_stack([places, [quaternion(r) for r in turns]]).astype("<f4")
     return after.tobytes(), pose.tobytes()
 

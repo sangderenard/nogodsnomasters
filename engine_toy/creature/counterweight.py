@@ -31,6 +31,7 @@ PUSH, TURN = 0., 1.
 CROWD = 0.
 #: a joint with less room than this each way (rad) hits its stop before the swing has paid, and gives it all back
 STROKE = 1.
+#: lengths and speeds below are for a weight 1 m up, and go with its height
 #: an overhang (m) that keeps the limbs out rather than coming back
 AWAY = .01
 #: a weight this near where it should be (m), and this slow (m/s), asks nothing of the limbs; a limb this near home (rad) is home
@@ -40,13 +41,13 @@ BEARS = .02
 
 
 def swinging(axes, pins_at, nodes_at, spots, root, carries, spot_carries, load, near, goal, mass, rotor, stiffness, damping, catches, peak, quick, low, high, hips, rates,
-             part_turn, part_spin, away, going, ones_n, ones_6, side, six, every, two, four, step, each, to_hips, to_pins, to_push, to_away, to_going):
+             part_turn, part_spin, away, going, ones_n, ones_6, side, six, every, two, four, step, size, snag, each, to_hips, to_pins, to_push, to_away, to_going):
     """(torque, how far each joint has been swung from its pose, how fast), a row of 3 x pins.
 
     `part_turn` is how every part turns with the hips and with each joint, `part_spin` the same through its own moment of inertia.
     `nodes_at` are the centres of mass, `near` the footholds that can be pushed on, `hips` how the hips move and turn, `catches` 1 for every joint a foot hangs from.
     """
-    reach, hung, carried, follow = resonance.planted(side, six, ones_6, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load)
+    reach, hung, carried, follow = resonance.planted(side, six, snag, ones_6, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load)
     ones, goes = 0.*mass+1., to_hips @ follow+to_pins                                  # a turn of each joint, and what the hips do for it
     # every part's own moment, `part_spin` (joint by part's x, y, z), beside its mass on its lever
     inertia = goes.transpose(0, 1) @ (part_turn @ part_spin.transpose(0, 1)) @ goes
@@ -61,16 +62,16 @@ def swinging(axes, pins_at, nodes_at, spots, root, carries, spot_carries, load, 
     speed = [share @ (h @ rates.transpose(0, 1)+c @ hips.transpose(0, 1)) for h, c in zip(hung, carried)]
     spot = [spots @ side[:, i:i+1] for i in range(3)]
     count = near.transpose(0, 1) @ near+1e-9
-    tall = _above(at[1]-(near.transpose(0, 1) @ spot[1])/count-.3)+.3
+    tall = _above(at[1]-(near.transpose(0, 1) @ spot[1])/count-.3*size)+.3*size
     pace = (law.GRAVITY/tall).sqrt()
     # where the weight is heading, and how much of that hangs over the footprint's edge
     x, z = at[0]-goal @ two[:, 0:1]+speed[0]/pace, at[2]-goal @ two[:, 1:2]+speed[2]/pace
-    far = (x*x+z*z+1e-12).sqrt()
+    far = (x*x+z*z+1e-12*size*size).sqrt()
     x, z = x/far, z/far
-    along = 10.*near*_above((spot[0]-goal @ two[:, 0:1])*x+(spot[2]-goal @ two[:, 1:2])*z)
+    along = near*(10./size)*_above((spot[0]-goal @ two[:, 0:1])*x+(spot[2]-goal @ two[:, 1:2])*z)
     most = along*along
     most = most*most*most*most
-    edge = .1*(ones_like(most) @ (most*along))/(ones_like(most) @ most+1e-30)          # the farthest foothold that way
+    edge = .1*size*(ones_like(most) @ (most*along))/(ones_like(most) @ most+1e-30)          # the farthest foothold that way
     over = 2.*_above(far-EDGE*edge)
     # only a limb that bears no weight can be swung, and never a leg: one in the air is there to catch the fall
     bears = (load.transpose(0, 1) @ spot_carries)/BEARS
@@ -94,12 +95,12 @@ def swinging(axes, pins_at, nodes_at, spots, root, carries, spot_carries, load, 
     held = inertia*(free.transpose(0, 1) @ free)+every*(1.-free*free)+every*((heavy-1.)*(ones_n @ (inertia*every)))
     best = resonance._solved(held, ways, every, ones_n, resonance.ROUNDS)*free.transpose(0, 1)
     got = ways.transpose(0, 1) @ best
-    got = got+four*(1e-3*got)+1e-5*four
+    got = got+four*(1e-3*got)+four*(6e-4/total)
     owed = pace*pace*over
     ask = -PUSH*owed*(x*four[0:1]+z*four[1:2])+TURN*owed*(x*four[2:3]+z*four[3:4])
     want = (best @ resonance._solved(got, ask.transpose(0, 1), four, 0.*ask+1., resonance.BASE_ROUNDS)).transpose(0, 1)
     want = resonance._within(want, STRENGTH*peak/(ones_n @ (inertia*every)))
-    rest = 1./(1.+(over/AWAY)*(over/AWAY))
+    rest = AWAY*AWAY*size*size/(AWAY*AWAY*size*size+over*over)
     hurry = want-rest*(pace*pace*away+2.*pace*going)
     there = middle+resonance._within(away+step*(going+step*hurry)-middle, room)
     pace_now = (there-away)/step
@@ -124,8 +125,10 @@ def tables(pins, parts):
 
 def vary(r, given):
     """Bodies falling, with their limbs part way out: what the chip is held to the NumPy law on."""
-    out = {n: scale*r.normal(size=given[n].shape) for n, scale in (("hips", .2), ("rates", .2), ("away", .02), ("going", .2))}
-    return {**out, "goal": given["goal"]+.05*r.normal(size=(1, 2))}
+    tall = given["size"][0, 0]
+    pace = tall**-.5
+    out = {n: scale*r.normal(size=given[n].shape) for n, scale in (("hips", .2*pace*np.array([[tall]*3+[1.]*3])), ("rates", .2*pace), ("away", .02), ("going", .2*pace))}
+    return {**out, "goal": given["goal"]+.05*tall*r.normal(size=(1, 2))}
 
 
 def eager(**given):

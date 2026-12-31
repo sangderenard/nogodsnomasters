@@ -103,25 +103,33 @@ MACHINES = {
 }
 
 
-def parts(name):
-    """The machine's rows with both sides said, parents first."""
+def _turned(axis, low, high):
+    """An axis and its stops on the other side of the body."""
+    if axis in (PITCH, YAW, ROLL):
+        return (axis, low, high) if axis == PITCH else (axis, -high, -low)
+    return (axis[0], -axis[1], -axis[2]), low, high
+
+
+def parts(said):
+    """The rows with both sides said, parents first."""
     rows = {}
-    for part, row in MACHINES[name].items():
+    for part, row in said.items():
         rows[part] = row
         other = part[:-1]+"R"
-        if part.endswith(".L") and other not in MACHINES[name]:
+        if part.endswith(".L") and other not in said:
             up, (x, y, z), kg, turns, shapes = row
             up = up[:-1]+"R" if up.endswith(".L") else up
-            rows[other] = up, (-x, y, z), kg, [(a, *((lo, hi) if a == PITCH else (-hi, -lo))) for a, lo, hi in turns], [_mirror(s) for s in shapes]
+            rows[other] = up, (-x, y, z), kg, [_turned(*t) for t in turns], [_mirror(s) for s in shapes]
     out = {}
     while len(out) < len(rows):
         out.update({n: r for n, r in rows.items() if n not in out and (r[0] is None or r[0] in out)})
     return out
 
 
-def rig(name):
-    """A `gltf_io.Character` of it, metres and kilograms as built."""
-    rows = parts(name)
+def rig(name, said=None, inks=None):
+    """A `gltf_io.Character` of it, metres and kilograms as built. `said`: rows of one's own, with their (name, colour, metalness, roughness)."""
+    rows = parts(said or MACHINES[name])
+    inks = inks or [(n, INK[name][k], m, r) for k, (n, m, r) in enumerate((("Paint", .2, .55), ("Frame", .8, .45), ("Trim", .1, .6), ("Glass", 0., .1)))]
     order = list(rows)
     prims = {}
     for k, (_, _, _, _, shapes) in enumerate(rows.values()):
@@ -135,8 +143,8 @@ def rig(name):
         joints, weights = np.zeros((len(at), 4), int), np.zeros((len(at), 4))
         joints[:, 0], weights[:, 0] = whose, 1.
         made.append(gltf_io.Primitive(at, gltf_io.smooth_normals(at, faces), faces, joints, weights, len(made)))
-    materials = [{"name": n, "pbrMetallicRoughness": {"baseColorFactor": [*INK[name][ink], 1.], "metallicFactor": m, "roughnessFactor": r}}
-                 for ink, (n, m, r) in enumerate((("Paint", .2, .55), ("Frame", .8, .45), ("Trim", .1, .6), ("Glass", 0., .1))) if ink in prims]
+    materials = [{"name": n, "pbrMetallicRoughness": {"baseColorFactor": [*colour, 1.], "metallicFactor": m, "roughnessFactor": r}}
+                 for ink, (n, colour, m, r) in enumerate(inks) if ink in prims]
     turns = {n: (row[3]+[(a, 0, 0) for a in (PITCH, YAW, ROLL) if a not in [t[0] for t in row[3]]]) for n, row in rows.items() if row[0]}
     return gltf_io.Character(
         [(n, order.index(row[0]) if row[0] else -1, np.array(row[1], float)) for n, row in rows.items()], [gltf_io.Mesh(name.capitalize(), made)], materials,

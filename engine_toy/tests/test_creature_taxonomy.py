@@ -53,7 +53,7 @@ def test_one_of_a_kind():
 
 def test_a_house_guest_stands_and_is_shoved(tmp_path):
     subprocess.run([sys.executable, Path(toys.__file__).parents[1]/"guest_avatars/build.py", tmp_path], check=True)
-    fox, _ = toys.load(tmp_path/"red-fox.glb").alike()
+    fox = toys.load(tmp_path/"red-fox.glb")
     assert len(fox.stance()["feet"]) == 2 and fox.stance()["margin"] > .03
     d = fox.dynamics()
     high = d.root[1]
@@ -69,8 +69,8 @@ def test_a_house_guest_stands_and_is_shoved(tmp_path):
 @pytest.mark.skipif(any(native._load(k, live.extents()) is None for k in live.ORDER), reason="needs its kernels built: live.Herd([])")
 def test_the_compiled_step_is_dynamics(tmp_path):
     subprocess.run([sys.executable, Path(toys.__file__).parents[1]/"guest_avatars/build.py", tmp_path], check=True)
-    body = toys.load(tmp_path/"hare.glb").alike()
-    one, d = live.Herd([body])[0], body[0].dynamics()
+    body = toys.load(tmp_path/"hare.glb")
+    one, d = live.Herd([body])[0], body.dynamics()
     from creature import resonance
     kept, resonance.GAIN = resonance.GAIN, 0.                       # the live step leaves out the shake canceller
     try:

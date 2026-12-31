@@ -164,6 +164,26 @@ def tables(nodes, pins, window=WINDOW, lag=LAG):
     return out
 
 
+#: the corners of a cube that make a tetrahedron: four equal weights there have the same moment about every axis
+CORNERS = np.array([(1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)], float)
+
+
+def ghosts(mass, com, tensor):
+    """(parts, 4, 3): four places on every part where a quarter of its mass each gives its mass, its middle and its whole
+    moment of inertia. So what follows nodes alone knows how every limb turns, exactly."""
+    out = []
+    for m, c, i in zip(mass, com, tensor):
+        spread, way = np.linalg.eigh((.5*np.trace(i)*np.eye(3)-i)/m)
+        out.append(c+CORNERS*np.sqrt(np.maximum(spread, 0.)) @ way.T)
+    return np.array(out)
+
+
+def scales(build, hz):
+    """What `settling` and the counterweights need of a body's size: (its weight's height, the hips' snag, how fast a rock is stopped, the sample rate)."""
+    tall = build[1]
+    return {"size": np.full((1, 1), float(tall)), "snag": 1e-6*np.diag([1., 1., 1., tall**2, tall**2, tall**2]), "stop": np.full((1, 1), STOP/math.sqrt(tall)), "rate": np.full((1, 1), float(hz))}
+
+
 def _carried(k, moment, before, hist, lead, window=WINDOW):
     """(place, speed, acceleration) of every signal's shake, `lead` samples past the window's end, a sample as the unit of
     time, and its power: `cancel` said in products alone."""
@@ -213,7 +233,7 @@ def _solved(a, b, eye, ones, rounds):
     return x
 
 
-def planted(side, six, ones_6, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load):
+def planted(side, six, snag, ones_6, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load):
     """How far every node goes for a turn of each joint, axis x arm: with the loaded feet staying put, the same with the
     hips held instead, and for a move or turn of the hips, each as three tables (x, y, z) of node by joint; and how the hips
     follow."""
@@ -231,7 +251,7 @@ def planted(side, six, ones_6, axes, pins_at, nodes_at, spots, root, carries, sp
         return one @ e[0]+z @ e[4]-y @ e[5], one @ e[1]-z @ e[3]+x @ e[5], one @ e[2]+y @ e[3]-x @ e[4]
 
     feet, under = levers(spots, spot_carries), base(spots)
-    stuck = 1e-6*six
+    stuck = snag
     asked = 0.
     for b, j in zip(under, feet):
         stuck, asked = stuck+b.transpose(0, 1) @ (load*b), asked+b.transpose(0, 1) @ (load*j)
@@ -243,19 +263,20 @@ def planted(side, six, ones_6, axes, pins_at, nodes_at, spots, root, carries, sp
 def settling(hist, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load, mass, rotor, stiffness, damping, most, ones_n, ones_6, **k):
     """The torque every joint owes the shake (1, pins).
 
-    `hist` is where every node was, what this answered, and what else was knowingly pushed. Each node's phasor says where it
+    The nodes are every part's `ghosts`, so its own moment is in them. `hist` is where every node was, what this answered, and what else was knowingly pushed. Each node's phasor says where it
     will be, how fast and how hard it is being thrown. The joint turns that best explain all nodes at once, with the loaded
     feet staying put, say what must be driving them: inertia, damping and the drives' own springs together. What is
     already pushed on purpose is taken out. What is left, if it was the same LAG samples ago, is answered.
     """
-    reach, _, _, _ = planted(k["side"], k["six"], ones_6, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load)
+    reach, _, _, _ = planted(k["side"], k["six"], k["snag"], ones_6, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load)
     pulls = [j.transpose(0, 1) for j in reach]
     inertia = 0.
     for j, pull in zip(reach, pulls):
         inertia = inertia+pull @ (mass*j)
     heft = ones_n @ (inertia*k["every"]) @ ones_n.transpose(0, 1)
     inertia = inertia+k["every"]*rotor
-    held = inertia+k["every"]*(1e-3*heft/rotor.shape[1])
+    heft = heft/rotor.shape[1]
+    held = inertia+k["every"]*(1e-3*heft)
 
     def on_joints(row):
         """A node vector, weighed and put on every joint's lever."""
@@ -280,13 +301,13 @@ def settling(hist, axes, pins_at, nodes_at, spots, root, carries, spot_carries, 
         sure = sure*trust
     want = (1.-TAKE)*(seen[0][0] @ k["pick_mine"])-TAKE*sure*now
     # a rock is too slow to be a shake: over the window it is a node going somewhere. Its momentum, stopped at STOP a second
-    want = want-STOP*on_joints((k["going"] @ hist)*rate).transpose(0, 1)
+    want = want-k["stop"]*on_joints((k["going"] @ hist)*rate).transpose(0, 1)
     # a joint gives what it has; what it is short of goes to the others, as far as they move the same nodes
     given = _within(want, most)
     short = want-given
     full = short*short/(short*short+1e-6*most*most)
     both = full.transpose(0, 1) @ full
-    missed = _solved(inertia*both+k["every"]*(1.-full)+1e-9*k["every"], (full*short).transpose(0, 1), k["every"], ones_n, ROUNDS)
+    missed = _solved(inertia*both+k["every"]*(heft*(1.-full))+k["every"]*(1e-9*heft), (full*short).transpose(0, 1), k["every"], ones_n, ROUNDS)
     return _within(given+(1.-full)*(missed.transpose(0, 1) @ inertia), most)
 
 
@@ -301,19 +322,24 @@ class Settler:
     def __init__(self, dynamics, hz, *, tensors="numpy", take=True):
         d = self.d = dynamics
         self.hz, self.lead, self.take = float(hz), 1., take
-        self.nodes, self.pins = len(d.bodies), len(d.pins)
+        self.nodes, self.pins = 4*len(d.bodies), len(d.pins)
+        self.ghosts = ghosts(d.mass, d.com, d.tensor)
         c = {name: np.asarray(v, float) for name, v in d.constants.items()}
         self.stiffness = c["stiffness"]
-        self.k = {**tables(self.nodes, self.pins), "rate": np.full((1, 1), self.hz), "ones_n": np.ones((1, self.pins)), "ones_6": np.ones((1, 6)),
-                  "carries": np.asarray(d.carries, float), "spot_carries": c["touch_carries"], "mass": np.asarray(d.mass, float)[:, None],
+        self.k = {**tables(self.nodes, self.pins), **scales((d.heavy, d.tall), self.hz), "ones_n": np.ones((1, self.pins)), "ones_6": np.ones((1, 6)),
+                  "carries": np.repeat(np.asarray(d.carries, float), 4, 0), "spot_carries": c["touch_carries"], "mass": np.repeat(np.asarray(d.mass, float), 4)[:, None]/4,
                   "rotor": c["rotor"][None], "stiffness": c["stiffness"][None], "damping": c["damping"][None], "most": STRENGTH*c["peak"][None]}
         self.reset()
         self.solve = _native(self) if tensors == "compiled" else lambda **now: np.asarray(settling(**{n: np.asarray(v).view(_Plain) for n, v in {**self.k, **now}.items()}))
 
     def reset(self):
-        self.seen, self.rms = 0, np.zeros(self.nodes-1)
+        self.seen, self.rms = 0, np.zeros(len(self.d.bodies)-1)
         self.hist = np.zeros((WINDOW+LAG+1, 3*self.nodes+2*self.pins))
         self.torque = np.zeros(self.pins)
+
+    def nodes_at(self, rotations, positions):
+        b = self.d.bodies
+        return (positions[b][:, None]+np.einsum("bij,bgj->bgi", rotations[b], self.ghosts)).reshape(-1, 3)
 
     def now(self, rotations, positions):
         """What `settling` is told that changes: the levers and the load on every foothold."""
@@ -321,8 +347,8 @@ class Settler:
         body = d.bodies[d.contact_body]
         spots = positions[body]+np.einsum("bij,bj->bi", rotations[body], d.contact_at)
         load = np.maximum(d.contact_n, 0.)
-        return {"hist": self.hist, "axes": d.skeleton.pin_axes(d.angles, rotations)[d.pins], "pins_at": positions[d.pin_bone], "nodes_at": positions[d.bodies], "spots": spots,
-                "root": positions[:1], "load": (load/max(load.sum(), 1.))[:, None]}
+        return {"hist": self.hist, "axes": d.skeleton.pin_axes(d.angles, rotations)[d.pins], "pins_at": positions[d.pin_bone], "nodes_at": self.nodes_at(rotations, positions), "spots": spots,
+                "root": positions[:1], "load": (load/max(load.sum(), d.felt))[:, None]}
 
     def watch(self, rotations, positions):
         """One more sample. Returns the setpoint offset (rad) of each simulated pin, zero until it has seen enough."""
@@ -330,13 +356,13 @@ class Settler:
         hidden = d.unasked if np.ndim(d.unasked) else 0.                                # a tremor is not known to whoever has it
         known = (d.sway[d.pins]-hidden)*self.stiffness-self.torque
         self.hist = np.roll(self.hist, -1, axis=0)
-        self.hist[-1] = np.r_[positions[d.bodies].T.ravel(), self.torque, known]
+        self.hist[-1] = np.r_[self.nodes_at(rotations, positions).T.ravel(), self.torque, known]
         self.seen += 1
         self.torque = np.zeros(self.pins)
-        if self.take and self.seen > WINDOW+LAG and d.contact_n.sum() > 1.:
+        if self.take and self.seen > WINDOW+LAG and d.contact_n.sum() > d.felt:
             self.torque = self.solve(**self.now(rotations, positions)).ravel().copy()
         a, b = (self.k[f"{part}_now"] @ self.hist[:, :3*self.nodes] for part in ("cos", "sin"))
-        self.rms = np.sqrt((basis(WINDOW, ANSWERS)["power"]*(a*a+b*b).sum(0)).reshape(3, -1).sum(0))[1:]
+        self.rms = np.sqrt((basis(WINDOW, ANSWERS)["power"]*(a*a+b*b).sum(0)).reshape(3, -1, 4).sum((0, 2))/4)[1:]
         return self.torque/self.stiffness
 
 
@@ -362,7 +388,7 @@ def chip(fixed, now, said=None, vary=None):
 
     global _chips_at
     _chips_at = _chips_at or tempfile.TemporaryDirectory(prefix="creature-chips-")     # built anew by every program, so no two may share a place
-    said, vary = said or settling, vary or (lambda r, given: {"hist": 1e-3*r.normal(size=given["hist"].shape)})
+    said, vary = said or settling, vary or (lambda r, given: {"hist": 1e-3*np.min(given.get("size", 1.))*r.normal(size=given["hist"].shape)})
     r = np.random.default_rng(0)
 
     def case():

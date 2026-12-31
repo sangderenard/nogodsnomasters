@@ -169,7 +169,7 @@ def tick(xp, plan, k, q, hips, turn, v, want, powered, surface, dt):
         asked = stiff*(want-q-dt*later) - damp*later
         held = xp.minimum(ceiling, xp.maximum(floor, asked))
         torque = live*held + (1.-live)*torque
-        live = live*xp.where(xp.abs(asked-held) > 1e-9, 0.*q, 1.+0.*q)
+        live = live*xp.where(xp.abs(asked-held) > 1e-9*k["heavy"]*k["tall"], 0.*q, 1.+0.*q)
     after = v + dt*change
 
     # ---- contact: accelerated projected gradient on the impulses, rows ordered x, y, z per point
@@ -180,15 +180,15 @@ def tick(xp, plan, k, q, hips, turn, v, want, powered, surface, dt):
     height = surface["height"].reshape(1, s)
     inside = ((flat[:, :, 0] >= surface["x0"].reshape(1, s)) & (flat[:, :, 0] <= surface["x1"].reshape(1, s))
               & (flat[:, :, 2] >= surface["z0"].reshape(1, s)) & (flat[:, :, 2] <= surface["z1"].reshape(1, s))
-              & (flat[:, :, 1] >= height - .08))
+              & (flat[:, :, 1] >= height - .08*k["tall"]))
     ground = xp.max(xp.where(inside, height + 0.*flat[:, :, 0], -1e3 + 0.*height + 0.*flat[:, :, 0]), axis=1)
     gap = at[:, 1] - ground
-    aim = xp.where(gap > 0, -1.*gap/dt, xp.minimum(-.15*gap/dt, .5+0.*gap))
+    aim = xp.where(gap > 0, -1.*gap/dt, xp.minimum(-.15*gap/dt, .5*k["tall"]**.5+0.*gap))
     j = moves(at, k["touch_carries"]).reshape(3*p, f)
     spread = xp.solve(solved, j.swapaxes(0, 1))
     response = j @ spread
     # each row in its own units, so a fingertip and a sole converge alike
-    scale = 1./xp.sqrt(xp.einsum("ii->i", response) + 1e-9)
+    scale = 1./xp.sqrt(xp.einsum("ii->i", response) + 1e-9/k["heavy"])
     a = response * scale.reshape(3*p, 1) * scale.reshape(1, 3*p)
     b = ((j @ after) - (aim.reshape(p, 1)*up).reshape(3*p)) * scale
     pace = 1./xp.max(xp.sum(xp.abs(a), axis=1), axis=0)
@@ -196,7 +196,7 @@ def tick(xp, plan, k, q, hips, turn, v, want, powered, surface, dt):
     for _ in range(CONTACT_ROUNDS):
         free = ((look - pace*((a @ look) + b))*scale).reshape(p, 3)
         normal = xp.maximum(free[:, 1], 0.*free[:, 1])
-        slip = xp.sqrt(free[:, 0]*free[:, 0] + free[:, 2]*free[:, 2] + 1e-18)
+        slip = xp.sqrt(free[:, 0]*free[:, 0] + free[:, 2]*free[:, 2] + 1e-18*k["heavy"]*k["tall"])
         grip = xp.minimum(1.+0.*slip, k["friction"]*normal/slip)
         fresh = xp.stack([free[:, 0]*grip, normal, free[:, 2]*grip], 1).reshape(3*p)/scale
         following = .5*(1. + (1.+4.*momentum*momentum)**.5)
