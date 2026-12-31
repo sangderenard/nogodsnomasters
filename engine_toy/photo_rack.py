@@ -5,6 +5,7 @@
     TEST fires them without a picture.
   * POWER: a 1U unit of eight lit switches, one for each lamp, in the order of the floor strip's outlets. A multicore
     takes the eight circuits to the strip (studio_cords), where the lamps are plugged in.
+  * PHOTO: the control units (photo_control), one for each stage of a photo, whose settings go to the camera chosen.
   * CAMERAS: the broadcast head's CCU and the camera Wi-Fi router (camera_link), on the fibre to PLAYER CAMERA.
 
 It stands against the west wall between the set and the photo desk, its front to the room, its units at a player's hand.
@@ -23,7 +24,7 @@ from room_parts import _box
 
 IDENTITY = "studio-photo-rack"
 SOURCE = "nodus.studio.photo_sync"
-UNITS, BLANKS = 16, (4, 4, 2)          # blanks under the units bring them to 0.6 .. 0.75 m
+UNITS = 20                             # the lamps' units at the top, .7 .. .9 m
 AT = (.79, 3.60)                       # the rack's front face and its middle, off the west wall and the front datum
 #: the sync's outputs, in order: the flash heads, by their unit in studio_cords.LAMPS
 FLASHES = ("ceiling", "fill", "kicker_left", "kicker_right", "stage")
@@ -91,18 +92,16 @@ def photo_power():
 
 def photo_rack():
     import crt_bench
-    from fab_support import blank
     from hot_light_parts import dimmer_pack
 
     import camera_link
+    import photo_control
 
-    rows = [[(f"blank_{k}", blank(units, name=f"blank-{k}"))] for k, units in enumerate(BLANKS[:-1])]
-    # the cameras' units take the upper blank's four: a 1U blank, the router, the broadcast head's CCU
-    rows[-1:] = [[("blank_1", blank(1, name="blank-1"))], [("camera_router", camera_link.fibre_router())],
-                 [("camera_ccu", camera_link.camera_ccu())]]
+    rows = [[(name.replace("-", "_"), unit)] for name, unit in reversed(photo_control.control_units().items())]
+    rows += [[("camera_router", camera_link.fibre_router())], [("camera_ccu", camera_link.camera_ccu())]]
     rows += [[("photo_power", photo_power())], [("photo_sync", photo_sync())]]
     rows.append([("dimmer", dimmer_pack(levels=[.5, .5, .5, 0.], modes=[1, 1, 1, 0]))])
-    return crt_bench.racked_bench(IDENTITY, "Photo rack", "The studio lamps' sync and power, and the cameras' CCU and router.", UNITS, rows, [],
+    return crt_bench.racked_bench(IDENTITY, "Photo rack", "The photo's settings, the studio lamps' sync and power, and the cameras' CCU and router.", UNITS, rows, [],
                                   rack_style="open", keep_order=True, mau=False, binder=False, remote_wall=True)
 
 
