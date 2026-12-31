@@ -212,7 +212,8 @@ def _face_controls(nodes, meshes, *, board_controls=None):
             continue
         identity = node["identity"]
         owner = identity.rpartition("/")[0]
-        face = faces.get(owner)
+        # A control that is not on its machine's panel says so, and faces the way its own box does.
+        face = None if node.get("own_face") else faces.get(owner)
         if face:
             axes, origin, half = face
         else:

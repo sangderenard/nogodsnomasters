@@ -208,16 +208,15 @@ UNITS = (
          Gauge("room_a", "AMPS", "red"), Gauge("leg_volts", "VOLTS", "green"))),
     Unit(CHARGER, "AVATAR CHARGER", "48 V DOWN THE UMBILICAL; IT HOLDS THE BODY UP FIRST", 3, 25.0, (
         In(("leg_volts", "asks"), copper=True), Law("avatar_charger"), Out(("supply_a", "mains_a"), copper=True)),
-        (Knob("charge_a", "CHARGE A", 20.0, 0.0, 30.0, 1.0), Gauge("charge_pct", "PACK %", "green"), Gauge("mains_a", "AMPS", "red"))),
+        (Knob("charge_a", "CHARGE A", avatar_battery.CHARGE_A, 0.0, avatar_battery.CHARGE_MOST, 1.0), Gauge("charge_pct", "PACK %", "green"), Gauge("mains_a", "AMPS", "red"))),
 )
-#: What the second body wears (avatar_pack): its battery and the board that manages it and the cord in its head. It is not in the
-#: rack. Its own cells are what it runs on.
-PACKED = Unit(PACK, "AVATAR PACK", "14 CELLS AND THE CORD", 0, 0.0, (
-    In(("seat", "supply_a"), copper=True), Volts("charger_v"),
+#: The board the second body wears (avatar_pack): it watches the battery on its back and the cord in its head. It is not in the rack.
+PACKED = Unit(PACK, "AVATAR PACK", "THE BATTERY AND THE CORD", 0, 0.0, (
+    In(("seat", "supply_a", "carried"), copper=True), Volts("charger_v"),
     Law("avatar_cord", {f"{n}_next": n for n in ("points", "speeds", "plugged")}),
-    Law("avatar_battery", {"soc_next": "soc", "last_next": "last"}), Out(("reins", "asks"), copper=True),
+    Law("avatar_battery", {"soc_next": "soc", "last_next": "last", "closed_next": "closed"}), Out(("reins", "asks", "closed", "soc"), copper=True),
     Law("avatar_jacket"), Row("field_mesh", ("mesh",), outs=("mesh_update",))),
-    (Button("socket_press", "UNPLUG", "blue", "plugged"),))
+    (Button("socket_press", "UNPLUG", "blue", "plugged"), Button("breaker_press", "BATTERY", "red", "closed")))
 #: The panels themselves, all in one table: each law here is the program of a chip on every panel's own boards
 #: (display_panel.circuit), a row of its numbers for each panel. They stand in the room, not in the rack.
 WALLS = Unit(SCREENS, "PANELS", "", 0, 0.0, (
@@ -274,6 +273,8 @@ CABLES = tuple((*cable, "newest")[:3] for cable in (
     (f"{CHARGER}.volts", f"{PACK}.charger_v", "packet:8"), (f"{PACK}.asks", f"{CHARGER}.asks"),
     (f"{avatar_card.BOARD}.seat", f"{PACK}.seat"), (f"{PACK}.reins", f"{avatar_card.BOARD}.reins"), (f"{PACK}.mesh_update", f"{RASTER}.mesh"),
     (f"{avatar_card.BOARD}.poses_out", f"{DESK}.moved parts", "poses"),
+    # whether the battery is on its back, by the inventory's word; and what the battery's breaker and lamps show
+    (f"{avatar_card.BOARD}.carried", f"{PACK}.carried"), (f"{PACK}.closed", f"{avatar_card.BOARD}.closed"), (f"{PACK}.soc", f"{avatar_card.BOARD}.soc"),
     (f"{FLOOR}.mesh_update", f"{RASTER}.mesh"), (f"{PROJECTOR}.picture", f"{SCREENS}.picture"), (f"{SCREENS}.shown", f"{RASTER}.panel 0"),
 ))
 
@@ -690,7 +691,7 @@ def starts(unit, site):
         out |= {"rockers": np.ones((laws.N, 3)), "haze": np.ones(laws.N)}
     if unit.name == PACK:              # plugged in, and the cord as the diagnostic bench's simulator lays it from there to the post
         points = avatar_cord.rest(site.seat, *site.plug)[0]
-        out |= {"soc": avatar_battery.START, "seat": site.seat, "last": site.seat[:3], "plugged": 1.0, "points": points}
+        out |= {"soc": avatar_battery.START, "seat": site.seat, "last": site.seat[:3], "plugged": 1.0, "points": points, "closed": 1.0, "carried": 1.0}
     if unit.name == HYDRAULICS:
         out |= {"temp_k": 294.15, "oil_life_frac": 1.0}
     return out

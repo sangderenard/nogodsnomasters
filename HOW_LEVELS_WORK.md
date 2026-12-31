@@ -160,26 +160,51 @@ The body outside has a cord in the back of its head. Once you walk it you are he
 | Umbilical | A post with a breakout box, a wiring harness and a military power plug; the charger's conduits come to it over the floor | |
 | Cord | 7.5 m of trunk cable, 28 mm thick, from that plug to the skull | `avatar_cord`, `avatar_jacket` |
 | Socket | A machined ring at the base of the skull with eight contacts and a locking collar, facing backward | |
-| Pack | Fourteen LFP cells (269 Wh) and the board that manages them, on the body's back. It is what the avatar's memory card says it `wears` | `avatar_battery` |
+| Frame | A carrying frame with a small box: the board that watches the battery and the cord. It is what the avatar's memory card says it `wears` | `avatar_battery` |
+| Battery | The UPS's own expansion pack (`battery_pack`, pack-51-lfp: 48 LFP cells, 51.2 V, 18 Ah, 921 Wh). An item in the inventory | `avatar_gear` |
+| Stand | Where the battery stands when nobody carries it, beside the umbilical | |
 
 - **It holds.** The pack tells the Player machine's seat chip how taut the cord is and which way. From 6.6 m of the plug the
   body's steps that way grow shorter, and at 7.2 m there are none left. It can still walk round the post.
-- **It feeds.** The charger carries the body first and fills the pack with what `CHARGE A` allows. That is 9 A of the room's mains
-  while it stands and up to 13 A walking, on the same breakers as the walls and the floor. Out goes the main, and the pack carries it.
-- **The body pays for moving.** 45 W standing, 160 W more for each m/s, and 60 W for its square. A full pack is 22 minutes of walking.
-  Below 6 % the steps get shorter, and at 1 % it stands where it is until somebody plugs it in.
+- **It feeds.** The charger carries the body first and fills the battery with what `CHARGE A` allows: 5 A as it is set, 18 A at
+  most. That is on the same breakers as the walls and the floor. Out goes the main, and the battery carries it.
+- **The body pays for moving**, about what a robot of its size does: 100 W standing and 500 W at a brisk walk (1.4 m/s). Those two are
+  what Tesla gave for Optimus's 2022 prototype. The curve between them is ours, since no maker has published one. A full battery is
+  about 9 hours of standing or 1 h 40 min of brisk walking; the 15 % it starts with is about 14 minutes of that. Below 6 % the steps
+  get shorter, and at 1 % it stands where it is until somebody plugs it in.
 - **It cannot let go by itself.** The collar is behind the head, so neither its eyes nor its hands reach it. Walk the body to the
   rack, press WALL, and the interior goes off and the wall opens: now you are in your own body. Go behind the other one and press
   the collar. The plug falls out, and the next time you are inside you walk it as far as the pack lasts.
 - Press the collar again to plug it back in. The end has to reach: within 7.2 m of the post.
 
+**The battery is an item.** It starts in the avatar's inventory and hangs on its back.
+
+- Its DC breaker is its power switch: the same breaker the UPS's packs have, pressed by hand. Off, it feeds nothing and takes no charge.
+  More than 50 A throws it out by itself.
+- The yellow latch faces whoever stands behind the avatar. It lets the battery go, and it stands on its stand again. Either body can pick it up from there. On the avatar's back it runs
+  the avatar; in your own bag it is out of sight.
+- Without it, or with its breaker off, the avatar runs on the cord alone, and pulling the cord leaves it standing.
+- Its four green lamps are its charge, a quarter each.
+
+What makes that work is general. `inventory_worn <item> <seat>` starts an item in somebody's inventory and leaves its pose to that
+seat's machine. `map_item_release` makes a press let an item go. A chip's `window` takes some numbers out of a longer tensor, here who
+has the battery out of the inventory's state. The law `avatar_gear` on the avatar's memory board places the battery, its breaker's
+handle and its lamps from that.
+
+**What the body looks like** is the creature workshop's person (`avatar_body.py` reads `creature/stock/animals/person.glb`), as tall as
+the eyes of the seat. It is one more body for a memory card. It stands and glides; walking with its legs is that workshop's work.
+
 **Whose cable it is.** The bench's cable simulator (`cable_bake`) finds the shape a lead rests in, and takes 40 seconds for this one. A
 cord on a walking head needs its next shape sixty times a second. So `avatar_cord` takes the bench's own energy, floor friction and
 link projection and moves the cable by them, 64 steps a turn, compiled by Turing: 1.3 ms with its skin and the pack. It starts
-from the shape the bench found, and left alone it stays within 6 cm of it. The bench's simulator itself is not changed.
+from the shape the bench found, and left alone it stays within 1 cm of it. The bench's simulator itself is not changed.
 
 A button on something that moves needs two things. Its `face_control` names the pose it rides on, and whoever sends that pose is
-cabled to the desk as well as to the walker (`"moved parts"`, `poses`). Without the second it is pressed where it was built.
+cabled to the desk as well as to the walker (`"moved parts"`, `poses`). Without the second it is pressed where it was built. A cable to any
+other port of the desk is refused when the level is laid.
+
+A control faces the way its machine's panel does. One that is elsewhere on the machine says `own_face=True` and faces the way its own box
+does; the latch is on the battery's cover and its breaker is on top. Leave it out and the button looks right and cannot be pressed.
 
 ### The display panel
 
@@ -293,7 +318,8 @@ the records of its machines. Then write the Play entry and the link as the conne
 - The bare template has a sun and no sky, so outside faces turned from the sun are black.
 - The knobs of a rack turn in its photograph (V) and not on the rack itself.
 - The cable from the service cabinet to the holodeck's rack is not drawn.
-- The avatar's pack is on its memory card (`wears`). It is not an item in an inventory, so it cannot be taken off, swapped or
-  carried, and it has no power switch of its own.
+- The number keys and the inventory screen belong to the first player. The avatar picks its battery up with the use key, and the latch
+  is how it gives it back.
+- The avatar's body does not move its legs.
 - The body the avatar sees of itself inside the hall wears no pack and no cord.
 - The outside faces are meant to show the visitor inside. Nobody has yet stood outside and watched somebody in there.
