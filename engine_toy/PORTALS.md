@@ -1,0 +1,95 @@
+# Portals
+
+Two kinds, the Living Data Map's own. A **tube** goes from one place to another in the same map, and you travel through it.
+A **door** goes to another place altogether, and you are there as soon as you are through. A door may lead to another level,
+which is another Nodus instance.
+
+| | Built | Not built |
+|---|---|---|
+| Looks | `portal_bodies.py`: tube and door, three skins each, on skeletons that do not depend on the skin | |
+| Travellers | `portal_travel.py`: the poses of both kinds of travel | |
+| Files | `portal_scenes.write(folder)`: every look and its traveller as `.glb`, with clips | |
+| Seen in a level | `portal_gallery.py`: the six looks, frozen in use | |
+| A tube you ride, a door you cross, in a level | | all of it |
+| A crossing between instances | | all of it, below |
+| The hub: a round room with a door for each running service | | all of it, below |
+| Play on more than one instance | | all of it, below |
+
+## A crossing between instances (design)
+
+What the owner asked for, 2026-12-31: a secret door in the house leads to the holodeck. The avatar, once off its charger's cord,
+is piloted through it and walks through the house. "Something with a connection, with an edge, got on a portal, let me package
+all it's connections."
+
+Nodus has each part of this. Nothing here may be a second transport.
+
+1. **The two instances have a link.** Meowdoku may bring them together, and need not: two levels can link to each other directly. The link has its hub
+   (`link_hub.cpp`), where one instance offers a cable and the other opens it with a ticket that works once.
+2. **What travels is told by its table.** A body in a level is a seat in the map's register, and the table that drives it. The
+   avatar's is its chip on the Player machine, with its pack. A door asks one question of a seat that reaches it: which table is it?
+3. **Its connections are packed as a kit's are.** A kit carried whole (`nodus_headless_plant_canvas_kit`) takes a table with its
+   state and gives every cable at it a root: a link of its own, offered over the hub. Handed over, the table runs in the other
+   instance, and its cables run back. So the pilot in the holodeck goes on driving the avatar, and sees through its eyes.
+4. **It has a seat there.** The other level's map gives it one of its free seats at the door's far end, as it gives one to a guest.
+   Its body's meshes must be in that level's scene, so a level with a door has the travellers' bodies in it from when it is laid.
+5. **It comes home.** Walking back through is the same with `hand = 0`. If the link is lost, the kit comes home by itself, and the
+   body stands before the door again.
+
+What does not cross, and why the door must say so:
+
+- **The charger's cord.** It is a thing in the first level, held at the back of the head. The door stays shut to a body on a cord.
+- **Anything whose far end is in the first level's ground**, such as somebody standing on the holodeck's floor.
+- **A body whose table is fused with others.** It is taken out of the fused row first, or the crossing is refused with the reason.
+
+A crossing must not stop either level. Planting and building the kit takes seconds, so the door plants it when a body comes near
+(or when the level starts, for the one body that may use it), and only the hand-over happens in the doorway.
+
+To settle by trying it, smallest first:
+
+1. Two small instances on this PC, a link, one table with three cables. Hand it over and back, and count that no token is lost.
+2. The same with the avatar's table between two copies of Blank Union Template.
+3. The house and the holodeck.
+
+## The hub (design)
+
+What the owner asked for, 2026-12-31: a room on Blank Union Template with as many doors as there are services running, that can
+"live swap the number of portal doors around a circle". It is secret and creepy: a round room of dark blue cobble, a low ceiling
+that still lets you jump, sconce torches, wooden signs in runes that tell you nothing. Its service cabinet is hidden outside. It
+runs on Meowdoku, whose place among the services is the hub's own.
+
+- **The room** is a level's room like the holodeck's (`holodeck_room.level` is the pattern), with nothing in it a visitor could take for a machine.
+- **The doors** are bodies with poses. The level is laid with as many as it may ever need, each in a pose of its own, and those not in
+  use are out of sight and not solid. A chip gets the list of running services and gives each door its place on the circle, so that a
+  door that comes or goes moves the others round, smoothly.
+- **The list** is what an instance's own hook port gives (`canvas_hook::Op::PeerGraph`, `include/graph_peer.h`): the name of every instance
+  whose graph is joined to it, and of those Meowdoku passes on. A service keeps its door while it is
+  there. One that goes quiet closes its door before it takes it away, and nobody is left in a doorway that moves.
+- **A door** is the crossing above. One to a service that takes no travellers is shut, and looks it.
+- **It lets you out at the level's spawn point.** There is no door at the other end and no way back. In the hub you have every choice; where you
+  land you have none. You may find portals there to other places, but none of them leads to the hub.
+- **One way in, later:** a pool of silver, iridescent, that you jump into. You come down out of the hub's ceiling. Until the owner says
+  where such a pool is, nothing leads there.
+
+`hub_room.py` is the room: its stones, and a bay (door, torch, sign) for each of twelve places on the ring. `hub_rows.py` is the ring's law,
+compiled by Turing: a door waits in the wall while the others make room, and sinks back into it before they close up.
+
+## Three sorts of door
+
+| | Leads to | Other end | Goes over |
+|---|---|---|---|
+| Hub door | a running service | its spawn point, no door | the hub's link to that service |
+| Level portal, what somebody can make once they have the things for it | another place or another level | what its maker declares, a door or none | a link of the two instances' own, not the hub |
+| The secret door in the house | the holodeck, both ways | a door | as a level portal |
+
+## Play on more than one instance (design)
+
+The game window is a small canvas of its own, the head, joined to its host by TCP streams (`tcp_byte_stream`): input, picture,
+sound, menus. The window program knows nothing of the host. So:
+
+- **To switch**, the head's streams dial another host's ports. The row dials again by itself when a connection closes. What it lacks is
+  an order to dial somewhere else, which must reach every stream of the head at one boundary.
+- **To hold several**, there is a head for each host, each in a window or a part of one. Only the one in front takes the hands.
+- **Play.ps1** chooses which levels to start and gives the head their ports. It must not have to stay, or be started again, for a switch.
+
+When you go through a door yourself, your own seat's streams change host. When the avatar goes, only its table does, and your window
+stays where it is.
