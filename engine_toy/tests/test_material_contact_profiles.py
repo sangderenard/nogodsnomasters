@@ -80,3 +80,13 @@ def test_rolling_breakaway_adds_the_plastic_dimple_past_first_yield():
     assert mp.rolling_breakaway(("probe", None), ("lead", None), r, n) == pytest.approx(math.sqrt(2 * r * h - h * h) / r)
     light = mp.rolling_breakaway(("probe", None), ("lead", None), r, 1e-6)
     assert light == pytest.approx(math.sqrt(2 * r * rough - rough * rough) / r)
+
+
+def test_a_natural_grain_surface_has_its_bodys_bulk():
+    """The quartz sand grain's own surface (rougher and lower in friction than polished quartz) rolls on the quartz substance's bulk."""
+    g = mp.SURFACES["quartz-grain"]
+    assert g.body == "quartz" and "quartz-grain" not in mp.SUBSTANCES
+    r = .009
+    n = mp.substance("quartz").density_kg_m3 * 4 / 3 * math.pi * r ** 3 * mp.STANDARD_GRAVITY
+    h = math.hypot(g.roughness_ra_m, g.roughness_ra_m)
+    assert mp.rolling_breakaway(("quartz-grain", None), ("quartz-grain", None), r, n) == pytest.approx(math.sqrt(2 * r * h - h * h) / r)
