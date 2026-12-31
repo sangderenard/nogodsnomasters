@@ -94,35 +94,25 @@ def volumetric_light_card(name: str = VOLUMETRIC_IDENTITY):
 def adaptive_volumetric_light_unit() -> object:
     """3U rack machine hosting the SymPy -> AbstractTensor adaptive volumetric grid router."""
     import fabricator
+    import synth_rack_parts as rack
 
-    units = 3
     name = VOLUMETRIC_IDENTITY
-    m = ltp._machine(
+    m, (_, y), face = rack.rack_chassis(
         name,
         "Adaptive Volumetric Light Processor",
         "3U binned-brick radiative transfer processor (SymPy -> AbstractTensor -> LLVM) for Dark Studio.",
+        units=3, depth=0.18,
     )
-    half_h = 0.5 * (units * lab.RACK_U - lab.RACK_CLEARANCE) - 0.001
-    depth = 0.18
-    front = 0.5 * depth
-    y = half_h + 0.006
-
-    chassis = fabricator._box(f"{name}.chassis", (0.0, y, 0.0), (0.205, half_h, front - 0.004),
-                              "black_anodize", hull="wrapper", role="structure")
-    fascia = fabricator._box(
-        f"{name}.fascia", (0.0, y, front), (0.207, half_h, 0.003),
-        "black_anodize", hull="front-panel", role="structure",
-        shape="rounded-loft", loft_half_m=[0.207, half_h],
-        loft_normal=[0.0, 0.0, 1.0], loft_u=[1.0, 0.0, 0.0],
-        loft_radius_m=0.003, loft_profile_m=[[0.0, -0.003], [0.0, 0.002]], loft_cap=True,
-    )
-    card = _box(f"{name}.card", (-0.14, 0.018, -0.06), (0.14, 0.020, 0.06), "fr4-laminate",
+    case, fitted = m.parts[0], len(m.parts)
+    front = face + 0.003
+    deck = y - 0.022
+    card = _box(f"{name}.card", (-0.14, deck - 0.003, 0.02), (0.14, deck, 0.14), "fr4-laminate",
                 role="circuit-board", pcb_machine=asdict(volumetric_light_card(name)),
                 volumetric_processor=True)
-    crystal = _box(f"{name}.card.Y1", (-0.11, 0.020, 0.03), (-0.099, 0.0235, 0.0346),
+    crystal = _box(f"{name}.card.Y1", (-0.11, deck, 0.11), (-0.099, deck + 0.0035, 0.1146),
                    "nickel-plate", role="pcb-component", component=CRYSTAL,
                    timing_crystal={"reference": "Y1", "frequency": CRYSTAL})
-    m.parts.extend([chassis, fascia, card, crystal])
+    m.parts.extend([card, crystal])
 
     # Front-panel rotary knobs for physical medium parameters (sigma_t, albedo, HG g).
     for idx, (setting, label, x) in enumerate((
@@ -150,9 +140,9 @@ def adaptive_volumetric_light_unit() -> object:
         m.parts.append(fabricator._label(f"{name}.{setting}_label", label, x - 0.024, y - 0.026, front + 0.0035, 0.004))
 
     m.parts.append(fabricator._label(f"{name}.title", "ADAPTIVE VOLUMETRIC GRID", -0.175, y + 0.044, front + 0.0035, 0.0045))
-    for part in m.parts[1:]:
-        m.lines.append(ltp._contact(f"{part.identity}.in_unit", chassis.identity, part.identity))
-    return lab.rack_form(m, units=units)
+    for part in m.parts[fitted:]:
+        m.lines.append(ltp._contact(f"{part.identity}.in_unit", case.identity, part.identity))
+    return m
 
 
 def optics_power():
