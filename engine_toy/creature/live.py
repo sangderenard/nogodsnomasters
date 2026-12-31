@@ -416,6 +416,13 @@ def laid(body, e):
     return s, last, carrier
 
 
+#: what the watching laws are given anew each time, and the spans they read it from
+WATCHED = {"hist", "axes", "pins_at", "nodes_at", "spots", "root", "spot_carries", "load", "near", "goal", "low", "high", "part_turn", "part_spin", "hips", "rates", "away", "going"}
+WATCHES = {"free_axis", "free_pivot", "pivot", "body", "spots", "hips", "contact_carries", "contact_n", "sense", "coms", "pushes", "jw", "ww", "v", "lower", "upper", "target", "stiffness"}
+#: what `resonance.needing` is given
+NEEDS = ("cos_now", "sin_now", "cos_before", "sin_before", "turn_cos", "turn_sin", "gain", "turn", "bins", "rate", "hist", "load", "to_needs")
+
+
 class Calm:
     """What settles a creature's shake (resonance.settling), on the spans of its step: one chip for every creature."""
 
@@ -437,9 +444,17 @@ class Calm:
         for name, value in self.look().items():
             self.k[name][:] = value
         self.k["load"][:] = 1/p
-        made = resonance.chip({k: v for k, v in self.k.items() if k != "hist"}, {"hist": self.hist, "load": self.k["load"]})
+        made = self.made = resonance.chip({k: v for k, v in self.k.items() if k != "hist"}, {"hist": self.hist, "load": self.k["load"]})
         self.run = prepare_artifact_execution(made.artifact, {i: self.k[name] for name, i in made.input_value_ids.items()})
         self.out = made.output_value_ids[0]
+
+    def needs(self):
+        """(resonance.needing as a chip, what it is given)."""
+        n, m = len(self.torque), len(self.body)
+        pick = np.concatenate([np.diag(np.tile(self.k["mass"].ravel(), 3)), np.zeros((2*n, 3*m))])
+        k = {**{name: self.k[name] for name in (*resonance.tables(m, n), "rate", "hist", "load")}, "to_needs": pick}
+        k = {name: v for name, v in k.items() if name in NEEDS}
+        return resonance.chip({name: v for name, v in k.items() if name not in ("hist", "load")}, {"hist": k["hist"], "load": k["load"]}, resonance.needing), k
 
     def watch(self):
         """After the controller has spoken: note where every node is and what was pushed, and add what settles it."""
@@ -479,7 +494,7 @@ class Swing:
             self.run = lambda: counterweight.eager(**self.k)
             return
         from src.compiler.ssa_llvm_backend import prepare_artifact_execution
-        made = resonance.chip(self.k, {"load": self.k["load"]}, counterweight.swinging, counterweight.vary)
+        made = self.made = resonance.chip(self.k, {"load": self.k["load"]}, counterweight.swinging, counterweight.vary)
         run, out = prepare_artifact_execution(made.artifact, {i: self.k[name] for name, i in made.input_value_ids.items()}), made.output_value_ids[0]
         self.run = lambda: run.run().buffers[out]
 
@@ -582,16 +597,39 @@ class Herd(list):
         """The kernels as one WebAssembly module: the LLVM Turing wrote, for another machine."""
         import tempfile
         with tempfile.TemporaryDirectory() as folder:
-            files = []
-            for kernel, (_, artifact) in self.kernels.items():
+            files, chips = [], [chip.artifact for chip, _ in self.chips().values()]
+            for kernel, artifact in [(k, a) for k, (_, a) in self.kernels.items()]:
                 files.append(Path(folder)/f"{kernel}.ll")
                 text = re.sub(r"^target triple.*$", "", artifact.llvm_ir, flags=re.M)
                 files[-1].write_text(re.sub(r"= f(add|sub|mul) double", r"= f\1 reassoc nsz contract double", text))       # so sums may go two at a time
+            for name, llvm in [piece for a in chips for piece in ((a.name, a.llvm_ir), *a.linked_llvm)]:
+                files.append(Path(folder)/f"{name}.ll")
+                text = re.sub(r"^target triple.*$", "", llvm, flags=re.M)
+                files[-1].write_text(re.sub(r"= f(add|sub|mul) double", r"= f\1 reassoc nsz contract double", text))
             out = Path(folder)/"law.wasm"
             subprocess.run(["clang", "--target=wasm32-unknown-unknown", "-O3", "-msimd128", "-mbulk-memory", "-nostdlib", "-Wno-override-module", "-Wl,--no-entry",
                             "-Wl,--allow-undefined", "-Wl,--import-memory", "-Wl,--export=__heap_base", "-Wl,-z,stack-size=1048576",
-                            *(f"-Wl,--export=creature_{k}" for k in self.kernels), *map(str, files), "-o", str(out)], check=True)
+                            *(f"-Wl,--export=creature_{k}" for k in self.kernels), *(f"-Wl,--export={a.name}" for a in chips), *map(str, files), "-o", str(out)], check=True)
             return out.read_bytes()
+
+    def chips(self):
+        """{name: (the chip, what the first creature gives it)} of the laws that watch."""
+        one = self[0]
+        return {"settle": (one.calm.made, one.calm.k), "swing": (one.swing.made, one.swing.k), "needs": one.calm.needs()}
+
+    def _given(self, pack):
+        """The chips' constants for a page: one table for what is alike in every creature, and each creature's own."""
+        out = {}
+        for chip, (made, _) in self.chips().items():
+            given = [{"settle": lambda c: c.calm.k, "swing": lambda c: c.swing.k, "needs": lambda c: c.calm.needs()[1]}[chip](c) for c in self]
+            places = {i: k for k, i in enumerate(map(int, made.artifact.buffer_order))}
+            fixed = [n for n in made.input_value_ids if n not in WATCHED or (chip, n) == ("settle", "going")]     # the settling law has a constant of that name
+            same = [n for n in fixed if all(np.array_equal(g[n], given[0][n]) for g in given)]
+            own = [n for n in fixed if n not in same]
+            out[chip] = {"name": made.artifact.name, "sizes": [int(np.prod(shape or (1,))) for shape in made.artifact.buffer_shapes], "out": places[int(made.output_value_ids[0])],
+                         "inputs": {n: places[int(i)] for n, i in made.input_value_ids.items() if int(i) in places}, "same": same, "own": own,
+                         "table": pack([given[0][n] for n in same]), "each": pack([g[n] for g in given for n in own])}
+        return out
 
     def page(self, plans):
         """One page where they all stand and can be shoved. `plans`: each one's `taxonomy.Plan`, or for a body of rigid parts its name."""
@@ -606,10 +644,12 @@ class Herd(list):
             name = {i: n for n, i in ids.items()}
             order[kernel] = [name[i] for i in artifact.buffer_order]
         fresh = [laid(c.body, e)[0] for c in self]
-        used = {n for names in order.values() for n in names} | {"want", "setpoint", "sway"}
+        pack = lambda tables: text(zlib.compress(np.concatenate([np.ravel(t).astype(float) for t in tables] or [np.zeros(0)]).tobytes(), 9))
+        used = {n for names in order.values() for n in names} | {"want", "setpoint", "sway"} | WATCHES
         first = [n for n in sizes if n in used and any(s[n].any() for s in fresh)]
         heads = lambda c: c.body.skeleton.heads
-        said = {"sizes": {n: sizes[n] for n in sizes if n in used}, "kernels": order, "order": ORDER, "paired": PAIRED, "first": first, "wasm": text(self.wasm()),
+        said = {"sizes": {n: sizes[n] for n in sizes if n in used}, "kernels": order, "order": ORDER, "paired": PAIRED, "first": first, "wasm": text(self.wasm()), "chips": self._given(pack),
+                "room": {n: e[n] for n in "NMP"}, "rows": resonance.WINDOW+resonance.LAG+1, "far": counterweight.STILL, "near": counterweight.HOME, "roomy": counterweight.ROOM,
                 "start": text(zlib.compress(np.concatenate([s[n] for s in fresh for n in first]).tobytes(), 9)),
                 "creatures": [{**({"name": p, "drawn": _drawn(c.body.rig)} if isinstance(p, str) else {"name": p.name, "hide": list(map(float, p.hide)), "scale": c.scale, "bones": p.page()["bones"]}),
                                "parts": {b.name: [int(c.last[i]), [round(float(x), 6) for x in heads(c)[c.carrier[i]]]] for i, b in enumerate(c.body.skeleton.bones)}} for c, p in zip(self, plans)]}

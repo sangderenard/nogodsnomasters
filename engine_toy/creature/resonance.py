@@ -188,6 +188,11 @@ def _carried(k, moment, before, hist, lead, window=WINDOW):
     return (k["bins"] @ (weight*place))/total, (k["bins"] @ (weight*speed))/total, -1.*(k["bins"] @ (weight*turn*turn*place))/total, k["bins"] @ power
 
 
+def needing(**k):
+    """The force each node would need to be still (N): (1, 3 nodes), along x, then y, then z."""
+    return -1.*_carried(k, "now", "before", k["hist"], 1.)[2] @ k["to_needs"]*(k["rate"]*k["rate"])
+
+
 def _solved(a, b, eye, ones, rounds):
     """a x = b for a positive a, by conjugate gradients, each column at its own pace: products alone, so it compiles."""
     scale = 1./(ones @ (a*eye)).transpose(0, 1)
