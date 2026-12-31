@@ -410,6 +410,7 @@ class Surface:
     roughness_ra_m: float
     hardness_pa: float | None
     source: str
+    body: str | None = None     # a surface that is not itself a substance (a natural grain's): the substance whose bulk it has
 
 
 _ET = "Engineering ToolBox friction table"
@@ -444,6 +445,11 @@ SURFACES: dict[str, Surface] = {
     "soda-lime-glass": Surface(.60, .45, .90, 3e-10, 5.9e9, f"mu S {_ET} glass on metal 0.5-0.7; e E (glass ball 0.86-0.93 M Sandeep et al.); Ra S* float AFM; H V* AGC Planibel HK 6 GPa"),
     "optical-glass": Surface(.60, .45, .90, 1e-9, 5.98e9, "mu E; e E; Ra E polished; H V Schott N-BK7 HK 610 (SF5 HK 410)"),
     "quartz": Surface(.60, .45, .93, 1e-9, 5.12e9, "mu E; e E; Ra E polished; H V* Corning HPFS 7980 HK 522"),
+    # a natural rounded quartz sand grain's own surface (not a bridge material: the fountain's grains), its bulk the quartz substance's
+    # (fused quartz: E 72 GPa and 2200 kg/m3, where crystalline quartz is about 95 GPa and 2650 kg/m3)
+    "quartz-grain": Surface(.20, .18, .68, 2.3e-7, 6.0e9, "mu T Nardelli & Coop (Leighton Buzzard grain on grain, 0.18-0.22); e T Sandeep "
+                            "et al. (grain on stainless, 1.7-2.4 m/s); Ra T Nardelli & Coop (Sq 0.29 um x 0.8); H T Nardelli & Coop "
+                            "Table 3 Vickers", body="quartz"),
     "porcelain": Surface(.50, .40, .85, 3e-7, 5.5e9, "mu E; e E; Ra E glazed (S* 0.19-0.65 um polished); H E (HV 2.5-8 GPa S)"),
     "phosphor": Surface(.55, .45, .50, 2e-6, 2.2e9, "mu E; e E; Ra E (grains ~8 um S*); H S* bulk ZnS HK (upper bound: a porous layer is softer)"),
     "fr4": Surface(.35, .25, .60, 1e-6, 3.5e8, "mu E; e E; Ra E; H E (datasheet gives Rockwell M110 only)"),
@@ -504,6 +510,13 @@ def _surface_of(base: str, coat: str | None) -> Surface:
     return SURFACES[COATS[coat].substance if coat else base]
 
 
+def _bulk(key: str) -> str:
+    """The substance whose bulk (E, density) a surface key has."""
+    if key == "probe":
+        return REFERENCE_PROBE
+    return SURFACES[key].body if key in SURFACES and SURFACES[key].body else key
+
+
 def _bulk_hardness(base: str) -> float | None:
     """The hardness that yields under a sphere: the body's own (a thin coat is not what a dimple presses into)."""
     if base == "probe":
@@ -517,7 +530,7 @@ def rolling_breakaway(a: tuple[str, str | None], b: tuple[str, str | None], radi
     from math import pi, sqrt
     sa, sb = _surface_of(*a), _surface_of(*b)
     step = sqrt(sa.roughness_ra_m ** 2 + sb.roughness_ra_m ** 2)
-    ea, eb = (substance(REFERENCE_PROBE if k == "probe" else k).youngs_pa for k in (a[0], b[0]))
+    ea, eb = (substance(_bulk(k)).youngs_pa for k in (a[0], b[0]))
     hardness = [h for h in (_bulk_hardness(a[0]), _bulk_hardness(b[0])) if h]
     if ea > 0 and eb > 0 and hardness:
         modulus = 1.0 / ((1 - POISSON ** 2) / ea + (1 - POISSON ** 2) / eb)
@@ -684,7 +697,7 @@ def check() -> None:
         if name not in PHYSICS or key not in CONTACT_PROFILES:
             raise ValueError(f"material_physics: contact {name!r} -> {key!r} names no material or profile")
     for key, s in SURFACES.items():
-        if key not in SUBSTANCES or not (0. <= s.kinetic_friction <= s.static_friction) or s.roughness_ra_m <= 0. \
+        if (s.body or key) not in SUBSTANCES or not (0. <= s.kinetic_friction <= s.static_friction) or s.roughness_ra_m <= 0. \
                 or (s.restitution is not None and not 0. <= s.restitution <= 1.) or (s.hardness_pa is not None and s.hardness_pa <= 0.):
             raise ValueError(f"material_physics: surface {key!r} names no substance, is out of range or slides above its stick")
         if not s.source:
