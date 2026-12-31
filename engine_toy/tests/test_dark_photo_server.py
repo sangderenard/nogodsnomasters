@@ -193,6 +193,7 @@ def test_every_angle_has_a_camera_of_its_own_shape():
         order = {"angle": name, "width": angle["width"], "turn": 0.}
         view = photo.camera(order)
         assert view.width == angle["width"] and view.height > 0
+        assert (angle["brightness"] == {}) == angle.get("table", False)
         assert set(angle["brightness"]) <= {photo.LAMP, photo.GREEN, photo.RED, photo.CYAN}
 
 
@@ -211,3 +212,22 @@ def test_the_server_stands_in_the_optics_rack():
     import dark_studio_bench
     nodes = dark_studio_bench.dark_studio_optics_rack().document["nodes"]
     assert any(photo.IDENTITY in node["identity"] and "pcb_machine" in node for node in nodes)
+
+
+def test_a_table_is_made_over_the_card_by_the_worker_and_its_bake_takes_only_its_own_angles(disk, monkeypatch):
+    monkeypatch.setattr(photo, "start_worker", lambda where: type("Running", (), {"poll": lambda self: None})())
+    card = Card()
+    assert "names its table" in card.put("/orders/submit", {"table_order": {"table": "../x"}})["refused"]
+    wanted = {"angle": "table-above", "bake": "gratings", "table": "gratings", "rays": 64}
+    assert "no table" in card.put("/orders/submit", wanted)["refused"]
+    for order in ({"new": True}, {"do": "place", "item": "bench-supply", "id": "supply", "hole": [-20, 0]},
+                  {"do": "place", "item": "bench-supply", "id": "supply", "hole": [20, 0]}):
+        card.put("/orders/submit", {"table_order": {"table": "gratings", **order}})
+    photo.work(disk)
+    rows = card.get("/orders")["orders"]
+    assert [row["state"] for row in rows] == ["done", "done", "failed"]
+    assert json.loads((disk / "tables/gratings.json").read_text())["parts"][0]["id"] == "supply"
+    assert card.put("/orders/submit", wanted) == {"order": 4}
+    assert "already ordered" in card.put("/orders/submit", wanted)["refused"]
+    assert "saved table" in card.put("/orders/submit", {"angle": "bands", "bake": "gratings"})["refused"]
+    assert "not a saved table" in card.put("/orders/submit", {"angle": "table-above", "bake": "table"})["refused"]

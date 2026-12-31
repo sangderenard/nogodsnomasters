@@ -197,6 +197,9 @@ SUBSTANCES: dict[str, Substance] = {
                      1e-13, 3.5, 1, .05, .92, 0),
     "mirror-aluminium": _s("evaporated aluminium mirror", 2700, 70e9, 100e6, 120e6, .05, 30, 1e-3, .60, 237, 900,
                            3.5e7, 1, 1, 0, .03, 0),
+    # handbook bulk chromium (density, modulus, heat and conductivity); strength, wear and friction are estimates
+    "chromium-film": _s("sputtered chromium film", 7190, 279e9, 280e6, 280e6, .001, 112, 1e-4, .60, 93.9, 449,
+                        7.9e6, 1, 1, 0, .08, 0),
 }
 
 COATS: dict[str, Coat] = {
@@ -214,11 +217,13 @@ COATS: dict[str, Coat] = {
     "black-oxide": Coat("black-oxide", 1.5e-6, 9.0),
     "silkscreen": Coat("silkscreen", 15e-6, 6.0),
     "mirror": Coat("mirror-aluminium", 100e-9, 120.0),
+    "chrome-film": Coat("chromium-film", 200e-9, 120.0),       # price: estimate, as the aluminium mirror
 }
 
 PHYSICS: dict[str, tuple[str, str | None]] = {
     "black_matte_paint": ("carbon-steel", "matte-paint"), "black_anodize": ("aluminium", "anodized"),
     "aluminum_mirror": ("soda-lime-glass", "mirror"), "blackened_steel": ("carbon-steel", "black-oxide"),
+    "chrome_mirror": ("soda-lime-glass", "chrome-film"),
     "N-BK7": ("optical-glass", None), "SF5": ("optical-glass", None),
     "steel-plate": ("carbon-steel", None), "a36": ("carbon-steel", None),
     "concrete": ("concrete", None), "laminated-glass": ("soda-lime-glass", None),
@@ -442,6 +447,7 @@ SURFACES: dict[str, Surface] = {
     "anodic-oxide": Surface(.30, .30, None, .8e-6, 2.9e9, "mu S*; e substrate; Ra E Type II; H E HV 300"),
     "black-oxide": Surface(.60, .45, None, 1.6e-6, 1.37e9, "mu E; e substrate; Ra E (substrate's); H E (substrate's)"),
     "mirror-aluminium": Surface(.61, .47, None, 5e-9, 6e8, "mu E (as aluminium); e substrate (glass); Ra S* film; H S* film"),
+    "chromium-film": Surface(.60, .45, None, 5e-9, 1.1e9, "mu E; e substrate (glass); Ra E as the aluminium mirror; H E bulk chromium HB 112"),
     # minerals, glass, ceramics, building
     "concrete": Surface(.57, .45, .60, 2e-6, 5e8, "mu T Rabbat & Russell 1985 / S RoyMech; e S (4.2 m/s); Ra S* trowelled; H S* cement paste HV"),
     "plaster": Surface(.50, .40, .30, 4e-6, 1.5e7, "mu E; e E; Ra E; H E (Knauf surface hardness >= 6e6, other indenter)"),
