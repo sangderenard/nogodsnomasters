@@ -7,7 +7,7 @@ These are parameters, not anything a network says: they are set by training and 
 a skill and a creature. `falling` is judged by pain alone, from the shove until it lies still; `balancing` also by how long it was down.
 
 Pain is counted twice: how sharp the worst of each kind was, and all the damage that added up. Each is measured against what the same
-shoves do to the creature as it was built, so that no kind of pain needs a price put on it: 1 is as it was, less is better.
+two dozen shoves do to the creature as it was built, easy and hard together, so that no kind of pain needs a price put on it: 1 is as it was, less is better.
 
 A round tries pairs of small changes, one the mirror of the other, on the same shoves, and moves toward what hurt less.
 """
@@ -98,7 +98,8 @@ def _job(args):
 
 
 def score(ran, plain, skill):
-    """How much a set of runs hurt beside the same shoves as built."""
+    """How much a set of runs hurt, `plain` being the runs as built it is measured against. Those need hard shoves among them: a creature
+    that only met easy ones was never knocked, and any knock at all is endless beside that."""
     if any(r is None for r in ran):
         return 10.
     part = lambda k, runs: np.mean([r[k] for r in runs], 0)
@@ -118,13 +119,15 @@ def evolve(name, group, file, skill, rounds=40, pairs=6, each=6, hands=3, seed=0
     with ProcessPoolExecutor(hands) as pool:
         run = lambda sets, pushes: (lambda out: [out[i:i+len(pushes)] for i in range(0, len(out), len(pushes))])(list(pool.map(_job, [(file, group, c, *p) for c in sets for p in pushes])))
         test = shoves(np.random.default_rng(99), 24, skill)              # never trained on
-        plain, first = run([None, at], test)
-        best = score(first, plain, skill), at.copy()
-        say(f"{name} {skill}: as built {score(plain, plain, skill):.3f}, with every law on {best[0]:.3f}")
+        quiet = np.array([-3. if k in STRENGTHS else 0. for k in names()])           # all but as built
+        plain, *first = run([None, at, quiet], test)
+        best = min(((score(x, plain, skill), a) for x, a in zip(first, (at, quiet))), key=lambda x: x[0])
+        at = best[1].copy()
+        say(f"{name} {skill}: as built {score(plain, plain, skill):.3f}, with every law on {score(first[0], plain, skill):.3f}, starting from {best[0]:.3f}")
         for k in range(1, rounds+1):
             pushes, tries = shoves(r, each, skill), r.normal(size=(pairs, n))
-            ran = run([None, *(at+TRIES*t for t in tries), *(at-TRIES*t for t in tries)], pushes)
-            marks = np.array([score(x, ran[0], skill) for x in ran[1:]])
+            ran = run([*(at+TRIES*t for t in tries), *(at-TRIES*t for t in tries)], pushes)
+            marks = np.array([score(x, plain, skill) for x in ran])
             slope = ((marks[:pairs]-marks[pairs:])[:, None]*tries).mean(0)/(2*TRIES)
             m, s = .8*m+.2*slope, .95*s+.05*slope**2
             at = np.clip(at-MOVES*(m/(1-.8**k))/(np.sqrt(s/(1-.95**k))+1e-6)*(1-.7*k/rounds), -3., 2.)
@@ -137,6 +140,9 @@ def evolve(name, group, file, skill, rounds=40, pairs=6, each=6, hands=3, seed=0
     out = {"names": np.array(names()), "changes": best[1], "score": score(final, there, skill), "built": score(there, there, skill),
            "damage": np.mean([x[0] for x in final], 0), "damage_built": np.mean([x[0] for x in there], 0), "worst": np.mean([x[1] for x in final], 0), "worst_built": np.mean([x[1] for x in there], 0),
            "down": np.mean([x[2] for x in final]), "down_built": np.mean([x[2] for x in there])}
+    if out["score"] >= out["built"]:
+        say(f"{name} {skill}: nothing kept, {out['score']:.3f} is no better than {out['built']:.3f} as built, on 24 fresh shoves")
+        return out
     (HOME/skill).mkdir(parents=True, exist_ok=True)
     np.savez(HOME/skill/f"{'house-' if group == 2 else ''}{Path(file).stem}.npz", **out)
     say(f"{name} {skill}: kept. As built {out['built']:.3f}, now {out['score']:.3f} on 24 fresh shoves; down {out['down_built']:.0%} of the time, now {out['down']:.0%}")
