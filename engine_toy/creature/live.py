@@ -13,8 +13,10 @@ tick. `Herd.wasm()` is the same LLVM as a WebAssembly module, for a page.
 from __future__ import annotations
 
 import math
+import os
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -439,7 +441,7 @@ def laid(body, e):
 
 
 #: what a chip is given anew each time, and where in a creature's own numbers that is: {chip: {its input: (span, from where)}}
-GIVEN = {"settle": {"hist": ("hist", 0), "axes": ("calm_axes", 0), "pins_at": ("calm_pins", 0), "nodes_at": ("ghosts", 0), "spots": ("spots", 0), "root": ("hips", 0), "spot_carries": ("calm_carries", 0), "load": ("calm_load", 0)},
+GIVEN = {"settle": {"hist": ("hist", 0), "axes": ("calm_axes", 0), "pins_at": ("calm_pins", 0), "nodes_at": ("ghosts", 0), "spots": ("spots", 0), "root": ("hips", 0), "spot_carries": ("calm_carries", 0), "load": ("calm_load", 0), "stiffness": ("calm_stiff", 0), "damping": ("calm_damp", 0)},
          "needs": {"hist": ("hist", 0), "load": ("calm_load", 0)}, "mind": {"x": ("mind_x", 0)}}
 WATCHES = {span for chip in GIVEN.values() for span, _ in chip.values()} | {"calm_out", "mind_out"}
 #: a page's buttons, and the numbers each sets: {button: [(span, which, its value when on, or one a level)]}
@@ -464,17 +466,18 @@ class Calm:
         self.hist, self.torque, self.known = s["hist"].reshape(instinct.ROWS, -1), s["said"], s["known"]      # what it says at each pin now, and what the drives were told in all
         pins = lambda name, width: s[name].reshape(-1, width)[6:]
         self.k = {**resonance.tables(m, n), **resonance.scales(s["step"][3:], hz), "ones_n": np.ones((1, n)), "ones_6": np.ones((1, 6)), "carries": np.repeat(s["carries"].reshape(e["M"], -1)[:, 6:], 4, 0),
-                  "mass": np.repeat(s["mass"], 4)[:, None]/4, "rotor": s["rotor"][None].copy(), "stiffness": s["stiffness"][None].copy(), "damping": s["damping"][None].copy(), "most": resonance.STRENGTH*s["peak"][None],
+                  "mass": np.repeat(s["mass"], 4)[:, None]/4, "rotor": s["rotor"][None].copy(), "most": resonance.STRENGTH*s["peak"][None],
                   # these are the creature's own numbers, kept by `instinct.recall`
                   "hist": self.hist, "axes": s["calm_axes"].reshape(n, 3), "pins_at": s["calm_pins"].reshape(n, 3), "nodes_at": s["ghosts"].reshape(m, 3), "spots": s["spots"].reshape(p, 3), "root": s["hips"][None],
-                  "spot_carries": s["calm_carries"].reshape(p, n), "load": s["calm_load"][:, None]}
+                  "spot_carries": s["calm_carries"].reshape(p, n), "load": s["calm_load"][:, None],
+                  "stiffness": s["calm_stiff"][None], "damping": s["calm_damp"][None]}                               # the sum has no springs to allow for
         self.look = lambda: {"axes": pins("free_axis", 3), "pins_at": pins("free_pivot", 3), "nodes_at": s["ghosts"].reshape(m, 3), "spots": s["spots"].reshape(p, 3),
                              "root": s["hips"][None], "spot_carries": s["contact_carries"].reshape(p, -1)[:, 6:], "load": np.maximum(s["contact_n"], 0.)[:, None]}
         for kernel in ("motion", "choose", "feel"):                     # one look at it standing
             one.herd.run(kernel, s)
         for name, value in self.look().items():
             self.k[name][:] = value
-        self.k["load"][:] = 1/p
+        self.k["load"][:], self.k["stiffness"][:], self.k["damping"][:] = 1/p, s["stiffness"], s["damping"]
         made = self.made = resonance.chip({k: v for k, v in self.k.items() if k != "hist"}, {"hist": self.hist, "load": self.k["load"]})
         self.run = prepare_artifact_execution(made.artifact, {i: self.k[name] for name, i in made.input_value_ids.items()})
         self.out = made.output_value_ids[0]
@@ -659,6 +662,17 @@ def _drawn(rig):
             "j": text(joints if soft else joints[:, 0], "u1"), "c": text(np.concatenate([np.tile(ink(p), (len(p.positions), 1)) for p in prims]), "u1"), **soft}
 
 
+#: 64 bits by 64 bits into 128: the compiler asks for it when it folds a loop's index sums, and this machine has no library
+WIDE = '''
+typedef unsigned long long u; typedef unsigned __int128 uu;
+uu __multi3(uu a, uu b) {
+    u al = (u)a, ah = (u)(a >> 64), bl = (u)b, bh = (u)(b >> 64), low = 0xffffffffull;
+    u x = (al & low) * (bl & low), y = (al >> 32) * (bl & low) + (x >> 32), z = (al & low) * (bl >> 32) + (y & low);
+    return ((uu)((al >> 32) * (bl >> 32) + (y >> 32) + (z >> 32) + al * bh + ah * bl) << 64) | (z << 32) | (x & low);
+}
+'''
+
+
 class Herd(list):
     def __init__(self, bodies, room=ROOM):
         law.turing()
@@ -686,9 +700,15 @@ class Herd(list):
                 text = re.sub(r"^target triple.*$", "", llvm, flags=re.M)
                 files[-1].write_text(re.sub(r"= f(add|sub|mul) double", r"= f\1 reassoc nsz contract double", text))
             out = Path(folder)/"law.wasm"
-            subprocess.run(["clang", "--target=wasm32-unknown-unknown", "-O3", "-msimd128", "-mbulk-memory", "-nostdlib", "-Wno-override-module", "-Wl,--no-entry",
-                            "-Wl,--allow-undefined", "-Wl,--import-memory", "-Wl,--export=__heap_base", "-Wl,-z,stack-size=1048576",
-                            *(f"-Wl,--export=creature_{k}" for k in self.kernels), *(f"-Wl,--export={a.name}" for a in chips), *map(str, files), "-o", str(out)], check=True)
+            files.append(Path(folder)/"wide.c")
+            files[-1].write_text(WIDE)
+            given = Path(folder)/"given.txt"                              # what the page hands in; anything else missing stops the build here
+            given.write_text("\n".join(("sin", "cos", "pow", "exp", "log", "tanh", "turing_validation_error")))
+            machine = ["clang", "--target=wasm32-unknown-unknown", "-O3", "-msimd128", "-mbulk-memory", "-nostdlib", "-Wno-override-module"]
+            with ThreadPoolExecutor(os.cpu_count()) as hands:
+                list(hands.map(lambda f: subprocess.run([*machine, "-c", str(f), "-o", str(f)+".o"], check=True), files))
+            subprocess.run([*machine, "-Wl,--no-entry", f"-Wl,--allow-undefined-file={given}", "-Wl,--import-memory", "-Wl,--export=__heap_base", "-Wl,-z,stack-size=1048576",
+                            *(f"-Wl,--export=creature_{k}" for k in self.kernels), *(f"-Wl,--export={a.name}" for a in chips), *(str(f)+".o" for f in files), "-o", str(out)], check=True)
             return out.read_bytes()
 
     def bound(self):

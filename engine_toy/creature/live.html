@@ -42,7 +42,7 @@ const SPARE = 6;                                             // newcomers each w
 async function engine(say, hear, { sizes, kernels, order, paired, first, bytes, start, mine, shown, chips, tables, room: { M }, given: alive, dials, notices, creatures }) {
   const names = Object.keys(sizes), room = names.reduce((s, n) => s+sizes[n], 0), given = first.reduce((s, n) => s+sizes[n], 0), wide = shown.reduce((s, n) => s+sizes[n], 0);
   const memory = new WebAssembly.Memory({ initial: Math.ceil((8*(mine.length+SPARE)*(room+400)+8*Object.values(chips).reduce((s, c) => s+c.sizes.reduce((a, b) => a+b+2, 0), 0)+4e6)/65536) });
-  const law = (await WebAssembly.instantiate(bytes, { env: { memory, sin: Math.sin, cos: Math.cos, pow: Math.pow, exp: Math.exp, log: Math.log, tanh: Math.tanh } })).instance.exports, F = new Float64Array(memory.buffer);
+  const law = (await WebAssembly.instantiate(bytes, { env: { memory, sin: Math.sin, cos: Math.cos, pow: Math.pow, exp: Math.exp, log: Math.log, tanh: Math.tanh, turing_validation_error: code => { throw new Error("the compiled step stopped itself: " + code); } } })).instance.exports, F = new Float64Array(memory.buffer);
   let top = law.__heap_base.value+15 & ~15; const take = n => { const p = top; top += 8*n; return p; };
   let speed = 1; const on = { settle: true, swing: true, ease: true, brace: true, step: true, lets: true, cord: false, mind: false, tremor: "normal", forces: false };
   // the laws that watch: one chip each for every creature of this worker, which lays its own numbers in before it runs

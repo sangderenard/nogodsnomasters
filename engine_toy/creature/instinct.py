@@ -26,7 +26,7 @@ SCALES = "balance", "settle", "slack", "brace", "yields", "crouch"
 EASE = {name: i for i, name in enumerate(("strength", "core", "local", "crouch", "calm", "low", "seen", "tolerance"))}
 
 RECALL = '''
-def recall(calm_set, hist, said, known, q, ghosts, sway, stiffness, scale_balance, free_axis, free_pivot, contact_carries, contact_n, step, sense, calm_axes, calm_pins, calm_carries, calm_load):
+def recall(calm_set, hist, said, known, q, ghosts, sway, stiffness, scale_balance, free_axis, free_pivot, contact_carries, contact_n, step, sense, calm_axes, calm_pins, calm_carries, calm_load, calm_stiff, calm_damp, damping, whole_set):
     for old in range((__ROWS__ - 1) * __WIDE__):
         hist[old] = hist[old + __WIDE__]
     row = (__ROWS__ - 1) * __WIDE__
@@ -40,6 +40,8 @@ def recall(calm_set, hist, said, known, q, ghosts, sway, stiffness, scale_balanc
         sway[pin] = sway[pin] * scale_balance[pin]
         known[pin] = sway[pin] * stiffness[pin]
         said[pin] = 0.0
+        calm_stiff[pin] = 0.0 if whole_set[0] > 0.5 else stiffness[pin]
+        calm_damp[pin] = 0.0 if whole_set[0] > 0.5 else damping[pin]
         for way in range(3):
             calm_axes[pin * 3 + way] = free_axis[(pin + 6) * 3 + way]
             calm_pins[pin * 3 + way] = free_pivot[(pin + 6) * 3 + way]
@@ -54,7 +56,7 @@ def recall(calm_set, hist, said, known, q, ghosts, sway, stiffness, scale_balanc
     all_ = max(all_, step[3])
     for share in range(__P__):
         calm_load[share] = calm_load[share] / all_
-    return calm_set, hist, said, known, sway, calm_axes, calm_pins, calm_carries, calm_load
+    return calm_set, hist, said, known, sway, calm_axes, calm_pins, calm_carries, calm_load, calm_stiff, calm_damp
 '''
 
 HEED = '''
@@ -176,7 +178,7 @@ def text(kernel):
 
 def spans(e):
     n, m, p = e["N"], e["M"], e["P"]
-    return {"calm_set": 3, "hist": ROWS*(12*m+3*n), "calm_axes": 3*n, "calm_pins": 3*n, "calm_carries": p*n, "calm_load": p, "calm_out": n, "rest_set": 2,
+    return {"calm_set": 3, "hist": ROWS*(12*m+3*n), "calm_axes": 3*n, "calm_pins": 3*n, "calm_carries": p*n, "calm_load": p, "calm_stiff": n, "calm_damp": n, "calm_out": n, "rest_set": 2,
             "shake_set": 8, "shake_seed": 2*n, "shake_soft": n, "shake_slow": n, "shake_fast": n, "shake_one": n, "shake_two": n, "shake_free": n,
             "ease_set": 8, "ease_ears": 7, "ease_felt": KEPT*FELT, "ease_used": n, "ease_out": n, "ease_reach": n*n, "ease_gave": n, "ease_bend": n, **{"scale_"+k: n for k in SCALES}}
 

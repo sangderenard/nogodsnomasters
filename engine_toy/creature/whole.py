@@ -8,6 +8,9 @@ A counterweight is not a rule here: when the feet can push no harder, swinging t
 What the body cannot do are limits of the same solve: the motion obeys the whole mass matrix, every motor its torque at the speed it
 has and how fast torque builds, every joint its slew and its stops, and the ground only pushes, inside its friction.
 
+What the shake canceller says (`said`) is a force the body is about to be thrown by, the other way round: the solve plans its
+motors against it, inside the same limits, as it does against weight.
+
 The answer is a torque for every motor (`effort`). No spring stands between: the drives make it, or as much of it as they can.
 
 Three kernels: `wants` lays out the misses and the limits, `sums` adds them up and factors the sum, `solves` finds the least of it
@@ -292,7 +295,7 @@ def bounds(whole_set, whole_feet, whole_unit, whole_low, whole_high, whole_said,
     for pin in range(__N__):
         f = 6 + pin
         speed = v[f]
-        held = load[f] + drag[pin] * speed
+        held = load[f] + drag[pin] * speed + said[pin]
         fade = max(1.0 - abs(speed) / top_speed[pin], 0.0)
         ceiling = peak[pin] * fade if speed > 0.0 else peak[pin]
         bottom = -peak[pin] * fade if speed < 0.0 else -peak[pin]
@@ -316,7 +319,7 @@ def bounds(whole_set, whole_feet, whole_unit, whole_low, whole_high, whole_said,
         minds = 1.0 - min(max(adrift[0] * adrift[1] * let_go[pin], 0.0), 1.0)
         spring = stiff * stiff * tension[pin] * firm[pin] * minds
         rub = 2.0 * stiff * (tension[pin] * firm[pin]) ** 0.5 * soak[pin] ** 0.5
-        aims = spring * (target[pin] - q[pin]) - rub * speed + said[pin] / whole_diag[f]
+        aims = spring * (target[pin] - q[pin]) - rub * speed
         whole_said[2 * __F__ + pin] = cares
         whole_said[2 * __F__ + __N__ + pin] = cares * aims / whole_unit[f]
     return whole_low, whole_high, whole_said
@@ -369,7 +372,7 @@ def sums(whole_set, whole_a, whole_b, whole_c, whole_said, whole_kick, whole_k, 
 '''
 
 SOLVES = '''
-def solves(whole_set, whole_c, whole_low, whole_high, whole_said, whole_unit, whole_grip, whole_k, whole_g, whole_x, whole_r, whole_y, whole_z, whole_pull, effort, load, v, drag, peak, top_speed, step, stiffness, damping, setpoint, q, known):
+def solves(whole_set, whole_c, whole_low, whole_high, whole_said, whole_unit, whole_grip, whole_k, whole_g, whole_x, whole_r, whole_y, whole_z, whole_pull, effort, load, v, drag, peak, top_speed, step, stiffness, damping, q, known, said):
     grips = 0.9 * step[2]
     fresh = whole_set[14]
     dt = 2.0 * step[0]
@@ -439,12 +442,11 @@ def solves(whole_set, whole_c, whole_low, whole_high, whole_said, whole_unit, wh
     whole_set[15] = worst
     for motor in range(__N__):
         f = 6 + motor
-        held = load[f] + drag[motor] * v[f]
+        held = load[f] + drag[motor] * v[f] + said[motor]
         asked = min(max(whole_r[f], whole_low[f]), whole_high[f]) / whole_said[f] + held
         effort[motor] = asked if whole_set[0] > 0.5 else 0.0
         whole_pull[motor] = asked
-        spring = stiffness[motor] * (setpoint[motor] - q[motor]) - damping[motor] * v[f]
-        known[motor] = asked - spring if whole_set[0] > 0.5 else known[motor]
+        known[motor] = asked - said[motor] if whole_set[0] > 0.5 else known[motor]
     whole_set[14] = 0.0
     return whole_set, whole_x, whole_r, whole_y, whole_z, whole_pull, effort, known
 '''
