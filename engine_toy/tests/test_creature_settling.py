@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from creature import anybody, law, live, resonance, window
+from creature import anybody, counterweight, law, live, resonance, window
 
 STOCK = {file.stem: (group, file) for _, group, file in window.stock()}
 
@@ -94,6 +94,38 @@ def test_the_rock_a_shove_leaves_dies_sooner(herd):
         return np.flatnonzero(speed > .02)[-1]/240
     ways = np.arange(6)*np.pi/3+.2
     assert np.mean([calm(True, w) for w in ways]) < .85*np.mean([calm(False, w) for w in ways])
+
+
+def test_free_limbs_swing_when_the_weight_hangs_over_the_edge(herd):
+    def shoved(swing, hard):
+        one = live.Live(herd, (herd[2].body, herd[2].scale))
+        one.swing.on, out = swing, 0.
+        for i in range(640):
+            if i == 120:
+                one.shove(0., hard)
+            one.tick()
+            out = max(out, np.abs(one.swing.state["away"]).max())
+        return one, out
+    quiet, out = shoved(True, 0.)
+    assert out == 0. and not quiet.swing.torque.any()                  # standing, it asks nothing
+    one, out = shoved(True, .55)
+    assert out > .5 and one.spans["turn"][4] > .9                      # it swung, stood,
+    assert np.abs(one.swing.state["away"]).max() < .3*out              # and brings its limbs back
+    legs = one.swing.k["catches"][0] > 0
+    assert legs.any() and np.abs(one.swing.state["away"][0][legs]).max() < 1e-6          # never with what it stands on
+
+
+def test_a_part_turning_has_its_own_moment(herd):
+    """What the law is told of every part's spin is the simulation's own: with it, the joints' inertia is the whole one."""
+    one = live.Live(herd, (herd[0].body, herd[0].scale))
+    for _ in range(4):
+        one.tick()
+    one.swing.see()
+    s, k, f = one.spans, one.swing.k, herd.extents["F"]
+    matrix = s["matrix"].reshape(f, f)
+    line = s["wv"].reshape(f, -1) @ s["jv"].reshape(f, -1).T
+    np.testing.assert_allclose(np.triu(line+k["part_turn"] @ k["part_spin"].T), np.triu(matrix), atol=1e-9)
+    assert np.abs(k["part_turn"] @ k["part_spin"].T).max() > .1        # and it is not small
 
 
 def test_no_joint_is_asked_for_more_than_its_share(herd):

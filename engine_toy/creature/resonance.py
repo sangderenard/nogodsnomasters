@@ -15,6 +15,8 @@ the joints between its node and the hips. The trained reflex learned with it and
 from __future__ import annotations
 
 import math
+import tempfile
+from pathlib import Path
 
 import numpy as np
 
@@ -206,6 +208,33 @@ def _solved(a, b, eye, ones, rounds):
     return x
 
 
+def planted(side, six, ones_6, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load):
+    """How far every node goes for a turn of each joint, axis x arm: with the loaded feet staying put, the same with the
+    hips held instead, and for a move or turn of the hips, each as three tables (x, y, z) of node by joint; and how the hips
+    follow."""
+    u = [(axes @ side[:, i:i+1]).transpose(0, 1) for i in range(3)]
+    p = [(pins_at @ side[:, i:i+1]).transpose(0, 1) for i in range(3)]
+
+    def levers(at, held):
+        x, y, z = [at @ side[:, i:i+1] for i in range(3)]
+        x, y, z = x-p[0], y-p[1], z-p[2]
+        return (u[1]*z-u[2]*y)*held, (u[2]*x-u[0]*z)*held, (u[0]*y-u[1]*x)*held
+
+    def base(at):
+        x, y, z = [(at-root) @ side[:, i:i+1] for i in range(3)]
+        e, one = [six[i:i+1] for i in range(6)], 0.*x+1.
+        return one @ e[0]+z @ e[4]-y @ e[5], one @ e[1]-z @ e[3]+x @ e[5], one @ e[2]+y @ e[3]-x @ e[4]
+
+    feet, under = levers(spots, spot_carries), base(spots)
+    stuck = 1e-6*six
+    asked = 0.
+    for b, j in zip(under, feet):
+        stuck, asked = stuck+b.transpose(0, 1) @ (load*b), asked+b.transpose(0, 1) @ (load*j)
+    follow = _solved(stuck, -1.*asked, six, ones_6, BASE_ROUNDS)                      # how the hips give way so the feet do not
+    hung, carried = levers(nodes_at, carries), base(nodes_at)
+    return [j+b @ follow for j, b in zip(hung, carried)], hung, carried, follow
+
+
 def settling(hist, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load, mass, rotor, stiffness, damping, most, ones_n, ones_6, **k):
     """The torque every joint owes the shake (1, pins).
 
@@ -214,27 +243,7 @@ def settling(hist, axes, pins_at, nodes_at, spots, root, carries, spot_carries, 
     feet staying put, say what must be driving them: inertia, damping and the drives' own springs together. What is
     already pushed on purpose is taken out. What is left, if it was the same LAG samples ago, is answered.
     """
-    # how far every node, and every foothold, goes for a turn of each joint: axis x arm
-    u = [(axes @ k["side"][:, i:i+1]).transpose(0, 1) for i in range(3)]
-    p = [(pins_at @ k["side"][:, i:i+1]).transpose(0, 1) for i in range(3)]
-
-    def levers(at, held):
-        x, y, z = [at @ k["side"][:, i:i+1] for i in range(3)]
-        x, y, z = x-p[0], y-p[1], z-p[2]
-        return (u[1]*z-u[2]*y)*held, (u[2]*x-u[0]*z)*held, (u[0]*y-u[1]*x)*held
-
-    def base(at):
-        x, y, z = [(at-root) @ k["side"][:, i:i+1] for i in range(3)]
-        e, one = [k["six"][i:i+1] for i in range(6)], 0.*x+1.
-        return one @ e[0]+z @ e[4]-y @ e[5], one @ e[1]-z @ e[3]+x @ e[5], one @ e[2]+y @ e[3]-x @ e[4]
-
-    feet, under = levers(spots, spot_carries), base(spots)
-    stuck = 1e-6*k["six"]
-    asked = 0.
-    for b, j in zip(under, feet):
-        stuck, asked = stuck+b.transpose(0, 1) @ (load*b), asked+b.transpose(0, 1) @ (load*j)
-    follow = _solved(stuck, -1.*asked, k["six"], ones_6, BASE_ROUNDS)                 # how the hips give way so the feet do not
-    reach = [j+b @ follow for j, b in zip(levers(nodes_at, carries), base(nodes_at))]
+    reach, _, _, _ = planted(k["side"], k["six"], ones_6, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load)
     pulls = [j.transpose(0, 1) for j in reach]
     inertia = 0.
     for j, pull in zip(reach, pulls):
@@ -332,32 +341,35 @@ class _Plain(np.ndarray):
     transpose = lambda x, a, b: np.swapaxes(x, a, b)
 
 
-_chips = {}
+_chips, _chips_at = {}, None
 
 
-def network(shapes):
+def network(said, shapes):
     law.turing()
     from learning_chips import Network, Port
-    return Network("creature_settling", settling, tuple(Port(n, s, n == "hist") for n, s in shapes.items()))
+    return Network(f"creature_{said.__name__}", said, tuple(Port(n, s, n in ("hist", "away")) for n, s in shapes.items()))
 
 
-def chip(fixed, now):
-    """The law as one native chip, for bodies of this many nodes, pins and footholds; `now` is one body standing."""
+def chip(fixed, now, said=None, vary=None):
+    """A law as one native chip, for bodies of this many nodes, pins and footholds; `now` is one body standing, and
+    `vary(random numbers, what it is given)` makes the bodies it is held to the NumPy law on."""
     from learning_chips import assemble_forward
 
-    from .reflex import chips_directory
+    global _chips_at
+    _chips_at = _chips_at or tempfile.TemporaryDirectory(prefix="creature-chips-")     # built anew by every program, so no two may share a place
+    said, vary = said or settling, vary or (lambda r, given: {"hist": 1e-3*r.normal(size=given["hist"].shape)})
     r = np.random.default_rng(0)
 
     def case():
         load = r.random(now["load"].shape)*(now["load"] > 0)
-        given = {**fixed, **now, "hist": 1e-3*r.normal(size=now["hist"].shape), "load": load/load.sum()}
-        return {n: np.ascontiguousarray(v, float) for n, v in given.items()}
+        given = {**fixed, **now, "load": load/load.sum()}
+        return {n: np.ascontiguousarray(v, float) for n, v in {**given, **vary(r, given)}.items()}
 
     cases = [case(), case()]
     shapes = {n: v.shape for n, v in cases[0].items()}
-    key = tuple(shapes.items())
+    key = (said.__name__, *shapes.items())
     if key not in _chips:
-        _chips[key] = assemble_forward(network(shapes), cases, chips_directory()).native
+        _chips[key] = assemble_forward(network(said, shapes), cases, Path(_chips_at.name)).native
     return _chips[key]
 
 

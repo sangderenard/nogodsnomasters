@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import dynamics, law, native, righting, resonance
+from . import dynamics, law, native, righting, counterweight, resonance
 
 FEEL = '''
 def feel(body, com, mass, contact, contact_at, contact_radius, frame, pivot, turn, hips, contact_n, role, trunk, goal_share, stance, sense, spots, coms):
@@ -457,6 +457,53 @@ class Calm:
         s["sway"] += self.torque/s["stiffness"]
 
 
+class Swing:
+    """What turns a creature back when the ground cannot (counterweight.swinging), on the same spans: one chip for all."""
+
+    def __init__(self, one, e, hz, *, tensors="compiled"):
+        self.s, self.on, self.calm = one.spans, True, one.calm
+        s, n, m, p = one.spans, e["N"], e["M"], e["P"]
+        self.torque, self.state = np.zeros(n), {"away": np.zeros((1, n)), "going": np.zeros((1, n))}
+        row = lambda name: s[name][None]
+        shared = {name: self.calm.k[name] for name in ("axes", "pins_at", "spots", "root", "carries", "spot_carries", "load", "mass", "rotor", "stiffness", "damping")}
+        self.k = {**counterweight.tables(n, m), **shared, **self.state, "catches": ((s["every_role"] @ s["every_carries"].reshape(e["A"], -1)[:, 6:]) > 0)[None].astype(float), "peak": row("peak"), "quick": row("top_speed"), "step": np.full((1, 1), 1/hz), "nodes_at": np.zeros((m, 3)),
+                  "near": np.ones((p, 1)), "goal": np.zeros((1, 2)), "low": np.zeros((1, n)), "high": np.zeros((1, n)), "part_turn": np.zeros((6+n, 3*m)), "part_spin": np.zeros((6+n, 3*m)), "hips": np.zeros((1, 6)), "rates": np.zeros((1, n))}
+        room = lambda: counterweight.ROOM*np.stack([np.minimum(s["lower"]-s["target"], 0.), np.maximum(s["upper"]-s["target"], 0.)])
+        self.look = lambda: {**self.calm.look(), "nodes_at": s["coms"].reshape(m, 3), "near": s["pushes"].reshape(p, 2)[:, 1:], "goal": s["sense"][None, 39:41],
+                             "low": room()[:1], "high": room()[1:], "part_turn": s["jw"].reshape(6+n, -1), "part_spin": s["ww"].reshape(6+n, -1), "hips": s["v"][None, :6], "rates": s["v"][None, 6:6+n]}
+        self.see()
+        self.k["near"][:], self.k["load"][:] = 1., 1/p
+        self.k = {name: np.ascontiguousarray(v, float) for name, v in self.k.items()}
+        self.state = {name: self.k[name] for name in self.state}
+        if tensors != "compiled":
+            self.run = lambda: counterweight.eager(**self.k)
+            return
+        from src.compiler.ssa_llvm_backend import prepare_artifact_execution
+        made = resonance.chip(self.k, {"load": self.k["load"]}, counterweight.swinging, counterweight.vary)
+        run, out = prepare_artifact_execution(made.artifact, {i: self.k[name] for name, i in made.input_value_ids.items()}), made.output_value_ids[0]
+        self.run = lambda: run.run().buffers[out]
+
+    def see(self):
+        for name, value in self.look().items():
+            self.k[name][:] = value
+
+    def watch(self):
+        """After the controller has spoken: add what swings its free limbs, and note how far they are out."""
+        s, sense = self.s, self.s["sense"]
+        self.torque = 0.*self.torque
+        moved = abs(sense[[12, 14]]).max() > counterweight.STILL or abs(sense[[15, 16]]-sense[[39, 40]]).max() > counterweight.STILL
+        if not (self.on and sense[34]) or not (moved or abs(self.state["away"]).max() > counterweight.HOME):
+            for value in self.state.values():
+                value *= .9
+            return
+        self.see()
+        self.k["load"] /= max(self.k["load"].sum(), 1.)
+        self.torque, away, going = np.asarray(self.run()).reshape(3, -1).copy()
+        self.state["away"][:], self.state["going"][:] = away, going
+        self.calm.known = self.calm.known+self.torque                   # the shake it leaves is not a tremor
+        s["sway"] += self.torque/s["stiffness"]
+
+
 class Live:
     """One creature of a herd, standing."""
 
@@ -467,6 +514,7 @@ class Live:
         body, self.ticks, self.shaking = self.body, 0, 0.               # shaking: what its drives do that it does not know of (rad)
         self.spans, self.last, self.carrier = laid(body, herd.extents)
         self.calm = Calm(self, herd.extents, dynamics.CONTROL_HZ)
+        self.swing = Swing(self, herd.extents, dynamics.CONTROL_HZ)
         self.runs = {}
         for kernel, (ids, artifact) in herd.kernels.items():
             feeds = {ids[name]: self.spans[name] for name in native.parameters(native.source(kernel, herd.extents)) if ids[name] in artifact.buffer_order}
@@ -483,6 +531,7 @@ class Live:
                 continue
             if kernel == "masses" and not self.ticks % 2:
                 self.calm.watch()
+                self.swing.watch()
             if kernel == "drives":
                 s["want"][:] = s["setpoint"]+s["sway"]+self.shaking
             self.runs[kernel].run()

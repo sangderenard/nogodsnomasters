@@ -142,4 +142,18 @@ All are drawn about as big as each other, and solved with the centre of mass 1 m
    steadily somewhere: each node's momentum is found and stopped through the same levers;
 5. put on every joint by its lever arm, each within a quarter of its strength, and what one is short of goes to the others.
 
+## Counterweights
+
+`counterweight.swinging` is a second chip, for when the ground alone cannot turn the weight back:
+
+1. where the weight is heading is x = place + speed/w, with w = sqrt(g/h). It comes back as fast as it can without rocking
+   past when the ground's push and the body's turning act together at 2x, so there is no strength to tune;
+2. the ground pushes only inside the footprint; what of x hangs over its edge is owed by what is free to swing: head, trunk,
+   arms, tail. Never a leg, which is there to catch, and nothing that bears weight;
+3. of all swings that pay it, the one that takes least motion energy, with every part's own moment of inertia counted;
+4. then the limbs come home. Past what limbs can pay for they come home at once, and the rest is a step's to do.
+
+It does not save falls by itself. Of 480 shoves (six animals, eight ways, 0.3 to 1.2 m/s) 269 are stood with it and 269
+without. By the finer edge, before the last two rules, the person held 0.48 m/s with it and 0.455 without.
+
 The trained reflex learned beside the older `Canceller` and keeps it.
