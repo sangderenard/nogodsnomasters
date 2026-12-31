@@ -66,7 +66,7 @@ def test_a_house_guest_stands_and_is_shoved(tmp_path):
     assert set(nodes) == {b[0] for b in fox.rig.bones} and all(abs(np.linalg.norm(q)-1) < 1e-9 for _, q in nodes.values())
 
 
-@pytest.mark.skipif(any(native._load(k, live.extents()) is None for k in live.ORDER), reason="needs its kernels built: live.Herd([])")
+@pytest.mark.skipif(any(native._load(k.split(":")[0], live.extents()) is None for k in live.ORDER), reason="needs its kernels built: live.Herd([])")
 def test_the_compiled_step_is_dynamics(tmp_path):
     subprocess.run([sys.executable, Path(toys.__file__).parents[1]/"guest_avatars/build.py", tmp_path], check=True)
     body = toys.load(tmp_path/"hare.glb")

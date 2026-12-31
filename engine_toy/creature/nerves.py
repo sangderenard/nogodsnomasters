@@ -133,10 +133,10 @@ def small(v):
     return np.arcsinh(v)
 
 
-def feel(rows, i, limits, like, before):
+def feel(rows, i, limits, like, before, kind="f4"):
     """What every node feels at rows `i` of a recording: (len(i), NODES, FEATURES). `before(i, k)`: the row k samples earlier in its run."""
     n, a, b = len(limits), before(i, 1), before(i, 2)
-    x = np.zeros((len(i), NODES, FEATURES), "f4")
+    x = np.zeros((len(i), NODES, FEATURES), kind)
     q, r = rows["joints"][i], rows["rates"]
     x[:, 1:n+1, :len(JOINT)] = np.concatenate([np.stack([
         q, q-limits[:, 0], limits[:, 1]-q, small(r[i]), small(r[a]), small(r[b]), rows["felt"][i], rows["felt"][a], small(rows["effort"][a]), small(rows["feet"][i, 1:])], -1),
@@ -277,6 +277,15 @@ class Trainer:
         return {name: self.state[name].copy() for name in self.names}
 
 
+def known(name):
+    """The best balancing network a creature has learned, or None. `name`: its file's, with `house-` before a House guest's."""
+    for kind in ("winners", "nerves"):
+        file = Path(__file__).resolve().parent/"weights/balancing"/f"{name}-{kind}.npz"
+        if file.is_file():
+            return dict(np.load(file))
+    return None
+
+
 class Mind:
     """The network at work in one creature: it feels every EVERY ticks, and its word on each drive stands until it feels again.
 
@@ -295,6 +304,12 @@ class Mind:
         self.share = one.spans["peak"]/one.spans["stiffness"]
         self.was, self.rows, self.effort, self.asked = [], [], np.zeros(len(self.share)), None
         self.swap(weights)
+
+    @staticmethod
+    def chip():
+        if Mind._chip is None:
+            Mind._chip = build(1, learns=False)
+        return Mind._chip
 
     def swap(self, weights):
         self.weights = {k: np.asarray(v, float) for k, v in weights.items() if not k.startswith("scale_")}
@@ -315,9 +330,11 @@ class Mind:
         row["feet"], row["pain"] = row["feet"][:n+1], row["pain"][:n+1]
         self.rows = [*(self.rows or [row, row])[-2:], row]
         rows = {k: np.stack([x[k] for x in self.rows]) for k in row}
-        x = self.lessons.normal(feel(rows, np.array([2]), self.limits, self.like, lambda i, k: i-k), n)
+        x = self.lessons.normal(feel(rows, np.array([2]), self.limits, self.like, lambda i, k: i-k, "f8"), n)
         joint, brain = self.lessons.masks(self, 1)
-        out = self.think(packed({"x": x, "joint": joint, "brain": brain, **dict(zip(("near", "up", "down"), self.wire))}))
+        feeds = packed({"x": x, "joint": joint, "brain": brain, **dict(zip(("near", "up", "down"), self.wire))})
+        self.x = feeds["x"]
+        out = self.think(feeds)
         s = self.lessons.scale
         self.asked = np.where(np.arange(NODES)[:, None] == 0, out*s["brain"]/HEEDED, out*s["joint"])
         self.effort[:n] = np.sinh(self.asked[1:n+1, ASKED_JOINT.index("effort")])*self.share[:n]
@@ -325,8 +342,6 @@ class Mind:
     def think(self, feeds):
         if self.tensors != "compiled":
             return plain(self.weights, feeds)
-        if Mind._chip is None:
-            Mind._chip = build(1, learns=False)
         from learning_chips import _feeds, _run
-        chip = Mind._chip
+        chip = self.chip()
         return _run(chip.native.artifact, _feeds(chip.native, {**feeds, **self.weights}))[chip.native.output_value_ids[0]]

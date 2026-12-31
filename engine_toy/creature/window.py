@@ -14,6 +14,7 @@ compiled step (`live`) with the compiled settling law (`resonance`) on every cor
                                                                                B       brace the core and crouch a little at any trouble
                                                                                G       take a step when the weight is falling
                                                                                I       let the resting pose go while the ears feel trouble
+                                                                               N       let the network drive, for the creatures that have one
                                                                                E P O   show what the eyes see, what hurts, a robot's power cord
 """
 from __future__ import annotations
@@ -27,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import anybody, aware, live, resonance, toys
+from . import anybody, aware, live, nerves, resonance, toys
 
 STOCK = Path(__file__).with_name("stock")
 NINE = "person dog cat horse hen elephant frog lizard theropod".split()
@@ -166,6 +167,7 @@ class Window:
         self.pool = ThreadPoolExecutor(self.workers)
         self.cast, self.group, self.strength = [], 0, .4
         self.lets, self.sees, self.hurts, self.cord = False, False, False, False
+        self.minds = False
         self.steps, self.ease, self.brace, self.settle, self.swing, self.tremor, self.forces, self.paused = False, False, False, True, True, "off", False, False
         self.yaw, self.pitch, self.near, self.pace, self.held = .3, .26, 1., 1., None
         self.say("Compiling the creatures. The first start takes a few minutes.")
@@ -180,7 +182,8 @@ class Window:
         self.say("Compiling the creatures. The first start takes a few minutes.")
         self.herd = live.Herd(bodies)
         self.cast = [Standing(name, group, motion) for (name, group, _), motion in zip(chosen, self.herd)]
-        for x in self.cast:
+        for x, (_, group, file) in zip(self.cast, chosen):
+            x.weights = nerves.known(("house-" if group == 2 else "")+file.stem)
             x.lines = self.c.buffer(x.vertices.tobytes())
             x.drawn = self.c.vertex_array(self.body, [(x.lines, "3f 3f 3f 4f 4f", "at", "normal", "ink", "bones", "shares")], self.c.buffer(x.faces.tobytes()))
         self.show(min(x.group for x in self.cast))
@@ -218,6 +221,10 @@ class Window:
     def advance(self, seconds):
         """Every creature on show, this much further, on all the cores."""
         for x in self.here:
+            if self.minds and x.live.mind is None and x.weights is not None:
+                x.live.mind = nerves.Mind(x.live, x.weights)
+            elif not self.minds:
+                x.live.mind = None
             x.live.calm.on, x.live.swing.on, x.live.ease.strength = self.settle, self.swing, .6*self.ease
             x.live.stepping.strength = 1.*self.steps
             x.live.spans["adrift"][0] = aware.LETS*self.lets
@@ -319,7 +326,7 @@ class Window:
             top = self.hips(self.held[0])
             self.arrow(page, top, top+self.held[1], (255, 220, 110), 5)
         on = lambda flag: "on" if flag else "off"
-        top = [f"Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Bracing {on(self.brace)} (B)    Stepping {on(self.steps)} (G)    Pose indifference {on(self.lets)} (I)    Tremor {self.tremor} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f}  [ ]",
+        top = [f"Network drives {on(self.minds)} (N)    Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Bracing {on(self.brace)} (B)    Stepping {on(self.steps)} (G)    Pose indifference {on(self.lets)} (I)    Tremor {self.tremor} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f}  [ ]",
                "Drag from a creature to shove it. R stands them up. 1 animals, 2 relatives, 3 House, 4 mechs, 5 insects, 6 all."]
         for i, words in enumerate(top):
             page.blit(self.small.render(words, True, (205, 225, 220)), (16, 14+22*i))
@@ -391,7 +398,7 @@ class Window:
         if e.type == pg.KEYDOWN:
             if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5, pg.K_6, pg.K_7) and (e.key == pg.K_7 or any(x.group == e.key-pg.K_1 for x in self.cast)):
                 self.show(e.key-pg.K_1)
-            for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_b, "brace"), (pg.K_g, "steps"), (pg.K_i, "lets"), (pg.K_e, "sees"), (pg.K_p, "hurts"), (pg.K_o, "cord"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
+            for key, name in ((pg.K_n, "minds"), (pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_b, "brace"), (pg.K_g, "steps"), (pg.K_i, "lets"), (pg.K_e, "sees"), (pg.K_p, "hurts"), (pg.K_o, "cord"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
                 if e.key == key:
                     setattr(self, name, not getattr(self, name))
             if e.key == pg.K_t:

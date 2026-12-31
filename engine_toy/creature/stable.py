@@ -76,12 +76,16 @@ def kept(name):
 
 def shove_page(folder):
     """The shove page of everything that comes with the house, built once for as long as the code stays the same."""
-    from . import anybody, live, taxonomy, toys, window
+    from . import anybody, live, nerves, taxonomy, toys, window
     page = Path(folder)/f"shove-{_code()}.html"
     if not page.is_file():
         print("building the shove page: a few minutes, once", flush=True)
         stock = [x for g in (4, 3, 0, 1, 2) for x in window.stock() if x[1] == g]
         herd = live.Herd([(toys if g == 2 else anybody).load(f) for _, g, f in stock])
+        for one, (_, g, f) in zip(herd, stock):
+            weights = nerves.known(("house-" if g == 2 else "")+f.stem)
+            if weights:
+                one.learn(weights)
         page.write_text(herd.page([n.replace(" (mech)", "") if g in (2, 3, 4) else taxonomy.at(n) for n, g, _ in stock]), encoding="utf-8")
     return page.read_text(encoding="utf-8")
 
