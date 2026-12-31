@@ -246,12 +246,15 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                     engine_finishes[material] = {"pbr": finish.pbr_record(), "phong": finish.phong_record()}
                 placements.append([first, count, material, identity, part.frame.tolist(), part.translation.tolist(),
                                    body.get("phong_segment", -1), 0, None, None, False, scope, [], None, identity, bridge])
-        for identity, vertices, normals, at, bridge in (mesh for room in rooms for mesh in room.meshes()):
+        for identity, vertices, normals, at, bridge, *finish in (mesh for room in rooms for mesh in room.meshes()):
             count = int(np.size(vertices))
             np.asarray(vertices, dtype="<f4").tofile(geometry)
             np.asarray(normals, dtype="<f4").tofile(geometry)
             material = entry(bridge)["studio"]
             materials.setdefault(bridge, {**profile(bridge), "studio": material})
+            if finish:                                                          # a look of its own, over what it is made of
+                material = f"engine_sim_{finish[0].name}"
+                engine_finishes[material] = {"pbr": finish[0].pbr_record(), "phong": finish[0].phong_record()}
             placements.append([offset, count, material, identity, np.eye(3).tolist(), np.asarray(at, float).tolist(),
                                -1, 0, None, None, False, identity.split("/")[1], [], None, identity, bridge])
             offset += 2 * count
