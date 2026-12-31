@@ -129,6 +129,12 @@ All are drawn about as big as each other, and solved with the centre of mass 1 m
 
 `stock/animals` came from the creature maker, `stock/house` are the House's own guests.
 
+## Machines
+
+`machines.py` builds walking machines from rows: what a part hangs from, its joint, its weight, its stops and its blocks. They are at
+their real size (Heron 30 t and 7.4 m, Bastion 80 t and 11.9 m), and `extras["mass"]` in the file holds each part to its weight.
+`machines.write("heron", "heron.glb")`; the built files are in `stock/machines`.
+
 ## Settling vibration
 
 `resonance.settling` is one AbstractTensor law, compiled by Turing into one chip that serves every body:

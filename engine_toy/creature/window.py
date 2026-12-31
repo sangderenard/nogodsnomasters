@@ -4,8 +4,8 @@ compiled step (`live`) with the compiled settling law (`resonance`) on every cor
     pip install pygame moderngl        # and Turing's own requirements, with clang on the path
     python -m creature.window          # in engine_toy; the first start compiles, later ones do not
 
-    drag from a creature   shove it that way, harder the longer the drag       1 2 3   animals, their relatives, the House's guests
-    click it               shove it away from you at the strength shown        4       all of them
+    drag from a creature   shove it that way, harder the longer the drag       1 2 3 4 animals, relatives, House guests, mechs
+    click it               shove it away from you at the strength shown        5       all of them
     [ ]                    strength                                            T       a 9 Hz tremor in every joint
     right drag, wheel      look around, come closer                            V       settle vibration, on or off
     R, space, Esc          stand them up, pause, leave                         F       the force each node needs, drawn
@@ -26,6 +26,7 @@ from . import anybody, live, resonance, toys
 
 STOCK = Path(__file__).with_name("stock")
 NINE = "person dog cat horse hen elephant frog lizard theropod".split()
+ALL = 4                                                          # the key after the last group's shows them together
 TREMOR = .012                                                    # rad, the drives' own shake that T turns on
 
 BODY_V = """#version 330
@@ -60,8 +61,10 @@ def stock():
     """(name, group, file) of every creature that comes with the window."""
     animals = sorted((STOCK/"animals").glob("*.glb"), key=lambda f: (NINE.index(f.stem) if f.stem in NINE else 99, f.stem))
     house = [STOCK/"house"/f"{kind}.glb" for kind in toys.KIN]
+    machines = sorted((STOCK/"machines").glob("*.glb"))
     return ([(f.stem.replace("-", " ").capitalize(), 0 if f.stem in NINE else 1, f) for f in animals]
-            + [("House "+("person" if f.stem == "member" else f.stem.replace("-", " ")), 2, f) for f in house])
+            + [("House "+("person" if f.stem == "member" else f.stem.replace("-", " ")), 2, f) for f in house]
+            + [(f.stem.capitalize()+" (mech)", 3, f) for f in machines])
 
 
 class Standing:
@@ -173,7 +176,7 @@ class Window:
 
     def show(self, group):
         self.group = group
-        here = self.here = [x for x in self.cast if group == 3 or x.group == group]
+        here = self.here = [x for x in self.cast if group == ALL or x.group == group]
         if not here:
             return
         lines, room = [[]], 1. if len(here) < 4 else 1.7/math.sqrt(len(here))          # rows of about equal length, each creature given its own width
@@ -274,7 +277,7 @@ class Window:
             self.arrow(page, top, top+self.held[1], (255, 220, 110), 5)
         on = lambda flag: "on" if flag else "off"
         top = [f"Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tremor {on(self.tremor)} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f} m/s  [ ]",
-               "Drag from a creature to shove it. R stands them up. 1 animals, 2 relatives, 3 House, 4 all."]
+               "Drag from a creature to shove it. R stands them up. 1 animals, 2 relatives, 3 House, 4 mechs, 5 all."]
         for i, words in enumerate(top):
             page.blit(self.small.render(words, True, (205, 225, 220)), (16, 14+22*i))
         pace = "paused" if self.paused else f"{100*self.pace:.0f}% of real time"
@@ -343,7 +346,7 @@ class Window:
         if e.type == pg.QUIT or e.type == pg.KEYDOWN and e.key == pg.K_ESCAPE:
             return False
         if e.type == pg.KEYDOWN:
-            if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4) and (e.key == pg.K_4 or any(x.group == e.key-pg.K_1 for x in self.cast)):
+            if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5) and (e.key == pg.K_5 or any(x.group == e.key-pg.K_1 for x in self.cast)):
                 self.show(e.key-pg.K_1)
             for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_t, "tremor"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
                 if e.key == key:

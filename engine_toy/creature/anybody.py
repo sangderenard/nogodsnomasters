@@ -289,6 +289,9 @@ def measure(rig, made=None, volume=None):
     jointed = rig.extras.get("joints") or {}
     volume = volume or fill(rig, (made or Composition()).neighbourhood)
     mass, middle, tensor = weigh(volume, made)
+    for name, kg in (rig.extras.get("mass") or {}).items():            # a machine's parts have known weights: their shapes say the rest
+        i = names.index(name)
+        mass[i], tensor[i] = kg, tensor[i]*(kg/max(mass[i], 1e-12))
     middle[mass == 0] = heads[mass == 0]
     size = volume.owner.sum(0)*volume.each_m3
     total = mass.sum()
@@ -416,6 +419,8 @@ class Body:
                 p.unposed = None if p.unposed is None else p.unposed*scale
         if rig.folded is not None:
             rig.folded[:, :3, 3] *= scale
+        if "mass" in rig.extras:
+            rig.extras = {**rig.extras, "mass": {n: m*denser*scale**3 for n, m in rig.extras["mass"].items()}}
         stuff = {f: getattr(self.made, f)*denser for f in Composition.__dataclass_fields__ if f.endswith("kg_m3")}
         body = Body(rig, made=replace(self.made, skin_m=self.made.skin_m*scale, **stuff))
         had = {p.identity: a for p, a in zip(self.skeleton.pins, self.angles)}      # a part may be just light enough to lose its pins

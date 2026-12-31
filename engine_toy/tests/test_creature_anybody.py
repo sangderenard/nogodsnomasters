@@ -137,3 +137,18 @@ def test_a_person_read_as_a_stranger_is_still_a_person():
     assert body.stance()["feet"] == ["Foot.L", "Foot.R"] and s.bones[s.parts.head].name == "Head"
     assert [s.bones[i].name for i in s.parts.trunk] == ["Hips", "Spine", "Chest", "UpperChest"]
     assert 45 < s.masses.sum() < 75 and .53 < (body.center_of_mass()[1]-s.floor)/s.height < .60
+
+
+def test_a_machine_is_as_heavy_as_it_is_built_and_stands():
+    from pathlib import Path
+    from creature import machines
+    for name, tonnes, high in (("heron", 30., 7.4), ("bastion", 80., 11.9)):
+        body = anybody.load(Path(machines.__file__).with_name("stock")/"machines"/f"{name}.glb")
+        rows, s = machines.parts(name), body.skeleton
+        assert abs(s.masses.sum()/1e3-tonnes) < 1e-6 and abs(s.height-high) < .1
+        for i, bone in enumerate(s.bones):                      # every part its own weight, and a moment a solid of its size could have
+            assert abs(s.masses[i]-rows[bone.name][2]) < 1e-6*s.masses[i]
+            reach = np.ptp(np.concatenate([shape[0] for shape, _ in rows[bone.name][4]]), axis=0).max()
+            moments = np.linalg.eigvalsh(s.segment_inertia(i))
+            assert moments.min() > 0 and moments.max() < s.masses[i]*reach**2/2
+        assert body.stance()["margin"] > .5 and sorted(body.stance()["feet"]) == ["Foot.L", "Foot.R"]
