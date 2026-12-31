@@ -127,7 +127,7 @@ def settle(graph, *, floor_y=None, boxes=()):
         add("node", node, np.asarray(node["sweep_points_m"]) + node["reference_position"],
             float(node["sweep_radius_m"]))
 
-    paths, report = cable_bake.relax_together(routes, floor_y=floor_y, boxes=boxes)
+    paths, report = cable_bake.baked_together(routes, floor_y=floor_y, boxes=boxes)
     updated = {"node": {}, "edge": {}}
     for (kind, source), path in zip(skins, paths, strict=True):
         if kind == "node":

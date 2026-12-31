@@ -19,8 +19,7 @@ operations only, so it ports to the compiled engine; the seed route and the
 drawing below are still NumPy.
 
 The bake is long (thousands of evaluations) and deterministic: `baked(...)`
-keeps each result in BAKE_DIR keyed by every input, so a cable is relaxed
-once and then read back.
+and `baked_together(...)` keep each result in BAKE_DIR keyed by its inputs.
 
 `cable_mesh(points, radius, sides)` sweeps the jacket round the rested
 centreline with rotation-minimising frames, the reference drawing
@@ -41,6 +40,7 @@ import json
 import math
 import os
 from pathlib import Path
+from tempfile import mkstemp
 
 import numpy as np
 
@@ -796,21 +796,66 @@ def _key(**inputs):
     return hashlib.sha1(blob.encode()).hexdigest()[:20]
 
 
+def _baked(key, solve, *, coupled=False):
+    path = BAKE_DIR / f"{key}.npz"
+    try:
+        with np.load(path, allow_pickle=False) as archive:
+            points = archive["points"]
+            if coupled:
+                points = np.split(points, archive["splits"])
+            return points, json.loads(str(archive["report"]))
+    except FileNotFoundError:
+        pass
+
+    points, report = solve()
+    fields = {"points": points, "report": json.dumps(report)}
+    if coupled:
+        fields.update(points=np.concatenate(points), splits=np.cumsum([len(p) for p in points])[:-1])
+    BAKE_DIR.mkdir(parents=True, exist_ok=True)
+    fd, name = mkstemp(dir=BAKE_DIR, prefix=path.stem + ".", suffix=".tmp.npz")
+    pending = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as temporary:
+            np.savez_compressed(temporary, **fields)
+        try:
+            os.replace(pending, path)
+        except PermissionError:
+            if not path.is_file():  # Windows can deny replacement while another process reads this bake.
+                raise
+    finally:
+        pending.unlink(missing_ok=True)
+    return points, report
+
+
 def baked(a, a_dir, b, b_dir, length, *, cable="RG-58", floor_y=0.0, boxes=(), **kw):
     """`relax`, kept in BAKE_DIR by its inputs: the first call bakes, the
     rest read back. (points, report)."""
     key = _key(quality=quality(), a=a, a_dir=a_dir, b=b, b_dir=b_dir, length=length, cable=cable, floor_y=floor_y,
                boxes=[list(map(list, q)) for q in boxes], kw=kw)
-    path = BAKE_DIR / f"{key}.npz"
-    if path.exists():
-        with np.load(path, allow_pickle=False) as f:
-            return f["points"], json.loads(str(f["report"]))
-    points, report = relax(a, a_dir, b, b_dir, length, cable=cable, floor_y=floor_y, boxes=boxes, **kw)
-    BAKE_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.stem}.{os.getpid()}.tmp.npz")      # bakes may run side by side
-    np.savez_compressed(tmp, points=points, report=json.dumps(report))
-    os.replace(tmp, path)
-    return points, report
+    return _baked(key, lambda: relax(a, a_dir, b, b_dir, length, cable=cable, floor_y=floor_y, boxes=boxes, **kw))
+
+
+def baked_together(routes, *, floor_y=0.0, boxes=(), rounds=None, max_iter=None):
+    """Keep a coupled offline solve by its ordered routes and contact geometry."""
+    if not routes:
+        return [], {"cables": 0}
+    entries = []
+    for route in routes:
+        stock = route["stock"] if "stock" in route else CABLES[route["cable"]]
+        entry = {"points": np.asarray(route["points"], dtype=float).tolist(),
+                 "stock": {name: value.item() if isinstance(value, np.generic) else value
+                           for name, value in stock.items()}}
+        if "cable" in route:
+            entry["cable"] = route["cable"]
+        if "directions" in route:
+            entry["directions"] = np.asarray(route["directions"], dtype=float).tolist()
+        entry.update({name: float(route[name]) for name in ("radius", "length") if name in route})
+        entries.append(entry)
+    # List geometry reaches the bake key at full precision. Even a sub-micrometre move changes a clamp.
+    key = _key(kind="coupled", quality=quality(), routes=entries, floor_y=None if floor_y is None else float(floor_y),
+               boxes=np.asarray(boxes, dtype=float).reshape(-1, 2, 3).tolist(), rounds=rounds, max_iter=max_iter)
+    return _baked(key, lambda: relax_together(routes, floor_y=floor_y, boxes=boxes, rounds=rounds,
+                                             max_iter=max_iter), coupled=True)
 
 
 # ---------------------------------------------------------------------
