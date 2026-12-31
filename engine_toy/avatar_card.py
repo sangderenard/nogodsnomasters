@@ -43,13 +43,19 @@ def _person():
     return avatar_body.person()
 
 
+def _drone():
+    import avatar_drone
+
+    return avatar_drone.drone()
+
+
 def _pack(body):
     import avatar_pack
 
     return avatar_pack.wear(body)
 
 
-BODIES = {"human": _human, "person": _person}
+BODIES = {"human": _human, "person": _person, "drone": _drone}
 GEAR = {"": lambda body: body, "pack": _pack}
 
 
