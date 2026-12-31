@@ -166,6 +166,15 @@ All compiled with the step, so window and page run the same thing.
 - **Eyes** (`one.spans["seen"]`, `E`): six fixed random rays an eye, one brightness each.
 - **A power cord** (`one.cord = True`, `O`) at the base of the skull, for a robot. `python -m creature.aware dog.glb robot-dog.glb` puts one in a file.
 
+A foot that carries weight stiffens its leg and kicks off before it lifts (`kick`, `kicks`).
+
+## The stable (`stable.py`)
+
+`python -m creature.stable` serves the shove page and the maker on this machine; the maker's "Send to the stable" weighs a creature and
+keeps its `.glb` in `stock/stable/`. It is then on the shove page, in the window on key 6, and recorded with the others.
+`python -m creature.stable pack mine.glb` writes `mine.creature`, which "Add a creature" takes on any copy of the page. The roster turns
+each creature on and off; the fewer are out, the larger their windows.
+
 `python -m creature.record out/` writes what every creature senses, suffers and does through standing, shoves, falls, tremor and
 slackness, a file each, with the graph of its joints.
 

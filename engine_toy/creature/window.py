@@ -31,7 +31,7 @@ from . import anybody, aware, live, resonance, toys
 
 STOCK = Path(__file__).with_name("stock")
 NINE = "person dog cat horse hen elephant frog lizard theropod".split()
-ALL = 5                                                          # the key after the last group's shows them together
+ALL = 6                                                          # the key after the last group's shows them together
 LEVELS = "off", "normal", "tired", "severe"                       # what T goes through
 
 BODY_V = """#version 330
@@ -70,7 +70,8 @@ def stock():
     return ([(f.stem.replace("-", " ").capitalize(), 0 if f.stem in NINE else 1, f) for f in animals]
             + [("House "+("person" if f.stem == "member" else f.stem.replace("-", " ")), 2, f) for f in house]
             + [(f.stem.capitalize()+" (mech)", 3, f) for f in machines]
-            + [("Praying mantis" if f.stem == "mantis" else f.stem.capitalize(), 4, f) for f in insects])
+            + [("Praying mantis" if f.stem == "mantis" else f.stem.capitalize(), 4, f) for f in insects]
+            + [(f.stem.replace("-", " ").capitalize(), 5, f) for f in sorted((STOCK/"stable").glob("*.glb"))])
 
 
 class Standing:
@@ -386,7 +387,7 @@ class Window:
         if e.type == pg.QUIT or e.type == pg.KEYDOWN and e.key == pg.K_ESCAPE:
             return False
         if e.type == pg.KEYDOWN:
-            if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5, pg.K_6) and (e.key == pg.K_6 or any(x.group == e.key-pg.K_1 for x in self.cast)):
+            if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5, pg.K_6, pg.K_7) and (e.key == pg.K_7 or any(x.group == e.key-pg.K_1 for x in self.cast)):
                 self.show(e.key-pg.K_1)
             for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_b, "brace"), (pg.K_g, "steps"), (pg.K_i, "lets"), (pg.K_e, "sees"), (pg.K_p, "hurts"), (pg.K_o, "cord"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
                 if e.key == key:

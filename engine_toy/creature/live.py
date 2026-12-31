@@ -620,17 +620,25 @@ class Live:
         return turns, s["pivot"].reshape(-1, 3)[self.last]+np.einsum("bij,bj->bi", turns, heads-heads[self.carrier])
 
 
+def _few(a):
+    return [round(float(x), 12) for x in a]
+
+
 def _drawn(rig):
-    """A rig of rigid parts for the page: places in 1/32000 of its size, each part's bone and colour, and its faces."""
+    """A rig for the page: places in 1/32000 of its size, the bones and colour of each, its faces, and for a skin its weights."""
     import base64
     import zlib
     prims = [p for m in rig.meshes for p in m.primitives]
     size = float(max(np.abs(p.positions).max() for p in prims))
     first = np.cumsum([0]+[len(p.positions) for p in prims])
     text = lambda a, kind: base64.b64encode(zlib.compress(np.asarray(a, kind).tobytes(), 9)).decode()
+    ink = lambda p: np.rint(255*np.array(rig.materials[p.material]["pbrMetallicRoughness"].get("baseColorFactor", (.7, .7, .7, 1.))[:3])**(1/2.2))
+    weights = np.concatenate([p.weights for p in prims])
+    soft = {} if (weights[:, 0] > .999).all() else {"w": text(np.rint(255*weights), "u1")}
+    joints = np.concatenate([p.joints for p in prims])
     return {"size": size, "names": [b[0] for b in rig.bones], "p": text(np.concatenate([np.rint(p.positions/size*32000) for p in prims]), "<i2"),
-            "f": text(np.concatenate([p.faces+k for p, k in zip(prims, first)]), "<u2"), "j": text(np.concatenate([p.joints[:, 0] for p in prims]), "u1"),
-            "c": text(np.concatenate([np.tile(np.rint(255*np.array(rig.materials[p.material]["pbrMetallicRoughness"]["baseColorFactor"][:3])**(1/2.2)), (len(p.positions), 1)) for p in prims]), "u1")}
+            "f": text(np.concatenate([p.faces+k for p, k in zip(prims, first)]), "<u2" if first[-1] < 65536 else "<u4"), "wide": bool(first[-1] >= 65536),
+            "j": text(joints if soft else joints[:, 0], "u1"), "c": text(np.concatenate([np.tile(ink(p), (len(p.positions), 1)) for p in prims]), "u1"), **soft}
 
 
 class Herd(list):
@@ -670,13 +678,36 @@ class Herd(list):
         one = self[0]
         return {"settle": (one.calm.made, one.calm.k), "swing": (one.swing.made, one.swing.k), "needs": one.calm.needs()}
 
+    def _told(self, c, p):
+        """What a page is told of one creature, beside its numbers. `p`: its `taxonomy.Plan`, or its name and the file is drawn as it is."""
+        return {"ears": [int(c.ease.pin), *map(float, c.ease.ears.ravel())], "crouch": _few(c.crouch.found()), "radiates": _few(c.ease.radiates), "free": _few(c.tremor.free), "kg": float(c.body.skeleton.masses.sum()), **({"name": p, "drawn": _drawn(c.body.rig)} if isinstance(p, str) else {"name": p.name, "hide": list(map(float, p.hide)), "bones": p.page()["bones"]}),
+                "parts": {b.name: [int(c.last[i]), [round(float(x), 6) for x in c.body.skeleton.heads[c.carrier[i]]]] for i, b in enumerate(c.body.skeleton.bones)}}
+
+    def _fixed(self, chip, made):
+        return [n for n in made.input_value_ids if n not in WATCHED or (chip, n) == ("settle", "going")]     # the settling law has a constant of that name
+
+    def packed(self, which, name):
+        """One creature by itself, for a page that is already there: what `page` says of it, with all its own numbers."""
+        import base64
+        import zlib
+        c, pack = self[which], lambda tables: base64.b64encode(zlib.compress(np.concatenate([np.ravel(t).astype(float) for t in tables]).tobytes(), 9)).decode()
+        fresh = laid(c.body, self.extents)[0]
+        used = {n for k, (ids, artifact) in self.kernels.items() for n, i in ids.items() if i in artifact.buffer_order} | {"want", "setpoint", "sway", "stand"} | WATCHES
+        first = [n for n in fresh if n in used and fresh[n].any()]
+        chips = {}
+        for chip, (made, _) in self.chips().items():
+            k = {"settle": lambda: c.calm.k, "swing": lambda: c.swing.k, "needs": lambda: c.calm.needs()[1]}[chip]()
+            own = self._fixed(chip, made)
+            chips[chip] = {"own": own, "each": pack([k[n] for n in own])}
+        return {"kind": "creature-stable-v1", "creature": self._told(c, name), "first": first, "start": pack([fresh[n] for n in first]), "chips": chips}
+
     def _given(self, pack):
         """The chips' constants for a page: one table for what is alike in every creature, and each creature's own."""
         out = {}
         for chip, (made, _) in self.chips().items():
             given = [{"settle": lambda c: c.calm.k, "swing": lambda c: c.swing.k, "needs": lambda c: c.calm.needs()[1]}[chip](c) for c in self]
             places = {i: k for k, i in enumerate(map(int, made.artifact.buffer_order))}
-            fixed = [n for n in made.input_value_ids if n not in WATCHED or (chip, n) == ("settle", "going")]     # the settling law has a constant of that name
+            fixed = self._fixed(chip, made)
             same = [n for n in fixed if all(np.array_equal(g[n], given[0][n]) for g in given)]
             own = [n for n in fixed if n not in same]
             out[chip] = {"name": made.artifact.name, "sizes": [int(np.prod(shape or (1,))) for shape in made.artifact.buffer_shapes], "out": places[int(made.output_value_ids[0])],
@@ -700,13 +731,11 @@ class Herd(list):
         pack = lambda tables: text(zlib.compress(np.concatenate([np.ravel(t).astype(float) for t in tables] or [np.zeros(0)]).tobytes(), 9))
         used = {n for names in order.values() for n in names} | {"want", "setpoint", "sway", "stand"} | WATCHES
         first = [n for n in sizes if n in used and any(s[n].any() for s in fresh)]
-        heads, few = lambda c: c.body.skeleton.heads, lambda a: [round(float(x), 12) for x in a]
         said = {"sizes": {n: sizes[n] for n in sizes if n in used}, "kernels": order, "order": ORDER, "paired": PAIRED, "first": first, "wasm": text(self.wasm()), "chips": self._given(pack),
                 "room": {n: e[n] for n in "NMP"}, "rows": resonance.WINDOW+resonance.LAG+1, "networks": json.loads(Path(__file__).with_name("networks.json").read_text(encoding="utf-8"))["networks"], "eased": {"strength": .6, "push": tranquil.PUSH, "turn": tranquil.TURN, "settles": tranquil.SETTLES, "wakes": tranquil.WAKES, "hard": tranquil.HARD, "builds": tranquil.BUILDS, "leaks": tranquil.LEAKS, "slow": tranquil.SLOW, "down": crouch.DOWN, "up": crouch.UP},
                 "trembling": {"pull": self[0].tremor.pull, "size": self[0].tremor.size, "turn": self[0].tremor.turn, "rings": self[0].tremor.rings, "share": tremor.SHARE, "floor": tremor.FLOOR, "force": tremor.FORCE, "levels": tremor.LEVELS},
                 "lets": aware.LETS, "rays": aware.RAYS, "kinds": aware.KINDS, "far": counterweight.STILL, "near": counterweight.HOME, "roomy": counterweight.ROOM,
                 "start": text(zlib.compress(np.concatenate([s[n] for s in fresh for n in first]).tobytes(), 9)),
-                "creatures": [{"ears": [int(c.ease.pin), *map(float, c.ease.ears.ravel())], "crouch": few(c.crouch.found()), "radiates": few(c.ease.radiates), "free": few(c.tremor.free), "kg": float(c.body.skeleton.masses.sum()), **({"name": p, "drawn": _drawn(c.body.rig)} if isinstance(p, str) else {"name": p.name, "hide": list(map(float, p.hide)), "bones": p.page()["bones"]}),
-                               "parts": {b.name: [int(c.last[i]), [round(float(x), 6) for x in heads(c)[c.carrier[i]]]] for i, b in enumerate(c.body.skeleton.bones)}} for c, p in zip(self, plans)]}
+                "creatures": [self._told(c, p) for c, p in zip(self, plans)]}
         page = Path(__file__).with_name("live.html").read_text(encoding="utf-8")
         return page.replace("/*SOLVE*/", (HERE/"solve.js").read_text(encoding="utf-8")).replace("/*HERD*/", json.dumps(said, separators=(",", ":")))

@@ -10,9 +10,10 @@ is which way that centre is standing now; it wants straight up. The lever betwee
 Stepping. The weight on a fixed footing tips over like a stood-up pendulum: it is heading for x = place+speed/w, w = sqrt(g/height),
 and from a push point p it runs away as p+(x-p) e^(w t). A foot put at x stops it there. That is the mirror rule, the foot as far beyond
 the weight as the old one is behind it, with the speed counted too. It asks nothing else first: when the weight is heading past its feet
-a foot goes, the one that gets there most easily, and never across its own hip to the other side.
+a foot goes, the one that gets there most easily without landing short of it, and never across its own hip to the other side.
 
-The foot goes up, over and down along one smooth curve, still at both ends. As it comes down its leg stiffens from the foot to the hip
+A foot that carries weight stiffens its leg and kicks off first, down and out towards the tip, which throws the weight back at the others.
+Then it goes up, over and down along one smooth curve, still at both ends. As it comes down its leg stiffens from the foot to the hip
 (or the shoulder) and damps harder, and that fades once it stands.
 
 Pose indifference. `adrift` 1 is how little the creature minds its resting pose now: it rises at once when the ears feel trouble and is
@@ -40,6 +41,10 @@ import numpy as np
 AIR, LIFT, BEYOND, OWN, EDGE, REACH = .30, .07, .03, 2., .0, .62
 #: a landing: how many times stiffer the leg braces, how many times more it damps, and how long that fades (s for a weight 1 m up)
 FIRM, SOAK, HOLDS = 1., 2., .35
+#: which foot goes: how much landing short of where the weight is heading counts against it, and how much being far from there does
+MISS, NEAR = 6., 0.
+#: a foot that carries weight kicks off before it lifts: how hard, in the weight on it, and for how long (s for a weight 1 m up)
+KICK, KICKS = .6, .08
 #: the resting pose let go: how much, how fast at trouble, and how slowly it is taken up again once the ears are quiet
 LETS, GOES, RETURNS = .6, .05, .8
 AROUND = np.stack([np.cos(np.arange(24)*math.pi/12), np.sin(np.arange(24)*math.pi/12)])
@@ -94,7 +99,7 @@ def see(mass, trunk, coms, stance, frame, pivot, sense, height, eye_at, eye_way,
 '''
 
 FOOTING = '''
-def footing(foot_of, foot_many, foot_now, marks, every, every_at, every_radius, frame, pivot, picked, contact_n):
+def footing(foot_of, foot_many, foot_now, foot_load, marks, every, every_at, every_radius, frame, pivot, picked, contact_n):
     borne = 0.0
     for told in range(__P__):
         borne = borne + contact_n[told]
@@ -109,6 +114,12 @@ def footing(foot_of, foot_many, foot_now, marks, every, every_at, every_radius, 
         marks[this * 4 + 3] = 1.0 if contact_n[slot] > 0.02 * borne else marks[this * 4 + 3]
     for blank in range(__FEET__ * 4):
         foot_now[blank] = 0.0
+    for none in range(__FEET__):
+        foot_load[none] = 0.0
+    for told2 in range(__P__):
+        that = picked[told2]
+        whose = foot_of[that]
+        foot_load[whose] = foot_load[whose] + max(contact_n[told2], 0.0)
     for toe in range(__A__):
         f = foot_of[toe]
         foot_now[f * 4] = foot_now[f * 4] + marks[toe * 4] / foot_many[f]
@@ -116,7 +127,7 @@ def footing(foot_of, foot_many, foot_now, marks, every, every_at, every_radius, 
         foot_now[f * 4 + 2] = foot_now[f * 4 + 2] + marks[toe * 4 + 2] / foot_many[f]
         foot_now[f * 4 + 3] = max(foot_now[f * 4 + 3], marks[toe * 4 + 3])
     foot_now[3] = 0.0
-    return marks, foot_now
+    return marks, foot_now, foot_load
 '''
 
 PAST = '''
@@ -153,7 +164,7 @@ def goals(stride, foot_of, foot_k, foot_now, foot_rest, foot_goal, foot_side, le
     time = stride[2]
     for pick in range(__FEET__ - 1):
         one = pick + 1
-        air = foot_k[one * 8] * beat
+        air = foot_k[one * 12] * beat
         mine = flies if foot == one * 1.0 else 0.0
         left = max(air - mine * time, 0.0)
         near = 1000000000.0
@@ -172,9 +183,11 @@ def goals(stride, foot_of, foot_k, foot_now, foot_rest, foot_goal, foot_side, le
         ex = (hx - px) * grown
         ez = (hz - pz) * grown
         long = max((ex * ex + ez * ez) ** 0.5, 0.000000001)
-        more = 1.0 + foot_k[one * 8 + 2] * tall / long
+        more = 1.0 + foot_k[one * 12 + 2] * tall / long
         ex = px + ex * more
         ez = pz + ez * more
+        aimx = ex
+        aimz = ez
         root = leg_first[one]
         jx = free_pivot[root * 3] + vx * left
         jz = free_pivot[root * 3 + 2] + vz * left
@@ -191,14 +204,19 @@ def goals(stride, foot_of, foot_k, foot_now, foot_rest, foot_goal, foot_side, le
         foot_goal[one * 2 + 1] = ez
         tx = ex - foot_now[one * 4]
         tz = ez - foot_now[one * 4 + 2]
-        cost = foot_k[one * 8 + 3] * keep * wide + (tx * tx + tz * tz) ** 0.5
+        cost = foot_k[one * 12 + 3] * keep * wide + (tx * tx + tz * tz) ** 0.5
+        ax = aimx - ex
+        az = aimz - ez
+        bx = hx - foot_now[one * 4]
+        bz = hz - foot_now[one * 4 + 2]
+        cost = cost + foot_k[one * 12 + 8] * (ax * ax + az * az) ** 0.5 + foot_k[one * 12 + 9] * (bx * bx + bz * bz) ** 0.5
         cost = cost if near < 100000000.0 and leg_first[one] > 0.5 else 1000000.0
         foot_goal[__FEET__ * 2 + one] = cost
     return foot_goal
 '''
 
 PLAN = '''
-def plan(stride, foot_bone, foot_k, foot_now, foot_rest, foot_goal, foot_brace, leg_of, leg_first, frame, sense, q, target, setpoint, stand):
+def plan(stride, foot_bone, foot_k, foot_now, foot_load, foot_rest, foot_goal, foot_brace, leg_of, leg_first, frame, sense, q, target, setpoint, stand):
     tall = sense[47]
     beat = sense[48]
     dt = sense[17]
@@ -217,10 +235,21 @@ def plan(stride, foot_bone, foot_k, foot_now, foot_rest, foot_goal, foot_brace, 
         cost = foot_goal[__FEET__ * 2 + one]
         chosen = one * 1.0 if cost < best else chosen
         best = min(best, cost)
-        edge = min(edge, foot_k[one * 8 + 4]) if leg_first[one] > 0.5 else edge
+        edge = min(edge, foot_k[one * 12 + 4]) if leg_first[one] > 0.5 else edge
     goes = 1.0 if asked > 0.0 and flies < 0.5 and wait <= 0.0 and best < 100000.0 and past < 100000.0 and past >= edge * tall else 0.0
     foot = chosen if goes > 0.5 else foot
-    time = 0.0 if goes > 0.5 else time
+    borne = 0.000000000001
+    for sole in range(__FEET__ - 1):
+        borne = borne + foot_load[sole + 1]
+    load = foot_load[foot]
+    loaded = min(1.0, 2.0 * load / borne)
+    time = -foot_k[foot * 12 + 11] * beat * loaded if goes > 0.5 else time
+    tipx = foot_goal[foot * 2] - sense[15]
+    tipz = foot_goal[foot * 2 + 1] - sense[16]
+    tip = max((tipx * tipx + tipz * tipz) ** 0.5, 0.000000001)
+    stride[23] = 0.5 * foot_k[foot * 12 + 10] * load * tipx / tip if goes > 0.5 else stride[23]
+    stride[24] = -foot_k[foot * 12 + 10] * load if goes > 0.5 else stride[24]
+    stride[25] = 0.5 * foot_k[foot * 12 + 10] * load * tipz / tip if goes > 0.5 else stride[25]
     stride[4] = stride[4] + goes
     for corner in range(3):
         stride[5 + corner] = foot_now[foot * 4 + corner] if goes > 0.5 else stride[5 + corner]
@@ -232,7 +261,7 @@ def plan(stride, foot_bone, foot_k, foot_now, foot_rest, foot_goal, foot_brace, 
         foot_rest[rest] = others if goes > 0.5 else foot_rest[rest]
     flies = 1.0 if foot > 0.5 else 0.0
     time = time + flies * dt
-    whole = foot_k[foot * 8] * beat
+    whole = foot_k[foot * 12] * beat
     t = time / whole
     aims = 1.0 if flies > 0.5 and t < 0.75 else 0.0
     stride[8] = foot_goal[foot * 2] if aims > 0.5 else stride[8]
@@ -247,8 +276,8 @@ def plan(stride, foot_bone, foot_k, foot_now, foot_rest, foot_goal, foot_brace, 
         setpoint[pin] = q[pin] if stays > 0.5 else setpoint[pin]
         stand[pin] = q[pin] if stays > 0.5 else stand[pin]
     for leaf in range(__FEET__):
-        braces = 1.0 if flies > 0.5 and leaf * 1.0 == foot and t > 0.75 else 0.0
-        fades = max(1.0 - dt / (foot_k[leaf * 8 + 7] * beat), 0.0)
+        braces = 1.0 if flies > 0.5 and leaf * 1.0 == foot and (t > 0.75 or t < 0.0) else 0.0
+        fades = max(1.0 - dt / (foot_k[leaf * 12 + 7] * beat), 0.0)
         foot_brace[leaf] = max(braces, foot_brace[leaf] * fades)
     stride[1] = 0.0 if lands > 0.5 else foot
     stride[2] = time
@@ -266,7 +295,7 @@ def leg(stride, foot_bone, foot_k, foot_now, leg_of, leg_j, leg_a, frame, free_a
     foot = stride[1]
     flies = 1.0 if foot > 0.5 else 0.0
     share = 0.0
-    t = min(stride[19], 1.0)
+    t = min(max(stride[19], 0.0), 1.0)
     late = max(stride[19] - 1.0, 0.0)
     whole = max(stride[20], 0.000000001)
     still = 1.0 - t
@@ -274,7 +303,7 @@ def leg(stride, foot_bone, foot_k, foot_now, leg_of, leg_j, leg_a, frame, free_a
     rate = 30.0 * t * t * still * still / whole
     hump = 16.0 * t * t * still * still
     climb = 32.0 * t * still * (1.0 - 2.0 * t) / whole
-    rise = foot_k[foot * 8 + 1] * tall
+    rise = foot_k[foot * 12 + 1] * tall
     wayx = stride[8] - stride[5]
     wayy = stride[21] - stride[6]
     wayz = stride[9] - stride[7]
@@ -347,11 +376,14 @@ def carry(stride, leg_of, leg_j, leg_a, sense, q, lower, upper, setpoint, stiffn
         fast = min(max(fast, -most), most)
         goal = min(max(q[drive] + off, lower[drive]), upper[drive])
         moves = stride[0] if flies > 0.5 and leg_of[drive] == foot else 0.0
-        mine = moves * (goal - setpoint[drive] + damping[drive] / stiffness[drive] * fast - said[drive] / stiffness[drive])
+        kick = leg_j[drive * 6] * stride[23] + leg_j[drive * 6 + 1] * stride[24] + leg_j[drive * 6 + 2] * stride[25]
+        kicks = 1.0 if stride[19] < 0.0 else 0.0
+        mine = moves * (1.0 - kicks) * (goal - setpoint[drive] + damping[drive] / stiffness[drive] * fast - said[drive] / stiffness[drive])
+        mine = mine + moves * kicks * kick / stiffness[drive]
         sway[drive] = sway[drive] + mine
         known[drive] = known[drive] + mine * stiffness[drive]
-        known[drive] = known[drive] + said[drive] if moves > 0.0 else known[drive]
-        said[drive] = 0.0 if moves > 0.0 else said[drive]
+        known[drive] = known[drive] + said[drive] if moves > 0.0 and kicks < 0.5 else known[drive]
+        said[drive] = 0.0 if moves > 0.0 and kicks < 0.5 else said[drive]
     return sway, known, said
 '''
 
@@ -367,8 +399,8 @@ def poise(setpoint, sway, q, leg_of, foot_brace, foot_k, adrift, let_go, sense, 
     for pin in range(__N__):
         leg = leg_of[pin]
         brace = foot_brace[leg]
-        firm[pin] = 1.0 + foot_k[leg * 8 + 5] * brace
-        soak[pin] = 1.0 + foot_k[leg * 8 + 6] * brace
+        firm[pin] = 1.0 + foot_k[leg * 12 + 5] * brace
+        soak[pin] = 1.0 + foot_k[leg * 12 + 6] * brace
         free = min(max(adrift[0] * level * let_go[pin], 0.0), 1.0)
         want[pin] = setpoint[pin] + (free * (q[pin] - setpoint[pin]) + sway[pin]) / firm[pin]
     return adrift, want, firm, soak
@@ -455,7 +487,7 @@ def spans(e):
     n, a = e["N"], e["A"]
     t = 4*(n+1)
     return {"being": 6, "eye_at": 6, "eye_way": 6*RAYS, "eye_from": 6, "eye_to": 6*RAYS, "seen": 2*RAYS,
-            "stride": 23, "around": 48, "foot_of": a, "foot_bone": FEET, "foot_many": FEET, "foot_k": 8*FEET, "foot_now": 4*FEET, "foot_rest": FEET, "foot_goal": 3*FEET, "foot_side": FEET, "foot_brace": FEET, "adrift": 5, "let_go": n, "firm": n, "soak": n,
+            "stride": 26, "around": 48, "foot_of": a, "foot_bone": FEET, "foot_many": FEET, "foot_k": 12*FEET, "foot_now": 4*FEET, "foot_rest": FEET, "foot_goal": 3*FEET, "foot_side": FEET, "foot_load": FEET, "foot_brace": FEET, "adrift": 5, "let_go": n, "firm": n, "soak": n,
             "leg_of": n, "leg_first": FEET, "marks": 4*a, "stand": n, "leg_j": 6*n, "leg_a": 48, "known": n, "said": n,
             "hurt_set": 4, "hurt_quick": n, "hurt_slow": n, "hurt_weight": t, "hurt_bears": t, "hurt_now": t, "hurt_worst": t, "hurt_sum": t,
             "cord_set": 9, "cord_at": 3*CORD, "cord_was": 3*CORD}
@@ -501,7 +533,7 @@ def lay(s, body, e, last, carrier):
     s["eye_at"][:], s["eye_way"][:] = at.ravel(), way.ravel()
     s["around"][:] = AROUND.T.ravel()
     s["foot_many"][:] = 1.
-    s["foot_k"].reshape(FEET, 8)[:] = AIR, LIFT, BEYOND, OWN, EDGE, FIRM, SOAK, HOLDS
+    s["foot_k"].reshape(FEET, 12)[:] = AIR, LIFT, BEYOND, OWN, EDGE, FIRM, SOAK, HOLDS, MISS, NEAR, KICK, KICKS
     s["adrift"][:], s["let_go"][:], s["firm"][:], s["soak"][:] = (0., 0., 0., GOES, RETURNS), 1., 1., 1.
     feet = [np.asarray(f[-1], int) for f in d.feet][:FEET-1]
     carries = s["every_carries"].reshape(e["A"], -1)[:, 6:] > 0
@@ -559,8 +591,8 @@ class Stepping:
     def __init__(self, one):
         self.s = one.spans
         self.rows = [np.flatnonzero(self.s["foot_of"] == f) for f in range(1, FEET) if (self.s["foot_of"] == f).any()]
-        table = self.s["foot_k"].reshape(FEET, 8)[1:]
-        self.k = {name: table[:, i] for i, name in enumerate(("air", "lift", "beyond", "own", "edge", "firm", "soak", "holds"))}
+        table = self.s["foot_k"].reshape(FEET, 12)[1:]
+        self.k = {name: table[:, i] for i, name in enumerate(("air", "lift", "beyond", "own", "edge", "firm", "soak", "holds", "miss", "near", "kick", "kicks"))}
 
     strength = property(lambda self: self.s["stride"][0], lambda self, value: self.s["stride"].__setitem__(0, value))
     steps = property(lambda self: int(self.s["stride"][4]))

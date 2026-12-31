@@ -342,3 +342,21 @@ def test_everything_is_written_down_to_learn_from(herd):
     assert n > 100 and all(len(rows[k]) == n and np.isfinite(rows[k]).all() for k in (*record.SENSED, *record.DONE))
     assert rows["eyes"].shape[1:] == (2*aware.RAYS,) and rows["pain"].shape[2] == len(aware.KINDS)
     assert (np.diff(rows["damage"].sum((1, 2))) >= -1e-3).all() and abs(rows["ears"]).max() > .1
+
+
+def test_the_stable_takes_a_creature_and_lays_it_out(tmp_path, monkeypatch):
+    import json
+    import zlib
+    from base64 import b64decode
+    from creature import stable
+    monkeypatch.setattr(stable, "HOME", tmp_path/"stable")
+    monkeypatch.setenv("CREATURE_NATIVE_CACHE", os.environ.get("CREATURE_NATIVE_CACHE") or str(live.native.cache()))
+    data = STOCK["dog"][1].read_bytes()
+    assert [stable.add(data, "Rex <b>!"), stable.add(data, "../Rex b")] == ["rex-b", "rex-b-2"]
+    assert stable.names() == ["rex-b", "rex-b-2"] and stable.HOME.joinpath("rex-b.glb").read_bytes() == data
+    said = json.loads(stable.kept("rex-b"))
+    size = live.spans(live.Herd([anybody.load(STOCK["dog"][1])]).extents)
+    assert said["creature"]["name"] == "Rex b" and len(zlib.decompress(b64decode(said["start"])))//8 == sum(size[n] for n in said["first"])
+    with pytest.raises(Exception):
+        stable.add(b"not a creature", "junk")
+    assert len(stable.names()) == 2
