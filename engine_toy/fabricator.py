@@ -730,6 +730,7 @@ def _fit_assembler_timing_card(machine, job=None):
 
     import board_layout
     import timing_card
+    from fab_process import fabricated_board_mesh
 
     standalone = job is None
     if standalone:
@@ -745,7 +746,8 @@ def _fit_assembler_timing_card(machine, job=None):
     z = rear - feet - thickness
     name = f"{machine.identity}.timing_card"
     normal = (0., 0., -1.)
-    parts = board_layout.board_mesh(job, name, (x, y, z), (-1., 0., 0.), (0., 1., 0.))
+    board_mesh = board_layout.board_mesh if standalone else fabricated_board_mesh
+    parts = board_mesh(job, name, (x, y, z), (-1., 0., 0.), (0., 1., 0.))
     if standalone:
         parts[0].attributes["pcb_machine"] = asdict(design)
     for index, hole in enumerate(part for part in job.design.components if part.kind == "mount-hole"):
@@ -794,6 +796,7 @@ def own_boards(m, kind, jobs=None, *, circuit=None, ring=False):
     import fab_chips as fc
     import pcb
     from board_from_pcb import conductors
+    from fab_process import fabricated_board_mesh
 
     if circuit is None and jobs is None:
         circuit = {"etcher": fc.etcher_machine, "assembler": fc.assembler_machine}[kind]()
@@ -834,9 +837,16 @@ def own_boards(m, kind, jobs=None, *, circuit=None, ring=False):
     j2 = next(c for c in net.design.components if c.footprint.name.startswith("RJ45"))
     # the network board faces the panel: x along -X, y up, its top face toward -Z
     n_origin = (jx + 1e-3 * j2.at[0], jy - 1e-3 * j2.at[1], gap)
-    refs = {c.ref for c in net.design.components} - {j2.ref}
-    network = bl.board_mesh(net, f"{m.identity}.network_board", n_origin, (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
-                            placed=refs, soldered=refs, silkscreen=True)
+    network_name = f"{m.identity}.network_board"
+    if ring:
+        network = fabricated_board_mesh(net, network_name, n_origin, (-1., 0., 0.), (0., 1., 0.))
+        jack = f"{network_name}.{j2.ref}"
+        # The authored panel jack is the same component, with its live network contact.
+        network = [part for part in network if part.identity not in (jack, jack + "_mouth")]
+    else:
+        refs = {c.ref for c in net.design.components} - {j2.ref}
+        network = bl.board_mesh(net, network_name, n_origin, (-1., 0., 0.), (0., 1., 0.),
+                                placed=refs, soldered=refs, silkscreen=True)
     m.parts.extend(network)
     # the controller beside it, toward the left, facing the bay, in front of anything standing off the back
     # inside its outline (a fan, a duct collar) on 12 mm standoffs' worth of clearance
@@ -862,8 +872,11 @@ def own_boards(m, kind, jobs=None, *, circuit=None, ring=False):
         if x + ex > cx0 and x - ex < cx1 and y + ey > cy0 and y - ey < cy1 and z - ez < back + 0.06 and z + ez > back - 0.002:
             clear = max(clear, z + ez + 0.012)
     c_origin = (cx0, cy0, clear)
-    controller = bl.board_mesh(ctl, f"{m.identity}.controller_board", c_origin, (1.0, 0.0, 0.0), (0.0, 1.0, 0.0),
-                               silkscreen=True)
+    controller_name = f"{m.identity}.controller_board"
+    if ring:
+        controller = fabricated_board_mesh(ctl, controller_name, c_origin, (1., 0., 0.), (0., 1., 0.))
+    else:
+        controller = bl.board_mesh(ctl, controller_name, c_origin, (1., 0., 0.), (0., 1., 0.), silkscreen=True)
     controller[0].attributes["pcb_machine"] = asdict(circuit)
     m.parts.extend(controller)
 

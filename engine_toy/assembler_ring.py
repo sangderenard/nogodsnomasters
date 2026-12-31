@@ -130,8 +130,8 @@ def _link(machine, source, target, address, data, address_in, data_in):
 
 def mount_stack_card(machine, job, *, center_height=.080):
     """Fit the PCB and its two panel-mounted IBM data connectors."""
-    import board_layout
     import connector_bin as connectors
+    from fab_process import fabricated_board_mesh
     from fabricator import pan_screw, standoff
 
     parts = {part.identity: part for part in machine.parts}
@@ -148,7 +148,7 @@ def mount_stack_card(machine, job, *, center_height=.080):
     origin = (x, y - .0005 * job.design.height, z + .0005 * job.design.width)
     board_name = f"{name}.stack_card"
     u, v, normal = (0., 0., -1.), (0., 1., 0.), (1., 0., 0.)
-    board = board_layout.board_mesh(job, board_name, origin, u, v, silkscreen=True)
+    board = fabricated_board_mesh(job, board_name, origin, u, v)
     board[0].attributes.update(stack_card=name)
     machine.parts.extend(board)
     for i, hole in enumerate(part for part in job.design.components if part.kind == "mount-hole"):
