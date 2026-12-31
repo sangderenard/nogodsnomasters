@@ -21,6 +21,8 @@ import numpy as np
 
 from . import counterweight, crouch, dynamics, law, native, resonance, righting, tranquil, tremor
 from .crouch import Crouch
+from .pain import Pain
+from .stepping import Stepping
 from .tremor import Tremor
 from .tranquil import Tranquil
 
@@ -557,6 +559,8 @@ class Live:
         self.crouch = Crouch(self)                     # `crouch.strength` 1 bends its knees and puts its arms out at any trouble
         self.tremor = Tremor(self)                     # `tremor.level`: off, normal, tired or severe
         self.ease = Tranquil(self)                     # `ease.strength` 0 leaves every drive as stiff as it was built
+        self.stepping = Stepping(self)                 # `stepping.strength` 1 puts a foot where the weight is falling
+        self.pain = Pain(self)                         # `pain.on`: feel what every joint suffers
         self.runs = {}
         for kernel, (ids, artifact) in herd.kernels.items():
             feeds = {ids[name]: self.spans[name] for name in native.parameters(native.source(kernel, herd.extents)) if ids[name] in artifact.buffer_order}
@@ -575,6 +579,7 @@ class Live:
             if kernel == "masses" and not self.ticks % 2:
                 self.calm.watch()
                 self.swing.watch()
+                self.stepping.watch(2*self.dt)
                 if self.tremor.level != "off":
                     self.tremor.watch()
                 crouches = self.crouch.strength or self.crouch.amount > 1e-4
@@ -594,6 +599,8 @@ class Live:
         if built:
             s["stiffness"][:], s["damping"][:] = built
         self.ticks += 1
+        if self.pain.on:
+            self.pain.tick()
 
     def step(self, seconds=1/120):
         for _ in range(round(seconds/self.dt)):

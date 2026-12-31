@@ -217,6 +217,47 @@ def test_every_law_can_be_scaled_at_every_joint(herd):
         assert np.abs(run(law, .3)-plain).max() > 1e-6, law
 
 
+def test_a_falling_person_steps_to_where_the_weight_is_going(herd):
+    c = live.Live(herd, herd[0].body)
+    c.stepping.strength = 1.
+    for i in range(400):
+        if i == 60:
+            c.shove(.7*c.tall**.5*np.sin(.3), .7*c.tall**.5*np.cos(.3))
+        lifted = c.stepping.foot
+        c.tick()
+        if lifted is not None and c.stepping.foot is None:
+            break
+    else:
+        raise AssertionError("no foot came down")
+    step = c.stepping
+    foot = step._spots()[step.feet[lifted]].mean(0)[[0, 2]]
+    assert c.spans["turn"][4] > .95 and foot[1]-step.start[2] > .05*c.tall             # forward, the way it was pushed
+    assert np.linalg.norm(foot-step.end) < .08*c.tall, (foot, step.end)
+    still = live.Live(herd, herd[0].body)
+    still.stepping.strength = 1.
+    for _ in range(400):
+        still.tick()
+    assert not still.stepping.steps                                        # nothing pushes it, so it stays where it is
+
+
+def test_a_hard_shove_hurts_more_than_standing(herd):
+    from creature import pain
+    def suffered(v):
+        c = live.Live(herd, herd[0].body)
+        c.pain.on = True
+        for i in range(600):
+            if i == 60:
+                c.pain.clear()
+                c.shove(v*c.tall**.5, 0.)
+            c.tick()
+        return c.pain
+    calm, fell = suffered(0.), suffered(1.2)
+    assert calm.worst[:, 0].max() < .2 and calm.worst[:, 1].max() < .01
+    for kind in range(len(pain.KINDS)):
+        assert fell.damage[:, kind].sum() > 1.2*calm.damage[:, kind].sum(), pain.KINDS[kind]
+    assert (fell.damage >= 0).all() and fell.worst[:, 0].max() > .5
+
+
 def test_quiet_ears_let_the_tension_go_and_a_push_brings_it_back(herd):
     one = live.Live(herd, herd[0].body)
     one.ease.strength = .6

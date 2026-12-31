@@ -12,6 +12,7 @@ compiled step (`live`) with the compiled settling law (`resonance`) on every cor
                                                                                C       swing what is free as a counterweight
                                                                                Z       let tension fade while the ears are quiet
                                                                                B       brace the core and crouch a little at any trouble
+                                                                               G       take a step when the weight is falling
 """
 from __future__ import annotations
 
@@ -161,7 +162,7 @@ class Window:
         self.workers = workers or os.cpu_count() or 2
         self.pool = ThreadPoolExecutor(self.workers)
         self.cast, self.group, self.strength = [], 0, .4
-        self.ease, self.brace, self.settle, self.swing, self.tremor, self.forces, self.paused = False, False, True, True, "off", False, False
+        self.steps, self.ease, self.brace, self.settle, self.swing, self.tremor, self.forces, self.paused = False, False, False, True, True, "off", False, False
         self.yaw, self.pitch, self.near, self.pace, self.held = .3, .26, 1., 1., None
         self.say("Compiling the creatures. The first start takes a few minutes.")
 
@@ -214,6 +215,7 @@ class Window:
         """Every creature on show, this much further, on all the cores."""
         for x in self.here:
             x.live.calm.on, x.live.swing.on, x.live.ease.strength = self.settle, self.swing, .6*self.ease
+            x.live.stepping.strength = 1.*self.steps
             x.live.ease.core, x.live.crouch.strength = 1.*self.brace, .5*self.brace
             if x.live.tremor.level != self.tremor:
                 x.live.tremor.level, x.live.shaking = self.tremor, 0.
@@ -286,7 +288,7 @@ class Window:
             top = self.hips(self.held[0])
             self.arrow(page, top, top+self.held[1], (255, 220, 110), 5)
         on = lambda flag: "on" if flag else "off"
-        top = [f"Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Bracing {on(self.brace)} (B)    Tremor {self.tremor} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f}  [ ]",
+        top = [f"Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Bracing {on(self.brace)} (B)    Stepping {on(self.steps)} (G)    Tremor {self.tremor} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f}  [ ]",
                "Drag from a creature to shove it. R stands them up. 1 animals, 2 relatives, 3 House, 4 mechs, 5 insects, 6 all."]
         for i, words in enumerate(top):
             page.blit(self.small.render(words, True, (205, 225, 220)), (16, 14+22*i))
@@ -358,7 +360,7 @@ class Window:
         if e.type == pg.KEYDOWN:
             if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5, pg.K_6) and (e.key == pg.K_6 or any(x.group == e.key-pg.K_1 for x in self.cast)):
                 self.show(e.key-pg.K_1)
-            for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_b, "brace"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
+            for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_b, "brace"), (pg.K_g, "steps"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
                 if e.key == key:
                     setattr(self, name, not getattr(self, name))
             if e.key == pg.K_t:

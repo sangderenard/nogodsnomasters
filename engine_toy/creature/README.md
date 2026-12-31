@@ -150,6 +150,18 @@ A tremor that comes from the muscle's own tension falls by 50 to 59% (person) an
 grows by 6 to 37%, because there is less spring against it. If the muscles let go of the load too (`keeps=False`) the hen rocks and a
 shoved theropod falls; with the tolerance it stays up.
 
+## Stepping
+
+`stepping.py`: with `one.stepping.strength = 1` (`G` in the window) a body whose weight is heading past the edge of its feet, at
+x = place + speed/w, puts the best foot where x will be when it lands. The foot is carried by its own leg's drives, within what they
+can give. It is off by default: it holds the person and hen up longer but makes the dog fall sooner. `stepping.k` (time in the air, lift, how
+far beyond, how much a foot minds leaving its own hip, when to go) is one number a foot, for training to set.
+
+## Pain
+
+`pain.py`: with `one.pain.on = True` every tick fills a table, a row for the hips and each joint, a column for impact, overextension,
+overexertion and jerking: `now`, the `worst` so far, and `damage`, which adds up.
+
 ## Learnable strengths
 
 `one.scale[law]` holds one number a joint for each of `live.LAWS` (balance, settle, swing, slack, brace, yields, crouch), all 1. It
