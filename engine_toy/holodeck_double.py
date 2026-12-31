@@ -9,7 +9,7 @@ from functools import lru_cache
 
 import numpy as np
 
-import place_server
+import map_machine
 
 SIDES = 6                                    # a round part's sides: the whole figure has to go in one slice
 SKIN = (0.74, 0.76, 0.78)
@@ -42,7 +42,7 @@ def figure(body):
     if all(part.attributes.get("shape") == "model-mesh" for part in parts):
         import avatar_body
 
-        return avatar_body.figure(place_server.SLICE)
+        return avatar_body.figure(map_machine.SLICE)
     for part in parts:
         at, shape = np.asarray(part.position, float), part.attributes.get("shape")
         if shape == "lathe":
@@ -53,15 +53,15 @@ def figure(body):
             out += _rings([at + point + round_ * part.attributes["sweep_radius_m"] for point in np.asarray(part.attributes["sweep_points_m"], float)])
         else:
             raise ValueError(f"{part.identity} has no shape the figure can take")
-    if len(out) > place_server.SLICE:
-        raise ValueError(f"The figure has {len(out)} triangles, and a slice takes {place_server.SLICE}")
+    if len(out) > map_machine.SLICE:
+        raise ValueError(f"The figure has {len(out)} triangles, and a slice takes {map_machine.SLICE}")
     return np.array(out)
 
 
 def constants(body, origin, anchor, slices, triangles):
     """The chip's ROM: the figure, where the level's `origin` lies in the place (`anchor`), and its slice's number, the one after
     the `slices` of the place itself."""
-    rows, width = place_server.SLICE + 1, place_server.WIDTH
+    rows, width = map_machine.SLICE + 1, map_machine.WIDTH
     faces = figure(body)
     corners = np.zeros((3, rows, 4))
     corners[:, 1:len(faces) + 1, :3], corners[:, 1:len(faces) + 1, 3] = faces.swapaxes(0, 1), 1.0
@@ -75,7 +75,7 @@ def constants(body, origin, anchor, slices, triangles):
             "at_first": at[0:3], "at_second": at[3:6], "at_third": at[6:9]}
 
 
-ROWS = (place_server.SLICE + 1, 4)
-LAW = (SOURCE, {"pose": (1, 16), "first": ROWS, "second": ROWS, "third": ROWS, "rest": (ROWS[0], place_server.WIDTH), "straight": (4, 3),
-                "moved": (4, 3), **{n: (3, place_server.WIDTH) for n in ("at_first", "at_second", "at_third")}},
-       {"figure": (ROWS[0], place_server.WIDTH)})
+ROWS = (map_machine.SLICE + 1, 4)
+LAW = (SOURCE, {"pose": (1, 16), "first": ROWS, "second": ROWS, "third": ROWS, "rest": (ROWS[0], map_machine.WIDTH), "straight": (4, 3),
+                "moved": (4, 3), **{n: (3, map_machine.WIDTH) for n in ("at_first", "at_second", "at_third")}},
+       {"figure": (ROWS[0], map_machine.WIDTH)})

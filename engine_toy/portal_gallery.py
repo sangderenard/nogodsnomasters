@@ -77,5 +77,5 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
                 mine = points[of == k]
                 yield 0, mine.min(axis=0) + stand, mine.max(axis=0) + stand
 
-    def records(self, folder, graph, drawn, controls):
+    def records(self, folder, graph, drawn, controls, boxes=()):
         return iter(())

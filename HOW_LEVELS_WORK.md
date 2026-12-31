@@ -71,21 +71,27 @@ the running level.
 
 ## What it is now
 
-Ten rack units, each a board the fabricator made, each a table that runs:
+Eleven rack units, each a board the fabricator made, each a table that runs:
 
 | Unit | Does | Chips |
 |---|---|---|
 | Supervisor | Shuts the wall, then brings the interior on in order, and back | Law |
 | Hydraulic Wall Lift | Oil, pressure and heat; swings the wall away like a car's trunk | Law, Python chip |
 | Treadmill | Turns your walking into belt speed, and moves the place instead of you | Law |
-| Place Server | Serves another place's geometry, and the second body walking in it. It owns no level | Python chips with the place as ROM, and a law |
+| Holodeck OS | Holds the menu, and says which place is served | Python chip with the menu as ROM |
+| Map Machine | Makes the map around you as you go and keeps what it made. It serves the place the OS chose, and the second body walking in it. It owns no level | Python chips with the finished places as ROM, and two laws |
+| Game Card | What lives in The Deep: up to six creatures, the shots at them, your health and the score | Python chips, two laws with a trained network in each |
 | Geometry Filter | Finds the ground and what is solid near you, on its own clock | Law |
 | Bezier Floor | 361 cubic patches follow the ground, and find where your foot rests on them. It says what amps that takes | Two laws |
 | Room Projector | Draws ten screens as one picture, off-axis from your eye, on its own clock | Nodus row |
 | Panel Driver | Says how bright each panel's screens, lamps and glass should be | Law |
 | Room Mains | Eight breakers on two legs. The sum of what the panels and the floor draw makes the volts sag | Law |
 
-The panels are the tenth table. All seven, the reference copy too, run in it together, on the chips of their own boards.
+The panels are a table of their own. All seven, the reference copy too, run in it together, on the chips of their own boards. So do
+the remote (below) and the avatar's pack.
+
+A rack's power strip has ten outlets. The eleventh machine brought a second strip, with its own cord and its own receptacle in the
+mains box: `STRIPS` says what is plugged into which, for the drawing and for the level alike.
 
 - **The floor is real.** You stand on the bent surface through a contact solver. It is not an image and not a grid of boxes.
 - **Walls you meet are real.** A solid thing comes into the room as a kerb 0.45 m high. The floor keeps lifting it at its own
@@ -94,6 +100,69 @@ The panels are the tenth table. All seven, the reference copy too, run in it tog
 - **Walls you see through are panels.** Every wall is `engine_toy/display_panel.py` at 4 m by 3 m, and the ceiling is the
   same at 4 m by 4 m. The outside faces show the view of a wide lens in the middle of each wall. That view is meant to be
   imperfect.
+
+### The OS and its menu
+
+When the interior comes on, the room shows the menu, and a menu is a place. Its entries are gates standing round you. The belt holds
+you in the middle, so choosing is walking: go through a gate and it opens. Nothing is pointed at and nothing is pressed.
+
+- **The menu is a file tree**, `engine_toy/holodeck.menu`: a path, what is there, and the name over its gate. A `menu` is a page of its
+  own, with a gate back. Every other line is an endpoint. To add a game or a page, add a line.
+- **Connect to an avatar** has a gate for each memory card bay of the Player machine, with the name on its card. The gate is there
+  while that machine says somebody is in the bay, and goes when the machine goes quiet. Today there is one card, and one gate. More
+  than one avatar at a time still needs a seat for each on the Player machine: the gates and the bay's number are ready for it.
+- **Play a game** has the hall. `game N` is the Map Machine's own place number N. The hall is 0. The Deep is -1: below 0 a place is
+  made up as somebody walks through it.
+- A page faces the way you look as it opens. It ends just past its gates, and it takes no choice before you have been back in its middle.
+- **MENU**, on the OS's own panel in the rack, brings the menu back from anywhere. So does turning the interior off and on.
+
+The place served is the whole room: the hall, or the avatar's own map all round you. There is no picture of the one hung in the other.
+`holodeck_os.py` is the chip; `holodeck_menu.py` makes its ROM, and the pages the Map Machine draws, from the file.
+
+A page can be a picture too. The OS has a port, `sheet`, that sends a picture of any size to the Room Projector, which lays it over the
+menu's ground; the menu's words come that way, as writing and not as solids.
+
+### The Map Machine
+
+A place that is made up has no size and is never whole. The machine makes it in cells of eight tiles, the nearest first, one a turn, from
+the cell's own number: come back and it is the same place. It keeps an 8 by 8 cache of them round you, three cells every way at the least,
+so there is ground before you get there. The Geometry Filter does not know about any of this: it asks for the ground near you, as it does
+in the hall, and waits when a cell under it is not made yet.
+
+The machine also tells which cells it holds and the ground in them (`lots`), and draws what it is sent to be drawn in them (`creature`). So a
+game is a machine of its own beside it, and needs to know nothing about how a map is made.
+
+What a cell holds is a law of its own, compiled like the rest. For The Deep it is `engine_toy/dungeon.py`: rooms and passages, doorways,
+daises, pillars and lamps, in a stone that changes from region to region. Another generator with the same two answers, what is drawn and
+how high the ground is, makes another world on the same machine.
+
+### The Deep and its Game Card
+
+The default game is a dungeon. Its creatures live only on the part of the map that is kept: one whose cell is let go is gone, and another
+comes up somewhere else you could be reached from. `engine_toy/dungeon_foes.py` has both laws.
+
+- **How they find you.** Your scent runs through the open tiles, each .96 of its best neighbour's. It leads round corners by the shortest
+  way, and it fades behind you.
+- **How they move.** A network of 96 cells takes the scent, three feelers and the creature's own state, and says how it turns and how fast it
+  goes. It was taught by example and its numbers are in the card's ROM.
+- **How they look.** A second network paints each creature dot by dot, 16 by 15, from its kind and the moment. It was taught four kinds in two
+  poses, and what it paints between those is its own, so they are never quite still.
+- **The laser pistol** hangs inside, beside the remote, and is an item: take it by the grip with E, choose it with the number keys, fire with the left
+  mouse button. A shot stops at the first wall or creature. Three fell one. Take it before the interior comes on: the belt holds you away from the
+  wall after that.
+- **Being bitten** takes 14 of your 100 a second. At 0 the score starts again, after five seconds of peace. The card's face shows both, and
+  has a knob for how many there are.
+
+### The remote
+
+The button for the interior is a remote that hangs on the wall inside by hook and loop, over two contacts.
+
+- **On the wall**, press it and the press goes down the wire. That wire is dead while the interior is on, and out of your reach.
+- **Take it** by the grip with E. It is an item like any other. With it in your hand, the left mouse button turns the interior on or off from
+  anywhere inside: its light goes round a closed room by the walls.
+- **Put it back** with E on the bare end of the pad, under where it hangs. It goes back from whoever has it.
+
+So whoever starts the interior and leaves the remote on its wall is trapped, and the sign under the pad asks them to do just that.
 
 ### What the floor draws
 
@@ -117,14 +186,14 @@ walked out. Size a breaker by the most its machine can ask for, not by what it u
 - Ground that comes up higher than a step under somebody does not let them through: they stay where they are until it is in reach.
 - However long a step is, nobody inside a space whose contact a machine holds leaves it through a wall.
 - The belt follows the ground they stand on, not a wall that has come up under them.
-- The two buttons inside are dead from the first moment of the sequence. Only the rack ends it.
+- The wall's button and the remote's contacts are dead from the first moment of the sequence. Only the rack ends it, or the remote in a hand.
 
 `walk_confine_test` (Nodus) checks the first three.
 
 ### You see yourself
 
 The place the holodeck shows has the holodeck in it: a plain copy of the box and its rack stands at the end of the hall. The
-second body walks there as it walks in the level, because the Place Server draws it from the pose the Player machine gives
+second body walks there as it walks in the level, because the Map Machine draws it from the pose the Player machine gives
 it (`engine_toy/holodeck_double.py`). It turns when you turn. When the wall is shut the glass gets no light from the level, so
 the room is only dim grey glass until the interior comes on.
 
@@ -140,13 +209,14 @@ their buttons, with that body.
 - What it looks like is on a **memory card** in the slot of the cabinet's Player machine (`engine_toy/avatar_card.py`): body,
   eye height, build. Another card is another body.
 - **You cannot get yourself out.** At full power the belt goes to 8 m/s and a run is 4.2, so you stay within a hand of the middle.
-  It takes its volts from the floor bay's breaker: below about 80 V a run gains on it, and at 60 V it stands still. The two buttons
-  inside are dead from the moment the interior starts to come on; only the rack ends it. In the air the belt still counts, so a
+  It takes its volts from the floor bay's breaker: below about 80 V a run gains on it, and at 60 V it stands still. What is on the
+  wall is dead from the moment the interior starts to come on; only the rack ends it, or the remote if you took it. In the air the belt still counts, so a
   jump does not get you over a wall.
-- **You see what it sees.** No camera is involved. The Player machine sends where the body's eyes are in the level's map and where
-  they look. The Place Server holds the level itself as a second place, its largest parts as plain solids in their materials'
-  colours. The Room Projector draws one from the other and hangs it on the wall that opens. (A Player Camera head was tried first:
-  as the renderer's second feed it held the game's own picture to one every three seconds.)
+- **You can stand in what it sees.** Connect to it in the menu, and its map is the place round you: the room stands where the body's
+  eyes are. No camera is involved. The Player machine sends where they are, and the Map Machine holds the level itself as another
+  place, its largest parts as plain solids in their materials' colours, and its ground underfoot. The body turns with you and takes
+  the steps. (A Player Camera head was tried first: as the renderer's second feed it held the game's own picture to one every three
+  seconds. Then a drawn picture of it hung on one wall, which is a screen in a room and not a place.)
 - The place begins again at its beginning when the interior has gone off.
 - The card and the seat's place go through a compiled law on the Player machine's memory board, and out comes the body's pose.
 
@@ -290,6 +360,10 @@ None of these showed in a test of one piece.
 | Unsoldered boards when chips changed place | A board's pins came from a set, in a new order at each run | They are ordered |
 | Pressing the plug's collar did nothing | A button is pressed against its face, and the collar's faced into the skull | It faces backward. A button that is not on a front panel needs `box_axes` whose third row points at whoever presses it |
 | The avatar's view had a cyan wall across it | What it sees is drawn as plain solids, and a cable's solid was the box round all of its bends | A cable is a thin solid for each straight piece |
+| The menu's chip stopped at its first turn | Two boards named one field with two sizes, and the smaller went into the larger's place | `SHAPES` gives each field one size, and the export stops when a cable's two ends differ |
+| The menu answered with numbers that belonged to other fields | A Python chip's answers come as what it gives first and then what it keeps, and one listed them the other way | `holodeck_machines.wrong_answers` reads each chip and stops the export |
+| The gates of one page stood in the next | Slices are kept by number, and a page with fewer of them left the old ones | The head of a slice says which place it is of. Another place clears them all |
+| Two of a board's packages named like the board | The store found the wrong one | A part of a board has the board's name before its own |
 
 ## Making a level
 
@@ -300,6 +374,9 @@ python engine_toy/blank_map.py OUT --union-template --map-product MAP_MACHINE_PR
 
 `holodeck_room.level` is the example to copy. It gives the exporter its placements, moving bodies, meshes, solids, screens and
 the records of its machines. Then write the Play entry and the link as the connection page says.
+
+A level whose world is its own says `veils = True` in its `level` class. Blank Union's floor, cabinet and racks are then not seen and in
+nobody's way, and all of them run. `engine_toy/PORTALS.md` says how somebody is given them back.
 
 ## Before you say it works
 
