@@ -2,10 +2,10 @@
 
 Each control is one name of the photo's JSON contract (turing examples/meowdoku/house_photo_settings.py for the
 shutter, marble_photo.retouch_settings for the retouch card), a dotted name reaching into an object of it. A control
-is a pin of its unit's card, and the unit's network board answers for it by REST (rest_chip), so a hand on the knob
-and a PUT from the server set the same pin. The card's `settings` pin gives the stage's settings as the contract
-takes them, to the camera the CAMERA unit's selector names. A control at its start mark sends null, and the
-camera decides that value: its focus, its lens's stop, its shutter's time.
+is a pin of its unit's card and a field of its table (survey), and the unit's network board answers for it by REST
+(rest_chip), so a hand on the knob and a PUT from the server set the same pin. The card's `settings` pin gives the
+stage's settings to the camera the CAMERA unit's selector names. A control at its start mark sends null, and the camera
+decides that value: its focus, its lens's stop, its shutter's time.
 """
 from __future__ import annotations
 
@@ -24,7 +24,9 @@ DEPTH = .30
 #: a tensor handle to the stage's settings, as JSON bytes
 SETTINGS = pcb.Signal("i64", 1, 1, 1., "the stage's settings (tensor of JSON bytes)")
 PER_ROW = 8
-CAMERAS = ("photo_studio/studio_camera", "photo_studio/oblique_camera", "player-camera")
+CAMERAS = ("photo_studio/studio_camera", "photo_studio/oblique_camera", "player-camera",
+           "dark_studio/optics_bench/overhead_camera")
+SELECTOR = "camera_identity"
 SWITCH = (False, True)
 
 
@@ -41,7 +43,7 @@ def _switch(name, legend, positions, start):
 #: the shutter's own value
 STAGES = {
     "photo-camera": ("CAMERA / OPTICS", (
-        _switch("camera_identity", "CAMERA", CAMERAS, CAMERAS[0]),
+        _switch(SELECTOR, "CAMERA", CAMERAS, CAMERAS[0]),
         _switch("camera.resolution", "PIXELS", (128, 256, 512, 768, 1024, 2048, 4096), 512),
         _switch("camera.optical_mode", "LENS LAW", ("analytical", "compound-four-group",
                                                     "compound-manifest-four-group"), "analytical"),
@@ -51,7 +53,8 @@ STAGES = {
         _dial("camera.lens_extension_m", "BELLOWS M", 0., .3, 0.),
         _switch("camera.white_balance", "WHITE", ("as_shot", "reference"), "as_shot"))),
     "photo-light": ("LIGHT TRANSPORT", (
-        _switch("camera_estimator", "TRACER", ("gpu-caustic", "native-t5"), "gpu-caustic"),
+        _switch("camera_estimator", "TRACER", ("gpu-caustic", "native-t5", "light-bake"), "gpu-caustic"),
+        _switch("light_bake.style", "RAY STYLE", ("bench", "diagram", "beams"), "bench"),
         _switch("transport", "BANDS", ("fixed:3", "fixed:4", "fixed:8"), "fixed:3"),
         _dial("max_bounces", "BOUNCES", 1, 200, 4, "i64"),
         _switch("bounce_mode", "BOUNCE LIMIT", ("manual", "auto"), "manual"),
@@ -90,35 +93,35 @@ STAGES = {
 }
 
 
-def settings_of(stage, values):
-    """The JSON a stage's card gives for its controls' values ({control name: value, None at the start mark}); a
-    switch's value is its position."""
-    result = {}
-    film = any(value is not None for name, value in values.items() if name.startswith("film_response."))
-    for control in STAGES[stage][1]:
-        name = control["name"]
-        value = values.get(name)
-        if value is None:
-            # The film's six numbers go together.
-            if not (film and name.startswith("film_response.")):
-                head, *rest = name.split(".")
-                if rest and head != "film_response":
-                    result.setdefault(head, {})[rest[0]] = None
-                else:
-                    result[head] = None
+def survey(graph):
+    """What the units' rows need of the house (nodus photo_settings.h): each unit's card, with its controls as fields of
+    its table, and the cameras in the order the selector names them. None in a house without the units."""
+    cards = {}
+    for node in graph["nodes"]:
+        for board in (node.get("pcb_machine") or {}).get("boards", ()):
+            for chip in board["chips"]:
+                if chip["source"] == SOURCE:
+                    cards[chip["settings"]["stage"]] = node["identity"]
+    if not cards:
+        return None
+    if missing := STAGES.keys() - cards.keys():
+        raise ValueError(f"The photo rack lacks the control units {sorted(missing)}")
+    units = []
+    for stage, (_, controls) in STAGES.items():
+        unit = {"board": cards[stage], "selector": "", "controls": []}
+        for control in controls:
+            field = control["name"].replace(".", "_")
+            if control["name"] == SELECTOR:
+                unit["selector"] = field
                 continue
-            value = control["start"]
-        value = control["positions"][value] if "positions" in control else int(value) if control["dtype"] == "i64" else value
-        head, *rest = name.split(".")
-        if not rest:
-            result[head] = value
-        elif rest[-1].isdigit():
-            result.setdefault(head, {}).setdefault(rest[0], {})[int(rest[1])] = value
-        else:
-            result.setdefault(head, {})[rest[0]] = value
-    if film := result.get("film_response"):
-        result["film_response"] = {"version": 1, **{key: [item[k] for k in sorted(item)] for key, item in film.items()}}
-    return result
+            positions = control.get("positions", ())
+            start = control["start"]
+            unit["controls"].append({
+                "field": field, "name": ("retouch." if stage == "photo-retouch" else "") + control["name"],
+                "start": positions.index(start) if positions else control["range"][0] if start is None else start,
+                "whole": control["dtype"] == "i64" and not positions, "positions": list(positions)})
+        units.append(unit)
+    return {"units": units, "cameras": list(CAMERAS)}
 
 
 def control_unit(name):
