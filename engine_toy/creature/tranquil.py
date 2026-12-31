@@ -66,7 +66,7 @@ class Tranquil:
         self.pin, self.beat = one.last[i], one.tall**.5
         middle = .5*(np.array(bones.heads[i])+bones.tails[i])-bones.heads[one.carrier[i]]
         self.ears = middle+np.array([[1., 0., 0.], [-1., 0., 0.]])*max(bones.bones[i].radius, .02*one.tall)
-        self.calm, self.seen = 0., []
+        self.calm, self.quiet, self.seen = 0., 1., []
         self.used = np.zeros(len(s["sway"]))                                # to the tranquilizer, muscle by muscle
         self.tension = np.ones(len(self.used))
         self.core = self.local = 0.                                         # how many times stiffer the ears' alarm, and a joint giving way, make a joint
@@ -97,6 +97,7 @@ class Tranquil:
         """Once a control sample."""
         push, turn = self.feel(seconds)
         quiet = 1/(1+(push/PUSH)**2+(turn/TURN)**2)
+        self.quiet = quiet if np.isfinite(push) else 1.                       # until it has felt anything there is no trouble
         over = SETTLES if quiet > self.calm else WAKES
         self.calm += (quiet-self.calm)*min(1., seconds/self.beat/over)
         if self.tolerance:

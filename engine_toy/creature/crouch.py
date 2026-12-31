@@ -88,7 +88,7 @@ class Crouch:
 
     def __init__(self, one, strength=0.):
         self.one, self.strength, self.amount = one, strength, 0.
-        self.pose, self.change = one.spans["target"].copy(), None
+        self.pose, self.change = one.spans["stand"], None
 
     def found(self):
         if self.change is None:

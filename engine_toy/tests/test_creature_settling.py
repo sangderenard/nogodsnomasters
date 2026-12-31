@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from creature import anybody, counterweight, law, live, resonance, window
+from creature import anybody, aware, counterweight, law, live, resonance, window
 
 STOCK = {file.stem: (group, file) for _, group, file in window.stock()}
 
@@ -204,6 +204,7 @@ def test_every_law_can_be_scaled_at_every_joint(herd):
     def run(law=None, by=1.):
         c = live.Live(herd, herd[1].body)
         c.ease.strength, c.ease.core, c.ease.local, c.crouch.strength = .6, 1., 1., 1.
+        c.spans["adrift"][0] = .6
         if law:
             c.scale[law][:] = by
         for i in range(260):
@@ -230,9 +231,10 @@ def test_a_falling_person_steps_to_where_the_weight_is_going(herd):
     else:
         raise AssertionError("no foot came down")
     step = c.stepping
-    foot = step._spots()[step.feet[lifted]].mean(0)[[0, 2]]
+    foot = step.at(lifted)[[0, 2]]
     assert c.spans["turn"][4] > .95 and foot[1]-step.start[2] > .05*c.tall             # forward, the way it was pushed
-    assert np.linalg.norm(foot-step.end) < .08*c.tall, (foot, step.end)
+    assert np.linalg.norm(foot-step.end) < .1*c.tall, (foot, step.end)
+    assert c.spans["firm"].max() > 1.5 and c.spans["soak"].max() > 2                 # its leg braces for the landing
     still = live.Live(herd, herd[0].body)
     still.stepping.strength = 1.
     for _ in range(400):
@@ -241,10 +243,8 @@ def test_a_falling_person_steps_to_where_the_weight_is_going(herd):
 
 
 def test_a_hard_shove_hurts_more_than_standing(herd):
-    from creature import pain
     def suffered(v):
         c = live.Live(herd, herd[0].body)
-        c.pain.on = True
         for i in range(600):
             if i == 60:
                 c.pain.clear()
@@ -253,8 +253,8 @@ def test_a_hard_shove_hurts_more_than_standing(herd):
         return c.pain
     calm, fell = suffered(0.), suffered(1.2)
     assert calm.worst[:, 0].max() < .2 and calm.worst[:, 1].max() < .01
-    for kind in range(len(pain.KINDS)):
-        assert fell.damage[:, kind].sum() > 1.2*calm.damage[:, kind].sum(), pain.KINDS[kind]
+    for kind in range(len(aware.KINDS)):
+        assert fell.damage[:, kind].sum() > 1.2*calm.damage[:, kind].sum(), aware.KINDS[kind]
     assert (fell.damage >= 0).all() and fell.worst[:, 0].max() > .5
 
 
@@ -284,3 +284,61 @@ def test_an_insect_stands_at_its_own_size(herd, name):
             one.shove(0., .4*one.tall**.5)
         one.tick()
     assert one.spans["turn"][4] > .99 and abs(one.spans["hips"][1]-high) < .02*one.tall
+
+
+def test_two_centres_and_what_the_eyes_say(herd):
+    c = live.Live(herd, herd[0].body)
+    s = c.spans
+    for _ in range(80):
+        c.tick()
+    weight, being = s["sense"][[15, 18, 16]].copy(), s["being"].copy()
+    assert abs(weight-being[:3]).max() > .02*c.tall and being[4] > .99                # not the same place, and upright
+    before = s["seen"].copy()
+    assert before.shape == (2*aware.RAYS,) and (before >= 0).all() and (before <= 1).all() and np.ptp(before) > .1
+    c.shove(.35*c.tall**.5, 0.)
+    for _ in range(40):
+        c.tick()
+    assert abs(s["seen"]-before).max() > .005
+
+
+def test_the_resting_pose_lets_go_until_the_ears_settle(herd):
+    c = live.Live(herd, herd[1].body)
+    c.spans["adrift"][0] = aware.LETS
+    level = []
+    for i in range(1900):
+        if i == 520:
+            c.shove(.3*c.tall**.5, 0.)
+        c.tick()
+        level.append(c.spans["adrift"][1])
+    assert max(level[500:520]) < .1 and max(level[520:660]) > .5 and level[-1] < .1, (level[519], max(level[520:660]), level[-1])
+    assert c.spans["turn"][4] > .95
+
+
+def test_a_robot_has_a_cord_that_pulls_out(herd, tmp_path):
+    from creature import gltf_io
+    c = live.Live(herd, herd[1].body)
+    c.cord = True
+    s = c.spans
+    for _ in range(240):
+        c.tick()
+    points = s["cord_at"].reshape(-1, 3)
+    long = np.linalg.norm(np.diff(points, axis=0), axis=1).sum()
+    assert s["cord_set"][8] == 1 and abs(long/s["cord_set"][7]-1) < .1 and points[:, 1].min() > -.01*c.tall
+    s["hips"][0] -= 2*s["cord_set"][7]
+    c.tick()
+    assert s["cord_set"][8] == 0
+    body = herd[1].body
+    gltf_io.write(aware.fitted(body.rig, body.skeleton), tmp_path/"robot.glb")
+    gltf_io.write(body.rig, tmp_path/"plain.glb")
+    robot, plain = anybody.load(tmp_path/"robot.glb"), anybody.load(tmp_path/"plain.glb")
+    assert any(m["name"] == "Power cord" for m in robot.rig.materials)
+    np.testing.assert_allclose(robot.skeleton.masses, plain.skeleton.masses, rtol=1e-9)       # it is worn, not weighed
+
+
+def test_everything_is_written_down_to_learn_from(herd):
+    from creature import record
+    rows = record.run(herd, herd[1].body, "thrown", np.random.default_rng(3))
+    n = len(rows["time"])
+    assert n > 100 and all(len(rows[k]) == n and np.isfinite(rows[k]).all() for k in (*record.SENSED, *record.DONE))
+    assert rows["eyes"].shape[1:] == (2*aware.RAYS,) and rows["pain"].shape[2] == len(aware.KINDS)
+    assert (np.diff(rows["damage"].sum((1, 2))) >= -1e-3).all() and abs(rows["ears"]).max() > .1

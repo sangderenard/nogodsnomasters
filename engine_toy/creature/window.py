@@ -13,6 +13,8 @@ compiled step (`live`) with the compiled settling law (`resonance`) on every cor
                                                                                Z       let tension fade while the ears are quiet
                                                                                B       brace the core and crouch a little at any trouble
                                                                                G       take a step when the weight is falling
+                                                                               I       let the resting pose go while the ears feel trouble
+                                                                               E P O   show what the eyes see, what hurts, a robot's power cord
 """
 from __future__ import annotations
 
@@ -25,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import anybody, live, resonance, toys
+from . import anybody, aware, live, resonance, toys
 
 STOCK = Path(__file__).with_name("stock")
 NINE = "person dog cat horse hen elephant frog lizard theropod".split()
@@ -162,6 +164,7 @@ class Window:
         self.workers = workers or os.cpu_count() or 2
         self.pool = ThreadPoolExecutor(self.workers)
         self.cast, self.group, self.strength = [], 0, .4
+        self.lets, self.sees, self.hurts, self.cord = False, False, False, False
         self.steps, self.ease, self.brace, self.settle, self.swing, self.tremor, self.forces, self.paused = False, False, False, True, True, "off", False, False
         self.yaw, self.pitch, self.near, self.pace, self.held = .3, .26, 1., 1., None
         self.say("Compiling the creatures. The first start takes a few minutes.")
@@ -216,6 +219,8 @@ class Window:
         for x in self.here:
             x.live.calm.on, x.live.swing.on, x.live.ease.strength = self.settle, self.swing, .6*self.ease
             x.live.stepping.strength = 1.*self.steps
+            x.live.spans["adrift"][0] = aware.LETS*self.lets
+            x.live.cord = self.cord
             x.live.ease.core, x.live.crouch.strength = 1.*self.brace, .5*self.brace
             if x.live.tremor.level != self.tremor:
                 x.live.tremor.level, x.live.shaking = self.tremor, 0.
@@ -284,11 +289,34 @@ class Window:
                     size = np.linalg.norm(f)
                     if size > .05:
                         self.arrow(page, x.at(p), x.at(p)+.1*f/math.sqrt(size), (255, 160, 70), 2)
+        few = len(self.here) < 20
+        for x in self.here:
+            s = x.live.spans
+            being, weight = x.at(s["being"][:3]), x.at(s["sense"][[15, 18, 16]])
+            if self.sees and few:                                # each ray, as bright as what it says
+                for r, v in enumerate(s["seen"]):
+                    a, b = self.seen(x.at(s["eye_from"][3*(r//aware.RAYS)+np.arange(3)])), self.seen(x.at(s["eye_to"][3*r:3*r+3]))
+                    self.pg.draw.line(page, (int(60+195*v), int(60+180*v), int(80+80*v)), a, b, 1)
+            if self.cord:
+                self.pg.draw.lines(page, (16, 16, 18), False, [self.seen(x.at(p)) for p in s["cord_at"].reshape(-1, 3)], 3)
+            # what it is (its weight) and where it holds itself from (its being), and the lever between
+            a, b, reach = self.seen(being), self.seen(weight), .2*x.high
+            self.pg.draw.line(page, (240, 240, 235), a, b, 2)
+            self.pg.draw.line(page, (90, 220, 230), a, self.seen(being+[0., reach, 0.]), 2)          # upright, as it means to be
+            self.pg.draw.line(page, (240, 120, 200), a, self.seen(being+reach*s["being"][3:]), 3)     # as it is
+            self.pg.draw.polygon(page, (90, 220, 230), [(a[0], a[1]-7), (a[0]+7, a[1]), (a[0], a[1]+7), (a[0]-7, a[1])])
+            self.pg.draw.circle(page, (255, 255, 255), b, 6)
+            self.pg.draw.circle(page, (35, 17, 10), b, 6, 2)
+            if self.hurts and few:
+                px, py = self.seen(x.spot+[0., x.high, 0.])
+                for i, (kind, sharp, whole) in enumerate(zip(aware.KINDS, x.live.pain.now.max(0), x.live.pain.damage.sum(0))):
+                    label = self.small.render(f"{kind} {sharp:.1f}, in all {whole:.1f}", True, (255, 150, 130) if sharp > (.9 if i == 2 else .5) else (205, 225, 220))
+                    page.blit(label, (px-60, py-90+18*i))
         if self.held and self.held[1] is not None:
             top = self.hips(self.held[0])
             self.arrow(page, top, top+self.held[1], (255, 220, 110), 5)
         on = lambda flag: "on" if flag else "off"
-        top = [f"Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Bracing {on(self.brace)} (B)    Stepping {on(self.steps)} (G)    Tremor {self.tremor} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f}  [ ]",
+        top = [f"Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Bracing {on(self.brace)} (B)    Stepping {on(self.steps)} (G)    Pose indifference {on(self.lets)} (I)    Tremor {self.tremor} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f}  [ ]",
                "Drag from a creature to shove it. R stands them up. 1 animals, 2 relatives, 3 House, 4 mechs, 5 insects, 6 all."]
         for i, words in enumerate(top):
             page.blit(self.small.render(words, True, (205, 225, 220)), (16, 14+22*i))
@@ -360,7 +388,7 @@ class Window:
         if e.type == pg.KEYDOWN:
             if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5, pg.K_6) and (e.key == pg.K_6 or any(x.group == e.key-pg.K_1 for x in self.cast)):
                 self.show(e.key-pg.K_1)
-            for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_b, "brace"), (pg.K_g, "steps"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
+            for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_b, "brace"), (pg.K_g, "steps"), (pg.K_i, "lets"), (pg.K_e, "sees"), (pg.K_p, "hurts"), (pg.K_o, "cord"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
                 if e.key == key:
                     setattr(self, name, not getattr(self, name))
             if e.key == pg.K_t:

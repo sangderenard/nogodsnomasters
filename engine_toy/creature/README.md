@@ -150,17 +150,24 @@ A tremor that comes from the muscle's own tension falls by 50 to 59% (person) an
 grows by 6 to 37%, because there is less spring against it. If the muscles let go of the load too (`keeps=False`) the hen rocks and a
 shoved theropod falls; with the tolerance it stays up.
 
-## Stepping
+## What it knows of itself (`aware.py`)
 
-`stepping.py`: with `one.stepping.strength = 1` (`G` in the window) a body whose weight is heading past the edge of its feet, at
-x = place + speed/w, puts the best foot where x will be when it lands. The foot is carried by its own leg's drives, within what they
-can give. It is off by default: it holds the person and hen up longer but makes the dog fall sooner. `stepping.k` (time in the air, lift, how
-far beyond, how much a foot minds leaving its own hip, when to go) is one number a foot, for training to set.
+All compiled with the step, so window and page run the same thing.
 
-## Pain
+- **Two centres.** The weight's, wherever the parts put it, and the centre of being: the trunk's middle, from which it holds itself
+  upright whatever the weight does. Hips and waist work on the lever between them. Window and page draw both.
+- **Stepping** (`one.stepping.strength = 1`, `G`): when the weight is heading past the edge of its feet, a foot goes up, over and down
+  to where the weight will be, never across to the other side, and its leg braces and damps for the landing. In twelve shoves each at
+  .5 and .7 m/s it keeps the theropod and the person up longer and costs the dog and the hen some. `stepping.k` is one row a foot, for training to set.
+- **Pose indifference** (`one.spans["adrift"][0] = aware.LETS`, `I`): at trouble the resting pose stops pulling, and is only taken up
+  again as the ears settle. As it is it buys no time by itself.
+- **Pain** (`one.pain`, `P`): a row for the hips and each joint, a column for impact, overextension, overexertion and jerking: `now`, the `worst`, and
+  `damage`, which adds up.
+- **Eyes** (`one.spans["seen"]`, `E`): six fixed random rays an eye, one brightness each.
+- **A power cord** (`one.cord = True`, `O`) at the base of the skull, for a robot. `python -m creature.aware dog.glb robot-dog.glb` puts one in a file.
 
-`pain.py`: with `one.pain.on = True` every tick fills a table, a row for the hips and each joint, a column for impact, overextension,
-overexertion and jerking: `now`, the `worst` so far, and `damage`, which adds up.
+`python -m creature.record out/` writes what every creature senses, suffers and does through standing, shoves, falls, tremor and
+slackness, a file each, with the graph of its joints.
 
 ## Learnable strengths
 
