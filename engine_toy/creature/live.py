@@ -565,6 +565,8 @@ class Live:
         self.stepping = Stepping(self)                 # `stepping.strength` 1 puts a foot where the weight is falling
         self.pain = Pain(self)                         # what every joint suffers
         self.cord = False                              # a robot's: `cord` True hangs it from the base of the skull, plugged into the floor
+        self.mind = None                               # nerves.Mind: a network that says the effort in place of the laws
+        self.laws = np.zeros(len(self.spans["sway"]))  # what the laws said last, whoever was heard (rad)
         self.runs = {}
         for kernel in ORDER:
             ids, artifact = herd.kernels[kernel.split(":")[0]]
@@ -593,6 +595,11 @@ class Live:
                 s["adrift"][2] = 1-self.ease.quiet
                 if crouches:
                     self.crouch.watch(2*self.dt, 1-self.ease.calm)
+            if kernel == "poise" and not self.ticks % 2:
+                self.laws[:] = s["sway"]
+                if self.mind:
+                    s["sway"][:] = self.mind.say(self.laws)
+                    s["known"] += (s["sway"]-self.laws)*s["stiffness"]
             if kernel == "drives":
                 if self.ease.on:
                     s["want"][:] = self.ease.want(s["want"], s["target"])
@@ -605,6 +612,8 @@ class Live:
         if built:
             s["stiffness"][:], s["damping"][:] = built
         self.ticks += 1
+        if self.mind:
+            self.mind.watch()
 
     def step(self, seconds=1/120):
         for _ in range(round(seconds/self.dt)):

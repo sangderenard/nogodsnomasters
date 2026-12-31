@@ -149,8 +149,19 @@ class Recording:
 
     def __init__(self, file, like):
         z = np.load(file)
-        self.name, self.like = Path(file).stem, np.asarray(like, "f4")
+        self._lay({k: z[k] for k in z.files}, Path(file).stem, like)
+
+    @classmethod
+    def of(cls, columns, name, like):
+        """From columns already in hand."""
+        one = cls.__new__(cls)
+        one._lay(columns, name, like)
+        return one
+
+    def _lay(self, z, name, like):
+        self.name, self.like = name, np.asarray(like, "f4")
         self.rows = {k: z[k] for k in ("joints", "rates", "felt", "feet", "ears", "turning", "up", "being", "leans", "lever", "drift", "eyes", "pain", "indifference", "tip", "effort")}
+        self.rows["taught"] = z["taught" if "taught" in z else "effort"]
         self.limits, self.wire, self.run, self.trouble = z["limits"].astype("f4"), lines(z["parent"]), z["run"], z["trouble"]
         n, size = len(self.run), np.bincount(self.run)
         first = np.r_[0, np.cumsum(size)][self.run]
@@ -169,7 +180,7 @@ class Recording:
         r, s, n = self.rows, i+SOON, self.n
         y = np.zeros((len(i), NODES, ASKED), "f4")
         hurt = np.max([r["pain"][i+k, 1:] for k in range(1, LATER+1)], 0)
-        y[:, 1:n+1] = np.concatenate([np.stack([r["joints"][s]-r["joints"][i], small(r["rates"][s]), r["felt"][s], small(r["effort"][i])], -1), small(hurt)], -1)
+        y[:, 1:n+1] = np.concatenate([np.stack([r["joints"][s]-r["joints"][i], small(r["rates"][s]), r["felt"][s], small(r["taught"][i])], -1), small(hurt)], -1)
         y[:, 0] = self._balance(s, i+LATER)-self._balance(i, i)
         return y
 
@@ -211,11 +222,13 @@ class Lessons:
 
     def set(self, one, i):
         """The chip's inputs and what it is asked, for rows `i` of one recording."""
-        s = self.scale
         joint, brain = self.masks(one, len(i))
-        x = np.clip((one.felt(i)-s["mean"])/s["spread"], -8, 8).astype(float)
-        x[:, 1:, len(JOINT):], x[:, 0, :len(JOINT)], x[:, one.n+1:] = 0., 0., 0.
-        return {"x": x, "joint": joint, "brain": brain}, self.scaled(one.answers(i))
+        return {"x": self.normal(one.felt(i), one.n), "joint": joint, "brain": brain}, self.scaled(one.answers(i))
+
+    def normal(self, felt, n):
+        x = np.clip((felt-self.scale["mean"])/self.scale["spread"], -8, 8).astype(float)
+        x[:, 1:, len(JOINT):], x[:, 0, :len(JOINT)], x[:, n+1:] = 0., 0., 0.
+        return x
 
     def scaled(self, y):
         return np.where(np.arange(NODES)[:, None] == 0, HEEDED*y/self.scale["brain"], y/self.scale["joint"]).astype(float)
@@ -259,3 +272,58 @@ class Trainer:
 
     def weights(self):
         return {name: self.state[name].copy() for name in self.names}
+
+
+class Mind:
+    """The network at work in one creature: it feels every EVERY ticks, and its word on each drive stands until it feels again.
+
+    `heard` 1 puts it in place of the laws, 0 leaves them in charge and it only listens; between, both are heard. `swap` changes its
+    weights, for another skill's, at any tick. `asked` is all it last answered, in the lessons' own measure.
+    """
+
+    _chip = None
+
+    def __init__(self, one, weights, *, heard=1., tensors="compiled"):
+        self.one, self.heard, self.tensors = one, heard, tensors
+        self.n = n = len(one.body.dynamics().pins)
+        parent = one.spans["before"][:n].astype(int)-1
+        self.limits = np.stack([one.spans["lower"][:n], one.spans["upper"][:n]], 1)
+        self.like, self.wire = describe(one), [w[None] for w in lines(parent)]
+        self.share = one.spans["peak"]/one.spans["stiffness"]
+        self.was, self.rows, self.effort, self.asked = [], [], np.zeros(len(self.share)), None
+        self.swap(weights)
+
+    def swap(self, weights):
+        self.weights = {k: np.asarray(v, float) for k, v in weights.items() if not k.startswith("scale_")}
+        self.lessons = Lessons([], {k[6:]: np.asarray(v) for k, v in weights.items() if k.startswith("scale_")})
+
+    def say(self, laws):
+        return laws if self.asked is None else (1-self.heard)*laws+self.heard*self.effort
+
+    def watch(self):
+        """After every tick."""
+        if self.one.ticks % EVERY:
+            return
+        from .record import sample
+        n, row = self.n, sample(self.one, self.was)
+        row = {k: np.array(v, float) for k, v in row.items() if k not in ("damage", "stepping", "taught")}
+        for k in ("joints", "rates", "felt", "effort"):
+            row[k] = row[k][:n]
+        row["feet"], row["pain"] = row["feet"][:n+1], row["pain"][:n+1]
+        self.rows = [*(self.rows or [row, row])[-2:], row]
+        rows = {k: np.stack([x[k] for x in self.rows]) for k in row}
+        x = self.lessons.normal(feel(rows, np.array([2]), self.limits, self.like, lambda i, k: i-k), n)
+        joint, brain = self.lessons.masks(self, 1)
+        out = self.think(packed({"x": x, "joint": joint, "brain": brain, **dict(zip(("near", "up", "down"), self.wire))}))
+        s = self.lessons.scale
+        self.asked = np.where(np.arange(NODES)[:, None] == 0, out*s["brain"]/HEEDED, out*s["joint"])
+        self.effort[:n] = np.sinh(self.asked[1:n+1, ASKED_JOINT.index("effort")])*self.share[:n]
+
+    def think(self, feeds):
+        if self.tensors != "compiled":
+            return plain(self.weights, feeds)
+        if Mind._chip is None:
+            Mind._chip = build(1, learns=False)
+        from learning_chips import _feeds, _run
+        chip = Mind._chip
+        return _run(chip.native.artifact, _feeds(chip.native, {**feeds, **self.weights}))[chip.native.output_value_ids[0]]

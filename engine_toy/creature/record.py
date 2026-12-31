@@ -10,7 +10,8 @@ body's own measure (lengths of its height, times of its beat), each named in SEN
     sensed  joints, rates, felt (the share of its strength each drive is giving), feet (what each part bears, in its weights),
             ears (both), turning (of the head), up (at the head), being and leans (its centre and which way that stands),
             lever (from there to its weight), drift, tip (how urgent, how near the precipice, how much of that is ahead and to its side), eyes, pain, damage, indifference
-    done    effort: what the laws told each drive, as a share of its strength; and stepping: the foot that catches and the one that shifts
+    done    effort: what each drive was told, as a share of its strength; stepping: the foot that catches and the one that shifts;
+            and taught: what the laws would have told it, which is the same unless a network was driving (nerves.Mind)
     about   run, time, trouble (which of TROUBLES), left (samples until it was down, or -1)
 """
 from __future__ import annotations
@@ -24,7 +25,7 @@ import numpy as np
 EVERY, LASTS = 8, 1200                         # ticks a sample, ticks a run
 TROUBLES = "still", "nudged", "shoved", "thrown", "shaking", "twice", "slack"
 SENSED = "joints", "rates", "felt", "feet", "ears", "turning", "up", "being", "leans", "lever", "drift", "eyes", "pain", "damage", "indifference", "tip"
-DONE = "effort", "stepping"
+DONE = "effort", "stepping", "taught"
 
 
 def sample(one, was):
@@ -47,18 +48,21 @@ def sample(one, was):
     bears = np.bincount(s["contact"].astype(int), np.maximum(s["contact_n"], 0.), n+1)[:n+1]/(s["mass"].sum()*9.81)
     return {"joints": s["q"], "rates": s["v"][6:6+n]*beat, "felt": s["torque"]/peak, "feet": bears, "ears": np.broadcast_to(push, (2, 3)), "turning": turn, "up": head[1],
             "being": (being-s["hips"])/tall, "leans": s["being"][3:], "lever": (weight-being)/tall, "drift": s["sense"][12:15]/beat, "eyes": s["seen"], "pain": one.pain.now, "damage": one.pain.damage,
-            "indifference": s["adrift"][1:2], "effort": s["sway"]*s["stiffness"]/peak, "stepping": [s["stride"][1], s["shift"][1]],
+            "indifference": s["adrift"][1:2], "effort": s["sway"]*s["stiffness"]/peak, "stepping": [s["stride"][1], s["shift"][1]], "taught": one.laws*s["stiffness"]/peak,
             "tip": [*s["tip"][:2], s["tip"][2]*s["sense"][42]+s["tip"][3]*s["sense"][43], s["tip"][2]*s["sense"][43]-s["tip"][3]*s["sense"][42]]}
 
 
-def run(herd, body, trouble, rng):
-    """One run: a dictionary of columns."""
+def run(herd, body, trouble, rng, mind=None):
+    """One run: a dictionary of columns. `mind(one)` may put a network in charge; then only the laws of balance teach, with nothing else on."""
     from . import aware, live
     c = live.Live(herd, body)
     c.crouch.strength, c.ease.core = rng.choice([0., 1.], 2)
     c.stepping.strength, c.spans["adrift"][0] = float(rng.random() < .6), aware.LETS*(rng.random() < .5)
     c.ease.strength = .6*(trouble == "slack")
     c.tremor.level = str(rng.choice(["tired", "severe"])) if trouble == "shaking" else "normal"
+    if mind:
+        c.crouch.strength = c.ease.core = c.stepping.strength = c.spans["adrift"][0] = c.ease.strength = 0.
+        c.mind = mind(c)
     hard = {"nudged": (.05, .3), "shoved": (.3, .7), "thrown": (.7, 1.5), "twice": (.2, .6), "shaking": (0., .4), "slack": (.05, .5)}.get(trouble, (0., 0.))
     when = {90+int(rng.integers(60))} | ({300+int(rng.integers(200))} if trouble == "twice" else set())
     rows, was, down = [], [], None
@@ -94,7 +98,7 @@ def record(args):
         rows["run"], rows["trouble"] = np.full(len(rows["time"]), k, "i4"), np.full(len(rows["time"]), TROUBLES.index(trouble), "i4")
         columns.append(rows)
     out = {k: np.concatenate([c[k] for c in columns]) for k in columns[0]}
-    for k in ("joints", "rates", "felt", "effort"):           # the group's room, down to the pins this body has
+    for k in ("joints", "rates", "felt", "effort", "taught"): # the group's room, down to the pins this body has
         out[k] = out[k][:, :n]
     for k in ("feet", "pain", "damage"):
         out[k] = out[k][:, :n+1]
