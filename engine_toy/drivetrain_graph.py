@@ -1365,11 +1365,22 @@ def build_drivetrain_graph(engine, *, external_fuel_supply: dict | None = None) 
     exhaust = engine.exhaust_system
     intake_radius_m = max(0.003, intake.runner_diameter_mm / 2000.0)
     exhaust_radius_m = max(0.003, exhaust.primary_diameter_mm / 2000.0)
+    cam_flow = {}
+    if engine.architecture.cam_profile is not None:
+        from port_flow import AIR_DENSITY_KG_M3, CHOKE_MACH_INDEX, SPEED_OF_SOUND_M_S, engine_port_set
+
+        mass_flux = AIR_DENSITY_KG_M3 * CHOKE_MACH_INDEX * SPEED_OF_SOUND_M_S
+        cam_flow = {side: mass_flux * engine_port_set(engine, side).flow_area_m2
+                    for side in ("intake", "exhaust")}
     for e in edges:
         if e["identity"].endswith(".intake_runner"):
             e["radius"] = intake_radius_m
+            if cam_flow:
+                e["flow_capacity_kg_s"] = cam_flow["intake"]
         elif e["identity"].endswith(".exhaust_primary"):
             e["radius"] = exhaust_radius_m
+            if cam_flow:
+                e["flow_capacity_kg_s"] = cam_flow["exhaust"]
 
     # The production subunit places each cylinder's intake/exhaust port
     # at a FIXED +-0.02m either side of the cylinder center, regardless

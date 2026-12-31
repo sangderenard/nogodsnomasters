@@ -44,7 +44,8 @@ def _engine_bank_radius_m(engine: Engine) -> float:
     crank GIRTH stayed fixed, an increasingly "exploded" mismatch the
     bigger or smaller an engine got from the 0.5L/cylinder reference."""
     n = max(engine.architecture.cylinders, 1)
-    displacement_per_cylinder = max(engine.displacement_l / n, 1e-4)
+    block_displacement = engine.architecture.block_displacement_l or engine.displacement_l
+    displacement_per_cylinder = max(block_displacement / n, 1e-4)
     return BANK_RADIUS_M * (displacement_per_cylinder / NOMINAL_DISPLACEMENT_PER_CYLINDER_L) ** (1 / 3)
 
 
@@ -122,8 +123,9 @@ def cylinder_sites(engine: Engine) -> list[CylinderSite]:
         return _radial_cylinder_sites(engine)
     banks = max(1, arch.banks)
     per_bank = math.ceil(n / banks)
+    block_displacement = arch.block_displacement_l or engine.displacement_l
     spacing = max(0.05,
-                 NOMINAL_BORE_SPACING_M * (engine.displacement_l / max(n, 1) / NOMINAL_DISPLACEMENT_PER_CYLINDER_L) ** (1 / 3))
+                 NOMINAL_BORE_SPACING_M * (block_displacement / n / NOMINAL_DISPLACEMENT_PER_CYLINDER_L) ** (1 / 3))
     half_angle = math.radians(arch.bank_angle_degrees / 2.0)
     bank_radius = _engine_bank_radius_m(engine)
     sites = []

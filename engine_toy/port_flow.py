@@ -106,6 +106,7 @@ class PortSet:
     #: it is the honest way to express "a better head" -- a number
     #: between about 0.55 for a bad casting and 0.75 for a race port.
     discharge_coeff: float = 0.65
+    open_duration_deg: float | None = None
 
     @property
     def valves_this_side(self) -> int:
@@ -135,6 +136,19 @@ class PortSet:
         return min(self.curtain_area_m2, self.throat_area_m2) * self.discharge_coeff
 
     @property
+    def flow_area_m2(self) -> float:
+        """Cycle-average area for a declared half-sine cam lift trace."""
+        if self.open_duration_deg is None:
+            return self.effective_area_m2
+        curtain, throat = self.curtain_area_m2, self.throat_area_m2
+        if curtain <= 0.0:
+            return 0.0
+        crossing = math.asin(min(1.0, throat / curtain))
+        ramp_area = 4.0 * curtain * math.sin(crossing / 2.0) ** 2
+        plateau_area = throat * (math.pi - 2.0 * crossing)
+        return (ramp_area + plateau_area) / math.pi * self.discharge_coeff * self.open_duration_deg / 720.0
+
+    @property
     def lift_over_diameter(self) -> float:
         return self.lift_m / max(1e-6, self.valve_diameter_m)
 
@@ -150,7 +164,7 @@ class PortSet:
     @property
     def area_ratio(self) -> float:
         """How much faster the gas moves than the piston. The number."""
-        return self.piston_area_m2 / max(1e-9, self.effective_area_m2)
+        return self.piston_area_m2 / max(1e-9, self.flow_area_m2)
 
     def mean_piston_speed_m_s(self, rpm: float) -> float:
         return 2.0 * self.stroke_m * max(0.0, float(rpm)) / 60.0
@@ -228,6 +242,18 @@ class PortSet:
                 "mach_index": self.mach_index(rpm),
                 "choke_rpm": self.choke_rpm,
                 "ve": self.volumetric_efficiency(rpm)}
+
+
+def engine_port_set(engine, side: str = "intake") -> PortSet:
+    from cylinder_ports import valves_per_cylinder
+
+    arch = engine.architecture
+    profile = arch.cam_profile
+    lobe = None if profile is None else (profile.intake if side == "intake" else profile.exhaust)
+    return PortSet(side=side, bore_m=arch.bore_m, stroke_m=arch.stroke_m,
+                   valves_total=valves_per_cylinder(engine),
+                   lift_m=(engine.lifter_spring.valve_lift_mm if lobe is None else lobe.lift_mm) / 1000.0,
+                   open_duration_deg=None if lobe is None else lobe.duration_deg)
 
 
 # ---------------------------------------------------------------------

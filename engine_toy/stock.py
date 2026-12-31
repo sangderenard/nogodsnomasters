@@ -67,13 +67,13 @@ def stock_lot(key, order_id):
     return manufacture.token(f"{key}-L{order_id}")
 
 
-def deliver_order(mail, order_id, lines):
+def deliver_order(mail, order_id, lines, *, catalogue=None):
     """Receive a fulfilled parts catalogue order in the office inventory."""
     from src.compiler.abstract_ui_tools import InventoryItem
 
     if not order_id or "/" in order_id or not lines:
         raise ValueError("A delivery needs an order number and at least one catalogue line")
-    catalogue = catalogue_items()
+    catalogue = catalogue_items() if catalogue is None else catalogue
     for key, count in lines.items():
         part = catalogue.get(key)
         if part is None:

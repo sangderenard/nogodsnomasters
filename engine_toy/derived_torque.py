@@ -122,15 +122,8 @@ def volumetric_efficiency(engine, rpm: float) -> float:
         return ts.charge(sc, boost_frac=boost, rpm_frac=rpm / rl,
                          bore_m=arch.bore_m, stroke_m=arch.stroke_m,
                          rpm=rpm).charging
-    import port_flow as pf
-    import cylinder_ports as cp
-    try:
-        n_valves = cp.valves_per_cylinder(engine)
-    except Exception:
-        n_valves = 2
-    lift = getattr(getattr(engine, "lifter_spring", None), "valve_lift_mm", 9.5) / 1000.0
-    ports = pf.PortSet(side="intake", bore_m=arch.bore_m, stroke_m=arch.stroke_m,
-                       valves_total=n_valves, lift_m=lift)
+    from port_flow import engine_port_set
+    ports = engine_port_set(engine)
     # THE BASELINE IS NOT 1.0. PortSet.volumetric_efficiency returns 1.0
     # when the port is not choking, which is the right answer to the
     # question it asks -- "is gas speed limiting yet" -- and the wrong
@@ -144,7 +137,7 @@ def volumetric_efficiency(engine, rpm: float) -> float:
     # resonance gain AND the exhaust scavenging assist gave every
     # naturally-aspirated engine a VE around 1.45, which no
     # naturally-aspirated engine has ever achieved.
-    ve = port_limited_ve(ports, n_valves, rpm)
+    ve = port_limited_ve(ports, ports.valves_total, rpm)
     fpr = engine.firing_events_per_rev()
     try:
         ve *= engine.intake_system.resonance_gain(rpm, fpr)
