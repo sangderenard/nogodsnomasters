@@ -525,7 +525,7 @@ def circuit(unit):
             takes = tuple(n for n in reads if n not in kept and (n in writers or n in _made(unit)))
             gives = (*(n for n in writes if n not in step.keeps), *kept)
             pins = [pcb.Pin(n, "in", signal(n)) for n in takes] + [pcb.Pin(n, "state" if n in kept else "out", signal(n)) for n in gives]
-            kind, source = "sympy", f"holodeck_rows:{step.name.removeprefix('holodeck_').upper()}_SOURCE"
+            kind, source = "sympy", laws.LAWS_FROM.get(step.name) or f"holodeck_rows:{step.name.removeprefix('holodeck_').upper()}_SOURCE"
         elif isinstance(step, Python):
             takes, gives, kind, source = step.takes, (*step.gives, *step.keeps), "python", step.source
             pins = [pcb.Pin(n, "in", signal(n)) for n in step.takes] + [pcb.Pin(n, "state" if n in step.keeps else "out", signal(n)) for n in gives]
@@ -744,8 +744,15 @@ def _double(site):
     return holodeck_double.constants(site.double, site.stands, holodeck_world.BOX, len(drawn), drawn[0, 0, 2])
 
 
+#: What a level brings for units of its own, beside its laws (holodeck_rows.LAWS, LAWS_FROM) and its fields' shapes (SHAPES):
+#: law -> what makes its ROM from the site, and unit -> what makes the values its fields start with.
+ROMS, STARTS = {}, {}
+
+
 def constants(law, site):
     """The law's own numbers: its ROM."""
+    if law in ROMS:
+        return ROMS[law](site)
     x, y, z = site.origin
     half = laws.ROOM / 2
     return {
@@ -829,6 +836,8 @@ def starts(unit, site):
         out |= {"soc": avatar_battery.START, "seat": site.seat, "last": site.seat[:3], "plugged": 1.0, "points": points, "closed": 1.0, "carried": 1.0}
     if unit.name == HYDRAULICS:
         out |= {"temp_k": 294.15, "oil_life_frac": 1.0}
+    if unit.name in STARTS:
+        out |= STARTS[unit.name](site)
     return out
 
 
@@ -986,6 +995,33 @@ def program_file(unit, site, products, folder):
     path.write_text("\n".join([*lines, *rows]) + "\n", encoding="utf-8")
     (np.concatenate(numbers) if numbers else np.zeros(0)).astype("<f8").tofile(path.with_suffix(".f64"))
     return path.relative_to(folder).as_posix()
+
+
+def unit_records(units, owners, board, site, receipts, folder, strips, cables):
+    """The level's records of `units`: each one's table with its program, its timing crystal, the strips they are plugged into
+    and every cable. `owners` and `board` name each unit's machine in the level and its table; `strips` is (name, its loads)."""
+    import json
+    import shutil
+    from pathlib import Path
+
+    import pcb
+
+    q, chips = json.dumps, folder / "chips"
+    chips.mkdir(parents=True, exist_ok=True)
+    for unit in units:
+        for chip in () if unit.passive else circuit(unit).chips().values():
+            if chip.kind == "python":        # its program goes with the level, and runs from there
+                module = chip.source.partition(":")[0] + ".py"
+                shutil.copyfile(Path(__file__).resolve().with_name(module), chips / module)
+                (chips / f"chip.{unit.name}.{chip.name}.pyrow").write_text(pcb.python_row_descriptor(chip, unit.name, str(chips / module)))
+        yield f"map_chip_machine {q(owners[unit.name])} {q(board[unit.name])} {q(program_file(unit, site, receipts, folder))}"
+        if not unit.passive:
+            yield f'timing_crystal {q(board[unit.name])} "Y1" "{CRYSTAL_HZ // 1_000_000} MHz"'
+    for name, loads in strips:
+        yield "map_rack_strip " + " ".join(q(word) for word in (name, *(board[load] for load in loads)))
+    for writer, reader, kind in cables:
+        ends = [(board.get(m, m), port) for m, _, port in (writer.partition("."), reader.partition("."))]
+        yield "map_chip_cable " + " ".join(q(word) for end in ends for word in end) + f" {kind}"
 
 
 def fabricate(folder):

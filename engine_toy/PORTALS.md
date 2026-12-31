@@ -12,8 +12,8 @@ which is another Nodus instance.
 | Seen in a level | `portal_gallery.py`: the six looks, frozen in use | |
 | A tube you ride, a door you cross, in a level | | all of it |
 | A crossing between instances | | all of it, below |
-| The hub: a round room with a door for each running service | | all of it, below |
-| Play on more than one instance | | all of it, below |
+| The hub: a round room with a door for each running service | `hub_level.py`: the room, its ring of doors, its machine | a pool to come in by |
+| Play on more than one instance | a window goes to another service on this PC by itself | several at once; a service on another PC |
 
 ## A crossing between instances (design)
 
@@ -71,6 +71,19 @@ runs on Meowdoku, whose place among the services is the hub's own.
 - **One way in, later:** a pool of silver, iridescent, that you jump into. You come down out of the hub's ceiling. Until the owner says
   where such a pool is, nothing leads there.
 
+### How it is made
+
+| Part | Where |
+|---|---|
+| The room, and what is solid in it | `hub_room.py`, `hub_level.py` |
+| The NEXUS unit, in a rack outside the wall | `hub_level.NEXUS_UNIT`, a board and a table like every unit of the holodeck's rack |
+| Which services run | the row `running_services` (nodus `house/running_services.cpp`), asked of the level's own graph: `map_running_services` |
+| Who has which bay, and who has gone through a door | `hub_doorman.py` |
+| Which service takes visitors, and the first port of its window's streams | `hub_doorman.DOORS`. One that is not there has a door too, and that door is shut |
+| The window going there | below, *To switch* |
+
+What a new service needs for a door that opens: a link with its graph shared, and its line in `DOORS`.
+
 `hub_room.py` is the room: its stones, and a bay (door, torch, sign) for each of twelve places on the ring. `hub_rows.py` is the ring's law,
 compiled by Turing: a door waits in the wall while the others make room, and sinks back into it before they close up.
 
@@ -87,8 +100,10 @@ compiled by Turing: a door waits in the wall while the others make room, and sin
 The game window is a small canvas of its own, the head, joined to its host by TCP streams (`tcp_byte_stream`): input, picture,
 sound, menus. The window program knows nothing of the host. So:
 
-- **To switch**, the head's streams dial another host's ports. The row dials again by itself when a connection closes. What it lacks is
-  an order to dial somewhere else, which must reach every stream of the head at one boundary.
+- **To switch**, the head's streams dial another host's ports. Every service has the same streams, each at its own place after the
+  service's first port (`--head-port`), so one number says where all of them go. A host says it on the stream "Native head service"
+  (first port + 15; a chip program's cable to `window.service`). The head has it split to every stream it has, that one with them,
+  and each leaves this host and dials the other (`tcp_byte_stream`, pin "service"). The host left behind has its keys let go.
 - **To hold several**, there is a head for each host, each in a window or a part of one. Only the one in front takes the hands.
 - **Play.ps1** chooses which levels to start and gives the head their ports. It must not have to stay, or be started again, for a switch.
 
@@ -123,6 +138,8 @@ behind it is the ordinary one and knows nothing of how the place came about.
 The holodeck's place server is the machine without a generator: its tiles, its block about a point, its sending again and its rounds of slices stay, and its
 ROM becomes one generator among others, the one that copies. The station's is the second: the tubes and rooms near the drone, round and with an inside,
 from the lines `portal_graph.packed` settled. The view from far away keeps its own light mesh.
+
+**Built** for the holodeck: `map_machine.py`, with the dungeon (`dungeon.py`) as its first generator. The station's is still to do.
 
 ### The default game: a dungeon
 

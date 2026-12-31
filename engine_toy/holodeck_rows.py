@@ -633,6 +633,8 @@ def displays_constants(gauges, lamps):
             "stands": np.array([[float(k in (0, 5, 10)) for k in range(16)]]), "last": np.eye(16)[15:]}
 
 
+#: where a law's text is, "module:NAME", when it is not here under its own name (a level that brings laws of its own adds both)
+LAWS_FROM = {}
 LAWS = {   # name: (source, {input: shape}, {output: shape})
     "holodeck_displays": (DISPLAYS_SOURCE, {
         **{f"n{k}": ONE for k in range(VALUES)}, **{f"v{k}": ONE for k in range(UNITS_LIT)}, "elapsed": ONE, "since": ONE, "held": (GAUGES, 1),

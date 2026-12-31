@@ -18,7 +18,7 @@ class Ring:
         self.bays, self.silent, self.out = bytes(B * hub.LETTERS), pack(f"{B}d", *(0.0,) * B), [0.0] * B
 
     def hears(self, *names, dt=1.0, came=1.0):
-        present, leads, self.bays, self.silent = hub.admit(_names(*names), came, hub.directory(), b"nexus".ljust(hub.LETTERS, b"\0"), dt, pack(f"{B}d", *self.out), self.bays, self.silent)
+        present, leads, self.bays, self.silent = hub.admit(_names(*names), came, hub.directory(), dt, pack(f"{B}d", *self.out), self.bays, self.silent)
         self.present, self.leads = unpack(f"{B}d", present), unpack(f"{B}d", leads)
         return [self.bays[k * hub.LETTERS:(k + 1) * hub.LETTERS].rstrip(b"\0").decode() for k in range(B)]
 
@@ -57,20 +57,26 @@ def test_more_services_than_bays():
     assert ring.hears(*(f"service {k:02}" for k in range(15))) == [f"service {k:02}" for k in range(B)]
 
 
-HOME = pack("6d", 10.0, 1.6, -4.0, 0.0, 0.0, 1.6)
+HOME = pack("6d", 10.0, 1.6, -4.0, 0.5, 0.0, 1.6)
 
 
-def _at(ahead, aside, a, rested=9.0, clear=1.0, port=19120.0):
+def _at(ahead, aside, a, rested=9.0, clear=1.0, port=19120.0, came=1.0):
     turns, doors, ports = [0.0] * B, [0.0] * B, [0.0] * B
     turns[3], doors[3], ports[3] = a, clear, port
     x, z = 10.0 + ahead * np.sin(a) + aside * np.cos(a), -4.0 + ahead * np.cos(a) - aside * np.sin(a)
-    return hub.through(pack("10d", x, 1.6, z, *(0.0,) * 7), *(pack(f"{B}d", *v) for v in (turns, doors, ports)), HOME, 0.1, rested)
+    return hub.through(pack("10d", x, 1.6, z, *(0.0,) * 7), came, *(pack(f"{B}d", *v) for v in (turns, doors, ports)), 0.1, HOME, rested)
 
 
 def test_one_goes_through_a_door_and_not_past_it():
     for a in (0.0, 1.0, 2.5, -2.0):
-        due, service, back, rested = _at(4.2, 0.1, a)
-        assert due == 1 and unpack("i", service[:4]) == (19120,) and rested == 0
+        due, service, back, home, rested = _at(4.2, 0.1, a)
+        assert due == 1 and bytes(int(v) for v in unpack("4d", service)) == (19120).to_bytes(4, "little") and rested == 0 and home == HOME
         assert unpack("<Ii", back[:8]) == (2, -1) and unpack("6d", back[16:64]) == unpack("6d", HOME)
-        for no in (_at(3.9, 0.1, a), _at(4.2, 0.6, a), _at(-4.2, 0.1, a), _at(4.2, 0.1, a, clear=0.0), _at(4.2, 0.1, a, port=0.0), _at(4.2, 0.1, a, rested=1.0)):
+        for no in (_at(3.9, 0.1, a), _at(4.2, 0.6, a), _at(-4.2, 0.1, a), _at(4.2, 0.1, a, clear=0.0), _at(4.2, 0.1, a, port=0.0), _at(4.2, 0.1, a, rested=1.0), _at(4.2, 0.1, a, came=0.0)):
             assert no[0] == 0
+
+
+def test_home_is_where_somebody_first_stood():
+    nobody = [pack(f"{B}d", *(0.0,) * B)] * 3
+    *_, home, _ = hub.through(pack("10d", 1, 1.62, 3, 0.7, 0.1, 0, 0, 0.02, 0, 0), 1.0, *nobody, 0.1, bytes(48), 0.0)
+    assert np.allclose(unpack("6d", home), (1, 1.62, 3, 0.7, 0.1, 1.6))

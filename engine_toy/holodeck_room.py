@@ -625,8 +625,6 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         stops a walker: low and high corners."""
         import json
 
-        import pcb
-
         q = json.dumps
         chips = folder / "chips"
         chips.mkdir(parents=True, exist_ok=True)
@@ -650,24 +648,13 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
             raise ValueError("Cables with ends of different sizes: " + "; ".join(wrong))
         owners = {n["pcb_machine"]["name"]: n["identity"].rpartition("/")[0] for n in graph["nodes"] if n.get("pcb_machine")}
         board = {unit.name: unit.name.replace("holodeck-", "Holodeck ").replace("-", " ") for unit in machines.UNITS}
-        board[machines.PACK], board[machines.REMOTE], board[machines.PISTOL] = "Avatar pack", "Holodeck handset", "Laser pistol"
+        board[machines.PACK], board[machines.REMOTE], board[machines.PISTOL] = "Avatar pack", "Holodeck handset", "Pistol circuit"
         owners[machines.SCREENS], board[machines.SCREENS] = f"{IDENTITY}/panel_px", "Holodeck panels"
         owners[machines.DISPLAYS], board[machines.DISPLAYS] = owners[machines.SUPERVISOR], "Holodeck displays"
-        for unit in (*machines.UNITS, machines.PACKED, machines.HANDSET, machines.SIDEARM, machines.WALLS, machines.FACES):
-            for chip in () if unit.passive else machines.circuit(unit).chips().values():
-                if chip.kind == "python":        # its program goes with the level, and runs from there
-                    module = chip.source.partition(":")[0] + ".py"
-                    shutil.copyfile(Path(__file__).resolve().with_name(module), chips / module)
-                    (chips / f"chip.{unit.name}.{chip.name}.pyrow").write_text(pcb.python_row_descriptor(chip, unit.name, str(chips / module)))
-            yield f"map_chip_machine {q(owners[unit.name])} {q(board[unit.name])} {q(machines.program_file(unit, site, receipts, folder))}"
-            if not unit.passive:
-                yield f'timing_crystal {q(board[unit.name])} "Y1" "{machines.CRYSTAL_HZ // 1_000_000} MHz"'
-        for k, loads in enumerate(machines.STRIPS):
-            yield "map_rack_strip " + " ".join(q(word) for word in ("Holodeck rack strip" + " 2" * k, *(board[name] for name in loads)))
-        for writer, reader, kind in (*machines.CABLES, *machines.FACE_CABLES):
-            ends = [(board.get(m, m), port) for m, _, port in (writer.partition("."), reader.partition("."))]
-            yield "map_chip_cable " + " ".join(q(word) for end in ends for word in end) + f" {kind}"
-
+        if same := {p.name for p in self.placements} & set(board.values()):       # the builder would take the table for the body
+            raise ValueError(f"A machine's table and its body need names of their own: {sorted(same)}")
+        yield from machines.unit_records((*machines.UNITS, machines.PACKED, machines.HANDSET, machines.SIDEARM, machines.WALLS, machines.FACES), owners, board, site, receipts, folder,
+                                         [("Holodeck rack strip" + " 2" * k, loads) for k, loads in enumerate(machines.STRIPS)], (*machines.CABLES, *machines.FACE_CABLES))
         yield from self.rack_photograph(graph, owners, board)
         # what a press does: a button is pressed for one turn of its board
         presses = {}

@@ -10,9 +10,9 @@ NAMES, LETTERS = 24, 48            # how many running services the graph can tel
 BAYS = 12                          # hub_room.MOST
 QUIET = 6.0                        # s without a word of a service before it is taken to be gone
 REACH, HALF = 4.10, 0.42           # m: how far out one is in a doorway, and how far to a side of its middle
-MIDDLE = (0.0, 0.0)                # where one stands in the room: the ring's middle
 REST = 3.0                         # s after somebody went before anybody can go again
 
+ITSELF = "nexus"                   # its own name among them
 DOORS = {"holodeck": 19120, "blank-union": 19140, "house": 18810}
 
 
@@ -21,10 +21,10 @@ def directory():
     return b"".join(name.encode().ljust(LETTERS, b"\0") + pack("d", port) for name, port in DOORS.items())
 
 
-def admit(services, services_came, directory, itself, elapsed, out, bays, silent):
+def admit(services, services_came, directory, elapsed, out, bays, silent):
     """Each bay's service, where that is, and whether it is there: `present` 1 while it is heard of, `leads` its port or 0."""
     names = [services[k * LETTERS:(k + 1) * LETTERS] for k in range(NAMES)]
-    heard = {n for n in names if any(n)} - {itself}
+    heard = {n for n in names if any(n)} - {ITSELF.encode().ljust(LETTERS, b"\0")}
     bay = [bays[k * LETTERS:(k + 1) * LETTERS] for k in range(BAYS)]
     quiet, away = list(unpack(f"{BAYS}d", silent)), unpack(f"{BAYS}d", out)
     for k in range(BAYS):
@@ -41,18 +41,24 @@ def admit(services, services_came, directory, itself, elapsed, out, bays, silent
     return (pack(f"{BAYS}d", *present), pack(f"{BAYS}d", *(ports.get(n, 0.0) for n in bay)), b"".join(bay), pack(f"{BAYS}d", *quiet))
 
 
-def through(occupant, angle, open_, leads, home, elapsed, rested):
+def through(occupant, occupant_came, angle, open_, leads, elapsed, home, rested):
     """Somebody in the doorway of a door that is open and leads somewhere goes: the port their window dials next (`service`), and the
-    order that has their body stand in the middle again when they are gone (`back`, a WalkEdit)."""
+    order that has their body stand where it first stood again when they are gone (`back`, a WalkEdit). `home` is that place, seen on
+    the first turn anybody is in the room, which is the ring's middle."""
     from math import cos, pi, sin
 
     rested = min(rested + elapsed, 1e3)
-    x, y, z = unpack("3d", occupant[:24])
+    still = 0.0, bytes(32), bytes(144)
+    if not occupant_came:
+        return *still, home, rested
+    x, y, z, yaw, pitch, _, _, foot = unpack("8d", occupant[:64])
+    if not any(home):
+        home = pack("6d", x, y, z, yaw, pitch, y - foot)
     middle = unpack("6d", home)
     turns, doors, ports = (unpack(f"{BAYS}d", v) for v in (angle, open_, leads))
     for a, clear, port in zip(turns, doors, ports):
         ahead = (x - middle[0]) * sin(a) + (z - middle[2]) * cos(a)
         aside = (x - middle[0]) * cos(a) - (z - middle[2]) * sin(a)
         if rested > REST and clear > 0.0 and port > 0.0 and REACH < ahead < REACH + 1.0 and abs(aside) < HALF:
-            return 1.0, pack("i4x", int(port)), pack("<Iiii16d", 2, -1, 0, 0, *middle, *(0.0,) * 10), 0.0
-    return 0.0, bytes(8), bytes(144), rested
+            return 1.0, pack("4d", *int(port).to_bytes(4, "little")), pack("<Iiii16d", 2, -1, 0, 0, *middle, *(0.0,) * 10), home, 0.0
+    return *still, home, rested
