@@ -200,13 +200,14 @@ SWITCH_WIRES = (("line", "black_matte_paint"), ("common", "white-enamel"), ("gro
 SWITCH_PIN_PITCH = 0.00396      # a 3-way mains header (JST VH)
 
 
-def switch_circuit(m, x1, z0, top):
+def switch_circuit(m, x1, z0, top, *, inlet=None):
     """The rear rocker's wiring to `m`'s power board, whose bay ends at x1 on the right, with its rear edge at z0 and
     its top at `top`: the circuit's record and its parts, or (None, []) for a machine with no rocker. Three conductors
     end on one header on the board: the inlet's line through the rocker, and the common and the ground straight from
     the inlet."""
     rocker = next((p for p in m.parts if p.attributes.get("power_switch")), None)
-    inlet = next((p for p in m.parts if p.part_role == "power-inlet"), None)
+    if inlet is None:
+        inlet = next((p for p in m.parts if p.part_role == "power-inlet"), None)
     if rocker is None or inlet is None:
         return None, []
     import connector_bin as cbin

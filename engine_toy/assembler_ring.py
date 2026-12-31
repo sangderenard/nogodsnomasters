@@ -128,15 +128,11 @@ def _link(machine, source, target, address, data, address_in, data_in):
                                       carries={address: 1, data: 3}, ground=(2, 4, 6, 8, 10)))
 
 
-def mount(machine, circuit, jobs):
-    """Fit the routed board set and its addressed-stack ribbons in the chassis."""
+def mount_stack_card(machine, job, *, center_height=.080):
+    """Fit the PCB and its two panel-mounted IBM data connectors."""
     import board_layout
     import connector_bin as connectors
     from fabricator import pan_screw, standoff
-
-    for board_name, routed in jobs.items():
-        if routed.unrouted:
-            raise ValueError(f"Assembler {board_name} has unrouted copper: {routed.unrouted}")
 
     parts = {part.identity: part for part in machine.parts}
     name = machine.identity
@@ -146,9 +142,8 @@ def mount(machine, circuit, jobs):
     segment = len(wall) - 2
     left, top = wall[segment]
     _, base, depth = wrapper.position
-    y, z = base + .080, depth - .035
+    y, z = base + center_height, depth - .035
     reach = connectors.IBM_DC["body"] + connectors.IBM_DC["nose"] - .008
-    job = jobs["stack-card"]
     x = left + reach + .009
     origin = (x, y - .0005 * job.design.height, z + .0005 * job.design.width)
     board_name = f"{name}.stack_card"
@@ -177,7 +172,21 @@ def mount(machine, circuit, jobs):
         path = [(left + reach, y, z + dz), (x + .014, y, z + dz), io.position]
         machine.parts.append(connectors._tube(f"{identity}.tail", path, .002, "pvc-grey-dark", role="stack-cable",
                                               stack_cable={"medium": "stack", "pin": pin, "to": f"{pcb_ref}.{pad}"}))
+    return board
 
+
+def mount(machine, circuit, jobs):
+    """Fit the routed board set and its addressed-stack ribbons in the chassis."""
+    import connector_bin as connectors
+
+    for board_name, routed in jobs.items():
+        if routed.unrouted:
+            raise ValueError(f"Assembler {board_name} has unrouted copper: {routed.unrouted}")
+
+    board = mount_stack_card(machine, jobs["stack-card"])
+    parts = {part.identity: part for part in machine.parts}
+    name = machine.identity
+    board_name = f"{name}.stack_card"
     board_names = {"controller": f"{name}.controller_board", "network": f"{name}.network_board",
                    "main": f"{name}.timing_card", "stack-card": board_name}
     parts.update((part.identity, part) for part in board)

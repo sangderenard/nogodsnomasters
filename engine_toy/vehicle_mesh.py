@@ -349,6 +349,11 @@ def _edge_points(a: np.ndarray, b: np.ndarray, edge: dict) -> list[np.ndarray]:
 def _edge_tube_mesh(a: np.ndarray, b: np.ndarray, edge: dict,
                     radius: float, sides: int) -> tuple[np.ndarray, np.ndarray]:
     """One named edge may be several physical pipe/hose segments."""
+    if "cable_skin_m" in edge:
+        from cable_bake import cable_mesh
+
+        vertices, normals = cable_mesh(np.asarray(edge["cable_skin_m"]), radius, sides)
+        return vertices.reshape(-1, 3), normals.reshape(-1, 3)
     pieces = []
     points = _edge_points(a, b, edge)
     for p, q in zip(points, points[1:]):

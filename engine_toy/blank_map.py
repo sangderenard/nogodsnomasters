@@ -6,7 +6,8 @@ import json
 import subprocess
 from pathlib import Path
 
-from map_service_cabinet import cabinet_collision
+from map_service_cabinet import (MAP_SERVER, UNION_RACK_UNITS, cabinet_collision, cabinet_collision_records,
+                                 cabinet_door_records)
 
 
 ENGINE = Path(__file__).resolve().parent
@@ -293,45 +294,115 @@ def export_text_map(output, *, map_product, physics_scene, object_catalogue, rev
 
 
 def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS, plant_law=PLANT_LAW,
-              mounted_canvases=()):
+              object_catalogue=None, shared=False, mounted_canvases=(), video_rack=False,
+              blank_head_port=BLANK_HEAD_PORT, bench_line=False, fabricator_play_set=False,
+              card_diagnostic_bench=False, diagnostic_bench_table=None, ups_chip_products=None,
+              union_true_blank=False, map_product=None, ledger_path=TEXT_LEDGER,
+              machines=(), rooms=(), products=None, name=None):
     import graph_physics  # Make the canonical Turing checkout visible.
     from src.compiler.abstract_ui_physics import (
         compile_symbolic_world_physics_c,
         symbolic_world_physics_equations,
     )
 
-    from blank_map_render import COOP_POSES, coop_collision_records, package_rendering
+    from blank_map_render import COOP_POSES, coop_collision_records, machine_collision_records, package_rendering, room_collision_records
     from chicken_coop import RUN_FLOOR
 
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
+    if object_catalogue is None:
+        object_catalogue = output / "machine-source-objects"
+        from machine_object_export import export
+
+        export(object_catalogue, (ENGINE, WORKSPACE / "turing/examples"))
+    elif not Path(object_catalogue).is_dir():
+        raise ValueError(f"Machine Sim object directory does not exist: {object_catalogue}")
     law = compile_symbolic_world_physics_c().compile(output / "physics")
     defaults = {parameter.name: parameter.default for parameter in symbolic_world_physics_equations().parameters}
     records = TEMPLATE.read_text(encoding="utf-8").splitlines()
-    centre, half_extent = cabinet_collision()
-    bounds = " ".join(f"{value:.9g}" for value in (*centre, *half_extent))
-    records.append(f"box 0 0 {bounds} 1 0 0 0 1 0 0 0 1 1 0")
+    rack_units = UNION_RACK_UNITS if union_true_blank else None
+    records.extend(cabinet_collision_records(units=rack_units))
     binary = law.library_path.as_posix()
     records.append(f"physics {json.dumps(binary)} {json.dumps(law.name)}")
     records.extend(f"input {name} {defaults.get(name, 0.)}" for name in law.input_names)
     records.extend(f"output {name}" for name in law.output_names)
 
     play = PLAY.read_text(encoding="utf-8").splitlines()
-
+    if diagnostic_bench_table is not None and not card_diagnostic_bench:
+        raise ValueError("Use the diagnostic instrument table with the card diagnostic bench")
     mounts = [f"map_mount_canvas {json.dumps(name)} {json.dumps(Path(path).resolve(strict=True).as_posix())}"
               for name, path in mounted_canvases]
+    for placement in machines:
+        records.extend(machine_collision_records(placement))
+
     def save(name, scene_records, head_port, *, with_coop=False):
         folder = output / f"{name}.render"
-        scene_only, render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop, plant_law=plant_law)
-        sunlight = next(line for line in render_scene.read_text(encoding="utf-8").splitlines() if line.startswith("sun "))
+        door_pose = COOP_POSES if with_coop else 1
+        scene_records = [f"poses {door_pose + 2}" if line.startswith("poses ") else line for line in scene_records]
+        scene_only, render_scene = package_rendering(folder, scene_records, law, defaults, assets, with_coop=with_coop,
+                                                    plant_law=plant_law, object_catalogue=object_catalogue, shared=shared,
+                                                    cabinet_pose=door_pose,
+                                                    fabricator_play_set=fabricator_play_set and not with_coop,
+                                                    card_diagnostic_bench=card_diagnostic_bench and not with_coop,
+                                                    diagnostic_bench_table=None if with_coop else diagnostic_bench_table,
+                                                    ups_chip_products=ups_chip_products,
+                                                    union_true_blank=union_true_blank and not with_coop,
+                                                    ledger_path=ledger_path,
+                                                    map_product=map_product, machines=machines, products=products,
+                                                    rooms=() if with_coop else rooms)
+        rendered = render_scene.read_text(encoding="utf-8").splitlines()
+        render_records = [line for line in rendered if line.startswith(
+            ("sun ", "map_object_class ", "map_object ", "map_unit ", "panel_screen "))]
+        if card_diagnostic_bench and not with_coop:
+            from card_diagnostic_bench import bench_control_records, cable_factory_records, scope_spawn
+
+            camera_record = scope_spawn(rendered)
+            scene_records = [camera_record if line.startswith("camera ") else line for line in scene_records]
+            render_records.extend(bench_control_records(scene_only, rendered))
+            if diagnostic_bench_table is not None:
+                render_records.extend(cable_factory_records(folder, rendered))
+        if any(line.startswith("poses ") for line in scene_only):
+            scene_records = [line for line in scene_records if not line.startswith("poses ")]
         scene = output / f"{name}.sdl.txt"
-        scene.write_text("\n".join([*scene_records, *scene_only, sunlight, *play, *(() if with_coop else mounts), f"map_native_head_peer {head_port}"]) + "\n",
+        if with_coop:
+            play_records = [
+                'map_joystick_reader "Service cabinet/Joystick Reader" "Service cabinet/Game I/O"',
+                'map_av_dish "Service cabinet/AV"',
+                *play,
+            ]
+        else:
+            old_walker = "Service cabinet/Walk and Collide"
+            walker = f"{MAP_SERVER}/house-map-server.walk_board" if union_true_blank else f"{MAP_SERVER}/Walk and Collide"
+            if union_true_blank:
+                scene_records = [line.replace(old_walker, walker) for line in scene_records
+                                 if not line.startswith("map_machine ")]
+                play_records = [line.replace(old_walker, walker)
+                                .replace("Service cabinet/pose_output", f"{MAP_SERVER}/pose_output")
+                                for line in play
+                                if not line.startswith(("map_compute_fiber ", "map_object_store "))]
+            else:
+                scene_records = ['map_machine "Blank"' if line.startswith("map_machine ")
+                                 else line.replace(old_walker, walker) for line in scene_records]
+                play_records = [line.replace(old_walker, walker)
+                                .replace("Service cabinet/pose_output", f"{MAP_SERVER}/pose_output")
+                                for line in play if not line.startswith("map_compute_fiber ")]
+        bench = ()
+        if bench_line and video_rack and not with_coop:
+            from cooling_parts import MAINS_NOMINAL_V
+
+            bench = (f"map_blank_rack_line {MAINS_NOMINAL_V:g}",)
+        doors = cabinet_door_records(door_pose, units=None if with_coop else rack_units)
+        scene.write_text("\n".join([*scene_records, *scene_only, *doors, *render_records, *play_records,
+                                    *bench, *(() if with_coop else mounts), f"map_native_head_peer {head_port}"]) + "\n",
                          encoding="utf-8")
         canvas = output / f"{name}.canvas"
         subprocess.run([str(builder), str(scene), str(folder), str(library), str(canvas), "--blank-map"], check=True)
         return canvas
 
-    blank = save("blank-map", records, BLANK_HEAD_PORT)
+    default = "blank-union-map" if union_true_blank else ("fabricator-map" if fabricator_play_set else "blank-map")
+    if card_diagnostic_bench:
+        default = "card-diagnostic-map"
+    blank = save(name or default, records, blank_head_port)
     if coop_canvas is None:
         return blank, None
     coop_file = Path(coop_canvas).resolve(strict=True).as_posix()
@@ -349,10 +420,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--text-only", action="store_true", help="Lay the text player map without a video head")
+    parser.add_argument("--union-template", action="store_true",
+                        help="Lay the Blank U True Blank default template (full video + True Blank object config + Diagnostic controls + auto-fuse)")
     parser.add_argument("--author-text-archetypes", action="store_true",
                         help="Publish the fitted machine definitions and write their revisions without laying a map")
-    parser.add_argument("--object-catalogue", type=Path, default=TEXT_CATALOGUE,
-                        help="Existing Machine Sim object library")
     parser.add_argument("--text-archetypes", type=Path, help="Pinned text-archetypes.json from the author step")
     parser.add_argument("--map-product", type=Path, help="Installed MapState product directory")
     parser.add_argument("--physics-scene", type=Path, help="Blank SDL with installed world physics DLL and ABI")
@@ -361,35 +432,89 @@ def main():
                         default=WORKSPACE / "studio-game/build-next/Release/nodus_house_build.exe")
     parser.add_argument("--library", type=Path, default=WORKSPACE / "nodus/module_library")
     parser.add_argument("--coop-canvas", type=Path)
+    parser.add_argument("--video-rack", action="store_true", help="Use with --bench-line. Blank always fits the video rack.")
+    parser.add_argument("--fabricator-play-set", action="store_true",
+                        help="Place the Fabricator rack, sheet cutter, brake and design workbench on Blank")
+    parser.add_argument("--card-diagnostic-bench", action="store_true",
+                        help="Fabricate and place the tone panel and diagnostic instruments on Blank")
+    parser.add_argument("--diagnostic-bench-table", type=Path,
+                        help="Mount the diagnostic instruments from a compiled Nodus machine bench table")
+    parser.add_argument("--bench-line", action="store_true", help="Use nominal line voltage at the isolated rack rockers")
+    parser.add_argument("--ups-chip-products", type=Path, help="Reuse the compiled UPS board's chip manifest")
+    parser.add_argument("--head-port", type=int, default=BLANK_HEAD_PORT, help="Base loopback port for the Blank Play head")
     parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS, help="Marble Studio asset directory")
-    parser.add_argument("--studio-cabinet", action="store_true",
-                        help="Export the cabinet shell and installed equipment for authoring")
+    catalogue_source = parser.add_mutually_exclusive_group()
+    catalogue_source.add_argument("--object-catalogue", type=Path, help="Directory of Machine Sim object definitions")
+    catalogue_source.add_argument("--download-object-catalogue", type=Path, metavar="NEW_DIRECTORY",
+                                  help="Fetch the signed-in Meowdoku account's approved definition files before laying the map")
+    parser.add_argument("--shared", action="store_true", help="Require Meowdoku approval for catalogue placement")
     parser.add_argument("--mount-canvas", action="append", nargs=2, default=[], metavar=("MACHINE", "CANVAS"),
                         help="Mount a saved machine canvas in the blank map")
+    parser.add_argument("--machine", action="append", nargs=5, default=[], metavar=("PLACEMENT", "GRAPH", "X", "Y", "Z"),
+                        help="Stand a saved machine graph on the map's floor. The parts it names under \"collision\" are solid")
+    parser.add_argument("--room", nargs=4, metavar=("MODULE", "X", "Y", "Z"),
+                        help="Stand a room with machines of its own on the map (holodeck_room.level)")
+    parser.add_argument("--products", type=Path, help="The room's compiled laws, a folder each")
+    parser.add_argument("--name", help="The level's file name")
+    parser.add_argument("--studio-cabinet", action="store_true",
+                        help="Export the cabinet shell and installed equipment for authoring")
     args = parser.parse_args()
     if args.author_text_archetypes:
         if any((args.text_only, args.text_archetypes, args.coop_canvas, args.mount_canvas, args.studio_cabinet,
-                args.map_product, args.physics_scene)):
+                args.map_product, args.physics_scene, args.download_object_catalogue)):
             parser.error("Authoring is separate from laying a map")
-        pins = author_text_archetypes(args.object_catalogue, ledger_path=args.ledger)
+        pins = author_text_archetypes(args.object_catalogue or TEXT_CATALOGUE, ledger_path=args.ledger)
         args.output.mkdir(parents=True, exist_ok=True)
         (args.output / TEXT_PINS).write_text(json.dumps(pins, indent=2), encoding="utf-8")
         return
     if args.text_only:
-        if args.coop_canvas or args.mount_canvas or args.studio_cabinet:
+        if args.coop_canvas or args.mount_canvas or args.studio_cabinet or args.download_object_catalogue:
             parser.error("--text-only takes the fitted text cabinet alone")
         if not args.map_product or not args.physics_scene or not args.text_archetypes:
             parser.error("--text-only requires --map-product, --physics-scene and --text-archetypes")
         scene = export_text_map(args.output, map_product=args.map_product, physics_scene=args.physics_scene,
-                                object_catalogue=args.object_catalogue,
+                                object_catalogue=args.object_catalogue or TEXT_CATALOGUE,
                                 revisions=json.loads(args.text_archetypes.read_text(encoding="utf-8")))
         subprocess.run([str(args.builder.resolve()), str(scene), str(scene.parent), str(args.library.resolve()),
                         str(scene.parent / "true-blank.canvas"), "--blank-map"], check=True)
         return
-    if args.map_product or args.physics_scene or args.text_archetypes:
-        parser.error("--map-product, --physics-scene and --text-archetypes require --text-only")
+    if args.union_template and not args.map_product:
+        parser.error("--union-template requires --map-product")
+    if not args.union_template and (args.map_product or args.physics_scene or args.text_archetypes):
+        parser.error("--map-product, --physics-scene and --text-archetypes require --text-only (or --map-product with --union-template)")
+    from light_table_scene import Placement
+    from modular_assembly import AssembledMachine
+
+    machines = []
+    for placement, graph, *at in args.machine:
+        document = json.loads(Path(graph).read_text(encoding="utf-8"))
+        machines.append(Placement(placement, AssembledMachine(document["identity"], document["label"], "", document), tuple(map(float, at))))
+    products = args.products and args.products.resolve(strict=True)
+    rooms = []
+    if args.room:
+        import importlib
+
+        import graph_physics  # noqa: F401  the canonical Turing checkout
+
+        module, *at = args.room
+        rooms.append(importlib.import_module(module).level(tuple(map(float, at)), products))
+    if args.download_object_catalogue:
+        import graph_physics  # Make the canonical Turing checkout visible.
+        from examples.meowdoku.machine_catalogue_client import download
+
+        download(args.download_object_catalogue)
+        args.object_catalogue = args.download_object_catalogue
+        args.shared = True
     save_maps(args.output, args.builder.resolve(), args.library.resolve(), args.coop_canvas, args.assets.resolve(),
-              mounted_canvases=args.mount_canvas)
+              object_catalogue=args.object_catalogue, shared=args.shared,
+              mounted_canvases=args.mount_canvas, video_rack=args.video_rack, blank_head_port=args.head_port,
+              bench_line=args.bench_line, fabricator_play_set=args.fabricator_play_set,
+              card_diagnostic_bench=args.card_diagnostic_bench,
+              diagnostic_bench_table=args.diagnostic_bench_table,
+              ups_chip_products=args.ups_chip_products,
+              union_true_blank=args.union_template,
+              map_product=args.map_product,
+              ledger_path=args.ledger, machines=machines, rooms=rooms, products=products, name=args.name)
     if args.studio_cabinet:
         from machine_obj import part_scene_archive
         from map_service_cabinet import cabinet_shell, map_service_cabinet

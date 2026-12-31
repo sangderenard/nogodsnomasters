@@ -21,6 +21,18 @@ The package adds the existing Turing world-physics law. Its gravity is 9.81 m/sÂ
 
 For a fixed-setting board, keep the machine's PCB, law, and signal ports. A Fabricator revision can seat the fixed values in the corresponding chip settings and omit the panel-control connectors and the associated holes and knobs. Preserve fixed values in the revision record so a fabricated replacement reproduces the configuration. See [PCB chip settings](../pcb.py) and [the existing PCB-to-board layout path](../board_from_pcb.py).
 
+The regular Blank layout fits the GPU Worker, Tensor Library, Phong renderer,
+two-feed Video Mixer, Game I/O and Joystick Reader. Its compute links come from
+the installed optical harness. The local head uses the wired Game I/O decoder
+and the mixer display output over its existing loopback connection. The Coop
+keeps its earlier A/V declarations.
+
+The diagnostic export previously kept four rendering services in the graph
+after their chassis were omitted. The Blank builder checks the fitted machine
+and fiber declarations before building those services. Player Camera, Geometry
+Filter, Blueprint equipment and Object Store still need fitted ownership
+verified. See [the map representation notes](../AGENTS.md).
+
 ## Build and open
 
 From the workspace root, build the existing `nodus_house_build` target and run:

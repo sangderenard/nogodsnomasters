@@ -25,7 +25,7 @@ def number(value):
     return repr(float(value))
 
 
-def scene(folder, settings=None):
+def scene(folder, settings=None, *, name=NAME, bench="bench/signal-cabinet.txt"):
     """The scene lines nodus_house_build --bench lays the bench from, the shader's text beside them."""
     import crt_scope_panel as panel
     from phosphor_shader import phosphor_shader, scope_tensor_shader
@@ -35,8 +35,8 @@ def scene(folder, settings=None):
     (folder / "scope-tensor.comp").write_text(scope_tensor_shader(shader), encoding="utf-8", newline="\n")
     values = " ".join(f"{json.dumps(name)} {number(value)}" for name, value in shader["parameters"].items())
     # A step longer than half the screen is a jump, not a sweep (scope_core.js MAX_SWEEP: 64 of its 128 texels).
-    return [f'map_bench "{NAME}" "bench/signal-cabinet.txt"',
-            f'map_phosphor "{NAME}" "scope" "phosphor.glsl" {number(panel.SPAN)} {TEXELS} {FRAMES} {number(EXPOSURE)} {number(panel.SPAN/2)} 1 1 '
+    return [f'map_bench {json.dumps(name)} {json.dumps(bench)}',
+            f'map_phosphor {json.dumps(name)} "scope" "phosphor.glsl" {number(panel.SPAN)} {TEXELS} {FRAMES} {number(EXPOSURE)} {number(panel.SPAN/2)} 1 1 '
             f'{json.dumps(shader["crt_texel"])} {json.dumps(shader["crt_phosphor"])} {len(shader["parameters"])} {values}']
 
 

@@ -503,6 +503,7 @@ class Server:
         import re
 
         from board_layout import fabrication_files, fabrication_key
+        from front_panel import circuit_file
         from workbench import panel_orders_directory, parse_panel_draft
 
         if not isinstance(identity,str) or not re.fullmatch(r"[a-f0-9]{64}",identity):
@@ -530,6 +531,13 @@ class Server:
                         for filename in files}
             if contents != files:
                 raise ValueError(f"{name}: board files differ from the saved revision")
+            for filename, expected in circuit_file(layout).items():
+                model = order / board_path[1:] / filename
+                if model.is_file():  # Earlier orders did not ship an electrical design.
+                    text = model.read_bytes().decode("utf-8")
+                    if text != expected:
+                        raise ValueError(f"{name}: circuit design differs from the saved panel")
+                    contents[filename] = text
             incoming.put_files({f"{board_path}/{filename}":text for filename,text in contents.items()})
             text = (order / job_path[1:]).read_bytes().decode("utf-8")
             if text != fab_job(incoming,name,path=board_path):

@@ -253,6 +253,8 @@ class Design:
     planes: dict = field(default_factory=dict)    # a multilayer board's inner planes: net -> inner layer (1, 2..)
                                                   # (e.g. {"GND": 1, "VCC": 2}: a 4-layer board); empty: 2 layers
 
+    component_models: dict = field(default_factory=dict)  # behavior parameters keyed by fitted reference
+
     @property
     def layers(self):
         return 2 + len(self.planes)
@@ -312,6 +314,7 @@ class Job:
     vias: list                              # [(x, y, net)]
     unrouted: list                          # [(net, ref.pad)]
     smd: dict = field(default_factory=dict)  # (ref, number) -> (layer, w, h, gold): surface pads, one face, no hole
+    panel_circuit: dict | None = None        # Front Panel Maker's electrical design, beside fabrication files
 
 
 def surface(job: Job, ref, number):
@@ -1007,7 +1010,7 @@ def _part_mesh(c: Component, identity, at, u, v, n):
         h = 1e-3 * c.footprint.height
         return [cbin._box(name, at(x, y, 0.5 * h), (1e-3 * hw, 1e-3 * hh, 0.5 * h), np.array([cu, cv, n]),
                           "black-nylon", role="ribbon-header")]
-    if fp.startswith("Potentiometer_Motor"):          # the pot's can between board and panel, its bracket
+    if fp.startswith(("Potentiometer_Motor", "Rotary_Selector_Motor")):
         h = 1e-3 * c.footprint.height
         return [cbin._box(name, at(x, y, 0.5 * h), (0.0062, 0.0062, 0.5 * h), np.array([cu, cv, n]), "steel-plate",
                           role="pcb-component", component=c.value),

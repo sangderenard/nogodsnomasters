@@ -85,6 +85,9 @@ def servo_parts(control, channel):
                      (FADER_BELT_HALF[0], 0.5 * travel + 0.008, FADER_BELT_HALF[2]), "black_matte_paint",
                      "servo-belt")]
     if control.part_role == "control-button":
+        spec = a.get("button_spec")
+        if spec is not None and spec["actuator"] != "solenoid":
+            return []
         face = z - control.half_extent_m[2]
         return [_box(f"{ident}.servo_solenoid", (x, y, face - 0.012 - SOLENOID_HALF[2]), SOLENOID_HALF,
                      "steel-plate", "servo-solenoid", servo="push-solenoid", automation_channel=channel)]
@@ -102,6 +105,8 @@ def servo_kind(c):
     if c.part_role == "control-fader":
         return "motorised-fader"
     if c.part_role == "control-button":
+        if c.attributes.get("button_spec", {}).get("actuator") == "logic":
+            return "logic-button"
         return "push-solenoid"
     return "stepper" if c.attributes.get("control_positions") else "motorised-pot"
 
@@ -109,7 +114,8 @@ def servo_kind(c):
 def automated(role, attrs):
     """Whether a control is one the automation moves: a knob, fader or
     switch on the panel, not the mains rocker (power stays a hand's)."""
-    return role in CONTROL_ROLES and attrs.get("control_role") != "power"
+    return (role in CONTROL_ROLES and attrs.get("control_role") != "power"
+            and attrs.get("button_spec", {}).get("actuator") != "hand")
 
 
 def controls(machine):
