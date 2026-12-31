@@ -135,6 +135,8 @@ VARIANTS = {
         reflectance=0.95, dichroic_cutoff_nm=550.0),
     "equilateral-prism/50mm": lambda: ltp.equilateral_prism(side_m=0.050, height_m=0.050),
     "achromat-lens-housing/100mm": lambda: _obp().achromat_lens_housing(focal_length_m=0.100),
+    **{f"diffraction-grating-mount/{lines}-per-mm": (lambda n=lines: _obp().diffraction_grating_mount(
+        lines_per_mm=n, ruled_m=_obp().lab_kit("ruled_square"))) for lines in (100, 300, 600)},
     "iris-diaphragm/opening-0.35": lambda: _obp().iris_diaphragm(opening_fraction=0.35),
 }
 

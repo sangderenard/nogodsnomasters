@@ -70,6 +70,14 @@ LAB_KIT = {
     "slit_pair_offset": (2.0e-3, "estimate: both pairs inside a 3.5 mm beam"),
     "slit_foil_t": (12.0e-6, "estimate: thin precision-slit foil"),
     "slit_film_wavelength": (488e-9, "the bench's cyan laser line"),
+    # A chrome-on-glass ruling small enough for one wave window
+    "ruled_film_t": (0.2e-6, "estimate: opaque chrome film"),
+    "ruled_wave_grid": (1.0e-3 / 2400.0, "the wave window's sample spacing over a ruling"),
+    "ruled_square": (0.08e-3, "authored: the ruled square one wave window holds"),
+    # Closed-loop piezo flexure stage: the finest nudge on the table
+    "piezo_travel": (20.0e-6, "authored: closed-loop flexure stage travel"),
+    "piezo_volts": (150.0, "authored: full-travel drive of a 150 V stack"),
+    "piezo_dac_bits": (16, "authored: 16-bit drive, 20 um / 65535 = 0.305 nm a step"),
     "bk7_n_488": (1.5224, "Schott N-BK7 data sheet, 486-488 nm"),
     # Thorlabs PT1/PT3 micrometer translation stage (25 mm travel, 0.5 mm/rev)
     "stage_footprint": (65.0e-3, "Thorlabs PT1/PT3 65 mm x 65 mm translation stage"),
@@ -358,6 +366,29 @@ def xyz_translation_stage(
     _port(y_plate, "deck", "structural-mount", (0.0, y2 + layer_h, 0.0), UP, 0.46 * side, role="deck")
 
     m.parts = [base, x_plate, x_mic, z_plate, z_mic, y_plate, y_mic]
+    return _joined(m, first=base.identity)
+
+
+def piezo_stage(value_m: float = 0.0) -> Machine:
+    """A closed-loop piezo flexure stage: 20 um of travel along +X in the steps of its 16-bit drive.
+
+    It is ideal: the deck stands at the commanded fraction of its travel. ``hysteresis`` and ``creep`` are declared
+    empty, for the day they are measured. A nudge is a drive code, never a written position."""
+    travel, side = lab_kit("piezo_travel"), lab_kit("stage_footprint")
+    if not (math.isfinite(value_m) and 0.0 <= value_m <= travel):
+        raise ValueError(f"piezo position {value_m} outside [0, {travel}] m")
+    name = "piezo-stage"
+    m = _machine(name, "Piezo flexure stage", "20 um closed-loop flexure stage, 0 to 150 V, 0.3 nm drive steps.")
+    base = _bar(f"{name}.base", (-0.5 * side, 0.0, -0.5 * side), (0.5 * side, 0.008, 0.5 * side), BENCH_MATERIAL,
+                role="structure")
+    _port(base, "contact", "structural-mount", (0.0, 0.0, 0.0), DOWN, 0.5 * side, role="ground-anchor")
+    deck = _bar(f"{name}.deck", (-0.46 * side, 0.008, -0.46 * side), (0.46 * side, 0.020, 0.46 * side),
+                BENCH_MATERIAL, role="piezo-deck")
+    deck.attributes["joint"] = _slide((1.0, 0.0, 0.0), 0.0, travel, "piezo", value_m=value_m)
+    deck.attributes["piezo_drive"] = {"volts": lab_kit("piezo_volts"), "dac_bits": lab_kit("piezo_dac_bits"),
+                                      "travel_m": travel, "hysteresis": None, "creep": None}
+    _port(deck, "deck", "structural-mount", (0.0, 0.020, 0.0), UP, 0.46 * side, role="deck")
+    m.parts = [base, deck]
     return _joined(m, first=base.identity)
 
 
@@ -692,14 +723,22 @@ def diffraction_grating_mount(
     mode: str = "grating",
     slit_pitch_m: float | None = None,
     slit_width_m: float | None = None,
+    ruled_m: float | None = None,
 ) -> Machine:
-    """Mounted transmission diffraction grating or double-slit slide for T4 wave study."""
+    """Mounted transmission diffraction grating or double-slit slide for T4 wave study.
+
+    ``ruled_m`` rules only a square of that side in a chrome film and leaves the rest of the film whole. T4 then
+    marches the wave through the declared bars (``studio_wave_slides``), so the orders come from the ruling itself.
+    The film faces the way the light leaves; its glass plate stands behind it and is not traced: square to the beam
+    it turns no ray, and its two faces' few per cent of reflection is left out."""
     if mode not in ("grating", "double-slit"):
         raise ValueError("mode must be 'grating' or 'double-slit'")
     if lines_per_mm <= 0.0 or clear_width_m <= 0.0 or clear_height_m <= 0.0:
         raise ValueError("grating line density and clear dimensions must be positive")
     pitch = float(slit_pitch_m) if slit_pitch_m is not None else (1.0e-3 / float(lines_per_mm))
     slit_w = float(slit_width_m) if slit_width_m is not None else 0.5 * pitch
+    if ruled_m is not None and (mode != "grating" or clear_width_m != clear_height_m or not 0. < ruled_m < clear_width_m):
+        raise ValueError("a ruled square is cut in a square grating wider than itself")
 
     frame_w = clear_width_m + 0.018
     frame_h = clear_height_m + 0.018
@@ -753,8 +792,21 @@ def diffraction_grating_mount(
     for sign, end in ((-1.0, "back"), (1.0, "front")):
         _port(optic, f"aperture_{end}", "optical-aperture", (0.0, cy, sign * 0.5 * frame_t),
               (0.0, 0.0, sign), clear_r, mating=False, role=f"beam-{end}")
-    _aperture(optic, (0.0, cy, 0.0), AXIS, clear_r, slide_t)
-    _context(optic, (0.0, cy, 0.0), math.hypot(half_cw, half_ch), kind="wave", role=mode)
+    if ruled_m is None:
+        _aperture(optic, (0.0, cy, 0.0), AXIS, clear_r, slide_t)
+        _context(optic, (0.0, cy, 0.0), math.hypot(half_cw, half_ch), kind="wave", role=mode)
+    else:
+        # The native wave window has 256 samples a side. The grid's 2400 a millimetre fall on every bar's edge at 100,
+        # 300 and 600 lines a millimetre: 24, 8 and 4 samples a line.
+        grid = lab_kit("ruled_wave_grid")
+        window = 0.5 * 255.0 * grid
+        if 0.5 * ruled_m > window - 16.0 * grid:
+            raise ValueError("the ruled square does not fit one wave window")
+        optic.attributes["drawn_by"] = "studio-optic"
+        optic.attributes["optic"].update(
+            form="ruled-grating", clear_m=float(clear_width_m), ruled_m=float(ruled_m), foil_material="chrome_mirror",
+            foil_thickness_m=lab_kit("ruled_film_t"), wave_window_m=window, wave_grid_m=grid)
+        _context(optic, (0.0, cy, 0.0), window, kind="wave", role="ruling")
 
     m.parts = [base, *m.parts, optic]
     return _joined(m, first=base.identity)
@@ -1139,6 +1191,7 @@ OPTICAL_BENCH_PARTS = {
     "rail-carrier": rail_carrier,
     "xyz-translation-stage": xyz_translation_stage,
     "rotation-stage": rotation_stage,
+    "piezo-stage": piezo_stage,
     "kinematic-mirror-mount": kinematic_mirror_mount,
     "beamsplitter-cube": beamsplitter_cube,
     "iris-diaphragm": iris_diaphragm,
