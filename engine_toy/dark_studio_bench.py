@@ -459,6 +459,34 @@ def _aim_plus_z(origin, target) -> tuple[tuple[float, float, float], ...]:
     return tuple(tuple(float(c) for c in row) for row in mat)
 
 
+def optics_rack_station() -> list[Placement]:
+    """The optics rack against the west wall and the readout on its pedestal beside it."""
+    from dyno_desk import readout
+
+    # Compact studio monitor pedestal beside the optics rack for the live volumetric readout.
+    mon_pedestal = ltp._machine("optics-monitor-stand", "Optics monitor console", "Pedestal for the Dark Studio live readout.")
+    mon_pedestal.parts.extend((
+        _box("optics-monitor-stand.base", (-0.22, 0.0, -0.18), (0.22, 0.025, 0.18), "black_anodize"),
+        _box("optics-monitor-stand.column", (-0.035, 0.025, -0.035), (0.035, 0.96, 0.035), "black_anodize"),
+        _box("optics-monitor-stand.top", (-0.24, 0.96, -0.16), (0.24, 0.99, 0.16), "studio-oak"),
+    ))
+    mon_screen = readout(
+        "dark-studio-screen", "Dark Studio volumetric readout",
+        {"object": "dark_studio_volumetric"}, width=0.34, height=0.21, pixels=(960, 600),
+    )
+    return [
+        Placement("optics_rack", dark_studio_optics_rack(), (0.74, 0.014, 0.88), yaw(math.pi / 2.0)),
+        Placement("monitor_stand", mon_pedestal, (0.98, 0.014, 1.62), yaw(math.radians(52.0))),
+        Placement("dark_monitor", mon_screen, (0.98, 1.004, 1.62), yaw(math.radians(52.0))),
+    ]
+
+
+def laboratory_station() -> list[Placement]:
+    """What the House's Dark Studio holds beside its product bench: the laboratory bench, 0.72 m in front of the
+    product bench's stage, the optics rack and the readout."""
+    return [Placement("laboratory_bench", dark_studio_optics_bench(), (0.45, 0.014, -0.40)), *optics_rack_station()]
+
+
 def dark_studio_laboratory(
     height: float = 3.14,
     riser_aperture: tuple[float, float, float, float] = (1.47, 1.69, 0.035, 0.24),
@@ -469,7 +497,6 @@ def dark_studio_laboratory(
     lighting: str = "laser",
 ) -> AssembledMachine:
     """Upgraded Dark Studio room with laboratory bench, framed tripod camera, studio softboxes and optics rack."""
-    from dyno_desk import readout
     from house_parts import room_light, shop_light
     from studio_room_parts import studio_flash
 
@@ -539,24 +566,10 @@ def dark_studio_laboratory(
     top_at = (2.89, 2.62, 0.65)
     down_rot = _aim_plus_z(top_at, (2.89, 1.25, 0.65))
 
-    # Compact studio monitor pedestal beside the optics rack for the live volumetric readout.
-    mon_pedestal = ltp._machine("optics-monitor-stand", "Optics monitor console", "Pedestal for the Dark Studio live readout.")
-    mon_pedestal.parts.extend((
-        _box("optics-monitor-stand.base", (-0.22, 0.0, -0.18), (0.22, 0.025, 0.18), "black_anodize"),
-        _box("optics-monitor-stand.column", (-0.035, 0.025, -0.035), (0.035, 0.96, 0.035), "black_anodize"),
-        _box("optics-monitor-stand.top", (-0.24, 0.96, -0.16), (0.24, 0.99, 0.16), "studio-oak"),
-    ))
-    mon_screen = readout(
-        "dark-studio-screen", "Dark Studio volumetric readout",
-        {"object": "dark_studio_volumetric"}, width=0.34, height=0.21, pixels=(960, 600),
-    )
-
     place = [
         Placement("shell", shell, (0.0, 0.0, 0.0)),
         Placement("optics_bench", bench, bench_origin),
-        Placement("optics_rack", dark_studio_optics_rack(), (0.74, 0.014, 0.88), yaw(math.pi / 2.0)),
-        Placement("monitor_stand", mon_pedestal, (0.98, 0.014, 1.62), yaw(math.radians(52.0))),
-        Placement("dark_monitor", mon_screen, (0.98, 1.004, 1.62), yaw(math.radians(52.0))),
+        *optics_rack_station(),
         *dark_studio_camera_placements(bench_world_center, beam_world_y),
         *studio_flash("dark_key", 1, key_at, _aim_plus_z(key_at, bench_aim),
                       size=(0.68, 0.46), depth=0.24, power=0.65, stand=True, power_stops=-2,
@@ -606,5 +619,7 @@ __all__ = [
     "dark_studio_laboratory",
     "dark_studio_optics_bench",
     "dark_studio_optics_rack",
+    "laboratory_station",
+    "optics_rack_station",
     "volumetric_light_card",
 ]

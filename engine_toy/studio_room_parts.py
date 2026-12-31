@@ -277,7 +277,9 @@ def party_wall(name, depth, height, door_z, *, dark=False, dark_on_left=False,
 
 def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, west_open=False,
                 lighting="laser"):
-    """A room-local black-felt product bench with a mounted laser, sensor and DC drive."""
+    """The felt-lined optics room: the product bench with its laser, sensor and DC drive, and the laboratory bench,
+    optics rack and readout beside it."""
+    import dark_studio_bench
     shell = optics._machine("dark-studio-shell","Dark optics room","Felt-lined room behind the stairwell partition.")
     floor_opening(shell,"deck",(0,DARK_WIDTH,-.16,0,DARK_BACK-.115,DARK_FRONT),riser_aperture,"studio-oak")
     floor_opening(shell,"felt",(0,DARK_WIDTH,0,.014,DARK_BACK,DARK_FRONT),
@@ -366,6 +368,7 @@ def dark_studio(height, riser_aperture, *, east_wall=True, west_shared=False, we
         Placement("patch_stand",stand,(1.58,.014,.055)),
         Placement("utility_ceiling",utility,(2.93,height,.10)),
         Placement("amber_ceiling",narrow,(2.36,height,1.35)),
+        *dark_studio_bench.laboratory_station(),
     ]
     doc = compose(place)
     doc.update(identity="laser-product-studio", label="Dark laser and light-table studio", automation=False,
