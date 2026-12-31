@@ -206,6 +206,7 @@ def lifting(body):
 
 
 BUTTONS = {"interior_press": ("INTERIOR", "green"), "door_press": ("WALL", "red")}
+STATION_FIELDS = {"interior_press": "station_interior", "door_press": "station_door"}      # dead while the interior is on
 
 
 def station():
@@ -522,7 +523,7 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
                 elif isinstance(c, machines.Button):
                     presses[f"{owners[unit.name]}/{unit.name}.button_{c.field}"] = (unit.name, c.field, 3, 1.0, 0.0, 0.0)
         for field in BUTTONS:
-            presses[f"{IDENTITY}/station/holodeck-station.button_{field}"] = (machines.SUPERVISOR, field, 3, 1.0, 0.0, 0.0)
+            presses[f"{IDENTITY}/station/holodeck-station.button_{field}"] = (machines.SUPERVISOR, STATION_FIELDS[field], 3, 1.0, 0.0, 0.0)
         pressed = {line.split('"')[3]: line for line in controls}
         for identity, press in presses.items():
             found = [i for i in pressed if i == identity or i.startswith(identity.rpartition(".")[0] + ".") and i.endswith(identity.rpartition(".")[2].removeprefix("button_"))]

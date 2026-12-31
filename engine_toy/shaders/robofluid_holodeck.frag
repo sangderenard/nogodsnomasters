@@ -69,9 +69,18 @@ vec3 shadeLosWorld(vec3 rd) { return texture(uWorld, rd).rgb; }
 // The ground the room stands over, seen straight down. The floor is real bent ground: it wears this, fixed to itself.
 uniform sampler2D uGround;
 
+// What the second body outside sees, hung in the middle of the wall that opens: how wide it hangs, 0 while nothing has come.
+uniform sampler2D uCamera;
+uniform vec2 uCameraHalf;
+
 // What a screen shows at a place on it. Behind the foot of a wall the floor is a screen like the others.
 vec3 shown(vec3 at, int surfId) {
     vec3 through = shadeLosWorld(normalize(at - uEyeRoom));
+    if (surfId == 1 && uCameraHalf.x > 0.0) {
+        vec2 off = vec2(-at.z, at.y - 1.9) / uCameraHalf;
+        float edge = max(abs(off.x), abs(off.y));
+        if (edge < 1.04) return edge < 1.0 ? pow(texture(uCamera, vec2(0.5 + 0.5 * off.x, 0.5 - 0.5 * off.y)).rgb, vec3(1.15)) : vec3(0.02);
+    }
     return surfId != 0 ? through : mix(texture(uGround, at.xz / uRoomSize + 0.5).rgb, through, smoothstep(0.3, 0.6, sampleFloor(at.xz).a));
 }
 

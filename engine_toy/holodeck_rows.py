@@ -35,7 +35,7 @@ BLOCK = PATCHES + 8                # patches a side of the ground the Geometry F
 GROUNDS = 84                       # points a side of it, a third of a patch apart
 RISE = 1.35                        # the actuators' stroke
 MIDDLE = 0.45                      # where in it whoever is in the room is kept, as the place climbs or falls
-KERB = 0.45                        # the foot of a wall: too high to step on
+KERB = 0.45                        # a wall comes into the room as a kerb this high, and climbs to the whole stroke while it is there
 TALL = 1.20                        # ground this far over the pit is a wall too
 FOOT, BODY, STEP_UP = 0.10, 0.24, 0.202    # the walker's round foot, its half width, the most it steps up
 NEAR = 11                          # patches a side the contact looks at
@@ -106,15 +106,16 @@ def holodeck_filter_row(near, place, points_x, points_z, spread, spread_t, groun
 """
 
 BELT_SOURCE = f"""
-def holodeck_belt_row(occupant, support, origin, place, belt, elapsed, running, risen, top_speed, centring, briskness, eye_slots, world_slots):
+def holodeck_belt_row(occupant, support, origin, place, belt, elapsed, running, risen, branch_v, bay, top_speed, centring, briskness, eye_slots, world_slots):
     dt = elapsed.clamp(min=1e-4, max=0.05)
     eye_x = occupant[:, 0:1] - origin[:, 0:1]
     eye_y = occupant[:, 1:2] - origin[:, 1:2]
     eye_z = occupant[:, 2:3] - origin[:, 2:3]
     here = ((({ROOM / 2!r} - eye_x.abs()) * 1e9).clamp(min=0.0, max=1.0) * (({ROOM / 2!r} - eye_z.abs()) * 1e9).clamp(min=0.0, max=1.0)
             * (eye_y * 1e9).clamp(min=0.0, max=1.0) * (({HEIGHT!r} - eye_y) * 1e9).clamp(min=0.0, max=1.0))
-    top = top_speed.clamp(min=1e-4, max=3.0)
-    centring = centring.clamp(min=0.0, max=4.0)
+    # at full power nobody outruns it; below 110 V it weakens, and under 60 V it stands still
+    top = (top_speed * ((bay @ branch_v - 60.0) / 50.0).clamp(min=0.0, max=1.0)).clamp(min=1e-4, max=12.0)
+    centring = centring.clamp(min=0.0, max=6.0)
     wish_x = here * running * top * ((occupant[:, 5:6] + centring * eye_x) / top * -1.0).tanh()
     wish_z = here * running * top * ((occupant[:, 6:7] + centring * eye_z) / top * -1.0).tanh()
     ease = (briskness * dt).clamp(min=0.0, max=1.0)
@@ -131,7 +132,9 @@ def holodeck_belt_row(occupant, support, origin, place, belt, elapsed, running, 
     world = (place_x * world_slots[0:1, :] + place_z * world_slots[1:2, :] + belt_x * world_slots[2:3, :]
              + belt_z * world_slots[3:4, :] + place_y * world_slots[4:5, :])
     moved = belt_x * world_slots[0:1, 0:2] + belt_z * world_slots[1:2, 0:2]
-    place_next = place_x * world_slots[0:1, 0:3] + place_y * world_slots[1:2, 0:3] + place_z * world_slots[2:3, 0:3]
+    # once the interior has gone off the place begins again where it began
+    keeps = ((running + risen) * 1e9).clamp(min=0.0, max=1.0)
+    place_next = keeps * (place_x * world_slots[0:1, 0:3] + place_y * world_slots[1:2, 0:3] + place_z * world_slots[2:3, 0:3])
     return place_next, moved, eye, world, (belt_x * belt_x + belt_z * belt_z).sqrt()
 """
 
@@ -148,6 +151,7 @@ SKIN_PA, DRAG_PA_S_M, STALL_PA = 39.0, 120.0, 12000.0      # the weight left to 
 SLEW_M_S, PEAK, SLEWED, LIGHT, SINKING = 3.0, 0.72, 0.65, 0.06, 0.15
 HOLD_W_M2, IDLE_W_M2 = 400.0, 4.0
 DRIVE_A = 60.0                                             # the most their supply passes
+SKID = 0.2                                                 # the belt's friction under a body
 BODY_N, SOLE = 80.0 * 9.80665, 0.12                        # who stands there, and how wide the skin spreads them
 SAMPLE_M2 = (PATCH / 4) ** 2
 FLOOR_SOURCE = f"""
@@ -167,7 +171,8 @@ def holodeck_floor_row(area, place, eye, controls, start, elapsed, risen, retrac
     over = take_x @ ground @ take_z - place[:, 1:2]
     wall = (stands + ((over - {TALL!r}) * 1e9).clamp(min=0.0, max=1.0)).clamp(min=0.0, max=1.0)
     low = over.clamp(min=0.0, max={TALL!r})
-    level = wall * (low * (1.0 - ((over - {TALL!r}) * 1e9).clamp(min=0.0, max=1.0)) + {KERB!r}).clamp(max={RISE!r}) + (1.0 - wall) * low
+    kerb = (low * (1.0 - ((over - {TALL!r}) * 1e9).clamp(min=0.0, max=1.0)) + {KERB!r}).clamp(max={RISE!r})
+    level = wall * {RISE!r} + (1.0 - wall) * low
     sharp_x = ((bend @ level).abs() * 40.0 - 1.0).clamp(min=0.0, max=1.0)
     joined = sharp_x * level + (1.0 - sharp_x) * (mean @ level)
     sharp_z = ((joined @ bend_t).abs() * 40.0 - 1.0).clamp(min=0.0, max=1.0)
@@ -189,7 +194,7 @@ def holodeck_floor_row(area, place, eye, controls, start, elapsed, risen, retrac
     kept_x = shift_x.sum(dim=1, keepdim=True)
     kept_z = shift_z.sum(dim=0, keepdim=True)
     held = shift_x @ controls @ shift_z
-    held = held + (1.0 - kept_x * kept_z) * wanted
+    held = held + (1.0 - kept_x * kept_z) * (wanted - risen * seen * wall * ({RISE!r} - kerb))
     volts = bay @ branch_v
     most = lift_speed.clamp(min=0.2, max=6.0) * dt * ((volts - 60.0) / 50.0).clamp(min=0.0, max=1.0)
     lifted = held + (wanted - held).clamp(min=-1e9, max=1e9) * (most / ((wanted - held).abs() + 1e-12)).clamp(max=1.0)
@@ -212,7 +217,9 @@ def holodeck_floor_row(area, place, eye, controls, start, elapsed, risen, retrac
     rising = speed.clamp(min=0.0) * (strain + {LIGHT!r}) * {STALL_PA * SAMPLE_M2 / PEAK!r} / (1.0 - {SLEWED!r} * slew * slew * slew)
     sinking = (speed * -1.0).clamp(min=0.0) * force * {SINKING!r}
     still = (strain * strain * {HOLD_W_M2!r} + {IDLE_W_M2!r}) * {SAMPLE_M2!r}
-    watts = ((rising + sinking + still) * inside).sum(dim=0, keepdim=True).sum(dim=1, keepdim=True)
+    # and the belt drags its skin from under whoever stands there
+    drags = (belt[:, 0:1] * belt[:, 0:1] + belt[:, 1:2] * belt[:, 1:2]).sqrt() * {SKID * BODY_N / PEAK!r}
+    watts = ((rising + sinking + still) * inside).sum(dim=0, keepdim=True).sum(dim=1, keepdim=True) + drags
     floor_a = (watts / volts.clamp(min=60.0)).clamp(max={DRIVE_A!r}) * ((volts - 40.0) / 20.0).clamp(min=0.0, max=1.0)
     return (lifted, value @ across, slope_x, slope_z, value @ walls, lines_x, lines_z,
             at_x * pair[0:1, :] + at_z * pair[1:2, :], ((wanted - lifted).abs().max() * 1000.0).reshape(1, 1), floor_a)
@@ -322,11 +329,15 @@ def holodeck_contact_row(controls, start, place, belt, occupant, origin, machine
 #: the door to open again takes it back.
 #: `awake`: the panels' lamps are lit from the clock's first moment, before any picture.
 SEQUENCE_SOURCE = f"""
-def holodeck_sequence_row(interior_press, door_press, openness, interior, wanted, clock, elapsed, starts, spans, shows, claim, contact_slot, picture_slot):
+def holodeck_sequence_row(interior_press, door_press, station_interior, station_door, openness, interior, wanted, clock, elapsed, starts, spans, shows, claim, contact_slot, picture_slot):
     dt = elapsed.clamp(min=0.0, max=0.1)
     shut = ((0.002 - openness) * 1e9).clamp(min=0.0, max=1.0)
-    asked = (wanted - door_press).abs()
-    meant = (interior - interior_press).abs() * (1.0 - asked * door_press)
+    # the station inside is dead from the clock's first moment: then only the rack ends it
+    alive = 1.0 - (clock * 1e9).clamp(min=0.0, max=1.0)
+    door = (door_press + station_door * alive).clamp(max=1.0)
+    turn = (interior_press + station_interior * alive).clamp(max=1.0)
+    asked = (wanted - door).abs()
+    meant = (interior - turn).abs() * (1.0 - asked * door)
     on = meant * shut * (1.0 - asked)
     ran = (clock + dt * (on * 5.0 - 4.0)).clamp(min=0.0, max={LAST!r})
     done = ((ran - starts) / spans).clamp(min=0.0, max=1.0)
@@ -609,7 +620,7 @@ LAWS = {   # name: (source, {input: shape}, {output: shape})
         {"area": (AREA_ROWS, GROUNDS)}),
     "holodeck_belt": (BELT_SOURCE, {
         "occupant": (1, 8), "support": (1, 12), "origin": (1, 3), "place": (1, 3), "belt": (1, 2), "elapsed": ONE, "running": ONE,
-        "risen": ONE, "top_speed": ONE, "centring": ONE, "briskness": ONE, "eye_slots": (5, 5), "world_slots": (5, 5)},
+        "risen": ONE, "branch_v": (N, 1), "bay": (1, N), "top_speed": ONE, "centring": ONE, "briskness": ONE, "eye_slots": (5, 5), "world_slots": (5, 5)},
         {"place_next": (1, 3), "belt_next": (1, 2), "eye": (1, 5), "world": (1, 5), "belt_speed": ONE}),
     "holodeck_floor": (FLOOR_SOURCE, {
         "area": (AREA_ROWS, GROUNDS), "place": (1, 3), "eye": (1, 5),
@@ -629,7 +640,7 @@ LAWS = {   # name: (source, {input: shape}, {output: shape})
         **{n: (5, 1) for n in ("parts0", "parts1", "parts2", "parts3", "lug", "was_x", "was_y", "at_x", "at_y", "ones")}, **{n: (1, 16) for n in ("cosine", "sine", "along", "up", "one")}},
         {"poses": (5, 16), "load_pa": ONE, "swept_m3": ONE}),
     "holodeck_sequence": (SEQUENCE_SOURCE, {
-        "interior_press": ONE, "door_press": ONE, "openness": ONE, "interior": ONE, "wanted": ONE, "clock": ONE, "elapsed": ONE,
+        "interior_press": ONE, "door_press": ONE, "station_interior": ONE, "station_door": ONE, "openness": ONE, "interior": ONE, "wanted": ONE, "clock": ONE, "elapsed": ONE,
         "starts": (1, S), "spans": (1, S), "shows": (S, len(PICTURES)), "claim": (1, 11), "contact_slot": (1, 11), "picture_slot": (1, 11)},
         {"interior_next": ONE, "wanted_next": ONE, "clock_next": ONE, "levels": (1, len(PICTURES)), "risen": ONE, "running": ONE,
          "claims": (1, 11), "door_order": ONE, "awake": ONE}),

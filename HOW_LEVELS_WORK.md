@@ -88,7 +88,9 @@ Nine rack units, each a board the fabricator made, each a table that runs:
 The panels are the tenth table. All seven, the reference copy too, run in it together, on the chips of their own boards.
 
 - **The floor is real.** You stand on the bent surface through a contact solver. It is not an image and not a grid of boxes.
-- **Walls you meet are kerbs.** A solid thing in the place lifts the floor 0.45 m at your feet. The rest of it is projected.
+- **Walls you meet are real.** A solid thing comes into the room as a kerb 0.45 m high. The floor keeps lifting it at its own
+  slew for as long as it is there, to the end of the stroke: 1.35 m, some 0.9 m above your feet, as steep as the surface
+  can bend. The rest of it is projected.
 - **Walls you see through are panels.** Every wall is `engine_toy/display_panel.py` at 4 m by 3 m, and the ceiling is the
   same at 4 m by 4 m. The outside faces show the view of a wide lens in the middle of each wall. That view is meant to be
   imperfect.
@@ -101,7 +103,8 @@ whoever stands on it, and moves as fast as the ground there rises or runs past. 
 off when they carry almost nothing and as they near their top speed of 3 m/s (slew). Holding still costs a little, sinking gives almost nothing back.
 The supply passes 60 A at the most. By the law: about 0.6 A standing, 4 A at a slow walk over rolling ground, 8 A at a normal
 one, 14 A at a run, 22 A on steep ground. The current goes through the main breaker with everything else. When the volts
-sag the floor lifts more slowly, and without them it does not lift.
+sag the floor lifts more slowly, and without them it does not lift. The belt under your feet is on the same bill (`FLOOR AMPS`):
+friction times your weight times its speed. A run beside walls that are climbing takes the whole 60 A.
 
 ### You see yourself
 
@@ -121,6 +124,13 @@ their buttons, with that body.
   level's real buttons. Nothing about it is special to the holodeck.
 - What it looks like is on a **memory card** in the slot of the cabinet's Player machine (`engine_toy/avatar_card.py`): body,
   eye height, build. Another card is another body.
+- **You cannot get yourself out.** At full power the belt goes to 8 m/s and a run is 4.2, so you stay within a hand of the middle.
+  It takes its volts from the floor bay's breaker: below about 80 V a run gains on it, and at 60 V it stands still. The two buttons
+  inside are dead from the moment the interior starts to come on; only the rack ends it. In the air the belt still counts, so a
+  jump does not get you over a wall.
+- **You see what it sees.** A Player Camera head stands at the second body's eyes. The Player machine's own chip gives its pose.
+  Its picture is the renderer's second feed, goes by cable into the Room Projector, and hangs on the wall that opens.
+- The place begins again at its beginning when the interior has gone off.
 - The card and the seat's place go through a compiled law on the Player machine's memory board, and out comes the body's pose.
 
 ### The display panel
@@ -169,7 +179,8 @@ The first start of a newly laid level takes the photographs: one of the whole fa
 The holodeck's rack has 380, which take about 17 minutes, and the window's pictures come slowly until they are done. They are
 kept in the level's `photos` folder and used at every later start, until the level is exported again. Take them before you
 hand the level over: start its host and wait for `photos/<rack>.front.png`. The camera works between the game's own pictures,
-and the game draws none while nothing moves, so somebody must be walking about meanwhile.
+and the game draws none while nothing moves, so somebody must be walking about meanwhile. They must keep away from the rack:
+it is a real camera, and whoever stands in front of it is in the picture. Look at the photograph before you call it done.
 
 ## Faults found by playing it
 

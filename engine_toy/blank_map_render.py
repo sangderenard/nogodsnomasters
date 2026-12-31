@@ -469,6 +469,9 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         (folder / "automation-inspection.json").write_text(json.dumps(automation_findings, indent=2), encoding="utf-8")
     if object_catalogue is not None and not with_coop:
         (folder / "catalogue-layout.json").write_text(json.dumps(catalogue_report, indent=2), encoding="utf-8")
+    if players:
+        (bay, card), = avatar_card.read(graph)
+        data["camera_heads"] = [*data.get("camera_heads", ()), avatar_card.camera_head(bay.rpartition("/")[0], dict((c.seat, at) for c, at in players)[card.seat])]
     scene_file = lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
     if players:
         (bay, card), = avatar_card.read(graph)

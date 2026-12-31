@@ -157,10 +157,10 @@ UNITS = (
         Out(("openness",)), Row("field_poses", ("poses",), outs=("poses_out",))),
         (Gauge("pressure_bar", "BAR", "green"), Gauge("oil_c", "OIL C", "blue"))),
     Unit(TREADMILL, "TREADMILL", "THE BELT AND WHERE THE PLACE STANDS", 3, 35.0, (
-        In(("occupant", "support", "running", "risen")), Law("holodeck_belt", {"place_next": "place", "belt_next": "belt"}),
+        In(("occupant", "support", "running", "risen")), In(("branch_v",), copper=True), Law("holodeck_belt", {"place_next": "place", "belt_next": "belt"}),
         Out(("place", "belt", "eye", "world"))),
-        (Knob("top_speed", "TOP SPEED", 1.8, 0.0, 3.0, 0.1), Knob("centring", "CENTRING", 1.5, 0.0, 4.0, 0.1),
-         Knob("briskness", "BRISKNESS", 8.0, 1.0, 20.0, 0.5), Gauge("belt_speed", "M/S", "red"))),
+        (Knob("top_speed", "TOP SPEED", 8.0, 0.0, 12.0, 0.5), Knob("centring", "CENTRING", 3.0, 0.0, 6.0, 0.25),
+         Knob("briskness", "BRISKNESS", 14.0, 1.0, 20.0, 0.5), Gauge("belt_speed", "M/S", "red"))),
     Unit(PLACE, "PLACE SERVER", "SERVES ONE PLACE; OWNS NO LEVEL", 3, 40.0, (
         In(("place", "held", "pose")),
         Python("place_server:ask", ("place", "elapsed", "held", "pose_came"), ("sent", "since", "asked"), ("near_due", "draw_due", "slice_due")),
@@ -178,7 +178,7 @@ UNITS = (
          Gauge("behind_mm", "BEHIND MM", "red"), Gauge("floor_a", "AMPS", "red"))),
     Unit(PROJECTOR, "ROOM PROJECTOR", "TEN PICTURES IN ONE", 4, 220.0, (
         Row("room_projector", ("backface", "fresnel", "seam", "shadow"),
-            ("occupant_eye", "world", "floor", "levels", "geometry"), ("picture",)),),
+            ("occupant_eye", "world", "floor", "levels", "geometry", "camera"), ("picture",)),),
         (Knob("backface", "BACKFACE", 0.22, 0.0, 1.0, 0.05), Knob("fresnel", "FRESNEL", 0.56, 0.0, 1.0, 0.05),
          Knob("seam", "CORNER SEAM", 1.0, 0.0, 2.0, 0.1), Knob("shadow", "SHADOW", 1.0, 0.0, 2.0, 0.1)), own_thread=True),
     Unit(PANELS, "PANEL DRIVER", "SCREENS, LAMPS AND GLASS OF SEVEN PANELS", 3, 45.0, (
@@ -230,7 +230,7 @@ GLASS = (*STROKES, *(part for part, *_ in LAMPS))
 POINTERS = tuple(f"{unit.name}.pointer_{c.field}" for unit in UNITS for c in unit.panel if isinstance(c, Knob))
 #: what each fibre carries: (from, its output), (to, its input), and how: a reader that falls behind gets only the `newest`,
 #: or `every` message; `poses` are the walker's pose edits. The walker and the raster are the level's own, not the rack's.
-WALKER, RASTER, MAINS = "walker", "raster", "mains.load"
+WALKER, RASTER, CAMERA, MAINS = "walker", "raster", "camera", "mains.load"
 CABLES = tuple((*cable, "newest")[:3] for cable in (
     (f"{HYDRAULICS}.openness", f"{SUPERVISOR}.openness"), (f"{HYDRAULICS}.openness", f"{PANELS}.openness"), (f"{SUPERVISOR}.door_order", f"{HYDRAULICS}.door_order"),
     (f"{SUPERVISOR}.running", f"{TREADMILL}.running"), (f"{SUPERVISOR}.risen", f"{TREADMILL}.risen"),
@@ -238,10 +238,12 @@ CABLES = tuple((*cable, "newest")[:3] for cable in (
     (f"{PANELS}.skins", f"{PROJECTOR}.levels"), (f"{PANELS}.drive", f"{SCREENS}.drive"), (f"{SCREENS}.glow", f"{PANELS}.glow"),
     (MAINS, f"{BREAKERS}.line_v", "packet:8"), (f"{BREAKERS}.branch_v", f"{SCREENS}.branch_v"), (f"{SCREENS}.load_a", f"{BREAKERS}.load_a"),
     # the floor's articulators hang on the floor bay's breaker, beside its own supplies
-    (f"{BREAKERS}.branch_v", f"{FLOOR}.branch_v"), (f"{FLOOR}.floor_a", f"{BREAKERS}.floor_a"),
+    (f"{BREAKERS}.branch_v", f"{FLOOR}.branch_v"), (f"{BREAKERS}.branch_v", f"{TREADMILL}.branch_v"), (f"{FLOOR}.floor_a", f"{BREAKERS}.floor_a"),
     (f"{TREADMILL}.place", f"{PLACE}.place"), (f"{TREADMILL}.place", f"{FILTER}.place"), (f"{TREADMILL}.place", f"{FLOOR}.place"),
     (f"{TREADMILL}.belt", f"{FLOOR}.belt"), (f"{TREADMILL}.eye", f"{FLOOR}.eye"), (f"{TREADMILL}.eye", f"{PROJECTOR}.occupant_eye"),
     (f"{TREADMILL}.world", f"{PROJECTOR}.world"), (f"{PLACE}.near", f"{FILTER}.near"), (f"{PLACE}.sent", f"{FILTER}.holds"), (f"{FILTER}.holds", f"{PLACE}.held"),
+    # the second body has a Player Camera head at its eyes: the renderer's second picture, which hangs on the wall that opens
+    (f"{avatar_card.BOARD}.head", f"{CAMERA}.4"), (f"{RASTER}.1", f"{PROJECTOR}.camera"),
     ("Player machine.pose", f"{PLACE}.pose"), (f"{PLACE}.geometry", f"{PROJECTOR}.geometry", "every"),
     (f"{FILTER}.area", f"{FLOOR}.area"),
     (f"{FLOOR}.support", f"{TREADMILL}.support"), (f"{FLOOR}.even_grid", f"{PROJECTOR}.floor"),
@@ -293,7 +295,7 @@ def steps(program):
 
 #: what goes by copper from a terminal block, and the cables drawn as fibres in the rack
 COPPER = {f"{unit.name}.{n}" for unit in UNITS for step in steps(unit.program) if isinstance(step, Out) and step.copper for n in step.fields}
-RACKED = tuple(c for c in CABLES if c[0] not in COPPER and not any(end.partition(".")[0] in (WALKER, RASTER, "mains", SCREENS, avatar_card.BOARD) for end in c[:2]))
+RACKED = tuple(c for c in CABLES if c[0] not in COPPER and not any(end.partition(".")[0] in (WALKER, RASTER, CAMERA, "mains", SCREENS, avatar_card.BOARD) for end in c[:2]))
 
 
 def shapes(unit):
@@ -576,7 +578,7 @@ def constants(law, site):
     half = laws.ROOM / 2
     return {
         "holodeck_door": lambda: laws.door_constants([x, y]),
-        "holodeck_belt": lambda: {"origin": site.origin, "eye_slots": np.eye(5), "world_slots": np.eye(5)},
+        "holodeck_belt": lambda: {"bay": laws.floor_constants()["bay"], "origin": site.origin, "eye_slots": np.eye(5), "world_slots": np.eye(5)},
         "holodeck_double": lambda: _double(site),
         "holodeck_filter": laws.filter_constants,
         "holodeck_floor": laws.floor_constants,
