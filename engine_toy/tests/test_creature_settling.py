@@ -53,7 +53,7 @@ def test_a_tremor_is_settled_through_every_joint(herd):
     for one in herd:
         fresh = lambda: live.Live(herd, one.body)
         off, on = shaken(fresh(), False), shaken(fresh(), True)
-        assert on < .75*off, (off, on)                          # person .51, hen .59, dog .70
+        assert on < .75*off, (off, on)
 
 
 def test_the_whole_person_is_settled_too():
@@ -156,6 +156,65 @@ def test_the_window_shoves_what_is_dragged():
     assert moving @ right > .2
     w.run(5)
     pygame.quit()
+
+
+def test_a_muscles_own_tremor_is_as_small_as_a_real_one(herd):
+    """Tenths of a millimetre at the person's hand; a severe one is far larger, and nobody falls of either."""
+    def hand(level):
+        one = live.Live(herd, herd[0].body)
+        bone = next(i for i, b in enumerate(one.body.skeleton.bones) if b.name.startswith("Hand"))
+        one.tremor.level, places = level, []
+        for i in range(960):
+            one.tick()
+            if i >= 480:
+                places.append(one.pose()[1][bone])
+        assert one.spans["turn"][4] > .99
+        wave = np.fft.rfft(np.array(places)-np.mean(places, 0), axis=0)
+        wave[np.fft.rfftfreq(480, one.dt) < 2] = 0
+        return 1e6*np.sqrt((np.fft.irfft(wave, 480, axis=0)**2).sum(1).mean())
+    normal, severe = hand("normal"), hand("severe")
+    assert 20 < normal < 600 and severe > 5*normal, (normal, severe)
+
+
+def test_trouble_bends_the_knees_and_stiffens_the_core_and_then_lets_go(herd):
+    from creature import crouch
+    for one in herd:
+        d = one.body.dynamics()
+        was = d.center_of_mass()[1]
+        d.angles[d.pins] += crouch.offsets(d)
+        foot = min(d.skeleton.forward(d.angles, d.root, d.turn)[1][:, 1])
+        d.angles[d.pins] -= crouch.offsets(d)
+        assert foot > min(d.skeleton.forward(d.angles, d.root, d.turn)[1][:, 1])+.01*was    # with the hips held, the feet come up
+        c = live.Live(herd, one.body)
+        c.crouch.strength, c.ease.core = .5, 1.
+        for _ in range(400):
+            c.tick()
+        rest = c.ease.tension.max()
+        c.shove(.2*c.tall**.5, 0.)
+        for _ in range(60):
+            c.tick()
+        assert c.crouch.amount > .2 and c.ease.tension.max() > rest+.3
+        c.crouch.strength = c.ease.core = 0.
+        for _ in range(1500):
+            c.tick()
+        assert c.crouch.amount < .01 and np.allclose(c.spans["target"], c.crouch.pose, atol=.01)
+
+
+def test_every_law_can_be_scaled_at_every_joint(herd):
+    def run(law=None, by=1.):
+        c = live.Live(herd, herd[1].body)
+        c.ease.strength, c.ease.core, c.ease.local, c.crouch.strength = .6, 1., 1., 1.
+        if law:
+            c.scale[law][:] = by
+        for i in range(260):
+            if i == 200:
+                c.shove(.9*c.tall**.5, 0.)
+            c.tick()
+        return c.spans["q"].copy()
+    plain = run()
+    np.testing.assert_array_equal(plain, run())
+    for law in live.LAWS:
+        assert np.abs(run(law, .3)-plain).max() > 1e-6, law
 
 
 def test_quiet_ears_let_the_tension_go_and_a_push_brings_it_back(herd):

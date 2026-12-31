@@ -6,11 +6,12 @@ compiled step (`live`) with the compiled settling law (`resonance`) on every cor
 
     drag from a creature   shove it that way, harder the longer the drag       1 2 3 4 animals, relatives, House guests, mechs
     click it               shove it away from you at the strength shown5 6     insects, all of them
-    [ ]                    strength: m/s for a weight 1 m up, less for less    T       a 9 Hz tremor in every joint
+    [ ]                    strength: m/s for a weight 1 m up, less for less    T       every muscle's own tremor: normal, tired, severe, off
     right drag, wheel      look around, come closer                            V       settle vibration, on or off
     R, space, Esc          stand them up, pause, leave                         F       the force each node needs, drawn
                                                                                C       swing what is free as a counterweight
                                                                                Z       let tension fade while the ears are quiet
+                                                                               B       brace the core and crouch a little at any trouble
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ from . import anybody, live, resonance, toys
 STOCK = Path(__file__).with_name("stock")
 NINE = "person dog cat horse hen elephant frog lizard theropod".split()
 ALL = 5                                                          # the key after the last group's shows them together
-TREMOR = .012                                                    # rad, the drives' own shake that T turns on
+LEVELS = "off", "normal", "tired", "severe"                       # what T goes through
 
 BODY_V = """#version 330
 in vec3 at; in vec3 normal; in vec3 ink; in vec4 bones; in vec4 shares;
@@ -74,7 +75,7 @@ class Standing:
 
     def __init__(self, name, group, motion):
         self.name, self.group, self.live = name, group, motion
-        self.owed, self.spot, self.tremor = 0., np.zeros(3), False
+        self.owed, self.spot = 0., np.zeros(3)
         self.slow, self.pace = max(1., 1/240/motion.dt), motion.tall**.5
         rig = motion.body.rig
         self.rest = np.array([b[2] for b in rig.bones], float)
@@ -95,11 +96,9 @@ class Standing:
         shown slowed (`slow` times), at 240 ticks a second; what stands higher moves as slowly as it really does.
         """
         self.owed += seconds/self.slow/self.live.dt
-        many, s = int(self.owed), self.live.spans
+        many = int(self.owed)
         self.owed -= many
         for _ in range(many):
-            i = self.live.ticks
-            self.live.shaking = TREMOR*np.where(np.arange(len(s["sway"])) % 5 == 2, math.sin(2*math.pi*9*i/240), 0.) if self.tremor else 0.
             self.live.tick()
         return many
 
@@ -162,7 +161,7 @@ class Window:
         self.workers = workers or os.cpu_count() or 2
         self.pool = ThreadPoolExecutor(self.workers)
         self.cast, self.group, self.strength = [], 0, .4
-        self.ease, self.settle, self.swing, self.tremor, self.forces, self.paused = False, True, True, False, False, False
+        self.ease, self.brace, self.settle, self.swing, self.tremor, self.forces, self.paused = False, False, True, True, "off", False, False
         self.yaw, self.pitch, self.near, self.pace, self.held = .3, .26, 1., 1., None
         self.say("Compiling the creatures. The first start takes a few minutes.")
 
@@ -214,7 +213,10 @@ class Window:
     def advance(self, seconds):
         """Every creature on show, this much further, on all the cores."""
         for x in self.here:
-            x.live.calm.on, x.live.swing.on, x.tremor = self.settle, self.swing, self.tremor
+            x.live.calm.on, x.live.swing.on, x.live.ease.strength = self.settle, self.swing, .6*self.ease
+            x.live.ease.core, x.live.crouch.strength = 1.*self.brace, .5*self.brace
+            if x.live.tremor.level != self.tremor:
+                x.live.tremor.level, x.live.shaking = self.tremor, 0.
         return sum(self.pool.map(lambda x: x.advance(seconds)*x.live.dt*x.slow, self.here))/len(self.here)
 
     # -------------------------------------------------------------- pictures
@@ -284,7 +286,7 @@ class Window:
             top = self.hips(self.held[0])
             self.arrow(page, top, top+self.held[1], (255, 220, 110), 5)
         on = lambda flag: "on" if flag else "off"
-        top = [f"Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Tremor {on(self.tremor)} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f}  [ ]",
+        top = [f"Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Bracing {on(self.brace)} (B)    Tremor {self.tremor} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f}  [ ]",
                "Drag from a creature to shove it. R stands them up. 1 animals, 2 relatives, 3 House, 4 mechs, 5 insects, 6 all."]
         for i, words in enumerate(top):
             page.blit(self.small.render(words, True, (205, 225, 220)), (16, 14+22*i))
@@ -356,9 +358,11 @@ class Window:
         if e.type == pg.KEYDOWN:
             if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5, pg.K_6) and (e.key == pg.K_6 or any(x.group == e.key-pg.K_1 for x in self.cast)):
                 self.show(e.key-pg.K_1)
-            for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_t, "tremor"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
+            for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_b, "brace"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
                 if e.key == key:
                     setattr(self, name, not getattr(self, name))
+            if e.key == pg.K_t:
+                self.tremor = LEVELS[(LEVELS.index(self.tremor)+1) % len(LEVELS)]
             if e.key == pg.K_r:
                 self.stand()
             if e.key in (pg.K_LEFTBRACKET, pg.K_RIGHTBRACKET):
