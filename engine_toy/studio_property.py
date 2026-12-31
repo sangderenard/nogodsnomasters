@@ -127,6 +127,31 @@ def studio_lamps(nodes):
     return lamps
 
 
+def studio_lasers(nodes):
+    """Each placed laser's beam, from its emitting face's own declaration: its light group, the room it stands in, its
+    named profile and gain, and where the beam leaves, which way, how wide."""
+    return [{"group": node["identity"].rpartition("/")[0], "room": node["identity"].partition("/")[0],
+             "profile": beam["profile"], "gain": beam["gain"], "face_m": beam["face_center_m"],
+             "direction": beam["direction"], "diameter_m": beam["beam_diameter_m"]}
+            for node in nodes if (beam := node.get("emitter")) and beam.get("coherent")]
+
+
+def optical_media(nodes):
+    """{material: catalogue glass} of the drawn parts whose material is a glass with a known dispersion: the light bake
+    marches the light through them (spectral-analyzer docs/VOLUME_MARCH.md)."""
+    from studio_materials import transport_row
+
+    media = {}
+    for material in {node["material"] for node in nodes if node.get("material") and not node.get("drawn_by")}:
+        try:
+            glass = transport_row(material)["glass"]
+        except KeyError:        # a material with physics but no look
+            continue
+        if glass:
+            media[material] = glass
+    return media
+
+
 def player_seat_boards(nodes):
     """Read the fitted switch positions through the controller's declared PCB contacts."""
     from pcb import placed_panel_controls
@@ -1763,9 +1788,17 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         document["photo_desk"] = {"board": board, **survey(graph)}
     document["panel_screens"] = panel_screens(graph)
     document["studio_lamps"] = studio_lamps(graph["nodes"])
+    document["studio_lasers"] = studio_lasers(graph["nodes"])
+    document["optical_media"] = optical_media(graph["nodes"])
+    import camera_link
+    import photo_control
     import photo_rack
     if rack := photo_rack.survey(graph, document["studio_lamps"]):
         document["photo_rack"] = rack
+    if wifi := camera_link.survey(graph):
+        document["camera_wifi"] = wifi
+    if units := photo_control.survey(graph):
+        document["photo_settings"] = units
     from server_parts import export_panel_order_board
     if panel_order := export_panel_order_board(graph["nodes"],destination):
         document["fabricator_panel_order"] = panel_order

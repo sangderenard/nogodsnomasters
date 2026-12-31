@@ -1,0 +1,42 @@
+"""A camera's Wi-Fi card holds its own spool, and the house's export says which cameras have one and what their settings are."""
+import building_parts
+import camera_link
+import fab_chips
+import photo_control
+import studio_property
+import studio_room_parts
+
+
+def test_the_wifi_card_carries_the_spool():
+    chips = {chip.identity if hasattr(chip, "identity") else chip.name: chip for chip in fab_chips.camera_wifi_board().chips}
+    spool, = (chip for chip in chips.values() if chip.source == fab_chips.CAMERA_SPOOL)
+    assert [pin.name for pin in spool.pins] == ["order_0", "shutter", "photo", "taken_0", "state"]
+    assert spool.settings == {"capacity": 256}
+
+
+def test_the_dark_studio_declares_its_camera_and_laser():
+    room = studio_room_parts.dark_studio(building_parts.STUDIO_HEIGHT, building_parts.SIGNAL_SLEEVE, east_wall=False,
+                                         west_shared=True, west_open=True).document
+    camera, = camera_link.survey(room)
+    assert camera["owner"] == "optics_bench/overhead_camera" and not camera["carried"]
+    assert "dark_studio/" + camera["owner"] in photo_control.CAMERAS
+    laser, = studio_property.studio_lasers(room["nodes"])
+    assert laser["profile"] == "laser_532nm_green" and laser["group"] == "optics_bench/laser"
+    assert abs(sum(v * v for v in laser["direction"]) - 1.) < 1e-9
+
+
+def test_a_house_without_control_units_has_no_settings():
+    assert photo_control.survey({"nodes": []}) is None
+
+
+def test_every_unit_gives_its_controls_as_fields():
+    nodes = []
+    for stage in photo_control.STAGES:
+        machine = photo_control.control_unit(stage)
+        graph = machine.document if hasattr(machine, "document") else machine.build_graph()
+        nodes += graph["nodes"]
+    found = photo_control.survey({"nodes": nodes})
+    controls = {control["name"]: control for unit in found["units"] for control in unit["controls"]}
+    assert controls["camera_estimator"]["positions"] == ["gpu-caustic", "native-t5", "light-bake"]
+    assert controls["light_bake.style"]["positions"] == ["bench", "diagram", "beams"]
+    assert sum(bool(unit["selector"]) for unit in found["units"]) == 1

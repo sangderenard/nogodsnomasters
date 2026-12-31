@@ -687,6 +687,23 @@ def network_board(endpoints=("job",)):
 PAPER_PRINT_PACKET = pcb.Signal("i64",6,1,60.,"office print order, cassette count, separator feeds, jam, door, and result")
 
 
+def camera_wifi_board():
+    """A camera's Wi-Fi card: the peer card's Ethernet board and radio, and the camera's own spool on it. The orders the
+    radio brings wait in the camera and go to its shutter one at a time; each picture goes back the same way."""
+    board = network_board()
+    phy = board.chips[0]
+    frame = phy.pin("rx").signal
+    phy.pins += (pcb.Pin("radio_rx", "in", frame), pcb.Pin("radio_tx", "out", frame))
+    phy.source = "Nodus Ethernet frame FIFO with an associated peer radio FIFO"
+    photo = pcb.Signal("i64", 2, 1, 60., "PhotoTaken: shutter ticket and image tensor handle")
+    state = pcb.Signal("i64", 4, 1, 60., "orders waiting, exposing, pictures taken, orders without a picture")
+    board.chips.append(pcb.Chip("spool", "nodus", (
+        pcb.Pin("order_0", "in", pcb.TENSOR_HANDLE), pcb.Pin("shutter", "out", pcb.TENSOR_HANDLE),
+        pcb.Pin("photo", "in", photo), pcb.Pin("taken_0", "out", photo), pcb.Pin("state", "out", state)),
+        source=CAMERA_SPOOL, settings={"capacity": 256}))
+    return board
+
+
 def wifi_network_board(*, paper=False, access_point=False):
     """The Fabricator peer card adds a Nodus FIFO radio lane to its Ethernet board."""
     board = network_board()
@@ -717,6 +734,10 @@ def nvram(keeps=()):
 
 #: the machine's network jack, on the network board
 NET_JACK = pcb.Connector("net", "phy.line", kind="rj45")
+
+
+#: the spool on a camera's Wi-Fi card (nodus camera_spool.h)
+CAMERA_SPOOL = "nodus.studio.camera.spool"
 
 
 def network_ribbon():
