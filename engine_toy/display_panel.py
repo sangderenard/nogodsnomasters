@@ -101,21 +101,20 @@ def circuit(identity=IDENTITY):
     supplies = [pcb.Board(f"{name}_supply", [pcb.Chip(f"{name}_supply", "sympy", (
         pcb.Pin("mains", "in", _value("mains present")), pcb.Pin("on", "state", volts[name])), source="display_panel_law:SUPPLY_SOURCE")]) for name, *_ in SUPPLIES]
     controller = pcb.Board("controller", [
-        pcb.Chip("receiver", "nodus", (pcb.Pin("drive_fibre", "in", pcb.TENSOR_HANDLE), pcb.Pin("screen_drive", "out", _value("screen drive", 2)),
-                                       pcb.Pin("lamp_drive", "out", _value("lamp drive")), pcb.Pin("glass_drive", "out", _value("glass drive"))),
+        pcb.Chip("receiver", "nodus", (pcb.Pin("drive_fibre", "in", pcb.TENSOR_HANDLE), pcb.Pin("drive", "out", _value("front, back, lamp and glass drive", 4))),
                  source="field_tensors"),
         pcb.Chip("panel_law", "sympy", (
-            *(pcb.Pin(f"{name}_supply", "in", volts[name]) for name, *_ in SUPPLIES), pcb.Pin("screen_drive", "in", _value("screen drive", 2)),
-            pcb.Pin("lamp_drive", "in", _value("lamp drive")), pcb.Pin("glass_drive", "in", _value("glass drive")),
+            *(pcb.Pin(f"{name}_supply", "in", volts[name]) for name, *_ in SUPPLIES),
+            pcb.Pin("drive", "in", _value("front, back, lamp and glass drive", 4)),
             pcb.Pin("haze", "state", _value("film haze")), pcb.Pin("lamps", "state", _value("lamp current")),
-            pcb.Pin("middle", "out", _value("core glow, middle")), pcb.Pin("edge", "out", _value("core glow, edge")), pcb.Pin("dull", "out", _value("core reflectance")),
-            pcb.Pin("shown", "out", _value("screen level", 2))), source="display_panel_law:PANEL_SOURCE"),
-        pcb.Chip("front_video", "nodus", (pcb.Pin("video", "in", FRAME_DESCRIPTOR),), source="nodus.canvas_row"),
-        pcb.Chip("back_video", "nodus", (pcb.Pin("video", "in", FRAME_DESCRIPTOR),), source="nodus.canvas_row"),
-    ], [pcb.Trace("receiver.screen_drive", ("panel_law.screen_drive",)), pcb.Trace("receiver.lamp_drive", ("panel_law.lamp_drive",)),
-        pcb.Trace("receiver.glass_drive", ("panel_law.glass_drive",))])
+            pcb.Pin("glow", "out", _value("core middle, edge and white; front and back", 5))), source="display_panel_law:PANEL_SOURCE"),
+        pcb.Chip("sender", "nodus", (pcb.Pin("glow", "in", _value("core middle, edge and white; front and back", 5)), pcb.Pin("report_fibre", "out", pcb.TENSOR_HANDLE)),
+                 source="field_tensors"),
+        pcb.Chip("front_video", "nodus", (pcb.Pin("video", "in", FRAME_DESCRIPTOR),), source="port_split"),
+        pcb.Chip("back_video", "nodus", (pcb.Pin("video", "in", FRAME_DESCRIPTOR),), source="port_split"),
+    ], [pcb.Trace("receiver.drive", ("panel_law.drive",)), pcb.Trace("panel_law.glow", ("sender.glow",))])
     connectors = [pcb.Connector("front", "front_video.video", kind="dvi-d"), pcb.Connector("back", "back_video.video", kind="dvi-d"),
-                  pcb.Connector("drive", "receiver.drive_fibre", kind="lc-simplex")]
+                  pcb.Connector("drive", "receiver.drive_fibre", kind="lc-simplex"), pcb.Connector("report", "sender.report_fibre", kind="lc-simplex")]
     leads = [pcb.Ribbon(f"{name}_lead", f"{name}_supply", "controller", 4, carries={f"{name}_supply.on": 2}, ground=(1, 4), kind="harness",
                         fixed={3: f"+{volts_dc:g}V"}) for name, _, volts_dc, *_ in SUPPLIES]
     controller.traces += [pcb.Trace(f"{name}_supply.on", (f"panel_law.{name}_supply",)) for name, *_ in SUPPLIES]
@@ -181,6 +180,28 @@ def panel(width=2.0, height=1.5, identity=IDENTITY, *, sealed=False, apart=0.0):
                                                              ("lens", RIM + 0.002, 0.004, 0.012, "lamp-lens-white", "edge-lamp")):
                 m.parts.append(_box(at(f"{edge}_{name}_{k + 1}"), middle * along + (reach - off) * across, (half, thick, deep_z),
                                     (along, across, np.cross(along, across)), material, role=role))
+    _electronics(m, identity, width, height, -h, sealed)
+    m.lines += [_contact(at(f"holds_{p.identity.rpartition('.')[2]}"), m.parts[0].identity, p.identity) for p in m.parts[1:]]
+    return m
+
+
+def bay(width, height, identity):
+    """A panel's electronics in a tray of their own, for a panel that is all cast: a floor's membrane has no frame to hold them."""
+    m = _machine(identity, "Display panel electronics", "The boards, supplies and sockets of a cast panel, in a tray.")
+    w, deep, wall = width / 2, LAYERS[2][1], 0.003
+    for name, low, high in (("tray", (-w, 0.0, -deep), (w, wall, deep)), ("lid", (-w, RIM - wall, -deep), (w, RIM, deep)),
+                            ("end_left", (-w, wall, -deep), (-w + wall, RIM - wall, deep)), ("end_right", (w - wall, wall, -deep), (w, RIM - wall, deep))):
+        m.parts.append(_box(f"{identity}.{name}", (np.asarray(low) + high) / 2, (np.asarray(high, float) - low) / 2, (X, Y, Z), "aluminium", role="panel-frame"))
+    _electronics(m, identity, width, height, 0.0, True)
+    m.lines += [_contact(f"{identity}.holds_{p.identity.rpartition('.')[2]}", m.parts[0].identity, p.identity) for p in m.parts[1:]]
+    return AssembledMachine(identity, "Display panel electronics", "What a cast panel runs on.", compose(
+        [Placement("panel", m, (0, 0, 0)), *_ways_in(width, height, identity, 0.0)]))
+
+
+def _electronics(m, identity, width, height, down, sealed):
+    """The boards and sockets of a panel of this size on a bay floor whose underside is at `down`."""
+    at = lambda name: f"{identity}.{name}"          # noqa: E731
+    w, h, deep = width / 2, -down, LAYERS[2][1]
     # the bay, from the left: controller, timing card, standby supply, then each supply's board with its modules after it
     design = circuit(identity)
     x, edges, floor = -w + RIM, {}, -h + 0.014
@@ -223,25 +244,23 @@ def panel(width=2.0, height=1.5, identity=IDENTITY, *, sealed=False, apart=0.0):
     if x > w - 0.02:
         raise ValueError(f"{identity}: the bay is {width} m long and what is in it needs {x + w:.2f} m")
     # its connectors, each beside what it feeds, looking down
-    down = -h
     for k, name in enumerate(("front", "back")):
         socket = dvi_d_panel(at(name), (edges["controller"][0] + 0.03 + 0.05 * k, down, 0.0), -Y, Z)
         socket[2].attributes.update(dvi_input=name, face_normal=[0.0, -1.0, 0.0])
         next(c for c in design.connectors if c.name == name).part = socket[2].identity
         m.parts += socket
         m.parts.append(print_labels.decal(at(f"{name}_label"), name.upper(), (edges["controller"][0] + 0.018 + 0.05 * k, down - 0.0005, 0.014), X, -Y, 0.004, ink="pad-white"))
-    fibre = lc_adapter(at("drive"), (edges["controller"][0] + 0.13, down, 0.0), -Y, Z, duplex=False, caps=False)
-    fibre[1].attributes.update(compute_fiber_owner=identity, compute_fiber_port="drive")
-    next(c for c in design.connectors if c.name == "drive").part = fibre[1].identity
-    m.parts += fibre
+    for k, name in enumerate(("drive", "report")):
+        fibre = lc_adapter(at(name), (edges["controller"][0] + 0.13 + 0.03 * k, down, 0.0), -Y, Z, duplex=False, caps=False)
+        fibre[1].attributes.update(compute_fiber_owner=identity, compute_fiber_port=name, panel_fibre=name)
+        next(c for c in design.connectors if c.name == name).part = fibre[1].identity
+        m.parts += fibre
     for name, *_ in () if sealed else SUPPLIES:         # its lead lies over the boards, from the supply's edge to the controller's
         a, b = edges[f"{name}_supply"][0] + 0.010, edges["controller"][1] - 0.010 - 0.012 * [s[0] for s in SUPPLIES].index(name)
         lead = 0.044 + 0.003 * [s[0] for s in SUPPLIES].index(name)
         z = 0.030 - 0.012 * [s[0] for s in SUPPLIES].index(name)
         m.parts.append(_tube(at(f"{name}_lead"), [(a, -h + 0.018, z), (a, -h + lead, z), (b, -h + lead, z), (b, -h + 0.018, z)], 0.0022, "black-nylon",
                              role="board-harness"))
-    m.lines += [_contact(at(f"holds_{p.identity.rpartition('.')[2]}"), m.parts[0].identity, p.identity) for p in m.parts[1:]]
-    return m
 
 
 def mains(name, label, watts, identity):
@@ -254,11 +273,20 @@ def mains(name, label, watts, identity):
     return m
 
 
-def reference(width=2.0, height=1.5, identity=IDENTITY, **how):
-    """The whole device: the panel with its three mains inlets in the floor of the bay."""
+def _ways_in(width, height, identity, down):
+    """The three mains inlets in the floor of the bay."""
     face_down = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]])          # what looked to -z looks down
     first = width / 2 - 0.10
-    placed = [Placement("panel", panel(width, height, identity, **how), (0, 0, 0))]
-    placed += [Placement(f"{name}_mains", mains(name, label, load(width, height), identity), (first - 0.13 * k, -height / 2, 0.0), face_down)
-               for k, (name, label, _, _, load) in enumerate(SUPPLIES)]
+    return [Placement(f"{name}_mains", mains(name, label, load(width, height), identity), (first - 0.13 * k, down, 0.0), face_down)
+            for k, (name, label, _, _, load) in enumerate(SUPPLIES)]
+
+
+def rated(width, height):
+    """What each supply takes from the line at full work, in watts."""
+    return [load(width, height) / modules(kind, load(width, height), RIM - 0.020)[0][4] for *_, kind, load in SUPPLIES]
+
+
+def reference(width=2.0, height=1.5, identity=IDENTITY, **how):
+    """The whole device: the panel with its three mains inlets in the floor of the bay."""
+    placed = [Placement("panel", panel(width, height, identity, **how), (0, 0, 0)), *_ways_in(width, height, identity, -height / 2)]
     return AssembledMachine(identity, "Two-sided display panel", "A lit glass core between two screens, for walls, ceilings and curved casts.", compose(placed))

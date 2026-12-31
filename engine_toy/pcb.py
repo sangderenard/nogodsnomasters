@@ -101,6 +101,8 @@ class Signal:
 TENSOR_HANDLE = Signal("i64", rate_hz=60., meaning="Nodus AbstractTensor handle")
 
 
+RESIDENT_VIDEO_FRAME = Signal("i64", 3, 1, 60, "Resident GPU frame descriptor")
+
 @dataclass(frozen=True)
 class Pin:
     name: str

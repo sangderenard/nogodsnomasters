@@ -34,7 +34,7 @@ def lift(door_order, load_pa, swept_m3, elapsed, openness, temp_k, particulate_k
     unit.step(dt, PUMP_RPM if lifting else 0.0, ambient_k=AMBIENT_K, chiller_cooling_w=0.0)
     if lifting:
         openness = min(1.0, openness + share * given_m3s * dt / max(swept_m3, 1e-4))
-    else:
+    elif wanted < openness:                 # and where it is wanted its check valve holds it, with the pump at rest
         openness = max(0.0, openness - LOWERING * dt)
     return (unit.pressure_pa / 1e5, unit.temp_k - 273.15,
             openness, unit.temp_k, unit.particulate_kg, unit.oil_life_frac)

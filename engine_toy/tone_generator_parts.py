@@ -150,7 +150,7 @@ def control_row(identity, fascia_id, ox, oy, face_z, *, lcd_glyphs=None, lcd_k=F
               _contact(f"{identity}.readout_cover", lcd.identity, glass.identity)]
     # ---- the knobs: waveform switch, coarse, fine
     knobs = (
-        ("wave", "WAVE", {"control_positions": list(WAVES), "control_sweep_deg": WAVE_SWEEP_DEG,
+        ("wave", "WAVE", {"control_positions": list(WAVES), "control_sweep_deg": WAVE_SWEEP_DEG, "motor_selector": True,
                           "setting": "waveform"}, -0.5 * WAVE_SWEEP_DEG),
         ("coarse", "COARSE", {"control_step": 1.0, "control_carry": "fine", "setting": "frequency"}, 0.0),
         ("fine", "FINE", {"control_step": 0.01, "control_carry": "coarse", "setting": "frequency"}, 0.0),
@@ -241,7 +241,7 @@ def cell_half_height(labels="below"):
             edge + (LABEL_BAND if labels == "below" else 0.0))
 
 
-def tone_cell(bay="tone", *, lcd_glyphs=None, lcd_k=False, labels="below"):
+def tone_cell(bay="tone", *, lcd_glyphs=None, lcd_k=False, labels="below", live_lcd=False):
     """The generator's insert: its control row on a faceplate of its own, the
     oscillator card behind it carrying the law, seated on a host by its
     `seat:<bay>` mount (modular_assembly.Fit). The generator's front is this
@@ -268,7 +268,7 @@ def tone_cell(bay="tone", *, lcd_glyphs=None, lcd_k=False, labels="below"):
                        attributes={"law": {"module": "crt_tone_source", "stages": ["oscillator"],
                                            "rows": "sample"}, "controls": []})
     parts, lines = control_row(identity, plate.identity, 0.0, 0.0, CELL_PLATE,
-                               lcd_glyphs=lcd_glyphs, lcd_k=lcd_k, labels=labels)
+                               lcd_glyphs=lcd_glyphs, lcd_k=lcd_k, labels=labels, live_lcd=live_lcd)
     m.parts = [plate, card, *parts]
     m.lines = [*lines, _contact(f"{identity}.faceplate_holds_card", plate.identity, card.identity)]
     return m

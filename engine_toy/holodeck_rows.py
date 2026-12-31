@@ -10,6 +10,7 @@ native code.
   holodeck_floor      the piecewise cubic Bezier floor under them, shaped to that place's ground
   holodeck_contact    a round foot resting on that floor, and how far it may go before a face too high to step on
   holodeck_sequence   the order the room comes on in once its door has shut, and what it has charge of meanwhile
+  holodeck_double     the second player's body, as the served place shows it
   holodeck_door       the lifting wall's four-bar linkage: where its wall, arms and cylinders stand, the pressure its weight
                       asks of the cylinders and the oil they take
 
@@ -21,6 +22,7 @@ room on every side; they share their edges, `CONTROLS` control heights a side, r
 import numpy as np
 
 import display_panel_law
+import holodeck_double
 
 from hot_light_rows import write_row_request
 
@@ -45,8 +47,8 @@ STAGES = (                         # what comes on, when after the interior is t
     ("contact", 0.0, 0.05), ("sides", 0.9, 1.4), ("ends", 2.0, 1.4), ("ceiling", 3.2, 1.2), ("ground", 4.2, 1.4),
     ("rise", 5.8, 2.6), ("belt", 8.4, 1.0), ("outside", 1.4, 3.0))
 LAST = max(start + span for _, start, span in STAGES)
-PICTURES = ("wall +x", "wall -x", "wall +z", "wall -z", "ceiling", "ground", "out +x", "out -x", "out +z", "out -z")
-SHOWN = dict(zip(PICTURES, ("ends", "ends", "sides", "sides", "ceiling", "ground", *["outside"] * 4)))
+PICTURES = ("wall +x", "wall -x", "wall +z", "wall -z", "ceiling", "ground", "out +x", "out -x", "out +z", "out -z", "stand front", "stand back")
+SHOWN = dict(zip(PICTURES, ("ends", "ends", "sides", "sides", "ceiling", "ground", *["outside"] * 4, "sides", "outside")))
 
 TILE, CELLS, TILES = 0.5, 6, 14     # the map server's tiles: metres and ground points a side; tiles a side of the block
 assert CELLS * TILES == GROUNDS and 3 * (BLOCK - PATCHES) + CONTROLS <= GROUNDS
@@ -111,7 +113,8 @@ def holodeck_belt_row(occupant, support, origin, place, belt, elapsed, running, 
     eye_z = occupant[:, 2:3] - origin[:, 2:3]
     here = ((({ROOM / 2!r} - eye_x.abs()) * 1e9).clamp(min=0.0, max=1.0) * (({ROOM / 2!r} - eye_z.abs()) * 1e9).clamp(min=0.0, max=1.0)
             * (eye_y * 1e9).clamp(min=0.0, max=1.0) * (({HEIGHT!r} - eye_y) * 1e9).clamp(min=0.0, max=1.0))
-    top = top_speed.clamp(min=1e-4)
+    top = top_speed.clamp(min=1e-4, max=3.0)
+    centring = centring.clamp(min=0.0, max=4.0)
     wish_x = here * running * top * ((occupant[:, 5:6] + centring * eye_x) / top * -1.0).tanh()
     wish_z = here * running * top * ((occupant[:, 6:7] + centring * eye_z) / top * -1.0).tanh()
     ease = (briskness * dt).clamp(min=0.0, max=1.0)
@@ -135,8 +138,20 @@ def holodeck_belt_row(occupant, support, origin, place, belt, elapsed, running, 
 #: `ground` is the served place's height at every control of the block that starts at patch `block`, and `solid` is 1 where
 #: something stands higher than a head. The control heights are that ground's, each seam taking the mean of its two
 #: neighbours where the ground runs on smoothly, which joins the patches without a bend, and its own height at an edge.
+#:
+#: What it draws is that of a great many small articulators over a bed of fluid, a sample of the surface each. The fluid
+#: carries most of the skin; an articulator has the rest of it, the fluid's drag, and its share of whoever stands there. A
+#: rising one takes force times speed over its efficiency, which is little under a light load and falls away toward the top
+#: slew speed; a sinking one only its valve's part. All of them pay to hold still, with the square of the force. Under about
+#: 110 V they are slower, and at 60 V their valves shut and the surface keeps its shape.
+SKIN_PA, DRAG_PA_S_M, STALL_PA = 39.0, 120.0, 12000.0      # the weight left to them, the fluid's drag, and what holds them still
+SLEW_M_S, PEAK, SLEWED, LIGHT, SINKING = 3.0, 0.72, 0.65, 0.06, 0.15
+HOLD_W_M2, IDLE_W_M2 = 400.0, 4.0
+DRIVE_A = 60.0                                             # the most their supply passes
+BODY_N, SOLE = 80.0 * 9.80665, 0.12                        # who stands there, and how wide the skin spreads them
+SAMPLE_M2 = (PATCH / 4) ** 2
 FLOOR_SOURCE = f"""
-def holodeck_floor_row(area, place, eye, controls, start, elapsed, risen, retract, lift_speed,
+def holodeck_floor_row(area, place, eye, controls, start, elapsed, risen, retract, lift_speed, belt, branch_v, bay,
                        rows, block_rows, mean, mean_t, bend, bend_t, value, value_t, slope, slope_t, corners, pair):
     ground = area[0:{GROUNDS}, :]
     solid = area[{GROUNDS}:{2 * GROUNDS}, :]
@@ -165,7 +180,7 @@ def holodeck_floor_row(area, place, eye, controls, start, elapsed, risen, retrac
     ahead = (x * eye[:, 3:4].cos() + z * eye[:, 3:4].sin()) / away
     turned = ((ahead + 0.55) / 0.5).clamp(min=0.0, max=1.0)
     far = ((away - 0.75) / 0.5).clamp(min=0.0, max=1.0)
-    seen = 1.0 - retract * far * far * (3.0 - 2.0 * far) * (1.0 - turned * turned * (3.0 - 2.0 * turned))
+    seen = 1.0 - retract.clamp(min=0.0, max=1.0) * far * far * (3.0 - 2.0 * far) * (1.0 - turned * turned * (3.0 - 2.0 * turned))
     wanted = risen * seen * joined
 
     # the heights held go on with their own ground as the lattice runs
@@ -175,14 +190,32 @@ def holodeck_floor_row(area, place, eye, controls, start, elapsed, risen, retrac
     kept_z = shift_z.sum(dim=0, keepdim=True)
     held = shift_x @ controls @ shift_z
     held = held + (1.0 - kept_x * kept_z) * wanted
-    most = lift_speed * dt
+    volts = bay @ branch_v
+    most = lift_speed.clamp(min=0.2, max=6.0) * dt * ((volts - 60.0) / 50.0).clamp(min=0.0, max=1.0)
     lifted = held + (wanted - held).clamp(min=-1e9, max=1e9) * (most / ((wanted - held).abs() + 1e-12)).clamp(max=1.0)
     across = lifted @ value_t
     walls = wall @ value_t
     lines_x = (corners + at_x) * {PATCH!r} - place[:, 0:1]
     lines_z = (corners + at_z) * {PATCH!r} - place[:, 2:3]
-    return (lifted, value @ across, slope @ across, value @ (lifted @ slope_t), value @ walls, lines_x, lines_z,
-            at_x * pair[0:1, :] + at_z * pair[1:2, :], ((wanted - lifted).abs().max() * 1000.0).reshape(1, 1))
+    slope_x = slope @ across
+    slope_z = value @ (lifted @ slope_t)
+
+    # each articulator stands still in the room while the ground runs over it
+    inside = (({ROOM / 2!r} - lines_x.abs()) * 1e9).clamp(min=0.0, max=1.0) @ (({ROOM / 2!r} - lines_z.abs()) * 1e9).clamp(min=0.0, max=1.0).swapaxes(0, 1)
+    speed = (value @ (lifted - held) @ value_t / dt - belt[:, 0:1] * slope_x - belt[:, 1:2] * slope_z).clamp(min={-SLEW_M_S!r}, max={SLEW_M_S!r})
+    off_x = lines_x - eye[:, 0:1]
+    off_z = lines_z - eye[:, 2:3]
+    sole = ((off_x * off_x * {-0.5 / SOLE ** 2!r}).exp() @ (off_z * off_z * {-0.5 / SOLE ** 2!r}).exp().swapaxes(0, 1)) * inside
+    force = ({SKIN_PA!r} + {DRAG_PA_S_M!r} * speed.abs()) * {SAMPLE_M2!r} + sole * ({BODY_N!r} / (sole.sum(dim=0, keepdim=True).sum(dim=1, keepdim=True) + 1.0))
+    strain = force / {STALL_PA * SAMPLE_M2!r}
+    slew = speed.abs() / {SLEW_M_S!r}
+    rising = speed.clamp(min=0.0) * (strain + {LIGHT!r}) * {STALL_PA * SAMPLE_M2 / PEAK!r} / (1.0 - {SLEWED!r} * slew * slew * slew)
+    sinking = (speed * -1.0).clamp(min=0.0) * force * {SINKING!r}
+    still = (strain * strain * {HOLD_W_M2!r} + {IDLE_W_M2!r}) * {SAMPLE_M2!r}
+    watts = ((rising + sinking + still) * inside).sum(dim=0, keepdim=True).sum(dim=1, keepdim=True)
+    floor_a = (watts / volts.clamp(min=60.0)).clamp(max={DRIVE_A!r}) * ((volts - 40.0) / 20.0).clamp(min=0.0, max=1.0)
+    return (lifted, value @ across, slope_x, slope_z, value @ walls, lines_x, lines_z,
+            at_x * pair[0:1, :] + at_z * pair[1:2, :], ((wanted - lifted).abs().max() * 1000.0).reshape(1, 1), floor_a)
 """
 
 CONTACT_SOURCE = f"""
@@ -285,15 +318,16 @@ def holodeck_contact_row(controls, start, place, belt, occupant, origin, machine
 
 #: `clock` runs forward through the stages while the interior is on and four times as fast back when it is not, so the
 #: room always leaves the way it came. The door is let go only at the start of the clock, and the interior comes on
-#: only behind a shut door: asked for while the door is still closing, it waits for it.
+#: only behind a shut door: asked for while the door stands open or is still closing, it waits for it, its lamp lit; asking for
+#: the door to open again takes it back.
 #: `awake`: the panels' lamps are lit from the clock's first moment, before any picture.
 SEQUENCE_SOURCE = f"""
 def holodeck_sequence_row(interior_press, door_press, openness, interior, wanted, clock, elapsed, starts, spans, shows, claim, contact_slot, picture_slot):
     dt = elapsed.clamp(min=0.0, max=0.1)
     shut = ((0.002 - openness) * 1e9).clamp(min=0.0, max=1.0)
     asked = (wanted - door_press).abs()
-    meant = (interior - interior_press).abs() * (1.0 - asked)
-    on = meant * shut
+    meant = (interior - interior_press).abs() * (1.0 - asked * door_press)
+    on = meant * shut * (1.0 - asked)
     ran = (clock + dt * (on * 5.0 - 4.0)).clamp(min=0.0, max={LAST!r})
     done = ((ran - starts) / spans).clamp(min=0.0, max=1.0)
     levels = done * done * (3.0 - 2.0 * done)
@@ -303,36 +337,83 @@ def holodeck_sequence_row(interior_press, door_press, openness, interior, wanted
     return meant, asked, ran, levels @ shows, levels[:, 5:6], levels[:, 6:7], has, asked * idle, 1.0 - idle
 """
 
-#: The room's six panels (display_panel_law), the floor's membrane among them: it is the same layers cast in silicone. A
-#: button switches the mains of all their screens, lamps or glass. A panel's glass is milky until its picture comes, and is
-#: then held half way: the room lights up white, and the place appears in it. `skins` is what a picture is worn with: how much
-#: of it is there, how the core glows in the middle and at the rim, and what the glass sends back of the light in the hall.
-PANELS = ("wall +x", "wall -x", "wall +z", "wall -z", "ceiling", "ground")
+#: The room's panels (display_panel_law), a row each, the floor's membrane among them: it is the same layers cast in
+#: silicone, with its electronics in the pit; and the reference copy on its stand. By each: its front's picture, its back's.
+PANELS = {"panel_px": ("wall +x", "out +x"), "wall_panel": ("wall -x", "out -x"), "panel_pz": ("wall +z", "out +z"),
+          "panel_nz": ("wall -z", "out -z"), "panel_top": ("ceiling", None), "floor_bay": ("ground", None),
+          "reference": ("stand front", "stand back")}
+STAND = (2.0, 1.5)
+SIZES = np.array([[ROOM, HEIGHT]] * 4 + [[ROOM, ROOM]] * 2 + [STAND])
+N = len(PANELS)
 HALL, LIT = 0.50, 0.85             # the light round the room, and a core's own under a picture
-PANELS_SOURCE = f"""
-def holodeck_panels_row(screen_press, lamp_press, glass_press, screen_switch, lamp_switch, glass_switch, supply, haze, lamps,
-                        levels, awake, hold, elapsed, wide, high, gain, supplies, inner, of, slots):
-    dt = elapsed.clamp(min=0.0, max=0.1)
+SEAMS = 0.015                      # how much of it comes in when the wall is shut
+
+#: What the Panel Driver asks of them and what it tells the projector. A panel's glass is milky until its picture comes, and
+#: is then held half way: the room lights up white, and the place appears in it. `skins` is what a picture is worn with, from
+#: what its panel reports: how much of it is there, how the core glows in the middle and at the rim, and what the glass sends
+#: back of the light in the hall. Inside there is only as much of that as the open wall lets in, so the shut room is dark.
+DRIVE_SOURCE = f"""
+def holodeck_drive_row(screen_press, lamp_press, glass_press, screen_switch, lamp_switch, glass_switch, levels, awake, hold, glow,
+                       openness, within, front, back, of_front, of_back, slots):
     screens_on = (screen_switch - screen_press).abs()
     lamps_on = (lamp_switch - lamp_press).abs()
     glass_on = (glass_switch - glass_press).abs()
-    mains = screens_on * supplies[0:1, :] + lamps_on * supplies[1:2, :] + glass_on * supplies[2:3, :]
-{display_panel_law.SUPPLY}
-    picture = levels.swapaxes(0, 1) * supply_now[:, 0:1]
-    held = (inner @ levels.swapaxes(0, 1)) * supply_now[:, 2:3] * hold
-    fed = supply_now[:, 1:2] * awake
-{display_panel_law.CORE}
-    skins = (picture * slots[0:1, :] + (of @ middle) * slots[1:2, :] + (of @ edge) * slots[2:3, :]
-             + (of @ dull) * {HALL!r} * slots[3:4, :])
-    return screens_on, lamps_on, glass_on, supply_now, haze_now, lamps_now, skins
+    asked = levels.swapaxes(0, 1)
+    ahead = front @ asked
+    behind = back @ asked
+    drive = (ahead * screens_on * slots[0:1, :] + behind * screens_on * slots[1:2, :] + (ahead * 0.0 + 1.0) * lamps_on * awake * slots[2:3, :]
+             + ahead * glass_on * hold.clamp(min=0.0, max=1.0) * slots[3:4, :])
+    of = of_front + of_back
+    shown = of_front @ glow[:, 3:4] + of_back @ glow[:, 4:5]
+    skins = (shown * slots[0:1, :] + (of @ glow[:, 0:1]) * slots[1:2, :] + (of @ glow[:, 1:2]) * slots[2:3, :]
+             + (of @ glow[:, 2:3]) * {HALL!r} * (1.0 - within * {1.0 - SEAMS!r} * (1.0 - (openness * 4.0).clamp(min=0.0, max=1.0))) * slots[3:4, :])
+    return screens_on, lamps_on, glass_on, drive, skins
 """
 
 
-def panels_constants():
-    wide, high = np.array([[ROOM]] * 6), np.array([[HEIGHT]] * 4 + [[ROOM]] * 2)
-    of = np.array([[p == name.replace("out", "wall") for p in PANELS] for name in PICTURES], float)
-    return {"wide": wide, "high": high, "gain": LIT * display_panel_law.gain(wide, high), "supplies": np.eye(3), "slots": np.eye(4), "of": of,
-            "inner": np.array([[p == name for name in PICTURES] for p in PANELS], float)}
+def drive_constants():
+    front, back = (np.array([[pictures[side] == name for name in PICTURES] for pictures in PANELS.values()], float) for side in (0, 1))
+    return {"front": front, "back": back, "of_front": front.T, "of_back": back.T, "slots": np.eye(4),
+            "within": np.array([[not name.startswith(("out", "stand"))] for name in PICTURES], float)}
+
+
+def panel_constants():
+    wide, high = SIZES[:, :1], SIZES[:, 1:]
+    return {**display_panel_law.constants(wide, high), "gain": LIT * display_panel_law.gain(wide, high)}
+
+
+#: The room's mains: a breaker for each panel and a main one, on two legs of 120 V. A pole's heat gathers with the square of
+#: what it carries over its rating (dimmer_law's thermal breaker) and opens it; ten times the rating opens it at once. A press
+#: opens a closed one, closes an open one, and sets a tripped one back, open. The legs sag with what they carry, and so does
+#: each branch's own cord.
+BREAKERS = ("main", *PANELS)
+BRANCH_A, MAIN_A, BREAKER_S = 20.0, 70.0, 30.0
+LEG_OHM, BRANCH_OHM = 0.030, 0.060         # 4 AWG and 12 AWG copper, there and back
+BREAKERS_SOURCE = f"""
+def holodeck_breakers_row({", ".join(f"{b}_press" for b in BREAKERS)}, line_v, load_a, floor_a, bay, closed, tripped, heat, elapsed, which, rated, branches, legs):
+    dt = elapsed.clamp(min=0.0, max=0.1)
+    pressed = {" + ".join(f"{b}_press * which[:, {k}:{k + 1}]" for k, b in enumerate(BREAKERS))}
+    branch_a = (load_a + bay * floor_a) * (branches @ (closed * (1.0 - tripped)))
+    leg_a = legs @ branch_a
+    most = (leg_a[0:1, :] + leg_a[1:2, :] + (leg_a[0:1, :] - leg_a[1:2, :]).abs()) * 0.5
+    amps = branches.swapaxes(0, 1) @ branch_a + most * which[:, 0:1]
+    warm = (heat + dt * (amps * amps - rated * rated)).clamp(min=0.0)
+    slow = ((warm - rated * rated * {BREAKER_S!r}) * 1e9).clamp(min=0.0, max=1.0)
+    fast = ((amps - rated * 10.0) * 1e9).clamp(min=0.0, max=1.0)
+    out = 1.0 - (1.0 - tripped) * (1.0 - slow) * (1.0 - fast)
+    tripped_now = out * (1.0 - pressed)
+    closed_now = out * closed * (1.0 - pressed) + (1.0 - out) * (closed - pressed).abs()
+    heat_now = warm * (1.0 - out)
+    on = closed_now * (1.0 - tripped_now)
+    leg_v = line_v * on[0:1, :] - leg_a * {LEG_OHM!r}
+    branch_v = ((legs.swapaxes(0, 1) @ leg_v - branch_a * {BRANCH_OHM!r}) * (branches @ on)).clamp(min=0.0)
+    return closed_now, tripped_now, heat_now, branch_v, leg_a[0:1, :] + leg_a[1:2, :], leg_v[0:1, :], {", ".join(f"on[{k}:{k + 1}, :]" for k in range(len(BREAKERS)))}
+"""
+
+
+def breakers_constants():
+    return {"which": np.eye(N + 1), "rated": np.array([[MAIN_A]] + [[BRANCH_A]] * N), "branches": np.eye(N + 1)[1:],
+            "bay": np.array([[name == "floor_bay"] for name in PANELS], float), "legs": np.array([[k % 2 == leg for k in range(N)] for leg in (0, 1)], float)}
 
 
 #: The wall hangs on two arms a side: the upper turns by `SWEEP` as it opens, the lower follows, and the wall between
@@ -422,7 +503,7 @@ def floor_constants():
         mean[k, k - 1:k + 2] = 0.5, 0.0, 0.5
         bend[k, k - 1:k + 2] = 1.0, -2.0, 1.0
     corners = (np.arange(PATCHES)[:, None] + np.arange(4) / 3).reshape(-1, 1)
-    return {"rows": np.arange(CONTROLS)[:, None], "block_rows": np.arange(GROUNDS)[None], "corners": corners, "pair": np.eye(2),
+    return {"rows": np.arange(CONTROLS)[:, None], "bay": np.array([[name == "floor_bay" for name in PANELS]], float), "block_rows": np.arange(GROUNDS)[None], "corners": corners, "pair": np.eye(2),
             **{n + t: m.T if t else m for n, m in (("mean", mean), ("bend", bend), ("value", value), ("slope", slope))
                for t in ("", "_t")}}
 
@@ -467,7 +548,60 @@ def sequence_constants(machine, low, high, panels=1, first_panel=0):
 ONE, S, W = (1, 1), len(STAGES), 4 * 3 * LOOKS
 AREA = (GROUNDS, GROUNDS)
 AREA_ROWS = 2 * GROUNDS + 1        # what the filter hands over at once: the ground, what is solid, and the block's first patch
+DOUBLE_SOURCE = holodeck_double.SOURCE
+#: The displays and the lamps on the rack's faces, as the diagnostic bench has its own: a digit is seven fitted strokes, each
+#: shown or hidden by its pose, and a lamp is one. Every number is shown whole and is -1 while its unit has no supply, which
+#: is a blank display. The numbers are read five times a second, as a meter's are, so a reading can be read; lamps follow at once.
+#: `poses` has a row for each stroke, then one for each lamp.
+GAUGES, DIGITS, LAMPS, UNITS_LIT = 8, 3, 15, 6
+STROKES = GAUGES * DIGITS * 7
+VALUES = GAUGES + 13               # the station's two lamps show what the Supervisor's two do
+DISPLAY_VOLTS, DISPLAY_EVERY_S = 60.0, 0.2
+_terms = lambda name, n: " + ".join(f"{name}{k} * {name}_slots[{k}:{k + 1}, :]" for k in range(n))  # noqa: E731
+DISPLAYS_SOURCE = f"""
+def holodeck_displays_row({", ".join(f"n{k}" for k in range(VALUES))}, {", ".join(f"v{k}" for k in range(UNITS_LIT))},
+                          elapsed, since, held, n_slots, v_slots, gauges, gauge_unit, of_digit, tens, codes, glyphs, lamps, lamp_unit, strokes_at, lamps_at, stands, last):
+    numbers = ({_terms("n", VALUES)}).swapaxes(0, 1)
+    fed = ((({_terms("v", UNITS_LIT)}).swapaxes(0, 1) - {DISPLAY_VOLTS!r}) * 1e9).clamp(min=0.0, max=1.0)
+    lit = gauge_unit @ fed
+    waited = since + elapsed.clamp(min=0.0, max=1.0)
+    due = ((waited - {DISPLAY_EVERY_S!r}) * 1e9).clamp(min=0.0, max=1.0)
+    since_next = waited * (1.0 - due)
+    held_next = held * (1.0 - due) + (gauges @ numbers) * due
+    whole = (held_next.abs().clamp(min=0.0, max={float(10 ** DIGITS - 1)!r}) + 0.5).floor()
+    shown = whole * lit - (1.0 - lit)
+    places = ((of_digit @ whole) / tens + 1e-9).floor()
+    digit = places - (places / 10.0 + 1e-9).floor() * 10.0
+    strokes = ((1.0 - (digit - codes).abs()).clamp(min=0.0, max=1.0) @ glyphs) * (of_digit @ lit)
+    on = ((lamps @ numbers - 0.5) * 1e9).clamp(min=0.0, max=1.0) * (lamp_unit @ fed)
+    poses = (strokes_at @ strokes.reshape({STROKES}, 1) + lamps_at @ on) * stands + last
+    return poses, since_next, held_next, {", ".join(f"shown[{k}:{k + 1}, :]" for k in range(GAUGES))}, {", ".join(f"on[{k}:{k + 1}, :]" for k in range(LAMPS))}
+"""
+
+
+def displays_constants(gauges, lamps):
+    """`gauges` and `lamps`: which number each one shows, and which unit's supply lights it."""
+    import segment_display
+
+    one = lambda rows, n: np.eye(n)[list(rows)]  # noqa: E731
+    glyphs = np.array([[letter in segment_display.GLYPHS[str(d)] for letter in "abcdefg"] for d in range(10)], float)
+    at = np.eye(STROKES + LAMPS)
+    return {"n_slots": np.eye(VALUES), "v_slots": np.eye(UNITS_LIT), "gauges": one([g[0] for g in gauges], VALUES),
+            "gauge_unit": one([g[1] for g in gauges], UNITS_LIT), "of_digit": one([g for g in range(GAUGES) for _ in range(DIGITS)], GAUGES),
+            "tens": np.array([[10.0 ** p] for _ in range(GAUGES) for p in range(DIGITS - 1, -1, -1)]), "codes": np.arange(10.0)[None],
+            "glyphs": glyphs, "lamps": one([m[0] for m in lamps], VALUES), "lamp_unit": one([m[1] for m in lamps], UNITS_LIT),
+            "strokes_at": at[:, :STROKES], "lamps_at": at[:, STROKES:],
+            "stands": np.array([[float(k in (0, 5, 10)) for k in range(16)]]), "last": np.eye(16)[15:]}
+
+
 LAWS = {   # name: (source, {input: shape}, {output: shape})
+    "holodeck_displays": (DISPLAYS_SOURCE, {
+        **{f"n{k}": ONE for k in range(VALUES)}, **{f"v{k}": ONE for k in range(UNITS_LIT)}, "elapsed": ONE, "since": ONE, "held": (GAUGES, 1),
+        "n_slots": (VALUES, VALUES),
+        "v_slots": (UNITS_LIT, UNITS_LIT), "gauges": (GAUGES, VALUES), "gauge_unit": (GAUGES, UNITS_LIT), "of_digit": (GAUGES * DIGITS, GAUGES),
+        "tens": (GAUGES * DIGITS, 1), "codes": (1, 10), "glyphs": (10, 7), "lamps": (LAMPS, VALUES), "lamp_unit": (LAMPS, UNITS_LIT),
+        "strokes_at": (STROKES + LAMPS, STROKES), "lamps_at": (STROKES + LAMPS, LAMPS), "stands": (1, 16), "last": (1, 16)},
+        {"glass_poses": (STROKES + LAMPS, 16), "since_next": ONE, "held_next": (GAUGES, 1), **{f"shown{k}": ONE for k in range(GAUGES)}, **{f"lamp{k}": ONE for k in range(LAMPS)}}),
     "holodeck_filter": (FILTER_SOURCE, {
         "near": (FACES * TILES ** 2 + 1, 9), "place": (1, 3), "points_x": (FACES * TILES ** 2, CELLS),
         "points_z": (FACES * TILES ** 2, CELLS), "spread": AREA, "spread_t": AREA,
@@ -480,11 +614,11 @@ LAWS = {   # name: (source, {input: shape}, {output: shape})
     "holodeck_floor": (FLOOR_SOURCE, {
         "area": (AREA_ROWS, GROUNDS), "place": (1, 3), "eye": (1, 5),
         "controls": (CONTROLS, CONTROLS), "start": (1, 2), "elapsed": ONE, "risen": ONE, "retract": ONE, "lift_speed": ONE,
-        "rows": (CONTROLS, 1), "block_rows": (1, GROUNDS), "mean": (CONTROLS, CONTROLS), "mean_t": (CONTROLS, CONTROLS),
+        "belt": (1, 2), "branch_v": (N, 1), "bay": (1, N), "rows": (CONTROLS, 1), "block_rows": (1, GROUNDS), "mean": (CONTROLS, CONTROLS), "mean_t": (CONTROLS, CONTROLS),
         "bend": (CONTROLS, CONTROLS), "bend_t": (CONTROLS, CONTROLS), "value": (CORNERS, CONTROLS), "value_t": (CONTROLS, CORNERS),
         "slope": (CORNERS, CONTROLS), "slope_t": (CONTROLS, CORNERS), "corners": (CORNERS, 1), "pair": (2, 2)},
         {"controls_next": (CONTROLS, CONTROLS), "height": (CORNERS, CORNERS), "slope_x": (CORNERS, CORNERS),
-         "slope_z": (CORNERS, CORNERS), "solid_at": (CORNERS, CORNERS), "lines_x": (CORNERS, 1), "lines_z": (CORNERS, 1), "start_next": (1, 2), "behind_mm": ONE}),
+         "slope_z": (CORNERS, CORNERS), "solid_at": (CORNERS, CORNERS), "lines_x": (CORNERS, 1), "lines_z": (CORNERS, 1), "start_next": (1, 2), "behind_mm": ONE, "floor_a": ONE}),
     "holodeck_contact": (CONTACT_SOURCE, {
         "controls": (CONTROLS, CONTROLS), "start": (1, 2), "place": (1, 3), "belt": (1, 2), "occupant": (1, 8), "origin": (1, 3),
         "machine": ONE, "seeds": (SEEDS ** 2, 2), "ways": (W, 3), "along": (4, W), "first": (1, NEARS), "rows": (NEARS, 1),
@@ -499,12 +633,18 @@ LAWS = {   # name: (source, {input: shape}, {output: shape})
         "starts": (1, S), "spans": (1, S), "shows": (S, len(PICTURES)), "claim": (1, 11), "contact_slot": (1, 11), "picture_slot": (1, 11)},
         {"interior_next": ONE, "wanted_next": ONE, "clock_next": ONE, "levels": (1, len(PICTURES)), "risen": ONE, "running": ONE,
          "claims": (1, 11), "door_order": ONE, "awake": ONE}),
-    "holodeck_panels": (PANELS_SOURCE, {
-        **{f"{n}_{what}": ONE for what in ("press", "switch") for n in ("screen", "lamp", "glass")}, "supply": (1, 3), "haze": (6, 1),
-        "lamps": (6, 1), "levels": (1, len(PICTURES)), "awake": ONE, "hold": ONE, "elapsed": ONE, "wide": (6, 1), "high": (6, 1), "gain": (6, 1),
-        "supplies": (3, 3), "inner": (6, len(PICTURES)), "of": (len(PICTURES), 6), "slots": (4, 4)},
-        {"screen_next": ONE, "lamp_next": ONE, "glass_next": ONE, "supply_next": (1, 3), "haze_next": (6, 1), "lamps_next": (6, 1),
-         "skins": (len(PICTURES), 4)}),
+    "holodeck_drive": (DRIVE_SOURCE, {
+        **{f"{n}_{what}": ONE for what in ("press", "switch") for n in ("screen", "lamp", "glass")}, "levels": (1, len(PICTURES)), "awake": ONE,
+        "hold": ONE, "glow": (N, 5), "openness": ONE, "within": (len(PICTURES), 1), "front": (N, len(PICTURES)), "back": (N, len(PICTURES)), "of_front": (len(PICTURES), N),
+        "of_back": (len(PICTURES), N), "slots": (4, 4)},
+        {"screen_next": ONE, "lamp_next": ONE, "glass_next": ONE, "drive": (N, 4), "skins": (len(PICTURES), 4)}),
+    "holodeck_breakers": (BREAKERS_SOURCE, {
+        **{f"{b}_press": ONE for b in BREAKERS}, "line_v": ONE, "load_a": (N, 1), "floor_a": ONE, "bay": (N, 1), "closed": (N + 1, 1), "tripped": (N + 1, 1), "heat": (N + 1, 1),
+        "elapsed": ONE, "which": (N + 1, N + 1), "rated": (N + 1, 1), "branches": (N, N + 1), "legs": (2, N)},
+        {"closed_next": (N + 1, 1), "tripped_next": (N + 1, 1), "heat_next": (N + 1, 1), "branch_v": (N, 1), "room_a": ONE, "leg_volts": ONE,
+         **{f"{b}_on": ONE for b in BREAKERS}}),
+    "holodeck_double": holodeck_double.LAW,
+    **display_panel_law.batch(N),
 }
 
 

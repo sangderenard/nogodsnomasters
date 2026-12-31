@@ -33,15 +33,37 @@ CORE = f"""
     dull = haze_now * {DULL!r}
 """
 
-#: one panel by itself, from what its three supplies give and what its drive fibre asks
+#: a panel a row, from what its three supplies give and what its `drive` fibre asks: its front, its back, its lamps and its
+#: glass. `glow` is what it reports: its core in the middle and at the rim, its glass's own white, its front and its back.
 PANEL_SOURCE = f"""
-def display_panel_row(screen_supply, lamp_supply, glass_supply, screen_drive, lamp_drive, glass_drive, haze, lamps, elapsed, wide, high, gain):
+def display_panel_row(screen_supply, lamp_supply, glass_supply, drive, haze, lamps, elapsed, wide, high, gain, report):
     dt = elapsed.clamp(min=0.0, max=0.1)
-    held = glass_supply * glass_drive
-    fed = lamp_supply * lamp_drive
+    held = glass_supply * drive[:, 3:4]
+    fed = lamp_supply * drive[:, 2:3]
 {CORE}
-    return haze_now, lamps_now, middle, edge, dull, screen_drive * screen_supply
+    shown = drive[:, 0:2] * screen_supply
+    glow = middle * report[0:1, :] + edge * report[1:2, :] + dull * report[2:3, :] + shown @ report[3:5, :]
+    return haze_now, lamps_now, glow
 """
+
+#: What a panel's three ways in do with their branch's volts, a panel a row: which rockers are in, what each supply has of
+#: mains, and what the panel draws. The two switching supplies hold their output down to 85 V and are out at 60; the wound
+#: one gives the glass whatever share of 120 V there is. A supply whose capacitors are empty draws for them as well.
+FULL, OUT = 85.0, 60.0
+FEED_SOURCE = f"""
+def display_feed_row(branch_v, rockers, drive, screen_supply, lamp_supply, glass_supply, rated, uses, idle, wound, ways):
+    volts = branch_v * rockers
+    held = ((volts - {OUT!r}) / {FULL - OUT!r}).clamp(min=0.0, max=1.0)
+    mains = held * (1.0 - wound) + (volts / 120.0).clamp(min=0.0, max=1.0) * wound
+    has = screen_supply * ways[0:1, :] + lamp_supply * ways[1:2, :] + glass_supply * ways[2:3, :]
+    watts = rated * mains * (idle + drive @ uses + (mains - has).clamp(min=0.0, max=1.0))
+    amps = watts / volts.clamp(min={OUT!r})
+    load = amps[:, 0:1] + amps[:, 1:2] + amps[:, 2:3]
+    return mains[:, 0:1], mains[:, 1:2], mains[:, 2:3], load
+"""
+#: how much of its rating each supply gives for the front, the back, the lamps and the glass; and with none of them asked
+USES = np.array([[0.35, 0.0, 0.0], [0.35, 0.0, 0.0], [0.0, 0.98, 0.0], [0.0, 0.0, 0.95]])
+IDLE = np.array([[0.30, 0.02, 0.05]])
 
 SUPPLY = f"""
     rising = ((mains - supply) * 1e9).clamp(min=0.0, max=1.0)
@@ -54,13 +76,24 @@ def display_supply_row(mains, supply, elapsed):
     return supply_now
 """
 
-LAWS = {
-    "display_panel": (PANEL_SOURCE, {
-        "screen_supply": ONE, "lamp_supply": ONE, "glass_supply": ONE, "screen_drive": (1, 2), "lamp_drive": ONE, "glass_drive": ONE,
-        "haze": ONE, "lamps": ONE, "elapsed": ONE, "wide": ONE, "high": ONE, "gain": ONE},
-        {"haze_next": ONE, "lamps_next": ONE, "middle": ONE, "edge": ONE, "dull": ONE, "shown": (1, 2)}),
-    "display_supply": (SUPPLY_SOURCE, {"mains": ONE, "supply": ONE, "elapsed": ONE}, {"supply_next": ONE}),
-}
+
+def batch(n):
+    """The laws of `n` panels at once: the chips' own programs, a panel a row."""
+    one = (n, 1)
+    return {
+        "display_feed": (FEED_SOURCE, {
+            "branch_v": one, "rockers": (n, 3), "drive": (n, 4), "screen_supply": one, "lamp_supply": one, "glass_supply": one,
+            "rated": (n, 3), "uses": (4, 3), "idle": (1, 3), "wound": (1, 3), "ways": (3, 3)},
+            {"screen_mains": one, "lamp_mains": one, "glass_mains": one, "load_a": one}),
+        "display_supply": (SUPPLY_SOURCE, {"mains": one, "supply": one, "elapsed": ONE}, {"supply_next": one}),
+        "display_panel": (PANEL_SOURCE, {
+            "screen_supply": one, "lamp_supply": one, "glass_supply": one, "drive": (n, 4), "haze": one, "lamps": one, "elapsed": ONE,
+            "wide": one, "high": one, "gain": one, "report": (5, 5)},
+            {"haze_next": one, "lamps_next": one, "glow": (n, 5)}),
+    }
+
+
+LAWS = batch(1)
 
 
 def gain(width, height):
@@ -70,4 +103,9 @@ def gain(width, height):
 
 
 def constants(width, height):
-    return {"wide": width, "high": height, "gain": gain(width, height)}
+    return {"wide": width, "high": height, "gain": gain(width, height), "report": np.eye(5)}
+
+
+def feed_constants(rated):
+    """`rated`: a row a panel, the watts its screens, lamps and glass take from the line at full work."""
+    return {"rated": rated, "uses": USES, "idle": IDLE, "wound": np.array([[0.0, 0.0, 1.0]]), "ways": np.eye(3)}

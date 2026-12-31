@@ -3,7 +3,7 @@
 The place is in the board's own ROM, a field of its table (`roms` makes it from the place's triangles), so the chips read no file
 and import nothing: another place is another ROM. `draw` goes round all of it, slice after slice, for who draws it: whoever
 joins late has it all after one round. `ask` and `near` are for who stands on it: the triangles of the tiles about a point,
-sent when that point has gone far enough to need others. The server never sees this level's map, and nothing here can move it.
+sent when that point has gone far enough to need others, and again until who asked says it holds them. The server never sees this level's map, and nothing here can move it.
 """
 
 from math import floor
@@ -16,17 +16,19 @@ TILE, SIDE = 0.5, 14               # metres a side of a tile, and tiles a side o
 REACH = 2.25                       # from them to the side of the ground they need
 MARGIN = 2                         # tiles of the block before that ground, and at least as many after
 DRAW_EVERY = 0.05                  # seconds between slices
+AGAIN = 0.5                        # seconds after which tiles that did not arrive are sent again
 RISEN = 0.05                       # the room has risen or sunk so far that other faces are over its reach
 
 
-def roms(vertices, faces):
-    """The place as the two chips read it, from ten numbers a vertex (place, normal, colour, 1 where it shines).
+def roms(vertices, faces, more=0):
+    """The place as the two chips read it, from ten numbers a vertex (place, normal, colour, 1 where it shines), when `more`
+    slices of what moves in it come from elsewhere on the board.
     `drawn`: every slice, a row of [which, how many, triangles in all] and then its triangles.
     `tiles`: the first tile's number along x and z, how many there are each way, then `faces` triangles a tile."""
     vertices = np.asarray(vertices, np.float64).reshape(-1, 3, 10)
     count = -(-len(vertices) // SLICE)
     drawn = np.zeros((count, SLICE + 1, WIDTH))
-    drawn[:, 0, 0], drawn[:, 0, 1], drawn[:, 0, 2] = np.arange(count), count, len(vertices)
+    drawn[:, 0, 0], drawn[:, 0, 1], drawn[:, 0, 2] = np.arange(count), count + more, len(vertices)
     filled = np.zeros((count * SLICE, WIDTH))
     filled[:len(vertices), :9], filled[:len(vertices), 9:] = vertices[:, :, :3].reshape(-1, 9), vertices[:, 0, 6:10]
     drawn[:, 1:] = filled.reshape(count, SLICE, WIDTH)
@@ -47,20 +49,24 @@ def roms(vertices, faces):
     return {"drawn": drawn.ravel(), "tiles": np.concatenate([first, size, tiles.ravel()]).astype(np.float64)}
 
 
-def ask(place, elapsed, sent, since):
-    """Whether who stands at `place` needs other tiles than were sent, whether the drawn place's next slice is due, what is then
-    sent (the block's first tile and the room's height it is for), and how long ago a slice was."""
+def ask(place, elapsed, held, pose_came, sent, since, asked):
+    """Whether who stands at `place` needs other tiles than were sent, or never got those (`held` is what it has), whether the
+    drawn place's next slice is due, whether that or the moving figure goes out now, what is then sent (the block's first tile and the room's height it is for), and how long
+    ago a slice and the tiles were."""
     x, y, z = unpack("3d", place)
     block = [float(floor((v - REACH) / TILE) - MARGIN) for v in (x, z)]
     was_x, was_z, was_y, any_yet = unpack("4d", sent)
-    due = any_yet == 0.0 or [was_x, was_z] != block or abs(y - was_y) > RISEN
+    lost = asked >= AGAIN and bytes(held) != bytes(sent)
+    due = any_yet == 0.0 or [was_x, was_z] != block or abs(y - was_y) > RISEN or lost
     since += elapsed
     draw_due = since >= DRAW_EVERY
-    return float(due), float(draw_due), pack("4d", *block, y, 1.0) if due else bytes(sent), 0.0 if draw_due else since
+    return float(due), float(draw_due), float(draw_due or pose_came != 0.0), pack("4d", *block, y, 1.0) if due else bytes(sent), 0.0 if draw_due else since, 0.0 if due else asked + elapsed
 
 
-def draw(drawn, cursor):
-    """The next slice of the whole place, and which comes after it."""
+def draw(drawn, figure, draw_due, cursor):
+    """The next slice of the whole place, and which comes after it; the figure's own slice while none is due."""
+    if not draw_due:
+        return bytes(figure), cursor
     size = (SLICE + 1) * WIDTH * 8
     k = int(cursor) % (len(drawn) // size)
     return bytes(drawn[k * size:(k + 1) * size]), float((k + 1) % (len(drawn) // size))

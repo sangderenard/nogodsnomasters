@@ -16,6 +16,7 @@ import numpy as np
 STEP = 0.90
 SHARP = 0.02
 CEILING = 4.6
+BOX = (9.0, 0.16, 0.0)                      # where the room itself stands in the place it shows; the ground is level round it
 SHINES = 4                                  # the tag of what gives light
 X0, X1, Z0, Z1 = -3.8, 12.6, -4.6, 4.6      # the hall's inner faces
 SHAFT = (1.2, 4.2, 0.55, 2.35)
@@ -31,6 +32,9 @@ SLAB = np.array([0.52, 0.49, 0.44])
 BLOCKS = ((-0.35, 0.70, 0.34, -0.65, 0.50, SLAB), (0.70, 1.85, 0.62, -0.65, 0.50, SLAB * 0.95),
           (1.85, 3.15, 0.86, -0.65, 0.50, np.array([0.58, 0.34, 0.24])), (3.15, 4.45, 0.46, -0.65, 0.50, SLAB * 0.90),
           (1.05, 4.45, 0.30, 0.50, 0.55, np.array([0.66, 0.54, 0.22])))
+#: the room and its rack, as they stand round BOX in the level
+STANDS = tuple((BOX[0] + x0, BOX[0] + x1, BOX[1] + top, BOX[2] + z0, BOX[2] + z1, np.array([0.13, 0.15, 0.18]))
+               for x0, x1, top, z0, z1 in ((-2.14, 2.14, 3.14, -2.14, 2.14), (-0.47, 0.57, 1.78, 2.20, 2.88)))
 PILASTERS = tuple((x - 0.25, x + 0.25, CEILING, z0, z1, np.array([0.20, 0.22, 0.25]))
                   for x in LAMPS for z0, z1 in ((Z0, -3.95), (3.95, Z1)))
 
@@ -39,7 +43,8 @@ def rolling(x, z):
     """The open ground's height."""
     hills = (0.56 * np.exp(-((x - 1.1) ** 2 / 3.8 + (z + 1.25) ** 2 / 1.45))
              + 0.44 * np.exp(-((x - 4.8) ** 2 / 4.2 + (z + 1.05) ** 2 / 1.9)))
-    return np.maximum(0.02, hills + 0.14 * np.sin(0.55 * x + 0.35) * np.cos(0.65 * z) + 0.16)
+    runs = np.clip((6.2 - x) / 1.4, 0.0, 1.0)        # it runs out level before the room
+    return np.maximum(0.02, (hills + 0.14 * np.sin(0.55 * x + 0.35) * np.cos(0.65 * z)) * runs * runs * (3.0 - 2.0 * runs) + BOX[1])
 
 
 def ground(x, z):
@@ -48,7 +53,7 @@ def ground(x, z):
     y = rolling(x, z)
     a, b, c, d = SHAFT
     y = np.where((x > a) & (x < b) & (z > c) & (z < d), SHAFT_BOTTOM, y)
-    for x0, x1, top, z0, z1, _ in (*BLOCKS, *PILASTERS):
+    for x0, x1, top, z0, z1, _ in (*BLOCKS, *STANDS, *PILASTERS):
         y = np.where((x > x0) & (x < x1) & (z > z0) & (z < z1), np.maximum(y, top), y)
     return np.where((x < X0) | (x > X1) | (z < Z0) | (z > Z1), CEILING, y)
 
@@ -61,7 +66,7 @@ def level(x, z):
 
 def _edges(axis):
     low, high = (0, 1) if axis == 0 else (3, 4)
-    found = {round(block[k], 6) for block in (*BLOCKS, *PILASTERS) for k in (low, high)}
+    found = {round(block[k], 6) for block in (*BLOCKS, *STANDS, *PILASTERS) for k in (low, high)}
     found |= set(SHAFT[:2] if axis == 0 else SHAFT[2:]) | ({X0, X1} if axis == 0 else {Z0, Z1})
     return sorted(found)
 
@@ -115,7 +120,7 @@ def triangles():
         out += _quad((b, low, d), (a, low, d), (a, top, d), (b, top, d), colour, lit)
         out += _quad((a, low, d), (a, low, c), (a, top, c), (a, top, d), colour * 0.9, lit)
         out += _quad((b, low, c), (b, low, d), (b, top, d), (b, top, c), colour * 0.9, lit)
-    for x0, x1, y, z0, z1, colour in (*BLOCKS, *PILASTERS):
+    for x0, x1, y, z0, z1, colour in (*BLOCKS, *STANDS, *PILASTERS):
         out += _quad((x0, y, z0), (x0, y, z1), (x1, y, z1), (x1, y, z0), colour)
         out += _quad((x0, 0, z1), (x1, 0, z1), (x1, y, z1), (x0, y, z1), colour)
         out += _quad((x1, 0, z0), (x0, 0, z0), (x0, y, z0), (x1, y, z0), colour)

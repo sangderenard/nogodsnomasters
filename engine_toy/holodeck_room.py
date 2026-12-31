@@ -10,24 +10,24 @@ Room coordinates: the middle of the room is x = z = 0 and y = 0 is the ground ou
 
 from __future__ import annotations
 
-import hashlib
 import shutil
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import numpy as np
 
+import avatar_card
 import cable_factory
+import chip_products
 import connector_bin as cbin
 import display_panel
 import holodeck_machines as machines
 import holodeck_rows as laws
 import led_parts
 import print_labels
+import rack_power
 from light_table_parts import _contact, _machine
 from light_table_scene import Placement, compose, yaw
 from modular_assembly import AssembledMachine
-from house_resident import human_form
 from room_parts import _box
 
 IDENTITY = "holodeck"
@@ -37,7 +37,7 @@ EYE = 1.48                              # the wall cameras' height over the floo
 ARM_Z, ROD_Z = OUT + 0.10, OUT + 0.19   # the lifting arms and the cylinders, either side of the room
 STEPS, TREAD = 3, 0.30
 TRAY = PIT - 0.13                       # the cable tray's floor
-RACK_AT = (-0.15, 0.0, OUT + 0.74)
+RACK_AT = (-0.15, 0.0, OUT + 0.98)      # its links hang behind it, each a lane further back: the last 0.95 m from its panels
 STATION = (-0.80, PIT + 1.50, HALF)     # the buttons inside, on the +z wall, clear of the wall that closes
 # While the ground moves it holds whoever walks at the room's middle, and an arm is 1.65 m long: nobody reaches the buttons
 # from there, and that is meant. Their walking also walks the body outside (BODY), which can press the rack's.
@@ -47,6 +47,7 @@ MIDDLE = HALF + WALL / 2                # half way through a wall: its panel's m
 BODIES = ("wall", "upper_arms", "lower_arms", "barrels", "rods")       # holodeck_door's poses, in its order
 
 X, Y, Z = np.eye(3)
+BAY_AT, BAY_FACES = (0.0, 0.10, HALF - 0.45), np.column_stack([X, -Z, Y])      # the membrane's electronics, their sockets to the +z tray
 #: each screen's face: its middle in the room, right and up as who looks at it sees them, half its width and height
 FACES = {
     "wall +x": ((HALF, PIT + HEIGHT / 2, 0), Z, Y, HALF, HEIGHT / 2), "wall -x": ((-HALF, PIT + HEIGHT / 2, 0), -Z, Y, HALF, HEIGHT / 2),
@@ -56,13 +57,16 @@ FACES = {
     "out +z": ((0, PIT + HEIGHT / 2, OUT), X, Y, HALF, HEIGHT / 2), "out -z": ((0, PIT + HEIGHT / 2, -OUT), -X, Y, HALF, HEIGHT / 2),
 }
 #: where each lies in the projector's one picture, in pixels: x, y, width, height
-PICTURE = (2560, 1248)
+PICTURE = (2560, 1488)
 REGIONS = {
     "wall +x": (0, 0, 640, 480), "wall -x": (640, 0, 640, 480), "wall +z": (1280, 0, 640, 480), "wall -z": (1920, 0, 640, 480),
     "ground": (0, 480, 768, 768), "ceiling": (768, 480, 640, 640),
     "out +x": (1408, 480, 512, 384), "out -x": (1920, 480, 512, 384), "out +z": (1408, 864, 512, 384), "out -z": (1920, 864, 512, 384),
+    "stand front": (0, 1248, 320, 240), "stand back": (320, 1248, 320, 240),
 }
-SURFACES = {"ground": 0, "wall -x": 1, "wall +x": 2, "wall -z": 3, "wall +z": 4, "ceiling": 5}      # the shader's numbers
+FACES |= {"stand front": FACES["wall -z"], "stand back": FACES["out -z"]}         # the copy on the stand is shown what that wall is
+OUTER = tuple(name for name in REGIONS if name.startswith("out")) + ("stand back",)
+SURFACES = {"ground": 0, "wall -x": 1, "wall +x": 2, "wall -z": 3, "wall +z": 4, "ceiling": 5, "stand front": 3}      # the shader's numbers
 
 
 def _place(xy, z):
@@ -213,68 +217,118 @@ def station():
         m.parts += [
             _box(f"{m.identity}.bezel_{field}", (x - cap - 0.004, 0.015 - cap - 0.004, 0.012), (x + cap + 0.004, 0.015 + cap + 0.004, 0.016), "black_anodize",
                  role="button-bezel"),
-            _box(f"{m.identity}.button_{field}", (x - cap, 0.015 - cap, 0.016), (x + cap, 0.015 + cap, 0.026), led_parts.LENS[colour], role="control-button",
+            _box(f"{m.identity}.button_{field}", (x - cap, 0.015 - cap, 0.016), (x + cap, 0.015 + cap, 0.026), led_parts.DARK[led_parts.LENS[colour]], role="control-button",
                  setting=field, law_column=field, control_label=label, control_role="momentary", led={"form": "button", "colour": colour},
                  light_group=f"{m.identity}.button_{field}"),
+            _box(f"{m.identity}.lamp_{field}", (x - 0.012, 0.003, 0.026), (x + 0.012, 0.027, 0.0262), led_parts.LENS[colour], role="indicator",
+                 led={"form": "window", "colour": colour}, light_group=f"{m.identity}.button_{field}"),
             print_labels.decal(f"{m.identity}.{field}_label", label, (x - 0.026, -0.045, 0.013), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.0075, ink="pad-white")]
     return _held(m)
 
 
 def cords(document):
-    """What the panels are plugged into: a DVI cord from the projector to each screen, and from each mains inlet a cord to the
-    trunk in the tray. A cord leaves its panel downward and runs in the tray, each in a lane of its own."""
-    m = _machine("holodeck-cords", "Holodeck cords", "Ten DVI cords and fifteen mains cords, in the tray under the walls.")
+    """What the panels are plugged into: a DVI cord from the projector to each screen, a drive fibre and a report fibre between
+    each panel and the Panel Driver, and from each mains inlet a cord to its branch of the trunk in the tray, which the rack's
+    breakers feed. A cord leaves its panel downward and runs in the tray, each in a lane of its own."""
+    m = _machine("holodeck-cords", "Holodeck cords", "The panels' DVI cords, fibres and mains cords, in the tray under the walls.")
     at = lambda name: f"{m.identity}.{name}"          # noqa: E731
-    outlets = {n["screen_outlet"]: n for n in document["nodes"] if n.get("screen_outlet")}
-    inputs = {(n["identity"].split("/")[0], n["dvi_input"]): n for n in document["nodes"] if n.get("dvi_input") and n["identity"].split("/")[0] in PANELS}
+    middle = lambda n: np.asarray(n["reference_position"], float)          # noqa: E731
+    place_of = lambda n: n["identity"].split("/")[0]          # noqa: E731
+    ups = {**{place: up for place, (_, _, up, *_) in PANELS.items()}, "floor_bay": BAY_FACES[:, 1], "reference": Y}
     corner = lambda x, z, off, y: (x * (MIDDLE - 0.035 + off), y, z * (MIDDLE - 0.035 + off))         # noqa: E731
-    sockets = {}
-    for place, (_, right, up, _, front, back) in PANELS.items():
-        sockets |= {front: (place, "front", up), **({back: (place, "back", up)} if back else {})}
-    for lane, (name, outlet) in enumerate(outlets.items()):
+    outlets, inputs = {}, {}
+    for n in document["nodes"]:
+        if n.get("screen_outlet"):
+            outlets[n["screen_outlet"]] = n
+        elif n.get("compute_fiber_owner") == machines.PANELS and n["compute_fiber_port"].partition("_")[0] in ("drive", "glow"):
+            way, _, place = n["compute_fiber_port"].partition("_")
+            outlets[{"drive": "drive", "glow": "report"}[way], place] = n
+        elif place_of(n) in ups and (n.get("dvi_input") or n.get("panel_fibre")):
+            inputs[place_of(n), n.get("dvi_input") or n["panel_fibre"]] = n
+    runs = [(outlets[name], place, side, name) for place, names in laws.PANELS.items() for side, name in zip(("front", "back"), names) if name]
+    runs += [(outlets[way, place], place, way, None) for way in ("drive", "report") for place in laws.PANELS]
+    dock = 0
+    for lane, (outlet, place, side, screen) in enumerate(runs):
+        name, up = f"{place}_{side}", ups[place]
         off, y = 0.009 * (lane % 5) + 0.015, TRAY + 0.010 + 0.010 * (lane // 5)
-        start = np.asarray(outlet["reference_position"], float) - (0, 0, 0.013)
-        m.parts.append(cbin._box(at(f"outlet_plug_{lane + 1}"), start, (0.018, 0.007, 0.013), (X, Y, Z), "black_matte_paint", role="dvi-plug",
-                                 connected_to=outlet["identity"]))
-        run = [start - (0, 0, 0.013), start - (0, 0, 0.055 + 0.006 * lane), (start[0], y, start[2] - 0.055 - 0.006 * lane)]
-        line = lambda x, z: corner(x, z, off, y)      # noqa: E731
-        run.append((start[0], y, line(0, 1)[2]))
-        place, side, up = sockets.get(name, ("floor", "", Y))
-        if place == "floor":              # the membrane's own cord goes in through the skirt
-            end = np.array((1.2, y, HALF - 0.10))
-            run += [(1.2, y, line(0, 1)[2]), tuple(end)]
-        else:
-            socket = inputs[place, side]
-            end = np.asarray(socket["reference_position"], float) - 0.013 * up
+        back = 0.013 if screen else 0.016
+        start = middle(outlet) - (0, 0, back)
+        end = middle(inputs[place, side]) - back * up
+        if screen:
             axes = (np.cross(up, X), up, X) if abs(up[1]) and place in ("panel_px", "wall_panel") else (X, up, np.cross(X, up))
-            m.parts.append(cbin._box(at(f"panel_plug_{lane + 1}"), end, (0.018, 0.013, 0.007), axes, "black_matte_paint", role="dvi-plug",
-                                     connected_to=socket["identity"]))
-            leave = end - 0.030 * up
-            if place == "panel_pz":
-                run.append((end[0], y, line(0, 1)[2]))
-            elif place == "wall_panel":   # as far as the dock: the wall carries the rest away with it
-                m.parts.pop()
-                end = np.array((-MIDDLE, PIT - 0.035, 1.62 + 0.05 * (side == "back")))
-                run += [line(-1, 1), (-MIDDLE, y, end[2])]
-            elif place == "panel_top":    # along the hollow of the ring to the post, and down it
-                run += [line(1, 1), (line(1, 1)[0], leave[1], line(1, 1)[2]), (end[0], leave[1], leave[2])]
-            else:
-                run += [line(1, 1)] + ([(line(1, 0)[0], y, end[2])] if place == "panel_px" else [line(1, -1), (end[0], y, line(0, -1)[2])])
-            run.append(tuple(end - 0.013 * up) if place != "wall_panel" else tuple(end))
-        m.parts.append(cbin._tube(at(f"dvi_{lane + 1}"), cable_factory._fillet([np.asarray(p, float) for p in run], 0.02), 0.004, "black_matte_paint",
-                                  role="dvi-cable", screen=name))
+            m.parts.append(cbin._box(at(f"outlet_plug_{name}"), start, (0.018, 0.007, 0.013), (X, Y, Z), "black_matte_paint", role="dvi-plug",
+                                     connected_to=outlet["identity"]))
+            if place != "wall_panel":     # that one's plug goes with the wall
+                m.parts.append(cbin._box(at(f"panel_plug_{name}"), end, (0.018, 0.013, 0.007), axes, "black_matte_paint", role="dvi-plug",
+                                         connected_to=inputs[place, side]["identity"]))
+        behind = 0.055 + 0.004 * lane
+        line = lambda x, z: corner(x, z, off, y)      # noqa: E731
+        run = [start - (0, 0, back), start - (0, 0, behind), (start[0], y, start[2] - behind), (start[0], y, line(0, 1)[2])]
+        leave = end - 0.030 * up
+        if place == "panel_pz":
+            run.append((end[0], y, line(0, 1)[2]))
+        elif place == "floor_bay":        # in through the skirt, and down to the bay
+            run += [(end[0], y, line(0, 1)[2]), (end[0], y, leave[2] + 0.004 * (lane % 5)), (end[0], end[1], leave[2] + 0.004 * (lane % 5))]
+        elif place == "wall_panel":       # as far as the dock: the wall carries the rest away with it
+            end = np.array((-MIDDLE, PIT - 0.035, 1.62 + 0.04 * dock))
+            dock += 1
+            run += [line(-1, 1), (-MIDDLE, y, end[2])]
+        elif place == "panel_top":        # along the hollow of the ring to the post, and down it
+            run += [line(1, 1), (line(1, 1)[0], leave[1], line(1, 1)[2]), (end[0], leave[1], leave[2])]
+        elif place == "reference":        # out of the tray's far end, and over the hall's floor to the stand
+            low, out = 0.012 + 0.010 * (lane // 5), -OUT - 0.06 - 0.012 * (lane % 5)
+            run += [line(1, 1), line(1, -1), (-1.9, y, line(0, -1)[2]), (-1.9, y, out), (-1.9, low, out), (end[0], low, end[2])]
+        else:
+            run += [line(1, 1)] + ([(line(1, 0)[0], y, end[2])] if place == "panel_px" else [line(1, -1), (end[0], y, line(0, -1)[2])])
+        run.append(tuple(end - back * up) if place != "wall_panel" else tuple(end))
+        path = [np.asarray(q, float) for q in run]
+        path = [q for k, q in enumerate(path) if not k or np.linalg.norm(q - path[k - 1]) > 0.002]
+        m.parts.append(cbin._tube(at(f"dvi_{name}" if screen else f"fibre_{name}"), cable_factory._fillet(path, 0.02), 0.004 if screen else 0.0015,
+                                  "black_matte_paint" if screen else "fibre-aqua", role="dvi-cable" if screen else "fibre-cord",
+                                  **({"screen": screen} if screen else {"panel": place, "carries": side})))
     # the mains trunk under each panel's inlets, and a cord up to each
-    for n in [n for n in document["nodes"] if n.get("part_role") == "power-inlet" and n["identity"].split("/")[0] in PANELS]:
-        place, name = n["identity"].split("/")[0], n["identity"].split("/")[1]
-        if place in ("wall_panel", "panel_top"):
-            continue                      # fed from the dock and from the ring
-        _, right, up, *_ = PANELS[place]
-        end = np.asarray(n["reference_position"], float) - 0.004 * up
-        m.parts += cbin.iec_c13(at(f"{place}_{name}"), end, -up, np.cross(right, up))
-        m.parts.append(cbin._tube(at(f"{place}_{name}_cord"), [end - 0.030 * up, (end[0], TRAY + 0.035, end[2])], 0.0045, "black-nylon", role="mains-cord"))
+    for n in [n for n in document["nodes"] if n.get("part_role") == "power-inlet" and place_of(n) in ups]:
+        place, name = n["identity"].split("/")[:2]
+        up = ups[place]
+        end = middle(n) - 0.004 * up
+        k = ("screen_mains", "lamp_mains", "glass_mains").index(name)
+        if place == "wall_panel":         # it lifts away with the wall: its feed ends in a contact block the wall comes down on
+            dock_at = np.array((end[0], end[1] - 0.002, end[2]))
+            m.parts.append(_box(at(f"mains_dock_{name}"), dock_at - (0.022, 0.030, 0.022), dock_at + (0.022, 0.0, 0.022), "black-nylon", role="mains-dock"))
+            low = TRAY + 0.012 + 0.010 * k
+            m.parts.append(cbin._tube(at(f"{place}_{name}_cord"), cable_factory._fillet([np.asarray(q, float) for q in (
+                dock_at - (0, 0.030, 0), (dock_at[0], low, dock_at[2]), (dock_at[0], low, -MIDDLE - 0.03), (-HALF + 0.02, low, -MIDDLE - 0.03))], 0.02),
+                0.0045, "black-nylon", role="mains-cord"))
+            continue
+        m.parts += cbin.iec_c13(at(f"{place}_{name}"), end, -up, Y if place == "floor_bay" else np.cross(PANELS[place][1], up) if place in PANELS else Z)
+        leave = end - 0.030 * up
+        post = MIDDLE - 0.055 - 0.012 * k          # the ceiling's come down the corner post, beside the pictures'
+        to = {"panel_top": [(end[0], leave[1], post), (post, leave[1], post), (post, TRAY + 0.03, post), (post, TRAY + 0.03, MIDDLE + 0.03)], "floor_bay": [leave - 0.06 * up, (end[0], TRAY + 0.02, MIDDLE + 0.02)], "reference": [(end[0], 0.012, end[2]), (-1.7, 0.012, -OUT - 0.14), (-1.7, TRAY + 0.02, -OUT - 0.14), (-1.7, TRAY + 0.02, -OUT + 0.005)]}
+        m.parts.append(cbin._tube(at(f"{place}_{name}_cord"), [leave, *to.get(place, [(end[0], TRAY + 0.035, end[2])])], 0.0045, "black-nylon", role="mains-cord"))
     for name, low, high in (("px", (MIDDLE + 0.02, TRAY, -HALF), (OUT - 0.005, TRAY + 0.035, HALF)), ("pz", (-HALF, TRAY, MIDDLE + 0.02), (HALF, TRAY + 0.035, OUT - 0.005)),
                             ("nz", (-HALF, TRAY, -OUT + 0.005), (HALF, TRAY + 0.035, -MIDDLE - 0.02))):
         m.parts.append(_box(at(f"trunk_{name}"), low, high, "aluminium", role="mains-trunk"))
+    # the breakers' copper: the line in from a floor box behind the rack, and the branches out to the trunk
+    for n in [n for n in document["nodes"] if n.get("terminal")]:
+        p = middle(n) - (0, 0, 0.012)
+        if n["terminal"] == "line_v":
+            box = np.array((p[0], 0.0, p[2] - 0.10))
+            m.parts.append(_box(at("mains_floor_box"), box - (0.05, 0.0, 0.04), box + (0.05, 0.07, 0.04), "steel-plate", role="floor-box"))
+            run = [p, p - (0, 0, 0.10), box + (0, 0.07, 0)]
+        else:
+            run = [p, p - (0, 0, 0.13), (p[0], TRAY + 0.02, p[2] - 0.13), (p[0], TRAY + 0.02, OUT - 0.005)]
+        m.parts.append(cbin._tube(at(f"{n['identity'].rpartition('/')[2].rpartition('.')[0]}_{n['terminal']}_conduit"), cable_factory._fillet([np.asarray(q, float) for q in run], 0.05), 0.012, "black-nylon", role="mains-cord"))
+    # the strip every machine of the rack is plugged into, and its own cord to the receptacle in the side of the mains box behind the rack
+    body = next(n for n in document["nodes"] if n["identity"].startswith("rack/") and n["identity"].endswith("power-strip.body"))
+    c, h = middle(body), np.asarray(body.get("body_half_extent_m") or body.get("half_extent_m"), float)
+    face, into = box + (-0.05, 0.035, 0.0), np.array((1.0, 0.0, 0.0))
+    m.parts += cbin.nema_receptacle(at("strip_receptacle"), face, -into, amps=15)
+    plug = face - 0.008 * into
+    m.parts += cbin.nema_plug(at("strip_plug"), plug, -into, amps=15)
+    foot = np.array((c[0], c[1] - h[1] - 0.004, c[2]))
+    cord = rack_power._route_cord(at("strip_cord"), foot, plug - 0.064 * into)
+    cord.attributes.update(plug="NEMA-5-15P", amps=15, fed_from=at("strip_receptacle"))
+    m.parts.append(cord)
     return Placement("cords", _held(m), (0, 0, 0))
 
 
@@ -285,10 +339,16 @@ def room():
     bay = tuple(np.add(RACK_AT, (rack_parts.OUTSIDE_HALF + 0.02, 0.0, -0.35)))
     parts = [Placement("shell", shell(), (0, 0, 0)), *_panels(), *exhibit(), *(Placement(body, lifting(body), (0, 0, 0)) for body in BODIES),
                         Placement("station", station(), STATION, yaw(np.pi)),
+                        Placement("floor_bay", display_panel.bay(laws.ROOM - 0.5, laws.ROOM, "holodeck-floor-bay"), BAY_AT, BAY_FACES),
                         Placement("rack", machines.rack_of_units(), RACK_AT),
                         Placement("hydraulics", machines.hydraulic_bay(), bay)]
     document = compose(parts)
     document = compose([*parts, cords(document)])
+    for n in document["nodes"]:         # nothing that hangs behind the rack may come through the wall
+        if n["identity"].startswith("rack/") and "sweep_points_m" in n:
+            z = n["reference_position"][2] + min(p[2] for p in n["sweep_points_m"])
+            if z < OUT:
+                raise ValueError(f"{n['identity']} comes {OUT - z:.3f} m into the wall")
     return AssembledMachine(IDENTITY, "Holodeck", "A room whose every wall is a screen, on a floor that is the ground it shows.", document)
 
 
@@ -299,7 +359,7 @@ SOLID = (
     ("ceiling", (-HALF, TOP, -HALF), (HALF, TOP + WALL, HALF)),
     *((f"step {k + 1}", (-OUT - TREAD * (STEPS - k), 0, -0.9), (-OUT - TREAD * (STEPS - k - 1), PIT / STEPS * (k + 1), 0.9)) for k in range(STEPS)),
     ("reference", (REFERENCE[0] - 1.05, 0, REFERENCE[2] - 0.45), (REFERENCE[0] + 1.05, 1.9, REFERENCE[2] + 0.45)),
-    ("rack", (RACK_AT[0] - 0.32, 0, OUT + 0.06), (RACK_AT[0] + 0.72, 1.60, RACK_AT[2])),        # no further than its panels, or a hand meets it first
+    ("rack", (RACK_AT[0] - 0.32, 0, OUT + 0.06), (RACK_AT[0] + 0.72, 1.78, RACK_AT[2])),        # no further than its panels, or a hand meets it first
 )
 DOOR_SOLID = ((-OUT, PIT, -OUT), (-HALF, TOP + WALL, OUT))
 
@@ -320,34 +380,29 @@ def membrane():
     return np.array(points), np.array(normals, float)
 
 
-def compiled(products, folder):
-    """Each law's Turing product, copied into the level's package under a name that says which build it is -> its receipt there."""
-    receipts = {}
-    for law in laws.LAWS:
-        product = Path(products) / law / "product"
-        manifest = (product / "nodus-row-tool-product.json").read_bytes()
-        target = folder / "chips" / f"{law}-{hashlib.sha256(manifest).hexdigest()[:12]}"
-        if not target.exists():
-            shutil.copytree(product, target, ignore=shutil.ignore_patterns("compiler-work", "module_library"))
-        receipts[law] = (target / "nodus-row-tool-product.receipt").relative_to(folder).as_posix()
-    return receipts
-
-
 class level:            # noqa: N801  blank_map.py calls it by this name in whatever module --room says
-    """The room stood in a map at `at`, its moving bodies in the poses from `first_pose`."""
+    """The room stood in a map at `at`, its moving bodies in the poses `seat` gives them."""
 
-    def __init__(self, at, first_pose, products):
+    def __init__(self, at, products):
         self.at, self.products = np.asarray(at, float), products
-        self.poses = {body: first_pose + k for k, body in enumerate(BODIES)}
-        self.poses["wall_panel"] = self.poses["wall"]
-        self.poses["body"] = first_pose + len(BODIES)
-        self.placements = [Placement(IDENTITY, room(), tuple(at)), Placement("body", human_form(), (0, 0, 0))]
+        # who walks outside while the player walks inside: the avatar on the card, and where its eye is at first
+        self.players = [(avatar_card.Card("Player two"), tuple(self.at + BODY + (0, avatar_card.SEAT_EYE, 0)))]
+        self.placements = [Placement(IDENTITY, room(), tuple(at))]
         self.floor_part = f"{IDENTITY}/floor/membrane"
 
+    def seat(self, first_pose):
+        """Give the moving bodies their poses -> the next free one."""
+        self.poses = {body: first_pose + k for k, body in enumerate(BODIES)}
+        self.poses["wall_panel"] = self.poses["wall"]
+        first_pose += len(BODIES)
+        glass = (*machines.GLASS, *machines.POINTERS)
+        self.glass = {part: first_pose + k for k, part in enumerate(glass)}
+        return first_pose + len(glass)
+
     def pose_of(self, identity):
-        if identity.startswith("body/"):
-            return self.poses["body"]
-        return self.poses.get(identity.split("/")[1], 0) if identity.startswith(IDENTITY + "/") else 0
+        if not identity.startswith(IDENTITY + "/"):
+            return 0
+        return self.glass.get(identity.rpartition("/")[2]) or self.poses.get(identity.split("/")[1], 0)
 
     def meshes(self):
         """Parts drawn from a mesh of their own: identity, vertices and normals about their place, the place, the material."""
@@ -370,13 +425,13 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         for side, end in enumerate((".front_screen", ".back_screen")):
             if identity.startswith(IDENTITY + "/") and identity.endswith(end):
                 place = identity.split("/")[1]
-                name = ("wall -z", "out -z")[side] if place == "reference" else PANELS[place][4 + side]
+                name = ("stand front", "stand back")[side] if place == "reference" else PANELS[place][4 + side]
         if name is None:
             return None
         x, y, w, h = REGIONS[name]
         centre, right, up, half_w, half_h = FACES[name]
         if identity.startswith(f"{IDENTITY}/reference/"):       # it shows what the -z wall shows
-            facing = 1.0 if name.startswith("wall") else -1.0
+            facing = 1.0 if name == "stand front" else -1.0
             centre, right = np.add(REFERENCE, (0, 0, facing * (WALL / 2 + APART))), facing * X
             half_w, half_h = np.array(REFERENCE_SIZE) / 2
         numbers = (x / PICTURE[0], y / PICTURE[1], w / PICTURE[0], h / PICTURE[1], *(self.at + centre), *right, *up, half_w, half_h)
@@ -386,16 +441,45 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         for name, (x, y, w, h) in REGIONS.items():
             centre, right, up, half_w, half_h = (np.asarray(v, float) for v in FACES[name])
             middle = centre - (0, PIT, 0)
-            into = np.cross(right, up) * (-1 if name.startswith("out") else 1)
-            yield (name, 1 if name.startswith("out") else 2, SURFACES.get(name, 0), x, y, w, h,
+            into = np.cross(right, up) * (-1 if name in OUTER else 1)
+            yield (name, 1 if name in OUTER else 2, SURFACES.get(name, 0), x, y, w, h,
                    middle - right * half_w + up * half_h, 2 * half_w * right, -2 * half_h * up, into)
+
+    def rack_photograph(self, graph, owners, board):
+        """The rack as the diagnostic bench has its instruments: one photograph of its face, whose knobs, digits and lamps are
+        layers that follow the boards' own fields, worked from it by the same controls as the rack's."""
+        import json
+
+        import rack_photo_regions as photo
+
+        q, unit_of = json.dumps, machines.BY_NAME
+        yield f'map_face_photo {q(owners[machines.SUPERVISOR])} "front" ""'
+        yield " ".join(["map_rack_photo", q(f"{IDENTITY}/rack"), *(q(owners[name]) for name in unit_of)])
+        parts = {n["identity"].rpartition("/")[2]: n for n in graph["nodes"] if n["identity"].startswith(IDENTITY + "/")}
+        routes = [f"map_bench_scalar {q(board[name])} {q(parts[f'{name}.knob_{c.field}']['identity'])} {q(c.field)} {c.step:g} add"
+                  for name, unit in unit_of.items() for c in unit.panel if isinstance(c, machines.Knob)]
+        yield from routes
+        pointers = {}
+        records, _ = photo.records(graph, routes, f"{IDENTITY}/rack", None, pointers, self.glass[machines.POINTERS[0]])
+        if {k.rpartition("/")[2]: v for k, v in pointers.items()} != {p: self.glass[p] for p in machines.POINTERS}:
+            raise ValueError("The photograph's knob pointers are not in the poses they were drawn with")
+        yield from records
+        digits, gauges = [], [(name, field) for name, field, _, gauge in machines.SHOWN if gauge]
+        for k, (name, field) in enumerate(gauges):
+            for d in range(laws.DIGITS):
+                carrier = parts[f"{name}.{field}_digit_{d}"]
+                digits.append((carrier["identity"], f"shown{k}", laws.DIGITS - 1 - d, carrier["reference_position"], carrier["body_half_extent_m"][:2],
+                               {letter: self.glass[f"{name}.{field}_digit_{d}_{letter}"] for letter in "abcdefg"}))
+        lamps = [(parts[part]["identity"], f"lamp{k}", parts[part]["reference_position"], parts[part]["body_half_extent_m"][:2], self.glass[part])
+                 for k, (part, *_) in enumerate(machines.LAMPS) if not part.startswith("holodeck-station")]
+        yield from photo.led_records(board[machines.DISPLAYS], digits, lamps)
+        yield from (f"map_hidden_pose {self.glass[part]}" for part in machines.GLASS)      # dark until their law says otherwise
 
     def records(self, folder, graph, first_vertex, controls):
         """The level's records of the room, and in the package what they name. `controls` is every face_control line."""
         import json
 
         import pcb
-        import timing_card
 
         q = json.dumps
         chips = folder / "chips"
@@ -404,52 +488,48 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         for name, source in (("world.vert", "robofluid_holodeck_world.vert"), ("world.frag", "robofluid_holodeck_world.frag"),
                              ("screens.frag", "robofluid_holodeck.frag")):
             shutil.copyfile(shaders / source, chips / name)
-        from src.compiler.machine_studio_property_target import _stage_law_table
-
-        with TemporaryDirectory(dir=folder) as staging:
-            product, _ = timing_card.build(timing_card.machine(crystal_hz=machines.CRYSTAL_HZ, boot=True), staging, installed=True)
-            card = _stage_law_table(Path(product["table"]), chips / "timing")
-        yield f"map_chip_timing {q(card.relative_to(folder).as_posix())}"
-
-        receipts = compiled(self.products, folder)
-        site = machines.Site(origin=tuple(self.at + (0, PIT, 0)), door_poses=tuple(self.poses[b] for b in BODIES),
-                             membrane=(first_vertex, len(membrane()[0])), pictures=tuple(self.pictures()), picture_size=PICTURE, body=tuple(self.at * (1, 0, 1) + BODY))
+        receipts = {law: chip_products.install(self.products, folder, law) for law in laws.LAWS}
+        site = machines.Site(glass=tuple(self.glass[part] for part in machines.GLASS), origin=tuple(self.at + (0, PIT, 0)), stands=tuple(self.at), double=self.players[0][0].body, door_poses=tuple(self.poses[b] for b in BODIES),
+                             membrane=(first_vertex, len(membrane()[0])), pictures=tuple(self.pictures()), picture_size=PICTURE)
+        if idle := machines.unrun([n | {"identity": n["identity"].removeprefix(IDENTITY + "/")} for n in graph["nodes"]
+                                   if n.get("pcb_machine") and n["identity"].startswith(IDENTITY + "/")]):
+            raise ValueError("The room has chips that nothing runs: " + "; ".join(idle))
         owners = {n["pcb_machine"]["name"]: n["identity"].rpartition("/")[0] for n in graph["nodes"] if n.get("pcb_machine")}
         board = {unit.name: unit.name.replace("holodeck-", "Holodeck ").replace("-", " ") for unit in machines.UNITS}
-        for unit in machines.UNITS:
-            for chip in machines.circuit(unit).chips().values():
+        owners[machines.SCREENS], board[machines.SCREENS] = f"{IDENTITY}/panel_px", "Holodeck panels"
+        owners[machines.DISPLAYS], board[machines.DISPLAYS] = owners[machines.SUPERVISOR], "Holodeck displays"
+        for unit in (*machines.UNITS, machines.WALLS, machines.FACES):
+            for chip in () if unit.passive else machines.circuit(unit).chips().values():
                 if chip.kind == "python":        # its program goes with the level, and runs from there
                     module = chip.source.partition(":")[0] + ".py"
                     shutil.copyfile(Path(__file__).resolve().with_name(module), chips / module)
                     (chips / f"chip.{unit.name}.{chip.name}.pyrow").write_text(pcb.python_row_descriptor(chip, unit.name, str(chips / module)))
             yield f"map_chip_machine {q(owners[unit.name])} {q(board[unit.name])} {q(machines.program_file(unit, site, receipts, folder))}"
-            yield f'timing_crystal {q(board[unit.name])} "Y1" "{machines.CRYSTAL_HZ // 1_000_000} MHz"'
-        for writer, reader, kind in machines.CABLES:
+            if not unit.passive:
+                yield f'timing_crystal {q(board[unit.name])} "Y1" "{machines.CRYSTAL_HZ // 1_000_000} MHz"'
+        yield "map_rack_strip " + " ".join(q(word) for word in ("Holodeck rack strip", *(board[unit.name] for unit in machines.UNITS)))
+        for writer, reader, kind in (*machines.CABLES, *machines.FACE_CABLES):
             ends = [(board.get(m, m), port) for m, _, port in (writer.partition("."), reader.partition("."))]
             yield "map_chip_cable " + " ".join(q(word) for end in ends for word in end) + f" {kind}"
 
-        # the body outside: the level's walker walks it as the Resident, on the orders the Game I/O's receiver hands on
-        walk, projector = "Service cabinet/Walk and Collide", f"{IDENTITY}/rack/avatar_projector/avatar_projector.main"
-        yield f"resident {self.poses['body']}"
-        yield f'map_resident_rack "" {q(projector)} "" 0 0'
-        yield f'map_walk_ai {q(walk)} "Service cabinet/Game I/O"'
-        yield f'map_cable "@{walk}.walk_collide:avatar_pose > @{projector}.*:pose" "bytes 64 slots 4 empty skip"'
-        yield f'map_cable "@Avatar Projector board.avatar_projector:avatar pose > @{walk}.walk_collide:avatar pose" "bytes 144 slots 4 empty skip"'
-
-        # what a press does: a knob goes one step on and round again, a button is pressed for one turn of its board
+        yield from self.rack_photograph(graph, owners, board)
+        # what a press does: a button is pressed for one turn of its board
         presses = {}
         for unit in machines.UNITS:
             for c in unit.panel:
-                if isinstance(c, machines.Knob):
-                    presses[f"{owners[unit.name]}/{unit.name}.{c.field}"] = (unit.name, c.field, 2, c.step, 0.0, c.high + c.step)
+                if isinstance(c, machines.Knob):       # turned by the bench's own record of it (map_bench_scalar)
+                    presses[f"{owners[unit.name]}/{unit.name}.{c.field}"] = None
                 elif isinstance(c, machines.Button):
                     presses[f"{owners[unit.name]}/{unit.name}.button_{c.field}"] = (unit.name, c.field, 3, 1.0, 0.0, 0.0)
         for field in BUTTONS:
             presses[f"{IDENTITY}/station/holodeck-station.button_{field}"] = (machines.SUPERVISOR, field, 3, 1.0, 0.0, 0.0)
         pressed = {line.split('"')[3]: line for line in controls}
-        for identity, (name, field, op, value, low, high) in presses.items():
-            found = [i for i in pressed if i == identity or i.startswith(identity.rpartition(".")[0] + ".") and i.endswith(field)]
+        for identity, press in presses.items():
+            found = [i for i in pressed if i == identity or i.startswith(identity.rpartition(".")[0] + ".") and i.endswith(identity.rpartition(".")[2].removeprefix("button_"))]
             if len(found) != 1:
                 raise ValueError(f"{identity} has {len(found)} faces to press: {found}")
             yield pressed[found[0]]
+            if press is None:
+                continue
+            name, field, op, value, low, high = press
             yield f"map_chip_control {q(found[0])} {q(board[name])} {q(field)} {op} {value:.9g} {low:.9g} {high:.9g}"

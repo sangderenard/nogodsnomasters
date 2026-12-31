@@ -1,4 +1,4 @@
-"""The holodeck's machines: seven rack units, each one board whose chips are named here once and used for everything.
+"""The holodeck's machines: nine rack units, each one board whose chips are named here once and used for everything.
 
 A unit's `program` is the order its chips run in. The board's circuit, the front panel's contacts and the Nodus table that
 runs it (`program_file`) are all made from it, so what is drawn is what runs. The laws are Turing's compiled products
@@ -14,8 +14,12 @@ from functools import lru_cache
 import numpy as np
 
 import automation
+import avatar_card
 import board_from_pcb
 import board_layout
+import connector_bin as cbin
+import display_panel
+import display_panel_law
 import holodeck_rows as laws
 import lab_instrument as lab
 import learning_rack
@@ -33,18 +37,33 @@ DEPTH, CRYSTAL_HZ = learning_rack.DEPTH, 16_000_000
 SUPERVISOR, TREADMILL, FILTER, FLOOR, PROJECTOR, HYDRAULICS, PLACE = (
     "holodeck-supervisor", "holodeck-treadmill", "holodeck-geometry-filter", "holodeck-floor", "holodeck-projector",
     "holodeck-hydraulics", "holodeck-place-server")
-PANELS = "holodeck-panel-driver"
+PANELS, BREAKERS, SCREENS = "holodeck-panel-driver", "holodeck-breakers", "holodeck-panels"
+DISPLAYS = "holodeck-displays"
 
 
 @dataclass(frozen=True)
 class In:
-    """Cables in, a field each: the newest message is the field, and `<field>_came` is 1 on the turn it came."""
+    """Cables in, a field each: the newest message is the field, and `<field>_came` is 1 on the turn it came. `copper`: they
+    are what the board senses on its terminals, not fibres."""
     fields: tuple
+    copper: bool = False
 
 
 @dataclass(frozen=True)
 class Out:
     fields: tuple
+    copper: bool = False
+
+
+@dataclass(frozen=True)
+class Video:
+    """The DVI receivers: the picture on their sockets, handed to their screens."""
+
+
+@dataclass(frozen=True)
+class Volts:
+    """The line's volts on a terminal, as a floor outlet or a supply sends them."""
+    field: str
 
 
 @dataclass(frozen=True)
@@ -61,9 +80,11 @@ class Packet:
 
 @dataclass(frozen=True)
 class Law:
-    """A law of holodeck_rows. `keeps`: an output that is the next value of a field the law reads."""
+    """A law of holodeck_rows. `keeps`: an output that is the next value of a field the law reads. `reads`: an input that is
+    a field of another name."""
     name: str
     keeps: dict = field(default_factory=dict)
+    reads: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -125,6 +146,7 @@ class Unit:
     program: tuple
     panel: tuple = ()
     own_thread: bool = False
+    passive: bool = False              # what it is goes on without power: its table has no switch and no latch
 
 
 UNITS = (
@@ -140,65 +162,108 @@ UNITS = (
         (Knob("top_speed", "TOP SPEED", 1.8, 0.0, 3.0, 0.1), Knob("centring", "CENTRING", 1.5, 0.0, 4.0, 0.1),
          Knob("briskness", "BRISKNESS", 8.0, 1.0, 20.0, 0.5), Gauge("belt_speed", "M/S", "red"))),
     Unit(PLACE, "PLACE SERVER", "SERVES ONE PLACE; OWNS NO LEVEL", 3, 40.0, (
-        In(("place",)),
-        Python("place_server:ask", ("place", "elapsed"), ("sent", "since"), ("near_due", "draw_due")),
-        If("near_due", (Python("place_server:near", ("tiles", "sent"), (), ("near",)), Out(("near",)))),
-        If("draw_due", (Python("place_server:draw", ("drawn",), ("cursor",), ("geometry",)), Out(("geometry",)))))),
+        In(("place", "held", "pose")),
+        Python("place_server:ask", ("place", "elapsed", "held", "pose_came"), ("sent", "since", "asked"), ("near_due", "draw_due", "slice_due")),
+        If("near_due", (Python("place_server:near", ("tiles", "sent"), (), ("near",)), Out(("near", "sent")))),
+        If("pose_came", (Law("holodeck_double"),)),
+        If("slice_due", (Python("place_server:draw", ("drawn", "figure", "draw_due"), ("cursor",), ("geometry",)), Out(("geometry",)))))),
     Unit(FILTER, "GEOMETRY FILTER", "THE GROUND UNDER THE ROOM", 3, 60.0, (
-        In(("near", "place")), If("near_came", (Law("holodeck_filter"), Out(("area",))))), own_thread=True),
+        In(("near", "place", "holds")), If("near_came", (Law("holodeck_filter"), Out(("area", "holds"))))), own_thread=True),
     Unit(FLOOR, "BEZIER FLOOR", "361 CUBIC PATCHES AND THEIR CONTACT", 4, 60.0, (
-        In(("area", "place", "eye", "occupant", "belt", "risen")),
+        In(("area", "place", "eye", "occupant", "belt", "risen")), In(("branch_v",), copper=True),
         Law("holodeck_floor", {"controls_next": "controls", "start_next": "start"}), Law("holodeck_contact"), Out(("support",)),
+        Out(("floor_a",), copper=True),
         Row("lattice_surface", ("height", "slope_x", "slope_z", "lines_x", "lines_z", "solid_at"), outs=("mesh_update", "even_grid"))),
         (Knob("lift_speed", "LIFT M/S", 3.0, 0.2, 6.0, 0.2), Knob("retract", "SINK BEHIND", 1.0, 0.0, 1.0, 0.1),
-         Gauge("behind_mm", "BEHIND MM", "red"))),
+         Gauge("behind_mm", "BEHIND MM", "red"), Gauge("floor_a", "AMPS", "red"))),
     Unit(PROJECTOR, "ROOM PROJECTOR", "TEN PICTURES IN ONE", 4, 220.0, (
         Row("room_projector", ("backface", "fresnel", "seam", "shadow"),
             ("occupant_eye", "world", "floor", "levels", "geometry"), ("picture",)),),
         (Knob("backface", "BACKFACE", 0.22, 0.0, 1.0, 0.05), Knob("fresnel", "FRESNEL", 0.56, 0.0, 1.0, 0.05),
          Knob("seam", "CORNER SEAM", 1.0, 0.0, 2.0, 0.1), Knob("shadow", "SHADOW", 1.0, 0.0, 2.0, 0.1)), own_thread=True),
-    Unit(PANELS, "PANEL DRIVER", "SCREENS, LAMPS AND GLASS OF SIX PANELS", 3, 45.0, (
-        In(("levels", "awake")),
-        Law("holodeck_panels", {f"{n}_next": f"{n}_switch" for n in ("screen", "lamp", "glass")}
-            | {f"{n}_next": n for n in ("supply", "haze", "lamps")}),
-        Out(("skins",))),
+    Unit(PANELS, "PANEL DRIVER", "SCREENS, LAMPS AND GLASS OF SEVEN PANELS", 3, 45.0, (
+        In(("levels", "awake", "glow", "openness")),
+        Law("holodeck_drive", {f"{n}_next": f"{n}_switch" for n in ("screen", "lamp", "glass")}),
+        Out(("drive", "skins"))),
         (Button("screen_press", "SCREENS", "blue", "screen_switch"), Button("lamp_press", "LAMPS", "amber", "lamp_switch"),
          Button("glass_press", "GLASS", "green", "glass_switch"), Knob("hold", "GLASS HOLD", 0.5, 0.0, 1.0, 0.05))),
     Unit(SUPERVISOR, "SUPERVISOR", "SHUT THE WALL, THEN TURN THE INTERIOR ON", 3, 35.0, (
         In(("openness",)),
         Law("holodeck_sequence", {"interior_next": "interior", "wanted_next": "wanted", "clock_next": "clock"}),
         Out(("claims", "levels", "awake", "risen", "running", "door_order")),
-        Packet("awake", 1, 1), Packet("resident_place", 7, 8)),
+        Packet("awake", 1, 1)),
         (Button("interior_press", "INTERIOR", "green", "interior"), Button("door_press", "WALL", "red", "wanted"),
          Gauge("clock", "SECONDS", "blue"))),
+    Unit(BREAKERS, "ROOM MAINS", "TWO LEGS, 70 A MAIN, 20 A A PANEL", 4, 15.0, (
+        Volts("line_v"), In(("load_a", "floor_a"), copper=True),
+        Law("holodeck_breakers", {f"{n}_next": n for n in ("closed", "tripped", "heat")}),
+        Out(("branch_v",), copper=True)),
+        (*(Button(f"{b}_press", label, "red" if b == "main" else "amber", f"{b}_on") for b, label in zip(
+            laws.BREAKERS, ("MAIN", "WALL +X", "WALL -X", "WALL +Z", "WALL -Z", "CEILING", "FLOOR", "STAND"), strict=True)),
+         Gauge("room_a", "AMPS", "red"), Gauge("leg_volts", "VOLTS", "green"))),
 )
+#: The panels themselves, all in one table: each law here is the program of a chip on every panel's own boards
+#: (display_panel.circuit), a row of its numbers for each panel. They stand in the room, not in the rack.
+WALLS = Unit(SCREENS, "PANELS", "", 0, 0.0, (
+    Video(), In(("drive", "branch_v")), Law("display_feed"),
+    *(Law("display_supply", {"supply_next": f"{n}_supply"}, {"mains": f"{n}_mains"}) for n in ("screen", "lamp", "glass")),
+    Law("display_panel", {"haze_next": "haze", "lamps_next": "lamps"}), Out(("glow", "load_a"))), passive=True)
 BY_NAME = {unit.name: unit for unit in UNITS}
+#: The displays and lamped buttons on the units' faces: the LED modules on each board's panel header, all in one table, a row
+#: of numbers for each digit and each lamp. A module lights by its own unit's supply, so it is dark when the unit is.
+SHOWN = tuple((unit.name, c.field if isinstance(c, Gauge) else c.lamp, c.colour, isinstance(c, Gauge))
+              for gauges in (True, False) for unit in UNITS for c in unit.panel if isinstance(c, (Gauge, Button)) and isinstance(c, Gauge) == gauges)
+LIT = tuple(dict.fromkeys(name for name, *_ in SHOWN))
+_short = lambda name: name.removeprefix("holodeck-").replace("-", "_")  # noqa: E731
+FACES = Unit(DISPLAYS, "DISPLAYS", "", 0, 0.0, (
+    *(Volts(f"{_short(name)}_v") for name in LIT), In(tuple(f"{_short(name)}_{field}" for name, field, *_ in SHOWN)),
+    Law("holodeck_displays", {"since_next": "since", "held_next": "held"}, reads={**{f"n{k}": f"{_short(name)}_{field}" for k, (name, field, *_) in enumerate(SHOWN)},
+                                    **{f"v{k}": f"{_short(name)}_v" for k, name in enumerate(LIT)}}),
+    Row("field_poses", ("glass_poses",), outs=("glass",))), passive=True)
+#: the pressed buttons' lamps in the law's order, the last two at the station inside: (their part, the number each shows)
+LAMPS = (*((f"{unit.name}.lamp_{c.field}", c.lamp, unit.name) for unit in UNITS for c in unit.panel if isinstance(c, Button)),
+         *((f"holodeck-station.lamp_{c.field}", c.lamp, SUPERVISOR) for unit in UNITS if unit.name == SUPERVISOR for c in unit.panel if isinstance(c, Button)))
+#: every stroke of every digit, then every lamp: the parts the law's poses show and hide, in its order
+STROKES = tuple(f"{name}.{field}_digit_{d}_{letter}" for name, field, _, gauge in SHOWN if gauge for d in range(laws.DIGITS) for letter in "abcdefg")
+GLASS = (*STROKES, *(part for part, *_ in LAMPS))
+#: the knobs' pointers, which turn on the rack's photograph
+POINTERS = tuple(f"{unit.name}.pointer_{c.field}" for unit in UNITS for c in unit.panel if isinstance(c, Knob))
 #: what each fibre carries: (from, its output), (to, its input), and how: a reader that falls behind gets only the `newest`,
 #: or `every` message; `poses` are the walker's pose edits. The walker and the raster are the level's own, not the rack's.
-WALKER, RASTER, RECEIVERS = "walker", "raster", "receivers"
+WALKER, RASTER, MAINS = "walker", "raster", "mains.load"
 CABLES = tuple((*cable, "newest")[:3] for cable in (
-    (f"{HYDRAULICS}.openness", f"{SUPERVISOR}.openness"), (f"{SUPERVISOR}.door_order", f"{HYDRAULICS}.door_order"),
+    (f"{HYDRAULICS}.openness", f"{SUPERVISOR}.openness"), (f"{HYDRAULICS}.openness", f"{PANELS}.openness"), (f"{SUPERVISOR}.door_order", f"{HYDRAULICS}.door_order"),
     (f"{SUPERVISOR}.running", f"{TREADMILL}.running"), (f"{SUPERVISOR}.risen", f"{TREADMILL}.risen"),
     (f"{SUPERVISOR}.risen", f"{FLOOR}.risen"), (f"{SUPERVISOR}.levels", f"{PANELS}.levels"), (f"{SUPERVISOR}.awake", f"{PANELS}.awake"),
-    (f"{PANELS}.skins", f"{PROJECTOR}.levels"),
+    (f"{PANELS}.skins", f"{PROJECTOR}.levels"), (f"{PANELS}.drive", f"{SCREENS}.drive"), (f"{SCREENS}.glow", f"{PANELS}.glow"),
+    (MAINS, f"{BREAKERS}.line_v", "packet:8"), (f"{BREAKERS}.branch_v", f"{SCREENS}.branch_v"), (f"{SCREENS}.load_a", f"{BREAKERS}.load_a"),
+    # the floor's articulators hang on the floor bay's breaker, beside its own supplies
+    (f"{BREAKERS}.branch_v", f"{FLOOR}.branch_v"), (f"{FLOOR}.floor_a", f"{BREAKERS}.floor_a"),
     (f"{TREADMILL}.place", f"{PLACE}.place"), (f"{TREADMILL}.place", f"{FILTER}.place"), (f"{TREADMILL}.place", f"{FLOOR}.place"),
     (f"{TREADMILL}.belt", f"{FLOOR}.belt"), (f"{TREADMILL}.eye", f"{FLOOR}.eye"), (f"{TREADMILL}.eye", f"{PROJECTOR}.occupant_eye"),
-    (f"{TREADMILL}.world", f"{PROJECTOR}.world"), (f"{PLACE}.near", f"{FILTER}.near"), (f"{PLACE}.geometry", f"{PROJECTOR}.geometry", "every"),
+    (f"{TREADMILL}.world", f"{PROJECTOR}.world"), (f"{PLACE}.near", f"{FILTER}.near"), (f"{PLACE}.sent", f"{FILTER}.holds"), (f"{FILTER}.holds", f"{PLACE}.held"),
+    ("Player machine.pose", f"{PLACE}.pose"), (f"{PLACE}.geometry", f"{PROJECTOR}.geometry", "every"),
     (f"{FILTER}.area", f"{FLOOR}.area"),
     (f"{FLOOR}.support", f"{TREADMILL}.support"), (f"{FLOOR}.even_grid", f"{PROJECTOR}.floor"),
     (f"{WALKER}.occupant", f"{TREADMILL}.occupant"), (f"{WALKER}.occupant", f"{FLOOR}.occupant"),
     (f"{FLOOR}.support", f"{WALKER}.confine contact"), (f"{SUPERVISOR}.claims", f"{WALKER}.confine claim"),
     (f"{SUPERVISOR}.claims", f"{RASTER}.claim"), (f"{HYDRAULICS}.poses_out", f"{WALKER}.edits", "poses"),
-    # While the interior is on the Game I/O's receivers are swapped: whoever walks inside walks the body outside too.
-    (f"{SUPERVISOR}.awake_packet", f"{RECEIVERS}.receivers swapped", "packet:1"),
-    (f"{SUPERVISOR}.resident_place_packet", f"{WALKER}.Resident place", "packet:56"),
-    (f"{FLOOR}.mesh_update", f"{RASTER}.mesh"), (f"{PROJECTOR}.picture", f"{RASTER}.panel 0"),
+    # While the interior is on, whoever walks inside also walks the second player's body outside (avatar_card).
+    (f"{SUPERVISOR}.awake_packet", avatar_card.SWAP, "packet:1"),
+    (f"{FLOOR}.mesh_update", f"{RASTER}.mesh"), (f"{PROJECTOR}.picture", f"{SCREENS}.picture"), (f"{SCREENS}.shown", f"{RASTER}.panel 0"),
 ))
-RACKED = tuple(c for c in CABLES if not any(end.partition(".")[0] in (WALKER, RASTER, RECEIVERS) for end in c[:2]))
+
+
+#: what the boards' panel headers and supplies give the displays on their faces: no fibre, and nothing on the rack's back
+FACE_CABLES = (*((f"{name}.{field}", f"{DISPLAYS}.{_short(name)}_{field}", "newest") for name, field, *_ in SHOWN),
+               *((f"{name}.volts", f"{DISPLAYS}.{_short(name)}_v", "packet:8") for name in LIT),
+               (f"{DISPLAYS}.poses_out", f"{WALKER}.edits", "poses"))
 
 
 def sockets(unit, out):
-    """The unit's outlets for output `out`, one for each cable that leaves it."""
+    """The unit's outlets for output `out`, one for each cable that leaves it, and one a panel for what goes to the panels."""
+    if (unit.name, out) == (PANELS, "drive"):
+        return [f"drive_{panel}" for panel in laws.PANELS]
     count = sum(c[0] == f"{unit.name}.{out}" for c in CABLES)
     return [out + (f"_{k + 1}" if k else "") for k in range(max(count, 1))]
 
@@ -212,11 +277,11 @@ def place_roms():
     """The place the holodeck shows, as its map server holds it."""
     import holodeck_world
 
-    return place_server.roms(holodeck_world.triangles(), laws.FACES)
+    return place_server.roms(holodeck_world.triangles(), laws.FACES, more=1)
 
 
 #: the fields no law shapes
-SHAPES = {"drawn": (1, len(place_roms()["drawn"])), "tiles": (1, len(place_roms()["tiles"])), "sent": (1, 4), "near": (laws.FACES * laws.TILES ** 2 + 1, 9), "geometry": (place_server.SLICE + 1, place_server.WIDTH)}
+SHAPES = {"drawn": (1, len(place_roms()["drawn"])), "tiles": (1, len(place_roms()["tiles"])), "sent": (1, 4), "held": (1, 4), "holds": (1, 4), "pose": (1, 16), "near": (laws.FACES * laws.TILES ** 2 + 1, 9), "geometry": (place_server.SLICE + 1, place_server.WIDTH)}
 
 
 def steps(program):
@@ -226,20 +291,26 @@ def steps(program):
             yield from steps(step.then)
 
 
+#: what goes by copper from a terminal block, and the cables drawn as fibres in the rack
+COPPER = {f"{unit.name}.{n}" for unit in UNITS for step in steps(unit.program) if isinstance(step, Out) and step.copper for n in step.fields}
+RACKED = tuple(c for c in CABLES if c[0] not in COPPER and not any(end.partition(".")[0] in (WALKER, RASTER, "mains", SCREENS, avatar_card.BOARD) for end in c[:2]))
+
+
 def shapes(unit):
     """Every field of the unit's table and its shape."""
     out = {"elapsed": (1, 1)}
     for step in steps(unit.program):
         if isinstance(step, Law):
             _, takes, gives = laws.LAWS[step.name]
-            out |= {n: s for n, s in {**takes, **gives}.items() if n not in step.keeps}
+            out |= {step.reads.get(n, n): s for n, s in {**takes, **gives}.items() if n not in step.keeps and f"{n}_next" not in step.keeps}
+            out |= {kept: gives[n] for n, kept in step.keeps.items() if kept not in out}
         elif isinstance(step, Python):
             out |= {n: SHAPES.get(n, (1, 1)) for n in (*step.takes, *step.keeps, *step.gives) if n not in out}
         elif isinstance(step, Row):
             out |= {n: (1, 1) for n in step.reads if n not in out}
         elif isinstance(step, Packet):
             out.setdefault(step.field, (1, step.numbers))
-        elif isinstance(step, If):
+        elif isinstance(step, (If, Volts)):
             out.setdefault(step.field, (1, 1))
         elif isinstance(step, In):
             for n in step.fields:
@@ -270,13 +341,22 @@ def circuit(unit):
     for step in steps(unit.program):
         if isinstance(step, If):
             continue
-        base = {In: "receiver", Out: "sender", Packet: "packet"}.get(type(step)) or (step.name if isinstance(step, (Law, Row)) else step.source.partition(":")[2])
+        copper = isinstance(step, Volts) or isinstance(step, (In, Out)) and step.copper
+        base = "sense" if copper and not isinstance(step, Out) else {Out: "contacts" if copper else "sender", In: "receiver", Packet: "packet"}.get(type(step)) or (step.name if isinstance(step, (Law, Row)) else step.source.partition(":")[2])
         counts[base] = counts.get(base, 0) + 1
         name = base + (str(counts[base]) if counts[base] > 1 else "")
-        if isinstance(step, In):
+        if copper:
+            fields = (step.field,) if isinstance(step, Volts) else step.fields
+            takes, gives = (fields, ()) if isinstance(step, Out) else ((), fields)
+            kind, source = "nodus", "field_tensors"
+            pins = [pcb.Pin(n, "in" if takes else "out", signal(n)) for n in fields] + [pcb.Pin(f"{n}_terminal", "out" if takes else "in", signal(n)) for n in fields]
+            # the load is sensed by transformers round the branches' own copper: it has no terminal of its own
+            connectors += [pcb.Connector(n, f"{name}.{n}_terminal", kind="terminal-block") for n in fields if n not in ("load_a", "floor_a")]
+        elif isinstance(step, In):
             pins = [pcb.Pin(f"{n}_fibre", "in", link) for n in step.fields] + [pcb.Pin(n, "out", signal(n)) for n in step.fields]
             takes, gives, kind, source = (), step.fields, "nodus", "field_tensors"
-            connectors += [pcb.Connector(n, f"{name}.{n}_fibre", kind="lc-simplex") for n in step.fields]
+            connectors += [pcb.Connector(socket, f"{name}.{n}_fibre", kind="lc-simplex") for n in step.fields
+                           for socket in ([f"glow_{panel}" for panel in laws.PANELS] if n == "glow" else [n])]
         elif isinstance(step, Out):
             pins = [pcb.Pin(n, "in", signal(n)) for n in step.fields] + [pcb.Pin(f"{n}_fibre", "out", link) for n in step.fields]
             takes, gives, kind, source = step.fields, (), "nodus", "field_tensors"
@@ -288,7 +368,7 @@ def circuit(unit):
             connectors.append(pcb.Connector(socket, f"{name}.{socket}_fibre", kind="lc-simplex"))
         elif isinstance(step, Law):
             _, reads, writes = laws.LAWS[step.name]
-            kept = set(step.keeps.values())
+            kept = tuple(dict.fromkeys(step.keeps.values()))
             takes = tuple(n for n in reads if n not in kept and (n in writers or n in _made(unit)))
             gives = (*(n for n in writes if n not in step.keeps), *kept)
             pins = [pcb.Pin(n, "in", signal(n)) for n in takes] + [pcb.Pin(n, "state" if n in kept else "out", signal(n)) for n in gives]
@@ -306,6 +386,13 @@ def circuit(unit):
         readers += [(n, name) for n in takes if n != "elapsed"]
         for n in gives:
             writers.setdefault(n, name)
+    shown = [(field, gauge) for name, field, _, gauge in SHOWN if name == unit.name]
+    if shown:                             # what lights its face, off this board's supply: its glass hangs on the board's I/O header
+        glass = sum(7 * laws.DIGITS if gauge else 1 for _, gauge in shown)
+        chips.append(pcb.Chip("display_driver", "sympy", (*(pcb.Pin(n, "in", signal(n)) for n, _ in shown),
+                                                          pcb.Pin("glass", "out", pcb.Signal("f64", frame=glass, rate_hz=laws.RATE * glass, meaning="segment and lamp drive"))),
+                              source="holodeck_rows:DISPLAYS_SOURCE"))
+        readers += [(n, "display_driver") for n, _ in shown]
     if unit.name == PROJECTOR:            # and a DVI outlet for every screen, each its own part of the picture
         connectors += [pcb.Connector(name, "room_projector.picture_fibre", kind="dvi-d") for name in laws.PICTURES]
     traces = {}
@@ -322,6 +409,8 @@ def _made(unit):
     for step in steps(unit.program):
         if isinstance(step, In):
             out |= set(step.fields)
+        elif isinstance(step, Volts):
+            out.add(step.field)
         elif isinstance(step, Law):
             out |= {step.keeps.get(n, n) for n in laws.LAWS[step.name][2]}
         elif isinstance(step, Python):
@@ -336,25 +425,28 @@ def machine(unit):
     m, (_, y), face = rack.rack_chassis(unit.name, unit.label, unit.note, units=unit.units, depth=DEPTH, rated_w=unit.rated_w)
     top = y + 0.5 * unit.units * lab.RACK_U - 0.014
 
-    def words(name, text, x, at, size=0.0034):
-        m.parts.append(print_labels.decal(f"{unit.name}.{name}", text, (x, at, face + 0.001), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0),
-                                          size, ink="pad-white"))
+    def words(name, text, x, at, size=0.0034, behind=False):
+        z, side = (-DEPTH - 0.001, -1.0) if behind else (face + 0.001, 1.0)
+        m.parts.append(print_labels.decal(f"{unit.name}.{name}", text, (x, at, z), (side, 0.0, 0.0), (0.0, 0.0, side),
+                                          size, ink="pad-black"))
 
     words("title", unit.label, -0.175, top, 0.0048)
     contacts = {c.name: c for c in design.connectors if c.kind == "panel-control"}
     controls = [c for c in unit.panel if not isinstance(c, Gauge)]
     for k, c in enumerate(controls):
         x, at = -0.150 + 0.062 * k, y - 0.008
+        if len(controls) > 4:          # two lines of four, and the gauges beside them
+            x, at = -0.150 + 0.062 * (k % 4), y + 0.026 - 0.054 * (k // 4)
         spec = {"setting": c.field, "law_column": c.field, "control_label": c.label}
         if isinstance(c, Knob):
-            turn = 240.0 * (c.value - c.low) / (c.high - c.low) - 120.0
-            parts, lines = lab.knob(unit.name, c.field, x, at, face, {
-                **spec, "control_role": c.field, "control_sweep_deg": 240.0, "control_step": c.step / (c.high - c.low),
-                "control_multiplicative": False, "control_low": c.low, "control_high": c.high}, angle_deg=turn)
+            # it turns without end, as the diagnostic bench's do; what it sets keeps to what the machine can do (holodeck_rows)
+            parts, lines = lab.knob(unit.name, c.field, x, at, face, {**spec, "control_role": c.field, "control_step": c.step,
+                                                                      "control_multiplicative": False})
             contact = parts[0]
         else:
             parts, lines = led_parts.lit_button(unit.name, c.field, x, at, face, c.colour, {**spec, "control_role": "momentary"},
                                                 {"column": c.lamp, "threshold": 0.5})
+            parts[1].material = led_parts.DARK[parts[1].material]      # the cap is dark glass; its lamp is what is lit
             contact = parts[1]
         m.parts += parts
         m.lines += lines
@@ -363,21 +455,28 @@ def machine(unit):
     for k, c in enumerate(g for g in unit.panel if isinstance(g, Gauge)):
         at = y + (0.026 - 0.052 * k if len(unit.panel) - len(controls) > 1 else 0.004)
         m.parts += segment_display.window(f"{unit.name}.{c.field}_window", (0.145, at), (0.046, 0.017), face)
-        m.parts += segment_display.field(unit.name, c.field, "0" * c.digits, 0.118, at, face, height=0.013, colour=c.colour,
+        m.parts += segment_display.field(unit.name, c.field, "8" * c.digits, 0.145 - 0.5 * (c.digits - 1) * (segment_display.WIDTH + 0.30) * 0.018, at, face, height=0.018, colour=c.colour,
                                          column=c.field, fmt=f"{{:0{c.digits}d}}", label=c.label)
+        words(f"{c.field}_label", c.label, 0.145, at + 0.0245)       # clear of the window's frame
     fibres = [c for c in design.connectors if c.kind == "lc-simplex"]
     for k, c in enumerate(fibres):
         rows = 1 + (len(fibres) > 8)
-        parts = lc_adapter(f"{unit.name}.{c.name}", (-0.172 + 0.036 * (k // rows), y + (0.018 - 0.036 * (k % 2)) * (rows - 1), -DEPTH),
+        parts = lc_adapter(f"{unit.name}.{c.name}", (-0.172 + min(0.036, 0.29 / -(-len(fibres) // rows)) * (k // rows), y + (0.018 - 0.036 * (k % 2)) * (rows - 1), -DEPTH),
                            (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), duplex=False, caps=False)
         c.part = parts[1].identity
         parts[1].attributes.update(compute_fiber_owner=unit.name, compute_fiber_port=c.name)
         m.parts += parts
     for k, c in enumerate(c for c in design.connectors if c.kind == "dvi-d"):
-        socket = dvi_d_panel(f"{unit.name}.dvi_{k + 1}", (-0.160 + 0.055 * (k % 5), y + 0.056 - 0.112 * (k // 5), -DEPTH), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0))
+        socket = dvi_d_panel(f"{unit.name}.dvi_{k + 1}", (-0.165 + 0.055 * (k % 6), y + 0.056 - 0.112 * (k // 6), -DEPTH), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0))
         c.part = socket[2].identity
         socket[2].attributes.update(screen_outlet=c.name, face_normal=[0.0, 0.0, -1.0])
         m.parts += socket
+    for k, c in enumerate(c for c in design.connectors if c.kind == "terminal-block"):      # its copper: a block for each, behind
+        name = f"{unit.name}.{c.name}_block"
+        m.parts.append(cbin._box(name, (-0.12 + 0.11 * k, y - 0.030, -DEPTH - 0.012), (0.045, 0.014, 0.012), np.eye(3), "black_matte_paint", role="terminal-block",
+                                 terminal=c.name))
+        c.part = name
+        words(f"{c.name}_words", c.name.replace("_", " ").upper(), -0.12 + 0.11 * k, y - 0.012, behind=True)
     routed = board_from_pcb.lay_out(design, "main")
     if routed.unrouted:
         raise ValueError(f"{unit.name} has unrouted copper: {routed.unrouted}")
@@ -397,7 +496,7 @@ def machine(unit):
 
 
 # ------------------------------------------------------------------------------------------------------------- the rack
-IDENTITY, RACK_UNITS = "holodeck-rack", 32
+IDENTITY, RACK_UNITS = "holodeck-rack", 34
 
 
 def _cords(doc):
@@ -418,10 +517,9 @@ def _cords(doc):
 def rack_of_units():
     """The units in an open rack, heaviest lowest, each under its own name: what it hangs is what `RACKED` joins."""
     import crt_bench
-    from house_resident import avatar_projector
 
-    return crt_bench.racked_bench(IDENTITY, "Holodeck rack", "The holodeck's machines, outside the room they run.", RACK_UNITS,
-                                  [*([(unit.name, machine(unit))] for unit in UNITS), [("avatar_projector", avatar_projector())]], [], rack_style="open", keep_order=True, mau=True,
+    return crt_bench.racked_bench(IDENTITY, "Holodeck rack", "The holodeck's nine machines, outside the room they run.", RACK_UNITS,
+                                  [[(unit.name, machine(unit))] for unit in UNITS], [], rack_style="open", keep_order=True, mau=True,
                                   binder=False, remote_wall=True, extras=_cords)
 
 
@@ -455,11 +553,21 @@ class Site:
     picture_size: tuple
     start: tuple = (0.0, 0.0)          # where in the served place the room stands at first
     machine: int = 1
-    body: tuple = (0.0, 0.0, 0.0)      # where the body outside stands at first, in the level
+    glass: tuple = ()                  # the pose of each part in GLASS
+    stands: tuple = (0.0, 0.0, 0.0)    # the level's floor under the room's middle
+    double: str = "human"              # whose body (avatar_card.BODIES) walks in the shown place
 
 
 EVEN = 64                              # the floor's samples a side for the projector
 CUBE = 512                             # pixels a side of what the eye sees around it
+
+
+def _double(site):
+    import holodeck_double
+    import holodeck_world
+
+    drawn = place_roms()["drawn"].reshape(-1, place_server.SLICE + 1, place_server.WIDTH)
+    return holodeck_double.constants(site.double, site.stands, holodeck_world.BOX, len(drawn), drawn[0, 0, 2])
 
 
 def constants(law, site):
@@ -469,10 +577,18 @@ def constants(law, site):
     return {
         "holodeck_door": lambda: laws.door_constants([x, y]),
         "holodeck_belt": lambda: {"origin": site.origin, "eye_slots": np.eye(5), "world_slots": np.eye(5)},
+        "holodeck_double": lambda: _double(site),
         "holodeck_filter": laws.filter_constants,
         "holodeck_floor": laws.floor_constants,
         "holodeck_contact": lambda: {**laws.contact_constants(site.machine), "origin": site.origin},
-        "holodeck_panels": laws.panels_constants,
+        "holodeck_drive": laws.drive_constants,
+        "holodeck_breakers": laws.breakers_constants,
+        "display_feed": lambda: display_panel_law.feed_constants(np.array([display_panel.rated(*size) for size in laws.SIZES])),
+        "display_supply": dict,
+        "display_panel": laws.panel_constants,
+        "holodeck_displays": lambda: laws.displays_constants(
+            [(k, LIT.index(name)) for k, (name, _, _, gauge) in enumerate(SHOWN) if gauge],
+            [(next(k for k, (owner, field, *_) in enumerate(SHOWN) if (owner, field) == (name, lamp)), LIT.index(name)) for _, lamp, name in LAMPS]),
         "holodeck_sequence": lambda: laws.sequence_constants(site.machine, (x - half, y - 0.1, z - half), (x + half, y + laws.HEIGHT, z + half)),
     }[law]()
 
@@ -492,12 +608,47 @@ def starts(unit, site):
         out["start"] = [np.floor((v - laws.ROOM / 2) / laws.PATCH) - 1 for v in (x, z)]
     if unit.name == SUPERVISOR:
         out["wanted"] = 1.0            # the wall stands open for whoever comes
-        out["resident_place"] = (1, 0, 0, *site.body, 0)      # house_map.h's ResidentPlace: there, where it stands at first
-    if unit.name == PANELS:            # its three switches are in, and its glass has never been held
-        out |= {"screen_switch": 1.0, "lamp_switch": 1.0, "glass_switch": 1.0, "haze": np.ones(6)}
+    if unit.name == PANELS:            # its three switches are in
+        out |= {"screen_switch": 1.0, "lamp_switch": 1.0, "glass_switch": 1.0}
+    if unit.name == BREAKERS:
+        out["closed"] = np.ones(laws.N + 1)
+    if unit.name == SCREENS:           # its rockers are in, and its glass has never been held
+        out |= {"rockers": np.ones((laws.N, 3)), "haze": np.ones(laws.N)}
     if unit.name == HYDRAULICS:
         out |= {"temp_k": 294.15, "oil_life_frac": 1.0}
     return out
+
+
+def unrun(nodes):
+    """Every chip on a board of the room that no row of its machine's table runs: there must be none, or the board is only
+    drawn. The display drivers of all the units run in one table (FACES), as the panels' chips do in theirs. A rack unit's board is made from its program; a panel's own boards were designed apart (display_panel), and all
+    the panels run in one table, so there each chip's program is looked for among that table's."""
+    steps_of = {name: [*steps(unit.program), *(steps(FACES.program) if name in LIT else ())] for name, unit in {**BY_NAME, SCREENS: WALLS}.items()}
+
+    def runs(program, chip):
+        module, _, name = chip["source"].partition(":")
+        if chip["kind"] == "sympy":
+            source = getattr(__import__(module), name)
+            return any(isinstance(s, Law) and laws.LAWS[s.name][0] == source for s in program)
+        if chip["kind"] == "python":
+            return any(isinstance(s, Python) and s.source == chip["source"] for s in program)
+        kinds = {"field_tensors": (In, Out, Packet, Volts), "port_split": (Video,), "board_controls": (object,)}
+        return any(isinstance(s, kinds.get(chip["source"], ())) or isinstance(s, Row) and s.name == chip["source"] for s in program)
+
+    found, panels = [], set()
+    for n in nodes:
+        design = n.get("pcb_machine")
+        # a backplane has sockets and no chips: there is nothing on it to run
+        if not design or design["name"] == timing_card.machine(crystal_hz=CRYSTAL_HZ, boot=True).name or not any(b["chips"] for b in design["boards"]):
+            continue
+        program = steps_of.get(design["name"])
+        if program is None:
+            panels.add(n["identity"].split("/")[0])
+            program = steps_of[SCREENS]
+        found += [f"{n['identity']}: {chip['name']}" for board in design["boards"] for chip in board["chips"] if not runs(program, chip)]
+    if panels != set(laws.PANELS):
+        found.append(f"the panels standing in the room are {sorted(panels)}, and those that run are {sorted(laws.PANELS)}")
+    return found
 
 
 def program_file(unit, site, products, folder):
@@ -505,12 +656,16 @@ def program_file(unit, site, products, folder):
     `products` names each law's compiled receipt, and `folder` is the package they are all in."""
     fields = {n: int(np.prod(s)) for n, s in shapes(unit).items()}
     values, rows, made = starts(unit, site), [], _made(unit)
-    chips = {c.source: name for name, c in circuit(unit).chips().items() if c.kind == "python"}
+    chips = {} if unit.passive else {c.source: name for name, c in circuit(unit).chips().items() if c.kind == "python"}
 
     def lay(program):
         for step in program:
             if isinstance(step, (In, Out)):
                 rows.append(" ".join(("in" if isinstance(step, In) else "out", *step.fields)))
+            elif isinstance(step, Video):
+                rows.append("video")
+            elif isinstance(step, Volts):
+                rows.append(f"message {step.field} 8 0")
             elif isinstance(step, Packet):
                 rows.append(f"packet {step.field} {step.size}")
             elif isinstance(step, If):
@@ -523,32 +678,36 @@ def program_file(unit, site, products, folder):
                 for n in rom.keys() - made:
                     fields.pop(n, None)      # a law's ROM goes under the law's own name
                 for n, shape in takes.items():
-                    bind[n] = n
+                    kept = [f for given, f in step.keeps.items() if given == f"{n}_next"]
+                    bind[n] = step.reads.get(n, kept[0] if kept else n)
                     if n in rom:
                         bind[n] = f"{step.name.removeprefix('holodeck_')}_{n}"
                         fields[bind[n]] = int(np.prod(shape))
                         values[bind[n]] = rom[n]
-                    elif n != "elapsed" and n not in made and n not in values:
+                    elif n != "elapsed" and bind[n] not in made and n not in values:
                         raise ValueError(f"Nothing on {unit.name} gives {step.name} its {n}")
                 bind |= {n: step.keeps.get(n, n) for n in gives}
                 rows.append(f'law "{products[step.name]}" ' + " ".join(f"{c} {f}" for c, f in bind.items()))
             elif isinstance(step, Python):
                 rows.append(f'python "chips/chip.{unit.name}.{chips[step.source]}.pyrow"')
             elif step.name == "field_poses":
-                rows.append(" ".join(("poses", *step.reads, *map(str, site.door_poses))))
+                rows.append(" ".join(("poses", *step.reads, *map(str, site.glass if step.reads == ("glass_poses",) else site.door_poses))))
             elif step.name == "lattice_surface":
                 first, capacity = site.membrane
                 half = laws.ROOM / 2
                 rows.append(f"surface {first} {capacity} {laws.CORNERS} {EVEN} {-half} {-half} {half} {half} 0 -0.02 0 0 0")
             else:
-                slices = len(place_roms()["drawn"]) // ((place_server.SLICE + 1) * place_server.WIDTH)
+                slices = 1 + len(place_roms()["drawn"]) // ((place_server.SLICE + 1) * place_server.WIDTH)
                 rows.append(f'projector "chips/world.vert" "chips/world.frag" "chips/screens.frag" {place_server.SLICE} {slices} '
                             f"{laws.ROOM} {laws.HEIGHT} {laws.RISE} {EVEN} {EVEN} {CUBE} {site.picture_size[0]} {site.picture_size[1]}")
                 for name, *numbers in site.pictures:
                     rows.append(f'region "{name}" ' + " ".join(f"{v:.9g}" for n in numbers for v in np.ravel(n)))
 
     lay(unit.program)
-    numbers, lines = [], ["thread"] if unit.own_thread else []
+    given = {n for row in rows if row.startswith("out ") for n in row.split()[1:]}
+    if shown := [n for n in dict.fromkeys(field for name, field, *_ in SHOWN if name == unit.name) if n not in given]:
+        rows.append(" ".join(("out", *shown)))
+    numbers, lines = [], ["thread"] * unit.own_thread + ["passive"] * unit.passive
     if any(isinstance(s, If) and s.field.endswith("_came") for s in steps(unit.program)):
         fields |= {s.field: 1 for s in steps(unit.program) if isinstance(s, If)}
     for name, count in fields.items():

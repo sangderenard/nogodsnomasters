@@ -155,11 +155,11 @@ def map_machine(mesh, *, edge_capacity=MAP_EDGE_CAPACITY):
     return machine
 
 
-def map_server(*, video=True):
+def map_server(*, video=True, graph_board=False):
     """The same MapState, inventory and fitted navigation card, with optional display hardware."""
     address = netplan.PortAddress("house-map-server", "eth0", network.mac("house-map-server.eth0"),
                                   30, mode="static", ip="10.40.2.10", prefix=24)
-    server = server_parts.server(name="house-map-server", address=address, units=3, panel_display=True, services=(
+    server = server_parts.server(name="house-map-server", address=address, units=3, panel_display=True, graph_board=graph_board, services=(
         {"method": "GET", "path": "/map/state", "type": "i64", "from": "map_state.at"},
         {"method": "GET", "path": "/map/revision", "type": "i64", "from": "map_state.revision"},
     ))
@@ -403,13 +403,6 @@ def geometry_filter(*, with_los_selector=False, serviceable=False):
     if with_los_selector:
         board.attributes["workbench_order_board"] = "main"
     return geometry
-
-
-def avatar_projector():
-    """The unit that turns a walk's receipts into the pose of `human_form`, by itself: for a level with a body to walk."""
-    unit = _device("avatar_projector", "AVATAR PROJECTOR", 2, "blue")
-    _resident_board(unit, "nodus.studio.avatar_projector", (("pose", "in", RESIDENT_RECEIPT, "avatar_projector_pose"),))
-    return unit
 
 
 def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True, public_player_seats=0,
