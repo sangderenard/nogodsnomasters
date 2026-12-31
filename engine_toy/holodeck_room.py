@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+import avatar_battery
 import avatar_card
 import avatar_cord
 import avatar_pack
@@ -44,6 +45,7 @@ STATION = (-0.80, PIT + 1.50, HALF)     # the buttons inside, on the +z wall, cl
 # While the ground moves it holds whoever walks at the room's middle, and an arm is 1.65 m long: nobody reaches the buttons
 # from there, and that is meant. Their walking also walks the body outside (BODY), which can press the rack's.
 BODY = (-3.6, 0.0, 2.6)
+BATTERY_PLACE, STAND_PLACE = "Avatar battery", "Avatar battery stand"
 BODY_PLACE, FACING = "Player two body", (0.581, 0.0, -0.814)      # its placement in the level, and where it looks at first (the map's first look)
 CORD_ROUND = ("pit", "rack", "step 1")  # what its cord lies round
 SCREEN = "electroreactive-film"
@@ -384,6 +386,7 @@ SOLID = (
     ("wall -z", (-HALF, PIT, -OUT - 0.06), (HALF, TOP, -HALF)), ("wall +z", (-HALF, PIT, HALF), (HALF, TOP, OUT + 0.06)),
     ("ceiling", (-HALF, TOP, -HALF), (HALF, TOP + WALL, HALF)),
     *((f"step {k + 1}", (-OUT - TREAD * (STEPS - k), 0, -0.9), (-OUT - TREAD * (STEPS - k - 1), PIT / STEPS * (k + 1), 0.9)) for k in range(STEPS)),
+    ("battery stand", tuple(np.add(avatar_pack.STAND, (-0.20, 0, -0.01))), tuple(np.add(avatar_pack.STAND, (0.20, avatar_pack.SHELF, 0.09)))),
     ("umbilical post", tuple(np.add(avatar_pack.POST, (-0.08, 0, -0.06))), tuple(np.add(avatar_pack.POST, (0.08, 1.06, 0.06)))),
     ("reference", (REFERENCE[0] - 1.05, 0, REFERENCE[2] - 0.45), (REFERENCE[0] + 1.05, 1.9, REFERENCE[2] + 0.45)),
     ("rack", (RACK_AT[0] - 0.32, 0, OUT + 0.06), (RACK_AT[0] + 0.72, 1.78, RACK_AT[2])),        # no further than its panels, or a hand meets it first
@@ -413,8 +416,9 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
     def __init__(self, at, products):
         self.at, self.products = np.asarray(at, float), products
         # who walks outside while the player walks inside: the avatar on the card, and where its eye is at first
-        self.players = [(avatar_card.Card("Player two", wears="pack"), tuple(self.at + BODY + (0, avatar_card.SEAT_EYE, 0)))]
-        self.placements = [Placement(IDENTITY, room(), tuple(at))]
+        self.players = [(avatar_card.Card("Player two", body="person", wears="pack"), tuple(self.at + BODY + (0, avatar_card.SEAT_EYE, 0)))]
+        self.placements = [Placement(IDENTITY, room(), tuple(at)), Placement(STAND_PLACE, avatar_pack.stand(), tuple(self.at + avatar_pack.STAND)),
+                           Placement(BATTERY_PLACE, avatar_pack.battery(), tuple(self.at + avatar_pack.STOOD_AT), tuple(map(tuple, avatar_pack.STOOD.T)))]
         self.floor_part, self.cord_part = f"{IDENTITY}/floor/membrane", f"{IDENTITY}/umbilical/cord"
         self.first_seat = (*self.players[0][1], *FACING)
         self.plug = avatar_pack.plug_at(self.at)
@@ -426,10 +430,28 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         first_pose += len(BODIES)
         glass = (*machines.GLASS, *machines.POINTERS)
         self.glass = {part: first_pose + k for k, part in enumerate(glass)}
-        self.body_pose = first_pose + len(glass)       # the avatar's own comes next (blank_map_render)
+        first_pose += len(glass)
+        # its battery's, as the gear law gives them: the pack, its breaker's handle, its lamps
+        self.battery = {name: first_pose + k for k, name in enumerate((avatar_pack.PACK, avatar_pack.HANDLE, *avatar_pack.LIT))}
+        self.body_pose = first_pose + len(self.battery)       # the avatar's own comes next (blank_map_render)
         return self.body_pose
 
+    def items(self):
+        """What of the room's goes in an inventory: the avatar's battery. The avatar has it at first, and its own machine shows it."""
+        at = self.at + avatar_pack.STOOD_AT
+        yield {"part": f"{BATTERY_PLACE}/{avatar_pack.PACK}.case", "label": "Avatar battery", "pose": self.battery[avatar_pack.PACK],
+               "position": (at + (0.0, 0.10, 0.022)).tolist(), "radius": 0.24, "low": (at + (-0.24, -0.28, 0.0)).tolist(), "high": (at + (0.24, 0.29, 0.046)).tolist(),
+               "kind": "avatar-battery", "worn_by": self.players[0][0].seat}
+
+    def gear(self, items, seats):
+        """What the avatar's machine is told of its battery: `items` and `seats` are where the level's lists have each."""
+        worn, off = avatar_pack.as_worn(self.at)
+        self.battery_item, self.wearer = items[next(self.items())["part"]], seats.index(self.players[0][0].seat)
+        return avatar_card.Gear(self.battery_item, tuple(self.battery.values()), avatar_card.gear_constants(self.wearer + 1, worn, off), avatar_battery.START)
+
     def pose_of(self, identity):
+        if identity.startswith(BATTERY_PLACE + "/"):
+            return self.battery.get(identity.rpartition("/")[2], self.battery[avatar_pack.PACK])
         if not identity.startswith(IDENTITY + "/"):
             return 0
         return self.glass.get(identity.rpartition("/")[2]) or self.poses.get(identity.split("/")[1], 0)
@@ -522,7 +544,7 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
             shutil.copyfile(shaders / source, chips / name)
         receipts = {law: chip_products.install(self.products, folder, law) for law in laws.LAWS}
         site = machines.Site(glass=tuple(self.glass[part] for part in machines.GLASS), origin=tuple(self.at + (0, PIT, 0)), stands=tuple(self.at), double=self.players[0][0].body, door_poses=tuple(self.poses[b] for b in BODIES),
-                             level=machines.level_rom([n for n in graph["nodes"] if not n["identity"].startswith(BODY_PLACE + "/")]), membrane=(drawn[self.floor_part], len(membrane()[0])),
+                             level=machines.level_rom([n for n in graph["nodes"] if not n["identity"].startswith((BODY_PLACE + "/", BATTERY_PLACE + "/"))]), membrane=(drawn[self.floor_part], len(membrane()[0])),
                              seat=self.first_seat, plug=self.plug, jacket=(drawn[self.cord_part], avatar_cord.VERTICES),
                              cord_boxes=tuple((self.at + low, self.at + high) for name, low, high in SOLID if name in CORD_ROUND), pictures=tuple(self.pictures()), picture_size=PICTURE)
         if idle := machines.unrun([n | {"identity": n["identity"].removeprefix(IDENTITY + "/")} for n in graph["nodes"]
@@ -559,11 +581,17 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         for field in BUTTONS:
             presses[f"{IDENTITY}/station/holodeck-station.button_{field}"] = (machines.SUPERVISOR, STATION_FIELDS[field], 3, 1.0, 0.0, 0.0)
         presses[f"{BODY_PLACE}/resident-avatar.{avatar_pack.COLLAR}"] = (machines.PACK, "socket_press", 3, 1.0, 0.0, 0.0)
+        presses[f"{BATTERY_PLACE}/{avatar_pack.BREAKER}"] = (machines.PACK, "breaker_press", 3, 1.0, 0.0, 0.0)
+        latch = f"{BATTERY_PLACE}/{avatar_pack.LATCH}"
+        presses[latch] = None
+        yield f"map_item_release {q(latch)} {self.battery_item} {self.wearer}"          # it goes back to its stand
         pressed = {line.split('"')[3]: line for line in controls}
         collar = f"{BODY_PLACE}/resident-avatar.{avatar_pack.COLLAR}"
-        words = pressed[collar].split()
-        words[-9] = str(self.body_pose)                # it is pressed where the body has it now
-        pressed[collar] = " ".join(words)
+        carried = {collar: self.body_pose, latch: self.battery[avatar_pack.PACK], f"{BATTERY_PLACE}/{avatar_pack.BREAKER}": self.battery[avatar_pack.PACK]}
+        for identity, pose in carried.items():         # each is pressed where the body has it now
+            words = pressed[identity].split()
+            words[-9] = str(pose)
+            pressed[identity] = " ".join(words)
         for identity, press in presses.items():
             found = [i for i in pressed if i == identity or i.startswith(identity.rpartition(".")[0] + ".") and i.endswith(identity.rpartition(".")[2].removeprefix("button_"))]
             if len(found) != 1:

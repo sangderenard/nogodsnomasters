@@ -38,8 +38,12 @@ def figure(body):
 
     turn = 2 * np.pi * np.arange(SIDES) / SIDES
     round_ = np.stack([np.sin(turn), np.zeros(SIDES), np.cos(turn)], axis=1)
-    out = []
-    for part in avatar_card.BODIES[body]().parts:
+    parts, out = avatar_card.BODIES[body]().parts, []
+    if all(part.attributes.get("shape") == "model-mesh" for part in parts):
+        import avatar_body
+
+        return avatar_body.figure(place_server.SLICE)
+    for part in parts:
         at, shape = np.asarray(part.position, float), part.attributes.get("shape")
         if shape == "lathe":
             if not np.allclose(part.attributes["lathe_axis"], (0, 1, 0)):

@@ -237,6 +237,10 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                 material = entry(bridge)["studio"]
                 if bridge not in materials:
                     materials[bridge] = {**profile(bridge), "studio": material}
+                if bridge == "avatar-hide":
+                    import avatar_body
+
+                    body = {**body, "engine_finish": avatar_body.finish()}
                 if finish := body.get("engine_finish"):
                     material = f"engine_sim_{finish.name}"
                     engine_finishes[material] = {"pbr": finish.pbr_record(), "phong": finish.phong_record()}
@@ -397,13 +401,14 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         if union_true_blank:
             occ = next(line for line in records if line.startswith("map_occupancy "))
             actor_capacity = int(occ.split()[1])
+            room_items = [carried for room in rooms for carried in room.items()]
             pose_map = {"Precision tool bag": bag_pose, **{name: pose for name, (_, pose) in union_tools.items()}}
             records.extend((
                 f'map_blank_service_rack "{MAP_SERVER}" "{AUTOMATOR}"',
                 "map_wired_head",
                 f'map_joystick_reader "{JOYSTICK}/joystick-reader.board" "{GAME_IO}/game-io.board"',
                 f'map_blank_power "{FLOOR_OUTLET}" "{UPS}" "{descriptor}" {rated:g}',
-                f'map_inventory_board "{MAP_SERVER}/inventory_board" "nodus.studio.inventory" {item + len(edit_items) + len(portable_probes)} 10 {actor_capacity}',
+                f'map_inventory_board "{MAP_SERVER}/inventory_board" "nodus.studio.inventory" {item + len(edit_items) + len(room_items) + len(portable_probes)} 10 {actor_capacity}',
             ))
             for offset, inv_item in enumerate(edit_items):
                 idx = item + offset
@@ -421,6 +426,17 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                 allowed = 0 if mounted else 1
                 for control in ("pickup", "hold"):
                     records.append(f"map_player_permission {json.dumps(inv_item['part'])} {json.dumps(control)} {allowed}")
+            seats = ["Player", *(card.seat for card, _ in players)]
+            items_at = {}
+            for idx, carried in enumerate(room_items, start=item + len(edit_items)):
+                items_at[carried["part"]] = idx
+                numbers_of = lambda *keys: " ".join(f"{v:.12g}" for key in keys for v in carried[key])          # noqa: E731
+                records.append(f'inventory_part {json.dumps(carried["part"])} {json.dumps(carried["label"])} {carried["pose"]} 0 '
+                               f'{numbers_of("position")} 0 0 0 {carried["radius"]:g} 0 0 ""')
+                records.append(f'inventory_portable {idx} {numbers_of("low", "high")} {json.dumps(carried["kind"])}')
+                if wearer := carried.get("worn_by"):
+                    records.append(f"inventory_worn {idx} {seats.index(wearer)}")
+            gear = next((room.gear(items_at, seats) for room in rooms if room.players), None)
         else:
             records.extend((
                 f'map_blank_service_rack "{MAP_SERVER}" "{AUTOMATOR}"',
@@ -472,7 +488,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     scene_file = lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
     if players:
         (bay, card), = avatar_card.read(graph)
-        records.extend(avatar_card.records(folder, products, bay.rpartition("/")[0], card, player_poses[card.seat]))
+        records.extend(avatar_card.records(folder, products, bay.rpartition("/")[0], card, player_poses[card.seat], gear))
     if rooms:
         records.extend(line for room in rooms for line in room_collision_records(room))
         records.extend(room_records(folder, graph, control_records(data["faceplates"], every=True), rooms, [p[14] for p in placements], scene_file))

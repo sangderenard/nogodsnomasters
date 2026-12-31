@@ -145,7 +145,7 @@ def game_io(*, reserved_seats=4, public_seats=0, avatar=False):
     ),source="game_platformer")
     circuit=pcb.Machine(identity,[pcb.Board("controllers",[controller,dispatch,platformer],
                                           [pcb.Trace("controllers.event",("actions.event",))]),
-                                 pcb.Board("memory",[save,*([avatar_card.chip()] if avatar else ())],[]),
+                                 pcb.Board("memory",[save,*(avatar_card.chips()[0] if avatar else ())],avatar_card.chips()[1] if avatar else []),
                                  pcb.Board("ai-receiver",[receiver])],
                         [pcb.Connector("Keyboard / mouse","controllers.input_a",kind="controller"),
                          pcb.Connector("Joystick Reader","controllers.input_b",kind="controller"),
