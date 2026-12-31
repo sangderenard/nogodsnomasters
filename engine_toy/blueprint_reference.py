@@ -80,10 +80,18 @@ def write_library(graph, destination, faceplates=None):
         card["bounds_m"] = ((center+half).max(axis=0)-(center-half).min(axis=0)).round(3).tolist()
         for k, definition in enumerate(circuits.get(owner, ())):
             stem = f"{serial}-{k}"
-            design = pcb.machine_from_record(definition)
             schema = f"{stem}-schema.json"
             diagram = f"{stem}-schematic.svg"
             (destination/schema).write_text(json.dumps(definition, indent=2), encoding="utf-8")
+            try:
+                design = pcb.machine_from_record(definition)
+            except KeyError as error:
+                card["circuits"].append({
+                    "machine": definition["name"], "schema": schema, "schematic": "",
+                    "boards": [{"board": board["name"], "chips": [chip["name"] for chip in board.get("chips", ())],
+                                "layout_error": f"PCB declaration missing {error}"} for board in definition["boards"]],
+                })
+                continue
             (destination/diagram).write_text(schematic_sheets.pinout_sheet(design), encoding="utf-8")
             circuit = {"machine": design.name, "schema": schema, "schematic": diagram, "boards": []}
             for j, board in enumerate(design.boards):
@@ -103,7 +111,7 @@ def write_library(graph, destination, faceplates=None):
         cards.append(card)
     (destination/"catalog.json").write_text(json.dumps(cards, indent=2), encoding="utf-8")
     printable = [{"label":f"{card['title']} · {circuit['machine']}","document":circuit["schematic"]}
-                 for card in cards for circuit in card["circuits"]]
+                 for card in cards for circuit in card["circuits"] if circuit["schematic"]]
     printable.append(_construction_sheet(destination))
     (destination/"paper-catalogue.json").write_text(json.dumps(printable,indent=2),encoding="utf-8")
     return cards

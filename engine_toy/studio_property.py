@@ -280,8 +280,12 @@ def ring_findings(owner, by_name):
     prefix = owner + "/"
     mine = [node for name, node in by_name.items() if name.startswith(prefix)]
     findings = []
-    if not any(node.get("stack_card") and node.get("pcb_machine") for node in mine):
+    stack_cards = [node["pcb_machine"] for node in mine if node.get("stack_card") and node.get("pcb_machine")]
+    if not stack_cards:
         findings.append({"part": "stack card", "issue": "Ring: no stack card PCB"})
+    elif (any(node.get("fabricated") for node in mine)
+          and not any(board.get("chips") and "traces" in board for card in stack_cards for board in card.get("boards", ()))):
+        findings.append({"part": "stack card", "issue": "Ring: stack card has no circuit declaration"})
     ports = {node.get("stack_port") for node in mine if node.get("part_role") == "ibm-data-connector"}
     if not {"in", "out"} <= ports:
         findings.append({"part": "stack ports", "issue": "Ring: no IBM Data Connectors in its case"})
@@ -407,17 +411,13 @@ def machine_health(nodes, faceplates, bindings, orphaned):
 
 
 def fabricated_boards(nodes, health, installed):
-    """Record the Fabricator workpieces seated in machines that pass assembly inspection."""
+    """Record the Fabricator workpieces and the inspection status of their assemblies."""
     workpieces = {node["identity"]: node for node in nodes if node.get("fabricated")}
-    inspected = {part for machine in health for part in machine["parts"]}
-    if missing := workpieces.keys() - (inspected & installed.keys()):
+    inspected = {part: not machine["findings"] for machine in health for part in machine["parts"]}
+    if missing := workpieces.keys() - (inspected.keys() & installed.keys()):
         raise ValueError(f"Fabricated boards missing from the rendered assembly or inspection: {sorted(missing)}")
-    failures = [f"{machine['machine']}: {finding['part']} ({finding['issue']})"
-                for machine in health if workpieces.keys() & set(machine["parts"])
-                for finding in machine["findings"]]
-    if failures:
-        raise ValueError("Fabricated machines failed inspection: " + " | ".join(failures))
-    return {installed[identity]: {"key": node["fab_revision"], "soldered": node["pcb"]["soldered"]}
+    return {installed[identity]: {"key": node["fab_revision"], "soldered": node["pcb"]["soldered"],
+                                 "inspection_passed": inspected[identity]}
             for identity, node in workpieces.items()}
 
 
