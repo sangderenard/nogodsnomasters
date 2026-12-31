@@ -93,3 +93,43 @@ sound, menus. The window program knows nothing of the host. So:
 
 When you go through a door yourself, your own seat's streams change host. When the avatar goes, only its table does, and your window
 stays where it is.
+
+## The station: a graph as a place
+
+`portal_graph.py` builds a running graph as a station in space, from the graph page's own geometry. The owner's design, in the order it is built:
+
+1. **Outside.** Every table is a room and every cable a tube of its own; cables that run together lie packed side by side. Clamps bind them. Where a
+   bundle is long enough and nothing joins or leaves it, it opens into a wide room, a *sheath*, with a porthole in its end walls for every cable. The
+   roots are inside one great sphere in the middle, the *habitat*, the largest room of all, which every tube meets straight.
+2. **Light.** What goes over the cables, live, as light on the tubes; a camera out in space.
+3. **Inside.** Only what is near is built, round a little drone, by a geometry filter from the same rooms and tubes; the whole never exists at once.
+4. **The habitat's city.** "A good improbable tiered city where the lower levels are low and the upper levels are crusty": tiers stacked up inside the
+   sphere, lowlifes at the bottom and the upper crust at the top. The root tables are places in it.
+
+## The procedural map machine
+
+The owner, 2026-12-31: "a procedural map machine, the geometry filter gets to be just normal, and that machine handles the process of generating the
+map around with a cache"; "a good system for any procedurally generated map which the station is".
+
+One machine generates the place about whoever is in it and holds it in a cache. What it hands on is what any map server hands on, so the geometry filter
+behind it is the ordinary one and knows nothing of how the place came about.
+
+- **In:** where somebody stands and which place is asked for.
+- **A generator:** a law that makes one tile of a place from its number alone, the same tile every time. That is all a new kind of place has to bring.
+- **The cache:** the tiles about that point, each made once and kept until it is far away; the next ones in the way it is going come first.
+- **Out:** tiles and slices as `place_server.py` sends them now.
+
+The holodeck's place server is the machine without a generator: its tiles, its block about a point, its sending again and its rounds of slices stay, and its
+ROM becomes one generator among others, the one that copies. The station's is the second: the tubes and rooms near the drone, round and with an inside,
+from the lines `portal_graph.packed` settled. The view from far away keeps its own light mesh.
+
+### The default game: a dungeon
+
+The owner, 2026-12-31: "our little default game becomes a dungeon crawler with a laser pistol and some NN bad guy sprites to look like a kind of living retro
+video game enemy to shoot at pathing through the dungeon with you, but only existing within your present filtered area and ceasing to exist outside of it."
+
+- PLAY A GAME in the holodeck's menu. The dungeon is a generator of the map machine: a tile's number says what stands there.
+- The enemies are flat sprites that face the player, drawn as an old video game drew them. Each is steered by a small network over what is near it: the
+  walls of its tiles, the way to the player, the others. They are one batch in one chip, not a chip each.
+- They live in the cache's block and nowhere else. A tile that is made brings its own; when a tile is let go, whoever is on it is gone, and is not remembered.
+- The laser pistol is an item, held like any other; its trigger is the hand's own control, and the beam stops at the first wall or enemy.
