@@ -116,7 +116,10 @@ def parse_panel_draft(source, *, fabricator_order=False):
     if not isinstance(source,dict) or not isinstance(source.get("machine"),str):
         raise ValueError("Select the source machine for the panel draft")
     key = source["machine"]
-    if key == "tone-generator-waveform":
+    if key == "acme-safe":
+        from safe_parts import safe_machine, SLOTS
+        machine = safe_machine(installed=source.get("installed", SLOTS), enabled=source.get("enabled"))
+    elif key == "tone-generator-waveform":
         from tone_waveform_board import waveform_generator
 
         machine = waveform_generator()
@@ -148,6 +151,12 @@ def parse_panel_draft(source, *, fabricator_order=False):
                 raise ValueError(f"{layout.design.name}: {len(layout.unrouted)} connections are still unrouted")
             layouts.append(layout)
         draft = replace(draft, internal_boards=tuple(layouts))
+    if key == "acme-safe":
+        # the Safe's boards are its own authored layouts, ordered with its case
+        from safe_parts import layouts as safe_layouts
+        jobs = safe_layouts()
+        draft = replace(draft, internal_boards=tuple(jobs[p.attributes["safe_board"]] for p in machine.parts
+                                                     if "safe_board" in p.attributes))
     return machine.label,replace(draft,catalogue_key=key)
 
 
