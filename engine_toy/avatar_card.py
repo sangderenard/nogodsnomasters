@@ -143,6 +143,12 @@ def read(graph):
     return [(identity, card) for _, identity, card in sorted(found, key=lambda f: f[:2])]
 
 
+def bays(graph, count=4):
+    """What each memory card bay of the Player machine says: the name of the seat on its card, "" where it has none."""
+    cards = {n["memory_bay"]: n["avatar_card"]["seat"] for n in graph["nodes"] if n.get("avatar_card")}
+    return [cards.get(k + 1, "") for k in range(count)]
+
+
 @dataclass(frozen=True)
 class Gear:
     """The battery a seat carries: its item in the inventory, the poses the gear law gives it after the body's, and that law's ROM."""
@@ -152,13 +158,14 @@ class Gear:
     soc: float
 
 
-def records(folder, products, unit, card, pose, gear=None):
+def records(folder, products, unit, card, pose, gear=None, fitted=("",) * 4):
     """The Player machine's lines: `unit` as it is placed, the card in its bay, the pose of the body that wears it and its gear."""
     receipt = chip_products.install(products, folder, "avatar_card")
     values = {"card": card.numbers(), **constants()}
     if gear:
         values |= gear.values | {"closed": [[1.0]], "soc": [[gear.soc]]}
-    fields = {"observation": 8, "observation_came": 1, "pose": 16, "seat": 6, **{n: int(np.size(v)) for n, v in values.items()}}
+    values["bays"] = [float(bool(name)) for name in fitted]          # who is plugged in, for whatever asks
+    fields = {"observation": 8, "observation_came": 1, "lead": 5, "pose": 16, "seat": 6, **{n: int(np.size(v)) for n, v in values.items()}}
     if gear:                       # both of these before the inventory and the pack have said anything
         fields |= {"held": 1, "poses": 16 * GEAR_POSES, "carried": 1, "elapsed": 1}
     lines, numbers = [], []
@@ -168,7 +175,7 @@ def records(folder, products, unit, card, pose, gear=None):
             lines.append(f"value {name} {sum(map(len, numbers))} {count}")
             numbers.append(np.asarray(values[name], np.float64).ravel())
     columns = " ".join(f"{n} {n}" for n in (*LAWS["avatar_card"][1], "pose", "seat"))
-    lines += ["seat", "message observation 88 3", "if observation_came", f'law "{receipt}" {columns}', "out pose", "out seat", "end"]
+    lines += ["seat", "in lead", "out bays", "message observation 88 3", "if observation_came", f'law "{receipt}" {columns}', "out pose", "out seat", "end"]
     if gear:
         law = chip_products.install(products, folder, "avatar_gear")
         lines += [f"window held {3 + gear.item}", "in closed soc", f'law "{law}" ' + " ".join(f"{n} {n}" for n in (*LAWS["avatar_gear"][1], "poses", "carried")),

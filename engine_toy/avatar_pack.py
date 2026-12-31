@@ -20,14 +20,12 @@ import avatar_battery
 import avatar_body
 import avatar_cord
 import battery_pack
-import board_from_pcb
 import board_layout
 import cable_factory
 import connector_bin as cbin
 import holodeck_machines as machines
 import led_parts
 import print_labels
-import timing_card
 from light_table_parts import _contact, _machine
 
 X, Y, Z = np.eye(3)
@@ -79,18 +77,14 @@ def wear(body):
         *(cbin._box(part(f"box_{side}"), BOX + s * BOX_HALF * axis, np.where(axis, 0.0015, BOX_HALF), np.eye(3), "black_anodize", role="avatar-pack")
           for side, s, axis in (("left", -1.0, X), ("right", 1.0, X), ("bottom", -1.0, Y), ("top", 1.0, Y))),
     ]
-    design = machines.circuit(machines.PACKED)
-    routed = board_from_pcb.lay_out(design, "main")
-    if routed.unrouted:
-        raise ValueError(f"The avatar's board has unrouted copper: {routed.unrouted}")
-    clock = timing_card.machine(crystal_hz=machines.CRYSTAL_HZ, boot=True)
-    timed = timing_card.layout(clock)
+    design, loose = machines.loose_boards(machines.PACKED)
+    (routed, *_), (timed, *_) = loose
     wide = 0.001 * (routed.design.width + timed.design.width) + 0.006
     if wide > 2 * BOX_HALF[0] - 0.006 or 0.001 * max(routed.design.height, timed.design.height) > 2 * BOX_HALF[1] - 0.006:
         raise ValueError(f"The avatar's boards are {wide:.3f} m wide and do not go in their box")
     at = np.array((wide / 2, 0.0, face - 0.006))
     boards = []
-    for board, title, machine in ((routed, f"{machines.PACK}.main", design), (timed, f"{machines.PACK}.timing", clock)):
+    for board, title, machine in loose:
         mesh = board_layout.board_mesh(board, title, tuple(at + (0.0, BOX[1] - 0.0005 * board.design.height, 0.0)), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
         mesh[0].attributes.update(pcb_machine=asdict(machine))
         boards.append(mesh)

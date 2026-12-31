@@ -257,6 +257,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
             offset += 2 * count
 
     eye = numbers("camera")
+    boxes = [[float(value) for value in line.split()[1:]] for line in scene if line.startswith("box ")]
     walk = {
         "schema": "engine-toy.house-walk-v1",
         "camera": {"first_person": {"eye_m": eye[:3], "target_m": eye[3:6],
@@ -266,7 +267,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         "collision_boxes": [
             {"part": "cabinet", "center_m": box[2:5], "half_extent_m": box[5:8],
              "axes": np.eye(3).tolist(), "walk_support": False}
-            for box in ([float(value) for value in line.split()[1:]] for line in scene if line.startswith("box "))
+            for box in boxes
         ],
         "site": {"lot_m": [[low_limit[0], low_limit[2]], [high_limit[0], high_limit[2]]]},
     }
@@ -436,7 +437,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                 records.append(f'inventory_portable {idx} {numbers_of("low", "high")} {json.dumps(carried["kind"])}')
                 if wearer := carried.get("worn_by"):
                     records.append(f"inventory_worn {idx} {seats.index(wearer)}")
-            gear = next((room.gear(items_at, seats) for room in rooms if room.players), None)
+            gear = next((room.gear(items_at, seats, actor_capacity) for room in rooms if room.players), None)
         else:
             records.extend((
                 f'map_blank_service_rack "{MAP_SERVER}" "{AUTOMATOR}"',
@@ -488,10 +489,11 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     scene_file = lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
     if players:
         (bay, card), = avatar_card.read(graph)
-        records.extend(avatar_card.records(folder, products, bay.rpartition("/")[0], card, player_poses[card.seat], gear))
+        records.extend(avatar_card.records(folder, products, bay.rpartition("/")[0], card, player_poses[card.seat], gear, avatar_card.bays(graph)))
     if rooms:
         records.extend(line for room in rooms for line in room_collision_records(room))
-        records.extend(room_records(folder, graph, control_records(data["faceplates"], every=True), rooms, [p[14] for p in placements], scene_file))
+        records.extend(room_records(folder, graph, control_records(data["faceplates"], every=True), rooms, [p[14] for p in placements], scene_file,
+                                    [(np.subtract(b[2:5], b[5:8]), np.add(b[2:5], b[5:8])) for b in boxes if b[0] == 0]))
     if rooms or players:
         records = [line for line in records if not line.startswith("poses ")] + [f"poses {next_pose}", chip_products.timing(folder)]
     return records, scene_file
@@ -546,8 +548,9 @@ def region_records(polygon, cabinet, bounds):
         yield record("map_placement_bounds", name, np.min(lows, axis=0), np.max(highs, axis=0))
 
 
-def room_records(folder, graph, faces, rooms, identities, scene_file):
-    """The records of the rooms that stand in the map with machines of their own, and in the drawn scene the screens they show."""
+def room_records(folder, graph, faces, rooms, identities, scene_file, boxes):
+    """The records of the rooms that stand in the map with machines of their own, and in the drawn scene the screens they show.
+    `boxes` are what else in the map stops a walker and never moves: low and high corners."""
     lines, drawn, at = [], {}, 0
     counts = [len(room.screens()) for room in rooms]
     firsts = [sum(counts[:k]) for k in range(len(rooms))]        # each room's first screen among them all
@@ -566,7 +569,7 @@ def room_records(folder, graph, faces, rooms, identities, scene_file):
     scene_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     records = []
     for room in rooms:
-        records += room.records(folder, graph, drawn, faces)
+        records += room.records(folder, graph, drawn, faces, boxes)
     return records
 
 

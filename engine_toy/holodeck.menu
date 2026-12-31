@@ -1,0 +1,10 @@
+# The holodeck's menu, a file tree: a path, what is there, and the name over its gate.
+#   menu      a page of its own: its entries stand round you, and a way back
+#   avatar *  one gate for each avatar whose card is in a bay of the Player machine; it is named by its card
+#   game N    the map machine's place number N: below 0 one it makes up as somebody walks
+/                menu       HOLODECK
+/avatars         menu       CONNECT TO AN AVATAR
+/avatars/*       avatar *
+/games           menu       PLAY A GAME
+/games/hall      game 0     THE HALL
+/games/deep      game -1    THE DEEP
