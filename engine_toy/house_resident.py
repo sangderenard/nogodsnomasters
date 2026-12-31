@@ -52,11 +52,11 @@ def _device(identity, label, units, colour, **network_options):
 
 
 def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="standard", extensions=(),
-                signals=None):
+                signals=None, lower_ports=()):
     from blueprint_machine import FIBER, fiber_port
     name = machine.identity
     chip = pcb.Chip("native", "nodus", tuple(pcb.Pin(pin, flow, (signals or {}).get(pin,FIBER))
-                                             for pin, flow, _ in ports)+tuple(settings),
+                                             for pin, flow, _ in (*ports, *lower_ports))+tuple(settings),
                     source=tool, settings={"prototype": True})
     traces = []
     for extension in extensions:
@@ -67,7 +67,7 @@ def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="
             chip.pins += (pcb.Pin(pin.name,direction,pin.signal),)
             traces.append(pcb.Trace(native,(other,)) if direction == "out" else pcb.Trace(other,(native,)))
     circuit = pcb.Machine(name, [pcb.Board("main", [chip,*extensions], traces, rules=rules)], [
-        *[pcb.Connector(pin,f"native.{pin}",f"{name}.{pin}","lc-duplex") for pin, _, _ in ports],
+        *[pcb.Connector(pin,f"native.{pin}",f"{name}.{pin}","lc-duplex") for pin, _, _ in (*ports, *lower_ports)],
         *[pcb.Connector(pin,f"native.{pin}",part,"panel-control") for pin, part in panel]])
     board = _box(f"{name}.main", (-.145,y-.022,back+.027), (.145,y-.019,.055),
                  "fr4-laminate", role="circuit-board", pcb_machine=asdict(circuit))
@@ -75,6 +75,8 @@ def _view_board(machine, tool, ports, y, back, *, settings=(), panel=(), rules="
     pitch = min(.035, .30/max(1, len(ports)-1))
     for index, (pin, _, endpoint) in enumerate(ports):
         fiber_port(machine, pin, (-.15+pitch*index,y,back), (0,0,-1), endpoint)
+    for index, (pin, _, endpoint) in enumerate(lower_ports):
+        fiber_port(machine, pin, (-.15+.035*index,y-.026,back), (0,0,-1), endpoint)
     return board
 
 
@@ -491,6 +493,8 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True, p
     camera.parts.append(server_parts._label("camera.keys","V VIEW   WHEEL LENS   [ ] FOCUS   , . IRIS",.075,
                                             front_y+.035,face+.002,.0035))
     back = next(part for part in camera.parts if part.attributes.get("hull") == "back-panel")
+    from blueprint_machine import FRAME_REQUEST
+
     _view_board(camera, "nodus.studio.geometry.camera", (("view","out","camera_view"),("plan","in","camera_plan"),
                 ("backup","in","camera_backup"),("phong","out","camera_phong"),
                 ("groups","out","camera_groups"),("shadow_views","out","camera_shadow_views"),
@@ -499,6 +503,8 @@ def resident_rack(*, power_drop=None, geometry_filter_retrofit=False, ai=True, p
                 ("phong_studio","out","camera_phong_studio")),
                 back.position[1], back.position[2]-back.half_extent_m[2],
                 rules="fine", panel=selectors,
+                lower_ports=(("status", "out", "camera_status"), ("frame_orders", "out", "camera_frame_orders")),
+                signals={"frame_orders": FRAME_REQUEST},
                 settings=tuple(pcb.Pin(action,"state",pcb.Signal("i64",1,1,60.,"camera selector"))
                                for action in ("lens","focus","iris","back","finder")))
     next(part for part in camera.parts if part.identity == "camera.main").attributes["camera_optics"] = camera_settings

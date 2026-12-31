@@ -22,6 +22,47 @@ def test_together_keeps_original_cable_clamps_and_resolves_coupled_contact():
     assert report["max_stretch_m"] < 5e-6
 
 
+def test_coupled_bake_preserves_ragged_paths_and_reuses_only_identical_solves(tmp_path, monkeypatch):
+    monkeypatch.setattr(cb, "BAKE_DIR", tmp_path)
+    monkeypatch.setenv("CABLE_BAKE_QUALITY", "standard")
+    solve = cb.relax_together
+    calls = []
+
+    def counting_solve(routes, **options):
+        calls.append((routes, options))
+        return solve(routes, **options)
+
+    monkeypatch.setattr(cb, "relax_together", counting_solve)
+    first = np.array([[0., .04, 0.], [.035, .035, 0.], [.07, .04, 0.]])
+    second = np.array([[0., .04, .03], [.04, .035, .03], [.10, .035, .03], [.15, .04, .03]])
+    routes = [{"points": first, "cable": "zip-16"},
+              {"points": second, "stock": dict(cb.CABLES["mains-3core"])}]
+    options = {"floor_y": .01, "rounds": 1, "max_iter": 20}
+    points, report = cb.baked_together(routes, **options)
+    cached, cached_report = cb.baked_together(routes, **options)
+    assert len(calls) == 1
+    assert len(points[0]) != len(points[1])
+    assert cached_report == report
+    for expected, result in zip(points, cached, strict=True):
+        np.testing.assert_array_equal(result, expected)
+
+    moved = first.copy()
+    moved[0, 0] += 1e-8
+    changed_stock = {**routes[1]["stock"], "ei": routes[1]["stock"]["ei"] * 2}
+    for changed_routes, changed_options in (
+        ([{**routes[0], "points": moved}, routes[1]], options),
+        ([routes[0], {**routes[1], "stock": changed_stock}], options),
+        (routes[::-1], options),
+        (routes, {**options, "floor_y": .02}),
+        (routes, {**options, "boxes": (((.01, .01, .01), (.02, .02, .02)),)}),
+        (routes, {**options, "max_iter": 21}),
+    ):
+        cb.baked_together(changed_routes, **changed_options)
+    monkeypatch.setenv("CABLE_BAKE_QUALITY", "max")
+    cb.baked_together(routes, **options)
+    assert len(calls) == len(list(tmp_path.glob("*.npz"))) == 8
+
+
 def test_settled_rod_gives_up_its_board_slots_before_the_other_rod():
     _, T = cb._tensors()
     a = np.column_stack((np.arange(8) / 100, np.zeros((8, 2))))

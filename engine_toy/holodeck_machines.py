@@ -813,37 +813,15 @@ def fabricate(folder):
     from pathlib import Path
 
     import display_panel
-    import network
-    import rest_chip
-    from fab_process import FabBus
-    from fabricator import fabricator_rack
-    from server_os import Server
-
-    nodes = fabricator_rack(cabled=False).build_graph()["nodes"]
-    manifests = rest_chip.fabricator_manifests({name: {"nodes": [n for n in nodes if n["identity"].startswith(name + "/")]}
-                                                for name, *_ in network.FABRICATOR})
+    from fab_process import fabricate_board
     clock = timing_card.machine(crystal_hz=CRYSTAL_HZ, boot=True)
     panel = display_panel.circuit()
     boards = {"timing-card": timing_card.layout(clock), **{unit.name: board_from_pcb.lay_out(circuit(unit), "main") for unit in (*UNITS, PACKED)},
               **{f"{panel.name}.{board.name}": board_from_pcb.lay_out(panel, board.name) for board in panel.boards}}
     records = {}
     for name, routed in boards.items():
-        bus = FabBus()
-        server = Server(manifests, bus)
-        order, short = server.fabricate(routed)
-        if short:
-            raise RuntimeError(f"The fabricator has no stock for {name}: {short}")
-        for _ in range(4000):
-            server.tick(15.0)
-            if order.state in ("done", "failed"):
-                break
-        if order.state != "done" or not bus.finished_outputs:
-            raise RuntimeError(f"The fabricator left {name} {order.state}")
-        (made,) = bus.finished_outputs.values()
-        key = board_layout.fabrication_key(board_layout.fabrication_files(routed))
-        if made.fabrication_key != key:
-            raise RuntimeError(f"The fabricator made another board than {name}")
-        records[name] = {"key": key, "soldered": sorted(made.soldered)}
+        made = fabricate_board(routed)
+        records[name] = {"key": made.fabrication_key, "soldered": sorted(made.soldered)}
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "fabricated-boards.json").write_text(json.dumps(records, indent=1), encoding="utf-8")

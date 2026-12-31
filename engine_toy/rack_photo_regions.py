@@ -19,6 +19,33 @@ def rotate_pointer(center, angle):
     return (c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0, x - c*x - s*y, y + s*x - c*y, 0, 1)
 
 
+def selector_layers(nodes, face, board, fields):
+    """Photographic keys for the real selector fields a fitted board reports."""
+    import numpy as np
+
+    for control in face:
+        field = control.get("action")
+        if field not in fields or not (pointer := control.get("pointer")):
+            continue
+        knob = nodes[control["id"]]
+        angle = nodes[pointer]["pointer_angle_deg"]
+        sweep = knob.get("control_sweep_deg", 360.)
+        angles = control_angles({"min_deg": -sweep / 2, "max_deg": sweep / 2,
+                                 "positions": knob["control_positions"]}, None)
+        at = knob["reference_position"]
+        frame = np.eye(4)
+        frame[:3, :3] = np.column_stack((control["right"], control["up"], control["normal"]))
+        frame[:3, 3] = at
+        inverse = np.linalg.inv(frame)
+        poses = []
+        for detent in angles:
+            local = np.asarray(rotate_pointer((0., 0., 0.), detent - angle)).reshape((4, 4), order="F")
+            poses.append((frame @ local @ inverse).ravel(order="F").tolist())
+        radius = max(knob["body_half_extent_m"][:2]) + .002
+        yield {"layer": control["id"], "pointer": pointer, "board": board, "field": field,
+               "center": at, "half": [radius, radius], "poses": poses}
+
+
 def records(graph, routes, bench, bench_table, owners, next_pose):
     """Assign real moving parts to photo-only overrides of their placed poses."""
     nodes = {p["identity"]: p for p in graph["nodes"]}
