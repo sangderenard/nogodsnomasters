@@ -23,43 +23,37 @@ LEVELS = {"off": 0., "normal": 1., "tired": 3., "severe": 1.}
 BEAT, RING, FORCE = 5., .995, .08
 
 
+def shaped(rate):
+    """What `instinct.tremble` filters its noise with, for control samples `rate` seconds apart at a weight 1 m up:
+    (pull towards 12 Hz, towards 1 Hz, the noise's size after both, the severe beat's two terms, and its size)."""
+    a, b = 1-math.exp(-2*math.pi*HIGH*rate), 1-math.exp(-2*math.pi*LOW*rate)
+    # the size of white noise after the filters, so that `share` is a true coefficient of variation
+    x = m = y = 0.
+    out = []
+    for i in range(4000):
+        x += a*((i == 0)-x)
+        m += a*(x-m)
+        y += b*(m-y)
+        out.append(m-y)
+    turn = 2*RING*math.cos(2*math.pi*BEAT*rate), -RING*RING
+    x, y, total = 1., 0., 0.
+    for _ in range(8000):
+        total += x*x
+        x, y = turn[0]*x+turn[1]*y, x
+    return a, b, math.sqrt(np.square(out).sum()), *turn, math.sqrt(total)
+
+
 class Tremor:
-    """`level` is one of LEVELS. `torque` is what it adds to each joint (N m), new every control sample."""
+    """The dial of `instinct.tremble`. `level` is one of LEVELS. `torque` is what it adds to each joint (N m), new every control sample."""
 
-    def __init__(self, one, level="off", seed=0):
-        self.one, self.level, self.random = one, level, np.random.default_rng(seed)
-        n = len(one.spans["sway"])
-        self.soft, self.slow, self.fast, self.ring = np.zeros(n), np.zeros(n), np.zeros(n), np.zeros((2, n))
-        self.torque = np.zeros(n)
-        rate = 2*one.dt/one.tall**.5                                         # a sample, for a weight 1 m up
-        self.pull = 1-math.exp(-2*math.pi*HIGH*rate), 1-math.exp(-2*math.pi*LOW*rate)
-        a, b = self.pull
-        # the size of white noise after the filters, so that `share` is a true coefficient of variation
-        x = m = y = 0.
-        out = []
-        for i in range(4000):
-            x += a*((i == 0)-x)
-            m += a*(x-m)
-            y += b*(m-y)
-            out.append(m-y)
-        self.size = math.sqrt(np.square(out).sum())
-        self.turn = 2*RING*math.cos(2*math.pi*BEAT*rate), -RING*RING
-        x, y, total = 1., 0., 0.
-        for _ in range(8000):
-            total += x*x
-            x, y = self.turn[0]*x+self.turn[1]*y, x
-        self.rings = math.sqrt(total)
-        self.free = 1-one.swing.k["catches"].ravel()[:n]
+    def __init__(self, one, level="off"):
+        self.one, self.torque, self.level = one, one.spans["shaken"], level
 
-    def watch(self):
-        s, noise = self.one.spans, self.random.normal(size=len(self.torque))
-        self.soft += self.pull[0]*(noise-self.soft)                          # a muscle answers its nerves twice smoothed
-        self.slow += self.pull[0]*(self.soft-self.slow)
-        self.fast += self.pull[1]*(self.slow-self.fast)
-        size = LEVELS[self.level]*np.maximum(SHARE*np.abs(s["torque"]), FLOOR*s["peak"])
-        self.torque = size*(self.slow-self.fast)/self.size
-        if self.level == "severe":
-            now = self.turn[0]*self.ring[0]+self.turn[1]*self.ring[1]+noise
-            self.ring = np.stack([now, self.ring[0]])
-            self.torque = self.torque+self.free*FORCE*s["peak"]*now/self.rings
-        self.one.shaking = self.torque/s["stiffness"]
+    @property
+    def level(self):
+        return self._level
+
+    @level.setter
+    def level(self, name):
+        self._level = name
+        self.one.spans["shake_set"][:2] = LEVELS[name], name == "severe"

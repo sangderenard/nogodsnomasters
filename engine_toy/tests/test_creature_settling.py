@@ -99,6 +99,7 @@ def test_the_rock_a_shove_leaves_dies_sooner(herd):
 def test_free_limbs_swing_when_the_weight_hangs_over_the_edge(herd):
     def shoved(swing, hard):
         one = live.Live(herd, herd[2].body)
+        one.summed = False                            # the law by itself; in the sum the limbs swing with everything else
         one.swing.on, out = swing, 0.
         for i in range(640):
             if i == 120:

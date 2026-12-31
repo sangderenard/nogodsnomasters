@@ -44,7 +44,7 @@ def places(one):
 def names():
     from . import aware, live
     knobs = [f"{urge} {k}" for urge, table in (("catch", aware.CATCH), ("shift", aware.SHIFT)) for k, v in zip(aware.KNOBS, table) if v]
-    return [*STRENGTHS, *(f"{law} {place}" for law in live.LAWS for place in PLACES), "swing cost", *knobs]
+    return [*STRENGTHS, *(f"{law} {place}" for law in live.LAWS for place in PLACES), "swing cost", *knobs, *(f"leap {k}" for k in aware.LEAP)]
 
 
 def wear(one, changes):
@@ -63,6 +63,8 @@ def wear(one, changes):
         for k, v in zip(aware.KNOBS, base):
             if v:
                 table[k][:] = v*by[f"{urge} {k}"]
+    for k, i in aware.LEAPS.items():
+        one.spans["leap"][i] = aware.LEAP[k]*by[f"leap {k}"]
 
 
 def suffer(one, speed, way):

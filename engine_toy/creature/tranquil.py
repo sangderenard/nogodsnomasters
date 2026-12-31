@@ -26,11 +26,9 @@ FADE = .6
 GIVES, MINDS = .5, .3
 
 
-def hops(one):
+def hops(skeleton, n):
     """(joints between each two pins, joints between each pin and the core), along the body's own graph."""
-    s, n = one.spans, len(one.spans["sway"])
-    skeleton = one.body.skeleton
-    pins = one.pins = [i for i, p in enumerate(skeleton.pins) if p.stage.simulated]
+    pins = [i for i, p in enumerate(skeleton.pins) if p.stage.simulated]
     bones, parent = [skeleton.pins[i].bone for i in pins], skeleton.parent
     jointed = set(bones)
 
@@ -51,71 +49,33 @@ def hops(one):
     return far, out
 
 
-class Tranquil:
-    """`tension` 1 is every drive as stiff as built. With `strength` .6 it sinks to .4 while the ears are quiet.
+def spreads(skeleton, n):
+    """(how much a joint is braced by each other that gives way, and by the core), fading along the body's own graph."""
+    far, out = hops(skeleton, n)
+    fades = lambda x: np.where(np.isfinite(x), FADE**np.where(np.isfinite(x), x, 0), 0.)
+    return fades(far), fades(out)
 
-    `keeps` leaves the effort that is meant (weight, righting, settling) whole, and slackens only the spring about the pose.
-    Without it the muscle just lets go of its share of everything. `tolerance`: each muscle earns its tension back by using it.
-    `slow`: the ears let a tremor pass, or it would keep them awake and never sink into the slack.
+
+class Tranquil:
+    """The dials of `instinct.ease`, and what it came to. With `strength` .6 the muscles sink to .4 of their tension while the ears are quiet.
+
+    `core` braces outward from the trunk at the ears' alarm, `local` about a joint that gives way; `tolerance` lets a muscle that keeps
+    working earn its tension back.
     """
 
-    def __init__(self, one, strength=0., keeps=True, tolerance=True, slow=True):
-        self.one, self.strength, self.keeps, self.tolerance, self.slow = one, strength, keeps, tolerance, slow
-        s, bones = one.spans, one.body.skeleton
-        i = bones.parts.head
-        self.pin, self.beat = one.last[i], one.tall**.5
-        middle = .5*(np.array(bones.heads[i])+bones.tails[i])-bones.heads[one.carrier[i]]
-        self.ears = middle+np.array([[1., 0., 0.], [-1., 0., 0.]])*max(bones.bones[i].radius, .02*one.tall)
-        self.calm, self.quiet, self.seen = 0., 1., []
-        self.used = np.zeros(len(s["sway"]))                                # to the tranquilizer, muscle by muscle
-        self.tension = np.ones(len(self.used))
-        self.core = self.local = 0.                                         # how many times stiffer the ears' alarm, and a joint giving way, make a joint
-        far, out = hops(one)
-        self.reach, self.radiates = np.where(np.isfinite(far), FADE**np.where(np.isfinite(far), far, 0), 0.), np.where(np.isfinite(out), FADE**np.where(np.isfinite(out), out, 0), 0.)
-        self.gave, self.braced = np.zeros(len(self.used)), np.zeros(len(self.used))
+    def __init__(self, one):
+        self.one, self.pin, self.ears = one, int(one.spans["ease_ears"][0]), one.spans["ease_ears"][1:].reshape(2, 3)
+        self.tension, self.used, self.radiates = one.spans["tension"], one.spans["ease_used"], one.spans["ease_out"]
 
     @property
     def on(self):
-        return self.strength or self.core or self.local
+        return bool(self.strength or self.core or self.local)
 
-    def feel(self, seconds):
-        """(push off its weight at the worse ear, g; the head's turning, rad a beat)."""
-        s = self.one.spans
-        frame = s["frame"].reshape(-1, 3, 3)[self.pin]
-        at = s["pivot"].reshape(-1, 3)[self.pin]+self.ears @ frame.T
-        wide = SLOW if self.slow else 1
-        self.seen = [*self.seen[-(wide+1):], (at.copy(), frame.copy())]
-        if len(self.seen) < wide+2:
-            return np.inf, np.inf
-        mean = lambda k, i: sum(x[i] for x in self.seen[k:k+wide])/wide
-        (a, b, c), (was, now) = (mean(k, 0) for k in range(3)), (mean(k, 1) for k in (1, 2))
-        push = np.linalg.norm(c-2*b+a, axis=1).max()/seconds**2/9.81
-        turn = np.linalg.norm(now @ was.T-np.eye(3))/math.sqrt(2)/seconds
-        return push, turn*self.beat
 
-    def watch(self, seconds):
-        """Once a control sample."""
-        push, turn = self.feel(seconds)
-        quiet = 1/(1+(push/PUSH)**2+(turn/TURN)**2)
-        self.quiet = quiet if np.isfinite(push) else 1.                       # until it has felt anything there is no trouble
-        over = SETTLES if quiet > self.calm else WAKES
-        self.calm += (quiet-self.calm)*min(1., seconds/self.beat/over)
-        if self.tolerance:
-            s = self.one.spans
-            pushing = np.minimum(np.abs(s["torque"])/(HARD*s["peak"]), 1.)*self.calm
-            self.used += seconds/self.beat*(pushing*(1-self.used)/BUILDS-self.used/LEAKS)
-        s, n = self.one.spans, len(self.used)
-        if self.local:
-            against = -s["torque"]/s["peak"]*s["v"][6:6+n]*self.beat
-            self.gave = np.maximum(self.gave*math.exp(-seconds/self.beat/MINDS), np.clip(against/GIVES, 0., 1.))
-        self.braced = self.one.scale["brace"]*self.core*(1-self.calm)*self.radiates+self.one.scale["yields"]*self.local*(self.reach*self.gave).max(1)
-        self.tension = np.maximum(.05, 1-self.one.scale["slack"]*self.strength*self.calm*(1-self.used)+self.braced)
+def _dial(name, i):
+    return property(lambda self: self.one.spans["ease_set"][i], lambda self, x: self.one.spans["ease_set"].__setitem__(i, x))
 
-    def want(self, want, target):
-        """The setpoints for a drive this slack."""
-        if not self.keeps:
-            return want
-        # a limb swung out is braced where the swing has it, not pulled back to the pose
-        swing, s = self.one.swing.state, self.one.spans
-        pose = target+swing["away"][0]
-        return pose+(want-pose)/self.tension+(self.tension-1)*s["damping"]/s["stiffness"]*swing["going"][0]/self.tension
+
+for _i, _name in enumerate(("strength", "core", "local")):
+    setattr(Tranquil, _name, _dial(_name, _i))
+Tranquil.calm, Tranquil.tolerance = _dial("calm", 4), _dial("tolerance", 7)

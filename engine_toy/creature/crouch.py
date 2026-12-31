@@ -9,12 +9,14 @@ from __future__ import annotations
 import numpy as np
 
 #: how far the weight comes down, and how far out the middle of a free limb goes, of the height of the weight and of the limb's length
-DROP, OUT = .05, .25
+DROP, OUT = .10, .25
+#: the wide stance it goes down into: how far out each foot goes to its own side, and how far apart a pair stands fore and aft
+WIDE, STAGGER = .12, .08
 #: how long going down takes, and coming up again (s for a weight 1 m up)
 DOWN, UP = .12, .8
 
 
-def offsets(d, drop=DROP, out=OUT, rounds=25):
+def offsets(d, drop=DROP, out=OUT, rounds=60, wide=WIDE):
     """What to add to each simulated joint of `d` (dynamics) for the crouch, in its pins' order (rad)."""
     skeleton, pins, n = d.skeleton, d.pins, len(d.pins)
     parent, standing = skeleton.parent, [d.feet[f] for f in d.standing]
@@ -48,6 +50,13 @@ def offsets(d, drop=DROP, out=OUT, rounds=25):
     goal = state(x)
     m = 3*len(rows)
     goal[m+1] -= 30*drop
+    k, middle = 0, goal[:m].reshape(-1, 3).mean(0)
+    for f in standing:
+        spots = goal[3*k:3*(k+len(f[-1]))].reshape(-1, 3)                    # one foot: out to its own side, and forward or back of its pair
+        aside, ahead = (spots.mean(0)-middle)[[0, 2]]
+        spots[:, 0] += 30*wide*np.sign(aside)*(abs(aside) > .5)
+        spots[:, 2] += 30*STAGGER*wide/WIDE*(np.sign(ahead) if abs(ahead) > 2 else np.sign(aside))
+        k += len(f[-1])
     r, at = skeleton.forward(d.angles, d.root, d.turn)
     parts = at+np.einsum("bij,bj->bi", r, middles)
     for k, b in enumerate(limbs):
@@ -84,20 +93,22 @@ def _turn(w):
 
 
 class Crouch:
-    """`strength` 1 is the whole crouch at full alarm; 0 leaves the creature as it stands."""
+    """The dial of the crouch in `instinct.ease`: `strength` 1 is the whole of it at full alarm; 0 leaves the creature as it stands."""
 
-    def __init__(self, one, strength=0.):
-        self.one, self.strength, self.amount = one, strength, 0.
-        self.pose, self.change = one.spans["stand"], None
+    def __init__(self, one):
+        self.one, self.pose = one, one.spans["stand"]
 
     def found(self):
-        if self.change is None:
-            change = offsets(self.one.body.dynamics())
-            self.change = np.concatenate([change, np.zeros(len(self.pose)-len(change))])
-        return self.change
+        return self.one.spans["ease_bend"]
 
-    def watch(self, seconds, alarm):
-        s = self.one.spans
-        goal = self.strength*alarm                                           # so that turning it off stands it up again, and does not snap it
-        self.amount += (goal-self.amount)*min(1., seconds/self.one.tall**.5/(DOWN if goal > self.amount else UP))
-        s["target"][:] = self.pose+self.one.scale["crouch"]*self.amount*self.found()
+    @property
+    def strength(self):
+        return self.one.spans["ease_set"][3]
+
+    @strength.setter
+    def strength(self, x):
+        self.one.spans["ease_set"][3] = x
+
+    @property
+    def amount(self):
+        return self.one.spans["ease_set"][5]

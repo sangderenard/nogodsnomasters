@@ -28,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import anybody, aware, live, nerves, resonance, toys
+from . import anybody, aware, live, nerves, resonance, toys, yoke
 
 STOCK = Path(__file__).with_name("stock")
 NINE = "person dog cat horse hen elephant frog lizard theropod".split()
@@ -166,7 +166,7 @@ class Window:
         self.workers = workers or os.cpu_count() or 2
         self.pool = ThreadPoolExecutor(self.workers)
         self.cast, self.group, self.strength = [], 0, .4
-        self.lets, self.sees, self.hurts, self.cord = False, False, False, False
+        self.lets, self.sees, self.hurts, self.cord, self.yoke = False, False, False, False, False
         self.minds = False
         self.steps, self.ease, self.brace, self.settle, self.swing, self.tremor, self.forces, self.paused = False, False, False, True, True, "off", False, False
         self.yaw, self.pitch, self.near, self.pace, self.held = .3, .26, 1., 1., None
@@ -229,7 +229,8 @@ class Window:
             x.live.stepping.strength = 1.*self.steps
             x.live.spans["adrift"][0] = aware.LETS*self.lets
             x.live.cord = self.cord
-            x.live.ease.core, x.live.crouch.strength = 1.*self.brace, .5*self.brace
+            x.live.spans["yoke"][0] = float(self.yoke)
+            x.live.ease.core, x.live.crouch.strength = 1.*self.brace, 1.*self.brace
             if x.live.tremor.level != self.tremor:
                 x.live.tremor.level, x.live.shaking = self.tremor, 0.
         return sum(self.pool.map(lambda x: x.advance(seconds)*x.live.dt*x.slow, self.here))/len(self.here)
@@ -317,6 +318,13 @@ class Window:
             self.pg.draw.polygon(page, (90, 220, 230), [(a[0], a[1]-7), (a[0]+7, a[1]), (a[0], a[1]+7), (a[0]-7, a[1])])
             self.pg.draw.circle(page, (255, 255, 255), b, 6)
             self.pg.draw.circle(page, (35, 17, 10), b, 6, 2)
+            if self.yoke:
+                left, right = [self.seen(x.at(p)) for p in x.live.spans["yoke_at"].reshape(4, 3)[:2]]
+                self.pg.draw.line(page, (190, 140, 80), left, right, 4)
+                for end, pail, water in zip((left, right), self.pails(x), x.live.spans["yoke"][1:3]):
+                    self.pg.draw.line(page, (190, 170, 140), end, pail, 1)
+                    self.pg.draw.rect(page, (120, 130, 135), (pail[0]-9, pail[1]-9, 18, 18), 2)
+                    self.pg.draw.rect(page, (90, 170, 255), (pail[0]-7, pail[1]+7-14*water, 14, 14*water))
             if self.hurts and few:
                 px, py = self.seen(x.spot+[0., x.high, 0.])
                 for i, (kind, sharp, whole) in enumerate(zip(aware.KINDS, x.live.pain.now.max(0), x.live.pain.damage.sum(0))):
@@ -326,8 +334,8 @@ class Window:
             top = self.hips(self.held[0])
             self.arrow(page, top, top+self.held[1], (255, 220, 110), 5)
         on = lambda flag: "on" if flag else "off"
-        top = [f"Network drives {on(self.minds)} (N)    Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Bracing {on(self.brace)} (B)    Stepping {on(self.steps)} (G)    Pose indifference {on(self.lets)} (I)    Tremor {self.tremor} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f}  [ ]",
-               "Drag from a creature to shove it. R stands them up. 1 animals, 2 relatives, 3 House, 4 mechs, 5 insects, 6 all."]
+        top = [f"Network drives {on(self.minds)} (N)    Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Bracing {on(self.brace)} (B)    Stepping {on(self.steps)} (G)    Pose indifference {on(self.lets)} (I)    Tremor {self.tremor} (T)    Forces {on(self.forces)} (F)    Yoke {on(self.yoke)} (Y)    Shove {self.strength:.1f}  [ ]",
+               "Drag from a creature to shove it. Click a bucket to pour water in, right click to empty it. R stands them up. 1 animals, 2 relatives, 3 House, 4 mechs, 5 insects, 6 all."]
         for i, words in enumerate(top):
             page.blit(self.small.render(words, True, (205, 225, 220)), (16, 14+22*i))
         pace = "paused" if self.paused else f"{100*self.pace:.0f}% of real time"
@@ -383,6 +391,16 @@ class Window:
                 best = off, x
         return best and best[1]
 
+    def pails(self, x):
+        """Where its two buckets are in the window."""
+        return [self.seen(x.at(p)) for p in x.live.spans["yoke_at"].reshape(4, 3)[2:]]
+
+    def pail(self, at):
+        """(creature, 1 or 2) for the bucket under the pointer, or None."""
+        near = [(math.dist(at, p), i, k+1) for i, x in enumerate(self.here) for k, p in enumerate(self.pails(x))] if self.yoke else []
+        best = min(near, default=(99., 0, 0))
+        return (self.here[best[1]], best[2]) if best[0] < 26 else None
+
     def way(self, start, now):
         """A drag across the window as a shove along the floor: a third of the window is a hard one."""
         across, up = now[0]-start[0], start[1]-now[1]
@@ -398,7 +416,7 @@ class Window:
         if e.type == pg.KEYDOWN:
             if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5, pg.K_6, pg.K_7) and (e.key == pg.K_7 or any(x.group == e.key-pg.K_1 for x in self.cast)):
                 self.show(e.key-pg.K_1)
-            for key, name in ((pg.K_n, "minds"), (pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_b, "brace"), (pg.K_g, "steps"), (pg.K_i, "lets"), (pg.K_e, "sees"), (pg.K_p, "hurts"), (pg.K_o, "cord"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
+            for key, name in ((pg.K_n, "minds"), (pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_b, "brace"), (pg.K_g, "steps"), (pg.K_i, "lets"), (pg.K_e, "sees"), (pg.K_p, "hurts"), (pg.K_o, "cord"), (pg.K_y, "yoke"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
                 if e.key == key:
                     setattr(self, name, not getattr(self, name))
             if e.key == pg.K_t:
@@ -407,6 +425,10 @@ class Window:
                 self.stand()
             if e.key in (pg.K_LEFTBRACKET, pg.K_RIGHTBRACKET):
                 self.strength = min(1.2, max(.1, self.strength+(.1 if e.key == pg.K_RIGHTBRACKET else -.1)))
+        elif e.type == pg.MOUSEBUTTONDOWN and e.button in (1, 3) and (pail := self.pail(e.pos)):
+            x, side = pail
+            water = x.live.spans["yoke"]
+            water[side] = min(1., water[side]+yoke.POURS) if e.button == 1 else 0.
         elif e.type == pg.MOUSEBUTTONDOWN and e.button == 1:
             x = self.under(e.pos)
             self.held = (x, None, e.pos) if x else None

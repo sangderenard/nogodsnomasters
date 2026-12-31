@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import aware, counterweight, crouch, dynamics, law, mindful, native, nerves, resonance, righting, tranquil, tremor
+from . import aware, counterweight, crouch, dynamics, law, mindful, native, nerves, instinct, resonance, righting, tranquil, tremor, whole, yoke
 from .crouch import Crouch
 from .aware import Pain, Stepping
 from .tremor import Tremor
@@ -355,18 +355,18 @@ CONTROL = {"choose": CHOOSE, "feel": FEEL, "bearing": BEARING, "share": SHARE, "
 for name, value in SAID.items():
     CONTROL = {kernel: text.replace(f"__{name}__", str(value)) for kernel, text in CONTROL.items()}
 AWARE = {k: v.replace("__N1__", "(__N__ + 1)").replace("__RAYS__", str(aware.RAYS)).replace("__FEET__", str(aware.FEET)).replace("__CORD__", str(aware.CORD)).replace("__REACH__", str(aware.REACH))
-         .replace("__G__", str(law.GRAVITY)) for k, v in {**aware.KERNELS, **mindful.KERNELS}.items()}
+         .replace("__DROP__", str(crouch.DROP)).replace("__G__", str(law.GRAVITY)) for k, v in {**aware.KERNELS, **mindful.KERNELS, **{k: whole.text(k) for k in whole.KERNELS}, **{k: instinct.text(k) for k in instinct.KERNELS}, "yoke": yoke.YOKE}.items()}
 native.KERNELS.update(**CONTROL, **AWARE, settle=SETTLE)
 #: a tick, in order; which points are lowest is looked at, and the controller speaks, on the first of every pair
-ORDER = ("motion", *CONTROL, "see", "footing", "past", "goals", "goals:shift", "decide:shift", "decide", "plan:shift", "plan", "leg:shift", "reach:shift", "carry:shift", "leg", "reach", "carry", "poise", "masses", "drives", "touch", "contact", "settle", "hurt", "lead")
+ORDER = ("motion", "yoke", *CONTROL, "see", "recall", "heed", "tremble", "ease", "footing", "past", "bout", "goals", "goals:shift", "decide:shift", "decide", "plan:shift", "plan", "leg:shift", "reach:shift", "carry:shift", "leg", "reach", "carry", "poise", "masses", "wants", "holds", "grips", "bounds", "launch", "sums", "solves", "drives", "touch", "contact", "settle", "hurt", "rest", "lead")
 #: room for every creature on the tree
 ROOM = {"pins": 72, "bodies": 28, "points": 20, "every": 40}
-PAIRED = (*CONTROL, "see", "footing", "past", *(k for k in ORDER if k.split(":")[0] in ("goals", "decide", "plan", "leg", "reach", "carry")))
+PAIRED = ("yoke", *CONTROL, "see", "recall", "heed", "tremble", "ease", "footing", "past", "bout", "launch", *(k for k in ORDER if k.split(":")[0] in ("goals", "decide", "plan", "leg", "reach", "carry", *whole.KERNELS)))
 
 
 def spans(e):
     n, m, p, a = e["N"], e["M"], e["P"], e["A"]
-    return {**native.spans(e), **aware.spans(e), **mindful.spans(e), "role": p, "answers": n, "rights": n, "trunk": m, "goal_share": p, "stance": 26, "sense": 49, "spots": 3*p, "coms": 3*m, "ghosts": 12*m, "ghost_at": 12*m, "pushes": 2*p, "sway": n,
+    return {**native.spans(e), **aware.spans(e), **mindful.spans(e), **whole.spans(e), **instinct.spans(e), **yoke.SPANS, "role": p, "answers": n, "rights": n, "trunk": m, "goal_share": p, "stance": 26, "sense": 49, "spots": 3*p, "coms": 3*m, "ghosts": 12*m, "ghost_at": 12*m, "pushes": 2*p, "sway": n,
             "setpoint": n, "target": n, "slew": n, "swing": 9, "every": a, "every_at": 3*a, "every_radius": a, "every_carries": a*e["F"], "every_role": a, "every_share": a, "every_n": a, "heights": a, "picked": p}
 
 
@@ -432,12 +432,19 @@ def laid(body, e):
     s["q"][:n] = s["setpoint"][:n] = s["target"][:n] = d.angles[d.pins]
     s["slew"][:n] = .8*d.skeleton.rate[d.pins]
     aware.lay(s, body, e, last, carrier)
+    whole.lay(s)
+    yoke.lay(s, d, last, carrier, e)
+    instinct.lay(s, d, last, carrier, (s["every_role"] @ s["every_carries"].reshape(e["A"], -1)[:, 6:]) > 0)
     return s, last, carrier
 
 
-#: what the watching laws are given anew each time, and the spans they read it from
-WATCHED = {"hist", "axes", "pins_at", "nodes_at", "spots", "root", "spot_carries", "load", "near", "goal", "low", "high", "part_turn", "part_spin", "hips", "rates", "away", "going"}
-WATCHES = {"q", "free_axis", "free_pivot", "pivot", "body", "spots", "hips", "contact_carries", "contact_n", "sense", "coms", "pushes", "jw", "ww", "v", "lower", "upper", "target", "stiffness", "damping", "torque", "peak", "step", "ghosts"}
+#: what a chip is given anew each time, and where in a creature's own numbers that is: {chip: {its input: (span, from where)}}
+GIVEN = {"settle": {"hist": ("hist", 0), "axes": ("calm_axes", 0), "pins_at": ("calm_pins", 0), "nodes_at": ("ghosts", 0), "spots": ("spots", 0), "root": ("hips", 0), "spot_carries": ("calm_carries", 0), "load": ("calm_load", 0)},
+         "needs": {"hist": ("hist", 0), "load": ("calm_load", 0)}, "mind": {"x": ("mind_x", 0)}}
+WATCHES = {span for chip in GIVEN.values() for span, _ in chip.values()} | {"calm_out", "mind_out"}
+#: a page's buttons, and the numbers each sets: {button: [(span, which, its value when on, or one a level)]}
+DIALS = {"settle": [("calm_set", 0, 1.)], "swing": [("whole_set", whole.AT["swing"], 1.)], "ease": [("ease_set", 0, .6)], "brace": [("ease_set", 1, 1.), ("ease_set", 3, 1.)], "step": [("stride", 0, 1.), ("shift", 0, 1.), ("leap", 0, 1.)],
+         "yoke": [("yoke", 0, 1.)], "lets": [("adrift", 0, aware.LETS)], "tremor": [("shake_set", 0, tremor.LEVELS), ("shake_set", 1, {n: float(n == "severe") for n in tremor.LEVELS})], "mind": []}
 #: what `resonance.needing` is given
 NEEDS = ("cos_now", "sin_now", "cos_before", "sin_before", "turn_cos", "turn_sin", "gain", "turn", "bins", "rate", "hist", "load", "to_needs")
 
@@ -453,14 +460,14 @@ class Calm:
     def __init__(self, one, e, hz):
         from src.compiler.ssa_llvm_backend import prepare_artifact_execution
         s, n, m, p = one.spans, e["N"], 4*e["M"], e["P"]
-        self.s, self.seen, self.on, self.felt, self.scale = s, 0, True, s["step"][3], one.scale
-        self.hist = np.zeros((resonance.WINDOW+resonance.LAG+1, 3*m+3*n))
-        self.torque, self.known = s["said"], s["known"]          # what it says at each pin now, and what the drives were told in all
+        self.s, self.felt, self.scale = s, s["step"][3], one.scale
+        self.hist, self.torque, self.known = s["hist"].reshape(instinct.ROWS, -1), s["said"], s["known"]      # what it says at each pin now, and what the drives were told in all
         pins = lambda name, width: s[name].reshape(-1, width)[6:]
         self.k = {**resonance.tables(m, n), **resonance.scales(s["step"][3:], hz), "ones_n": np.ones((1, n)), "ones_6": np.ones((1, 6)), "carries": np.repeat(s["carries"].reshape(e["M"], -1)[:, 6:], 4, 0),
                   "mass": np.repeat(s["mass"], 4)[:, None]/4, "rotor": s["rotor"][None].copy(), "stiffness": s["stiffness"][None].copy(), "damping": s["damping"][None].copy(), "most": resonance.STRENGTH*s["peak"][None],
-                  "hist": self.hist, "axes": np.zeros((n, 3)), "pins_at": np.zeros((n, 3)), "nodes_at": np.zeros((m, 3)), "spots": np.zeros((p, 3)), "root": np.zeros((1, 3)),
-                  "spot_carries": np.zeros((p, n)), "load": np.zeros((p, 1))}
+                  # these are the creature's own numbers, kept by `instinct.recall`
+                  "hist": self.hist, "axes": s["calm_axes"].reshape(n, 3), "pins_at": s["calm_pins"].reshape(n, 3), "nodes_at": s["ghosts"].reshape(m, 3), "spots": s["spots"].reshape(p, 3), "root": s["hips"][None],
+                  "spot_carries": s["calm_carries"].reshape(p, n), "load": s["calm_load"][:, None]}
         self.look = lambda: {"axes": pins("free_axis", 3), "pins_at": pins("free_pivot", 3), "nodes_at": s["ghosts"].reshape(m, 3), "spots": s["spots"].reshape(p, 3),
                              "root": s["hips"][None], "spot_carries": s["contact_carries"].reshape(p, -1)[:, 6:], "load": np.maximum(s["contact_n"], 0.)[:, None]}
         for kernel in ("motion", "choose", "feel"):                     # one look at it standing
@@ -480,21 +487,18 @@ class Calm:
         k = {name: v for name, v in k.items() if name in NEEDS}
         return resonance.chip({name: v for name, v in k.items() if name not in ("hist", "load")}, {"hist": k["hist"], "load": k["load"]}, resonance.needing), k
 
-    def watch(self):
-        """After the controller has spoken: note where every node is and what was pushed, and add what settles it."""
-        s = self.s
-        self.hist[:-1] = self.hist[1:]
-        self.hist[-1] = np.concatenate([s["ghosts"].reshape(-1, 3).T.ravel(), self.torque, self.known, s["q"]])
-        self.seen += 1
-        s["sway"] *= self.scale["balance"]
-        self.known[:] = s["sway"]*s["stiffness"]
-        self.torque[:] = 0.
-        if self.on and self.seen > len(self.hist) and s["sense"][34]:
-            for name, value in self.look().items():
-                self.k[name][:] = value
-            self.k["load"] /= max(self.k["load"].sum(), self.felt)
-            self.torque[:] = self.scale["settle"]*self.run.run().buffers[self.out].ravel()
-        s["sway"] += self.torque/s["stiffness"]
+    @property
+    def on(self):
+        return self.s["calm_set"][0] > .5
+
+    @on.setter
+    def on(self, x):
+        self.s["calm_set"][0] = x
+
+    def say(self):
+        """What settles it, when it has seen enough and stands."""
+        if self.s["calm_set"][2] > .5:
+            self.s["calm_out"][:] = self.run.run().buffers[self.out].ravel()
 
 
 class Swing:
@@ -555,8 +559,7 @@ class Live:
         self.ticks, self.shaking = 0, 0.               # shaking: what its drives do that it does not know of (rad)
         self.spans, self.last, self.carrier = laid(body, herd.extents)
         self.dt, self.tall = self.spans["step"][[0, 4]]                         # (s), and how high its weight stands (m)
-        self.scale = {law: np.ones(len(self.spans["sway"])) for law in LAWS}
-        self.scale["indifference"] = self.spans["let_go"]
+        self.scale = {**{law: self.spans["scale_"+law] for law in instinct.SCALES}, "swing": np.ones(len(self.spans["sway"])), "indifference": self.spans["let_go"]}
         self.calm = Calm(self, herd.extents, .5/self.dt)
         self.swing = Swing(self, herd.extents, .5/self.dt)
         self.crouch = Crouch(self)                     # `crouch.strength` 1 bends its knees and puts its arms out at any trouble
@@ -565,13 +568,14 @@ class Live:
         self.stepping = Stepping(self)                 # `stepping.strength` 1 puts a foot where the weight is falling
         self.pain = Pain(self)                         # what every joint suffers
         self.cord = False                              # a robot's: `cord` True hangs it from the base of the skull, plugged into the floor
+        self.summed = True                             # one sum of forces for everything (whole.py); a network that drives speaks to the springs instead
         self.known = None                              # the network it has learned (`learn`), heard or not
         self.mind = None                               # nerves.Mind: a network that says the effort in place of the laws
         self.laws = np.zeros(len(self.spans["sway"]))  # what the laws said last, whoever was heard (rad)
         self.runs = {}
         for kernel in ORDER:
             ids, artifact = herd.kernels[kernel.split(":")[0]]
-            feeds = {ids[name]: self.spans[aware.BOUND.get(kernel, {}).get(name, name)] for name in native.parameters(native.source(kernel.split(":")[0], herd.extents)) if ids[name] in artifact.buffer_order}
+            feeds = {ids[name]: self.spans[aware.BOUND.get(kernel, {}).get(name, name)] for name in native.parameters(native.source(kernel.split(":")[0], herd.extents)) if ids.get(name) in artifact.buffer_order}
             run = prepare_artifact_execution(artifact, feeds)
             if any(not np.shares_memory(run.buffers[i], v) for i, v in feeds.items()):
                 raise RuntimeError(f"{kernel}: a span was copied, not shared")
@@ -580,38 +584,28 @@ class Live:
     def tick(self):
         """`dt` seconds: 1/240 s for a body whose weight stands 1 m up, less for a smaller one, as the root of its height."""
         s = self.spans
-        built = None
+        shaken = np.any(self.shaking)
+        summed = self.summed and not self.mind
+        whole.put(s, on=float(summed), swing=float(bool(self.swing.on)))
         for kernel in ORDER:
             if kernel in PAIRED and self.ticks % 2:
                 continue
             if kernel == "lead" and not self.cord:
                 continue
-            if kernel == "footing":
-                self.calm.watch()
+            if kernel == "heed":
+                self.calm.say()
+            if kernel == "tremble" and not self.summed:                # in the sum a counterweight needs no law of its own
                 self.swing.watch()
-                if self.tremor.level != "off":
-                    self.tremor.watch()
-                crouches = self.crouch.strength or self.crouch.amount > 1e-4
-                self.ease.watch(2*self.dt)
-                s["adrift"][2] = 1-self.ease.quiet
-                if crouches:
-                    self.crouch.watch(2*self.dt, 1-self.ease.calm)
             if kernel == "poise" and not self.ticks % 2:
                 self.laws[:] = s["sway"]
                 if self.mind:
                     s["sway"][:] = self.mind.say(self.laws)
                     s["known"] += (s["sway"]-self.laws)*s["stiffness"]
-            if kernel == "drives":
-                if self.ease.on:
-                    s["want"][:] = self.ease.want(s["want"], s["target"])
-                built = s["stiffness"].copy(), s["damping"].copy()
-                tension = self.ease.tension if self.ease.on else 1.
-                s["stiffness"] *= tension*s["firm"]
-                s["damping"] *= tension*s["soak"]
-                s["want"] += self.shaking
+            if kernel == "drives" and shaken:
+                s["shaken"] += self.shaking*s["stiffness"]
             self.runs[kernel].run()
-        if built:
-            s["stiffness"][:], s["damping"][:] = built
+        if shaken:
+            s["shaken"] -= self.shaking*s["stiffness"]
         self.ticks += 1
         if self.mind:
             self.mind.watch()
@@ -709,16 +703,16 @@ class Herd(list):
     def chips(self):
         """{name: (the chip, what the first creature gives it)} of the laws that watch."""
         one = self[0]
-        return {"settle": (one.calm.made, one.calm.k), "swing": (one.swing.made, one.swing.k), "needs": one.calm.needs(),
+        return {"settle": (one.calm.made, one.calm.k), "needs": one.calm.needs(),
                 "mind": (nerves.Mind.chip().native, {"x": one.spans["mind_x"], **mindful.given(one.known)})}
 
     def _told(self, c, p):
         """What a page is told of one creature, beside its numbers. `p`: its `taxonomy.Plan`, or its name and the file is drawn as it is."""
-        return {"mind": c.known is not None, "ears": [int(c.ease.pin), *map(float, c.ease.ears.ravel())], "crouch": _few(c.crouch.found()), "radiates": _few(c.ease.radiates), "free": _few(c.tremor.free), "kg": float(c.body.skeleton.masses.sum()), **({"name": p, "drawn": _drawn(c.body.rig)} if isinstance(p, str) else {"name": p.name, "hide": list(map(float, p.hide)), "bones": p.page()["bones"]}),
+        return {"mind": c.known is not None, "kg": float(c.body.skeleton.masses.sum()), **({"name": p, "drawn": _drawn(c.body.rig)} if isinstance(p, str) else {"name": p.name, "hide": list(map(float, p.hide)), "bones": p.page()["bones"]}),
                 "parts": {b.name: [int(c.last[i]), [round(float(x), 6) for x in c.body.skeleton.heads[c.carrier[i]]]] for i, b in enumerate(c.body.skeleton.bones)}}
 
     def _fixed(self, chip, made):
-        return [n for n in made.input_value_ids if (n != "x" if chip == "mind" else n not in WATCHED or (chip, n) == ("settle", "going"))]     # the settling law has a constant of that name
+        return [n for n in made.input_value_ids if n not in GIVEN[chip]]
 
     def packed(self, which, name):
         """One creature by itself, for a page that is already there: what `page` says of it, with all its own numbers."""
@@ -732,7 +726,7 @@ class Herd(list):
         for chip, (made, _) in self.chips().items():
             if chip == "mind":                                             # it comes without a network
                 continue
-            k = {"settle": lambda: c.calm.k, "swing": lambda: c.swing.k, "needs": lambda: c.calm.needs()[1], "mind": lambda: mindful.given(c.known)}[chip]()
+            k = {"settle": lambda: c.calm.k, "needs": lambda: c.calm.needs()[1], "mind": lambda: mindful.given(c.known)}[chip]()
             own = self._fixed(chip, made)
             chips[chip] = {"own": own, "each": pack([k[n] for n in own])}
         return {"kind": "creature-stable-v1", "creature": self._told(c, name), "first": first, "start": pack([fresh[n] for n in first]), "chips": chips}
@@ -741,7 +735,7 @@ class Herd(list):
         """The chips' constants for a page: one table for what is alike in every creature, and each creature's own."""
         out = {}
         for chip, (made, _) in self.chips().items():
-            given = [{"settle": lambda c: c.calm.k, "swing": lambda c: c.swing.k, "needs": lambda c: c.calm.needs()[1], "mind": lambda c: mindful.given(c.known)}[chip](c) for c in self]
+            given = [{"settle": lambda c: c.calm.k, "needs": lambda c: c.calm.needs()[1], "mind": lambda c: mindful.given(c.known)}[chip](c) for c in self]
             places = {i: k for k, i in enumerate(map(int, made.artifact.buffer_order))}
             fixed, some = self._fixed(chip, made), [k for k, c in enumerate(self) if c.known is not None] if chip == "mind" else None
             given = given if some is None else [given[k] for k in some or [0]]
@@ -766,9 +760,7 @@ class Herd(list):
         used = {n for names in order.values() for n in names} | {"want", "setpoint", "sway", "stand"} | WATCHES
         first = [n for n in sizes if n in used and any(s[n].any() for s in fresh)]
         said = {"sizes": {n: sizes[n] for n in sizes if n in used}, "kernels": order, "order": ORDER, "paired": PAIRED, "first": first, "wasm": text(self.wasm()), "chips": self._given(pack),
-                "room": {n: e[n] for n in "NMP"}, "rows": resonance.WINDOW+resonance.LAG+1, "networks": json.loads(Path(__file__).with_name("networks.json").read_text(encoding="utf-8"))["networks"], "eased": {"strength": .6, "push": tranquil.PUSH, "turn": tranquil.TURN, "settles": tranquil.SETTLES, "wakes": tranquil.WAKES, "hard": tranquil.HARD, "builds": tranquil.BUILDS, "leaks": tranquil.LEAKS, "slow": tranquil.SLOW, "down": crouch.DOWN, "up": crouch.UP},
-                "trembling": {"pull": self[0].tremor.pull, "size": self[0].tremor.size, "turn": self[0].tremor.turn, "rings": self[0].tremor.rings, "share": tremor.SHARE, "floor": tremor.FLOOR, "force": tremor.FORCE, "levels": tremor.LEVELS},
-                "lets": aware.LETS, "notices": nerves.EVERY, "rays": aware.RAYS, "kinds": aware.KINDS, "far": counterweight.STILL, "near": counterweight.HOME, "roomy": counterweight.ROOM,
+                "room": {n: e[n] for n in "NMP"}, "pours": yoke.POURS, "given": GIVEN, "dials": DIALS, "levels": list(tremor.LEVELS), "networks": json.loads(Path(__file__).with_name("networks.json").read_text(encoding="utf-8"))["networks"], "notices": nerves.EVERY, "rays": aware.RAYS, "kinds": aware.KINDS,
                 "start": text(zlib.compress(np.concatenate([s[n] for s in fresh for n in first]).tobytes(), 9)),
                 "creatures": [self._told(c, p) for c, p in zip(self, plans)]}
         page = Path(__file__).with_name("live.html").read_text(encoding="utf-8")
