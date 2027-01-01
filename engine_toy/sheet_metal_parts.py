@@ -335,7 +335,7 @@ def write_panel_cuts(destination, cuts):
     (destination / "jobs.json").write_text(json.dumps(jobs,indent=2)+"\n",encoding="utf-8")
 
 
-def read_panel_order(order, *, faces=("front","rear")):
+def read_panel_order(order, *, faces=("front","rear"), allow_nocase=False):
     """Load the saved cutter packets and verify their workpieces against the authored draft."""
     import json
 
@@ -344,6 +344,10 @@ def read_panel_order(order, *, faces=("front","rear")):
     if not faces or set(faces)-{"front","rear"}:
         raise ValueError("Select the front or rear face from the saved order")
     label,draft = load_panel_draft(order / "draft.json")
+    if draft.nocase:
+        if not allow_nocase:
+            raise ValueError("This order has no case to cut")
+        return draft, ()
     folder = order / "sheet"
     manifest = json.loads((folder / "jobs.json").read_bytes())
     cuts = tuple(_read_panel_cut(folder,manifest,cut) for cut in panel_cuts(draft.patterns,label)
@@ -402,7 +406,7 @@ def panel_order_geometry(order, routes=None):
                 vertices.tofile(target)
                 target.replace(path)
 
-    draft,cuts = read_panel_order(order)
+    draft,cuts = read_panel_order(order, allow_nocase=True)
     receipts = []
     pcb_receipts = []
     for cut in cuts:
@@ -425,6 +429,8 @@ def panel_order_geometry(order, routes=None):
                     pcb_receipts.append(" ".join((cut.slot,board.identity,board.revision,material,
                                                   str(detail),str(len(vertices)))))
     harness_receipts = []
+    if routes:
+        (order / "sheet").mkdir(exist_ok=True)
     for model,recipe in (routes or {}).items():
         layout = route_rear_patch(recipe,draft.moves_mm)
         layout.lines.clear()

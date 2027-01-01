@@ -27,6 +27,7 @@ class PanelDraft:
     moves_mm: dict
     catalogue_key: str = ""
     internal_boards: tuple[Job, ...] = ()
+    nocase: bool = False
 
     @property
     def order_layouts(self):
@@ -115,6 +116,9 @@ def parse_panel_draft(source, *, fabricator_order=False):
 
     if not isinstance(source,dict) or not isinstance(source.get("machine"),str):
         raise ValueError("Select the source machine for the panel draft")
+    nocase = source.get("nocase", False)
+    if type(nocase) is not bool:
+        raise ValueError("The nocase option must be true or false")
     key = source["machine"]
     if key == "acme-safe":
         from safe_parts import safe_machine, SLOTS
@@ -157,7 +161,7 @@ def parse_panel_draft(source, *, fabricator_order=False):
         jobs = safe_layouts()
         draft = replace(draft, internal_boards=tuple(jobs[p.attributes["safe_board"]] for p in machine.parts
                                                      if "safe_board" in p.attributes))
-    return machine.label,replace(draft,catalogue_key=key)
+    return machine.label,replace(draft,catalogue_key=key,nocase=nocase)
 
 
 def panel_orders_directory(disk: Path):
@@ -264,7 +268,7 @@ def math_chip(source):
     return chip,request,values
 
 
-def put_panel_order(disk, machine, manifests):
+def put_panel_order(disk, machine, manifests, *, nocase=False):
     """Publish the saved fitting revision, executable PCB jobs and sheet programs on the drive."""
     from hashlib import sha256
     from tempfile import TemporaryDirectory
@@ -284,6 +288,9 @@ def put_panel_order(disk, machine, manifests):
     except FileNotFoundError as error:
         missing_draft = error
         definition = {"machine": machine}
+    if nocase:
+        definition["nocase"] = True
+        source = json.dumps(definition, sort_keys=True).encode("utf-8")
     label,draft = parse_panel_draft(definition, fabricator_order=True)
     if missing_draft is not None and not draft.internal_boards:
         raise missing_draft
@@ -322,13 +329,14 @@ def put_panel_order(disk, machine, manifests):
             (bundle / "draft.json").write_bytes(source)
             (bundle / "order.json").write_text(json.dumps({"machine":machine,"boards":boards},indent=2)+"\n",
                                                encoding="utf-8")
-            write_panel_cuts(bundle / "sheet",panel_cuts(draft.patterns,label))
+            if not draft.nocase:
+                write_panel_cuts(bundle / "sheet",panel_cuts(draft.patterns,label))
             try:
                 bundle.rename(order)
             except OSError:
                 if not order.is_dir():
                     raise
-    if not (order / "sheet").is_dir():
+    if not draft.nocase and not (order / "sheet").is_dir():
         # Earlier orders already have the same revision identity and immutable draft.
         if (order / "draft.json").read_bytes() != source:
             raise ValueError("The saved order has a different panel draft")
