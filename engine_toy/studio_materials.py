@@ -47,6 +47,8 @@ BRIDGE = {
                         "em": None},
     # The meshed lens uses Studio clear glass for Phong. Transport reads the measured BK7 law.
     "N-BK7": {"studio": "marble_clear_glass", "optical": "BK7", "milspec": None, "em": "glass"},
+    # Silica relief plates use the existing SiO2 Sellmeier record in transport.
+    "FUSED-SILICA": {"studio": "marble_clear_glass", "optical": "SiO2", "milspec": None, "em": "glass"},
     # dispersing prism glass: the glass catalog's SF5 flint
     "SF5": {"studio": "sf5_prism_glass", "optical": "SF5", "milspec": None, "em": "glass"},
     # structural metals the machines already use

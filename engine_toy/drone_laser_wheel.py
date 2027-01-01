@@ -130,7 +130,7 @@ def drive(doc,setting=1.):
     return control,waves[index],gains[index],source
 
 
-def optical_assembly(index,*,design=None,spec=None,spacing_m=None):
+def optical_assembly(index,*,design=None,spec=None,spacing_m=None,reducer_seat=False):
     """Free optical subassembly for the Studio, with bench posts and wiring removed."""
     from light_table_scene import compose
     from modular_assembly import AssembledMachine
@@ -146,5 +146,5 @@ def optical_assembly(index,*,design=None,spec=None,spacing_m=None):
     lens = optics.hardware(nominal if spacing_m is None else spacing_m,spec=spec)
     at = .022*X+RADIUS*Y
     parts.extend([Placement("hub",wheel,(0.,0.,0.)),Placement("reducer",lens,tuple(at)),
-                  Placement("reader",cartridge(spec,open_bench=True),tuple(at-(z.FRONT-spec.arm)*Z))])
+                  Placement("reader",cartridge(spec,open_bench=True,reducer_seat=reducer_seat),tuple(at-(z.FRONT-spec.arm)*Z))])
     return AssembledMachine("line-wheel","Five-line optical head","",compose(parts))

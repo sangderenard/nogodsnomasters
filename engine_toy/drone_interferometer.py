@@ -53,7 +53,7 @@ def split(wavelength, spec):
     return n,front,back,chord,offset
 
 
-def cartridge(spec=Design(), *, open_bench=False, metrology=False):
+def cartridge(spec=Design(), *, open_bench=False, metrology=False, reducer_seat=False):
     m = _machine("micro-phase","Twin ball interferometer",
                  "Removable common-source reflection head with a piezo reference.")
     pole = (z.FRONT-spec.arm)*Z
@@ -61,7 +61,12 @@ def cartridge(spec=Design(), *, open_bench=False, metrology=False):
     tube = None if open_bench else z.housing(m,metrology,.00414)[0]
     def box(key,at,half,material,role,parent,axes=np.eye(3),**attrs):
         return _seat(m,_box("phase."+key,pole+at,half,axes,material,role=role,**attrs),parent)
-    shoe = box("sled",-850*UM*Y-.0006*Z,(.00345,.00015,.0030),"black_anodize","optical-sled",tube)
+    # The injection-side end must stop short of the reducer's tapered throat.
+    # Keep the full-length sled on the fibre version and the original bench control.
+    left = -.0025 if reducer_seat else -.00345
+    right = .00345
+    shoe = box("sled",(left+right)/2*X-850*UM*Y-.0006*Z,
+               ((right-left)/2,.00015,.0030),"black_anodize","optical-sled",tube)
     Plate(spec.plate).mount(m,pole,shoe)
     def ring(key,at,axis,inner,outer,depth,role,parent):
         return _seat(m,_lathe("phase."+key,pole+at,axis,[(0,inner),(0,outer),

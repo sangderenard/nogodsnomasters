@@ -380,3 +380,76 @@ For the paired grade comparison, give the green master a quarter-wave
 MgF₂ layer on each side and call `bench.trials(diameter_m=90e-6)` without
 a fixed part. The removable insert, its measurement and its service workflow
 are bench components. Flight integration and room scanning remain separate.
+
+## Housed phase probe • 1 January 2027
+
+The five-line assembly now has a second mounting option. A removable pod
+occupies the left survey flange on the docked drone. The source wheel stays
+full size. A 72.8 mm can is longer than the 52 mm ball is wide. Putting the
+whole instrument on the flange preserves its free-space beam path and the
+front camera's four light panels. The other five stations retain their
+survey balls. The original six-ball configuration remains available.
+
+[On the drone](../../../verification/drone-studio/pod/rig56-phong.png) ·
+[Reader and reducer](../../../verification/drone-studio/pod/pod-36-phong.png) ·
+[Rear contact access](../../../verification/drone-studio/pod/pod58-phong.png) ·
+[Service section](../../../verification/drone-studio/pod/section-phong.png)
+
+### How the assembly fits
+
+* Two machined saddles carry the jacket on a rail and the existing 58 mm
+  pitch circle. The jacket and end plates enclose all five original laser
+  cans and the spindle. Ten holes line up with the individual drive
+  contacts. Each color ring identifies a pair. The selected beam goes
+  through a dedicated hole in the opposite end plate.
+* The ribbed bridge locates the original reducer barrel. A bored end wall,
+  a relieved sled and a separate pad locate the interferometer and sensor
+  inside the removable lid. The inner end of the sled starts 2.50 mm from
+  the splitter on the injection side, clearing the tapered reducer throat.
+  The 3.6 mm opening in the lid admits the bench coupon. A flat surface
+  larger than the opening cannot reach the recessed working plane.
+* The fitted probe uses [the actual green drawing](../phase-probe-green.json)
+  with die 119124883287005. It has the same measured heights and trim
+  as the exported tuner part. Its live-fit witness differs from the offline
+  green master by up to 0.0384 nm at a site. The archived drawing keeps the
+  separate witness, fabrication error model and alignment receipt.
+* A service change selects the wheel pose, matching optical insert and
+  measured lens separation together. The nominal detent files represent
+  alternative builds. Only one corrector is installed at a time.
+
+### Preflight
+
+The 143 parts form one connected structure. The installed assembly spans
+105.75 × 66.00 × 50.45 mm in its local mounting frame. The polygonal
+jacket clears the swept rotating hardware by at least 0.6399 mm radially.
+The lowest point of the pod is 196 mm above the highest point of the
+deployed graspers, independent of carousel azimuth. The sample stop faces
+toward hull −X, at (−259.4, 619.0, 58.0) mm in the docked fixture.
+
+The checks follow the chief and marginal paths through all four prescribed
+lens surfaces, then check the physical throat, launch opening, coupon
+corners and all ten contact approaches against housing triangles. A full
+entrance-width cylinder run straight past the reducer incorrectly flagged
+the sled support. The check now follows the actual converging rays. The
+continuous T4 field calculation stays on the optical bench. The forward
+shutter still gates the illuminators. The camera flank, six-camera stock
+configuration and pod are captured in separate machine graphs.
+
+For a new kit, use the same workstation Python paths as the previous
+optical bench and include the drone-course worktree's engine_toy for the
+Fabricator and airframe. The local studio fixture also uses the existing
+ring, docking, cargo and clearance modules. Run
+`python -B -m drone_optical_pod OUTPUT_DIRECTORY`. It builds the flight
+card through the Fabricator. The stock configuration is the default
+`drone_studio.fixture()`. For the fitted configuration use
+`fixture(phase_pod=probe(1, drawing=GREEN_DRAWING))`.
+
+[Inspection results](../../../verification/drone-studio/pod/flight-kit/inspection.json) ·
+[Packaged machine graphs and photos](../../../verification/drone-studio/pod/phase-probe-kit.zip)
+
+This is a cold mechanical installation. The pod replaces the complete left
+ball assembly, including its old raster-controller tail. There is no powered
+wheel indexer, onboard laser drive harness or interface from the phase
+sensor and piezo to the flight electronics yet. Connect those and repeat
+the reference-flat measurement before interpreting any drone readings.
+The bench result does not establish flight alignment or a six-head room scan.
