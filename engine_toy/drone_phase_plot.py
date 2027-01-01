@@ -97,31 +97,41 @@ if __name__=="__main__":
     if (out/"spacing-trial.json").exists():
         spacing_plot(out)
 
-def phase_fit_plot(out):
+def phase_fit_plot(out, joint=None):
     """Compare the recorded before-foil complex fields at the same optical reference."""
     out = Path(out)
-    fit = json.loads((out/"flat-1-90.json").read_text())
+    ocular = json.loads((out/"flat-1-90.json").read_text())
+    fit = json.loads((out/f"train-{joint}.json").read_text()) if joint else ocular
+    if joint and any(ocular[k]!=fit[k] for k in ("target_phase_rad","gap_zy_m","pitch_m","face")):
+        raise ValueError("Both trials must use the same target and grid")
     if fit["goal"]!="flat" or fit["face"]!="front":
         raise ValueError("Use a flat-phase target at the entrance face")
     dark,ink,dim,accent,warm = "#09131e","#f2f8fb","#adc0cd","#78e4ca","#ffc27b"
-    fig = plt.figure(figsize=(12.8,7.25),facecolor=dark)
+    width = 15.5 if joint else 12.8
+    fig = plt.figure(figsize=(width,7.25),facecolor=dark)
     def label(x,y,s,c=ink,size=12,bold=False):
         fig.text(x,y,s,color=c,fontsize=size,va="center",weight="bold" if bold else "normal")
-    label(.045,.943,"DARK STUDIO    /    T4     •     532 nm                                      OCULAR     /     TWO-FACE FIT",accent,11,True)
+    mode = "REDUCER     /     FOUR FACES + SPACING" if joint else "OCULAR     /     TWO-FACE FIT"
+    label(.045,.943,"DARK STUDIO    /    T4     •     532 nm                                      "+mode,accent,11,True)
     label(.043,.872,"How flat is the wavefront at the foil?",size=24,bold=True)
-    files = ["coherent-120-0-42","flat-return-shift"]
+    trials = [("coherent-120-0-42","Stock",warm,ocular["before"]),
+              ("flat-return-shift","Ocular" if joint else "Fitted","#96baff" if joint else accent,ocular["after"])]
+    if joint:
+        trials.append((f"train-{joint}-shift","Joint",accent,fit["after"]))
     target = fit["target_phase_rad"]
     gap = fit["gap_m"]*1e6
-    line = fig.add_axes([.62,.365,.33,.365],facecolor=dark)
-    for i,(directory,name,colour) in enumerate(zip(files,("Stock","Fitted"),(warm,accent))):
+    line_x = .677 if joint else .62
+    line = fig.add_axes([line_x,.365,.95-line_x,.365],facecolor=dark)
+    for i,(directory,name,colour,stats) in enumerate(trials):
         with np.load(out/directory/"reducer.npz") as wave:
             v = wave["axis_m"]*1e6
             e = wave["front"]
         d = np.hypot(v[:,None],v[None,:])
         err = np.angle(e*np.exp(-1j*target))
-        rms = fit[("before","after")[i]]["phase_rms_rad"]
-        x = .045+i*.27
-        ax = fig.add_axes([x,.335,.245,.245*12.8/7.25],facecolor=dark)
+        rms = stats["phase_rms_rad"]
+        x = .045+i*(.198 if joint else .27)
+        size = .18 if joint else .245
+        ax = fig.add_axes([x,.335,size,size*width/7.25],facecolor=dark)
         label(x,.793,f"{name}    {1000*rms:.1f} mrad RMS",colour,12,True)
         step = (v[1]-v[0])*.5
         lo,hi = v[0]-step,v[-1]+step
@@ -135,7 +145,7 @@ def phase_fit_plot(out):
     bar.outline.set_visible(False)
     bar.ax.tick_params(colors=dim,labelsize=9)
     label(.177,.203,"Phase error from the same target (rad)",dim,10)
-    label(.62,.793,"Through the beam center",ink,12,True)
+    label(line_x,.793,"Through the beam center",ink,12,True)
     line.spines[:].set_visible(False)
     line.tick_params(colors=dim,labelsize=10)
     line.grid(alpha=.12)
@@ -144,8 +154,82 @@ def phase_fit_plot(out):
     line.set_ylim(low-.17*(high-low),high)
     line.set_xlabel("Transverse position (µm)",color=dim)
     line.set_ylabel("Phase error (rad)",color=dim)
-    line.legend(loc="lower center",frameon=False,labelcolor="linecolor",ncols=2)
+    line.legend(loc="lower center",frameon=False,labelcolor="linecolor",ncols=len(trials))
     label(.045,.123,f'Ø {gap:.0f} µm    /    {fit["samples"]:,} samples    /    {100*fit["after"]["relative_power"]:.2f}% of original power in the disk',accent,13,True)
-    label(.045,.063,"Simulation at the foil entrance. RMS uses the original intensity weights. Both maps use the same phase scale.",dim,10.5)
-    fig.savefig(out/"phase-fit.png",dpi=115)
+    label(.045,.063,"Simulation at the foil entrance. RMS uses the original intensity weights. All maps use the same phase scale.",dim,10.5)
+    fig.savefig(out/(f"train-{joint}-phase.png" if joint else "phase-fit.png"),dpi=115)
+    plt.close(fig)
+
+
+def relief_scale_plot(out):
+    """Size a relief at the target plane from the exported green fit, with no correction applied."""
+    from camera_designer.glass_catalog import glass
+    from diagram_fit import uniform_metrics,uniform_target
+    from diagram_tuner import optics
+    from drone_reducer import GREEN,pupil
+    out = Path(out)
+    trial = json.loads((out/"joint-flat-90.json").read_text())
+    fit = trial["fit"]
+    a,b = np.asarray(fit["gap_zy_m"])
+    diameter = fit["gap_m"]*1e6
+    if (fit["goal"]!="flat" or fit["face"]!="front" or fit["wavelength_m"]!=GREEN
+            or not np.array_equal(a,-b)):
+        raise ValueError("Use a centered green disk before the foil")
+    def measured(settings):
+        spec,lens,spacing = optics(settings)
+        _,fields = pupil(GREEN,spec,lens,spacing=spacing,n=2048,dx=.1875e-6)
+        u = fields["axis_m"]
+        keep = abs(u)<=fit["gap_m"]/2
+        return u[keep],fields["front"][np.ix_(keep,keep)]
+    axis,initial = measured(fit["original"])
+    new_axis,field = measured(trial["settings"])
+    if not np.array_equal(axis,new_axis):
+        raise ValueError("The two studies have different sampling grids")
+    disk = np.hypot(axis[None,:],axis[:,None])<=fit["gap_m"]/2
+    ref = initial[disk]
+    target = uniform_target(ref)
+    rms = uniform_metrics(field[disk],ref,target)["phase_rms_rad"]
+    phase = np.angle(field*np.exp(-1j*np.angle(target[np.argmax(abs(target))])))
+    coord = axis*1e6
+    n = float(glass("FUSED-SILICA").n(GREEN*1e6))
+    lam = GREEN*1e9
+    path = -phase*lam/(2*np.pi)
+    relief = path/(n-1.)
+    span = np.ptp(relief[disk])
+    dark,ink,dim,accent,warm = "#09131e","#f2f8fb","#adc0cd","#78e4ca","#ffc27b"
+    fig = plt.figure(figsize=(12.8,6.3),facecolor=dark)
+    def label(x,y,t,color=ink,size=12,bold=False):
+        fig.text(x,y,t,color=color,fontsize=size,va="center",weight="bold" if bold else "normal")
+    label(.044,.935,f"DARK STUDIO     /     T4     •     {lam:.0f} nm                                 CORRECTOR SIZING     /     Ø {diameter:g} µm",accent,11,True)
+    label(.042,.847,"How much glass would cancel these rings?",size=23,bold=True)
+    pitch = coord[1]-coord[0]
+    lim = max(abs(relief[disk]))
+    height = .505
+    width = height*6.3/12.8
+    left = fig.add_axes([.065,.237,width,height],facecolor=dark)
+    edge = coord[-1]+pitch/2
+    im = left.imshow(np.ma.masked_where(~disk,relief),origin="lower",extent=(-edge,edge,-edge,edge),
+                     vmin=-lim,vmax=lim,cmap="coolwarm",interpolation="nearest")
+    left.axis("off")
+    label(.068,.19,"Equivalent silica relief (nm)",dim,10.5)
+    bar = fig.colorbar(im,cax=fig.add_axes([.337,.258,.012,.46]))
+    bar.outline.set_visible(False)
+    bar.ax.tick_params(colors=dim,labelsize=9)
+    ax = fig.add_axes([.472,.317,.47,.408],facecolor=dark)
+    mid = np.argmin(abs(coord))
+    z = relief[mid:,mid]
+    u = coord[mid:]
+    ax.axhline(0,color=dim,alpha=.47,lw=.8)
+    ax.plot(u,z,color=accent,lw=1.9)
+    ax.fill_between(u,0,z,color=accent,alpha=.09)
+    ax.spines[:].set_visible(False)
+    ax.tick_params(colors=dim,labelsize=10)
+    ax.set_xlim(0,diameter/2)
+    ax.set_xlabel("Radius from the beam axis (µm)",color=dim)
+    ax.set_ylabel("Thickness change (nm)",color=dim)
+    ax.grid(alpha=.12)
+    label(.471,.187,f"{span:.1f} nm peak to valley    /    {rms*lam/(2*np.pi):.2f} nm RMS optical path error",warm,12,True)
+    label(.044,.100,f"Fused silica in air, n = {n:.5f} at {lam:.0f} nm. Normal incidence at the foil entrance. Positive values add optical path.",ink,10.5)
+    label(.044,.052,"Sizing estimate only. The substrate, standoff and return pass still need a wave solve. Height uses the original phase reference.",dim,10.5)
+    fig.savefig(out/"joint-relief-scale.png",dpi=110)
     plt.close(fig)

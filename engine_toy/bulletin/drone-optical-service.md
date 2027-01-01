@@ -119,3 +119,94 @@ For the local build use Spectral Analyzer `0b56c97` and a volume-march capable s
 On 1 January 2027 Turing `728d4831b` stopped in the hierarchy planner at an unresolved type for `_column`'s unsqueeze. Turing `15ae37d59`, the rack power WebAssembly revision, built the same SymPy system via `machine_law_wasm.compile_law_wasm` and its AbstractTensor lowering. The build produced 44,010 bytes of Wasm with SHA-256 `0ea9921ef1f9d592c0bcc756e187f754422d78b139e0836474bce4af485ce750`. A comparison against NumPy on 202 double-precision systems, including a pivot tie, gave maximum scaled component error 1.11 × 10⁻¹⁶. In this mode the browser executes the two-variable linear solve. The damped iteration, glass trace and T4 evaluations run at the workstation.
 
 In the live page the WebAssembly fit from stock returned exactly the same two curvature changes as the local run. The exported values agree at the stored precision. The working 90 µm trial uses the before-foil field. The diagram-only runtime does not model a powered lens-changing actuator.
+
+### Joint wavefront fit at the foil
+
+In **T4 rim**, select **Before foil**, **Uniform phase**, and **Four faces + spacing**.
+Use **Stock**, the 120 µm bore and the right-hand view. Set A and B to Y = 0 and
+Z = −45 and +45 µm. Press **Fit reducer**. The plot compares the original A–B
+diameter trace with the last accepted prescription. The numerical objective uses
+all 11,285 disk samples. Rejected steps leave the accepted trace in place.
+The receiver controls continue to show the installed glass until **Try fit on bench**.
+That action fits both physical lens bodies and applies the fractional spacing trim.
+**Selected lens** keeps the other singlet and spacing fixed.
+
+The full fit changes four signed curvatures and the separation together in each
+damped correction. It retains the center thicknesses, glass, clear diameters and
+conics. The stage accepts ±20 µm translation. All trials keep the same original
+complex reference and intensity weighting. A second run initialized with the
+earlier ocular fit reached 155.258 mrad. Starting from stock gave the lower
+residual in this experiment. This is a local solution at 532 nm.
+
+| Measurement | Stock | Ocular only | Four faces and spacing |
+|---|---:|---:|---:|
+| Phase RMS at 0.75 µm pitch, mrad | 168.006 | 160.640 | 154.653 |
+| Phase RMS at 0.375 µm pitch, 2048², mrad | 168.397 | 161.125 | 155.187 |
+| Phase RMS at 0.1875 µm pitch, 2048², mrad | 168.303 | 161.055 | 155.106 |
+| Peak absolute phase error at 0.75 µm pitch, mrad | 636.65 | 710.07 | 589.46 |
+| Original disk power retained | 100% | 99.731% | 99.681% |
+
+The native fit put the collector faces at −0.123743 and −137.375395 m⁻¹,
+the ocular faces at −5076.007085 and +332.058268 m⁻¹, and the separation at
+13,668.97846 µm. Both meshes passed the closed-volume check. The joint fit
+softened the central dip and reduced outer-zone error. Ring structure remains.
+Refitting the result on the 0.375 µm grid accepted no further step.
+
+At this spacing the 16,384-path reader trial used the same 2% source setting,
+10 µs exposure and four phase steps for each reading. It recovered 41.954 nm
+from a simulated 42 nm displacement, with 1,132 shared sites and zero clipped
+sites in either reading. The trial demonstrates reduced phase RMS in the pupil.
+It did not improve the displacement estimate over the earlier ocular trial.
+
+[Field comparison](../../../verification/drone-studio/micro/diagrams/train-stock-phase.png) · [Native prescription](../../../verification/drone-studio/micro/diagrams/train-stock.json) · [Grid checks](../../../verification/drone-studio/micro/diagrams/train-stock-refinement.json) · [Reader check](../../../verification/drone-studio/micro/diagrams/train-stock-return.json)
+
+#### Browser receipt
+
+With Spectral Analyzer commit `2e97864`, the same observer feeds accepted forms to
+the local and WebAssembly views. Building the train stage with Turing
+`15ae37d59` produced a 74,041-byte module. On 100 test systems the compiled
+corrections agreed with eager float64 AbstractTensor at stored precision.
+The browser run from stock took 107.0 s including 16.4 ms spent invoking 46
+linear solves. The designer accepted 19 changes. The workstation traced the
+glass, propagated T4 fields, assembled derivatives and checked proposals.
+The [applied browser export](../../../verification/drone-studio/micro/diagrams/joint-flat-90.json)
+contains the same four bends and trim as the native run, plus the original
+and final traces. The fitted trial stays on the diagram bench.
+
+### Manufacturing options for the next solve
+
+The joint fit leaves concentric errors. At the foil entrance the 0.1875 µm
+grid puts the first off-axis phase maximum at 4.125 µm radius. With the
+original reference held fixed, 155.106 mrad RMS at 532 nm corresponds to
+13.13 nm RMS optical path error. An air-to-silica relief directly in that plane
+would need about 204 nm peak to valley in the normal-incidence thin-element
+limit. The estimate uses the catalog value n = 1.46071. For a transmitted
+field with phase error φ, the equivalent local thickness change is
+−φ λ / [2π (n − 1)]. Adding a constant to make an etch nonnegative also adds
+common phase. Account for it in the interferometer.
+
+[Relief sizing from the T4 field](../../../verification/drone-studio/micro/diagrams/joint-relief-scale.png)
+can be regenerated with `drone_phase_plot.relief_scale_plot` using the applied
+export. This converts measured simulation error to length. No corrector
+has been installed or validated.
+
+| Candidate | Variables to expose | Physical constraints and evidence |
+|---|---|---|
+| Continuous etched relief | Smooth radial heights on a clear window, axial position, substrate and thickness | [Fraunhofer IOF](https://www.iof.fraunhofer.de/content/dam/iof/en/documents/pb/grayscale-lithography-fraunhofer-iof.pdf) describes ~1 µm grayscale features and etch transfer. Verify depth transfer on a coupon. The [annular exposure experiment](https://www.mdpi.com/2304-6732/10/9/1000) measured 18.8 µm ring width, too broad for this center. [Thermal probe lithography](https://heidelberg-instruments.com/core-technologies/grayscale-lithography/) offers finer resist control. Final glass errors require separate measurement. |
+| Glass pair | Separate catalog choice for collector and ocular, followed by a continuous geometry fit | Use each material's Sellmeier curve, measured loss and Fresnel interfaces. Compare fused silica, N-BK7, N-LAK22, N-LASF9 and N-SF11 across the installed lines within valid bands. Check [manufacturer data](https://media.schott.com/api/public/content/38cbbe876d324e03b1881d33f3d26635?v=723d67d6). A uniform material mostly changes optical power and dispersion. |
+| Ion-exchanged GRIN | Rod length and a measured radial index profile per process | [GRINTECH](https://www.grintech.de/en/technology/) reports Ag/Li exchange and diameters from 0.2 to 2 mm. The 0.28 mm ocular is in this range. A suitable length and gradient still need verification. The field must bend through the volume. |
+| Compositionally graded glass | Dopant concentration versus position, constrained by measured mixing and shrinkage | [LLNL](https://www.llnl.gov/article/46956/3d-printed-glass-enhances-optical-design-flexibility) printed titania-doped silica by varying the feed ratio. This establishes bulk gradient control. It does not establish 4 µm zones in this part. |
+| Mixed films and layer stacks | Silica/tantala fraction, layer order, thickness, radial coating profile | [Mixed oxide films](https://www.sciencedirect.com/science/article/pii/0040609094063567) offer composition-dependent optical properties. [Alluxa](https://alluxa.com/learning-center/predictive-modeling-of-transmitted-wavefront-error-in-high-performance-optical-coatings/) illustrates the coupled shift in phase and spectrum. Use complex transmission and reflection versus angle, wavelength and polarization, with measured deposition error and stress. |
+| Dielectric metasurface | Validated post or fin geometries, orientation and pitch | [Visible TiO₂ nanofins](https://pmc.ncbi.nlm.nih.gov/articles/PMC5035844/) include a 532 nm example. [Amplitude and phase control](https://pmc.ncbi.nlm.nih.gov/articles/PMC6804926/) depends on polarization. Supply electromagnetic or measured cell responses to the existing Jones operators. The current scalar propagation grid cannot resolve these cells. |
+
+**First experiment.** Place an actual clear carrier near the foil while keeping the
+120 µm bore clear. Use the existing Studio phase-slide connection between solids
+and T4. Measure a flat carrier first, then fit a smooth axisymmetric relief over
+that same carrier. Start with one scale factor for a manufacturable radial
+profile. Fit additional radial coefficients only when the simulated fabrication
+process can resolve them. Constrain slope, tool footprint, depth quantization,
+decenter and spacing. Propagate to the actual foil through the measured stand-off.
+Evaluate all five lines with one fixed physical surface, then repeat the powered
+return and displacement test. Preserve both field quadratures, throughput and
+reference-arm phase. Keep the renderer's enamel fringe approximation out of
+this coherent transmission calculation.

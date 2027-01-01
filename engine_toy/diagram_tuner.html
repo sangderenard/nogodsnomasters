@@ -42,7 +42,8 @@ a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 [hidden]{display:none!important}
 #tools{margin-top:9px;border-top:1px solid var(--line);padding:10px 0 0;font-size:13px}
 #tools .row{margin-bottom:7px}#tools button,#tools select{font-size:12px}
-#fitResult{white-space:pre-line;color:var(--amber);margin:5px 0}
+#fitPlot{display:block;width:100%;margin-top:7px;background:#0a0e13;border-radius:6px}
+#fitResult{scroll-margin-bottom:18px;white-space:pre-line;color:var(--amber);margin:5px 0}
 #tools input{min-width:82px;width:94px}#tools label{justify-content:flex-start}
 #layers{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 6px}
 #layers[hidden]{display:none}#layers button{font-size:12px;min-height:27px}
@@ -66,8 +67,8 @@ a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 <select id="lens" aria-label="Selected reducer lens"><option value="0">Collector</option><option value="1">Ocular</option></select></div>
 <small id="glass"></small>
 <div class="row" style="margin-top:6px"><label>Front <input type="number" id="curve0" step="any"></label><label>Rear <input type="number" id="curve1" step="any"></label><span>m⁻¹</span><button id="cut">Try faces</button><button id="reset">Stock</button></div>
-<div class="row"><select aria-label="Fit target" id="goal"><option value="flat">Uniform phase</option><option value="gap">Line confinement</option></select><button id="fit">Fit both faces</button><span id="fitHint"></span></div>
-<small id="backend"></small><div id="fitResult" role="status"></div><div class="row" id="proposal" hidden><button id="accept">Try fit on bench</button><button id="discard">Dismiss</button></div>
+<div class="row"><select aria-label="Fit target" id="goal"><option value="flat">Uniform phase</option><option value="gap">Line confinement</option></select><select id="scope" aria-label="Fit variables"><option value="train">Four faces + spacing</option><option value="single">Selected lens</option></select><button id="fit">Fit reducer</button><span id="fitHint"></span></div>
+<small id="backend"></small><svg id="fitPlot" role="img" aria-label="Original and accepted wave profiles" viewBox="0 0 480 125" hidden></svg><div id="fitResult" role="status"></div><div class="row" id="proposal" hidden><button id="accept">Try fit on bench</button><button id="discard">Dismiss</button></div>
 <small id="hint">In T4 rim, A–B sets the diameter for uniform phase or the allowed gap on a line. Both use the selected foil face.</small>
 </div></div>
 <aside>
@@ -81,7 +82,7 @@ a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 </section>
 <section><h2>Receiver optics</h2>
 <label>Black snoot <select id="bore"><option value="0">Open</option><option value="120">120 µm bore</option><option value="140">140 µm bore</option><option value="160">160 µm bore</option></select></label>
-<label>Lens trim, µm <input id="trim" type="number" min="-20" max="20" step="1"></label>
+<label>Lens trim, µm <input id="trim" type="number" min="-20" max="20" step="any"></label>
 <div class="pair">Lens separation <b id="spacing">—</b></div>
 <div class="pair">Past stop <b id="power">—</b></div><div class="pair">Outside bore at foil <b id="spill">—</b></div>
 <div class="pair">Exit path spread <b id="spread">—</b></div>
@@ -114,7 +115,7 @@ function updateGlass(){
  g.curvatures_per_m.forEach((c,j)=>$('curve'+j).value=+c.toPrecision(11))
 }
 function profileChanged(){
- fit=null;$('proposal').hidden=true;$('fitResult').textContent='';
+ fit=null;$('proposal').hidden=true;$('fitPlot').setAttribute('hidden','');$('fitResult').textContent='';
 }
 function selectGlass(i){
  $('hint').textContent='Select the foil face in T4 rim, then set the target with A and B.';
@@ -166,38 +167,79 @@ $('layers').onclick=e=>{if(e.target.dataset.layer){profileChanged();layer=e.targ
 $('phase').onchange=displayLayer;
 const readyFit=()=>viewReady&&s.field==='rim'&&['left','right'].includes(s.side);
 $('goal').onchange=()=>{profileChanged();paint()};
-let core=null,compiled=false;
+const cores={},available={};
+const fitSelection=()=>$('scope').value==='train'?'train':+$('lens').value;
+function backend(){
+ const wasm=available[$('scope').value];
+ $('backend').textContent='AbstractTensor.linalg.solve   ·   '+(wasm?'WebAssembly on this page':'local engine')+'   /   T4 on the light table';
+ $('fit').textContent=$('scope').value==='train'?'Fit reducer':'Fit both faces';
+}
+$('scope').onchange=()=>{profileChanged();backend()};
+function drawFit(p,flat){
+ if(!p)return;
+ const chart=$('fitPlot'),both=p.trace.concat(p.original);
+ const top=Math.max(1,Math.ceil(Math.max(...both.map(Math.abs)))),bottom=flat?-top:0;
+ const y=v=>12+86*(top-v)/(top-bottom);
+ const path=values=>values.map((v,i)=>(i?'L':'M')+(52+414*i/(values.length-1)).toFixed(2)+' '+y(v).toFixed(2)).join(' ');
+ const stroke=(values,color)=>'<path d="'+path(values)+'" stroke="'+color+'" stroke-width="1.7" fill="none"/>';
+ const label=(x,y,t,c='#9caab7')=>'<text x="'+x+'" y="'+y+'" fill="'+c+'" font-size="11">'+t+'</text>';
+ chart.innerHTML=[...new Set([top,0,bottom])].map(v=>label(6,y(v)+4,v)+'<path d="M52 '+y(v)+'h414" stroke="#343e49"/>').join('')+
+   stroke(p.original,'#a0adbb')+stroke(p.trace,'#75e3ca')+
+   label(51,117,flat?'A → B   ·   phase error, mrad':'Full line   ·   relative intensity')+
+   label(316,117,'Original')+label(385,117,'Accepted','#75e3ca');
+ chart.removeAttribute('hidden');
+}
+const faces=g=>g.curvatures_per_m.map(x=>x.toFixed(6)).join(' / ')+' m⁻¹';
+const matchFit=p=>equal(p.settings,s)&&equal(p.points,pts)&&p.lens===fitSelection()&&p.goal===$('goal').value&&p.face===(layer==='back'?'back':'front');
 async function runFit(params){
- if(!compiled)return post('solve',{...params,backend:'local'});
- if(!core){
+ const started=performance.now();
+ let solveMs=0;
+ const wasm=available[$('scope').value];
+ const train=params.lens==='train',stem=train?'diagram_train':'diagram_curvature';
+ if(wasm&&!cores[stem]){
   const {TuringWasmProgram}=await import('/stages/turing-wasm-shell.js');
-  core=await TuringWasmProgram.load('/stages/diagram_curvature.batch.wasm','/stages/diagram_curvature.batch.abi.json')
+  cores[stem]=await TuringWasmProgram.load('/stages/'+stem+'.batch.wasm','/stages/'+stem+'.batch.abi.json')
  }
- let j=await post('solve',{...params,backend:'wasm'}),n=0;
- while(j.system){
-  if(!equal(params.settings,s)||!equal(params.points,pts)||params.lens!==+$('lens').value||params.goal!==$('goal').value||params.face!==(layer==='back'?'back':'front'))throw Error('The target changed. Start the fit again.');
-  const x=core.invoke(j.system);
-  if(!Number.isFinite(x.front)||!Number.isFinite(x.back))throw Error('The compiled solve returned an invalid correction.');
-  $('fitResult').textContent='AbstractTensor · WebAssembly   /   correction '+(++n)+'   ·   tracing both faces…';
-  j=await post('correction',{settings:params.settings,ticket:j.ticket,correction:[x.front,x.back]})
+ let j=await post('solve',{...params,backend:wasm?'wasm':'interactive'}),n=0;
+ while(j.ticket){
+  if(!matchFit(params))throw Error('The target changed. Start the fit again.');
+  let correction;
+  if(wasm){
+   const start=performance.now();
+   const x=cores[stem].invoke(j.system);
+   solveMs+=performance.now()-start;
+   correction=train?[x.collector_in,x.collector_out,x.ocular_in,x.ocular_out,x.spacing]:[x.front,x.back];
+   if(!correction.every(Number.isFinite))throw Error('The compiled solve returned an invalid correction.');
+  }
+  const p=j.progress,flat=params.goal==='flat';
+  drawFit(p,flat);
+  const metric=flat?'Phase RMS  '+(1000*p.after.phase_rms_rad).toFixed(3)+' mrad':'Line spill  '+(100*p.after.line_spill).toFixed(4)+'%';
+  $('fitResult').textContent=(wasm?'WebAssembly':'Local engine')+'   ·   correction '+(++n)+'   /   '+p.iteration+' accepted   ·   tracing…\n'+metric+'   ·   Separation  '+(1e6*p.spacing_m).toFixed(4)+' µm';
+  if(n===1)$('fitResult').scrollIntoView({block:'end'});
+  j=await post('correction',{settings:params.settings,ticket:j.ticket,correction})
  }
+ const elapsed=((performance.now()-started)/1000).toFixed(1);
+ const timing=wasm?'WebAssembly  '+solveMs.toFixed(1)+' ms in linear solves':'Local engine';
+ j.summary=n+' corrections   ·   '+j.progress.iteration+' accepted   ·   '+elapsed+' s total   ·   '+timing;
  return j
 }
 $('fit').onclick=async()=>{
  if(!readyFit()||solving)return;
- solving=true;profileChanged();$('fit').disabled=true;$('fault').textContent='';$('fitResult').textContent='Fitting both surfaces to the complex field…';
+ solving=true;profileChanged();$('fit').disabled=true;$('fault').textContent='';$('fitResult').textContent='Measuring the reference field and surface derivatives…';
  try{
- const params={settings:f.settings,lens:+$('lens').value,points:pts.map(p=>p.slice()),goal:$('goal').value,face:layer==='back'?'back':'front'};
+ const params={settings:f.settings,lens:fitSelection(),points:pts.map(p=>p.slice()),goal:$('goal').value,face:layer==='back'?'back':'front'};
  const j=await runFit(params);
- if(!equal(params.settings,s)||!equal(params.points,pts)||params.lens!==+$('lens').value||params.goal!==$('goal').value||params.face!==(layer==='back'?'back':'front'))throw Error('Selection changed. Fit the current gap again.');
+ if(!matchFit(params))throw Error('Selection changed. Fit the current target again.');
  fit=j;const pc=v=>(100*v).toFixed(4)+'%',before=j.before,after=j.after;
- $('fitResult').textContent=j.goal==='flat'?
-  'Phase RMS  '+(1000*before.phase_rms_rad).toFixed(2)+' → '+(1000*after.phase_rms_rad).toFixed(2)+' mrad   ·   '+j.samples.toLocaleString()+' samples\nPower in disk  '+pc(after.relative_power)+' of original   ·   Past foil  '+pc(j.metrics.admitted)+'\nFront / rear  '+j.prescription.curvatures_per_m.map(x=>x.toFixed(6)).join(' / ')+' m⁻¹':
-  'Line spill  '+pc(before.line_spill)+' → '+pc(after.line_spill)+'   ·   Inside  '+pc(before.line_inside)+' → '+pc(after.line_inside)+'\nRMS phase change  '+(1000*after.phase_rms_rad).toFixed(3)+' mrad   ·   '+j.prescription.curvatures_per_m.map(x=>x.toFixed(6)).join(' / ')+' m⁻¹';
- $('proposal').hidden=false;
+ drawFit(j.progress,j.goal==='flat');
+ const details=j.lens==='train'?'Collector  '+faces(j.prescription[0])+'\nOcular  '+faces(j.prescription[1])+'\nSeparation  '+(1e6*j.spacing_m).toFixed(5)+' µm':'Front / rear  '+faces(j.prescription);
+ $('fitResult').textContent=(j.goal==='flat'?
+  'Phase RMS  '+(1000*before.phase_rms_rad).toFixed(3)+' → '+(1000*after.phase_rms_rad).toFixed(3)+' mrad   ·   '+j.samples.toLocaleString()+' samples\nPower in disk  '+pc(after.relative_power)+' of original   ·   Past foil  '+pc(j.metrics.admitted):
+  'Line spill  '+pc(before.line_spill)+' → '+pc(after.line_spill)+'   ·   Inside  '+pc(before.line_inside)+' → '+pc(after.line_inside)+'\nRMS phase change  '+(1000*after.phase_rms_rad).toFixed(3)+' mrad')+'\n'+details+'\n'+j.summary;
+ $('proposal').hidden=false;$('proposal').scrollIntoView({block:'nearest'});
  }catch(e){profileChanged();msg(e)}finally{solving=false;$('fit').disabled=!readyFit()}
 };
-$('accept').onclick=()=>{if(!fit||!equal(fit.original,s))return msg('Fit the current optical settings again.');s.bend=fit.bend.slice();$('proposal').hidden=true;apply()};
+$('accept').onclick=()=>{if(!fit||!equal(fit.original,s))return msg('Fit the current optical settings again.');s.bend=fit.bend.slice();if(fit.lens==='train')s.trim=fit.trim_um;$('proposal').hidden=true;apply()};
 $('discard').onclick=profileChanged;
 function choose(id,val){for(const b of $(id).querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.v===val)}
 function labels(){for(const key of ['history','light','parts'])$(key+'Val').textContent=key==='history'?s[key]+' bursts':s[key].toFixed(1)+'×'}
@@ -268,7 +310,7 @@ function draw(frame){
  $('plane').textContent=f.settings.side.toUpperCase()+'    ·    → '+right+'    ↑ '+up;
  $('scale').textContent=dist(f.span_m)+' square   ·   '+(f.pitch_m*1e6).toFixed(3)+' µm/px';
  $('live').textContent='532 nm   ·   '+f.live_bursts+' bursts   ·   '+(f.seconds*1000).toFixed(0)+' ms';
- $('power').textContent=(100*f.admitted).toFixed(2)+'%';$('spill').textContent=(100*f.outside_stop).toFixed(2)+'%';$('spacing').textContent=f.spacing_um.toFixed(1)+' µm';
+ $('power').textContent=(100*f.admitted).toFixed(2)+'%';$('spill').textContent=(100*f.outside_stop).toFixed(2)+'%';$('spacing').textContent=f.spacing_um.toFixed(5)+' µm';
  $('zoneinfo').textContent=f.zones.length?'Rim calibration   ·   '+f.zones.length+' T4 regions   ·   '+f.zones.reduce((n,z)=>n+z.exit_records,0).toLocaleString()+' wave exits':'';
  paint()
 }
@@ -278,7 +320,7 @@ function refresh(j){
  if(j.frame)draw(j.frame);
  paused=j.paused;$('hold').textContent=paused?'Resume':'Hold';$('status').textContent='●  '+(paused?'Held':j.status);
  const ready=viewReady=!!f&&equal(s,f.settings)&&!j.error;
- compiled=j.compiled;$('backend').textContent='AbstractTensor.linalg.solve   ·   '+(compiled?'WebAssembly on this page':'local engine')+'   /   T4 on the light table';
+ if(!solving){available.single=j.compiled;available.train=j.compiled_train;backend()}
  $('fit').disabled=!readyFit()||solving;
  $('fitHint').textContent=readyFit()?($('goal').value==='flat'?'Ø ':'Gap ')+dist(norm(sub(pts[1],pts[0]).slice(1)))+(layer==='back'?' · after foil':' · before foil'):'Use T4 rim • right or left';
  for(const id of ['picker','cut','curve0','curve1'])$(id).disabled=!ready||s.field==='wheel';

@@ -16,6 +16,7 @@ from camera_designer.light_bake_picture import drawn,exposures,glass_triangles
 from camera_designer.light_window import LightWindow, LiveLight, jpeg
 from drone_phase_photo import setup,WHEEL_HEAD,UM
 from drone_reducer import Reducer,GREEN,pupil
+from diagram_fit import TRAVEL_UM
 
 FIELDS = {
     "train": ([-9000,0,0],19200),
@@ -35,9 +36,11 @@ def checked(raw):
         raise ValueError("Choose a known view and field")
     if row["bore"] not in (0,120,140,160) or type(row["bore"]) is not int:
         raise ValueError("Choose an available snoot")
-    for key,lo,hi,whole in (("trim",-20,20,True),("history",1,160,True),
+    for key,lo,hi,whole in (("trim",-TRAVEL_UM,TRAVEL_UM,False),("history",1,160,True),
                             ("light",0,30,False),("parts",0,12,False)):
         row[key] = server._number(row[key],key,lo,hi,whole)
+    if float(row["trim"]).is_integer():
+        row["trim"] = int(row["trim"])
     if not isinstance(row["bend"],list) or len(row["bend"])!=4:
         raise ValueError("Supply both curvature changes for each singlet")
     row["bend"] = [server._number(x,"curvature change",-1.e5,1.e5) for x in row["bend"]]
@@ -85,6 +88,16 @@ def fitted(disk,s):
         parts=bake.meta["notes"].get("parts",[]),section=bake.meta["notes"].get("section",[]))
 
 
+def system_columns(matrix,rhs):
+    """Upper triangle and RHS in the machine-law stage's input order."""
+    keys = "abcde" if len(rhs)==5 else "ab"
+    if matrix.shape!=(len(keys),len(keys)) or rhs.shape!=(len(keys),):
+        raise ValueError("Expected a two-face or complete train system")
+    values = {a+b:float(matrix[i,j]) for i,a in enumerate(keys) for j,b in enumerate(keys) if j>=i}
+    values.update({"r"+k:float(x) for k,x in zip(keys,rhs)})
+    return values
+
+
 class Tuner:
     """The page only requests settings and reads the latest complete frame."""
     def __init__(self,disk):
@@ -115,7 +128,7 @@ class Tuner:
         self.calibration = cal
 
     def _inspect(self,order):
-        from diagram_fit import solve,wave_picture
+        from diagram_fit import solve,tensor_solve,wave_picture
         with self.lock:
             if not self.latest or self.latest["settings"]!=self.wanted or checked(order.get("settings"))!=self.wanted:
                 raise ValueError("Wait for the requested view to finish fitting")
@@ -138,8 +151,10 @@ class Tuner:
             raise ValueError("A fit is already in progress")
         try:
             if order["op"]=="solve":
-                which = server._number(order.get("lens"),"lens",0,1,True)
-                web = order.get("backend")=="wasm"
+                which = order.get("lens")
+                if which!="train":
+                    which = server._number(which,"lens",0,1,True)
+                web = order.get("backend") in ("wasm","interactive")
                 trial = solve(*optics(s),which,order.get("points"),FIELDS["rim"][1]*UM,
                               goal=order.get("goal"),face=order.get("face"),web=web)
                 if not web:
@@ -149,16 +164,18 @@ class Tuner:
                         self.proposal = dict(trial,original=s,backend="AbstractTensor")
                         return self.proposal
                 steps,meta = trial
-                meta["backend"] = "AbstractTensor WebAssembly"
-                self.fit_state = (s,steps,meta)
+                meta["backend"] = ("AbstractTensor WebAssembly" if order["backend"]=="wasm"
+                                   else "AbstractTensor")
                 delta = None
             else:
                 if not self.fit_state or order.get("ticket")!=self.ticket or self.fit_state[0]!=s:
                     raise ValueError("The fit changed. Start it again")
-                _,steps,meta = self.fit_state
-                delta = np.asarray(order.get("correction"),float)
-                if delta.shape!=(2,) or not np.isfinite(delta).all():
-                    raise ValueError("Expected two finite corrections from the lens solver")
+                _,steps,meta,system = self.fit_state
+                delta = (tensor_solve(*system) if meta["backend"]=="AbstractTensor" else
+                         np.asarray(order.get("correction"),float))
+                size = 5 if meta["lens"]=="train" else 2
+                if delta.shape!=(size,) or not np.isfinite(delta).all():
+                    raise ValueError(f"Expected {size} finite corrections from the lens solver")
             self.fit_state = None
             try:
                 matrix,rhs = steps.send(delta)
@@ -169,9 +186,11 @@ class Tuner:
                     self.proposal = dict(finished.value,**meta,original=s)
                     return self.proposal
             self.ticket += 1
-            self.fit_state = (s,steps,meta)
-            return dict(ticket=self.ticket,system=dict(aa=matrix[0,0],ab=matrix[0,1],bb=matrix[1,1],
-                                                        ra=rhs[0],rb=rhs[1]))
+            self.fit_state = (s,steps,meta,(matrix,rhs))
+            reply = dict(ticket=self.ticket,progress=meta["progress"])
+            if meta["backend"]=="AbstractTensor WebAssembly":
+                reply["system"] = system_columns(matrix,rhs)
+            return reply
         finally:
             self.solve_lock.release()
 
@@ -194,9 +213,11 @@ class Tuner:
             self.lease = time.monotonic()+8
             self.lock.notify()
             latest = self.latest
+            def installed(stem):
+                return all((self.disk/"stages"/name).is_file() for name in
+                           (stem+".batch.wasm",stem+".batch.abi.json","turing-wasm-shell.js"))
             return dict(status=self.status,paused=self.paused,error=self.error,settings=self.wanted,
-                        compiled=all((self.disk/"stages"/name).is_file() for name in
-                            ("diagram_curvature.batch.wasm","diagram_curvature.batch.abi.json","turing-wasm-shell.js")),
+                        compiled=installed("diagram_curvature"),compiled_train=installed("diagram_train"),
                         frame=latest if latest and order.get("after")!=latest["serial"] else None)
 
     def _export(self,order):
@@ -210,9 +231,12 @@ class Tuner:
             geometry=self.geometry,calibration=self.calibration,
             calipers=dict(points_m=points.tolist(),delta_m=delta.tolist(),distance_m=float(np.linalg.norm(delta)),
                           projected_delta_m=field_view(row["settings"]).local(delta)[[0,2]].tolist()))
-        if (self.proposal and row["settings"]["bend"]==self.proposal["bend"]
-                and all(row["settings"][k]==self.proposal["original"][k] for k in ("trim","bore"))):
-            profile["fit"] = self.proposal
+        fit = self.proposal
+        if fit:
+            travel = fit["trim_um"] if fit["lens"]=="train" else fit["original"]["trim"]
+            if (row["settings"]["bend"]==fit["bend"] and row["settings"]["trim"]==travel
+                    and row["settings"]["bore"]==fit["original"]["bore"]):
+                profile["fit"] = fit
         return profile
 
     def _produce(self):

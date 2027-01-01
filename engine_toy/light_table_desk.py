@@ -189,6 +189,8 @@ def serve(disk, port, *, tuner=None):
                 return
             assets = {"/stages/diagram_curvature.batch.wasm":"application/wasm",
                       "/stages/diagram_curvature.batch.abi.json":"application/json",
+                      "/stages/diagram_train.batch.wasm":"application/wasm",
+                      "/stages/diagram_train.batch.abi.json":"application/json",
                       "/stages/turing-wasm-shell.js":"text/javascript"}
             if self.path in assets:
                 product = Path(disk)/self.path[1:]

@@ -1,4 +1,4 @@
-"""A two-face fit at the entrance to the launch foil, retaining the common optical phase."""
+"""Fit one singlet or the full reducer at the foil, retaining the common optical phase."""
 from dataclasses import replace
 import base64
 from io import BytesIO
@@ -9,6 +9,9 @@ from camera_designer.beam_diagram import lane_colours
 from camera_designer.light_bake_picture import srgb
 from camera_designer.lens_design import damped_fit,fit_systems
 from drone_reducer import GREEN,DESIGN_N,pupil
+from drone_interferometer import UM
+
+TRAVEL_UM = 20
 
 
 def sample(fields,name,zy):
@@ -51,15 +54,19 @@ def tensor_solve(matrix,rhs):
     return np.asarray(x.tolist(),np.float64).reshape(rhs.shape)
 
 
-def solve(spec,lens,spacing,which,points,span,*,iterations=8,log=None,web=False,goal="gap",face="front"):
+def solve(spec,lens,spacing,which,points,span,*,iterations=None,log=None,web=False,goal="gap",face="front",
+          seed=None,n=512,dx=.75e-6):
     """A and B delimit the kept segment of a scan through the front face.
     Measure from one edge of the displayed square to the other at the wave pitch.
     Keep both complex quadratures inside the gap. Suppress both outside it.
     """
     if goal not in ("gap","flat") or face not in ("front","back"):
         raise ValueError("Select a line gap or flat phase and a foil face")
-    if which not in (0,1):
-        raise ValueError("Select one of the two reducer lenses")
+    if which not in (0,1,"train"):
+        raise ValueError("Select a singlet or the entire reducer")
+    train = which=="train"
+    if iterations is None:
+        iterations = 24 if train else 8
     points = np.asarray(points,float)
     if points.shape!=(2,3) or not np.isfinite(points).all():
         raise ValueError("Select two finite caliper positions")
@@ -68,7 +75,7 @@ def solve(spec,lens,spacing,which,points,span,*,iterations=8,log=None,web=False,
     if not length or np.abs((a,b)).max()>span/2:
         raise ValueError("Set two distinct ends inside the foil square")
     direction = (b-a)/length
-    info,fields = pupil(GREEN,spec,lens,spacing=spacing)
+    info,fields = pupil(GREEN,spec,lens,spacing=spacing,n=n,dx=dx)
     step = fields["dx"]
     ticks = np.arange(-np.ceil(span*1.5/step),np.ceil(span*1.5/step)+1)*step
     xy = (a+b)/2+ticks[:,None]*direction
@@ -98,25 +105,63 @@ def solve(spec,lens,spacing,which,points,span,*,iterations=8,log=None,web=False,
         def metrics(values):
             return compare(values,ref,inside)
     initial = metrics(ref)
-    selected = slice(2*which,2*which+2)
-    start = np.asarray(lens.bend[selected],float)
-    # Size the numerical perturbation for ~1/100 wave of OPL at the clear edge.
-    radius = lens.glass()[which]["diameter_m"]/2
-    h = 2*GREEN/(100*(DESIGN_N-1)*radius**2)
+    nominal = lens.spacing(GREEN)
+    trim_um = (spacing-nominal)/UM
+    # Signed curvature changes in 1/m. Use micrometres for the actuator coordinate.
+    # Size every derivative for ~1/100 wave of OPL at the clear edge.
+    radii = np.array([g["diameter_m"]/2 for g in lens.glass()])
+    h = 2*GREEN/(100*(DESIGN_N-1)*radii**2)
+    if train:
+        selected = slice(0,4)
+        start = np.array([*lens.bend,trim_um],float)
+        cosine = lens.focal_m/np.hypot(lens.focal_m,radii[0])
+        increments = np.r_[h.repeat(2),GREEN/(100*(1-cosine)*UM)]
+    else:
+        selected = slice(2*which,2*which+2)
+        start = np.asarray(lens.bend[selected],float)
+        increments = np.full(2,h[which])
+    if seed is not None:
+        # An alternative starting prescription must not redefine the target field.
+        start = np.asarray(seed,float)
+        if not train or start.shape!=(5,) or not np.isfinite(start).all():
+            raise ValueError("Expected four curvature changes and a spacing trim in micrometres")
+    if web:
+        # A diameter trace is a diagnostic. The objective still sees the full disk.
+        trace_zy = np.linspace(a,b,161) if goal=="flat" else xy[on]
+        def profile(planes):
+            values = sample(planes,face,trace_zy)
+            if goal=="flat":
+                return (1000*np.angle(values*np.exp(-1j*meta["target_phase_rad"]))).tolist()
+            return (abs(values)**2/np.max(abs(ref)**2)).tolist()
+        def accepted(i,form):
+            meta["progress"] = dict(iteration=i,after=form["after"],spacing_m=form["spacing_m"],
+                                    trace=form["trace"],original=original_trace)
     def merit(x):
+        if not np.isfinite(x).all():
+            return None,None
         bend = list(lens.bend)
-        bend[selected] = x.tolist()
+        bend[selected] = x[:4].tolist()
+        travel = float(x[4]) if train else trim_um
+        if train and abs(travel)>TRAVEL_UM:
+            return None,None
+        separation = nominal+travel*UM if train else spacing
         design = replace(lens,bend=tuple(bend))
         try:
-            reading,planes = (info,fields) if design==lens else pupil(GREEN,spec,design,spacing=spacing)
+            reading,planes = ((info,fields) if design==lens and separation==spacing else
+                              pupil(GREEN,spec,design,spacing=separation,n=n,dx=dx))
             line = observe(planes)
             stats = metrics(line)
         except (ValueError,FloatingPointError,ZeroDivisionError):
             return None,None
         residual = (line-target)/np.linalg.norm(ref)
-        return np.r_[residual.real,residual.imag],dict(bend=bend,after=stats,metrics=reading,
-            prescription=design.glass()[which])
-    args = (start,merit,lambda x,j:h)
+        glass = design.glass()
+        result = dict(bend=bend,after=stats,metrics=reading,
+            trim_um=travel,spacing_m=separation,prescription=glass if train else glass[which])
+        if web:
+            result["trace"] = profile(planes)
+        return np.r_[residual.real,residual.imag],result
+    args = (start,merit,lambda x,j:increments[j] if not train or j!=4 or x[j]+increments[j]<=TRAVEL_UM
+            else -increments[j])
     options = dict(iterations=iterations,log=log,key="foil")
     meta = dict(before=initial,lens=which,gap_m=float(length),gap_zy_m=[a.tolist(),b.tolist()],
                 plane_x_m=-spec.input_at+(spec.foil if face=="back" else 0.),
@@ -126,7 +171,8 @@ def solve(spec,lens,spacing,which,points,span,*,iterations=8,log=None,web=False,
     if goal=="flat":
         meta["target_phase_rad"] = float(np.angle(target[np.argmax(abs(target))]))
     if web:
-        return fit_systems(*args,**options),meta
+        original_trace = profile(fields)
+        return fit_systems(*args,accepted=accepted,**options),meta
     return dict(damped_fit(*args,solve=tensor_solve,**options),**meta)
 
 

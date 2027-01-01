@@ -77,3 +77,36 @@ def test_foil_views_are_registered_and_conjugate_positions_agree():
     chief = fields["exit"][axis,axis]
     assert chief/abs(chief)==pytest.approx(optical_phase(C_LIGHT/GREEN,info["chief_exit_opl_m"]))
     assert fields["source_plane_x_m"]==info["source_plane_x_m"]
+
+
+def test_joint_fit_reports_only_accepted_forms_and_moves_real_spacing():
+    from diagram_tuner import system_columns
+    spec,lens,spacing = optics(checked(dict(bore=120)))
+    steps,meta = solve(spec,lens,spacing,"train",[[0.,0.,-45*UM],[0.,0.,45*UM]],240*UM,
+                       iterations=1,goal="flat",web=True)
+    matrix,rhs = next(steps)
+    assert matrix.shape==(5,5)
+    assert list(system_columns(matrix,rhs))=="aa ab ac ad ae bb bc bd be cc cd ce dd de ee ra rb rc rd re".split()
+    assert meta["progress"]["iteration"]==0
+    assert meta["progress"]["trace"]==meta["progress"]["original"]
+    original = meta["progress"]
+    matrix,rhs = steps.send(np.array([0.,0.,0.,0.,21.]))
+    assert meta["progress"] is original
+    with pytest.raises(StopIteration) as result:
+        for _ in range(8):
+            matrix,rhs = steps.send(tensor_solve(matrix,rhs))
+    fit = result.value.value
+    assert fit["after"]["loss"]<meta["before"]["loss"] and all(fit["bend"])
+    assert meta["progress"]["iteration"]==1
+    assert meta["progress"]["trace"]!=meta["progress"]["original"]
+    assert meta["progress"]["after"]==fit["after"]
+    assert 0<abs(fit["trim_um"])<=20
+    assert not fit["trim_um"].is_integer()
+    _,physical,gap = optics(checked(dict(bend=fit["bend"],trim=fit["trim_um"])))
+    assert gap==fit["spacing_m"]
+    assert physical.glass()==fit["prescription"]
+    for stock,new in zip(lens.glass(),physical.glass()):
+        assert stock["center_thickness_m"]==new["center_thickness_m"]
+    json.dumps(meta,allow_nan=False)
+    with pytest.raises(ValueError):
+        checked(dict(trim=-20.001))
