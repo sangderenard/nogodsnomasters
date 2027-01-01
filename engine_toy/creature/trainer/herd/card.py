@@ -8,6 +8,7 @@ from reverse import Program, reverse
 import pickle, src.common.tensors.abstraction as ab
 from src.compiler.llvm_training_runtime import compile_native_graph_forward
 from src.compiler.ssa_llvm_backend import prepare_artifact_execution
+from src.compiler.work_contract import PRESETS, scoped_work_contract
 from src.common.tensors.accelerator_backends.ssa_backend import SSATensorOperations as O
 which, learns = sys.argv[1], "back" in sys.argv or sys.argv[1] in ("loss", "swing"); file = which+("_back" if "back" in sys.argv else ""); routed(); r = np.random.default_rng(3)
 SHOW, POSED = ("show_on", "show_q", "show_torque"), ("show_q", "show_turn", "show_high", "show_torque"); SEEN = "q", "hips", "turn", "v", "torque", "contact_n"; FELT = (*SEEN, "gates", "quick", "slow", "stride", "shift"); OWN = (*SEEN, "target", "drift", "away", "going", "then")
@@ -48,7 +49,7 @@ class Body:
         out = {**k, "q": q, "hips": np.array(d.skeleton.heads[0])+[0, drop*tall, 0], "turn": dynamics.axis_rotation(np.array([0., 0., 1.]), tip) if tip else np.eye(3), "v": .3*tall**.5*r.normal(size=6+n)*np.r_[np.ones(6), has], "torque": .3*peak*r.uniform(-1, 1, n)*has, "contact_n": weight*(lambda z: z/z.sum())(r.uniform(.2, 1., POINTS)*(c["role"]+.02*(real-c["role"]) if case == "standing" else real)),       # standing is on its feet, or half the control law sleeps through the test; the rest touch lightly, for a point that carries nothing is on the edge of touching and has no slope
               
                "hidden": .3*r.normal(size=(n+1, MEMORY))*np.r_[1., has][:, None], "gates": r.uniform(.1, .9, LAYERS+1), "quick": few(.3), "slow": few(.3), "goal": np.eye(len(GOALS))[1], "motion": np.eye(len(IDENTITIES))[r.integers(len(IDENTITIES))], "glass": np.array([1., .2*tall, 1.6*tall, 0., -1.]), "fresh": np.zeros(1), "say": .4*r.normal(size=(n+1, SAYS)),
-               "effort": few(.1)*peak, "tight": .35*c["stiffness"], "damped": .3*c["damping"], "target": np.clip(q+few(.03), lo, hi), "hist": row, "felt": ears_, "counts": {"loss": np.array([.3, .4, .5, .6, .5, .7, .5, .1, .9, .1, .5]), "swing": np.array([.6, .7])}.get(which), "show_on": np.ones(1), "show_q": few(.2), "show_turn": np.eye(3), "show_high": np.ones(1), "show_torque": few(.3)*peak,
+               "effort": few(.1)*peak, "tight": .35*c["stiffness"], "damped": .3*c["damping"], "target": np.clip(q+few(.03), lo+edge, hi-edge)*has, "hist": row, "felt": ears_, "counts": {"loss": np.array([.3, .4, .5, .6, .5, .7, .5, .1, .9, .1, .5]), "swing": np.array([.6, .7])}.get(which), "show_on": np.ones(1), "show_q": few(.2), "show_turn": np.eye(3), "show_high": np.ones(1), "show_torque": few(.3)*peak,
                "away": few(.03), "going": few(.1), "then": few(.05), "torque_still": few(.1)*peak, "had": np.ones(1), **w}
         return {a: np.asarray(out[a], float) for a in TAKES}
     def say(self, g): return {a: np.atleast_1d(np.asarray(v)) for a, v in law_(self.xp, {a: plain_(v) for a, v in g.items()}, self.cp, self.plan, self.d.sample/2, lambda a: np.linalg.inv(np.asarray(a)).view(Plain)).items()}
@@ -58,7 +59,9 @@ if __name__ == "__main__":
     where = pathlib.Path("chips")/file; tells = [] if "back" in sys.argv else list(SAYS_)
     if "again" in sys.argv: k = pickle.load(open(where/"chip.pickle", "rb")); artifact, ids, outs = k["artifact"], k["ids"], k["outs"]; seeds = {a: 0 for a in SEEDED if a != "loss"}                                       # only held to its text again
     else:
-        with prog.activate(), ab.AbstractTensor.use_backend("ssa"):
+        # A chip with a gradient is written down in the repository's own operations, whatever contract compiles it: each of those has a reverse. TURING_WORK_CONTRACT=eigen then
+        # has Eigen multiply the matrices, while its whole broadcasting operations, which have no reverse, are not made.
+        with scoped_work_contract(PRESETS["develop"] if learns else None), prog.activate(), ab.AbstractTensor.use_backend("ssa"):
             ops = chip_ops(lambda n: cb["identity"], cb["counted"]); out = law_(ops, b, cb, chip_plan(cb, Route), cb["dt"], ops.inverse); ahead = len(prog.block.instrs); seeds = {a: O.input(prog, out[a].shape) for a in SEEDED if a != "loss"}
             back = dict(zip(WRT, reverse(prog, {**b, **cb}, [(out[a], out[a].ones_like() if a == "loss" else seeds[a]) for a in SEEDED], [b[a] for a in WRT]))) if learns else {}
         t = time.time(); where.mkdir(parents=True, exist_ok=True); says = [*tells, *("d_"+a for a in back)]; print(file, "instructions", ahead, len(prog.block.instrs), flush=True)
