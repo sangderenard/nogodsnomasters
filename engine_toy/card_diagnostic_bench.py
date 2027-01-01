@@ -337,6 +337,17 @@ def placements(output, *, live_cabling=False):
     )
 
 
+def disassembly_table():
+    """An empty service surface beside the instrument bench."""
+    from house_program import utility_workbench
+
+    table = utility_workbench()
+    table.identity = "disassembly-table"
+    table.label = "Disassembly table"
+    table.note = "Open surface for inspecting inventory workpieces."
+    return Placement(table.identity, table, (-2.15, 0., 0.))
+
+
 THRUSTER_STAND_HEIGHT = .055
 
 

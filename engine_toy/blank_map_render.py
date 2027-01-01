@@ -97,12 +97,15 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     workshop = fabricator_placements() if fabricator_play_set else ()
     placed.extend(workshop)
     portable_probes = {}
+    service_table = None
     if card_diagnostic_bench:
-        from card_diagnostic_bench import bnc_stock, cable_jackets, placements as diagnostic_placements, probes, wire_factory_placements
+        from card_diagnostic_bench import (bnc_stock, cable_jackets, disassembly_table,
+                                           placements as diagnostic_placements, probes, wire_factory_placements)
 
         bench = diagnostic_placements(folder / "front-panel", live_cabling=diagnostic_bench_table is not None)
-        placed.extend(bench)
-        workshop += bench[:1]
+        service_table = disassembly_table()
+        placed.extend((*bench, service_table))
+        workshop += (*bench[:1], service_table)
         tools = [*probes()]
         if diagnostic_bench_table is not None:
             rack, outlet, crimper = wire_factory_placements()
@@ -295,6 +298,12 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         data["unbound_panel_controls"] = missing_bindings
     records = developer_records + control_records(data["faceplates"])
     records.extend(workshop_collision(graph, workshop))
+    if service_table is not None:
+        top = next(node for node in graph["nodes"]
+                   if node["identity"] == f"{service_table.name}/utility-bench.top")
+        x, y, z = top["reference_position"]
+        mount_y = y + top["body_half_extent_m"][1]
+        records.append(f"inventory_workbench {x:.9g} {mount_y:.9g} {z:.9g}")
     if diagnostic_bench_table is not None:
         from card_diagnostic_bench import FABRICATOR, instrument_records, scope_screen
 
