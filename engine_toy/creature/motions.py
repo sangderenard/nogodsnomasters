@@ -16,7 +16,7 @@ A hold on a tool or a pistol is a motion of the arms alone (`OVER`). It is laid 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -51,6 +51,7 @@ class Measures:
     stands: float           # the pelvis above the ground, as the file has it standing
     foot_at: tuple          # a foot beside and before the pelvis, standing so
     hand_at: tuple
+    crouched: bool = False  # it stands on two legs, but bent, as a bird does
 
 
 @dataclass
@@ -104,6 +105,8 @@ BEARS = {False: .62, True: .70}
 
 
 def _walk(phase, m, pace=1.):
+    if m.crouched:
+        return _strut(phase, m, pace)
     beat, lasts, stride = (FOUR if m.four else TWO), BEARS[m.four], _stride(m)*pace
     at = {k: _carried(phase, b, lasts, stride, (.16 if m.four else .10)*(m.stands if m.four else m.leg)) for k, b in beat.items()}
     bob = .018*m.leg*math.cos(4*math.pi*(phase-.06))
@@ -124,8 +127,18 @@ def _walk(phase, m, pace=1.):
                    {s: (.3*side, -.2, -1.) for s, side in SIDES}, knees, sole, {s: .3 for s, _ in SIDES})
 
 
+def _strut(phase, m, pace):
+    """A bird's walk: from the height and over the feet it stands with, the knees never straight. Its wings are asked nothing."""
+    at = {s: _carried(phase, TWO["foot."+s], BEARS[False], _stride(m)*pace, .16*m.stands) for s, _ in SIDES}
+    sway = math.sin(2*math.pi*(phase+.05))
+    return Regions((.02*m.leg*sway, .96*m.stands-.005*m.leg*math.cos(4*math.pi*(phase-.06)), 0.), (0., -3.*sway, 1.5*sway), (0., 3.*sway, 0.), (0., 0., 0.),
+                   feet={s: (side*m.foot_at[0], at[s][1], m.foot_at[1]+at[s][0]) for s, side in SIDES}, knees={s: (.05*side, 0., 1.) for s, side in SIDES})
+
+
 def _stride(m):
     """m a cycle. A person's step is about six tenths of the leg at the pace they choose. An animal's limbs reach as far as they can from the height it stands at."""
+    if m.crouched:
+        return min(1.15*m.leg, 1.6*math.sqrt(max((.94*m.leg)**2-(.96*m.stands-m.hip_up)**2, (.12*m.leg)**2))/BEARS[False])
     if not m.four:
         return 1.20*m.leg
     spare = min(math.sqrt(max((.94*limb)**2-(.96*m.stands)**2-max(out-wide, 0.)**2, (.12*limb)**2))
@@ -319,6 +332,14 @@ class Rig:
         for side, _ in SIDES:
             for part in ("hand", "fore", "arm", "foot", "shin", "thigh"):
                 self.bone[f"{part}.{side}"] = self._find(part, "."+side)
+        stands = {row[0] for row in getattr(getattr(s, "parts", None), "feet", ())}
+        for end in ("hand.L", "hand.R", "foot.L", "foot.R"):        # a horse stands on what comes after its hand
+            for i in sorted(stands):
+                j = i
+                while j not in (-1, self.bone[end]):
+                    j = s.parent[j]
+                if j >= 0:
+                    self.bone[end] = i
         self.tip = {}
         contacts = getattr(getattr(s, "parts", None), "contacts", None)
         for side, _ in SIDES:
@@ -326,20 +347,26 @@ class Rig:
             self.tip["hand."+side] = .5*(s.tails[hand]-s.heads[hand])
             under = None if contacts is None else contacts[1][np.asarray(contacts[0]) == foot]
             self.tip["foot."+side] = (under.mean(0) if under is not None and len(under) else np.array([*s.heads[foot][[0]], s.floor, s.heads[foot][2]]))-s.heads[foot]
-        stands = {row[0] for row in getattr(getattr(s, "parts", None), "feet", ())}
         four = self.bone["hand.L"] in stands
         if four:
             for side, _ in SIDES:
                 hand = self.bone["hand."+side]
                 self.tip["hand."+side] = contacts[1][np.asarray(contacts[0]) == hand].mean(0)-s.heads[hand]
         at = lambda k: s.heads[self.bone[k]]
-        length = lambda *ks, tip: sum(np.linalg.norm(at(b)-at(a)) for a, b in zip(ks, ks[1:]))+np.linalg.norm(self.tip[tip])
+        def length(top, end):
+            out, i = np.linalg.norm(self.tip[end]), self.bone[end]
+            while i != self.bone[top]:
+                out, i = out+np.linalg.norm(s.heads[i]-s.heads[s.parent[i]]), s.parent[i]
+            return float(out)
         mid = .5*(at("arm.L")+at("arm.R"))
-        self.measures = Measures(leg=length("thigh.L", "shin.L", "foot.L", tip="foot.L"), arm=length("arm.L", "fore.L", "hand.L", tip="hand.L"),
+        self.measures = Measures(leg=length("thigh.L", "foot.L"), arm=length("arm.L", "hand.L"),
                                  hips=abs(at("thigh.L")[0]), shoulders=abs(at("arm.L")[0]),
                                  trunk=float(mid[2]-at("pelvis")[2] if four else mid[1]-at("pelvis")[1]), neck=float(np.linalg.norm(at("head")-mid)),
                                  four=four, hip_up=float(at("pelvis")[1]-at("thigh.L")[1]), eyes=float(at("head")[1]-mid[1])+.085*(at("head")[1]-s.floor)/1.52,
                                  stands=float(at("pelvis")[1]-s.floor), foot_at=self._beside("foot.L"), hand_at=self._beside("hand.L"))
+        m = self.measures
+        if stands and not four and m.stands < .9*(m.leg+m.hip_up):
+            self.measures = replace(m, crouched=True)
 
     def _beside(self, end):
         x, _, z = self.s.heads[self.bone[end]]+self.tip[end]-self.s.heads[self.bone["pelvis"]]
