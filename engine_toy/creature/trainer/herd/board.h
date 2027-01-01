@@ -24,7 +24,12 @@
 #include <thread>
 #include <vector>
 using Row = std::vector<double>; using Law = void (*)(void**, void*);
+#ifdef HERD_IN_A_HOST                                                                          // a library must not end the program it is in
+#include <stdexcept>
+[[noreturn]] inline void stop(const std::string& why) { throw std::runtime_error(why); }
+#else
 [[noreturn]] inline void stop(const std::string& why) { std::fprintf(stderr, "%s\n", why.c_str()); std::exit(1); }
+#endif
 
 struct Chip { std::string name; Law run = nullptr; std::vector<size_t> sizes, places; size_t room = 0;      // `places`, `room`: where on a bench its own numbers go (board.py)
     std::map<std::string, int> at;
@@ -55,7 +60,7 @@ struct Board {
         std::ifstream raw(folder+"board.bin", std::ios::binary | std::ios::ate), in(folder+"board.txt"); if (!raw || !in) stop("no board.bin and board.txt in "+folder);
         numbers.resize(size_t(raw.tellg())/8); raw.seekg(0); raw.read(reinterpret_cast<char*>(numbers.data()), std::streamsize(numbers.size()*8)); std::string w; size_t k, z;
         auto chip = [&](Chip& c) { std::string file; in >> w >> w >> c.name >> file >> k; c.sizes.resize(k); for (auto& s : c.sizes) in >> s; in >> c.room; c.places.resize(c.sizes.size()); for (auto& s : c.places) in >> s; if (apart) { c.room = 0; for (size_t i = 0; i < c.sizes.size(); i++) { c.places[i] = c.room; c.room += (c.sizes[i]+7)/8*8; } } in >> k; while (k--) { in >> w >> z; c.at[w] = int(z); }
-            HMODULE lib = LoadLibraryA(file.c_str()); if (!lib) stop("cannot load "+file); c.run = reinterpret_cast<Law>(GetProcAddress(lib, c.name.c_str())); if (!c.run) stop("no "+c.name+" in "+file); };
+            if (file.find(':') == std::string::npos) file = folder+file; HMODULE lib = LoadLibraryA(file.c_str()); if (!lib) stop("cannot load "+file); c.run = reinterpret_cast<Law>(GetProcAddress(lib, c.name.c_str())); if (!c.run) stop("no "+c.name+" in "+file); };
         auto place = [&](const double*& p) { size_t x; in >> x; p = &numbers[x]; };
         in >> w >> k; for (size_t i = 0; i < k; i++) { in >> w >> z; weights.push_back({w, z}); many += z; } in >> z; first.assign(&numbers[z], &numbers[z]+many);
         in >> w >> k; wants.resize(k); for (auto& s : wants) in >> s; in >> w >> k; identities.resize(k); for (auto& s : identities) in >> s;

@@ -1,0 +1,32 @@
+// One whole try as a law, for a Nodus law worker (nodus/include/law_worker.h): run from its first tick to its last, judged, and walked back to its first. It keeps
+// nothing between two calls: whoever orders it sends the weights, and is sent the gradient. Each thread of the worker has a player of its own, so it may run on several.
+// Everything here is board.h's and school.h's, as the window runs it. board.bin, board.txt and the chips lie beside this library.
+//   in   weights[W]   ask[6]: animal, goal, seed, whether `bed` is one, the most ticks (0: the whole action), the most one tick may hand back (0: no cap)   bed[S]: how a fall of this animal ended
+//   out  gradient[W], no longer than 10   told[TOLD]   last[S]: the state at the end   film[FRAMES][n+12]: joints, hips, turn
+#define HERD_IN_A_HOST
+#include "school.h"
+#include <memory>
+#include "try_law.h"
+static std::string beside() { HMODULE me{}; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&beside), &me); char at[MAX_PATH*4]{}; GetModuleFileNameA(me, at, sizeof at); std::string s = at; return s.substr(0, s.find_last_of("\\/")+1); }
+static const Board& board() { static const Board b(beside()); return b; }
+struct Room { School school; Player player; Room() : school(board(), 0), player(board()) {} };
+static thread_local std::unique_ptr<Room> room; static thread_local uint32_t failed = 0;
+extern "C" __declspec(dllexport) void turing_validation_error_reset() { failed = 0; }
+extern "C" __declspec(dllexport) uint32_t turing_validation_error_take() { return std::exchange(failed, 0u); }
+// weights, a state's numbers, a frame's numbers, animals: what the shapes above are made of
+extern "C" __declspec(dllexport) int32_t creature_try_sizes(uint64_t* out) { try { const Board& b = board(); out[0] = b.many; out[1] = b.at.back(); out[2] = b.n+12; out[3] = b.animals.size(); return 1; } catch (const std::exception& e) { std::fprintf(stderr, "[creature try] %s\n", e.what()); return 0; } }
+extern "C" __declspec(dllexport) void creature_try(void** buffers, int32_t*) {
+    const double *w = static_cast<double*>(buffers[0]), *ask = static_cast<double*>(buffers[1]), *bed = static_cast<double*>(buffers[2]); double *grad = static_cast<double*>(buffers[3]), *told = static_cast<double*>(buffers[4]), *last = static_cast<double*>(buffers[5]), *film = static_cast<double*>(buffers[6]);
+    try {
+        if (!room) room = std::make_unique<Room>(); School& s = room->school; Player& p = room->player; const Board& b = board(); const size_t who = size_t(ask[0]), wide = b.n+12; const int goal = int(ask[1]);
+        if (!(ask[0] >= 0. && who < b.animals.size() && goal >= 0 && goal < SKILLS && ask[2] >= 0.)) stop("no such animal or goal");
+        std::fill_n(grad, b.many, 0.); std::fill_n(told, TOLD, 0.); std::fill_n(last, b.at.back(), 0.); std::fill_n(film, FRAMES*wide, 0.);
+        s.dice.seed(uint64_t(ask[2])); s.lying[who].clear(); if (ask[3] > .5) s.lying[who].push_back(Row(bed, bed+b.at.back()));
+        Lesson l = s.lesson(who, Skill(goal), p); if (ask[4] >= 1. && double(l.ticks) > ask[4]) { l.begins *= ask[4]/double(l.ticks); l.ticks = size_t(ask[4]); } p.learn(w); const Told o = p.go(l); Row g(b.many, 0.); double largest = 0., length = 0.;
+        bool sound = o.sound; if (sound) { largest = p.walk_back(l, g, ask[5]); for (double x : g) length += x*x; length = std::sqrt(length); sound = std::isfinite(largest) && std::isfinite(length); }
+        if (sound) { const double c = std::min(1., 10./(length+1e-30)); for (size_t i = 0; i < b.many; i++) grad[i] = g[i]*c; }
+        if (o.sound) { const size_t many = std::min(FRAMES, l.ticks+1); for (size_t f = 0; f < many; f++) { const Row& r = p.pool[f*l.ticks/(many-1)]; double* to = film+f*wide; std::copy_n(&r[b.at[Q]], b.n, to); std::copy_n(&r[b.at[HIPS]], 3, to+b.n); std::copy_n(&r[b.at[TURN]], 9, to+b.n+3); }
+            std::copy(p.pool.back().begin(), p.pool.back().end(), last); told[T_FRAMES] = double(many); }
+        told[T_LEARNED] = sound; told[T_RAN] = o.sound; told[T_LOSS] = o.loss; told[T_MARK] = School::mark(Skill(goal), o); told[T_FAR] = o.far; told[T_UP] = o.up; told[T_HIGH] = o.high; told[T_HURT] = o.hurt; told[T_LARGEST] = std::isfinite(largest) ? largest : 0.; told[T_LENGTH] = std::isfinite(length) ? length : 0.; told[T_HELD] = p.held; told[T_TICKS] = double(l.ticks); told[T_SECONDS] = double(l.ticks)*b.animals[who].dt; told[T_IDENTITY] = l.identity;
+        for (size_t i = 0; i < o.lacks.size() && T_LACKS+i < TOLD; i++) told[T_LACKS+i] = o.lacks[i];
+    } catch (const std::exception& e) { std::fprintf(stderr, "[creature try] %s\n", e.what()); failed = 1; } }

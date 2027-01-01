@@ -66,3 +66,7 @@ The window shows each try from its first moment, over again as far as it has com
 **On Nodus.** `nodus_rows.py` writes each chip as a Nodus row tool product (`nodus-products/<chip>`: the library as it was baked, its buffer description and the receipt Nodus adopts it by),
 and runs each through that description alone, held bit for bit to the chip. Nothing is compiled again. The network (`mind`), its reverse, the loss and Adam are the four sockets of the
 NN machine (`engine_toy/learning_rack.py`, `SLOTS`). No machine is laid in a level yet.
+
+`try_law.cpp` is one whole try as a law for Nodus's law worker (`nodus.law.worker`): the weights, an animal, a goal and a seed go in; the gradient, what it was worth, how it ended and a film of it
+come out. It keeps nothing between calls, so several run at once. `try_check.exe <folder> [ticks]` holds it bit for bit to the window's own classes and writes its record for the worker's settings.
+Another network is another such library beside its own board, under another program number.
