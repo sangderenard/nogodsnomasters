@@ -11,7 +11,7 @@ which is another Nodus instance.
 | Files | `portal_scenes.write(folder)`: every look and its traveller as `.glb`, with clips | |
 | Seen in a level | `portal_gallery.py`: the six looks, frozen in use | |
 | A tube you ride, a door you cross, in a level | | all of it |
-| A crossing between instances | | all of it, below |
+| A crossing between instances | the door's switch, its law, and the cables over a link; tried between two small instances | in a level, below |
 | The hub: a round room with a door for each running service | `hub_level.py`: the room, its ring of doors, its machine | a pool to come in by |
 | Play on more than one instance | a window goes to another service on this PC by itself | several at once; a service on another PC |
 
@@ -51,7 +51,20 @@ and they are plain records, so they can cross a link as any cable does (`nodus_h
 A door is one table in the first level, between the avatar's machine and both walkers. It sends each order to the level the body is in
 and passes on that level's receipts and observations. A crossing is two orders of the kind `place` (`WalkOperation`, 7): the seat in the other
 level is put at its spawn point, and the body left behind is put out of sight. Nothing is planted or built while somebody walks.
-If the link closes, the door puts the body back before itself. Carrying the whole table as a kit is for a body whose pilot should go too.
+If the link closes, the door puts the body back before itself.
+
+| Part | Where |
+|---|---|
+| The switch: a seat's three cables, to the walker of the level its body is in | Nodus row `seat_door` (`house/seat_door.h`). It asks the far walker for a place first, and lets go here on its yes; a refusal or a dead link leaves the body where it is |
+| Who has walked through | `portal_door.py`, a law compiled by Turing: through the opening, from the front, off the cord |
+| A walker puts a seat's body down | the order `place`, which it used to refuse a seat |
+| Records over a link | `nodus_headless_cross_records`, and the host's `--cross-records ID:BYTES:out\|in:PLACE` |
+| In a level's scene | `map_portal_door`, with "door" as a board for `map_chip_cable`; in the other level `map_visitor_seat "OCCUPANT"` |
+
+Tried: `nodus/tests/seat_door_link_test.cpp`, two instances in one process with a web socket link. Every order is walked once and every receipt comes
+back once. Not tried yet: in a level, with a body that is drawn.
+
+Carrying the whole table as a kit is for a body whose pilot should go too.
 
 What does not cross, and why the door must say so:
 

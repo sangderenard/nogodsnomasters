@@ -28,6 +28,7 @@ import avatar_cord
 import dungeon
 import dungeon_foes
 import holodeck_double
+import portal_door
 
 from hot_light_rows import write_row_request
 
@@ -704,7 +705,7 @@ LAWS = {   # name: (source, {input: shape}, {output: shape})
         {"closed_next": (N + 1, 1), "tripped_next": (N + 1, 1), "heat_next": (N + 1, 1), "branch_v": (N, 1), "room_a": ONE, "leg_volts": ONE,
          **{f"{b}_on": ONE for b in BREAKERS}}),
     "holodeck_double": holodeck_double.LAW, "holodeck_lead": holodeck_double.LEAD_LAW, "dungeon_piece": dungeon.LAW, "dungeon_foes": dungeon_foes.FOES_LAW, "dungeon_sprite": dungeon_foes.SPRITE_LAW,
-    **avatar_cord.LAWS, **avatar_battery.LAWS,
+    **avatar_cord.LAWS, **avatar_battery.LAWS, **portal_door.LAWS,
     **display_panel_law.batch(N),
 }
 
