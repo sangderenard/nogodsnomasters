@@ -4,7 +4,8 @@ Dog, horse, hen, person, theropod, frog, lizard, elephant, bear, hare, and the c
 data. Its joints are laid in 66 slots, its parts in 27, its points of touch in 40 (`kin.py`, `shared.py`), which is no more than the largest of them needs by itself.
 Which joint hangs on which is a matrix the chips are given, so the tree of any of them goes through the same ones. The physics is
 `creature/law.py`'s own text. `card.py` holds each chip to every body in its own order and size, and every gradient to differences.
-A round is a few animals drawn at random, side by side on threads, all teaching the same weights.
+Many tries run at once, one to a thread, each of the next goal and the next animal, and the weights are stepped by each try's own gradient the moment it has been walked
+back. A try is walked back with the weights it was run with; the step is made on the weights as they are by then, which other tries have moved a little meanwhile.
 
 **A tick is three chips in a row**, each with a reverse of its own, all AbstractTensor text baked by Turing (`card.py`):
 
@@ -43,11 +44,11 @@ ground able to be pushed on. `sheet.py` draws them.
 No good evidence was found for how a horse, dog, hen, theropod, elephant, bear, lizard or hare should fall, so those have no falling example and find their own way.
 The cartoons stand like people and get the person's motions, but no forward roll: their heads are too big.
 
-**Goals**, a round each in turn: mirror neurons (any example, with its forces), falling, lying down, getting up, walking.
+**Goals**, a try each in turn: mirror neurons (any example, with its forces), falling, lying down, getting up, walking.
 
 **How a try is learned from.** Every tick of it is kept, then walked back from its last to its first through the body, the solver with its half second of memories, and the network with its memory and sight. A mirror neuron try is the
 whole example from beginning to end, or a walk once round; lying down, getting up and a fall with an example last as long as their examples do. What one tick hands the one
-before it is capped at 30 in the speeds' measure, and one try at 10, so where the cap is met the gradient is not the exact one. The window and `train.exe` say on how much of a round that was.
+before it is capped at 30 in the speeds' measure, and one try at 10, so where the cap is met the gradient is not the exact one. The window and `train.exe` say on how much of the ticks that was.
 
 **What it wants** (`WANTS` in `cards.py`): what `arena.h` has, the two counterweight wants and the step that goes as planned among them, with getting low, getting ahead, effort, the example and the open layers.
 
@@ -56,3 +57,8 @@ before it is capped at 30 in the speeds' measure, and one try at 10, so where th
 A saved brain outlives added tokens: `carry.py <old board.txt> <old brain> <new brain>` keeps every row it had.
 
     sh herd/bake.sh; sh herd/build.sh; build/herd/herd_shell.exe
+
+**Room.** A chip gives every number it works out a place of its own, 472 MB for `move_back`. `board.py` reads off the chip's parts which numbers are still wanted when, and lets the others share: 20 MB.
+`check.exe Dog 24 same` runs a try and its walk back both ways, with the shared room fouled before every chip, and holds them together bit for bit.
+
+The window shows each try from its first moment, over again as far as it has come, and what it was worth when it is done.

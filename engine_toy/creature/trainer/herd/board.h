@@ -26,19 +26,20 @@
 using Row = std::vector<double>; using Law = void (*)(void**, void*);
 [[noreturn]] inline void stop(const std::string& why) { std::fprintf(stderr, "%s\n", why.c_str()); std::exit(1); }
 
-struct Chip { std::string name; Law run = nullptr; std::vector<size_t> sizes; std::map<std::string, int> at;
+struct Chip { std::string name; Law run = nullptr; std::vector<size_t> sizes, places; size_t room = 0;      // `places`, `room`: where on a bench its own numbers go (board.py)
+    std::map<std::string, int> at;
     int slot(const std::string& n) const { auto i = at.find(n); if (i == at.end()) stop(name+" has no "+n); return i->second; } bool has(const std::string& n) const { return at.count(n); } };
 // Room for what a chip works out on its way. Every chip of a thread uses the same bench, so what one says is to be taken before the next one runs.
 struct Bench { Row mem; double* at = nullptr; size_t room = 0;
-    static size_t wants(const Chip& c) { std::vector<bool> in(c.sizes.size()); for (auto& [n, s] : c.at) if (n[0] != '=') in[size_t(s)] = true; size_t all = 0; for (size_t i = 0; i < in.size(); i++) if (!in[i]) all += (c.sizes[i]+7)/8*8; return all; }
+    static size_t wants(const Chip& c) { return c.room; }
     void fit(const Chip& c) { room = std::max(room, wants(c)); } void lay() { mem.assign(room+8, 0.); at = reinterpret_cast<double*>((reinterpret_cast<uintptr_t>(mem.data())+63)/64*64); } };
 // A thread's own numbers for one chip.
 struct Seat { const Chip* c; Row mem; std::vector<void*> table; Bench own;
-    explicit Seat(const Chip& chip, Bench* bench = nullptr) : c(&chip) { if (!bench) { own.fit(chip); own.lay(); bench = &own; } std::vector<bool> in(chip.sizes.size()); for (auto& [n, s] : chip.at) if (n[0] != '=') in[size_t(s)] = true; size_t all = 8; for (size_t i = 0; i < in.size(); i++) if (in[i]) all += (chip.sizes[i]+7)/8*8;
-        mem.assign(all, 0.); auto* p = reinterpret_cast<double*>((reinterpret_cast<uintptr_t>(mem.data())+63)/64*64); double* q = bench->at; for (size_t i = 0; i < in.size(); i++) { double*& from = in[i] ? p : q; table.push_back(from); from += (chip.sizes[i]+7)/8*8; } }
+    explicit Seat(const Chip& chip, Bench* bench = nullptr) : c(&chip) { if (!bench) { own.fit(chip); own.lay(); bench = &own; } else on = bench; std::vector<bool> in(chip.sizes.size()); for (auto& [n, s] : chip.at) if (n[0] != '=') in[size_t(s)] = true; size_t all = 8; for (size_t i = 0; i < in.size(); i++) if (in[i]) all += (chip.sizes[i]+7)/8*8;
+        mem.assign(all, 0.); auto* p = reinterpret_cast<double*>((reinterpret_cast<uintptr_t>(mem.data())+63)/64*64); for (size_t i = 0; i < in.size(); i++) if (in[i]) { table.push_back(p); p += (chip.sizes[i]+7)/8*8; } else table.push_back(bench->at+chip.places[i]); }
     void wear(const std::vector<std::pair<int, size_t>>& its, const Row& numbers) { for (auto& [s, from] : its) std::copy_n(&numbers[from], c->sizes[size_t(s)], static_cast<double*>(table[size_t(s)])); }      // another body: its own constants
     Seat(const Seat&) = delete; Seat(Seat&&) = default;
-    double* operator()(const std::string& n) { return static_cast<double*>(table[size_t(c->slot(n))]); } void run() { c->run(table.data(), nullptr); }
+    double* operator()(const std::string& n) { return static_cast<double*>(table[size_t(c->slot(n))]); } static inline bool foul = false; Bench* on = nullptr; void run() { if (foul && on) std::fill(on->mem.begin(), on->mem.end(), std::nan(""));  c->run(table.data(), nullptr); }
     void put(const std::string& n, const double* from) { auto i = c->at.find(n); if (i != c->at.end()) std::copy_n(from, c->sizes[size_t(i->second)], static_cast<double*>(table[size_t(i->second)])); }      // a chip has no place for what it does not use
     void add(const std::string& n, double* to) { const double* d = (*this)(n); for (size_t i = 0, z = c->sizes[size_t(c->slot(n))]; i < z; i++) to[i] += d[i]; } };
 
@@ -50,10 +51,10 @@ enum Which { MIND, WILL, MOVE, LOSS, SWING, POSE, MIND_BACK, WILL_BACK, MOVE_BAC
 struct Animal { std::string name; double dt, tall, weight, stands; const double *keeps, *hips, *peak, *points; size_t many, stride; const double* faces; size_t corners, bones; const double *last, *local; double high; std::vector<std::pair<int, size_t>> own[CHIPS]; std::vector<Motion> motions; };
 struct Board {
     Row numbers, first; std::vector<std::string> wants, identities; std::vector<std::pair<std::string, size_t>> weights; Chip adam, chips[CHIPS]; std::vector<Animal> animals; size_t many = 0, n = 0, p = 0; std::vector<std::string> part; std::vector<size_t> at; size_t PARTS = 0;      // `n` joints and `p` points of touch, as many for every body
-    explicit Board(const std::string& folder = "") {
+    explicit Board(const std::string& folder = "", bool apart = false) {      // `apart`: a place of its own for every number, to hold the sharing against
         std::ifstream raw(folder+"board.bin", std::ios::binary | std::ios::ate), in(folder+"board.txt"); if (!raw || !in) stop("no board.bin and board.txt in "+folder);
         numbers.resize(size_t(raw.tellg())/8); raw.seekg(0); raw.read(reinterpret_cast<char*>(numbers.data()), std::streamsize(numbers.size()*8)); std::string w; size_t k, z;
-        auto chip = [&](Chip& c) { std::string file; in >> w >> w >> c.name >> file >> k; c.sizes.resize(k); for (auto& s : c.sizes) in >> s; in >> k; while (k--) { in >> w >> z; c.at[w] = int(z); }
+        auto chip = [&](Chip& c) { std::string file; in >> w >> w >> c.name >> file >> k; c.sizes.resize(k); for (auto& s : c.sizes) in >> s; in >> c.room; c.places.resize(c.sizes.size()); for (auto& s : c.places) in >> s; if (apart) { c.room = 0; for (size_t i = 0; i < c.sizes.size(); i++) { c.places[i] = c.room; c.room += (c.sizes[i]+7)/8*8; } } in >> k; while (k--) { in >> w >> z; c.at[w] = int(z); }
             HMODULE lib = LoadLibraryA(file.c_str()); if (!lib) stop("cannot load "+file); c.run = reinterpret_cast<Law>(GetProcAddress(lib, c.name.c_str())); if (!c.run) stop("no "+c.name+" in "+file); };
         auto place = [&](const double*& p) { size_t x; in >> x; p = &numbers[x]; };
         in >> w >> k; for (size_t i = 0; i < k; i++) { in >> w >> z; weights.push_back({w, z}); many += z; } in >> z; first.assign(&numbers[z], &numbers[z]+many);
@@ -75,12 +76,13 @@ struct Told { double loss = 0.; Row lacks; double far = 0., up = 0., high = 0., 
 
 struct Player {
     const Board& b; const Animal* body = nullptr; Bench bench; std::vector<Seat> seats; std::vector<Row> pool, say, shows, rows, heard, away; std::vector<char> asked; std::vector<Push> hit; size_t size, drift, pull, stride, shift, flying = 0; double held = 0.;      // `held`: the share of the last walk back's ticks at which the gradient was capped
-    const std::atomic<bool>* halt = nullptr; size_t row, ear, back_rows, back_ears;
+    const std::atomic<bool>* halt = nullptr; std::atomic<long>* did = nullptr; std::function<void(size_t)> seen;      // `seen`: told of every moment as it comes, the first included
+    size_t row, ear, back_rows, back_ears;
     explicit Player(const Board& board) : b(board), size(b.at.back()), drift(b.of("drift")), pull(b.of("pull")), stride(b.of("stride")), shift(b.of("shift")) {
         for (int k = 0; k < CHIPS; k++) if (k != POSE) bench.fit(b.chips[k]); bench.lay(); seats.reserve(CHIPS); for (int k = 0; k < CHIPS; k++) seats.emplace_back(b.chips[k], &bench);
         const Chip& w = b.chips[WILL]; auto z = [&](const char* n) { return w.sizes[size_t(w.slot(n))]; }; row = z("=row"); ear = z("=heard"); back_rows = z("hist")/row; back_ears = z("felt")/ear; }
     // as many threads as the memory that is free has room for, 3 GB of it left alone
-    static int room(const Board& b, int most) { size_t one = 0, own = 0; for (int k = 0; k < CHIPS; k++) if (k != POSE) { size_t all = 0; for (size_t z : b.chips[k].sizes) all += z; one = std::max(one, Bench::wants(b.chips[k])); own += all-std::min(all, Bench::wants(b.chips[k])); }
+    static int room(const Board& b, int most) { size_t one = 0, own = 0; for (int k = 0; k < CHIPS; k++) if (k != POSE) { one = std::max(one, Bench::wants(b.chips[k])); std::vector<bool> in(b.chips[k].sizes.size()); for (auto& [n, s] : b.chips[k].at) if (n[0] != '=') in[size_t(s)] = true; for (size_t i = 0; i < in.size(); i++) if (in[i]) own += b.chips[k].sizes[i]; }
         MEMORYSTATUSEX m{}; m.dwLength = sizeof m; GlobalMemoryStatusEx(&m); const double free = double(m.ullAvailPhys)-3e9, each = 8.*double(one+own)+1e8; return std::clamp(int(free/each), 1, most); }
     Seat& on(int k) { return seats[size_t(k)]; }
     void be(const Animal& a) { if (body == &a) return; body = &a; for (int k = 0; k < CHIPS; k++) on(k).wear(a.own[k], b.numbers); }
@@ -110,12 +112,13 @@ struct Player {
         Told out; out.lacks.assign(l.counts.size(), 0.); pool.assign(l.ticks+1, {}); say.assign(l.ticks, {}); rows.assign((l.ticks+1)/2, {}); heard = rows; shows.clear(); pool[0] = l.from.empty() ? stand() : l.from; hit = l.pushes; Row motion(b.identities.size(), 0.); motion[size_t(l.identity)] = 1.; for (int k : {MIND, MIND_BACK}) on(k).put("motion", motion.data());
         if (l.shown) { if (l.held) shows.assign(l.ticks+1, shown(*l.shown, l.phase)); else for (size_t t = 0; t <= l.ticks; t++) shows.push_back(shown(*l.shown, l.phase+double(t)*body->dt/l.shown->seconds)); }
         const double was = pool[0][b.at[HIPS]+2]; flying = 0;
-        for (size_t t = 0; t < l.ticks; t++) { if (halt && *halt) { out.sound = false; return out; } for (auto& p : hit) if (p.tick == t) { pool[t][b.at[V]] += p.x; pool[t][b.at[V]+2] += p.z; }
+        if (seen) seen(0);
+        for (size_t t = 0; t < l.ticks; t++) { if (halt && *halt) { out.sound = false; return out; } if (did) *did += 2; for (auto& p : hit) if (p.tick == t) { pool[t][b.at[V]] += p.x; pool[t][b.at[V]+2] += p.z; }
             pool[t+1] = pool[t]; Row& s = pool[t+1]; auto take = [&](Seat& c, size_t k, const std::string& n) { std::copy_n(c(n), b.size(k), &s[b.at[k]]); };
             { Seat& c = on(MIND); to_mind(c, l, t); c.run(); say[t].assign(c("=say"), c("=say")+(b.n+1)*(c.c->sizes[size_t(c.c->slot("=say"))]/(b.n+1))); take(c, GATES, "=gates_after"); take(c, HIDDEN, "=hidden_after"); }
             if (t % 2 == 0) { Seat& c = on(WILL); to_will(c, t); c.run(); for (size_t k : {EFFORT, TIGHT, DAMPED, TARGET}) take(c, k, "="+b.part[k]); for (size_t k = KEPT; k < b.PARTS; k++) take(c, k, "="+b.part[k]+"_after"); rows[t/2].assign(c("=row"), c("=row")+row); heard[t/2].assign(c("=heard"), c("=heard")+ear); }
             { Seat& c = on(MOVE); to_move(c, t); c.run(); for (size_t k = Q; k < GATES; k++) take(c, k, "="+b.part[k]+"_after"); }
-            if (!std::isfinite(s[b.at[HIPS]+1]) || std::fabs(s[b.at[HIPS]+1]) > 50*body->tall) { out.sound = false; out.loss = 1e3; return out; } flying += flies(s); }
+            if (!std::isfinite(s[b.at[HIPS]+1]) || std::fabs(s[b.at[HIPS]+1]) > 50*body->tall) { out.sound = false; out.loss = 1e3; return out; } flying += flies(s); if (seen) seen(t+1); }
         // all of it is there to be judged now
         std::fill_n(on(LOSS)("g_quick_after"), b.n, 0.); std::fill_n(on(LOSS)("g_slow_after"), b.n, 0.); std::fill_n(on(SWING)("g_away_after"), b.n, 0.); std::fill_n(on(SWING)("g_going_after"), b.n, 0.); away.assign(l.ticks/LOOK+1, Row(2*b.n, 0.)); asked.assign(l.ticks/LOOK+1, 0); const size_t wants = l.counts.size();
         for (size_t t = 0; t < l.ticks; t++) { if (halt && *halt) { out.sound = false; return out; } Row& s = pool[t+1]; { Seat& c = on(LOSS); judge(l, t); c.run(); std::copy_n(c("=quick_after"), b.n, &s[b.at[QUICK]]); std::copy_n(c("=slow_after"), b.n, &s[b.at[SLOW]]); out.loss += *c("=loss"); const double* k = c("=lacks"); for (size_t i = 0; i+2 < wants; i++) out.lacks[i] += i+3 == wants ? k[i]/double(std::max<size_t>(flying, 1)) : k[i]/double(l.ticks); out.hurt += k[4]/double(l.ticks); }
@@ -126,7 +129,7 @@ struct Player {
     double walk_back(const Lesson& l, Row& gradient, double most = 0., Row* first = nullptr) {
         held = 0.; Row after(size, 0.), before, swings(2*b.n, 0.); double largest = 0.; std::vector<Row> drows(rows.size()), dheard(rows.size()), owed(l.ticks+1); for (auto& r : drows) r.assign(row, 0.); for (auto& r : dheard) r.assign(ear, 0.);      // `owed`: to a state from a look that came later, by its joints and their targets
         for (size_t t = l.ticks; t-- > 0;) {
-            if (halt && *halt) return INFINITY; auto to = [&](Row& g, size_t k) { return &g[b.at[k]]; }; before.assign(size, 0.); Row dsay(say[t].size(), 0.);
+            if (halt && *halt) return INFINITY; if (did) *did += 5; auto to = [&](Row& g, size_t k) { return &g[b.at[k]]; }; before.assign(size, 0.); Row dsay(say[t].size(), 0.);
             if (!owed[t+1].empty()) { for (size_t i = 0; i < b.n; i++) { after[b.at[Q]+i] += owed[t+1][i]; after[b.at[TARGET]+i] -= owed[t+1][i]; } }
             if ((t+1) % LOOK == 0) { Seat& c = on(SWING); look(l, t); c.put("g_away_after", &swings[0]); c.put("g_going_after", &swings[b.n]); c.run(); for (size_t k : {size_t(Q), size_t(HIPS), size_t(TURN), size_t(V), size_t(TORQUE), size_t(CONTACT), size_t(TARGET), drift}) c.add("=d_"+b.part[k], to(after, k));
                 std::copy_n(c("=d_away"), b.n, &swings[0]); std::copy_n(c("=d_going"), b.n, &swings[b.n]); if (*c("had") > .5) { Row& o = owed[t+1-LATE*LOOK]; o.assign(b.n, 0.); c.add("=d_then", o.data()); } }

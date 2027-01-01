@@ -6,11 +6,36 @@ def put(a):
     global room
     a = np.ascontiguousarray(a, float).ravel(); at = room; blob.append(a); room += a.size; return at
 named = {}
+def places(folder, name, sizes, ins, outs):
+    """Where on the bench a chip's own numbers go. A chip is its parts run one after the other, and every part says which numbers it touches: two that are never
+    wanted in the same part, nor one while the other is still to be read, may have the same place. What is given keeps its own, and what is said is kept to the end."""
+    import bisect, re
+    order = [int(x) for x in re.findall(rf"call void @{name}__part_(\d+)\(", (folder/f"{name}.ll").read_text())]; texts = [(folder/f"{name}__part_{k}.ll").read_text() for k in order] or [(folder/f"{name}.ll").read_text()]
+    first, last = {}, {}
+    for t, text in enumerate(texts):
+        for s in set(map(int, re.findall(r"getelementptr ptr, ptr %buffers, i64 (\d+)", text))): first.setdefault(s, t); last[s] = t
+        assert len(re.findall(r"%buffers", text)) == len(re.findall(r"getelementptr ptr, ptr %buffers, i64 \d+", text))+1+(0 if order else 0), (name, t)
+    for s in outs: first.setdefault(s, 0); last[s] = len(texts)
+    wide = lambda s: (sizes[s]+7)//8*8; at = [0]*len(sizes); free, ends, top = [], {}, 0                 # free: (from, length), in order, no two touching
+    for t in range(len(texts)+1):
+        for s in ends.pop(t-1, ()):
+            i = bisect.bisect(free, (at[s], 0)); free.insert(i, (at[s], wide(s)))
+            if i+1 < len(free) and sum(free[i]) == free[i+1][0]: free[i:i+2] = [(free[i][0], free[i][1]+free[i+1][1])]
+            if i and sum(free[i-1]) == free[i][0]: free[i-1:i+1] = [(free[i-1][0], free[i-1][1]+free[i][1])]
+        for s in sorted((s for s, f in first.items() if f == t and s not in ins and sizes[s]), key=lambda s: -wide(s)):
+            fits = [(l, a, i) for i, (a, l) in enumerate(free) if l >= wide(s)]
+            if fits: l, a, i = min(fits); free[i:i+1] = [(a+wide(s), l-wide(s))] if l > wide(s) else []
+            else:
+                if free and sum(free[-1]) == top: a, _ = free.pop(); top = a+wide(s)
+                else: a = top; top += wide(s)
+            at[s] = a; ends.setdefault(last[s], []).append(s)
+    return top, at
 def chip(which):
     k = pickle.load(open(pathlib.Path("chips")/which/"chip.pickle", "rb")); a = k["artifact"]; place = {int(i): s for s, i in enumerate(a.buffer_order)}; sizes = [int(np.prod(s or (1,))) for s in a.buffer_shapes]
     assert all(t in ("double", "float64") for t in (a.buffer_dtypes or ())), a.buffer_dtypes
     named[which] = {n: place[int(i)] for n, i in {**k["ids"], **{"="+n: i for n, i in k["outs"].items()}}.items() if int(i) in place}
-    lines.append(f"chip {which} {a.name} {pathlib.Path(k['library']).resolve().as_posix()} {len(sizes)} "+" ".join(map(str, sizes))); lines.append(f"{len(named[which])} "+" ".join(f"{n} {s}" for n, s in named[which].items()))
+    lines.append(f"chip {which} {a.name} {pathlib.Path(k['library']).resolve().as_posix()} {len(sizes)} "+" ".join(map(str, sizes))); k_ins = {s for n, s in named[which].items() if n[0] != "="}; top, at = places(pathlib.Path("chips")/which, a.name, sizes, k_ins, {s for n, s in named[which].items() if n[0] == "="}-k_ins)
+    print(f"  {which:10s} {8e-6*sum(s for i, s in enumerate(sizes) if i not in k_ins):6.0f} MB apart, {8e-6*top:6.1f} MB sharing"); lines.append(f"{top} "+" ".join(map(str, at))); lines.append(f"{len(named[which])} "+" ".join(f"{n} {s}" for n, s in named[which].items()))
 def mesh(name):
     """What is needed to draw it, as creature/window.py has it: points, faces, and which joint carries each bone."""
     w = kin.whole(name); d = kin.kin(name); s = d.skeleton; rig = w.rig; prims = [p for m in rig.meshes for p in m.primitives]; slot = np.r_[0, slots(d, name)+1]
