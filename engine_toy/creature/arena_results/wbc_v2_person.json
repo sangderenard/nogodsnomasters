@@ -1,0 +1,96 @@
+{
+  "person": {
+    "evolve": {
+      "laws-built": {
+        "finite": true,
+        "suite": "evolve",
+        "count": 24,
+        "evolve_score": 2.1331,
+        "winners_merit": 0.484,
+        "down_pct": 37.77,
+        "up_pct": 56.61,
+        "never_down": 10,
+        "damage": [
+          0.1827,
+          0.1089,
+          20.37,
+          99.0589
+        ],
+        "worst": [
+          6.3398,
+          0.2106,
+          0.7351,
+          206.6672
+        ]
+      },
+      "wbc-pgs": {
+        "finite": true,
+        "suite": "evolve",
+        "count": 24,
+        "evolve_score": 1.0159,
+        "winners_merit": 0.764,
+        "down_pct": 16.13,
+        "up_pct": 83.69,
+        "never_down": 18,
+        "damage": [
+          0.1575,
+          0.0283,
+          13.2336,
+          21.0255
+        ],
+        "worst": [
+          4.141,
+          0.0427,
+          0.6575,
+          107.8364
+        ]
+      }
+    },
+    "winners": {
+      "laws-built": {
+        "finite": true,
+        "suite": "winners",
+        "count": 32,
+        "evolve_score": 2.4042,
+        "winners_merit": 0.3534,
+        "down_pct": 46.81,
+        "up_pct": 43.96,
+        "never_down": 9,
+        "damage": [
+          0.2317,
+          0.1172,
+          18.7234,
+          128.7068
+        ],
+        "worst": [
+          8.0869,
+          0.2601,
+          0.799,
+          342.1606
+        ]
+      },
+      "wbc-pgs": {
+        "finite": true,
+        "suite": "winners",
+        "count": 32,
+        "evolve_score": 1.4034,
+        "winners_merit": 0.6771,
+        "down_pct": 25.01,
+        "up_pct": 74.61,
+        "never_down": 18,
+        "damage": [
+          0.2447,
+          0.0382,
+          12.3412,
+          39.6793
+        ],
+        "worst": [
+          5.7587,
+          0.1078,
+          0.7761,
+          265.7187
+        ]
+      }
+    }
+  }
+}
