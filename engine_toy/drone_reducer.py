@@ -7,6 +7,7 @@ from camera_software.complex_optical_operators import dielectric_interface, opti
 from light_table_parts import plano_convex, kit, _machine
 from connector_bin import _lathe
 from scatter_cluster import X, _seat
+from drone_relief import Relief, CLEAR, POCKET, THICKNESS, GAP, GLASS, UM, through_carrier, through_relief
 
 GREEN = 532e-9
 DESIGN_N = float(vm.glass("N-BK7").index(np.array([GREEN]))[0])
@@ -21,6 +22,11 @@ class Reducer:
 
     # Signed changes to the two curvatures of each lens, in propagation order.
     bend: tuple = (0.,0.,0.,0.)
+    relief: Relief | None = None
+
+    def __post_init__(self):
+        if self.relief is not None and not isinstance(self.relief,Relief):
+            raise ValueError("Fit a silica relief drawing")
 
     def glass(self):
         first = plano_convex(self.focal_m,.004,DESIGN_N,edge_thickness_m=.0004,aspheric=True)
@@ -82,6 +88,8 @@ class Reducer:
         end = -spec.input_at
         if start>=end or not 2*spec.stop<=spec.snoot_bore_m<self.glass()[1]["diameter_m"]:
             raise ValueError("The snoot must clear the foil opening and fit inside the ocular cell")
+        if self.relief is not None and (spec.snoot_bore_m!=2*CLEAR*UM or end-start<=(THICKNESS+GAP)*UM):
+            raise ValueError("The silica insert fits the 120 µm bore only")
         return start,end,.5*spec.snoot_bore_m
 
     def hardware(self,spacing_m,*,spec=None):
@@ -108,19 +116,35 @@ class Reducer:
             _seat(m,_lathe("reducer.glass"+str(i),centre*X,X,section,"N-BK7",
                 role="reducer-lens",segments=96,optic=dict(glass,vertex_m=(centre*X).tolist(),
                 axis=X.tolist())),rim)
+        if self.relief is not None and (spec is None or not spec.snoot_bore_m):
+            raise ValueError("The insert needs a snoot")
         if spec is not None and spec.snoot_bore_m:
             a,b,bore = self.snoot(spec)
-            _seat(m,_lathe("reducer.snoot",np.zeros(3),X,
+            inside = [(b,bore)]
+            if self.relief is not None:
+                back = b-GAP*UM
+                front = back-THICKNESS*UM
+                inside = [(b,POCKET*UM),(front,POCKET*UM),(front,bore)]
+            tube = _seat(m,_lathe("reducer.snoot",np.zeros(3),X,
                 [(a,bore),(a,.00070),(a+.00008,.00070),(a+.00016,.00028),
-                 (b,.00028),(b,bore),(a,bore)],"black_anodize",role="exit-snoot",
+                 (b,.00028),*inside,(a,bore)],"black_anodize",role="exit-snoot",
                 segments=96,aperture_m=bore,thickness_m=b-a),rim)
+            if self.relief is not None:
+                center = back*X+np.array([0.,*self.relief.shift_um])*UM
+                _seat(m,_lathe("reducer.corrector",center,X,self.relief.section(),GLASS,
+                    role="phase-corrector",segments=96,optic=self.relief.drawing()),tube)
+                _seat(m,_lathe("reducer.retainer",back*X,X,
+                    [(0,bore),(0,POCKET*UM),(GAP*UM,POCKET*UM),(GAP*UM,bore),(0,bore)],
+                    "black_anodize",role="corrector-retainer",segments=96),tube)
         return m
 
 
-def pupil(lam,spec,design=Reducer(),*,spacing=None,n=512,dx=.75e-6):
+def pupil(lam,spec,design=Reducer(),*,spacing=None,n=512,dx=.75e-6,prepare_relief=False):
     """Reconstruct the exit pupil from the exact traced wavefront and annular flux.
     Use T4 from the exit plane through both faces of the actual launch stop.
     """
+    if (prepare_relief or design.relief is not None) and (not spec.snoot_bore_m or design.relief is None):
+        raise ValueError("Install the silica carrier in the 120 µm snoot")
     spacing = design.spacing(lam) if spacing is None else spacing
     lens = design.prescription(lam,spacing)
     entrance = .5*kit("cps_beam_d")
@@ -163,21 +187,42 @@ def pupil(lam,spec,design=Reducer(),*,spacing=None,n=512,dx=.75e-6):
         if start<=end_x:
             raise ValueError("Rear lens intersects the snoot")
         into = wave.propagate(field,dx,start-end_x,[lam])[0]
-        at = wave.propagate(into*opening,dx,end-start,[lam])[0]*opening
+        if design.relief is None:
+            at = wave.propagate(into*opening,dx,end-start,[lam])[0]*opening
+        else:
+            incident = wave.propagate(into*opening,dx,end-start-(THICKNESS+GAP)*UM,[lam])[0]
+            if sum(t for _,t in design.relief.front)*1e-9>=end-start-(THICKNESS+GAP)*UM:
+                raise ValueError("The entrance coating is longer than the snoot")
+            carrier,films = through_carrier(incident*opening,lam,dx,design.relief)
+            carrier *= opening
     else:
         at = wave.propagate(field,dx,distance,[lam])[0]
     hole = wave.area_mask(lambda x,y: np.hypot(x,y)<=spec.stop,n,dx)
-    after = wave.propagate(at*hole,dx,spec.foil,[lam])[0]*hole
-    split = wave.propagate(after,dx,spec.input_at-spec.foil,[lam])[0]
-    def energy(a):
-        return float(np.sum(np.abs(a)**2)*dx*dx)
-    return dict(wave_m=lam,source_plane_x_m=-.022,exit_plane_x_m=end_x,chief_exit_opl_m=float(path[0]),
-        chief_exit_phasor=[anchor.real,anchor.imag],spacing_um=spacing*1e6,exit_diameter_um=2*y[-1]*1e6,
-        max_slope_mrad=max(abs(slope))*1000,opl_span_nm=np.ptp(path)*1e9,
-        glass_power=energy(field),snoot_bore_um=spec.snoot_bore_m*1e6,
-        outside_stop=energy(np.where(rho>spec.stop,at,0.)),admitted=energy(after),at_plate=energy(split),
-        edge_power=energy(np.where(rho>n*dx*.45,split,0.))),dict(axis_m=u[0],exit=field,front=at,back=after,
-            splitter=split,dx=dx,chief_exit_opl_m=path[0],source_plane_x_m=-.022,radial_m=r,intercepts_m=np.array([[q.p1 for q in row.events] for row in rows]))
+    # During a surface fit the lens trace, aperture masks and carrier stay fixed.
+    def finish(at):
+        after = wave.propagate(at*hole,dx,spec.foil,[lam])[0]*hole
+        split = wave.propagate(after,dx,spec.input_at-spec.foil,[lam])[0]
+        def energy(a):
+            return float(np.sum(np.abs(a)**2)*dx*dx)
+        return dict(wave_m=lam,source_plane_x_m=-.022,exit_plane_x_m=end_x,chief_exit_opl_m=float(path[0]),
+            chief_exit_phasor=[anchor.real,anchor.imag],spacing_um=spacing*1e6,exit_diameter_um=2*y[-1]*1e6,
+            max_slope_mrad=max(abs(slope))*1000,opl_span_nm=np.ptp(path)*1e9,
+            glass_power=energy(field),snoot_bore_um=spec.snoot_bore_m*1e6,
+            outside_stop=energy(np.where(rho>spec.stop,at,0.)),admitted=energy(after),at_plate=energy(split),
+            edge_power=energy(np.where(rho>n*dx*.45,split,0.))),dict(axis_m=u[0],exit=field,front=at,back=after,
+                splitter=split,dx=dx,chief_exit_opl_m=path[0],source_plane_x_m=-.022,radial_m=r,intercepts_m=np.array([[q.p1 for q in row.events] for row in rows]))
+    if design.relief is None:
+        return finish(at)
+    def evaluate(plate):
+        if (plate.front,plate.rear)!=(design.relief.front,design.relief.rear):
+            raise ValueError("A different film stack needs its own carrier field")
+        dy,dz = plate.shift_um
+        local_r = np.hypot(u-dy*UM,v-dz*UM) if dy or dz else rho
+        reading,planes = finish(through_relief(plate,carrier,local_r,lam,dx)*opening)
+        reading["films"] = films
+        reading["corrector"] = plate.drawing()
+        return reading,planes
+    return evaluate if prepare_relief else evaluate(design.relief)
 
 
 

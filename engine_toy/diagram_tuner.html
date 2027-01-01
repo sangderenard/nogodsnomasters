@@ -52,7 +52,7 @@ a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 </style>
 <main>
 <header><h1><a href="/" title="Return to the studios’ light table">Photo studios</a><span> / Dark Studio / </span>Diagram tuner</h1>
-<div class="row"><button id="hold">Hold</button><button id="export" disabled>Export dimensions ↓</button></div></header>
+<div class="row"><input type="file" id="drawing" accept=".json,application/json" hidden><button id="reload">Load dimensions</button><button id="hold">Hold</button><button id="export" disabled>Export dimensions ↓</button></div></header>
 <nav id="fields" aria-label="Field"><button data-v="head">Receiver</button><button data-v="train">Reducer</button><button data-v="stop">Snoot</button><button data-v="rim">T4 rim</button><button data-v="wheel">Full instrument</button><span class="dot" id="status">Connecting</span></nav>
 <div id="work"><div id="left">
 <div class="bar"><b id="plane">Orthographic</b><span id="scale"></span></div>
@@ -67,7 +67,7 @@ a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 <select id="lens" aria-label="Selected reducer lens"><option value="0">Collector</option><option value="1">Ocular</option></select></div>
 <small id="glass"></small>
 <div class="row" style="margin-top:6px"><label>Front <input type="number" id="curve0" step="any"></label><label>Rear <input type="number" id="curve1" step="any"></label><span>m⁻¹</span><button id="cut">Try faces</button><button id="reset">Stock</button></div>
-<div class="row"><select aria-label="Fit target" id="goal"><option value="flat">Uniform phase</option><option value="gap">Line confinement</option></select><select id="scope" aria-label="Fit variables"><option value="train">Four faces + spacing</option><option value="single">Selected lens</option></select><button id="fit">Fit reducer</button><span id="fitHint"></span></div>
+<div class="row"><select aria-label="Fit target" id="goal"><option value="flat">Uniform phase</option><option value="gap">Line confinement</option></select><select id="scope" aria-label="Fit variables"><option value="train">Four faces + spacing</option><option value="relief">Radial microsurface</option><option value="single">Selected lens</option></select><button id="fit">Fit reducer</button><span id="fitHint"></span></div>
 <small id="backend"></small><svg id="fitPlot" role="img" aria-label="Original and accepted wave profiles" viewBox="0 0 480 125" hidden></svg><div id="fitResult" role="status"></div><div class="row" id="proposal" hidden><button id="accept">Try fit on bench</button><button id="discard">Dismiss</button></div>
 <small id="hint">In T4 rim, A–B sets the diameter for uniform phase or the allowed gap on a line. Both use the selected foil face.</small>
 </div></div>
@@ -83,6 +83,20 @@ a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 <section><h2>Receiver optics</h2>
 <label>Black snoot <select id="bore"><option value="0">Open</option><option value="120">120 µm bore</option><option value="140">140 µm bore</option><option value="160">160 µm bore</option></select></label>
 <label>Lens trim, µm <input id="trim" type="number" min="-20" max="20" step="any"></label>
+<details id="cartridge"><summary style="color:var(--cyan);cursor:pointer;margin:8px 0">Silica cartridge</summary>
+<small id="insertInfo">Empty seat</small>
+<label>Finish <select id="finish"><option value="smooth">Continuous</option><option value="steps">16-level etch</option></select></label>
+<small>Film order follows the light. Enter MgF2, SiO2 or Ta2O5 followed by nm. Separate layers with commas.</small>
+<label>Front <input id="coatA" placeholder="MgF2 96" style="width:166px"></label>
+<label>Rear <input id="coatB" placeholder="MgF2 96" style="width:166px"></label>
+<div class="row"><button id="seat">Fit insert</button><button id="eject">Remove</button></div>
+<small>Fit insert starts with flat glass unless a relief is already seated. Uniform coatings are evaluated in T4 views.</small>
+<label>Site error σ, nm <input type="number" id="figure" min="0" value="2" step="any" style="width:80px"></label>
+<label>Seat radius, µm <input type="number" id="play" min="0" max="2" value="1" step="any" style="width:80px"></label>
+<div class="row"><button id="make">Fabricate</button><button id="remount">Reseat</button></div>
+<small id="partID">Master drawing</small>
+<div class="row"><button id="align">Align by fringes</button><button id="master">Restore master</button></div>
+<small id="receipt"></small><small>Fabrication draws a new surface. Reseating keeps that surface and draws a new offset. Export dimensions to keep the part.</small></details>
 <div class="pair">Lens separation <b id="spacing">—</b></div>
 <div class="pair">Past stop <b id="power">—</b></div><div class="pair">Outside bore at foil <b id="spill">—</b></div>
 <div class="pair">Exit path spread <b id="spread">—</b></div>
@@ -144,7 +158,7 @@ $('cut').onclick=()=>{
  }
  s.bend=bend;profileChanged();apply()
 };
-$('reset').onclick=()=>{s.bend=[0,0,0,0];s.trim=0;glassKey='';profileChanged();apply()};
+$('reset').onclick=()=>{s.bend=[0,0,0,0];s.trim=0;s.insert=null;glassKey='';profileChanged();apply()};
 function displayLayer(){
  if(!f)return;
  const axial=f.settings.field==='rim'&&['left','right'].includes(f.settings.side);
@@ -168,13 +182,67 @@ $('phase').onchange=displayLayer;
 const readyFit=()=>viewReady&&s.field==='rim'&&['left','right'].includes(s.side);
 $('goal').onchange=()=>{profileChanged();paint()};
 const cores={},available={};
-const fitSelection=()=>$('scope').value==='train'?'train':+$('lens').value;
+const fitSelection=()=>$('scope').value==='single'?+$('lens').value:$('scope').value;
+function parseFilms(id){
+ const raw=$(id).value.trim();
+ if(!raw)return [];
+ return raw.split(',').map(token=>{
+  const [material,t,...extra]=token.trim().split(/\s+/);
+  if(extra.length||!['MgF2','SiO2','Ta2O5'].includes(material)||!Number.isFinite(+t)||!(+t>0))throw Error('Use material and positive nm, for example MgF2 96, SiO2 20');
+  return [material,+t]
+ })
+}
+$('seat').onclick=()=>{
+ if(!s||solving)return;
+ try{
+  const front=parseFilms('coatA'),rear=parseFilms('coatB');
+  if(s.insert?.serial)return msg('Refit the master before changing the finish or films.');
+  s.insert={...(s.insert||{}),form:$('finish').value,front,rear};
+  s.bore=120;profileChanged();apply()
+ }catch(e){msg(e)}
+};
+$('eject').onclick=()=>{if(s&&!solving){s.insert=null;profileChanged();apply()}};
+async function produce(op){
+ if(!viewReady||solving)return msg('Wait for the current optical view to finish.');
+ try{
+  const settings=s,record=JSON.stringify(s);
+  solving=true;showInsert();
+  if(op==='align')$('receipt').textContent='Reading the witness and trimming Y and Z…';
+  const j=await post(op,{settings,sigma:+$('figure').value,clearance:+$('play').value});
+  if(JSON.stringify(s)!==record)return;
+  s.insert=j.insert;profileChanged();apply()
+ }catch(e){msg(e)}finally{solving=false;showInsert()}
+}
+$('make').onclick=()=>produce('fabricate');
+$('remount').onclick=()=>produce('reseat');
+$('align').onclick=()=>produce('align');
+$('master').onclick=()=>{
+ const p=s.insert;if(!p?.witness_nm||solving)return;
+ s.insert={form:p.form,heights_nm:p.witness_nm,front:p.front,rear:p.rear,shift_um:[0,0],serial:''};
+ profileChanged();apply()
+};
+function showInsert(){
+ const part=s.insert;
+ $('insertInfo').textContent=part?(part.heights_nm?.some(v=>v)?(part.form==='smooth'?'Smooth radial spline':'Stepped annuli'):'Flat witness')+' · '+(part.front.length+part.rear.length)+' films · 120 µm bore':'Empty seat';
+ $('finish').value=part?.form||'smooth';
+ $('partID').textContent=part?.serial?'Die '+part.serial:'Master drawing';
+ $('remount').disabled=solving||!part?.serial;
+ $('make').disabled=solving||!part||!!part.serial||part.form==='steps';
+ $('master').disabled=solving||!part?.witness_nm;
+ $('align').disabled=solving||!part?.witness_nm||!!part.alignment;
+ const a=part?.alignment;
+ if(!solving)$('receipt').textContent=a?'Y, Z trim '+a.command.map(v=>v.toFixed(3)).join(', ')+' µm · fringe residual '+a.history[0].toFixed(4)+' → '+a.history.at(-1).toFixed(4):
+   part?.witness_nm?'As cut · σ '+part.figure_nm+' nm · seat ≤ '+part.clearance_um+' µm':'Bench alignment uses the measured fringe modulation.';
+ for(const [id,name] of [['coatA','front'],['coatB','rear']]){
+  if(document.activeElement!==$(id))$(id).value=(part?.[name]||[]).map(([m,t])=>m+' '+t).join(', ')
+ }
+}
 function backend(){
  const wasm=available[$('scope').value];
  $('backend').textContent='AbstractTensor.linalg.solve   ·   '+(wasm?'WebAssembly on this page':'local engine')+'   /   T4 on the light table';
- $('fit').textContent=$('scope').value==='train'?'Fit reducer':'Fit both faces';
+ $('fit').textContent=({train:'Fit reducer',single:'Fit both faces',relief:'Fit relief'})[$('scope').value];
 }
-$('scope').onchange=()=>{profileChanged();backend()};
+$('scope').onchange=()=>{profileChanged();if(fitSelection()==='relief'){$('goal').value='flat';$('cartridge').open=true;paint()}backend()};
 function drawFit(p,flat){
  if(!p)return;
  const chart=$('fitPlot'),both=p.trace.concat(p.original);
@@ -225,6 +293,7 @@ async function runFit(params){
 }
 $('fit').onclick=async()=>{
  if(!readyFit()||solving)return;
+ if(fitSelection()==='relief'&&(s.bore!==120||$('goal').value!=='flat'))return msg('Select Uniform phase and the 120 µm bore.');
  solving=true;profileChanged();$('fit').disabled=true;$('fault').textContent='';$('fitResult').textContent='Measuring the reference field and surface derivatives…';
  try{
  const params={settings:f.settings,lens:fitSelection(),points:pts.map(p=>p.slice()),goal:$('goal').value,face:layer==='back'?'back':'front'};
@@ -232,19 +301,19 @@ $('fit').onclick=async()=>{
  if(!matchFit(params))throw Error('Selection changed. Fit the current target again.');
  fit=j;const pc=v=>(100*v).toFixed(4)+'%',before=j.before,after=j.after;
  drawFit(j.progress,j.goal==='flat');
- const details=j.lens==='train'?'Collector  '+faces(j.prescription[0])+'\nOcular  '+faces(j.prescription[1])+'\nSeparation  '+(1e6*j.spacing_m).toFixed(5)+' µm':'Front / rear  '+faces(j.prescription);
- $('fitResult').textContent=(j.goal==='flat'?
+ const details=j.lens==='relief'?'Flat silica → smooth relief   ·   '+j.relief.span_nm.toFixed(1)+' nm peak to valley\nMax slope  '+j.relief.angle_deg.toFixed(2)+'°   ·   Radius ≥ '+(j.relief.radius_floor_um?.toFixed(2)??'∞')+' µm   ·   '+j.relief.site_um+' µm pitch':j.lens==='train'?'Collector  '+faces(j.prescription[0])+'\nOcular  '+faces(j.prescription[1])+'\nSeparation  '+(1e6*j.spacing_m).toFixed(5)+' µm':'Front / rear  '+faces(j.prescription);
+ $('fitResult').textContent=(j.lens==='relief'?'Against a flat carrier with the same films\n':'')+(j.goal==='flat'?
   'Phase RMS  '+(1000*before.phase_rms_rad).toFixed(3)+' → '+(1000*after.phase_rms_rad).toFixed(3)+' mrad   ·   '+j.samples.toLocaleString()+' samples\nPower in disk  '+pc(after.relative_power)+' of original   ·   Past foil  '+pc(j.metrics.admitted):
   'Line spill  '+pc(before.line_spill)+' → '+pc(after.line_spill)+'   ·   Inside  '+pc(before.line_inside)+' → '+pc(after.line_inside)+'\nRMS phase change  '+(1000*after.phase_rms_rad).toFixed(3)+' mrad')+'\n'+details+'\n'+j.summary;
  $('proposal').hidden=false;$('proposal').scrollIntoView({block:'nearest'});
  }catch(e){profileChanged();msg(e)}finally{solving=false;$('fit').disabled=!readyFit()}
 };
-$('accept').onclick=()=>{if(!fit||!equal(fit.original,s))return msg('Fit the current optical settings again.');s.bend=fit.bend.slice();if(fit.lens==='train')s.trim=fit.trim_um;$('proposal').hidden=true;apply()};
+$('accept').onclick=()=>{if(!fit||!equal(fit.original,s))return msg('Fit the current optical settings again.');s.bend=fit.bend.slice();if(fit.lens==='train')s.trim=fit.trim_um;if(fit.lens==='relief'){s.insert=Object.fromEntries(['form','heights_nm','front','rear','shift_um','serial'].map(k=>[k,fit.relief[k]]));$('cartridge').open=true;}$('proposal').hidden=true;apply()};
 $('discard').onclick=profileChanged;
 function choose(id,val){for(const b of $(id).querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.v===val)}
 function labels(){for(const key of ['history','light','parts'])$(key+'Val').textContent=key==='history'?s[key]+' bursts':s[key].toFixed(1)+'×'}
 function sync(){
- choose('fields',s.field);choose('faces',s.side);
+ choose('fields',s.field);choose('faces',s.side);showInsert();
  for(const k of ['bore','trim','history','light','parts'])if(document.activeElement!==$(k))$(k).value=s[k];
  for(const k of ['bore','trim'])$(k).disabled=s.field==='wheel';
  $('zoneLabel').style.display=s.field==='rim'?'flex':'none';labels();
@@ -255,12 +324,12 @@ function apply(delay=0){
 }
 for(const key of ['history','light','parts','bore','trim'])$(key)[key==='bore'?'onchange':'oninput']=()=>{
  if(!s)return;if(!$(key).checkValidity()||$(key).value==='')return;
+ if(key==='bore'&&s.insert&&Number($(key).value)!==120){$(key).value=s.bore;return msg('Remove the silica insert before changing the bore.')}
  s[key]=Number($(key).value);apply(key==='bore'?0:key==='trim'?450:130)
 };
 $('fields').onclick=e=>{const v=e.target.dataset.v;if(!v||!s||v===s.field)return;
  moveToField(v);profileChanged();
- if(v==='wheel'){save.optics={bore:s.bore,trim:s.trim,bend:s.bend};s.bore=0;s.trim=0;s.bend=[0,0,0,0]}
- else if(s.field==='wheel'&&save.optics)Object.assign(s,save.optics);
+
  s.field=v;s.side=v==='rim'?'right':'top';apply()
 };
 $('trim').onblur=()=>{if(s)$('trim').value=s.trim};
@@ -329,6 +398,26 @@ function refresh(j){
  if(j.error)msg(j.error)
 }
 async function loop(){try{const token=revision;const j=await post('frame',{after:serial});if(token===revision)refresh(j)}catch(e){msg(e)}setTimeout(loop,180)}
+$('reload').onclick=()=>$('drawing').click();
+$('drawing').onchange=async()=>{
+ const file=$('drawing').files[0];$('drawing').value='';
+ if(!file||solving||pending)return;
+ try{
+  const doc=JSON.parse(await file.text());
+  const loadout=doc.schema==='dark-studio-loadout-v1';
+  const settings=loadout?doc.entries.find(row=>row.channel===1&&row.wavelength_m===532e-9)?.settings:doc.settings;
+  if(!settings||(!loadout&&doc.schema!=='dark-studio-diagram-v1'))throw Error('Select exported diagram dimensions or a five-line loadout.');
+  const points=doc.calipers?.points_m;
+  if(points&&(!Array.isArray(points)||points.length!==2||!points.every(q=>Array.isArray(q)&&q.length===3&&q.every(Number.isFinite))))throw Error('Invalid calipers.');
+  const token=++revision;
+  const j=await post('set',{settings});
+  if(token!==revision)return;
+  profileChanged();moveToField(j.settings.field);if(points)pts=points;
+  s=j.settings;viewReady=false;glassKey='';sync();refresh(j);$('cartridge').open=!!s.insert;
+  $('fault').textContent='';
+  $('hint').textContent=loadout?'532 nm cartridge loaded · the live head is on the green detent.':'Drawing loaded · geometry and optical fields rebuilt from dimensions.'
+ }catch(e){msg(e)}
+};
 $('export').onclick=async()=>{try{
  ++revision;const j=await post('pause',{paused:true});refresh(j);
  const doc=await post('export',{serial,points:pts});const a=document.createElement('a');

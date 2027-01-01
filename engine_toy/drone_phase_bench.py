@@ -122,6 +122,7 @@ def arm(doc,spec,wave,uv,watts,reference,*,seed=19,illumination_field=None):
     if illumination_field is None:
         phase_path += spec.input_at
     weight = np.full(len(uv),watts/len(uv))
+    pupil_index = np.arange(len(uv))
     carrier = np.ones(len(uv),complex)
     if illumination_field is not None:
         # A scalar field on the splitter plane, sampled at equal pupil areas.
@@ -161,7 +162,7 @@ def arm(doc,spec,wave,uv,watts,reference,*,seed=19,illumination_field=None):
     with closing(vm.Body(_mesh(doc,objective))) as body:
         keep,p,d,opl,trans = through(p,np.tile(axis,(len(p),1)),body,seed,weight)
         phase_path,weight = phase_path[keep]+opl,weight[keep]*trans
-        carrier = carrier[keep]
+        carrier,pupil_index = carrier[keep],pupil_index[keep]
         q,run = project(p,d,axis,contact)
         ok = np.ones(len(p),bool)
         def radial(point):
@@ -170,7 +171,7 @@ def arm(doc,spec,wave,uv,watts,reference,*,seed=19,illumination_field=None):
             ok &= radial(project(p,d,axis,at)[0])<=spec.stop
         flight(p[ok],q[ok],weight[ok],"focus")
         phase_path,weight = phase_path[ok]+run[ok],weight[ok]
-        carrier = carrier[ok]
+        carrier,pupil_index = carrier[ok],pupil_index[ok]
         p,d = q[ok],refract(d[ok],-axis,1.,n,reflect=True)
         face_r = dielectric_interface(axis,-axis,1.,n).reflection.matrix[0,0]
         weight *= abs(face_r)**2
@@ -179,12 +180,12 @@ def arm(doc,spec,wave,uv,watts,reference,*,seed=19,illumination_field=None):
             ok &= radial(project(p,d,axis,at)[0])<=spec.stop
         keep,p,d,opl,trans = through(p[ok],d[ok],body,seed+1,weight[ok])
         phase_path,weight = phase_path[ok][keep]+opl,weight[ok][keep]*trans
-        carrier = carrier[ok][keep]
+        carrier,pupil_index = carrier[ok][keep],pupil_index[ok][keep]
     q,run = project(p,d,NORMAL,spec.plate if reference else 0.)
     keep = radial(project(p,d,axis,spec.arm-.001-spec.foil)[0])<=95*UM
     flight(p[keep],q[keep],weight[keep],"return")
     phase_path,weight = phase_path[keep]+run[keep],weight[keep]
-    carrier = carrier[keep]
+    carrier,pupil_index = carrier[keep],pupil_index[keep]
     p,d = q[keep],d[keep]
     if reference:
         # The direct reflection at the back is a second displaced ghost.
@@ -215,7 +216,7 @@ def arm(doc,spec,wave,uv,watts,reference,*,seed=19,illumination_field=None):
     factor = pick*face_r*combine*tt
     phasor = np.fromiter((optical_phase(w.C_LIGHT/wave,l) for l in phase_path),np.complex128)
     return dict(xy=p[:,:2],path_m=phase_path,watts=weight,phasor=phasor*carrier*(factor/abs(factor)),
-                target=target,ghost_margin_m=margin,flights=flights,plane_m=exit_plane)
+                target=target,ghost_margin_m=margin,flights=flights,plane_m=exit_plane,pupil_index=pupil_index)
 
 
 def field_at_chip(arm,doc,wavelength,spec,*,grid=512,dx=PITCH/4):
@@ -288,10 +289,29 @@ def fringe_pixels(adu,black_level,steps,saturated):
     return dict(estimate=estimated,valid=valid,visibility=visibility)
 
 
+def phase_steps(doc,wave):
+    from optical_bench_parts import pose_bench_joint
+    flat = z.part(doc,"reference-flat")
+    drive_spec = flat["piezo_drive"]
+    quantum = drive_spec["travel_m"]/(2**drive_spec["dac_bits"]-1)
+    codes = np.rint(np.arange(4)*wave/(8*quantum)).astype(int)
+    samples = []
+    datum = flat["reference_position"][0]
+    for code in codes:
+        pose_bench_joint(doc,flat["identity"],code*quantum)
+        samples.append(z.part(doc,"reference-flat")["reference_position"][0]-datum)
+    return codes,samples,4*np.pi*np.asarray(samples)/wave
+
+
+def fringe_stack(a,b,steps):
+    # Piston approximation during sub-micron translations. One exposure
+    # per pose, with intensity integrated over the silicon before readout.
+    return np.stack([pixels(abs(a+b*np.exp(1j*phi))**2) for phi in steps])
+
+
 def capture(out,spec=Design(),*,count=32768,profile="laser_532nm_green",source_index=None,
             reducer=False,exposure_s=None,setting=1.,trim_m=0.,reducer_design=None):
     from machine_object_export import json_graph
-    from optical_bench_parts import pose_bench_joint
     from plate_splitter import Plate
     out.mkdir(exist_ok=True,parents=True)
     spacing = None
@@ -340,19 +360,8 @@ def capture(out,spec=Design(),*,count=32768,profile="laser_532nm_green",source_i
     print("return",[(len(a["xy"]),a["watts"].sum(),a["ghost_margin_m"]) for a in legs],flush=True)
     signals = [field_at_chip(a,doc,wave,spec) for a in legs]
     a,b = signals
-    flat = z.part(doc,"reference-flat")
-    drive_spec = flat["piezo_drive"]
-    quantum = drive_spec["travel_m"]/(2**drive_spec["dac_bits"]-1)
-    codes = np.rint(np.arange(4)*wave/(8*quantum)).astype(int)
-    samples = []
-    datum = flat["reference_position"][0]
-    for code in codes:
-        pose_bench_joint(doc,flat["identity"],code*quantum)
-        samples.append(z.part(doc,"reference-flat")["reference_position"][0]-datum)
-    steps = 4*np.pi*np.asarray(samples)/wave
-    # Piston approximation during sub-micron translations. One exposure
-    # per pose, with intensity integrated over the silicon before readout.
-    frames = np.stack([pixels(abs(a+b*np.exp(1j*phi))**2) for phi in steps])
+    codes,samples,steps = phase_steps(doc,wave)
+    frames = fringe_stack(a,b,steps)
     dc,measured = demodulate(frames,steps)
     truth = pixels(a*np.conj(b))
     chip,exposure,adu,saturated = read_sensor(frames,wave,exposure_s)

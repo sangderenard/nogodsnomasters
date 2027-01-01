@@ -9,6 +9,7 @@ from camera_designer.beam_diagram import lane_colours
 from camera_designer.light_bake_picture import srgb
 from camera_designer.lens_design import damped_fit,fit_systems
 from drone_reducer import GREEN,DESIGN_N,pupil
+from drone_relief import Relief,COUNT,SITE,MOVABLE_SITES
 from drone_interferometer import UM
 
 TRAVEL_UM = 20
@@ -55,16 +56,21 @@ def tensor_solve(matrix,rhs):
 
 
 def solve(spec,lens,spacing,which,points,span,*,iterations=None,log=None,web=False,goal="gap",face="front",
-          seed=None,n=512,dx=.75e-6):
+          seed=None,n=512,dx=.75e-6,wavelength_m=GREEN):
     """A and B delimit the kept segment of a scan through the front face.
     Measure from one edge of the displayed square to the other at the wave pitch.
     Keep both complex quadratures inside the gap. Suppress both outside it.
     """
     if goal not in ("gap","flat") or face not in ("front","back"):
         raise ValueError("Select a line gap or flat phase and a foil face")
-    if which not in (0,1,"train"):
+    if which not in (0,1,"train","relief"):
         raise ValueError("Select a singlet or the entire reducer")
     train = which=="train"
+    relief = which=="relief"
+    if relief:
+        if goal!="flat":
+            raise ValueError("Fit the radial surface to a uniform phase disk")
+        lens = replace(lens,relief=Relief(front=lens.relief.front,rear=lens.relief.rear) if lens.relief else Relief())
     if iterations is None:
         iterations = 24 if train else 8
     points = np.asarray(points,float)
@@ -75,7 +81,13 @@ def solve(spec,lens,spacing,which,points,span,*,iterations=None,log=None,web=Fal
     if not length or np.abs((a,b)).max()>span/2:
         raise ValueError("Set two distinct ends inside the foil square")
     direction = (b-a)/length
-    info,fields = pupil(GREEN,spec,lens,spacing=spacing,n=n,dx=dx)
+    if relief:
+        evaluate = pupil(wavelength_m,spec,lens,spacing=spacing,n=n,dx=dx,prepare_relief=True)
+        info,fields = evaluate(lens.relief)
+    else:
+        if wavelength_m!=GREEN:
+            raise ValueError("The curvature stage is calibrated at 532 nm")
+        info,fields = pupil(GREEN,spec,lens,spacing=spacing,n=n,dx=dx)
     step = fields["dx"]
     ticks = np.arange(-np.ceil(span*1.5/step),np.ceil(span*1.5/step)+1)*step
     xy = (a+b)/2+ticks[:,None]*direction
@@ -105,13 +117,19 @@ def solve(spec,lens,spacing,which,points,span,*,iterations=None,log=None,web=Fal
         def metrics(values):
             return compare(values,ref,inside)
     initial = metrics(ref)
-    nominal = lens.spacing(GREEN)
+    nominal = lens.spacing(wavelength_m)
     trim_um = (spacing-nominal)/UM
     # Signed curvature changes in 1/m. Use micrometres for the actuator coordinate.
     # Size every derivative for ~1/100 wave of OPL at the clear edge.
     radii = np.array([g["diameter_m"]/2 for g in lens.glass()])
     h = 2*GREEN/(100*(DESIGN_N-1)*radii**2)
-    if train:
+    if relief:
+        # Outside the target, leave a flat seating land. Near-dark rings otherwise
+        # run up against the blank limits almost without changing the objective.
+        last = int(np.ceil((np.linalg.norm(centre)+length/2)/(SITE*UM)))
+        start = np.zeros(min(MOVABLE_SITES,last+1))
+        increments = np.full(len(start),1.)  # finite differences in nm of glass height
+    elif train:
         selected = slice(0,4)
         start = np.array([*lens.bend,trim_um],float)
         cosine = lens.focal_m/np.hypot(lens.focal_m,radii[0])
@@ -140,15 +158,20 @@ def solve(spec,lens,spacing,which,points,span,*,iterations=None,log=None,web=Fal
         if not np.isfinite(x).all():
             return None,None
         bend = list(lens.bend)
-        bend[selected] = x[:4].tolist()
+        if not relief:
+            bend[selected] = x[:4].tolist()
         travel = float(x[4]) if train else trim_um
         if train and abs(travel)>TRAVEL_UM:
             return None,None
         separation = nominal+travel*UM if train else spacing
         design = replace(lens,bend=tuple(bend))
         try:
-            reading,planes = ((info,fields) if design==lens and separation==spacing else
-                              pupil(GREEN,spec,design,spacing=separation,n=n,dx=dx))
+            if relief:
+                heights = tuple(x.tolist())+(0.,)*(COUNT-len(x))
+                reading,planes = evaluate(replace(lens.relief,heights_nm=heights)) if x.any() else (info,fields)
+            else:
+                reading,planes = ((info,fields) if design==lens and separation==spacing else
+                                  pupil(GREEN,spec,design,spacing=separation,n=n,dx=dx))
             line = observe(planes)
             stats = metrics(line)
         except (ValueError,FloatingPointError,ZeroDivisionError):
@@ -156,7 +179,9 @@ def solve(spec,lens,spacing,which,points,span,*,iterations=None,log=None,web=Fal
         residual = (line-target)/np.linalg.norm(ref)
         glass = design.glass()
         result = dict(bend=bend,after=stats,metrics=reading,
-            trim_um=travel,spacing_m=separation,prescription=glass if train else glass[which])
+            trim_um=travel,spacing_m=separation,prescription=glass if train or relief else glass[which])
+        if relief:
+            result["relief"] = reading["corrector"]
         if web:
             result["trace"] = profile(planes)
         return np.r_[residual.real,residual.imag],result
@@ -165,7 +190,7 @@ def solve(spec,lens,spacing,which,points,span,*,iterations=None,log=None,web=Fal
     options = dict(iterations=iterations,log=log,key="foil")
     meta = dict(before=initial,lens=which,gap_m=float(length),gap_zy_m=[a.tolist(),b.tolist()],
                 plane_x_m=-spec.input_at+(spec.foil if face=="back" else 0.),
-                pitch_m=step,baseline=info,samples=len(ref),goal=goal,face=face,wavelength_m=GREEN,
+                pitch_m=step,baseline=info,samples=len(ref),goal=goal,face=face,wavelength_m=wavelength_m,
                 target="fixed phase on AB disk, original amplitude" if goal=="flat" else
                        "original complex field inside AB, zero outside")
     if goal=="flat":

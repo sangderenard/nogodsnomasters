@@ -20,7 +20,7 @@ def setup(out,*,section=True,opal=False,reducer=False,spec=Design(),product=Fals
     """Couple the external, wired laser to the cartridge, in splitter-local coordinates."""
     from dark_studio_bench import dark_studio_bench_placements
     from drone_reducer import Reducer, GREEN
-    if spacing_m is not None and (not reducer or product):
+    if spacing_m is not None and not reducer:
         raise ValueError("Adjust axial separation on the sectioned receiver bench")
     if reducer and spacing_m is None:
         spacing_m = Reducer().spacing(GREEN)
@@ -42,11 +42,11 @@ def setup(out,*,section=True,opal=False,reducer=False,spec=Design(),product=Fals
                ("receiver","witness","post","reducer","lens_post")]
     if product:
         from drone_laser_wheel import optical_assembly
-        if spec!=WHEEL_HEAD or not reducer or section:
+        if not reducer or section:
             raise ValueError("Fit the entire five-source assembly for a product view")
         # The powered emitting disc is already in the job. Register the rest of the
         # free assembly on its face. Leave the bench posts out of the product view.
-        whole = optical_assembly(1).document
+        whole = optical_assembly(1,design=design,spec=spec,spacing_m=spacing_m).document
         green, = (n for n in whole["nodes"] if n.get("emitter",{}).get("coherence_id")==2)
         active, = (n["emitter"] for n in source["nodes"] if "emitter" in n)
         np.testing.assert_allclose(active["direction"],green["emitter"]["direction"],atol=1e-12)
@@ -62,7 +62,7 @@ def setup(out,*,section=True,opal=False,reducer=False,spec=Design(),product=Fals
         points = vertices.reshape(-1,3)
         parts.append(dict(id=n["identity"],role=role,material=n["material"],
                           min_m=points.min(0).tolist(),max_m=points.max(0).tolist()))
-        if n["material"]=="N-BK7":
+        if n["material"] in ("N-BK7","FUSED-SILICA"):
             bodies.append(dict(part=n["identity"],start=sum(map(len,mesh)),count=len(vertices),
                                medium=(dict(material="opal_glass") if opal and role=="sample-flat"
                                        else dict(glass=n["material"]))))

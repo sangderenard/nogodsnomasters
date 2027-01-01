@@ -233,3 +233,51 @@ def relief_scale_plot(out):
     label(.044,.052,"Sizing estimate only. The substrate, standoff and return pass still need a wave solve. Height uses the original phase reference.",dim,10.5)
     fig.savefig(out/"joint-relief-scale.png",dpi=110)
     plt.close(fig)
+
+def cartridge_plot(out):
+    """Compare the pupil maps to mounting errors on the powered green head."""
+    out = Path(out)
+    read = lambda name:json.loads((out/name).read_text())
+    rolls = read("reader-rolls.json")
+    green, = (row for row in read("relief-verification.json") if row["index"]==1 and row["n"]==2048)
+    dark,ink,dim,accent,warm = "#08131f","#f2f8fb","#a5bbca","#78e4ca","#ffb565"
+    fig = plt.figure(figsize=(14,7.2),facecolor=dark)
+    def label(x,y,s,size=11,c=ink,bold=False,ha="left"):
+        fig.text(x,y,s,ha=ha,va="center",color=c,fontsize=size,weight="bold" if bold else "normal")
+    label(.045,.929,"DARK STUDIO     /     GREEN HEAD    •    532 nm",11,accent,True)
+    label(.045,.85,"How much play can the cartridge take?",23,ink,True)
+    label(.045,.75,"Phase at the foil    /    90 µm pupil",13,ink,True)
+    label(.627,.75,"Mounting trials    /    mean RMS phase",13,ink,True)
+    cm = LinearSegmentedColormap.from_list("signed",["#499cfa","#09202d",warm])
+    for i,(name,title) in enumerate([("flat","Flat witness"),("smooth","Smooth relief"),("steps","16 levels")]):
+        x = .044+.181*i
+        ax = fig.add_axes([x,.377,.157,.31])
+        with np.load(out/("relief-field-"+name+".npz")) as data:
+            a = data["axis_um"]
+            phase = np.where(np.hypot(a[:,None],a[None,:])<=45,data["phase"]*1e3,np.nan)
+        im = ax.imshow(phase,cmap=cm,vmin=-420,vmax=420,origin="lower",interpolation="nearest")
+        ax.set_axis_off()
+        label(x+.078,.336,title,11,dim,False,"center")
+        label(x+.078,.292,f"{green[name]['phase_rms_rad']*1000:.1f} mrad",15,ink,True,"center")
+    bar = fig.colorbar(im,cax=fig.add_axes([.079,.215,.446,.015]),orientation="horizontal",ticks=[-420,0,420])
+    bar.ax.tick_params(colors=dim,length=0,pad=5,labelsize=9)
+    bar.outline.set_visible(False)
+    label(.305,.141,"Signed phase relative to the flat witness mean  (mrad)",10,dim,ha="center")
+    ax = fig.add_axes([.66,.295,.287,.38],facecolor=dark)
+    x = sorted({r["tolerance_um"] for r in rolls})
+    for sigma,c in ((2,accent),(10,warm)):
+        for state,line in (("before","--"),("after","-")):
+            y = [np.mean([r[state]["mrad"] for r in rolls if r["tolerance_um"]==t and r["figure_nm"]==sigma]) for t in x]
+            ax.plot(x,y,color=c,ls=line,marker="o",lw=2,markersize=5,markerfacecolor=c if state=="after" else dark)
+    ax.set(xticks=x,xticklabels=[f"{t:g} µm" for t in x],ylim=(20,85),yticks=[20,40,60,80])
+    ax.tick_params(colors=dim,length=0,pad=8)
+    ax.spines[:].set_visible(False)
+    ax.grid(axis="y",alpha=.15)
+    ax.set_ylabel("mrad",color=dim)
+    label(.80,.211,"Maximum seating offset",10,dim,ha="center")
+    label(.639,.15,"2 nm σ",10,accent,True)
+    label(.71,.15,"10 nm σ",10,warm,True)
+    label(.788,.15,"Dashed = seated    Solid = aligned",9,dim)
+    label(.045,.055,"T4 simulation   •   Uncoated pupil maps   /   MgF₂ on both faces for the mounting trials   •   Four paired surface draws per condition",10,dim)
+    fig.savefig(out/"cartridge-test.png",dpi=125)
+    plt.close(fig)

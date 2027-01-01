@@ -17,6 +17,8 @@ from camera_designer.light_window import LightWindow, LiveLight, jpeg
 from drone_phase_photo import setup,WHEEL_HEAD,UM
 from drone_reducer import Reducer,GREEN,pupil
 from diagram_fit import TRAVEL_UM
+from drone_relief import Relief,COUNT,STOCK_NM
+from drone_coatings import index as film_index
 
 FIELDS = {
     "train": ([-9000,0,0],19200),
@@ -25,7 +27,7 @@ FIELDS = {
     "rim": ([-(WHEEL_HEAD.input_at-WHEEL_HEAD.foil/2)/UM,0,0],240),
     "wheel": ([-47675,-10850,0],115200),
 }
-DEFAULT = dict(field="head",side="top",history=24,light=3.,parts=4.,bore=120,trim=0,bend=[0.,0.,0.,0.])
+DEFAULT = dict(field="head",side="top",history=24,light=3.,parts=4.,bore=120,trim=0,bend=[0.,0.,0.,0.],insert=None)
 WIDTH = 640
 
 
@@ -44,8 +46,55 @@ def checked(raw):
     if not isinstance(row["bend"],list) or len(row["bend"])!=4:
         raise ValueError("Supply both curvature changes for each singlet")
     row["bend"] = [server._number(x,"curvature change",-1.e5,1.e5) for x in row["bend"]]
-    if row["field"]=="wheel":
-        row.update(trim=0,bore=0,bend=[0.]*4)
+    if row["insert"] is not None:
+        insert = row["insert"]
+        server._only(insert,("heights_nm","form","front","rear","shift_um","serial","witness_nm","figure_nm","clearance_um","alignment"),"insert")
+        if row["bore"]!=120:
+            raise ValueError("Use the 120 µm snoot with the corrector")
+        heights = insert.get("heights_nm",[0.]*COUNT)
+        if not isinstance(heights,list) or len(heights)!=COUNT:
+            raise ValueError("Use the radial sites from a fitted insert")
+        layers = {}
+        for side in ("front","rear"):
+            if not isinstance(insert.get(side,[]),list):
+                raise ValueError("Film order must be an array")
+            layers[side] = []
+            for layer in insert.get(side,[]):
+                if not isinstance(layer,list) or len(layer)!=2:
+                    raise ValueError("A film needs its material and thickness in nm")
+                name,t = layer
+                if not isinstance(name,str):
+                    raise ValueError("Use a film name")
+                film_index(name,GREEN)
+                nm = server._number(t,"film thickness",0,1.e6,False)
+                if nm<=0:
+                    raise ValueError("A layer needs positive thickness")
+                layers[side].append([name,nm])
+        shift = insert.get("shift_um",[0.,0.])
+        if not isinstance(shift,list) or len(shift)!=2:
+            raise ValueError("Supply a Y,Z displacement")
+        row["insert"] = dict(form=insert.get("form","smooth"),
+            heights_nm=[server._number(x,"height",-STOCK_NM,STOCK_NM,False) for x in heights],
+            shift_um=[server._number(v,"shift",-4.,4.,False) for v in shift],serial=str(insert.get("serial","")),**layers)
+        part = row["insert"]
+        insert_part(part)
+        if "witness_nm" in insert:
+            witness = insert["witness_nm"]
+            if not part["serial"] or not isinstance(witness,list) or len(witness)!=COUNT:
+                raise ValueError("A fabricated cartridge needs its original radial drawing")
+            part["witness_nm"] = [server._number(x,"witness height",-STOCK_NM,STOCK_NM,False) for x in witness]
+            part["figure_nm"] = server._number(insert.get("figure_nm"),"site error",0.,STOCK_NM,False)
+            part["clearance_um"] = server._number(insert.get("clearance_um"),"seating radius",0.,2.,False)
+            if "alignment" in insert:
+                a = insert["alignment"]
+                server._only(a,("command","history"),"alignment")
+                cmd,hist = a.get("command"),a.get("history")
+                if not isinstance(cmd,list) or len(cmd)!=2 or not isinstance(hist,list) or not 1<=len(hist)<=4:
+                    raise ValueError("Invalid alignment receipt")
+                part["alignment"] = dict(command=[server._number(v,"trim",-2.,2.,False) for v in cmd],
+                                         history=[server._number(v,"residual",0.,2.,False) for v in hist])
+                # This is the exported measurement log. Restoring the pose uses
+                # the independently travel-checked shift, never the command.
     return row
 
 
@@ -55,9 +104,16 @@ def field_view(s):
     return server.camera(dict(angle="overhead-parts",width=WIDTH,square=square))
 
 
+def insert_part(d):
+    if d is None:
+        return None
+    return Relief(tuple(d["heights_nm"]),d["form"],tuple(map(tuple,d["front"])),
+                  tuple(map(tuple,d["rear"])),tuple(d["shift_um"]),d["serial"])
+
+
 def optics(s):
     spec = replace(WHEEL_HEAD,snoot_bore_m=s["bore"]*UM)
-    lens = Reducer(bend=tuple(s["bend"]))
+    lens = Reducer(bend=tuple(s["bend"]),relief=insert_part(s.get("insert")))
     spacing = lens.spacing(GREEN)+s["trim"]*UM
     return spec,lens,spacing
 
@@ -66,13 +122,13 @@ def fitted(disk,s):
     spec,lens,spacing = optics(s)
     product = s["field"]=="wheel"
     key = "turret" if product else f"receiver-{s['trim']}-{s['bore']}"
-    if any(s["bend"]):
-        key += "-"+hashlib.sha256(json.dumps(s["bend"]).encode()).hexdigest()[:16]
+    if any(s["bend"]) or lens.relief or product:
+        key += "-"+hashlib.sha256(json.dumps([s["bend"],s["trim"],s["bore"],s["insert"]],sort_keys=True).encode()).hexdigest()[:16]
     info,fields = pupil(GREEN,spec,lens,spacing=spacing)
     target = disk/(key+".lightbake")
     if not (target/"bake.json").exists():
         setup(target,section=not product,opal=not product,reducer=True,product=product,
-              spec=spec,spacing_m=None if product else spacing,design=lens)
+              spec=spec,spacing_m=spacing,design=lens)
     bake = LightBake(target)
     fixture,tri,_ = bake.fixtures()
     volumes = []
@@ -112,6 +168,7 @@ class Tuner:
         self.paused = False
         self.calibration = None
         self.solve_lock = threading.Lock()
+        self.witness = None
         self.proposal = None
         self.fit_state = None
         self.ticket = 0
@@ -140,6 +197,50 @@ class Tuner:
                     if body["start"]<=index<body["start"]+body["count"]:
                         return dict(body=body)
                 return dict(body=None)
+        if order["op"]=="align":
+            from drone_registration import AlignmentBench
+            part = s["insert"]
+            if not part or "witness_nm" not in part or "alignment" in part:
+                raise ValueError("Fabricate or reseat an insert first")
+            if not self.solve_lock.acquire(blocking=False):
+                raise ValueError("An optical fit is already running")
+            try:
+                spec,lens,spacing = optics(s)
+                master = replace(lens.relief,heights_nm=tuple(part["witness_nm"]),serial="",shift_um=(0.,0.))
+                design = replace(lens,relief=master)
+                key = (spec,design,spacing)
+                if self.witness is None or self.witness[0]!=key:
+                    self.witness = (key,AlignmentBench(spec,design,1,spacing))
+                aligned,receipt = self.witness[1].align(lens.relief)
+                with self.lock:
+                    if self.wanted!=s:
+                        raise ValueError("The cartridge changed during registration")
+                return dict(insert=dict(part,shift_um=list(aligned.shift_um),alignment=receipt))
+            finally:
+                self.solve_lock.release()
+        if order["op"] in ("fabricate","reseat"):
+            from drone_registration import fabricate,reseat
+            from secrets import randbits
+            plate = insert_part(s["insert"])
+            if plate is None or plate.form!="smooth":
+                raise ValueError("Seat a continuous relief first")
+            radius = server._number(order.get("clearance"),"seating radius",0.,2.,False)
+            if order["op"]=="fabricate":
+                if plate.serial:
+                    raise ValueError("Fit the master profile again before fabricating another part")
+                sigma = server._number(order.get("sigma"),"figure error in nm",0.,STOCK_NM,False)
+                plate = fabricate(plate,randbits(48),sigma)
+            if not plate.serial:
+                raise ValueError("Fabricate this part before remounting it")
+            plate = reseat(plate,randbits(48),radius)
+            part = dict(s["insert"],serial=plate.serial,heights_nm=list(plate.heights_nm),
+                        shift_um=list(plate.shift_um))
+            part.pop("alignment",None)
+            if order["op"]=="fabricate":
+                part.update(witness_nm=s["insert"]["heights_nm"],figure_nm=sigma)
+            if "witness_nm" in part:
+                part["clearance_um"] = radius
+            return dict(insert=part)
         if s["field"]!="rim" or s["side"] not in ("right","left"):
             raise ValueError("View the foil along its axis first")
         if order["op"]=="wave":
@@ -152,7 +253,9 @@ class Tuner:
         try:
             if order["op"]=="solve":
                 which = order.get("lens")
-                if which!="train":
+                if which=="relief" and order.get("backend")=="wasm":
+                    raise ValueError("The radial fit uses the workstation tensor solver")
+                if which not in ("train","relief"):
                     which = server._number(which,"lens",0,1,True)
                 web = order.get("backend") in ("wasm","interactive")
                 trial = solve(*optics(s),which,order.get("points"),FIELDS["rim"][1]*UM,
@@ -173,7 +276,7 @@ class Tuner:
                 _,steps,meta,system = self.fit_state
                 delta = (tensor_solve(*system) if meta["backend"]=="AbstractTensor" else
                          np.asarray(order.get("correction"),float))
-                size = 5 if meta["lens"]=="train" else 2
+                size = len(system[1])
                 if delta.shape!=(size,) or not np.isfinite(delta).all():
                     raise ValueError(f"Expected {size} finite corrections from the lens solver")
             self.fit_state = None
@@ -195,7 +298,7 @@ class Tuner:
             self.solve_lock.release()
 
     def request(self,order):
-        if order.get("op") in ("wave","solve","correction","pick"):
+        if order.get("op") in ("wave","solve","correction","pick","fabricate","reseat","align"):
             return self._inspect(order)
         with self.lock:
             if order.get("op")=="export":
@@ -234,7 +337,11 @@ class Tuner:
         fit = self.proposal
         if fit:
             travel = fit["trim_um"] if fit["lens"]=="train" else fit["original"]["trim"]
-            if (row["settings"]["bend"]==fit["bend"] and row["settings"]["trim"]==travel
+            expected = fit["original"]["insert"]
+            if fit["lens"]=="relief":
+                expected = {k:fit["relief"][k] for k in ("form","heights_nm","front","rear","shift_um","serial")}
+                expected = json.loads(json.dumps(expected))
+            if (row["settings"]["insert"]==expected and row["settings"]["bend"]==fit["bend"] and row["settings"]["trim"]==travel
                     and row["settings"]["bore"]==fit["original"]["bore"]):
                 profile["fit"] = fit
         return profile
@@ -255,7 +362,7 @@ class Tuner:
                 if self.calibration is None:
                     self.status = "Calibrating T4 rim"
                     self._calibrate()
-                key = (s["field"]=="wheel",s["trim"],s["bore"],tuple(s["bend"]))
+                key = (s["field"]=="wheel",s["trim"],s["bore"],tuple(s["bend"]),s["insert"])
                 if key!=assembly:
                     self.status = "Fitting optics"
                     if live:

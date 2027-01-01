@@ -210,3 +210,173 @@ Evaluate all five lines with one fixed physical surface, then repeat the powered
 return and displacement test. Preserve both field quadratures, throughput and
 reference-arm phase. Keep the renderer's enamel fringe approximation out of
 this coherent transmission calculation.
+
+### Removable silica cartridge and registration trials · 2027-01-01
+
+The first part now sits in a counterbore at the end of the reducer. The
+50 µm thick, 170 µm diameter disk rests against a shoulder and has a separate
+retaining ring. A 178 µm pocket leaves 4 µm radial travel. The 120 µm bore
+stays fixed. There is a nominal 5 µm air gap from the rear glass datum to
+the launch foil. The T4 field traverses the carrier and gap. The lathe,
+wave model and inspection drawing share the same signed surface heights.
+
+Use **Load dimensions** in the [diagram tuner](http://127.0.0.1:8947/tuner)
+with [the five-line drawings](../five-line-loadout.json) for the green
+detent. Pick **T4 rim**, **Right**, **Before foil** and **Phase hue** to see
+the field. **Radial microsurface** fits a new master over the caliper disk,
+starting from a flat witness with the selected films. **Try fit on bench**
+installs the proposal. The linear solves use workstation
+`AbstractTensor.linalg.solve` for the radial profile. The two-face and
+whole-reducer stages retain their browser solvers.
+
+**Representing a surface.** The smooth version is a shape-preserving
+piecewise cubic in radius with 2 µm sites, axial symmetry and a flat seat.
+The 90 µm fit uses 24 coupled heights out to 46 µm. The first trial used
+all 30 heights and drove poorly illuminated outer rings towards the stock
+limit. Those rings are now outside the fit. Larger fits also reserve the
+outer land for lateral motion. The drawing reports the maximum slope over
+whole segments and a lower bound on local curvature radius. The alternate
+etch uses flat annuli at most 16 levels deep, with at least 1 µm radial
+lands. These are separate process options. The ±300 nm stock allowance and
+site-error distributions are design assumptions. The published
+[grayscale process](https://www.iof.fraunhofer.de/content/dam/iof/en/documents/pb/grayscale-lithography-fraunhofer-iof.pdf)
+and [etched optics](https://focuslight.com/product/micro-optics-component/etched-micro-optics/diffractive-optics/)
+inform feature sizes. Neither establishes production yield at 2 nm RMS.
+
+**Transmission.** Front and rear lists each follow the incident light in
+order. Each entry is a measured material and a thickness in nm. The stack
+recursion includes absorption, internal reflections and complex phase at
+normal incidence. It subtracts the displaced air path. The substrate uses
+the first transmitted beam with T4 propagation in silica. This model omits
+recirculation between opposite faces of the carrier, film stress, scattering
+from roughness, angle-dependent coating polarization and vector diffraction at
+individual terrace edges. The surface departure is a thin phase screen.
+The studio mesh represents the glass. Read the T4 layer for the coating
+effect. The tables are from [Franta et al. on MgF₂](https://refractiveindex.info/?book=MgF2&page=Franta&shelf=main)
+and [Rodríguez-de Marcos et al. on oxides](https://doi.org/10.1364/OME.6.003622).
+See also the [multilayer derivation](https://arxiv.org/abs/1603.02720).
+
+**Assembly check.** The first integrated bake dropped 45,984 of 46,464
+corrector triangles at the general scene area cutoff. Spectral Analyzer
+`ed13f9e` keeps finite, nonzero triangles in declared optical volumes and
+still checks closure and winding after packing. The original failed input
+passed that check on replay. The full assembled green view baked with 85
+parts besides the emitting face. Each detent assembled with 86 nodes, five
+emitters and one closed corrector. The wheel has one stationary reducer.
+Changing cartridges and setting the separation for a different line are
+explicit service operations. There is no automatic glass exchanger.
+
+#### Five individual prescriptions
+
+RMS phase in mrad on a 90 µm disk before the foil, referenced to that
+wavelength's flat carrier, with its piston held fixed. The verification grid
+was 2048² at 0.1875 µm pitch. Displacement comes from the powered four-step
+reader with the smooth uncoated surface, a 42 nm witness translation, 16,384
+pupil samples, 2% drive and a 10 µs shutter per step. Neither position
+clipped. UV and IR use the wheel's design emitters.
+
+| Line (nm) | Flat carrier | Smooth | Stepped | Measured motion (nm) | Shared pixels |
+|---:|---:|---:|---:|---:|---:|
+| 365 | 366.10 | 35.99 | 49.47 | 42.003 | 514 |
+| 450 | 205.51 | 32.43 | 41.07 | 41.962 | 804 |
+| 532 | 143.94 | 26.07 | 31.23 | 41.952 | 1120 |
+| 632.8 | 123.32 | 18.56 | 25.72 | 41.995 | 1432 |
+| 850 | 119.79 | 11.24 | 18.39 | 41.959 | 1642 |
+
+The [one-insert comparison](../../../verification/drone-studio/micro/diagrams/cross-line-comparison.json)
+kept the green surface while changing the emitter and its axial setting.
+At 1024² it left 284.0 mrad on UV, 117.8 on blue, 69.7 on red and 97.7 on IR.
+Matched inserts gave 36.0, 32.3, 18.8 and 11.2 respectively at that grid.
+`drone_optical_loadout.install(index)` validates wavelength and separation
+against the actual source and builds the selected assembly.
+
+[Convergence data](../../../verification/drone-studio/micro/diagrams/relief-verification.json)
+and [powered readouts](../../../verification/drone-studio/micro/diagrams/reader-smooth/fixed/comparison.json)
+are separate checks. On green, the [transmission controls](../../../verification/drone-studio/micro/diagrams/reader-controls.json)
+gave 81.41% without the plate, 75.87% with the uncoated smooth plate and
+78.55% with a quarter-wave MgF₂ film on each face. Thirty-two repeated
+reads per control put both bare and coated displacement scatter near
+0.022 nm. The phase improvement has yet to earn a distance-precision claim.
+
+#### Fabrication and reseating
+
+**Fabricate** makes one serialized continuous surface. Each patterned
+radial site draws a fixed independent Gaussian height departure. Each
+installation draws a fresh position uniformly over the allowed seat area.
+**Reseat** retains the measured heights and serial. **Align by fringes**
+uses the centered master and four witness displacements of ±0.5 µm on Y
+and Z to calibrate the response of normalized fringe modulation. A bounded
+two-axis least-squares correction is accepted only when measured residual
+falls. The controller gets no seat coordinates, simulated phase map or
+surface errors. The test instrument knows the applied movements. It rejects
+clipping, zero signal and indistinguishable axes. Two micrometres of the
+available radial travel are reserved for adjustment. **Export dimensions**
+records the master, actual surface, pose, serial and trim history. **Restore
+master** returns to the drawing for a fresh fabrication.
+
+[Mounting trials](../../../verification/drone-studio/micro/diagrams/reader-rolls.json)
+used four paired random surface patterns, scaled at two grades, and paired
+seat draws at three clearances on coated green glass. These are 24 conditions
+with eight noisy displacement readings before and after each trim.
+
+| Maximum radial offset | 2 nm site σ, seated → aligned (mrad) | 10 nm site σ, seated → aligned (mrad) |
+|---:|---:|---:|
+| 0.25 µm | 28.91 → 28.48 | 56.65 → 56.57 |
+| 1 µm | 38.47 → 29.30 | 62.64 → 57.46 |
+| 2 µm | 58.07 → 29.92 | 77.59 → 57.64 |
+
+Pooled displacement RMS error across 192 readings per state was 0.0327 nm
+before and 0.0312 nm after. Start with the 2 nm grade and compare a passive
+0.25 µm seat with a 2 µm seat plus active trim. These are simulated design
+points. Production limits require more independent parts, angular and
+axial errors, thermal drift, thread runout, backlash and a physical mount
+with characterized actuators. Current alignment moves the bench pose.
+The detector arms are reused only at fixed geometry and power. Their
+irradiance stacks matched independent fresh traces exactly at both coupon
+positions. The [figure](../../../verification/drone-studio/micro/diagrams/cartridge-test.png)
+can be regenerated by calling `drone_phase_plot.cartridge_plot` on the
+verification directory.
+
+
+#### One screw-in part, twelve installations
+
+The live tuner made [die 119124883287005](../../../verification/drone-studio/micro/diagrams/die-119124883287005.json)
+from the uncoated green master with 2 nm site σ. After remounting it, the
+command was +0.686 µm Y and +1.118 µm Z. The measured residual went from
+0.01939 to 0.01165. Inspection after the run found the decenter had fallen
+from 1.579 to 0.269 µm. Loading the five-line pack and restoring this die
+from its exported dimensions reproduced the same settings, including every
+cut height, trim history and final position.
+
+[Another twelve installations](../../../verification/drone-studio/micro/diagrams/one-die.json)
+of that exact surface used independent seat seeds 880 through 891 and a
+2 µm maximum offset. All twelve improved. The mean decenter fell from 1.380
+to 0.247 µm. Seated phase RMS ranged from 39.99 to 88.52 mrad and averaged
+68.07. Aligned RMS ranged from 28.46 to 32.13 mrad and averaged 29.88.
+Displacement RMSE over the 96 readings at each state fell from 0.0354 to
+0.0307 nm without clipping. This measures repeat seating of one die.
+
+To repeat from an exported drawing, use the same Python environment as
+the diagram tuner and pass the JSON path as `drawing`. Sensor noise can
+change the last digits.
+
+```python
+from dataclasses import replace
+from pathlib import Path
+import json
+from diagram_tuner import checked, optics
+from drone_registration import AlignmentBench
+
+settings = checked(json.loads(Path(drawing).read_text())["settings"])
+spec, cut, spacing = optics(settings)
+witness = replace(cut.relief, serial="", shift_um=(0., 0.),
+                  heights_nm=tuple(settings["insert"]["witness_nm"]))
+bench = AlignmentBench(spec, replace(cut, relief=witness), 1, spacing, check_range=True)
+rows = list(bench.trials(diameter_m=90e-6, articles=12, radii_um=(2.,),
+                        fixed_part=cut.relief, seat_seed=880))
+```
+
+For the paired grade comparison, give the green master a quarter-wave
+MgF₂ layer on each side and call `bench.trials(diameter_m=90e-6)` without
+a fixed part. The removable insert, its measurement and its service workflow
+are bench components. Flight integration and room scanning remain separate.

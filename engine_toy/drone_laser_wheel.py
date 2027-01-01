@@ -130,7 +130,7 @@ def drive(doc,setting=1.):
     return control,waves[index],gains[index],source
 
 
-def optical_assembly(index):
+def optical_assembly(index,*,design=None,spec=None,spacing_m=None):
     """Free optical subassembly for the Studio, with bench posts and wiring removed."""
     from light_table_scene import compose
     from modular_assembly import AssembledMachine
@@ -140,9 +140,11 @@ def optical_assembly(index):
     wheel,parts = assembly(index)
     e, = (p.attributes["emitter"] for p in parts[index].machine.parts if "emitter" in p.attributes)
     definition = e["inline_profile"] if "inline_profile" in e else named_emitter(e["profile"])[0]["definition"]
-    optics = Reducer()
-    lens = optics.hardware(optics.spacing(definition["spectral"]["center_um"]*1.e-6))
+    optics = design or Reducer()
+    spec = spec or WHEEL_HEAD
+    nominal = optics.spacing(definition["spectral"]["center_um"]*1.e-6)
+    lens = optics.hardware(nominal if spacing_m is None else spacing_m,spec=spec)
     at = .022*X+RADIUS*Y
     parts.extend([Placement("hub",wheel,(0.,0.,0.)),Placement("reducer",lens,tuple(at)),
-                  Placement("reader",cartridge(WHEEL_HEAD,open_bench=True),tuple(at-(z.FRONT-WHEEL_HEAD.arm)*Z))])
+                  Placement("reader",cartridge(spec,open_bench=True),tuple(at-(z.FRONT-spec.arm)*Z))])
     return AssembledMachine("line-wheel","Five-line optical head","",compose(parts))
