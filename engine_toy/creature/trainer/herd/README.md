@@ -70,3 +70,6 @@ NN machine (`engine_toy/learning_rack.py`, `SLOTS`). No machine is laid in a lev
 `try_law.cpp` is one whole try as a law for Nodus's law worker (`nodus.law.worker`): the weights, an animal, a goal and a seed go in; the gradient, what it was worth, how it ended and a film of it
 come out. It keeps nothing between calls, so several run at once. `try_check.exe <folder> [ticks]` holds it bit for bit to the window's own classes and writes its record for the worker's settings.
 Another network is another such library beside its own board, under another program number.
+
+The film is ready to be drawn: each frame holds the body's bones, the example's, and how open every switchable layer is (`try_law.h`). `bodies.exe <folder>` writes `creature_bodies.bin`, the meshes
+and names that go with it. Nodus's rows `creature_boxes` and `creature_overlay` make this window's picture out of the two, with no window.

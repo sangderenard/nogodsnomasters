@@ -2,7 +2,7 @@
 // once, each of another goal and another animal, and the network learns from each as soon as it has been walked back; the window shows the newest it has not shown.
 //
 //   herd_shell [--panes=6] [--hands=N, or as many as free memory has room for] [--rate=R] [--brain=file] [--shot=seconds,file]      1-5 one goal, 0 a mix, Space others now, T training on or off, Esc quit
-#include "school.h"
+#include "rig.h"
 #include <deque>
 #include <memory>
 #include "shaders.h"
@@ -20,7 +20,6 @@ static const Skill ORDER[SKILLS] = {MIRROR, FALL, LIE, RISE, WALK};
 #define GL_NAME(T, n) static T n##_;
 GL_CALLS(GL_NAME)
 
-struct Pose { std::vector<float> rig = std::vector<float>(480, 0.f); double along = 0.; };
 // A try: where the body was at every moment there has been so far (`ready` of them, and the rest still to come), and where the example is when it has one.
 struct Clip { size_t who = 0; Skill goal = MIRROR; std::vector<Row> was, example, gates; int identity = 0; double dt = 0.; long round = 0; double loss = 0., mark = 0.; std::string of; int seen = 0; bool mirror = false, broke = false; std::atomic<size_t> ready{0}; std::atomic<bool> done{false}; };
 struct Pane { std::shared_ptr<Clip> clip; double at = 0., eye = 0.; int loops = 0; };
@@ -50,10 +49,6 @@ static void words(const std::string& text, float x, float y, float size, float r
     glVertexPointer(3, GL_FLOAT, 16, quads); glColorPointer(4, GL_UNSIGNED_BYTE, 16, quads+12); glDrawArrays(GL_QUADS, 0, n*4); glDisableClientState(GL_COLOR_ARRAY); glDisableClientState(GL_VERTEX_ARRAY); glPopMatrix(); }
 static std::string say(const char* f, auto... x) { char b[300]; std::snprintf(b, sizeof b, f, x...); return b; }
 
-// Bone by bone, from the joints: the pose chip, for whichever animal.
-struct Joints { const Board& b; Seat seat; const Animal* on = nullptr; explicit Joints(const Board& b_) : b(b_), seat(b.chips[POSE]) {}
-    void pose(const Animal& a, const Row& s, Pose& p) { if (on != &a) { seat.wear(a.own[POSE], b.numbers); on = &a; } std::copy_n(&s[0], b.n, seat("q")); std::copy_n(&s[b.n], 3, seat("hips")); std::copy_n(&s[b.n+3], 9, seat("turn")); seat.run(); const double *fs = seat("=frame"), *ps = seat("=pivot");
-        for (size_t i = 0; i < a.bones && i < 40; i++) { const size_t k = size_t(a.last[i]); const double *f = fs+9*k, *at = ps+3*k, *d = a.local+3*i; for (size_t r = 0; r < 3; r++) { float* o = &p.rig[12*i+4*r]; for (size_t c = 0; c < 3; c++) o[c] = float(f[3*r+c]); o[3] = float(at[r]+f[3*r]*d[0]+f[3*r+1]*d[1]+f[3*r+2]*d[2]); } } p.along = s[b.n+2]; } };
 static std::string token(std::string s) { std::replace(s.begin(), s.end(), '-', ' '); return s; }
 static std::string worth(Skill s, double m) { return s == MIRROR ? say("%.3f away from the example", m) : s == FALL ? say("pain %.2f", m) : s == LIE ? say("hips at %.0f%% of standing height at the end", 100*m) : s == RISE ? say("hips at %.0f%% of standing height at the end", 100*m) : say("%.2f body heights covered", m); }
 
@@ -66,8 +61,7 @@ int main(int argc, char** argv) {
     { std::ifstream f(book); std::string name; long r, last = -1; int s; double l, m; std::vector<std::pair<double, double>> row; int goal = 0; auto flush = [&] { for (size_t i = 0; i < row.size(); i++) note(last, goal, row[i].first, row[i].second, row.size(), i); row.clear(); }; while (f >> r >> name >> s >> l >> m) { if (r != last) { flush(); last = r; } goal = s; if (r <= school.rounds) row.push_back({l, m}); } flush(); }
     std::atomic<long> begun{school.rounds}; std::vector<std::shared_ptr<Clip>> going(size_t(school.workers)); std::atomic<double> capped{0.};
     school.live = [&](size_t a, Skill s, const Lesson& l, const Player& p, size_t t) { const Animal& A = board.animals[a]; const size_t skip = std::max<size_t>(1, size_t(.008/A.dt)); auto& c = going[size_t(&p-&school.players[0])];
-        if (!t) { c = std::make_shared<Clip>(); c->who = a; c->goal = s; c->identity = l.identity; c->mirror = l.glass[0] > .5; c->dt = A.dt*double(skip); c->round = ++begun; const size_t all = l.ticks/skip+1; c->was.resize(all); c->gates.resize(all); const double goes = l.shown ? l.shown->goes[2] : 0.;
-            if (l.shown) { c->of = l.shown->name; for (size_t k = 0; k < all; k++) { const double on = l.held ? 0. : double(k*skip)*A.dt/l.shown->seconds; Row e = p.shown(*l.shown, l.phase+on); e.resize(keep); if (!l.shown->once) e[board.n+2] += on*goes; c->example.push_back(std::move(e)); } if (!l.held) { const double off = p.pool[0][board.n+2]-c->example[0][board.n+2]; for (auto& e : c->example) e[board.n+2] += off; } } }
+        if (!t) { c = std::make_shared<Clip>(); c->who = a; c->goal = s; c->identity = l.identity; c->mirror = l.glass[0] > .5; c->dt = A.dt*double(skip); c->round = ++begun; const size_t all = l.ticks/skip+1; c->was.resize(all); c->gates.resize(all); if (l.shown) { c->of = l.shown->name; for (size_t k = 0; k < all; k++) { Row e = example_at(board, p, l, A, k*skip); e.resize(keep); c->example.push_back(std::move(e)); } } }
         if (t % skip || t/skip >= c->was.size()) return; const Row& now = p.pool[t]; c->was[t/skip].assign(now.begin(), now.begin()+long(keep)); c->gates[t/skip].assign(now.begin()+long(board.at[GATES]), now.begin()+long(board.at[HIDDEN])); c->ready = t/skip+1; if (!t) { std::lock_guard g(lock); latest.push_back(c); if (latest.size() > 48) latest.pop_front(); } };
     school.watch = [&](size_t, Skill s, const Lesson&, const Player& p, const Told& o) { auto& c = going[size_t(&p-&school.players[0])]; c->loss = o.loss; c->mark = School::mark(s, o); c->broke = !o.sound; c->done = true; };
     if (!SDL_Init(SDL_INIT_VIDEO)) stop(SDL_GetError()); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, 1); SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, 4); SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
