@@ -39,7 +39,7 @@ dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:0}dt{color:va
 <h2>Look inside</h2><select id="look" aria-label="What to show"><option value="hide">Skin</option><option value="tissue">Tissues, cut open</option><option value="depth">How deep</option><option value="surrounded">How surrounded</option><option value="density">Density</option></select>
 <h2>Shape</h2><select id="bone" aria-label="Part to shape"></select><div id="shape"></div>
 <h2>Made of</h2><div id="made"></div>
-<h2>Keep it</h2><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="save" class="go">Save for Blender (.glb)</button><button id="fresh">Start this animal again</button></div><p id="kept" style="color:var(--soft);font-size:14px"></p></aside>
+<h2>Keep it</h2><div style="display:flex;gap:6px;flex-wrap:wrap"><label for="named" style="flex:1 1 100%">Name <input id="named" type="text" maxlength="40" style="font:inherit;width:100%;min-height:40px"></label><button id="save" class="go">Save for Blender (.glb)</button><button id="send" hidden>Send to the stable</button><button id="fresh">Start this animal again</button></div><p id="kept" style="color:var(--soft);font-size:14px"></p></aside>
 <script>/*PLANS*/</script><script>/*SOLVE*/</script>
 <script>{
 const $ = id => document.getElementById(id), HIDES = { Person: [.86, .66, .53], Dog: [.80, .60, .38], Horse: [.62, .40, .27], Cat: [.90, .66, .42], Elephant: [.68, .67, .66], Hen: [.94, .86, .74], Lizard: [.66, .76, .42], Frog: [.50, .74, .38], Theropod: [.76, .58, .44] };
@@ -188,6 +188,7 @@ document.querySelector("aside").addEventListener("input", e => {
   if (id === "look") { state.look = value; redraw(); tell(); return; }
   if (id === "bone") { state.picked = value; panel(); redraw(); tell(); return; }
   if (!held) { mark(); held = true; }
+  if (id === "named") return;
   if (id.startsWith("m-")) { const f = FIELDS.find(f => "m-"+f[0] === id); state.made[f[0]] = v; $(id+"-o").value = f[5](v); weight = weigh(body, bones, state.made); place(); tell(); redraw(); return; }
   if (id === "size") state.shape.size = v; else (state.shape.bones[state.picked] ||= {})[id] = v;
   $(id+"-o").value = "×"+v.toFixed(2); clearTimeout(wait);
@@ -209,9 +210,12 @@ addEventListener("keydown", e => { if ((e.ctrlKey || e.metaKey) && e.key.toLower
 $("settle").onclick = () => { mark(); const t = settle(); say(t < .01 ? "It rests where it is." : stand.margin > 0 ? `It rolled ${Math.round(t*180/Math.PI)}° and came to rest.` : "It is still rocking. Settle it again, or give it something to rest on."); frame(); tell(); redraw(); };
 $("fresh").onclick = () => { mark(); state = { ...state, shape: { size: 1, bones: {} }, made: made_for(state.plan), pose: { root: null, turns: {} } }; all(true); };
 const file = () => toGLB(state.plan, bones, body, pose(), state.made, HIDES[state.plan].map(v => v**2.2));
+const called = () => ($("named").value || state.plan).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "creature";
+if (["127.0.0.1", "localhost"].includes(location.hostname)) $("send").hidden = false;     // served by `python -m creature.stable`
+$("send").onclick = async () => { $("send").disabled = true; $("kept").textContent = "Weighing it\u2026"; try { const r = await fetch("/stable/"+called(), { method: "POST", body: new Blob([file()]) }), said = await r.json(); $("kept").textContent = r.ok ? `${said.name} is in the stable. Load the shove page again to see it.` : "The stable did not take it: "+said.why; } catch { $("kept").textContent = "The stable did not answer."; } $("send").disabled = false; };
 const saving = window.claude?.use ? window.claude.use("downloads").catch(() => null) : Promise.resolve(null);
 $("save").onclick = async () => {
-  const data = new Blob([file()], { type: "model/gltf-binary" }), filename = state.plan.toLowerCase()+".glb", store = await saving;
+  const data = new Blob([file()], { type: "model/gltf-binary" }), filename = called()+".glb", store = await saving;
   try { if (store) await store.save({ filename, data }); else { const a = document.createElement("a"); a.href = URL.createObjectURL(data); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); } $("kept").textContent = `${filename}: in Blender, File, Import, glTF 2.0.`; } catch { $("kept").textContent = "The file was not saved."; }
 };
 

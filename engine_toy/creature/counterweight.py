@@ -36,12 +36,15 @@ STROKE = 1.
 AWAY = .01
 #: a weight this near where it should be (m), and this slow (m/s), asks nothing of the limbs; a limb this near home (rad) is home
 STILL, HOME = .02, 1e-3
+#: what a turn costs whatever it moves, as so much of the mean joint's inertia. By motion energy alone a hand is as cheap to throw as the
+#: arm is, and buys nothing: at 1e-4 a person's hands went stop to stop in a tenth of a second. Where to start: it is trained by creature
+COST = 3.
 #: a joint whose limb carries this much of the weight is a leg to stand on, not a counterweight
 BEARS = .02
 
 
 def swinging(axes, pins_at, nodes_at, spots, root, carries, spot_carries, load, near, goal, mass, rotor, stiffness, damping, catches, peak, quick, low, high, hips, rates,
-             part_turn, part_spin, away, going, ones_n, ones_6, side, six, every, two, four, step, size, snag, each, to_hips, to_pins, to_push, to_away, to_going):
+             part_turn, part_spin, away, going, ones_n, ones_6, side, six, every, two, four, step, size, snag, each, to_hips, to_pins, to_push, to_away, to_going, cost):
     """(torque, how far each joint has been swung from its pose, how fast), a row of 3 x pins.
 
     `part_turn` is how every part turns with the hips and with each joint, `part_spin` the same through its own moment of inertia.
@@ -55,7 +58,7 @@ def swinging(axes, pins_at, nodes_at, spots, root, carries, spot_carries, load, 
         inertia = inertia+j.transpose(0, 1) @ (mass*j)
     own = [(part_spin @ each[:, i:i+1]).transpose(0, 1) @ goes for i in range(3)]
     heft = ones_n @ (inertia*every) @ ones_n.transpose(0, 1)
-    inertia = inertia+every*rotor+every*(1e-4*heft/rotor.shape[1])
+    inertia = inertia+every*rotor+every*(cost*heft/rotor.shape[1])
     total = ones.transpose(0, 1) @ mass
     share = (mass/total).transpose(0, 1)
     at = [share @ (nodes_at @ side[:, i:i+1]) for i in range(3)]

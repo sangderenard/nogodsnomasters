@@ -123,7 +123,7 @@ the round trip through Blender.
     python -m creature.window            # all 26, or name some: python -m creature.window dog person member
 
 Nothing in it is a browser. Turing compiles the motion the first time (a few minutes, and it needs `clang` or whatever Turing builds
-with), and later starts reuse it. Drag from a creature to shove it. `T` gives every joint a 9 Hz tremor, `V` turns the settling law off
+with), and later starts reuse it. Drag from a creature to shove it. `T` steps through a normal, tired and severe tremor, `B` braces, `V` turns the settling law off
 and on, `F` draws the force each node needs. Every creature on show runs on its own thread; the corner says how near real time that is.
 All are drawn about as big as each other, and solved at their own size: real metres, kilograms and each limb's own moment. Every
 length, time and force in the laws goes with the height of the body's weight, its mass and `sqrt(height)`, so a 35 mg ladybug
@@ -150,15 +150,68 @@ A tremor that comes from the muscle's own tension falls by 50 to 59% (person) an
 grows by 6 to 37%, because there is less spring against it. If the muscles let go of the load too (`keeps=False`) the hen rocks and a
 shoved theropod falls; with the tolerance it stays up.
 
+## What it knows of itself (`aware.py`)
+
+All compiled with the step, so window and page run the same thing.
+
+- **Two centres.** The weight's, wherever the parts put it, and the centre of being: the trunk's middle, from which it holds itself
+  upright whatever the weight does. Hips and waist work on the lever between them. Window and page draw both.
+- **Stepping** (`one.stepping.strength = 1`, `G`): when the weight is heading past the edge of its feet, a foot goes up, over and down
+  to where the weight will be, never across to the other side, and its leg braces and damps for the landing. In twelve shoves each at
+  .5 and .7 m/s it keeps the theropod and the person up longer and costs the dog and the hen some. `stepping.k` is one row a foot, for training to set.
+- **Two urges to step, overlapping**: the off foot shifts early, low and quick, and the other makes the catch before it has finished.
+  `stepping.k` and `stepping.shift` hold each one's numbers. Over six shoves the hen gains half a second by it; the theropod loses some.
+- **Tipping** (`one.spans["tip"]`): how near the weight is to going over, from its place, its speed and its footing, and how urgent that
+  feels, which rises steeply about the edge. It is the ring round the weight.
+- **Pose indifference** (`one.spans["adrift"][0] = aware.LETS`, `I`): at trouble the resting pose stops pulling, and is only taken up
+  again as the ears settle. As it is it buys no time by itself.
+- **Pain** (`one.pain`, `P`): a row for the hips and each joint, a column for impact, overextension, overexertion and jerking: `now`, the `worst`, and
+  `damage`, which adds up.
+- **Eyes** (`one.spans["seen"]`, `E`): six fixed random rays an eye, one brightness each.
+- **A power cord** (`one.cord = True`, `O`) at the base of the skull, for a robot. `python -m creature.aware dog.glb robot-dog.glb` puts one in a file.
+
+A foot that carries weight stiffens its leg and kicks off before it lifts (`kick`, `kicks`).
+
+## The stable (`stable.py`)
+
+`python -m creature.stable` serves the shove page and the maker on this machine; the maker's "Send to the stable" weighs a creature and
+keeps its `.glb` in `stock/stable/`. It is then on the shove page, in the window on key 6, and recorded with the others.
+`python -m creature.stable pack mine.glb` writes `mine.creature`, which "Add a creature" takes on any copy of the page. The roster turns
+each creature on and off; the fewer are out, the larger their windows.
+
+`python -m creature.record out/` writes what every creature senses, suffers and does through standing, shoves, falls, tremor and
+slackness, a file each, with the graph of its joints.
+
+## Learnable strengths
+
+`one.scale[law]` holds one number a joint for each of `live.LAWS` (balance, settle, swing, slack, brace, yields, crouch), all 1. It
+multiplies what that law says there. These are parameters: training adjusts them, they are kept with the creature's weights, and
+they stay as they are while it runs. No network puts them out. The strengths written in the laws are only where training starts.
+
+## Bracing and the crouch
+
+`tranquil.py` also goes the other way: muscles that pull against each other cancel and leave a stiffer, better damped joint.
+`ease.core` radiates that from the trunk when the ears are alarmed, less with every joint; `ease.local` spreads it over the body's own
+graph from a joint that is giving way. `crouch.py` lowers the weight a little and puts the arms out, by the least turning that
+keeps the feet, trunk and head where they are. `B` in the window is half a crouch with the core braced.
+It leaves less motion behind, but does not by itself put off a fall: when they do go down, bracing makes most go down sooner.
+
+## Tremor
+
+`tremor.py`: every muscle's push is unsteady by 1.8% of itself, between 1 and 12 Hz, and the limb's own weight and stiffness make the
+rest: a tenth of a millimetre or so at a person's hand. `tired` is three times that, a factor of ours; `severe` adds a 5 Hz beat.
+The settling law takes out most of a steady 9 Hz shake (person 73%, dog 78%, hen 32%). A muscle's own noise never repeats, so it can
+barely be foreseen: about 10% of a severe tremor goes, none of a tired one.
+
 ## Settling vibration
 
 `resonance.settling` is one AbstractTensor law, compiled by Turing into one chip that serves every body:
 
 1. the FFT of where every node was over the last 32 samples (7.5 to 30 Hz), which says where each will be and how hard it is thrown;
-2. the joint turns that best explain all of that at once, with the loaded feet staying put, and so the torque that must be behind it:
-   inertia, damping and the drives' own springs;
+2. that throw put on every joint's lever with the loaded feet staying put, and each joint's own spring and damper at the turn it
+   feels, and so the torque that must be behind the shake;
 3. less what the balance law and this law are already pushing, so neither is answered twice;
-4. answered only as far as the shake is the same one it was 16 samples ago, so what a shove leaves is not taken for one;
+4. answered joint by joint, only as far as its shake is the same one it was 16 samples ago, so what a shove leaves is not taken for one;
    that is a rock, 2 to 6 Hz and slower and some thirty times larger, which within the window looks like a node going
    steadily somewhere: each node's momentum is found and stopped through the same levers;
 5. put on every joint by its lever arm, each within a quarter of its strength, and what one is short of goes to the others.

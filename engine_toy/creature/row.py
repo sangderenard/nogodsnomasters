@@ -27,9 +27,29 @@ from . import live
 from .skeleton import quaternion
 
 #: what a body is, and what of it goes on from one turn to the next; every other span is worked out anew each step
-BODY = ("before", "axis", "offset", "free_slide", "body", "com", "tensor", "mass", "carries", "step", "lower", "upper", "peak", "top_speed", "rotor", "drag", "stiffness", "damping", "stop",
-        "height", "x0", "x1", "z0", "z1", "answers", "rights", "trunk", "stance", "slew", "every", "every_at", "every_radius", "every_carries", "every_role", "every_share", "ghost_at")
-STATE = ("hips", "turn", "v", "q", "free_axis", "contact_n", "sense", "picked", "setpoint", "target")
+BODY = (
+    "before", "axis", "offset", "free_slide", "body", "com", "tensor", "mass", "carries", "step",
+    "lower", "upper", "peak", "top_speed", "rotor", "drag", "stiffness", "damping", "stop",
+    "height", "x0", "x1", "z0", "z1", "answers", "rights", "trunk", "stance", "slew",
+    "every", "every_at", "every_radius", "every_carries", "every_role", "every_share", "ghost_at",
+    "around", "eye_at", "eye_way", "foot_bone", "foot_k", "foot_many", "foot_of", "foot_side",
+    "leg_first", "leg_of", "let_go", "shift_k",
+    "ease_bend", "ease_ears", "ease_out", "ease_reach",
+    "hurt_set", "hurt_weight", "shake_free", "shake_set",
+    "scale_balance", "scale_brace", "scale_crouch", "scale_settle", "scale_slack", "scale_yields",
+    "yoke_ends", "yoke_full", "yoke_lump", "yoke_to", "yoke_unit",
+)
+STATE = (
+    "hips", "turn", "v", "q", "free_axis", "contact_n", "sense", "picked", "setpoint", "target",
+    "stand", "sway", "want", "known", "said", "tension", "firm", "soak", "effort", "shaken", "torque",
+    "whole_set", "whole_home", "whole_feet", "whole_grip", "whole_kick", "whole_pull", "whole_y", "whole_z",
+    "adrift", "stride", "shift", "leap", "tip", "foot_brace", "foot_goal", "foot_load", "foot_now", "foot_rest",
+    "shift_brace", "shift_goal", "shift_rest", "ease_set", "ease_felt", "ease_gave", "ease_used",
+    "calm_set", "calm_out", "rest_set", "yoke",
+    "hurt_bears", "hurt_now", "hurt_quick", "hurt_slow", "hurt_sum", "hurt_worst",
+    "shake_seed", "shake_soft", "shake_slow", "shake_fast", "shake_one", "shake_two",
+    "cord_set", "cord_at", "cord_was",
+)
 PORTS = {"INPUT": (("body", "bytes"), ("state", "bytes"), ("push_x", "float64"), ("push_z", "float64"), ("step_s", "float64")), "OUTPUT": (("state", "bytes"), ("pose", "bytes"))}
 
 _ONE = None

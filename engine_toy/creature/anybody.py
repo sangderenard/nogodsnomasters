@@ -173,7 +173,7 @@ def _flesh(rig):
     every = [p for m in rig.meshes for p in m.primitives]
     if not every:
         raise ValueError("this rig has no skin to weigh")
-    worn = lambda p: p.fabric or "hair" in rig.materials[p.material].get("name", "").lower()
+    worn = lambda p: p.fabric or any(n in rig.materials[p.material].get("name", "").lower() for n in ("hair", "power cord"))
     return [p for p in every if not worn(p)] or every
 
 

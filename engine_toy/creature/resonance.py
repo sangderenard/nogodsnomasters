@@ -129,10 +129,10 @@ class Canceller:
 
 # ------------------------------------------------------------------------------------------ the whole body's answer
 #: the bins it answers (7.5 to 30 Hz), how many samples ago the shake must have been the same one, how much of what is
-#: found goes into the answer every sample, how sure it must be of that (the power its likeness is raised to: at 1 it answers
-#: what a shove leaves behind and adds to it), how much of a joint's strength it may use, and the rounds of its two solves
+#: found goes into the answer every sample, how sure it must be of that (the power its likeness is raised to: every joint
+#: has its own likeness, so one that is unsure no longer holds the others back), how much of a joint's strength it may use, and the rounds of its two solves
 #: (with 72 joints 24 rounds stop .4% short, where rounding decides the rest; 96 have settled to 1e-12)
-ANSWERS, LAG, TAKE, SURE, STRENGTH, ROUNDS, BASE_ROUNDS = (2, 8), 16, .3, 4, .25, 96, 12
+ANSWERS, LAG, TAKE, SURE, STRENGTH, ROUNDS, BASE_ROUNDS = (2, 8), 16, .6, 1, .25, 96, 12
 
 #: how fast a slow rock's momentum is taken out (1/s): at 5 and more it overdoes it and they never come to rest
 STOP = 2.
@@ -156,10 +156,10 @@ def tables(nodes, pins, window=WINDOW, lag=LAG):
     slip = np.linspace(-most, most, 400)
     powers = np.stack([(slip/most)**(2*i) for i in range(7)], 1)
     fit = np.linalg.lstsq(powers, (k["hann"][:, None]*np.cos(np.outer(n, slip))).sum(0), rcond=None)[0]
-    signals = 3*nodes+2*pins
+    signals = 3*nodes+3*pins
     pick = np.eye(signals)
     out.update(going=going, turn=k["turn"][:, None], turn_cos=np.cos(k["turn"])[:, None], turn_sin=np.sin(k["turn"])[:, None], gain=fit[:, None],
-               pick_x=pick[:, :nodes], pick_y=pick[:, nodes:2*nodes], pick_z=pick[:, 2*nodes:3*nodes], pick_mine=pick[:, 3*nodes:3*nodes+pins], pick_known=pick[:, 3*nodes+pins:],
+               pick_x=pick[:, :nodes], pick_y=pick[:, nodes:2*nodes], pick_z=pick[:, 2*nodes:3*nodes], pick_mine=pick[:, 3*nodes:3*nodes+pins], pick_known=pick[:, 3*nodes+pins:3*nodes+2*pins], pick_turn=pick[:, 3*nodes+2*pins:],
                side=np.eye(3), six=np.eye(6), every=np.eye(pins), bins=np.ones((1, ANSWERS[1]-ANSWERS[0])))
     return out
 
@@ -184,7 +184,7 @@ def scales(build, hz):
     return {"size": np.full((1, 1), float(tall)), "snag": 1e-6*np.diag([1., 1., 1., tall**2, tall**2, tall**2]), "stop": np.full((1, 1), STOP/math.sqrt(tall)), "rate": np.full((1, 1), float(hz))}
 
 
-def _carried(k, moment, before, hist, lead, window=WINDOW):
+def _carried(k, moment, before, hist, lead, window=WINDOW, quarter=False):
     """(place, speed, acceleration) of every signal's shake, `lead` samples past the window's end, a sample as the unit of
     time, and its power: `cancel` said in products alone."""
     a, b, c, d = k["cos_"+moment] @ hist, k["sin_"+moment] @ hist, k["cos_"+before] @ hist, k["sin_"+before] @ hist
@@ -205,7 +205,11 @@ def _carried(k, moment, before, hist, lead, window=WINDOW):
     near = 1.-far
     weight = power*power*near*near
     total = k["bins"] @ weight+1e-60
-    return (k["bins"] @ (weight*place))/total, (k["bins"] @ (weight*speed))/total, -1.*(k["bins"] @ (weight*turn*turn*place))/total, k["bins"] @ power
+    whole = lambda each: (k["bins"] @ (weight*each))/total
+    if not quarter:
+        return whole(place), whole(speed), -1.*whole(turn*turn*place), k["bins"] @ power
+    aside = 2.*(a*v+b*u)/gain                                                       # the same shake a quarter turn on
+    return (whole(place), whole(speed), -1.*whole(turn*turn*place)), (whole(aside), whole(turn*place), -1.*whole(turn*turn*aside))
 
 
 def needing(**k):
@@ -263,9 +267,10 @@ def planted(side, six, snag, ones_6, axes, pins_at, nodes_at, spots, root, carri
 def settling(hist, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load, mass, rotor, stiffness, damping, most, ones_n, ones_6, **k):
     """The torque every joint owes the shake (1, pins).
 
-    The nodes are every part's `ghosts`, so its own moment is in them. `hist` is where every node was, what this answered, and what else was knowingly pushed. Each node's phasor says where it
-    will be, how fast and how hard it is being thrown. The joint turns that best explain all nodes at once, with the loaded
-    feet staying put, say what must be driving them: inertia, damping and the drives' own springs together. What is
+    The nodes are every part's `ghosts`, so its own moment is in them. `hist` is where every node was, what this answered, what
+    else was knowingly pushed, and how every joint was turned. Each node's phasors say where its shake will be, how fast and how
+    hard it is being thrown. What throws the nodes, put on every joint that has a lever on them with the loaded feet staying put,
+    and each joint's own spring and damper at the turn it feels, say what must be driving it. What is
     already pushed on purpose is taken out. What is left, if it was the same LAG samples ago, is answered.
     """
     reach, _, _, _ = planted(k["side"], k["six"], k["snag"], ones_6, axes, pins_at, nodes_at, spots, root, carries, spot_carries, load)
@@ -276,7 +281,6 @@ def settling(hist, axes, pins_at, nodes_at, spots, root, carries, spot_carries, 
     heft = ones_n @ (inertia*k["every"]) @ ones_n.transpose(0, 1)
     inertia = inertia+k["every"]*rotor
     heft = heft/rotor.shape[1]
-    held = inertia+k["every"]*(1e-3*heft)
 
     def on_joints(row):
         """A node vector, weighed and put on every joint's lever."""
@@ -286,15 +290,15 @@ def settling(hist, axes, pins_at, nodes_at, spots, root, carries, spot_carries, 
         return out
 
     rate = k["rate"]
-    seen = [_carried(k, "now", "before", hist, 1.), _carried(k, "was", "earlier", hist, 1.+LAG)]
+    seen = [*_carried(k, "now", "before", hist, 1., quarter=True), *_carried(k, "was", "earlier", hist, 1.+LAG, quarter=True)]
     causes = []
-    for place, speed, thrown, _ in seen:
-        turned = _solved(held, on_joints(place), k["every"], ones_n, ROUNDS)
-        rushed = _solved(held, on_joints(speed*rate), k["every"], ones_n, ROUNDS)
-        need = on_joints(thrown*rate*rate).transpose(0, 1)+stiffness*turned.transpose(0, 1)+damping*rushed.transpose(0, 1)
+    for place, speed, thrown in seen:
+        turned, rushed, spun = place @ k["pick_turn"], (speed @ k["pick_turn"])*rate, (thrown @ k["pick_turn"])*rate*rate
+        need = on_joints(thrown*rate*rate).transpose(0, 1)+rotor*spun+stiffness*turned+damping*rushed
         causes.append(need-place @ k["pick_mine"]-place @ k["pick_known"])
-    now, was = causes
-    same, a, b = now @ was.transpose(0, 1), now @ now.transpose(0, 1), was @ was.transpose(0, 1)
+    # every joint has its own: how far what drives it now is what drove it LAG samples ago, both ends of its turn compared
+    now, aside, was, away = causes
+    same, a, b = now*was+aside*away, now*now+aside*aside, was*was+away*away
     trust = .5*(same+(same*same).sqrt())/(.5*(a+b+((a-b)*(a-b)).sqrt())+1e-30)
     sure = trust
     for _ in range(SURE-1):
@@ -334,7 +338,7 @@ class Settler:
 
     def reset(self):
         self.seen, self.rms = 0, np.zeros(len(self.d.bodies)-1)
-        self.hist = np.zeros((WINDOW+LAG+1, 3*self.nodes+2*self.pins))
+        self.hist = np.zeros((WINDOW+LAG+1, 3*self.nodes+3*self.pins))
         self.torque = np.zeros(self.pins)
 
     def nodes_at(self, rotations, positions):
@@ -356,7 +360,7 @@ class Settler:
         hidden = d.unasked if np.ndim(d.unasked) else 0.                                # a tremor is not known to whoever has it
         known = (d.sway[d.pins]-hidden)*self.stiffness-self.torque
         self.hist = np.roll(self.hist, -1, axis=0)
-        self.hist[-1] = np.r_[self.nodes_at(rotations, positions).T.ravel(), self.torque, known]
+        self.hist[-1] = np.r_[self.nodes_at(rotations, positions).T.ravel(), self.torque, known, d.angles[d.pins]]
         self.seen += 1
         self.torque = np.zeros(self.pins)
         if self.take and self.seen > WINDOW+LAG and d.contact_n.sum() > d.felt:
