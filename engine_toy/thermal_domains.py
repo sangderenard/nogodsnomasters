@@ -235,7 +235,7 @@ class ThermalAssembly:
                     limits.append(0.45 / rate)
         return min(limits) if limits else math.inf
 
-    def step(self, dt_s: float, *, source_w: dict[str, float] | None = None):
+    def step(self, dt_s: float, *, source_w: dict[str, float | np.ndarray] | None = None):
         dt = max(0.0, float(dt_s))
         if dt == 0.0:
             return self.snapshot()
@@ -243,6 +243,11 @@ class ThermalAssembly:
         substeps = max(1, int(math.ceil(dt / stable))) if math.isfinite(stable) else 1
         h = dt / substeps
         sources = source_w or {}
+        for identity, watts in sources.items():
+            if np.ndim(watts) and np.shape(watts)!=self.states[identity].temperature_k.shape:
+                raise ValueError("Distributed watts must match the thermal domain")
+            if not np.isfinite(watts).all():
+                raise ValueError("Non-finite thermal source")
         for _ in range(substeps):
             # Each chart advances with its own repository Laplace operator.
             for state in self.states.values():
@@ -255,8 +260,12 @@ class ThermalAssembly:
 
             for identity, watts in sources.items():
                 state = self.states[identity]
-                state.temperature_k += (
-                    float(watts) * h / state.total_capacity_j_k)
+                # A scalar heats the part uniformly. An array is the actual
+                # absorbed power in each cell, in W per cell, not W per m².
+                if np.ndim(watts):
+                    state.temperature_k += np.asarray(watts) * h / state.capacity_j_k
+                else:
+                    state.temperature_k += float(watts) * h / state.total_capacity_j_k
 
             for interface in self.interfaces:
                 a = self.states[interface.a]
@@ -383,9 +392,9 @@ class ThermalSystem(DtCompatibleEngine):
         energy_before = sum(assembly.energy_j for assembly in self.assemblies)
         sources = [self._sources(index, assembly)
                    for index, assembly in enumerate(self.assemblies)]
-        signed_power_w = sum(sum(float(value) for value in item.values())
+        signed_power_w = sum(sum(float(np.sum(value)) for value in item.values())
                              for item in sources)
-        exchange_power_w = sum(sum(abs(float(value)) for value in item.values())
+        exchange_power_w = sum(sum(float(np.sum(np.abs(value))) for value in item.values())
                                for item in sources)
         for assembly, source in zip(self.assemblies, sources):
             assembly.step(dt_s, source_w=source)

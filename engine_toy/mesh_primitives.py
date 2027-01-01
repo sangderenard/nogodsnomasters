@@ -812,7 +812,17 @@ def _pierced_panel(outline, holes, normal, thickness):
     origin = outline[0]
     u = _normalized3(outline[1]-origin)
     v = np.cross(normal,u)
-    frame = np.stack((u,v),axis=1)
+    # A sweep along a chord of a round plate passes through mirrored
+    # contour vertices at mathematically equal stations. In a posed part,
+    # roundoff splits those stations into strips narrower than an exported
+    # coordinate. Pick the best separated sweep, leaving every rim vertex
+    # and the cut dimensions untouched. Oblique axes break grid symmetry.
+    offsets = np.concatenate((outline,*holes))-origin
+    def spacing(direction):
+        return np.diff(np.sort(offsets @ direction)).min()
+    u = max((u, v, _normalized3(u+np.sqrt(2)*v), _normalized3(u-np.sqrt(2)*v)),
+            key=spacing)
+    frame = np.stack((u,np.cross(normal,u)),axis=1)
     contours = [(ring-origin) @ frame for ring in (outline,*holes)]
     limits = sorted({point[0] for ring in contours for point in ring})
     edges = [(a,b) for ring in contours for a,b in zip(ring,np.roll(ring,-1,axis=0)) if a[0] != b[0]]
@@ -831,6 +841,9 @@ def _pierced_panel(outline, holes, normal, thickness):
 
     def ordinate(edge,x):
         a,b = edge
+        # Shared corners must use the exact endpoint from either edge.
+        if x == b[0]:
+            return b[1]
         return a[1] + (x-a[0])*(b[1]-a[1])/(b[0]-a[0])
 
     half = normal*(thickness*.5)

@@ -52,7 +52,7 @@ def photograph(turing_root, key, yaw, out_stem):
     Path(f"{out_stem}.json").write_text(json.dumps(mapping, indent=1))
 
 
-def machine_photo(turing_root, host, part, obj, mtl, page, *, yaw=0., mapped=None, spectral_root=None):
+def machine_photo(turing_root, host, part, obj, mtl, page, *, yaw=0., mapped=None, spectral_root=None, geometry=None, request_file=None):
     """Render and crop a machine page with Marble Studio's original Phong host."""
     import base64
     import io
@@ -63,20 +63,23 @@ def machine_photo(turing_root, host, part, obj, mtl, page, *, yaw=0., mapped=Non
 
     shot = json.loads((HERE / "bench_web" / "bench_shot.json").read_text())
     spectral_root = spectral_root or Path(os.environ.get("SPECTRAL_ANALYZER_ROOT", turing_root.parent / "spectral-analyzer"))
-    with TemporaryDirectory() as scratch:
-        store = obj_assets.Store(Path(scratch), None, spectral_root)
-        geometry = store._parse(obj, mtl)
+    if geometry is None:
+        with TemporaryDirectory() as scratch:
+            store = obj_assets.Store(Path(scratch), None, spectral_root)
+            geometry = store._parse(obj, mtl)
+        sha = hashlib.sha256(obj.encode()).hexdigest()
+    else:
+        # A machine already has a native triangle stream. Reuse it intact
+        # for reference shots without baking it through text a second time.
+        sha = hashlib.sha256(json.dumps(geometry,separators=(",",":"),allow_nan=False).encode()).hexdigest()
     if (decimals := page.get("position_decimals")) is not None:
         import numpy as np
-
-        triangles = np.round(np.asarray(geometry["vertices"]).reshape(-1,3,3),decimals)
+        original = np.asarray(geometry["vertices"]).reshape(-1,3,3)
+        triangles = np.round(original,decimals)
         cross = np.cross(triangles[:,1]-triangles[:,0],triangles[:,2]-triangles[:,0])
-        keep = np.linalg.norm(cross,axis=1)>1e-16
-        geometry["vertices"] = triangles[keep].ravel().tolist()
-        for key in ("material_ids","light_groups"):
-            if key in geometry:
-                geometry[key] = np.asarray(geometry[key])[keep].tolist()
-    sha = hashlib.sha256(obj.encode()).hexdigest()
+        collapsed = np.linalg.norm(cross,axis=1)<=1.e-16
+        triangles[collapsed] = original[collapsed]
+        geometry["vertices"] = triangles.ravel().tolist()
     if mapped is None:
         mapped = obj_assets.studio_part_regions({"studio_part": part, "yaw_deg": yaw}, sha)
     xs = geometry["vertices"][0::3]
@@ -87,8 +90,8 @@ def machine_photo(turing_root, host, part, obj, mtl, page, *, yaw=0., mapped=Non
                           "placement": page.get("placement", shot["scene"]["placement"])},
                 "camera": {"eye_m": [0, 0, 1], "target_m": [0, 0, 0], "fov_degrees": 18,
                            "aperture_radius_m": 0.002, "focus_distance_m": 1,
-                           "photographic": {"lens": "custom", "focal_mm": camera["focal_mm"],
-                                            "f_number": camera["f_number"], "focus_mm": 1000,
+                           "photographic": {"lens": "custom", "focal_mm": page.get("focal_mm", camera["focal_mm"]),
+                                            "f_number": page.get("f_number", camera["f_number"]), "focus_mm": 1000,
                                             "back": {"key": camera["back"]}}}}
     phong = shot["phong"]
     request = {"schema": "turing.studio-agent-request.v1", "operation": "phong", "settings": settings,
@@ -98,8 +101,11 @@ def machine_photo(turing_root, host, part, obj, mtl, page, *, yaw=0., mapped=Non
                          "reference_lights": page.get("reference_lights", False),
                          "machine_page": {**mapped, "oblique": [page.get("oblique", camera["oblique"])] * 2,
                                           "pad": phong["pad"], "margin": phong["margin"]}}}
+    if request_file is not None:
+        with Path(request_file).open("w", encoding="utf8") as stream:
+            json.dump(request, stream, separators=(",", ":"), allow_nan=False)
     if max(request["phong"]["width"], request["phong"]["height"]) <= studio_phong.MAX_RASTER:
-        product = host.render(request)
+        product = getattr(host, "render_product", host.render)(request)
         return Image.open(io.BytesIO(base64.b64decode(product["blob"]))).convert("RGB"), product["machine_page"]
     # a sensor past one raster: drawn in tiles, joined, then cropped to the
     # machine page (its crop and regions are in the whole sensor's pixels)

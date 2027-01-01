@@ -221,6 +221,7 @@ COATS: dict[str, Coat] = {
 }
 
 PHYSICS: dict[str, tuple[str, str | None]] = {
+    "tactical-olive": ("aluminium", "powder-coat"),
     "black_matte_paint": ("carbon-steel", "matte-paint"), "black_anodize": ("aluminium", "anodized"),
     "aluminum_mirror": ("soda-lime-glass", "mirror"), "blackened_steel": ("carbon-steel", "black-oxide"),
     "chrome_mirror": ("soda-lime-glass", "chrome-film"),

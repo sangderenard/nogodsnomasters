@@ -30,7 +30,7 @@ SKIN = "black_anodize"
 AL = "aluminium"
 SS = "stainless-steel"
 BRASS = "brass"
-DENSITY = {AL:ALUMINIUM_KG_M3,SKIN:ALUMINIUM_KG_M3,SS:STEEL_KG_M3,BRASS:8500.}
+DENSITY = {AL:ALUMINIUM_KG_M3,SKIN:ALUMINIUM_KG_M3,SS:STEEL_KG_M3,BRASS:8500.,"steel-plate":STEEL_KG_M3}
 
 
 def circle(u,v,r,n=64):

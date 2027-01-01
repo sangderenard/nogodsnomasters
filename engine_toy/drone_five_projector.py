@@ -183,15 +183,15 @@ class Projector:
                 [(0,0),(0,.00048),(.00033,.00048),(.0004,.00039),(.0004,0)],
                 SS,role="retainer-screw",segments=6),cap)
 
-    def place(self,bank,*,witness=True,scan_deg=None,finder=False):
+    def place(self,bank,*,witness=True,scan_deg=None,finder=False,wheels=None,protected=False):
         centre = np.asarray(bank["calibration_origin_m"])
         items = [Placement("forward",self.hardware(bank),tuple(centre))]
         target = centre+self.card_mm*MM*X
-        if finder and scan_deg is None:
+        if (finder or wheels is not None or protected) and scan_deg is None:
             raise ValueError("The finder needs the steering head")
         if scan_deg is not None:
             from drone_scan_head import scanner,OFFSET
-            items.append(Placement("mosaic",scanner(self,scan_deg,finder=finder),tuple(centre)))
+            items.append(Placement("mosaic",scanner(self,scan_deg,finder=finder,wheels=wheels,protected=protected),tuple(centre)))
             target += OFFSET-np.linalg.norm(OFFSET)*X
         if witness:
             m = _machine("aim-card","Axial test card","Removable diffuse screen")
@@ -202,7 +202,7 @@ class Projector:
         doc["calibration_origin_m"] = centre.tolist()
         return doc
 
-    def fit(self,base,folder,*,witness=True,scan_deg=None,finder=False):
+    def fit(self,base,folder,*,witness=True,scan_deg=None,finder=False,wheels=None,protected=False):
         """Seat the accessory on an existing five-source bake, retaining all original triangles."""
         from dark_studio_beams import _studio_surface_row
         from scatter_return import _mesh
@@ -211,7 +211,7 @@ class Projector:
         if base.meta["notes"]["source"]!="five-focus":
             raise ValueError("The projector fits a five-arm bench")
         records = json.loads((base.folder/"experiment.json").read_text())
-        nose = self.place(records["bank"],witness=witness,scan_deg=scan_deg,finder=finder)
+        nose = self.place(records["bank"],witness=witness,scan_deg=scan_deg,finder=finder,wheels=wheels,protected=protected)
         records["projector"] = json_graph(nose)
         folder = Path(folder)
         folder.mkdir(exist_ok=True,parents=True)
@@ -234,7 +234,7 @@ class Projector:
         with np.load(base.folder/"job/subject.npz") as saved:
             return LightBake.create(folder,dict(saved),cfg,notes=dict(source="five-projector",
                 parent=base.meta["sha256"],drawing=asdict(self),witness=witness,parts=pieces,scan_deg=scan_deg,finder=finder,
-                origin_m=nose["calibration_origin_m"]))
+                wheels=wheels,protected=protected,origin_m=nose["calibration_origin_m"]))
 
 
     def ray_check(self,records):

@@ -180,12 +180,14 @@ def studio_part(key: str, machine) -> dict:
         meshed = bool((body_of == i).any())
         if kind == "member" and not meshed:
             continue
-        bridged = studio_materials.entry(o["material"])["studio"]
+        finish = o.get("surface_coat",o["material"])
+        bridged = studio_materials.entry(finish)["studio"]
         if bridged is None and meshed:
             raise KeyError(f"{key}: {o['identity']} is meshed in {o['material']!r}, "
                            "which has no Studio catalogue record in the bridge")
         bodies.append({"identity": o["identity"], "kind": kind, "role": o.get("part_role", ""),
                        "material": o["material"], "studio_material": bridged, "_owner": i,
+                       **({"surface_coat":finish} if finish!=o["material"] else {}),
                        **{k: _jsonable(o[k]) for k in DECLARATIONS if o.get(k) is not None}})
     position = {b.pop("_owner"): j for j, b in enumerate(bodies)}
     body_of = np.array([position[int(i)] for i in body_of], np.int32)

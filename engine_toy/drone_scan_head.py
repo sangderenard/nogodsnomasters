@@ -17,7 +17,7 @@ OFFSET = .008*Z
 NORMAL = _unit(Z-X)
 
 
-def scanner(projector,angles=(0.,0.),*,finder=False):
+def scanner(projector,angles=(0.,0.),*,finder=False,wheels=None,protected=False):
     """Fit the standard scan flat at the conjugate of the fixed folding flat."""
     from optical_bench_parts import kinematic_mirror_mount
     if projector.focus_mm is None or projector.card_mm<35:
@@ -29,12 +29,21 @@ def scanner(projector,angles=(0.,0.),*,finder=False):
     # Keep the rails outside both clear apertures. Power and data enter from -Z.
     shoe = guide+.0102*X
     rail_end = .027
+    rails = []
     for side in (-1,1):
         rail = _seat(m,_box("scan.rail"+str(side),.5*(rail_end+shoe[0])*X+side*.00423*Y+.003*Z,
             (.5*(rail_end-shoe[0]),.00036,.007),np.eye(3),"black_anodize",role="scanner-cheek"),clamp)
+        rails.append(rail)
         if finder and side==-1:
             from drone_rgb_finder import mount
             mount(m,rail)
+    if protected and wheels is None:
+        raise ValueError("The cowl seats on the wheel housing")
+    if wheels is not None:
+        from drone_accessory_ring import mount
+        if not finder or projector.card_mm<50:
+            raise ValueError("Fit both optical paths before the accessory ring")
+        mount(m,rails,wheels,protected)
     plate = _seat(m,_box("scan.base",PIVOT-.0038*Z,(.005,.00387,.00036),np.eye(3),
                          "black_anodize",role="scan-bridge"),clamp)
     scan_ports(plate,PIVOT+(.008-.00416)*Z)

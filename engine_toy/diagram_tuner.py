@@ -34,7 +34,7 @@ FIELDS = {
     "scanner": ([22100,0,4000],19200),
 }
 ASSEMBLY_FIELDS = {"crown","projector","facet","forward","scanner"}
-DEFAULT = dict(aim_y=0.,aim_z=0.,vertex=5.,range_mm=17,focus_trim_um=0.,scanner=False,finder=False,fast_deg=0.,slow_deg=0.,exit_mm=4.8,cased=True,field="head",side="top",history=24,light=3.,parts=4.,bore=120,trim=0,bend=[0.,0.,0.,0.],insert=None)
+DEFAULT = dict(aim_y=0.,aim_z=0.,vertex=5.,range_mm=17,focus_trim_um=0.,scanner=False,finder=False,wheels=None,protected=False,fast_deg=0.,slow_deg=0.,exit_mm=4.8,cased=True,field="head",side="top",history=24,light=3.,parts=4.,bore=120,trim=0,bend=[0.,0.,0.,0.],insert=None)
 WIDTH = 640
 
 
@@ -57,6 +57,13 @@ def checked(raw):
         raise ValueError("The steering head needs at least 35 mm of unfolded distance")
     if type(row["finder"]) is not bool or (row["finder"] and (not row["scanner"] or row["range_mm"]<50)):
         raise ValueError("The colour finder needs the steering head and a path of at least 50 mm")
+    if type(row["protected"]) is not bool or (row["protected"] and row["wheels"] is None):
+        raise ValueError("Mount the accessory ring before the cowl")
+    if row["wheels"] is not None:
+        from drone_accessory_ring import validate
+        row["wheels"] = validate(row["wheels"])
+        if not row["finder"]:
+            raise ValueError("The ring needs the steering head and RGB finder")
     if row["field"]=="scanner" and not row["scanner"]:
         raise ValueError("Fit the steering head for its detail view")
     for key,limit in (("fast_deg",1.),("slow_deg",1.4)):
@@ -157,7 +164,7 @@ def range_drawing(disk,s):
     part = Projector(y_um=s["aim_y"],z_um=s["aim_z"],vertex_mm=s["vertex"])
     if s["range_mm"]==17:
         return part,None
-    base,_,_ = fitted_bank(disk,{**s,"range_mm":17,"scanner":False,"finder":False,"aim_y":0.,"aim_z":0.,"vertex":5.})
+    base,_,_ = fitted_bank(disk,{**s,"range_mm":17,"scanner":False,"finder":False,"wheels":None,"protected":False,"aim_y":0.,"aim_z":0.,"vertex":5.})
     cache = disk/"range-focus.json"
     data = json.loads(cache.read_text()) if cache.is_file() else None
     if not data or data["source"]!=base.meta["sha256"] or "exit_stops" not in data["settings"][0]:
@@ -187,13 +194,19 @@ def fitted_bank(disk,s):
         drawing = dict(projector,scan_deg=scan_deg) if scan_deg else projector
         if s["finder"]:
             drawing["finder"] = True
+        if s["wheels"] is not None:
+            from drone_accessory_ring import focus_lens,prescription
+            drawing.update(wheels=s["wheels"],die=prescription(),focus_insert=focus_lens()[0])
+        if s["protected"]:
+            from drone_accessory_ring import SEATS
+            drawing["protected"] = SEATS
         suffix = "" if part==Projector() else "-"+hashlib.sha256(json.dumps(drawing,sort_keys=True).encode()).hexdigest()[:16]
         path = disk/("forward"+suffix+".lightbake")
         parent = bake.meta["sha256"]
-        bake = LightBake(path) if (path/"bake.json").exists() else part.fit(bake,path,scan_deg=scan_deg,finder=s["finder"])
+        bake = LightBake(path) if (path/"bake.json").exists() else part.fit(bake,path,scan_deg=scan_deg,finder=s["finder"],wheels=s["wheels"],protected=s["protected"])
         notes = bake.meta["notes"]
         if (notes.get("parent")!=parent or asdict(Projector(**notes["drawing"]))!=projector
-                or notes.get("scan_deg")!=scan_deg or notes.get("finder",False)!=s["finder"] or not notes.get("witness")):
+                or notes.get("protected",False)!=s["protected"] or notes.get("wheels")!=s["wheels"] or notes.get("scan_deg")!=scan_deg or notes.get("finder",False)!=s["finder"] or not notes.get("witness")):
             raise ValueError("Incompatible projected bench or witness")
     graph = json.loads((bake.folder/"experiment.json").read_text())
     witness = bake.folder/("scan-witness.json" if bake.meta["notes"].get("scan_deg") else "witness.json")
@@ -262,6 +275,10 @@ class Tuner:
         self.proposal = None
         self.fit_state = None
         self.ticket = 0
+        self.response = None
+        self.calorimeter = None
+        self.finder = None
+        self.finder_lock = threading.Lock()
         self.disk.mkdir(parents=True,exist_ok=True)
         threading.Thread(target=self._produce,daemon=True).start()
 
@@ -389,7 +406,68 @@ class Tuner:
         finally:
             self.solve_lock.release()
 
+    def _output(self,order):
+        from diagram_emission import measure
+        with self.lock:
+            if (not self.latest or self.wanted!=self.latest["settings"] or self.response is None
+                    or self.latest["output_key"]!=order.get("key")):
+                raise ValueError("Wait for a matching emission bake")
+            record = self.response
+            head = self.geometry["head"]
+        if order["op"]=="matrix":
+            # Only a fixed assembly, pose and card can share this pair of matrices.
+            return dict(schema="dark-studio-emission-v1",summary=measure(record),
+                **{key:value.tolist() if isinstance(value,np.ndarray) else value
+                   for key,value in record.items()})
+        if order["op"]=="finder":
+            if not self.finder_lock.acquire(blocking=False):
+                raise ValueError("A finder exposure is already in flight")
+            try:
+                if not order.get("enabled",True):
+                    if self.finder:
+                        self.finder.host.close()
+                    self.finder = None
+                    return dict(closed=True)
+                from drone_finder_view import Finder
+                levels = order.get("levels")
+                if not isinstance(levels,list) or len(levels)!=len(record["sources"]):
+                    raise ValueError("One drive level per emitter required")
+                levels = [server._number(v,"drive",0.,1.) for v in levels]
+                if not self.finder:
+                    path = self.disk/"finder-studio.json"
+                    if not path.exists():
+                        raise ValueError("This bench has no configured Studio Phong finder")
+                    self.finder = Finder(path)
+                return self.finder.view(order["key"],head,record,levels)
+            finally:
+                self.finder_lock.release()
+        if order["op"]=="heat":
+            from diagram_thermal import thermal_card,expose
+            dose = server._number(order.get("dose"),"absorbed µJ",0,10000)*1.e-6
+            duration = server._number(order.get("duration"),"exposure ms",.01,1000)*.001
+            levels = np.asarray(order.get("levels"),float)
+            if levels.shape!=(5,) or not np.isfinite(levels).all() or np.any((levels<0)|(levels>1)):
+                raise ValueError("Select five relative drives")
+            hit = record["hit"]
+            weights = record["fraction"][hit]*levels[record["source"][hit]]
+            card, = (n for n in head["nodes"] if n["part_role"]=="aim-card")
+            # Each test starts at ambient. Reuse only the immutable domain.
+            with self.solve_lock:
+                key = (card["material"],tuple(card["body_half_extent_m"]))
+                if not self.calorimeter or self.calorimeter[0]!=key:
+                    self.calorimeter = (key,thermal_card(card))
+                assembly = self.calorimeter[1]
+                state = assembly.copy_shallow()
+                try:
+                    trial = expose(assembly,record["card_yz_m"][hit],weights,
+                                   absorbed_j=dose,exposure_s=duration,cool_s=.25)
+                finally:
+                    assembly.restore(state)
+            return {k:v.tolist() if isinstance(v,np.ndarray) else v for k,v in trial.items()}
+
     def request(self,order):
+        if order.get("op") in ("matrix","heat","finder"):
+            return self._output(order)
         if order.get("op") in ("wave","solve","correction","pick","fabricate","reseat","align"):
             return self._inspect(order)
         with self.lock:
@@ -462,13 +540,19 @@ class Tuner:
                 if bank:
                     key = ("crown",) if s["field"]=="crown" else ("projector",s["aim_y"],s["aim_z"],s["vertex"],
                         s["range_mm"],s["focus_trim_um"],s["exit_mm"],s["cased"],
-                        s["scanner"],s["fast_deg"],s["slow_deg"],s["finder"])
+                        s["scanner"],s["fast_deg"],s["slow_deg"],s["finder"],s["wheels"],s["protected"])
                 if key!=assembly:
                     self.status = "Fitting optics"
                     if live:
                         live.close()
                     live = shape = assembly = None
                     bake,fields,geometry = fitted(self.disk,s)
+                    emission = response = None
+                    if bank and geometry.get("head") and s["wheels"]:
+                        from diagram_emission import Emission,measure
+                        emission = Emission(bake).saved(bake)
+                        if emission.roots>=85000:
+                            response = emission.bake()
                     assembly = key
                 view = field_view(s)
                 if shape!=view:
@@ -476,7 +560,8 @@ class Tuner:
                     name = "tune-"+s["field"]+"-"+s["side"]
                     bake.add_view(name,view)
                     if live is None:
-                        live = LiveLight(bake,name,history=s["history"],ray_budget=6144 if bank else 128,gpu=False)
+                        live = LiveLight(bake,name,history=s["history"],ray_budget=6144 if bank else 128,gpu=False,
+                                         map_rays=emission.terminal.disperse if emission else None)
                     else:
                         live.window = LightWindow(bake,name,s["history"])
                     scale = None
@@ -484,7 +569,14 @@ class Tuner:
                     first = live.seed
                 live.window.history = s["history"]
                 start = time.monotonic()
-                live.step()
+                roots,rays = live.trace()
+                live.window.add(rays,roots)
+                if emission and response is None:
+                    emission.add(rays,roots)
+                    if emission.roots>=85000:
+                        response = emission.bake()
+                if response is not None:
+                    geometry["card_reading"] = measure(response)
                 film = live.window.film()
                 if not scale:
                     scale = exposures(bake,film,{src:1. for src in bake.meta["sources"]})
@@ -503,11 +595,14 @@ class Tuner:
                         continue
                     self.serial += 1
                     self.geometry,self.fields = geometry,fields
+                    self.response = response
                     self.pick = None if bank else glass_triangles(bake,name)
                     self.latest = dict(jpg=photo,serial=self.serial,settings=s,seed=live.seed-1,
                         live_bursts=live.seed-first,history_bursts=live.window.history,
                         projector=geometry.get("projector"),range_calibration=geometry.get("range_calibration"),
                         card_reading=geometry.get("card_reading"),
+                        output_key=geometry["bake"] if response is not None else None,
+                        output_roots=emission.roots if emission else 0,
                         retained_per_burst=math.exp(-1/live.window.history),seconds=elapsed,gains=gains,
                         basis=view.basis.tolist(),centre_m=(np.asarray(point)*UM).tolist(),
                         span_m=span*UM,width=WIDTH,pitch_m=span*UM/WIDTH,

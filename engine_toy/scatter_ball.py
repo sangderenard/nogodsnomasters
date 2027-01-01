@@ -21,11 +21,44 @@ GAP = .00035
 FRONT_Z = .018
 
 
-def _belt(radius,wall,back,front):
-    meridian = np.linspace(back,front,41)
+def _belt(radius,wall,back,front,samples=41):
+    meridian = np.linspace(back,front,samples)
     outside = [(z,np.sqrt(radius**2-z**2)) for z in meridian]
     inside = [(z,np.sqrt((radius-wall)**2-z**2)) for z in meridian[::-1]]
     return [*outside,*inside,outside[0]]
+
+
+def socket_parts(m,outer,aim,*,back=-.023,front=.020,segments=256,samples=97):
+    socket = _seat(m,_lathe("base.socket",np.zeros(3),Z,_belt(RADIUS+GAP+.002,.002,-.014,.010,samples),
+                            "black_anodize",role="ball-socket",segments=segments))
+    flange = _seat(m,_lathe("base.rim",np.zeros(3),Z,[(-.014,.0242),(-.014,.033),(-.0115,.033),
+                     (-.0115,.026),(-.014,.0242)],"aluminium",role="mounting-flange",segments=segments),socket)
+    _port(flange,"attachment","structural-mount",-.014*Z,-Z,.029,role="head-seat")
+    for i,a in enumerate(np.arange(6)*np.pi/3):
+        p = .030*(np.cos(a)*X+np.sin(a)*Y)
+        _seat(m,_lathe(f"base.bolt{i}",p,Z,[(-.0115,.0019),(-.0105,.0019),(-.010,.0013),(-.010,0.)],
+                       "stainless-steel",role="retainer-screw",segments=6),flange)
+    ring = _seat(m,_lathe("carrier",np.zeros(3),outer@Z,_belt(.024,.001,-.002,.002,samples),
+                            "brass",role="tilt-ring",segments=segments),socket)
+    _joint(ring,np.zeros(3),X,"pitch")
+    ball = _seat(m,_lathe("ball",np.zeros(3),aim@Z,_belt(RADIUS,.0015,back,front,samples),
+                            "black_anodize",role="spherical-shell",segments=segments),ring)
+    _joint(ball,np.zeros(3),outer@Y,"yaw",ring.identity)
+    return socket,flange,ball
+
+
+def stationary_tail(m,flange,socket,aim,x_sync):
+    from scatter_fiber import controller
+    tail = _seat(m,_box("base.tail",(.0015,-.0035,-.042),(.024,.0008,.012),np.eye(3),
+                 "fr4-laminate",role="circuit-board"),flange)
+    face = fiber_port(m,"raster_out",(0.,0.,-.052))
+    controller(m,tail,face,(-.012,-.0006,-.054),(-.005,-.0043,-.041))
+    if x_sync:
+        from drone_lights import camera_sync
+        camera_sync(m,tail)
+    _seat(m,_tube("base.flex",[aim@(-.014*Z),aim@(-.023*Z),-.028*Z,-.034*Z-.003*Y],
+                 .001,"pvc-grey-light",role="detector-flex"),socket)
+    return tail
 
 
 def aimable(*,pitch=0.,yaw_deg=0.,zoom=None,focus_m=None,x_sync=False,insert=None):
@@ -35,21 +68,7 @@ def aimable(*,pitch=0.,yaw_deg=0.,zoom=None,focus_m=None,x_sync=False,insert=Non
     outer,inner = _pose(pitch,yaw_deg)
     aim = outer@inner
     m = _machine(SOURCE,"Ball reader","52 mm diameter optical head. Packaging study only.")
-    socket = _seat(m,_lathe("base.socket",np.zeros(3),Z,_belt(RADIUS+GAP+.002,.002,-.014,.010),
-                            "black_anodize",role="ball-socket",segments=80))
-    flange = _seat(m,_lathe("base.rim",np.zeros(3),Z,[(-.014,.0242),(-.014,.033),(-.0115,.033),
-                     (-.0115,.026),(-.014,.0242)],"aluminium",role="mounting-flange"),socket)
-    _port(flange,"attachment","structural-mount",-.014*Z,-Z,.029,role="head-seat")
-    for i,a in enumerate(np.arange(6)*np.pi/3):
-        p = .030*(np.cos(a)*X+np.sin(a)*Y)
-        _seat(m,_lathe(f"base.bolt{i}",p,Z,[(-.0115,.0019),(-.0105,.0019),(-.010,.0013),(-.010,0.)],
-                       "stainless-steel",role="retainer-screw",segments=6),flange)
-    ring = _seat(m,_lathe("carrier",np.zeros(3),outer@Z,_belt(.024,.001,-.002,.002),
-                            "brass",role="tilt-ring",segments=64),socket)
-    _joint(ring,np.zeros(3),X,"pitch")
-    ball = _seat(m,_lathe("ball",np.zeros(3),aim@Z,_belt(RADIUS,.0015,-.023,.020),
-                            "black_anodize",role="spherical-shell",segments=80),ring)
-    _joint(ball,np.zeros(3),outer@Y,"yaw",ring.identity)
+    socket,flange,ball = socket_parts(m,outer,aim)
     # Annular shoulder of the turned shell at z=20 mm. A removable bored
     # cover carries the objective and masks the spaces between collimators.
     def bore(x,y,r,n=32):
@@ -87,16 +106,7 @@ def aimable(*,pitch=0.,yaw_deg=0.,zoom=None,focus_m=None,x_sync=False,insert=Non
                        "axis":(aim@Z).tolist()}),rgb)
         _seat(m,_lathe(f"ball.stop{i}",center,aim@Z,[(.0107,.00096),(.0107,.00106),(.020,.00106),
                     (.020,.00096),(.0107,.00096)],"black_anodize",role="beam-barrel"),rgb)
-    from scatter_fiber import controller
-    tail = _seat(m,_box("base.tail",(.0015,-.0035,-.042),(.024,.0008,.012),np.eye(3),
-                 "fr4-laminate",role="circuit-board"),flange)
-    face = fiber_port(m,"raster_out",(0.,0.,-.052))
-    controller(m,tail,face,(-.012,-.0006,-.054),(-.005,-.0043,-.041))
-    if x_sync:
-        from drone_lights import camera_sync
-        camera_sync(m,tail)
-    _seat(m,_tube("base.flex",[aim@(-.014*Z),aim@(-.023*Z),-.028*Z,-.034*Z-.003*Y],
-                 .001,"pvc-grey-light",role="detector-flex"),socket)
+    stationary_tail(m,flange,socket,aim,x_sync)
     if insert is not None:
         from drone_zoom import check_insert
         check_insert(insert,bezel)

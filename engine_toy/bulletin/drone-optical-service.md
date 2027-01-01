@@ -453,3 +453,24 @@ wheel indexer, onboard laser drive harness or interface from the phase
 sensor and piezo to the flight electronics yet. Connect those and repeat
 the reference-flat measurement before interpreting any drone readings.
 The bench result does not establish flight alignment or a six-head room scan.
+
+## 1 January 2027 · Simultaneous five-line head
+
+The new test article uses five simultaneous paths. The earlier indexed source wheel remains a separate experiment. The two wheels on this head choose the outgoing optic and the finder aperture independently. The normal bench setup uses the protected nose, zero scan, a 50 mm witness and the 5.5 mm focus setting. The dark detent closes either path.
+
+[Studio product photograph](../../../verification/drone-studio/five-focus/olive-case27-phong.png) · [Camera and mesh receipt](../../../verification/drone-studio/five-focus/olive-case27-photo-map.json) · [Light-table results](../../../verification/drone-studio/five-focus/survey-bench.png)
+
+The socket uses 256 circumferential segments and 97 meridian samples. The exposed case parts carry an olive powder finish. The underlying materials still identify the structural parts. Clear apertures, working optics, board and contacts keep their own materials. This finish has no measured spectral response.
+
+The Studio Phong shot at 12° pitch and −15° yaw used the product helper with both faces visible and no mesh reduction. Reference, submitted and Studio opaque plus transparent lists each contained 1,267,504 triangles after resolving printed legends. This count is for that configuration. Changes to parts or markings change the count. Check the three fields in the photo map before accepting a new reference. The local machine-page request limit is 384 MiB. The network limit is unchanged.
+
+### Repeating the measurement
+
+1. Use `drone_five_focus.bench()` and `drone_survey_head.package` to assemble the optics. Use `seated` for the ball, socket and stationary readout. Photograph with `drone_product.product_view` and a current Studio export containing `tactical_olive`. Set `record=True` to preserve the request.
+2. Run `node engine_toy/drone_stage.mjs TURING SHOT_DIRECTORY DEFAULTS_JSON TUNER_DIRECTORY CHROME STUDIO_ASSETS_JSON`. The existing directories hold the product request and tuner bakes respectively. The last argument points at the exported Studio assets with their adjacent shaders. This writes the local finder configuration.
+3. In the Dark Studio tuner select the projector, protective cover, scanner and finder. Select the focus or grating insert with the finder open. The matrix is valid for one pose, card distance and set of optics. Changing source levels uses the baked response. Moving an optic requires a new bake.
+4. Enable the Phong and laser monitor for the low resolution view and the signed exposure difference. The eight virtual film layers use Gaussian response curves and a nominal 10 µm uncoated silicon model. The five illuminated lines are 365, 450, 532, 632.8 and 850 nm. The other film layers can respond to filter overlap. The card return assumes a unit diffuse witness.
+
+Each wheel pose used 85,600 launches with equal inputs. The focused footprint contained five distinct spots. The card received 0.2194% of launch power, with 0.1755% inside an axis-centred 0.715 mm diameter. The grating gave a 2.985 mm diameter for 80% of received power using the central order and two first orders. These are simulated relative readings. The model has no calibrated source wattage or damage threshold.
+
+The insulated card test imposed 100 µJ absorbed in 80 ms. Peak rise was 1.56 K at shutter close and 0.72 K after 250 ms of redistribution. The circuit and flight harness for the new head still need integration and a powered test.

@@ -90,7 +90,13 @@ a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 <label>Case and flocking <input type="checkbox" id="cased"></label>
 <label>Scan head <input type="checkbox" id="scanner"></label>
 <div id="scanControls" hidden>
-<label>200 × 200 RGB finder <input type="checkbox" id="finder"></label>
+<label>200 × 200 scientific finder <input type="checkbox" id="finder"></label>
+<label>Accessory wheels <input type="checkbox" id="wheels"></label>
+<div id="wheelControls" hidden>
+<label>Beam <select id="beamSlot"><option value="open">Open</option><option value="grating">Phase grating</option><option value="focus">Cutting focus</option><option value="dark">Dark</option></select></label>
+<label>Finder <select id="finderSlot"><option value="open">Open</option><option value="stop">Stop</option><option value="dark">Dark</option></select></label>
+<label>Guard + two windows <input type="checkbox" id="protected"></label>
+<small>Indexed with the cap off. The grating uses the three principal orders. Higher orders are excluded.</small></div>
 <label>Fast axis, ° <input type="number" id="fast_deg" min="-1" max="1" step="any"></label>
 <label>Slow axis, ° <input type="number" id="slow_deg" min="-1.4" max="1.4" step="any"></label>
 <small>Held mirror pose · two folds add 8 mm to the optical path. Minimum path 35 mm.</small></div>
@@ -103,6 +109,25 @@ a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 <small id="rangeSource"></small><div id="footprint"></div></div>
 <small>Travel is 300 µm radially. The moving group spans 3.1–10.2 mm. Refitting restarts the exposure.</small></div>
 <small id="bankNote"></small></section>
+<section id="outputTools" hidden><h2>Emission matrix</h2>
+<small id="matrixStatus"></small><div id="matrixReady" hidden>
+<label>Observation <select id="plane"><option value="matrix">Witness</option><option value="exit_matrix">Exit pupil</option></select></label>
+<canvas id="pattern" width="96" height="96" style="width:100%;image-rendering:pixelated"></canvas>
+<div id="levels"></div><small id="delivered"></small>
+<button id="downloadMatrix">Save matrices ↓</button>
+<h2>Scientific finder</h2>
+<label>Phong + laser key <input id="monitor" type="checkbox"></label>
+<div id="dual" hidden>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+<img id="micro" style="width:100%;background:black" alt="96 pixel Studio view of the witness">
+<canvas id="keyed" style="width:100%;background:black"></canvas></div>
+<small>Studio Phong · keyed return<br>Unit diffuse card, 80 ms pair, eight Gaussian channels. UV and IR contribute to the return only.</small>
+<div id="lines"></div></div>
+<h2>Card temperature</h2><label>Absorbed µJ <input id="dose" type="number" value="100" min="0" max="10000"></label>
+<label>Exposure ms <input id="duration" type="number" value="80" min=".01" max="1000"></label>
+<button id="heat">Expose and cool</button>
+<canvas id="thermogram" width="21" height="21" hidden style="width:100%;image-rendering:pixelated"></canvas>
+<small id="heatResult">Specified absorbed dose. Insulated 3D card, 250 ms of cooling.</small></div></section>
 <section id="singleTools"><h2>Receiver optics</h2>
 <label>Black snoot <select id="bore"><option value="0">Open</option><option value="120">120 µm bore</option><option value="140">140 µm bore</option><option value="160">160 µm bore</option></select></label>
 <label>Lens trim, µm <input id="trim" type="number" min="-20" max="20" step="any"></label>
@@ -344,7 +369,8 @@ function sync(){
  $('bankNote').textContent=s.field==='crown'?'Open crossing · collector removed':'Curved collector · five sectors · +X output';
  for(const k of ['aim_y','aim_z','vertex','range_mm','focus_trim_um','fast_deg','slow_deg'])$(k).value=s[k];
  $('exit_mm').value=String(s.exit_mm||0);$('cased').checked=!!s.cased;
- $('scanner').checked=!!s.scanner;$('finder').checked=!!s.finder;scanControls();
+ $('scanner').checked=!!s.scanner;$('finder').checked=!!s.finder;$('wheels').checked=!!s.wheels;$('protected').checked=!!s.protected;
+ $('beamSlot').value=s.wheels?.[0]||'open';$('finderSlot').value=s.wheels?.[1]||'open';scanControls();
  $('rangeControls').hidden=s.range_mm===17;$('rangeReport').hidden=true;
  for(const k of ['bore','trim','history','light','parts'])if(document.activeElement!==$(k))$(k).value=s[k];
  for(const k of ['bore','trim'])$(k).disabled=s.field==='wheel';
@@ -364,9 +390,12 @@ function scanControls(){
  if($('scanner').disabled)$('scanner').checked=false;
  $('scanControls').hidden=!$('scanner').checked;
  $('finder').disabled=+$('range_mm').value<50||!$('scanner').checked;
- if($('finder').disabled)$('finder').checked=false
+ if($('finder').disabled)$('finder').checked=false;
+ $('wheels').disabled=!$('finder').checked;
+ if($('wheels').disabled)$('wheels').checked=false;
+ $('wheelControls').hidden=!$('wheels').checked;
 }
-$('scanner').onchange=scanControls;
+$('scanner').onchange=$('finder').onchange=$('wheels').onchange=scanControls;
 $('range_mm').onchange=()=>{$('rangeControls').hidden=+$('range_mm').value===17;$('focus_trim_um').value=0;scanControls()};
 $('refit').onclick=()=>{
  const inputs=['aim_y','aim_z','vertex','range_mm','focus_trim_um','fast_deg','slow_deg'];
@@ -375,6 +404,8 @@ $('refit').onclick=()=>{
  if((+$('range_mm').value!==s.range_mm||s.scanner!==$('scanner').checked)&&['forward','projector'].includes(s.field))
   pts=[[0,0,0],[+$('range_mm').value/1000-offset,0,offset]];
  s.scanner=$('scanner').checked;s.finder=$('finder').checked;
+ s.wheels=$('wheels').checked?[$('beamSlot').value,$('finderSlot').value]:null;
+ s.protected=!!s.wheels&&$('protected').checked;
  if(!s.scanner&&s.field==='scanner'){moveToField('projector');s.field='projector'}
  for(const k of inputs)s[k]=+$(k).value;
  s.exit_mm=+$('exit_mm').value||null;s.cased=$('cased').checked;
@@ -445,10 +476,102 @@ function rangeReport(f){
   line.append(val);list.append(line)
  }
 }
+let matrixKey='',matrixData=null,levels=[];
+function displayArray(id,rows){
+ const target=$(id),ctx=target.getContext('2d'),n=rows.length;
+ target.width=target.height=n;target.hidden=false;
+ const image=ctx.createImageData(n,n),flat=rows.flat(),high=Math.max(...flat,1e-24);
+ flat.forEach((x,i)=>{const v=Math.sqrt(Math.max(0,x/high));image.data.set([255*Math.min(1,v*1.8),255*v*v,150*v**4,255],i*4)});
+ ctx.putImageData(image,0,0)
+}
+function sumPattern(){
+ if(!matrixData)return;
+ let sum=0;
+ const rows=matrixData[$('plane').value].map(row=>row.map(pixel=>{const p=dot(pixel,levels);sum+=p;return p}));
+ displayArray('pattern',rows);
+ const total=levels.reduce((a,b)=>a+b,0);
+ $('delivered').textContent=(total?100*sum/total:0).toFixed(4)+'% of launch · display normalized to peak';
+ $('heat').disabled=!sum;
+}
+function clearHeat(){
+ $('thermogram').hidden=true;
+ $('heatResult').textContent='Specified absorbed dose. Insulated 3D card, 250 ms of cooling.';
+}
+let reading=false,monitorTimer;
+async function monitor(){
+ const key=matrixKey;
+ if(reading)return;
+ if(!key||!$('monitor').checked||!matrixData||document.hidden){
+  if($('monitor').checked)monitorTimer=setTimeout(monitor,1200);
+  return
+ }
+ reading=true;
+ try{
+  const commanded=[...levels];
+  const result=await post('finder',{key,levels:commanded});
+  if(key!==matrixKey||!$('monitor').checked||!equal(commanded,levels))return;
+  $('micro').style.visibility=result.rgb?'visible':'hidden';
+  if(result.rgb)$('micro').src='data:image/png;base64,'+result.rgb;
+  displayArray('keyed',result.keyed);
+  $('lines').replaceChildren();
+  result.lanes_nm.forEach((nm,i)=>{
+   const row=document.createElement('div'),signal=document.createElement('b');
+   row.className='pair';row.textContent=nm.toFixed(1)+' nm';signal.textContent=result.signal[i].toExponential(3);
+   row.append(signal);$('lines').append(row)
+  })
+ }catch(e){if(matrixKey===key){msg(e);$('monitor').checked=false}}finally{
+  reading=false;
+  if($('monitor').checked)monitorTimer=setTimeout(()=>('requestIdleCallback' in window?requestIdleCallback(monitor,{timeout:1500}):monitor()),950);
+  else if(key)post('finder',{key,enabled:false}).catch(()=>{})
+ }
+}
+$('monitor').onchange=()=>{
+ clearTimeout(monitorTimer);$('dual').hidden=!$('monitor').checked;
+ if($('monitor').checked)monitor();
+ else if(!reading&&matrixKey)post('finder',{key:matrixKey,enabled:false}).catch(msg)
+};
+function showMatrix(frame){
+ const key=frame.output_key||'';
+ $('outputTools').hidden=!frame.settings.wheels||!frame.projector;
+ if(!key)$('matrixStatus').textContent=(frame.output_roots||0).toLocaleString()+' launches · integrating…';
+ if(key===matrixKey)return;
+ if(matrixKey&&$('monitor').checked){$('monitor').checked=false;$('monitor').onchange()}
+ matrixKey=key;matrixData=null;$('matrixReady').hidden=true;clearHeat();
+ if(!key)return;
+ post('matrix',{key}).then(j=>{
+  if(matrixKey!==key)return;
+  matrixData=j;levels=j.sources.map(()=>1);
+  $('matrixStatus').textContent=j.roots.toLocaleString()+' launches · 96² × '+levels.length+' · fixed mirror pose';
+  $('levels').replaceChildren();
+  j.sources.forEach((name,i)=>{
+   const label=document.createElement('label'),slider=document.createElement('input');
+   label.textContent=name.slice(6).toUpperCase();slider.type='range';slider.min=0;slider.max=1;slider.step=.01;slider.value=1;
+   slider.setAttribute('aria-label',name);slider.oninput=()=>{levels[i]=+slider.value;sumPattern();clearHeat()};
+   label.append(slider);$('levels').append(label)
+  });
+  $('matrixReady').hidden=false;sumPattern()
+ }).catch(e=>{if(matrixKey===key){matrixKey='';msg(e)}})
+}
+$('plane').onchange=sumPattern;$('dose').oninput=$('duration').oninput=clearHeat;
+$('downloadMatrix').onclick=()=>{
+ if(!matrixData)return;
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(matrixData)],{type:'application/json'}));
+ link.download='emission-'+matrixKey+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+};
+$('heat').onclick=async()=>{
+ const key=matrixKey,req={key,levels:[...levels],duration:+$('duration').value,dose:+$('dose').value};
+ $('heat').disabled=true;$('heatResult').textContent='Solving heat diffusion…';
+ try{
+  const j=await post('heat',req);
+  if(key!==matrixKey||!equal(levels,req.levels)||req.dose!==+$('dose').value||req.duration!==+$('duration').value)return;
+  displayArray('thermogram',j.rise_k[0].slice().reverse());
+  $('heatResult').textContent='Peak +'+j.peak_k.toFixed(3)+' K · after 250 ms +'+j.final_peak_k.toFixed(3)+' K · '+(j.stored_j*1e6).toFixed(3)+' µJ stored'
+ }catch(e){msg(e);clearHeat()}finally{$('heat').disabled=false}
+};
 function draw(frame){
  f=frame;serial=f.serial;displayLayer();updateGlass();
  const assembly=bankField(f.settings.field);
- rangeReport(f);
+ rangeReport(f);showMatrix(f);
  if(!assembly)$('spread').textContent=f.spread_nm.toFixed(3)+' nm';
  const right=axis(f.basis[0]),up=axis(f.basis[2].map(v=>-v));
  $('plane').textContent=f.settings.side.toUpperCase()+'    ·    → '+right+'    ↑ '+up;

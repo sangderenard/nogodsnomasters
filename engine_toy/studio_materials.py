@@ -31,6 +31,7 @@ SPECTRAL = _ROOT / "srv" / "state" / "content" / "checkouts" / "17" / "spectral-
 
 #: machine material name -> the record it is in each catalogue (None: not in it)
 BRIDGE = {
+    "tactical-olive": {"studio": "tactical_olive", "optical": None, "milspec": None, "em": None},
     # Studio stand paint (marble_light_stands.js DEFAULT_LIGHT_STAND_MATERIAL)
     "black_matte_paint": {"studio": "black_matte_paint", "optical": None,
                           "milspec": None, "em": None},

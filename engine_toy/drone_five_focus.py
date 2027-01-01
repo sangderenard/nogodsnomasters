@@ -209,9 +209,14 @@ def diagram(bake,name,camera,*,parts=1.,outlines=.5,levels=(1.,),history=24.):
     bake.add_view(name,camera)
     window = LightWindow(bake,name,history)
     count = 0
+    terminal = None
+    if (bake.meta["notes"].get("wheels") or [None])[0]=="grating":
+        from diagram_emission import Terminal
+        terminal = Terminal(bake)
     for _,bursts,path in bake.chunks():
         with np.load(path) as chunk:
-            window.add({key:chunk[key] for key in DRAWN_FIELDS},int(chunk["roots"]),bursts)
+            rays = {key:chunk[key] for key in DRAWN_FIELDS}
+            window.add(terminal.disperse(rays) if terminal else rays,int(chunk["roots"]),bursts)
             count += int(chunk["roots"])
     film = window.film()
     colours = diagram_colours(bake)
