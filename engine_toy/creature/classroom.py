@@ -86,25 +86,38 @@ def merit(skill, up, late, hurt, gained):
     return stood-pain*min(hurt, 5.)+GAINED[skill]*float(np.clip(gained, -2., 20.))
 
 
-def attempt(one, name, weights, skill, rng_ground, rng_trouble, hard):
-    """One try by a body of creature.live: (up, late, damage, gained, relevance of each head while it ran)."""
-    s, tall = one.spans, one.tall
-    for c, column in enumerate(way(rng_ground, float(s["hips"][1]), hard=hard).T):
-        s[("height", "x0", "x1", "z0", "z1")[c]][:] = column
-    one.mind = mind = Pupil(one, name, weights)
-    speed, at = trouble(skill, rng_trouble, hard)
-    stood, begins = [], None
-    for i in range(STILL+AFTER):
-        if i == STILL:
-            one.pain.clear()
-            begins = float(s["sense"][16])
-            one.shove(speed*tall**.5*math.sin(at), speed*tall**.5*math.cos(at))
-        one.tick()
-        if not np.isfinite(s["q"]).all():
-            return 0., 0., 1e6, 0., np.full(len(school.SKILLS), 1/len(school.SKILLS))
-        if i >= STILL:
-            stood.append(s["being"][4] >= .85)
-    return np.mean(stood), np.mean(stood[-AFTER//3:]), float(one.pain.damage.sum()), (float(s["sense"][16])-begins)/tall, np.mean(mind.judged, 0)
+class Try:
+    """One try by a body of creature.live, as many ticks at a time as anybody has time for. `ran` once it is over:
+    (up, late, damage, gained, relevance of each head while it ran)."""
+
+    def __init__(self, one, name, weights, skill, rng_ground, rng_trouble, hard):
+        self.one, s = one, one.spans
+        for c, column in enumerate(way(rng_ground, float(s["hips"][1]), hard=hard).T):
+            s[("height", "x0", "x1", "z0", "z1")[c]][:] = column
+        one.mind = self.mind = Pupil(one, name, weights)
+        speed, at = trouble(skill, rng_trouble, hard)
+        self.push = speed*one.tall**.5*math.sin(at), speed*one.tall**.5*math.cos(at)
+        self.stood, self.begins, self.done, self.ran = [], 0., 0, None
+
+    def go(self, ticks=STILL+AFTER):
+        """True when it is over."""
+        one, s = self.one, self.one.spans
+        for _ in range(min(ticks, STILL+AFTER-self.done) if self.ran is None else 0):
+            if self.done == STILL:
+                one.pain.clear()
+                self.begins = float(s["sense"][16])
+                one.shove(*self.push)
+            one.tick()
+            self.done += 1
+            if not np.isfinite(s["q"]).all():
+                self.ran = 0., 0., 1e6, 0., np.full(len(school.SKILLS), 1/len(school.SKILLS))
+                return True
+            if self.done > STILL:
+                self.stood.append(s["being"][4] >= .85)
+        if self.done == STILL+AFTER and self.ran is None:
+            gained = (float(s["sense"][16])-self.begins)/one.tall
+            self.ran = np.mean(self.stood), np.mean(self.stood[-AFTER//3:]), float(one.pain.damage.sum()), gained, np.mean(self.mind.judged, 0)
+        return self.ran is not None
 
 
 def begin(names, seed=0, base=None):
@@ -157,21 +170,33 @@ def learned(state, names, ran, worth):
     return out
 
 
-def turn(state, names, bodies, hard=1.):
-    """One try. `bodies(name)` makes a creature.live.Live of that animal, at rest. Returns the state after it and a line to say."""
+def trying(state, names, bodies, hard=1.):
+    """The try the state says comes next. The first of a skill by an animal is by a body that just drops: what its pain is measured by."""
     who, skill, pair, half = planned(state, names)
-    name, what = names[who], school.SKILLS[skill]
     weights, _ = versions(state, pair, half)
+    if not state["drops"][who, skill]:
+        weights = {**weights, "P": weights["P"]*0., "Q": weights["Q"]*0.}
     same = lambda k: np.random.default_rng([int(state["seed"][0]), k, pair])                     # both halves meet the same ground and trouble
-    if not state["drops"][who, skill]:                                                            # what the trouble does to one that just drops
-        one = bodies(name)
-        still = {**weights, "P": weights["P"]*0., "Q": weights["Q"]*0.}
-        dropped = attempt(one, name, still, what, same(1), same(2), hard)[2]
+    return Try(bodies(names[who]), names[who], weights, school.SKILLS[skill], same(1), same(2), hard)
+
+
+def over(state, names, ran):
+    """The state after that try, and a line to say about it."""
+    who, skill, pair, half = planned(state, names)
+    name, what, (up, late, damage, gained, relevant) = names[who], school.SKILLS[skill], ran
+    if not state["drops"][who, skill]:
         state = {**state, "drops": state["drops"].copy()}
-        state["drops"][who, skill] = max(dropped, 1e-2)
-    up, late, damage, gained, relevant = attempt(bodies(name), name, weights, what, same(1), same(2), hard)
+        state["drops"][who, skill] = max(damage, 1e-2)
+        return state, f"{name}, {what}: dropped, and that hurt {damage:.3f}"
     worth = merit(what, up, late, damage/state["drops"][who, skill], gained)
     return learned(state, names, (who, skill, pair, half, relevant), worth), f"{name}, {what}: up {up:.0%}, {gained:+.2f} of its size along, worth {worth:.3f}"
+
+
+def turn(state, names, bodies, hard=1.):
+    """One try from start to end."""
+    one = trying(state, names, bodies, hard)
+    one.go()
+    return over(state, names, one.ran)
 
 
 def general():

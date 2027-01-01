@@ -72,3 +72,12 @@ def test_it_moves_toward_the_versions_that_did_better():
 def test_getting_somewhere_pays_from_the_first_try():
     assert classroom.merit("walking", .1, 0., 1., 1.) > classroom.merit("walking", .1, 0., 1., 0.)
     assert classroom.merit("balancing", .5, 0., 1., 1.) > classroom.merit("balancing", .5, 0., 1., 0.)
+
+
+def test_what_was_learned_goes_through_the_table_as_bytes():
+    from creature import school_row
+    learned = school_row.begun()
+    state = school_row.unpacked(learned)
+    assert school_row.packed(state) == learned or all(np.array_equal(state[k], v) for k, v in school_row.unpacked(school_row.packed(state)).items())
+    assert {k[2:] for k in state if k.startswith("w_") and not k.startswith("w_scale_")} == set(school.shapes())
+    assert all((school_row.HERE.parent/"stock"/"animals"/f"{f}.glb").exists() and school.lineage(n).any() for n, f in school_row.PUPILS.items())
