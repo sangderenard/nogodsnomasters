@@ -369,11 +369,11 @@ def bear(joints, x, y, z, yaw, slope, step, up, pace, size=1.0, down=0.0, limbs=
         lift, rear = max(-np.cos(f), 0.0) * (1 - up), max(-np.cos(h), 0.0) * (1 - up)
         arm, leg = limbs[side], limbs[2 + side]
         lift, rear = lift * arm, rear * leg
-        hang(2 + side, 0, wide * np.sin(f) * (1 - up) * arm - (0.95 + 0.25 * side) * up + 1.0 * down)
-        hang(4 + side, 2 + side, -0.75 * lift - 0.55 * up - 1.3 * down)
+        hang(2 + side, 0, wide * np.sin(f) * (1 - up) * arm - (0.95 + 0.25 * side) * up + 0.55 * down)
+        hang(4 + side, 2 + side, -0.75 * lift - 0.55 * up - 0.60 * down)
         hang(6 + side, 4 + side, 0.95 * lift + 0.50 * up)
-        hang(8 + side, 0, wide * np.sin(h) * (1 - up) * leg - 0.30 * rear + 0.85 * up - 0.9 * down)
-        hang(10 + side, 8 + side, 0.80 * rear + 1.2 * down)
+        hang(8 + side, 0, wide * np.sin(h) * (1 - up) * leg - 0.30 * rear + 0.85 * up - 0.45 * down)
+        hang(10 + side, 8 + side, 0.80 * rear + 0.60 * down)
         hang(12 + side, 10 + side, -0.55 * rear)
     out = np.zeros((14, 16))
     for k in range(14):

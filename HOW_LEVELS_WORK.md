@@ -157,9 +157,9 @@ comes up somewhere else you could be reached from. `engine_toy/dungeon_foes.py` 
 **Without the remote it is no game.** Whoever starts The Deep with the remote in nobody's pocket is shut in with it, and then it is evil
 (`dungeon_foes.trapped`):
 
-- All six creatures come, a third faster, and they are red. A bite takes 1.6 times as much, and nothing gives it back.
+- Two creatures come at once and another every nine seconds until all six are there, a third faster, and they are red. A bite takes 1.6 times as much, and nothing gives it back.
 - The pistol shoots what is in the two cells in its grip, 12 shots each, and then no more. A spare cell lies about now and then, 4 to 10 m
-  off, three at most. Walk over one and it goes in, if there is room for it.
+  off and in sight if there is a place for it, three at most. Walk over one and it goes in, if there is room for it.
 - A ring round your feet shows what you have: yellow for each shot, red for what is left of you.
 - The room's own lamps go down with you, and under 40 of 100 they beat. At 0 it goes dark. You come to before the menu, still shut in.
 

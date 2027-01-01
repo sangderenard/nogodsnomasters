@@ -184,6 +184,22 @@ def test_without_it_the_cells_run_out_and_spare_ones_lie_about():
     assert trap.kept[1] == df.ROUNDS and np.frombuffer(trap.kept[2]).reshape(-1, 3)[1, 2] == 0.0
 
 
+def test_a_spare_cell_lies_where_they_can_see_it():
+    m, r = df.SPAN // 2, 3
+    for gap in ((m - r, m), (m + r, m), (m, m - r), (m, m + r)):         # a wall all round them, with one way through it
+        trap = Trap()
+        wall = trap.height
+        wall[m - r:m + r + 1, [m - r, m + r]] = wall[[m - r, m + r], m - r:m + r + 1] = 9.0
+        wall[gap] = 0.0
+        for _ in range(int(3.5 * df.LYING / 0.05)):
+            trap.turn(3.0)
+        lie = np.frombuffer(trap.kept[2]).reshape(-1, 3)
+        assert lie[:, 2].all()
+        for x, z, _ in lie:
+            line = ((np.linspace(0, 1, 400)[:, None] * (x, z) + 14.0) // df.TILE).astype(int)
+            assert (wall[line[:, 0], line[:, 1]] > 1.0).mean() < 0.02          # past a wall's edge at most, never through one (0.5 m in 10)
+
+
 def test_the_lamps_go_down_with_them_and_they_wake_before_the_menu():
     trap = Trap()
     assert trap.turn(3.0)[0] == 0.0 and 0.2 < trap.turn(3.0, health=50.0)[0] < 0.3
@@ -200,9 +216,8 @@ def test_who_is_trapped_is_hurt_more_and_gets_no_second_life():
         card.turn()
         card.turn(bite=1.0)
     assert 100 - evil.kept[5] == pytest.approx(df.WORSE * (100 - calm.kept[5]))
-    for _ in range(200):
-        living = evil.turn(bite=1.0)[3]
-    assert evil.kept[5] == 0.0 and living == df.FOES
+    living = [evil.turn(bite=1.0, dt=0.25)[3] for _ in range(4 * 9 * df.FOES)]
+    assert evil.kept[5] == 0.0 and living[0] == 2.0 and living[-1] == df.FOES and all(b - a in (0.0, 1.0) for a, b in zip(living, living[1:]))
     shot = pack("7d", 1, 0, 0, 0, 0, 0, 1)
     for rounds, fires in ((0.0, 0.0), (1.0, 1.0)):
         card = Card(evil=1.0, rounds=rounds)
@@ -221,5 +236,6 @@ def test_the_marks_at_their_feet_have_a_turn_of_their_own():
     assert sorted(seen) == [*range(mm.RING ** 2, mm.RING ** 2 + df.FOES), df.TRACE, df.MARKS] and turn == 0.0
     marks = seen[df.MARKS][np.any(seen[df.MARKS], 1)]
     assert len(marks) == 4 * (7 + 8) + 2 * 16 and marks[:, 2:9:3].max() < 4.0
-    red = np.frombuffer(sprite).reshape(-1, mm.WIDTH)[1:, 9:12]
-    assert np.allclose(seen[mm.RING ** 2][:, 9:12], red @ df.RED.T)
+    was, now = np.frombuffer(sprite).reshape(-1, mm.WIDTH)[1:, 9:12], seen[mm.RING ** 2][:, 9:12]
+    blue = was[:, 2] > 2 * was[:, 0]
+    assert blue.sum() > 9 and (now[blue, 0] > 1.5 * now[blue, 1:].max(1)).all()          # what was blue is red

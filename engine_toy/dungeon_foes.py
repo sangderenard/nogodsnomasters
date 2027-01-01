@@ -303,6 +303,7 @@ GLOW, HURTS, CALM = 0.09, 14.0, 5.0            # seconds a trace is seen; how mu
 
 CELLS, ROUNDS, SPARES = 2, 12, 3   # cells in the grip, shots in each, and spare ones lying about at most
 LYING = 14.0                       # s from one spare cell to the next
+COME = 9.0                         # s from one creature more to the next, for who is trapped: two at first, in the end all of them
 HASTE, WORSE = 1.35, 1.6           # how much faster they are to who is trapped, and how much more a bite takes
 FAINT, WAKES = 2.5, 4.0            # s to the dark, and back out of it
 RED = np.array([[0.20, 0.0, 0.0], [0.45, 0.25, 0.0], [0.45, 0.0, 0.25]])       # their colours then, from red, green and blue
@@ -332,7 +333,7 @@ def arena(lots, place, eye, served, shot, elapsed, bite, downed, crowd, evil, ro
     there = (held[:, :, 0] == a) & (held[:, :, 1] == b) & (held[:, :, 2] == source)
     ground = np.where(there[:, :, None, None], grounds[a % RING, b % RING], 9.0).transpose(0, 2, 1, 3).reshape(SPAN, SPAN)
     if was != source:
-        scent, health, felled = bytes(SPAN * SPAN * 8), 100.0, 0.0
+        scent, health, felled, clock = bytes(SPAN * SPAN * 8), 100.0, 0.0, 0.0
     elif (i, k) != (last_i, last_k):
         old, new = np.frombuffer(scent).reshape(SPAN, SPAN), np.zeros((SPAN, SPAN))
         di, dk = int(i - last_i) * CELL, int(k - last_k) * CELL
@@ -345,7 +346,7 @@ def arena(lots, place, eye, served, shot, elapsed, bite, downed, crowd, evil, ro
         health, felled, calm = 100.0, 0.0, CALM
     # it is fired from where the eye is in the place, the way the hand points it
     aim = pack("7d", float(fired and not (evil and (rounds <= 0.0 or health <= 0.0))), *walker, *unpack("3d", shot[32:56]))
-    return (pack("2d", (i * CELL - CELL / 2) * TILE, (k * CELL - CELL / 2) * TILE), pack("3d", *walker), aim, float(FOES) if evil else crowd if calm == 0.0 else 0.0, 1.0,
+    return (pack("2d", (i * CELL - CELL / 2) * TILE, (k * CELL - CELL / 2) * TILE), pack("3d", *walker), aim, min(2.0 + clock // COME, float(FOES)) if evil else crowd if calm == 0.0 else 0.0, 1.0,
             ground.tobytes(), bytes(scent), pack("3d", i, k, source), count, clock + elapsed, health, felled + downed, calm)
 
 
@@ -376,6 +377,11 @@ def trapped(served, bag, people, remote, aim, health, height, corner, player, el
         away = np.hypot(cx + (i + 0.5) * TILE - x, cz + (k + 0.5) * TILE - z)
         some = np.flatnonzero((away > 4.0) & (away < 10.0))
         if len(some):
+            # where they can see it from where they are, if there is such a place: a cell behind a wall is none
+            way = np.linspace(0.0, 1.0, 48)[:, None]
+            a, b = (((1 - way) * p + way * (c + (n[some] + 0.5) * TILE) - c) // TILE for p, c, n in ((x, cx, i), (z, cz, k)))
+            seen = (ground[np.clip(a, 0, SPAN - 1).astype(int), np.clip(b, 0, SPAN - 1).astype(int)] < 1.0).all(0)
+            some = some[seen] if seen.any() else some
             n = some[int((beat * 977.13) % 1.0 * len(some))]
             lie[int(np.argmin(lie[:, 2]))] = cx + (i[n] + 0.5) * TILE, cz + (k[n] + 0.5) * TILE, 1.0
     left = health / 100.0
@@ -449,7 +455,7 @@ def tell(sprite, aim, reach, served, elapsed, evil, rounds, health, spare, playe
         turn = 0.0
     if evil:
         sprite = np.frombuffer(sprite).reshape(SLICE + 1, WIDTH).copy()
-        sprite[1:, 9:12] = sprite[1:, 9:12] @ RED.T
+        sprite[1:, 9:12] = sprite[1:, 9:12] @ RED
         sprite = sprite.tobytes()
     return head(RING * RING + int(turn)) + bytes(sprite[24:]), after, left
 
