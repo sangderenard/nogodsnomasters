@@ -7,7 +7,7 @@ from cards import *
 from creature.skeleton import rotation_vector
 from motions import _euler
 NEAR = .05                                                                   # a point this near the ground, of the height of its weight, can be pushed on
-MOMENTS = 96; WAVES = {"walk": 7}; ONCE = 22                                 # how many waves a cycle is smoothed to; a motion done once is taken there and back as one cycle
+MOMENTS = 96; WAVES = 7; ONCE = 22                                 # how many waves a cycle is smoothed to; a motion done once is taken there and back as one cycle
 def smooth(rows, many, seconds, keep):
     """A cycle's keys as a few harmonics: (value, rate, rate of that) at `many` even moments."""
     n = len(rows); f = np.fft.rfft(rows.reshape(n, -1), axis=0)/n; f[keep:] = 0; w = 2*np.pi*np.arange(len(f))/seconds; t = np.arange(many)*seconds/many
@@ -41,9 +41,9 @@ def worked(name):
     d = kin.kin(name); z = np.load(f"poses_{name}.npz"); k = d.constants; dt = d.sample/2; out = {}; weight = d.mass.sum()*9.81; size = np.r_[np.full(3, 1/weight), np.full(3, 1/(weight*d.tall))]
     bone = [d.skeleton.bones[d.skeleton.pins[d.pins[b-1]].bone].name if b else '' for b in d.plan['contact']]; stout = [i for i, b in enumerate(bone) if b.split(' ')[0].split('.')[0] not in ('Snout', 'Trunk', 'Tail', 'Ear', 'Nose')]; feet = sorted({i for f in d.feet for i in f[3]})      # nobody stands on a trunk, a tail or an ear
     for motion in sorted({a.split("/")[0] for a in z.files}):
-        T = float(z[motion+"/seconds"]); cycle = motion in WAVES; goes = z[motion+"/goes"]/T if cycle else np.zeros(3); h = T/MOMENTS if cycle else T/(MOMENTS-1)
+        T = float(z[motion+"/seconds"]); cycle = motion.startswith("walk"); goes = z[motion+"/goes"]/T if cycle else np.zeros(3); h = T/MOMENTS if cycle else T/(MOMENTS-1)
         q, root = z[motion+"/angles"][:, d.pins], z[motion+"/root"]; r = np.array([rotation_vector(t) for t in z[motion+"/turn"]]) if cycle else z[motion+"/nod"]
-        (q, qd, qdd), (root, rd, rdd), (r, _, _) = (smooth(a, MOMENTS, T, WAVES[motion]) if cycle else once(a, T) for a in (q, root, r))
+        (q, qd, qdd), (root, rd, rdd), (r, _, _) = (smooth(a, MOMENTS, T, WAVES) if cycle else once(a, T) for a in (q, root, r))
         turn = np.array([(lambda a: dynamics.axis_rotation(v/a if a > 1e-9 else np.array([1., 0, 0]), a))(np.linalg.norm(v)) if cycle else _euler(v) for v in r])
         at = lambda i: i % MOMENTS if cycle else min(max(i, 0), MOMENTS-1)
         spin = np.array([rotation_vector(turn[at(i+1)]@turn[at(i-1)].T)/(h*((at(i+1)-at(i-1)) % MOMENTS or 2)) for i in range(MOMENTS)]); spun = np.array([(spin[at(i+1)]-spin[at(i-1)])/(h*((at(i+1)-at(i-1)) % MOMENTS or 2)) for i in range(MOMENTS)])
@@ -56,7 +56,7 @@ def worked(name):
             for a, v in zip(rows, (x["hips"], held, q[i]+(held+k["damping"]*qd[i])/k["stiffness"], c, np.r_[np.linalg.norm(need[:6]*size-Jc[:, :6].T@f*size), np.mean(np.abs(tau) > k["peak"])])): rows[a].append(v)
         rows = {a: np.array(v) for a, v in rows.items()}; lack = rows["lack"]
         out |= {f"{motion}/{a}": v for a, v in {**rows, "q": q, "turn": turn, "v": np.c_[rd, spin, qd], "seconds": np.array(T), "goes": z[motion+"/goes"]}.items()}
-        print(f"{name:13s}{motion:11s} unpaid by the ground {np.median(lack[:,0]):.3f} of its weight (worst {lack[:,0].max():.2f}); effort {np.sqrt(np.mean((rows['torque']/k['peak'])**2)):.2f} of peak, over it {lack[:,1].mean():.1%}; carries {rows['contact_n'].sum(1).mean()/weight:.2f}", flush=True)
+        print(f"{name:13s}{motion:20s} unpaid by the ground {np.median(lack[:,0]):.3f} of its weight (worst {lack[:,0].max():.2f}); effort {np.sqrt(np.mean((rows['torque']/k['peak'])**2)):.2f} of peak, over it {lack[:,1].mean():.1%}; carries {rows['contact_n'].sum(1).mean()/weight:.2f}", flush=True)
     return out
 def call(xp, d, x, dt, powered=1.):
     k = {a[2:]: v for a, v in x.items() if a.startswith("k_")}; s = {a[2:]: v for a, v in x.items() if a.startswith("s_")}

@@ -22,11 +22,12 @@ def mesh(name):
         if not last[i] and up >= 0: last[i], carrier[i] = last[up], carrier[up]
     rest = np.array([b[2] for b in rig.bones], float); assert len(s.bones) <= 40; return v, f, slot[last], s.heads-s.heads[carrier]-rest, float(v[:, 1].max())
 GOAL = {"fall": 0, "fall ahead": 0, "lie down": 1, "get up": 2, "walk": 3, "hop": 3}
+def goal(m): return 3 if m.startswith("walk") else GOAL[m]
 WORDS = {"fall": "roll back", "fall ahead": "roll ahead", "lie down": "lie down", "get up": "get up", "walk": "walk", "hop": "hop"}
 KIND = {"Person": "person", "Cartoon-fox": "person", "Cartoon-hare": "person", "Theropod": "theropod", "Hen": "bird", "Frog": "frog", "Horse": "horse"}
 def identity(name, motion):
     """The motion's own token: what was drawn, and the kind of body it was drawn for."""
-    kind = KIND.get(name, "quadruped"); return IDENTITIES.index(("land" if kind == "frog" and motion == "fall" else WORDS[motion])+f" ({kind})")
+    kind = KIND.get(name, "quadruped"); return IDENTITIES.index(("land" if kind == "frog" and motion == "fall" else WORDS.get(motion, motion))+f" ({kind})")
 NAMES = [n for n in LAYOUT["slots"] if pathlib.Path(f"forces_{n}.npz").exists()]
 if __name__ == "__main__":
     w = fresh(); lines.append(f"weights {len(w)} "+" ".join(f"{n} {v.size}" for n, v in w.items())+f" {put(np.concatenate([v.ravel() for v in w.values()]))}"); lines.append(f"wants {len(WANTS)} "+" ".join(WANTS))
@@ -37,6 +38,6 @@ if __name__ == "__main__":
         d = kin.kin(a); c, s = fitted(d, a); at = {n: put(v) for n, v in c.items()}; z = np.load(f"forces_{a}.npz"); v, f, last, local, high = mesh(a)
         lines.append(f"{a} {d.sample/2!r} {float(d.tall)!r} {float(c['weight'][0])!r} {float(c['stands'][0])!r} {put(d.skeleton.heads[0])} {at['peak']} {put(v)} {len(v)} {v.shape[1]} {put(f)} {f.size} {len(last)} {put(last)} {put(local)} {high!r}")
         for which in ("ahead", "back", "loss", "pose"): own = [n for n in named[which] if n in at]; lines.append(f"{len(own)} "+" ".join(f"{named[which][n]} {at[n]}" for n in own))
-        motions = sorted({k.split("/")[0] for k in z.files}, key=lambda m: (GOAL[m], m)); lines.append(f"examples {len(motions)}"); lay = {"q": "q", "torque": "torque", "contact_n": "contact_n", "v": "v"}
-        for m in motions: lines.append(f"{m.replace(' ', '-')} {GOAL[m]} {identity(a, m)} {int(m != 'walk')} {len(z[m+'/q'])} {float(z[m+'/seconds'])!r} "+" ".join(str(put(np.array([spread(k, r, s) for r in z[f'{m}/{k}']]) if k in lay else z[f"{m}/{k}"])) for k in ("q", "hips", "turn", "v", "torque", "contact_n", "goes")))
+        motions = sorted({k.split("/")[0] for k in z.files}, key=lambda m: (goal(m), m)); lines.append(f"examples {len(motions)}"); lay = {"q": "q", "torque": "torque", "contact_n": "contact_n", "v": "v"}
+        for m in motions: lines.append(f"{m.replace(' ', '-')} {goal(m)} {identity(a, m)} {int(not m.startswith('walk'))} {len(z[m+'/q'])} {float(z[m+'/seconds'])!r} "+" ".join(str(put(np.array([spread(k, r, s) for r in z[f'{m}/{k}']]) if k in lay else z[f"{m}/{k}"])) for k in ("q", "hips", "turn", "v", "torque", "contact_n", "goes")))
     np.concatenate(blob).tofile("board.bin"); open("board.txt", "w").write("\n".join(lines)+"\n"); print("board:", NAMES, "%.0f MB" % (room*8e-6))

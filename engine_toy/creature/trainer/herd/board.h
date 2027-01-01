@@ -63,7 +63,8 @@ struct Lesson { double goal[GOALS]{}; int identity = 0; Row counts; const Motion
 struct Told { double loss = 0.; Row lacks; double far = 0., up = 0., high = 0., largest = 0., hurt = 0.; bool sound = true; };
 
 struct Player {
-    const Board& b; const Animal* body = nullptr; Seat ahead, back, loss; std::vector<Row> pool; std::vector<Push> hit; size_t size; const std::atomic<bool>* halt = nullptr;
+    const Board& b; const Animal* body = nullptr; Seat ahead, back, loss; std::vector<Row> pool; std::vector<Push> hit; size_t size; double held = 0.;      // `held`: the share of the last walk back's ticks at which the gradient was capped
+    const std::atomic<bool>* halt = nullptr;
     explicit Player(const Board& board) : b(board), ahead(b.chips[AHEAD]), back(b.chips[BACK]), loss(b.chips[LOSS]), size(b.at[PARTS]) {}
     void be(const Animal& a) { if (body == &a) return; body = &a; ahead.wear(a.own[AHEAD], b.numbers); back.wear(a.own[BACK], b.numbers); loss.wear(a.own[LOSS], b.numbers); }
     Row stand() const { Row s(size, 0.); std::copy_n(body->hips, 3, &s[b.at[HIPS]]); for (int i = 0; i < 3; i++) s[b.at[TURN]+size_t(4*i)] = 1.; half(s); return s; }
@@ -87,7 +88,7 @@ struct Player {
         out.far = (pool.back()[b.at[HIPS]+2]-was)/body->tall; out.high = pool.back()[b.at[HIPS]+1]/body->stands; return out; }
     // From the end of the try to its beginning. `most` caps what one tick may hand the one before it, in the state's own measure; 0 leaves it as it is.
     double walk_back(const Lesson& l, Row& gradient, double most = 0., Row* first = nullptr) {
-        Row after(size, 0.); double largest = 0.; std::vector<const double*> gw; std::vector<std::pair<size_t, size_t>> gt; size_t o = 0; for (auto& [n, z] : b.weights) { gw.push_back(back("=d_"+n)); gt.push_back({o, z}); o += z; }
+        held = 0.; Row after(size, 0.); double largest = 0.; std::vector<const double*> gw; std::vector<std::pair<size_t, size_t>> gt; size_t o = 0; for (auto& [n, z] : b.weights) { gw.push_back(back("=d_"+n)); gt.push_back({o, z}); o += z; }
         for (size_t t = l.ticks; t-- > 0;) {
             if (halt && *halt) return INFINITY;
             judge(l, t); std::copy_n(&after[b.at[QUICK]], b.n, loss("g_quick_after")); std::copy_n(&after[b.at[SLOW]], b.n, loss("g_slow_after")); loss.run();
@@ -95,6 +96,6 @@ struct Player {
             std::copy_n(&after[b.at[HIDDEN]], b.at[HIDDEN+1]-b.at[HIDDEN], back("g_hidden_after")); lay(back, pool[t], QUICK); back.run();
             for (size_t i = 0; i < gw.size(); i++) for (size_t j = 0; j < gt[i].second; j++) gradient[gt[i].first+j] += gw[i][j];
             for (int k = 0; k < QUICK; k++) std::copy_n(back("=d_"+std::string(CARRIED[k])), b.at[k+1]-b.at[k], &after[b.at[k]]); std::copy_n(loss("=d_quick"), b.n, &after[b.at[QUICK]]); std::copy_n(loss("=d_slow"), b.n, &after[b.at[SLOW]]);
-            double big = 0.; for (size_t i = b.at[V]; i < b.at[TORQUE]; i++) big += after[i]*after[i]; big = std::sqrt(big); largest = std::max(largest, big); if (!std::isfinite(big)) return INFINITY; if (most > 0. && big > most) for (double& x : after) x *= most/big; }
+            double big = 0.; for (size_t i = b.at[V]; i < b.at[TORQUE]; i++) big += after[i]*after[i]; big = std::sqrt(big); largest = std::max(largest, big); if (!std::isfinite(big)) return INFINITY; if (most > 0. && big > most) held += 1./double(l.ticks); if (most > 0. && big > most) for (double& x : after) x *= most/big; }
         if (first) *first = after; return largest; }
 };

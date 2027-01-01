@@ -18,7 +18,7 @@ frog, hop          the same landing at the end of a leap; frogs walk little, so 
 No way of falling was found that is known to be good for a horse, dog, hen, theropod, elephant, bear, lizard or hare: they have no falling example.
 """
 from cards import *
-import math, motions as M
+import dataclasses, math, motions as M
 from motions import Regions, SIDES
 # the cartoons and the theropod call these something else
 M.REGIONS = {k: v+more for (k, v), more in zip(M.REGIONS.items(), (("Hips",), ("Chest",), (), ("Paw", "Forearm"), ("Elbow",), ("Shoulder",), ("Ankle",), ("Knee",), ("Hip",)))}
@@ -148,12 +148,19 @@ def worked(name):
                     tried, off = min([(tried, off)]+[M.solve(rig, moved, a, rest, 90, 12) for a in (bent, rest)], key=lambda f: np.nansum(f[1]))
                 sunk = -lift(tried, np.array(moved.pelvis), euler(r.turn)).min(); q = tried
                 if sunk < .004*d.tall: break
-                up = min(up+sunk, .12*m.stands)                              # the limb gives way before the body is thrown
+                up = min(up+sunk, .12*m.stands) if motion == "hop" else up+sunk      # mid-leap the limb gives way, and the body is not thrown
             stuck = np.nanmax(np.r_[0., off]) > .04*m.leg; ang.append(q); roots.append(moved.pelvis); turns.append(euler(r.turn)); miss.append(np.nanmax(np.r_[0., off[2:] if which in ("theropod", "bird") else off])/m.leg); deep.append(max(sunk, 0.)/d.tall)
         out |= {f"{motion}/angles": np.array(ang), f"{motion}/root": np.array(roots), f"{motion}/turn": np.array(turns), f"{motion}/nod": np.array([between(keys, T*i/(MOMENTS-1)).turn for i in range(MOMENTS)]), f"{motion}/seconds": np.array(T*d.beat), f"{motion}/goes": np.zeros(3)}
         told.append(f"{motion}: {T*d.beat:.2f} s, misses {np.median(miss):.3f} (most {max(miss):.3f}) of the leg, under the ground {max(deep):.3f}, down to {min(r[1] for r in roots)/S0:.2f}")
     if which == "frog": print(f"{name:13s}{which:10s} belly {belly/m.stands:.2f}  "+"; ".join(told), flush=True); return out
-    rig.ground = None; walk = M.WALK; b = M.bake(rig, walk); out |= {"walk/angles": b.angles, "walk/root": b.root+[0, s.floor, 0], "walk/turn": b.turn, "walk/seconds": np.array(walk.seconds(m)), "walk/goes": np.array(walk.goes(m))}; told.append(f"walk: misses {np.nanmax(b.missed if m.four or which == 'person' else b.missed[:, 2:])/m.leg:.3f}")
+    # the walks, and for the person what the arms can hold meanwhile (creature/motion_examples.py's, of its motions those that need only a floor)
+    rig.ground = None; legs = lambda b: b.missed if m.four or which == "person" else b.missed[:, 2:]; paced = lambda p: dataclasses.replace(M.WALK, at=lambda phase, m: M._walk(phase, m, p), goes=lambda m: (0., 0., p*M._stride(m))); walks = {"walk": (M.WALK, None), "walk slowly": (paced(.5), None), "walk backwards": (paced(-.5), None)}
+    if name == "Person": walks |= {"walk carrying": (M.WALK, M.CARRY), "walk with a lantern": (M.WALK, M.LANTERN), "walk with a tool": (M.WALK, M.TOOL), "walk pistol ready": (M.WALK, M.READY), "walk aiming": (M.WALK, M.aim(0.))}
+    done = {}
+    for how, (walk, hold) in walks.items():
+        b = done.get(id(walk)) or done.setdefault(id(walk), M.bake(rig, walk)); ang = b.angles.copy(); off = np.nanmax(legs(b))/m.leg
+        if hold: o = M.bake(rig, hold); ang[:, o.pins] = o.angles[0, o.pins]; off = max(off, np.nanmax(o.missed)/m.leg)
+        out |= {f"{how}/angles": ang, f"{how}/root": b.root+[0, s.floor, 0], f"{how}/turn": b.turn, f"{how}/seconds": np.array(walk.seconds(m)), f"{how}/goes": np.array(walk.goes(m))}; told.append(f"{how}: misses {off:.3f}")
     print(f"{name:13s}{which:10s} belly {belly/m.stands:.2f}  "+"; ".join(told), flush=True); return out
 def replace_(r, up, floor):
     shift = lambda a: {s: (x, y+floor, z) for s, (x, y, z) in a.items()}

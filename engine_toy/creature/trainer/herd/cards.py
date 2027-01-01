@@ -18,7 +18,9 @@ CELL = PerforatedRecurrentTransition(retain=.8)
 JOINT, BRAIN = 4+11, 3+3+3+1+len(GOALS)+len(school.BRANCHES)+1
 #: every motion drawn in library.py, by the kind of body it was drawn for; the first is for what has no example, such as how a horse should fall
 IDENTITIES = ("its own way", "roll back (person)", "roll ahead (person)", "lie down (person)", "get up (person)", "walk (person)", "land (frog)", "lie down (frog)", "get up (frog)", "hop (frog)",
-              "lie down (theropod)", "get up (theropod)", "walk (theropod)", "lie down (bird)", "get up (bird)", "walk (bird)", "lie down (horse)", "get up (horse)", "walk (horse)", "lie down (quadruped)", "get up (quadruped)", "walk (quadruped)")
+              "lie down (theropod)", "get up (theropod)", "walk (theropod)", "lie down (bird)", "get up (bird)", "walk (bird)", "lie down (horse)", "get up (horse)", "walk (horse)", "lie down (quadruped)", "get up (quadruped)", "walk (quadruped)",
+              *(f"{how} ({kind})" for kind in ("person", "theropod", "bird", "horse", "quadruped") for how in ("walk slowly", "walk backwards")),      # new ones go last: a saved brain keeps its rows
+              *(f"{how} (person)" for how in ("walk carrying", "walk with a lantern", "walk with a tool", "walk pistol ready", "walk aiming")))
 TOKEN, LAYERS, RANK, SWITCH = 16, 6, 16, 24                                  # numbers in a token, switchable layers, how wide each is, how wide the discriminator is
 PUSH = .5                                                                   # of a joint's peak, the most it says by itself
 WANTS = "self", "ears", "horizon", "tip", "pain", "low", "behind", "effort", "mirror", "open"
