@@ -18,7 +18,7 @@ static Row found(School& s, const Set& drill, const Row& w, int way, int pairs, 
                 for (size_t k = 0; k < d.size(); k++) { double up = 0, down = 0; for (size_t j = 0; j < n; j++) { up += l[2*k*n+j]; down += l[(2*k+1)*n+j]; } loss += (up+down)/double(2*n*d.size()); for (size_t i = 0; i < b.many; i++) g[i] += (up-down)/(2*h*double(n*d.size()))*d[k][i]; } }
     return g; }
 int main(int c, char** v) {
-    Board b; const std::string what = c > 1 ? v[1] : ""; School s(b, what == "race" ? 8 : 12); std::vector<size_t> all; for (size_t i = 0; i < b.animals.size(); i++) all.push_back(i);
+    Board b; const std::string what = c > 1 ? v[1] : ""; School s(b, Player::room(b, what == "race" ? 8 : 12)); std::vector<size_t> all; for (size_t i = 0; i < b.animals.size(); i++) all.push_back(i);
     if (what == "exam") { const Set x = draw(s, 77, all, {MIRROR, FALL, LIE, RISE, WALK}, 2); const auto first = sit(s, b.first, x); tell("untrained", x, first);
         for (int i = 2; i < c; i++) { if (!s.load(v[i])) stop("not this board's brain: "+std::string(v[i])); const auto o = sit(s, s.w, x); tell((std::to_string(s.rounds)+" rounds").c_str(), x, o); int won = 0, n = 0; for (size_t j = 0; j < o.size(); j++) if (o[j].sound && first[j].sound) { n++; won += o[j].loss < first[j].loss; } std::printf("   better than untrained on %d of %d tries\n", won, n); } return 0; }
     if (what == "step") { if (c > 2 && !s.load(v[2])) stop("not this board's brain"); std::mt19937_64 r(11); Set drill = draw(s, 5, all, {MIRROR, WALK}, 1); for (Lesson& l : drill.ls) l.ticks = std::min(l.ticks, size_t(150)); tell("as it is", drill, sit(s, s.w, drill));

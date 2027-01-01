@@ -2,9 +2,35 @@
 
 Dog, horse, hen, person, theropod, frog, lizard, elephant, bear, hare, and the cartoon fox and hare. `gradient/` bakes chips for each animal; here the body is
 data. Its joints are laid in 66 slots, its parts in 27, its points of touch in 40 (`kin.py`, `shared.py`), which is no more than the largest of them needs by itself.
-Which joint hangs on which is a matrix the chip is given, so the tree of any of them goes through the same `ahead`, `back`, `loss` and `pose`. The physics is
+Which joint hangs on which is a matrix the chips are given, so the tree of any of them goes through the same ones. The physics is
 `creature/law.py`'s own text. `card.py` holds each chip to every body in its own order and size, and every gradient to differences.
 A round is a few animals drawn at random, side by side on threads, all teaching the same weights.
+
+**A tick is three chips in a row**, each with a reverse of its own, all AbstractTensor text baked by Turing (`card.py`):
+
+| chip | when | what it is |
+|---|---|---|
+| `mind` | every tick | the network with its memory, its sight, the tokens and the discriminator (`cards.py`) |
+| `will` | the first of every pair of ticks | the creatures' own control step: balance solver, stepping, leaping, shake settler, easing (`control.py`) |
+| `move` | every tick | the body, `creature/law.py`, driven by the mixture below |
+
+`loss` judges every tick and `swing` every eighth, with their gradients inside. `adam` moves the weights.
+
+**The network modulates; it does not replace.** It starts out saying nothing, and then the solver has the body as it was written. Of every joint it says: where the joint should be
+and how firm, a push of its own, how much of the solver is let through, how strong each of its laws is there, and how much of the example's forces and of its pose is let through. Of the whole body it says
+what the solver is to care for most, where the weight is to be and how high. What it takes from the solver it has to hold up with a spring of its own.
+
+**The example is a signal.** A pose's solved forces and its joints go into the network, and into the body beside the solver's, as much as the network lets through at each joint and as much as the
+discriminator finds the example relevant (its seventh gate). What the gate turns down teaches less by the same measure. A try without an example has none of it.
+
+**Sight.** Two eyes of 32 x 32 rays, `aware.py`'s own law of what a ray says, go raw into a linear layer, and the gradient goes back through the rays to how the head was held. In three tries of ten a mirror
+stands before the animal and the rays that hit it end on its own body, its parts as soft balls each of its own shade. The horizon it wants is read off the same rays, without the mirror.
+
+**`control.py` is the solver's law once more, as one text a chip can be made of**, because the compiled kernels have no reverse. `hold.py` holds it to recordings of those kernels: 150 pairs of ticks each of a dog, a hen and
+a person stepping and leaping, no further off than 1.3e-8. Its one change is how its matrix is factored (by blocks), which the owner allowed.
+
+**Precision.** The solver's two inverses and the body's, and what goes back through them, are mended with Turing's `Precision` (`wide.py`): a rough inverse in doubles, then two steps whose leftovers are worked out in
+more digits than a double has. Nothing else is in more than doubles.
 
 **Tokens and switchable layers.** Every motion in the pose library has a token of its own, learned (`IDENTITIES` in `cards.py`). A discriminator reads the token of the
 motion asked for, with what the body senses and remembers, and opens or shuts six small layers that lie on top of the recurrent network. An open layer costs a
@@ -19,11 +45,11 @@ The cartoons stand like people and get the person's motions, but no forward roll
 
 **Goals**, a round each in turn: mirror neurons (any example, with its forces), falling, lying down, getting up, walking.
 
-**How a try is learned from.** Every tick of it is kept, then walked back from its last to its first through the network, its memory and the body. A mirror neuron try is the
+**How a try is learned from.** Every tick of it is kept, then walked back from its last to its first through the body, the solver with its half second of memories, and the network with its memory and sight. A mirror neuron try is the
 whole example from beginning to end, or a walk once round; lying down, getting up and a fall with an example last as long as their examples do. What one tick hands the one
 before it is capped at 30 in the speeds' measure, and one try at 10, so where the cap is met the gradient is not the exact one. The window and `train.exe` say on how much of a round that was.
 
-Not in the loss: the two counterweight wants and the step that goes as planned. Not in the network: the balance solver, or the steering layer that `steer.py` lays over it.
+**What it wants** (`WANTS` in `cards.py`): what `arena.h` has, the two counterweight wants and the step that goes as planned among them, with getting low, getting ahead, effort, the example and the open layers.
 
 `prove.exe exam <brain>` sets a brain and the untrained one the same tries; `prove.exe race` sets these gradients against random nudging for the same time.
 

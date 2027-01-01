@@ -3,8 +3,8 @@
 #pragma once
 #include "board.h"
 enum Skill { FALL, LIE, RISE, WALK, MIRROR, SKILLS }; static const char* const SKILL[] = {"falling", "lying down", "getting up", "walking", "mirror neurons"};
-//                                     self ears horizon tip pain low behind effort mirror open (a layer is only worth opening when it is needed)
-static const double COUNTS[SKILLS][10] = {{.05, .1, .1, .05, 1., 0., 0., .02, 0., .02}, {0., .1, 0., 0., .5, 0., 0., .05, 1., .02}, {.3, .1, .5, 1., .1, 1., 0., .02, 0., .02}, {.2, .1, .2, 1., .3, .5, .5, .02, 0., .02}, {0., .02, .05, .1, .1, 0., 0., 0., 1., .02}};
+//                                     self ears horizon tip pain low behind effort mirror open (a layer is only worth opening when it is needed) step-as-planned counterweight-ready counterweight-useful
+static const double COUNTS[SKILLS][13] = {{.05, .1, .1, .05, 1., 0., 0., .02, 0., .02, .5, .25, .25}, {0., .1, 0., 0., .5, 0., 0., .05, 1., .02, 0., 0., 0.}, {.3, .1, .5, 1., .1, 1., 0., .02, 0., .02, .5, .25, .25}, {.2, .1, .2, 1., .3, .5, .5, .02, 0., .02, .5, .25, .25}, {0., .02, .05, .1, .1, 0., 0., 0., 1., .02, .1, .05, .05}};
 struct Sum { double loss = 0., mark = 0.; int tries = 0; };
 struct Round { Skill goal = MIRROR; std::map<std::pair<size_t, int>, Sum> of; double length = 0., seconds = 0., held = 0.; };      // by animal and goal
 struct School {
@@ -27,6 +27,8 @@ struct School {
         if (s == WALK) { const double k = any(0, .25)*root; l.pushes = {{4, k*std::sin(way), k*std::cos(way)}}; l.ticks = beats(a, 2.); if (any(0, 1) < .5) l.from = p.shown(*example(a, WALK), any(0, 1)); }
         if (!l.identity) { const Motion* e = l.shown ? l.shown : example(a, s); if (s == FALL && e) for (auto& m : a.motions) if (m.goal == FALL && (m.name == "fall-ahead") == (std::cos(way) > 0.)) e = &m;      // thrown ahead, roll ahead
             if (e) { l.identity = e->identity; if (s == FALL) l.ticks = std::max(l.ticks, size_t(e->seconds/a.dt)); } }
+        // in some tries a mirror stands before it, and it sees itself move
+        if (any(0, 1) < .3) { const Row s = l.from.empty() ? p.stand() : l.from; const double turn = any(-.3, .3); l.glass[0] = 1.; l.glass[1] = s[b.at[HIPS]]+any(-.3, .3)*a.tall; l.glass[2] = s[b.at[HIPS]+2]+any(1.2, 2.2)*a.tall; l.glass[3] = std::sin(turn); l.glass[4] = -std::cos(turn); }
         return l; }
     static double mark(Skill s, const Told& o) { return s == FALL ? o.hurt : s == RISE || s == LIE ? o.high : s == WALK ? o.far : o.lacks[8]; }
     void each(size_t jobs, const std::function<void(size_t, int)>& f) { std::atomic<size_t> next{0}; std::vector<std::thread> t; for (int k = 0; k < workers; k++) t.emplace_back([&, k] { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); for (size_t j; !halt && (j = next++) < jobs;) f(j, k); }); for (auto& x : t) x.join(); }
@@ -37,7 +39,7 @@ struct School {
         each(who.size(), [&](size_t j, int k) { Player& p = players[size_t(k)]; p.be(b.animals[who[j].first]); p.learn(w.data()); told[j] = p.go(ls[j]); ahead++; if (!told[j].sound) { back++; return; } if (watch) watch(who[j].first, who[j].second, ls[j], p, told[j]); ends[j] = p.pool.back(); Row g(b.many, 0.); if (std::isfinite(told[j].largest = p.walk_back(ls[j], g, 30.))) gs[j] = std::move(g); held[j] = p.held; back++; });
         Round out; out.goal = who[0].second; if (halt) return out; for (double h : held) out.held += h/double(held.size()); Row g(b.many, 0.); int heard = 0;
         for (size_t j = 0; j < who.size(); j++) { const auto [a, s] = who[j]; if (!told[j].sound) continue; Sum& x = out.of[{a, int(s)}]; x.loss += told[j].loss; x.mark += mark(s, told[j]); x.tries++;
-            if (s == FALL && told[j].high < .6) { Row e = ends[j]; players[0].half(e); std::fill_n(&e[b.at[HIDDEN]], e.size()-b.at[HIDDEN], 0.); auto& beds = lying[a]; if (beds.size() < 24) beds.push_back(e); else beds[one(24)] = e; }
+            if (s == FALL && told[j].high < .6) { Row e = ends[j]; players[0].be(b.animals[a]); players[0].begin(e); auto& beds = lying[a]; if (beds.size() < 24) beds.push_back(e); else beds[one(24)] = e; }
             if (gs[j].empty()) continue; double len = 0.; for (double y : gs[j]) len += y*y; len = std::sqrt(len); if (!std::isfinite(len)) continue; const double c = std::min(1., 10./(len+1e-30)); for (size_t i = 0; i < b.many; i++) g[i] += c*gs[j][i]; heard++; }      // no one try shouts the others down
         if (heard) { for (double& x : g) x /= heard; steps++; std::copy(w.begin(), w.end(), adam("w")); std::copy(g.begin(), g.end(), adam("g")); std::copy(m.begin(), m.end(), adam("m")); std::copy(v.begin(), v.end(), adam("v")); *adam("rate") = rate; *adam("most") = clip; *adam("one") = std::pow(.9, steps); *adam("two") = std::pow(.999, steps); adam.run();
             std::copy_n(adam("=w_after"), b.many, w.begin()); std::copy_n(adam("=m_after"), b.many, m.begin()); std::copy_n(adam("=v_after"), b.many, v.begin()); out.length = *adam("=size"); }
