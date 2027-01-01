@@ -62,3 +62,7 @@ A saved brain outlives added tokens: `carry.py <old board.txt> <old brain> <new 
 `check.exe Dog 24 same` runs a try and its walk back both ways, with the shared room fouled before every chip, and holds them together bit for bit.
 
 The window shows each try from its first moment, over again as far as it has come, and what it was worth when it is done.
+
+**On Nodus.** `nodus_rows.py` writes each chip as a Nodus row tool product (`nodus-products/<chip>`: the library as it was baked, its buffer description and the receipt Nodus adopts it by),
+and runs each through that description alone, held bit for bit to the chip. Nothing is compiled again. The network (`mind`), its reverse, the loss and Adam are the four sockets of the
+NN machine (`engine_toy/learning_rack.py`, `SLOTS`). No machine is laid in a level yet.
