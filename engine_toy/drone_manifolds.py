@@ -16,7 +16,7 @@ from throttle_body import BUTTERFLY_MAX_ANGLE_DEG, ThrottleBarrel
 
 
 X, Y, Z = FRAME = np.eye(3)
-BANKS = 3
+SOURCES = 3
 OUTLETS = 10
 BORE = .0045
 PITCH = .024
@@ -78,13 +78,11 @@ def _opening_array(positions, count):
     return values
 
 
-def metering_bank(number, positions=None):
+def metering_bank(positions=None):
     """A ten-outlet gallery with ten separate butterfly shafts and motor pairs."""
-    if number not in range(1, BANKS + 1):
-        raise ValueError("Bank number must be 1, 2 or 3")
     positions = _opening_array(np.zeros(OUTLETS) if positions is None else positions, OUTLETS)
-    name = f"drone-meter-bank-{number}"
-    machine = _machine(name, f"Metering bank {number}", "Ten independently driven butterfly valves.")
+    name = "drone-meter-bank"
+    machine = _machine(name, "Ten-port metering manifold", "Ten independently driven butterfly valves.")
     x0 = -.5 * (OUTLETS - 1) * PITCH
     span = -2. * x0 + .032
     gallery = _fit(machine, _ring(f"{name}.gallery", (x0 - .016, 0., 0.), X, span, bore=.006))
@@ -140,13 +138,19 @@ def metering_bank(number, positions=None):
 
 
 def isolation_manifold(open_channels=(False, False, False)):
-    """Three isolated galleries and three spring-return, normally closed cartridges."""
-    if len(open_channels) != BANKS or any(type(state) is not bool for state in open_channels):
+    """Three normally closed source cartridges feeding one discharge gallery."""
+    if len(open_channels) != SOURCES or any(type(state) is not bool for state in open_channels):
         raise ValueError("Supply one open or closed position per isolation cartridge")
     name = "drone-solenoid-manifold"
-    machine = _machine(name, "Solenoid isolation manifold", "Three separate normally closed circuits.")
-    mount = _fit(machine, _box(f"{name}.carrier", (0., -.009, 0.), (.047, .002, .014), FRAME,
+    machine = _machine(name, "Three-solenoid source manifold", "Three checked inlets and one common outlet.")
+    mount = _fit(machine, _box(f"{name}.carrier", (0., -.009, .010), (.047, .002, .025), FRAME,
                                 "black_anodize", role="manifold-carrier"))
+    gallery = _fit(machine, _ring(f"{name}.collector", (-.041, 0., .029), X, .082, bore=.006), mount)
+    for side in (-1, 1):
+        _fit(machine, _lathe(f"{gallery.identity}.cap_{side}", (.041 * side, 0., .029), side * X,
+                             [(0., .0078), (.002, .0078), (.002, 0.)], "aluminium"), gallery)
+    _fit(machine, _ring(f"{gallery.identity}.outlet_neck", (0., 0., .033), Z, .011, bore=.006), gallery)
+    _port(gallery, "outlet", "fluid-outlet", (0., 0., .044), Z, .006, role="common-feed")
     pins = _connector(machine, mount, (0., .012, -.021), ["S1", "S2", "S3"])
     for index, opened in enumerate(open_channels):
         x = (index - 1) * .029
@@ -155,7 +159,16 @@ def isolation_manifold(open_channels=(False, False, False)):
         body.attributes.update(normally_closed=True, poppet=f"{valve}.poppet",
                                coil=f"{valve}.coil", open=opened)
         _port(body, "inlet", "fluid-inlet", (x, 0., -.016), -Z, BORE, role="source-inlet")
-        _port(body, "outlet", "fluid-outlet", (x, 0., .017), Z, BORE, role="bank-feed")
+        _port(body, "outlet", "fluid-outlet", (x, 0., .017), Z, BORE, mating=False, role="source-discharge")
+        _port(gallery, f"branch_{index + 1}", "fluid-inlet", (x, 0., .025), -Z, BORE,
+              mating=False, role="collector-inlet")
+        check = _fit(machine, _ring(f"{valve}.check_cartridge", (x, 0., .017), Z, .008), gallery)
+        check.part_role = "check-valve"
+        machine.lines.append(MachineLine(f"{valve}.check_path", body.identity, gallery.identity,
+                                         radius=BORE, material="aluminium", circuit_identity="collector-feed",
+                                         attributes={"a_port": body.ports[-1].identity,
+                                                     "b_port": gallery.ports[-1].identity,
+                                                     "check_valve": True, "in_view": False}))
         _fit(machine, _lathe(f"{valve}.poppet", (x, .003 if opened else 0., 0.), Y,
                             [(-.002, 0.), (-.002, .004), (0., .002), (.012, .002)],
                             "stainless-steel", role="solenoid-poppet", normally_closed=True), body)
@@ -183,42 +196,33 @@ def isolation_manifold(open_channels=(False, False, False)):
 
 
 def manifold_assembly(positions=None, open_channels=(False, False, False)):
-    """Seat the four components on a carrier and plumb each shutoff to its own bank."""
+    """Fit the source block and metering bank with one common feed between them."""
     from house_parts import assembled
     from light_table_scene import Placement, yaw
 
-    choices = np.zeros((BANKS, OUTLETS)) if positions is None else np.asarray(positions)
-    if choices.shape != (BANKS, OUTLETS):
-        raise ValueError("Supply ten valve positions for each of three banks")
-    banks = [Placement(f"B{index + 1}", metering_bank(index + 1, opening), (0., 0., .155 - index * .053))
-             for index, opening in enumerate(choices)]
-    cutoff = Placement("S", isolation_manifold(open_channels), (-.197, 0., .102), rotation=yaw(np.pi / 2.))
-    carrier = _machine("carrier", "Manifold carrier", "Support plate for three metering banks.")
-    carrier.parts.append(_box("carrier.plate", (-.05, -.0135, .105), (.190, .0025, .088), FRAME,
+    bank = Placement("meter", metering_bank(positions), (0., 0., 0.))
+    cutoff = Placement("source", isolation_manifold(open_channels), (-.207, 0., 0.), rotation=yaw(np.pi / 2.))
+    carrier = _machine("carrier", "Manifold carrier", "Support plate for the source and metering blocks.")
+    carrier.parts.append(_box("carrier.plate", (-.052, -.0135, 0.), (.193, .0025, .050), FRAME,
                               "black_anodize", role="manifold-carrier"))
     for side in (-1, 1):
-        rail = _box(f"carrier.rail_{side}", (side * .09, -.0094, .105), (.008, .0016, .075),
+        rail = _box(f"carrier.rail_{side}", (side * .09, -.0094, 0.), (.008, .0016, .012),
                     FRAME, "black_anodize")
         _fit(carrier, rail, carrier.parts[0])
     group = assembled("drone-manifolds", "Drone manifold assembly",
-                      [*banks, cutoff, Placement("carrier", carrier, (0., 0., 0.))])
+                      [bank, cutoff, Placement("carrier", carrier, (0., 0., 0.))])
     graph = group.document
-    ports = {(part["placement"], port["port_role"]): port for part in graph["nodes"]
-             for port in part.get("ports", ()) if port.get("port_role") == "bank-inlet"}
-    feeds = [port for part in graph["nodes"] if part["placement"] == "S" for port in part.get("ports", ())
-             if port.get("port_role") == "bank-feed"]
-    hoses = _machine("feeds", "Bank feeds", "Three separate gallery supply hoses.")
-    for bank, feed in zip(banks, feeds, strict=True):
-        inlet = ports[bank.name, "bank-inlet"]
-        a, b = np.asarray(feed["position"]), np.asarray(inlet["position"])
-        name = f"feed-{bank.name}"
-        _fit(hoses, _tube(name, [a, a + .012 * X, b - .012 * X, b],
-                          .0052, "black-nylon", role="fluid-hose"))
-        hoses.lines.append(MachineLine(f"{name}.channel", feed["part"], inlet["part"], radius=BORE,
-                                       material="black-nylon", circuit_identity=f"{bank.name}-supply",
-                                       attributes={"a_port": feed["identity"], "b_port": inlet["identity"],
-                                                   "in_view": False}))
-    harness = hoses.build_graph()
+    ports = {port["port_role"]: port for part in graph["nodes"] for port in part.get("ports", ())
+             if port.get("port_role") in {"common-feed", "bank-inlet"}}
+    feed, inlet = ports["common-feed"], ports["bank-inlet"]
+    a, b = np.asarray(feed["position"]), np.asarray(inlet["position"])
+    hose = _machine("feed", "Common manifold feed", "One hose from the collector to the metering bank.")
+    _fit(hose, _tube("feed.hose", [a, b], .007, "black-nylon", role="fluid-hose"))
+    hose.lines.append(MachineLine("feed.channel", feed["part"], inlet["part"], radius=.006,
+                                  material="black-nylon", circuit_identity="meter-bank-supply",
+                                  attributes={"a_port": feed["identity"], "b_port": inlet["identity"],
+                                              "in_view": False}))
+    harness = hose.build_graph()
     for key in ("nodes", "edges"):
         graph[key].extend(harness[key])
     return group
@@ -233,13 +237,13 @@ class ManifoldBench:
         if not np.isfinite(hz) or hz <= 0.:
             raise ValueError("Use a positive electrical sample rate")
         self.dt = 1. / hz
-        self.meters = Bank(BANKS * OUTLETS, METER_MOTOR)
+        self.meters = Bank(OUTLETS, METER_MOTOR)
         board = PCB()
         ground = board.ground()
         supply = board.net("solenoid-bus")
         self.supply = VSource(board, supply, ground, Vdc=12., name="coil-supply")
         self.motor_drives = []
-        for index in range(BANKS * OUTLETS):
+        for index in range(OUTLETS):
             name = f"M{index + 1}"
             drive, winding, emf = (board.net(f"{name}.{pin}") for pin in ("drive", "winding", "emf"))
             self.motor_drives.append((VSource(board, drive, ground, name=f"{name}.drive"),
@@ -247,8 +251,8 @@ class ManifoldBench:
             R(board, drive, winding, METER_MOTOR.r_ohm, name=f"{name}.resistance")
             L(board, winding, emf, METER_INDUCTANCE_H, name=f"{name}.inductance")
         self.coils = []
-        self.isolated = np.ones(BANKS, dtype=bool)
-        for index in range(BANKS):
+        self.isolated = np.ones(SOURCES, dtype=bool)
+        for index in range(SOURCES):
             name = f"S{index + 1}"
             switched, winding = (board.net(f"{name}.{pin}") for pin in ("switched", "winding"))
             switch = Switch(board, supply, switched, name=f"{name}.switch")
@@ -261,10 +265,10 @@ class ManifoldBench:
     def step(self, motor_drive_v, isolation_enable, bus_v=12.):
         drives = np.asarray(motor_drive_v, dtype=float)
         switches = np.asarray(isolation_enable)
-        if (drives.shape != (BANKS, OUTLETS) or not np.isfinite(drives).all()
+        if (drives.shape != (OUTLETS,) or not np.isfinite(drives).all()
                 or not np.isfinite(bus_v) or bus_v < 0. or np.any(abs(drives) > bus_v)
-                or switches.shape != (BANKS,) or switches.dtype != bool):
-            raise ValueError("Supply three coil switch states and three banks of ten bounded winding voltages")
+                or switches.shape != (SOURCES,) or switches.dtype != bool):
+            raise ValueError("Supply three coil switch states and ten bounded winding voltages")
         self.supply.Vdc = bus_v
         for (source, emf, _, _), voltage, speed in zip(self.motor_drives, drives.flat, self.meters.omega, strict=True):
             source.Vdc = voltage
@@ -278,9 +282,10 @@ class ManifoldBench:
                            / COIL_OHMS for _, switched, winding in self.coils])
         self.isolated = coil_a < np.where(self.isolated, COIL_PULL_IN_A, COIL_DROP_OUT_A)
         self.meters.move(self.dt, motor_a, 0.)
-        position = (self.meters.theta / TRAVEL).reshape(BANKS, OUTLETS)
+        position = self.meters.theta / TRAVEL
         area = np.array([BARREL.bore_area_m2 * BARREL.open_area_frac(value)
-                         for value in position.flat]).reshape(BANKS, OUTLETS)
-        area[self.isolated] = 0.
-        return {"opening": position, "effective_area_m2": area, "motor_a": motor_a.reshape(BANKS, OUTLETS),
+                         for value in position])
+        if self.isolated.all():
+            area.fill(0.)
+        return {"opening": position, "effective_area_m2": area, "motor_a": motor_a,
                 "coil_a": coil_a, "isolated": self.isolated.copy()}
