@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dark Studio · Diagram tuner</title>
+<style>
+:root{color-scheme:dark;--line:#313842;--t:#9caab7;--ink:#e3ebee;--cyan:#75e3ca;--amber:#ffbc70}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.4 system-ui,sans-serif;background:#101317;color:var(--ink);font-variant-numeric:tabular-nums}
+main{width:min(100%,1050px);margin:auto;padding:15px 22px 20px}
+header,.row,nav,.bar,.legend{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+header{justify-content:space-between;margin:0 0 14px}h1{font-size:17px;font-weight:560;margin:0}h1 span{color:var(--t);font-weight:400}
+.dot{color:var(--cyan);font-size:12px;letter-spacing:.04em}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:6px;background:#1c222a;min-height:32px;padding:5px 10px;max-width:100%}
+button{cursor:pointer}button:hover{background:#293139}button[aria-pressed=true]{border-color:#58968a;background:#173a36;color:#b1ffea}
+button:disabled,input:disabled,select:disabled{opacity:.4;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--cyan)}
+#export{background:var(--cyan);color:#0c2923;border-color:transparent;font-weight:600}
+nav{margin:0 0 12px}nav button{font-size:13px}nav .dot{margin-left:auto}
+#work{display:grid;grid-template-columns:minmax(0,1fr) 264px;gap:18px;align-items:start}
+#left{width:100%;max-width:min(100%,max(470px,calc(100vh - 178px)));justify-self:center}
+#stage{width:100%;aspect-ratio:1;position:relative;background:#050708;overflow:hidden;border:1px solid var(--line);border-radius:8px}
+#frame,#marks{position:absolute;inset:0;width:100%;height:100%}#frame:not([src]){visibility:hidden}
+#marks{touch-action:none;cursor:crosshair}
+#busy{position:absolute;left:10px;top:10px;pointer-events:none;padding:6px 10px;border-radius:4px;background:#1d2730ed;color:#f1fcfe;font-size:12px}
+.bar,.legend{justify-content:space-between;color:var(--t);font-size:12px;min-height:29px}
+.bar b,.legend b{font-weight:500;color:var(--ink)}
+aside{font-size:13px;display:grid;gap:13px}section{border-top:1px solid var(--line);padding-top:10px}section:first-child{padding-top:0;border:none}
+h2{font-size:11px;letter-spacing:.095em;font-weight:600;color:var(--t);margin:0 0 8px;text-transform:uppercase}
+#faces{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+label,.pair{display:flex;align-items:center;justify-content:space-between;gap:7px;min-height:28px}
+label output,.pair b{color:var(--cyan);font-weight:500}
+input[type=range]{display:block;margin:0;width:100%;padding:0;min-height:19px;accent-color:var(--cyan)}
+input[type=number]{width:75px;padding:4px 6px}select{font-size:13px;padding:4px 6px}
+input[type=checkbox]{min-height:0;accent-color:var(--cyan)}
+small{display:block;color:var(--t);font-size:12px;margin-top:5px}
+#pins{display:grid;grid-template-columns:33px 1fr 1fr 1fr;gap:4px;align-items:center;text-align:center;font-size:12px;color:var(--t)}
+#pins button{padding:3px}#pins input{width:100%;min-width:0;text-align:right;color:var(--ink);font-size:12px}
+#pins input::-webkit-inner-spin-button{display:none}
+#gap{color:var(--amber);font-size:16px}
+#move{display:flex;gap:4px;align-items:center;margin:7px 0}#move button{flex:1;padding:4px 6px}#move select{min-width:81px}
+#zoneinfo{color:var(--amber)}
+a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+[hidden]{display:none!important}
+#tools{margin-top:9px;border-top:1px solid var(--line);padding:10px 0 0;font-size:13px}
+#tools .row{margin-bottom:7px}#tools button,#tools select{font-size:12px}
+#fitResult{white-space:pre-line;color:var(--amber);margin:5px 0}
+#tools input{min-width:82px;width:94px}#tools label{justify-content:flex-start}
+#layers{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 6px}
+#layers[hidden]{display:none}#layers button{font-size:12px;min-height:27px}
+#fault{color:#ffab99;overflow-wrap:anywhere}
+@media(max-width:760px){main{padding:12px}#work{grid-template-columns:1fr}#left{max-width:100%}aside{grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}nav .dot{margin:0}#pins input{font-size:14px}}
+</style>
+<main>
+<header><h1><a href="/" title="Return to the studios’ light table">Photo studios</a><span> / Dark Studio / </span>Diagram tuner</h1>
+<div class="row"><button id="hold">Hold</button><button id="export" disabled>Export dimensions ↓</button></div></header>
+<nav id="fields" aria-label="Field"><button data-v="head">Receiver</button><button data-v="train">Reducer</button><button data-v="stop">Snoot</button><button data-v="rim">T4 rim</button><button data-v="wheel">Full instrument</button><span class="dot" id="status">Connecting</span></nav>
+<div id="work"><div id="left">
+<div class="bar"><b id="plane">Orthographic</b><span id="scale"></span></div>
+<div id="layers" hidden><button data-layer="rays">Rays</button><button data-layer="front">Before foil</button><button data-layer="back">After foil</button><label><input type="checkbox" id="phase">Phase hue</label></div>
+<div id="stage"><img id="frame" alt="Live beam diagram from the Dark Studio light table">
+<svg id="marks" viewBox="0 0 640 640" role="img" aria-label="Caliper endpoints and physical aperture regions"></svg>
+<div id="busy">Opening the light table…</div></div>
+<div class="legend"><span id="live">532 nm</span><label><input id="grid" type="checkbox"> Grid</label><label id="zoneLabel" hidden><input id="zones" type="checkbox" checked>T4 regions</label></div>
+<div id="zoneinfo"></div><small id="waveNote"></small><small id="fault" role="alert"></small>
+<div id="tools">
+<div class="row"><h2 style="margin:0 6px 0 0">Lens prescription</h2><button id="picker" aria-pressed="false">Pick glass</button>
+<select id="lens" aria-label="Selected reducer lens"><option value="0">Collector</option><option value="1">Ocular</option></select></div>
+<small id="glass"></small>
+<div class="row" style="margin-top:6px"><label>Front <input type="number" id="curve0" step="any"></label><label>Rear <input type="number" id="curve1" step="any"></label><span>m⁻¹</span><button id="cut">Try faces</button><button id="reset">Stock</button></div>
+<div class="row"><select aria-label="Fit target" id="goal"><option value="flat">Uniform phase</option><option value="gap">Line confinement</option></select><button id="fit">Fit both faces</button><span id="fitHint"></span></div>
+<small id="backend"></small><div id="fitResult" role="status"></div><div class="row" id="proposal" hidden><button id="accept">Try fit on bench</button><button id="discard">Dismiss</button></div>
+<small id="hint">In T4 rim, A–B sets the diameter for uniform phase or the allowed gap on a line. Both use the selected foil face.</small>
+</div></div>
+<aside>
+<section><h2>View direction</h2><div id="faces">
+<button data-v="top">Top</button><button data-v="front">Front</button><button data-v="right">Right</button>
+<button data-v="bottom">Bottom</button><button data-v="back">Back</button><button data-v="left">Left</button></div></section>
+<section><h2>Integration</h2>
+<label for="history">Fade time <output id="historyVal"></output></label><input id="history" type="range" min="1" max="160" step="1">
+<label for="light">Beam exposure <output id="lightVal"></output></label><input id="light" type="range" min="0" max="30" step=".1">
+<label for="parts">Hardware <output id="partsVal"></output></label><input id="parts" type="range" min="0" max="12" step=".1">
+</section>
+<section><h2>Receiver optics</h2>
+<label>Black snoot <select id="bore"><option value="0">Open</option><option value="120">120 µm bore</option><option value="140">140 µm bore</option><option value="160">160 µm bore</option></select></label>
+<label>Lens trim, µm <input id="trim" type="number" min="-20" max="20" step="1"></label>
+<div class="pair">Lens separation <b id="spacing">—</b></div>
+<div class="pair">Past stop <b id="power">—</b></div><div class="pair">Outside bore at foil <b id="spill">—</b></div>
+<div class="pair">Exit path spread <b id="spread">—</b></div>
+<small>T4 power at the foil, as a fraction of source power. Path spread is measured at the reducer exit.</small>
+</section>
+<section><h2>Calipers · µm</h2><div id="pins"><span></span><span>X</span><span>Y</span><span>Z</span></div>
+<div id="move"><button data-x="-1" aria-label="Left">←</button><button data-y="1" aria-label="Up">↑</button><button data-y="-1" aria-label="Down">↓</button><button data-x="1" aria-label="Right">→</button><select id="step" aria-label="Caliper step"><option>1 µm</option><option selected>10 µm</option><option>100 µm</option><option>1 mm</option></select></div>
+<div class="pair">3D distance <b id="gap">—</b></div><small id="delta"></small><small>Drag a marker or click to place the selected end. Depth stays fixed in each view.</small></section>
+</aside></div></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), dot=(a,b)=>a.reduce((t,x,i)=>t+x*b[i],0), sub=(a,b)=>a.map((x,i)=>x-b[i]);
+const norm=v=>Math.hypot(...v), um=v=>(v*1e6).toFixed(2), dist=v=>v>=.001?(v*1000).toFixed(4)+' mm':um(v)+' µm';
+const axis=a=> (a.find(x=>x)!==1?'−':'+')+'XYZ'[a.findIndex(x=>x!==0)];
+const post=async(op,data={})=>{const r=await fetch('/diagram',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op,...data})});const j=await r.json();if(!r.ok)throw Error(j.refused||'Desk request failed');return j};
+let f=null,s=null,serial=0,paused=false,active=1,drag=false,pending=0,timer,pts=[[0,0,0],[.0024,0,0]],save={};
+const msg=e=>{$('fault').textContent=e.message||String(e)};
+let pick=false,layer='rays',layerId='',glassKey='',fit=null,solving=false,revision=0,viewReady=false;
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function moveToField(v){
+ if(s)save[s.field]=pts;
+ pts=save[v]||({head:[[0,0,0],[.0024,0,0]],train:[[-.0161,0,0],[-.00245,0,0]],stop:[[-.00215,0,0],[-.0017,0,0]],rim:[[-.0016925,0,-55e-6],[-.0016925,0,55e-6]],wheel:[[-.022,0,0],[0,0,0]]})[v];
+ layer='rays';layerId='';pick=false;$('picker').setAttribute('aria-pressed',false)
+}
+function updateGlass(){
+ if(!f)return;
+ const i=+$('lens').value,g=f.glass[i],key=JSON.stringify([i,g]);
+ if(key===glassKey)return;glassKey=key;
+ $('glass').textContent=g.glass+'  ·  Ø '+dist(g.diameter_m)+'  ·  center '+dist(g.center_thickness_m)+'  ·  K '+g.conics.map(v=>v.toFixed(4)).join(' / ');
+ g.curvatures_per_m.forEach((c,j)=>$('curve'+j).value=+c.toPrecision(11))
+}
+function profileChanged(){
+ fit=null;$('proposal').hidden=true;$('fitResult').textContent='';
+}
+function selectGlass(i){
+ $('hint').textContent='Select the foil face in T4 rim, then set the target with A and B.';
+ $('lens').value=i;profileChanged();glassKey='';updateGlass()
+}
+$('picker').onclick=()=>{
+ pick=!pick;$('picker').setAttribute('aria-pressed',pick);
+ $('hint').textContent=pick?'Click the outline or interior of a glass body in the ray view.':'Pick glass to inspect a surface, or choose a singlet in the list.'
+};
+async function inspect(p){
+ try{
+ const j=await post('pick',{x:Math.min(639,Math.floor(p[0])),y:Math.min(639,Math.floor(p[1])),settings:f.settings});
+ if(!j.body){$('hint').textContent='No visible glass here. Try the Reducer view.';return}
+ const v=j.body;pick=false;$('picker').setAttribute('aria-pressed',false);
+ const match=/reducer\.glass([01])$/.exec(v.id);
+ if(match)selectGlass(+match[1]);
+ $('hint').textContent=v.id+'  ·  '+sub(v.max_m,v.min_m).map(dist).join(' × ')+(match?'  ·  editable':'  ·  inspection only')
+ }catch(e){msg(e)}
+}
+$('lens').onchange=()=>selectGlass(+$('lens').value);
+$('cut').onclick=()=>{
+ const i=+$('lens').value,bend=s.bend.slice(),g=f.glass[i];
+ for(const j of [0,1]){
+  const raw=$('curve'+j).value;if(raw===''||!Number.isFinite(+raw))return msg('Enter two finite curvatures.');
+  if(+raw!==+g.curvatures_per_m[j].toPrecision(11))bend[2*i+j]+=+raw-g.curvatures_per_m[j]
+ }
+ s.bend=bend;profileChanged();apply()
+};
+$('reset').onclick=()=>{s.bend=[0,0,0,0];s.trim=0;glassKey='';profileChanged();apply()};
+function displayLayer(){
+ if(!f)return;
+ const axial=f.settings.field==='rim'&&['left','right'].includes(f.settings.side);
+ $('layers').hidden=!axial;if(!axial)layer='rays';
+ for(const b of $('layers').querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.layer===layer);
+ $('phase').disabled=layer==='rays';
+ if(layer==='rays'){
+  layerId='';$('frame').src='data:image/jpeg;base64,'+f.jpg;$('waveNote').textContent='';return
+ }
+ const phase=$('phase').checked,id=JSON.stringify([f.settings,layer,phase]);
+ if(layerId===id)return;layerId=id;
+ $('waveNote').textContent='Reading the complex T4 field…';
+ post('wave',{settings:f.settings,face:layer,phase}).then(j=>{
+  if(layerId!==id)return;
+  $('frame').src='data:image/png;base64,'+j.png;
+  $('waveNote').textContent='T4 · '+(layer==='front'?'before':'after')+' foil · '+um(j.pitch_m)+' µm samples · '+(phase?'hue shows phase, brightness shows amplitude':'intensity on one scale for both faces')+' · recalculated when the optics change'
+ }).catch(e=>{if(layerId===id){msg(e);layer='rays';displayLayer()}})
+}
+$('layers').onclick=e=>{if(e.target.dataset.layer){profileChanged();layer=e.target.dataset.layer;displayLayer()}};
+$('phase').onchange=displayLayer;
+const readyFit=()=>viewReady&&s.field==='rim'&&['left','right'].includes(s.side);
+$('goal').onchange=()=>{profileChanged();paint()};
+let core=null,compiled=false;
+async function runFit(params){
+ if(!compiled)return post('solve',{...params,backend:'local'});
+ if(!core){
+  const {TuringWasmProgram}=await import('/stages/turing-wasm-shell.js');
+  core=await TuringWasmProgram.load('/stages/diagram_curvature.batch.wasm','/stages/diagram_curvature.batch.abi.json')
+ }
+ let j=await post('solve',{...params,backend:'wasm'}),n=0;
+ while(j.system){
+  if(!equal(params.settings,s)||!equal(params.points,pts)||params.lens!==+$('lens').value||params.goal!==$('goal').value||params.face!==(layer==='back'?'back':'front'))throw Error('The target changed. Start the fit again.');
+  const x=core.invoke(j.system);
+  if(!Number.isFinite(x.front)||!Number.isFinite(x.back))throw Error('The compiled solve returned an invalid correction.');
+  $('fitResult').textContent='AbstractTensor · WebAssembly   /   correction '+(++n)+'   ·   tracing both faces…';
+  j=await post('correction',{settings:params.settings,ticket:j.ticket,correction:[x.front,x.back]})
+ }
+ return j
+}
+$('fit').onclick=async()=>{
+ if(!readyFit()||solving)return;
+ solving=true;profileChanged();$('fit').disabled=true;$('fault').textContent='';$('fitResult').textContent='Fitting both surfaces to the complex field…';
+ try{
+ const params={settings:f.settings,lens:+$('lens').value,points:pts.map(p=>p.slice()),goal:$('goal').value,face:layer==='back'?'back':'front'};
+ const j=await runFit(params);
+ if(!equal(params.settings,s)||!equal(params.points,pts)||params.lens!==+$('lens').value||params.goal!==$('goal').value||params.face!==(layer==='back'?'back':'front'))throw Error('Selection changed. Fit the current gap again.');
+ fit=j;const pc=v=>(100*v).toFixed(4)+'%',before=j.before,after=j.after;
+ $('fitResult').textContent=j.goal==='flat'?
+  'Phase RMS  '+(1000*before.phase_rms_rad).toFixed(2)+' → '+(1000*after.phase_rms_rad).toFixed(2)+' mrad   ·   '+j.samples.toLocaleString()+' samples\nPower in disk  '+pc(after.relative_power)+' of original   ·   Past foil  '+pc(j.metrics.admitted)+'\nFront / rear  '+j.prescription.curvatures_per_m.map(x=>x.toFixed(6)).join(' / ')+' m⁻¹':
+  'Line spill  '+pc(before.line_spill)+' → '+pc(after.line_spill)+'   ·   Inside  '+pc(before.line_inside)+' → '+pc(after.line_inside)+'\nRMS phase change  '+(1000*after.phase_rms_rad).toFixed(3)+' mrad   ·   '+j.prescription.curvatures_per_m.map(x=>x.toFixed(6)).join(' / ')+' m⁻¹';
+ $('proposal').hidden=false;
+ }catch(e){profileChanged();msg(e)}finally{solving=false;$('fit').disabled=!readyFit()}
+};
+$('accept').onclick=()=>{if(!fit||!equal(fit.original,s))return msg('Fit the current optical settings again.');s.bend=fit.bend.slice();$('proposal').hidden=true;apply()};
+$('discard').onclick=profileChanged;
+function choose(id,val){for(const b of $(id).querySelectorAll('button'))b.setAttribute('aria-pressed',b.dataset.v===val)}
+function labels(){for(const key of ['history','light','parts'])$(key+'Val').textContent=key==='history'?s[key]+' bursts':s[key].toFixed(1)+'×'}
+function sync(){
+ choose('fields',s.field);choose('faces',s.side);
+ for(const k of ['bore','trim','history','light','parts'])if(document.activeElement!==$(k))$(k).value=s[k];
+ for(const k of ['bore','trim'])$(k).disabled=s.field==='wheel';
+ $('zoneLabel').style.display=s.field==='rim'?'flex':'none';labels();
+}
+function apply(delay=0){
+ clearTimeout(timer);pending=++revision;const token=pending;viewReady=false;sync();$('export').disabled=true;
+ timer=setTimeout(async()=>{try{await post('set',{settings:s});$('fault').textContent=''}catch(e){msg(e)}finally{if(pending===token)pending=0}},delay);
+}
+for(const key of ['history','light','parts','bore','trim'])$(key)[key==='bore'?'onchange':'oninput']=()=>{
+ if(!s)return;if(!$(key).checkValidity()||$(key).value==='')return;
+ s[key]=Number($(key).value);apply(key==='bore'?0:key==='trim'?450:130)
+};
+$('fields').onclick=e=>{const v=e.target.dataset.v;if(!v||!s||v===s.field)return;
+ moveToField(v);profileChanged();
+ if(v==='wheel'){save.optics={bore:s.bore,trim:s.trim,bend:s.bend};s.bore=0;s.trim=0;s.bend=[0,0,0,0]}
+ else if(s.field==='wheel'&&save.optics)Object.assign(s,save.optics);
+ s.field=v;s.side=v==='rim'?'right':'top';apply()
+};
+$('trim').onblur=()=>{if(s)$('trim').value=s.trim};
+$('faces').onclick=e=>{if(s&&e.target.dataset.v){s.side=e.target.dataset.v;apply()}};
+$('hold').onclick=async()=>{try{await post('pause',{paused:!paused})}catch(e){msg(e)}};
+function point(p){const d=sub(p,f.centre_m);return [0,2].map(j=>320+640*dot(d,f.basis[j])/f.span_m)}
+function edit(i){active=i;paint()}
+for(let i=0;i<2;i++){
+ const b=document.createElement('button');b.textContent=i?'B':'A';b.id='b'+i;b.onclick=()=>edit(i);$('pins').append(b);
+ for(let j=0;j<3;j++){const a=document.createElement('input');a.id='v'+i+j;a.type='number';a.step='any';a.setAttribute('aria-label',b.textContent+' '+'XYZ'[j]+' micrometres');a.oninput=()=>{profileChanged();if(a.value!==''&&Number.isFinite(+a.value))pts[i][j]=+a.value*1e-6;edit(i)};$('pins').append(a)}
+}
+function paint(){
+ if(!f)return;let svg='';const m=$('marks');
+ function line(x,y,u,v,c,w=1){svg+='<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" stroke="'+c+'" stroke-width="'+w+'"/>'}
+ if($('grid').checked)for(let i=64;i<640;i+=64){line(i,0,i,640,'#c6fbff36');line(0,i,640,i,'#c6fbff36')}
+ if($('zones').checked)for(const z of f.zones){
+ const [x,y]=point(z.center_m),r=z.radius_m*640/f.span_m,h=z.longitudinal_extent_m*640/f.span_m;
+ const c=z.exit_records?'#ffbd6d':'#a4adbc';
+ if(Math.abs(dot(z.axis,f.basis[1]))>.99)svg+='<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="#ffb05217" stroke="'+c+'" stroke-width="1.4"/>';
+ else svg+='<rect x="'+(x-h/2)+'" y="'+(y-r)+'" width="'+h+'" height="'+2*r+'" fill="none" stroke="'+c+'" stroke-opacity=".5"/>';
+ }
+ const [a,b]=pts.map(point);
+ if(f.settings.field==='rim'&&['right','left'].includes(f.settings.side)&&$('goal').value==='flat')
+  svg+='<circle cx="'+(a[0]+b[0])/2+'" cy="'+(a[1]+b[1])/2+'" r="'+norm(sub(a,b))/2+'" fill="none" stroke="#fffef0" stroke-width="1.4" stroke-dasharray="6 6"/>';
+ line(...a,...b,'#121921',3);line(...a,...b,'#ffbc70',1.4);
+ [a,b].forEach(([x,y],i)=>{
+ const c=i===active?'#ffd090':'#f3faff';svg+='<circle cx="'+x+'" cy="'+y+'" r="8" fill="#0b121880" stroke="'+c+'" stroke-width="2"/>';
+ line(x-13,y,x+13,y,c);line(x,y-13,x,y+13,c);
+ svg+='<text x="'+(x+11)+'" y="'+(y-11)+'" fill="'+c+'" stroke="#101921" stroke-width="3" paint-order="stroke" font-family="system-ui" font-size="14">'+(i?'B':'A')+'</text>';
+ $('b'+i).setAttribute('aria-pressed',i===active);
+ pts[i].forEach((v,j)=>{let input=$('v'+i+j);if(document.activeElement!==input)input.value=String(+(v*1e6).toFixed(4))})
+ });
+ const d=sub(pts[1],pts[0]);$('gap').textContent=dist(norm(d));$('delta').textContent='Right '+um(dot(d,f.basis[0]))+' µm   ·   Up '+um(-dot(d,f.basis[2]))+' µm';
+ m.innerHTML=svg;
+}
+const at=e=>{let r=$('marks').getBoundingClientRect();return [640*(e.clientX-r.left)/r.width,640*(e.clientY-r.top)/r.height].map(x=>Math.max(0,Math.min(640,x)))};
+function shift(x,y){if(!viewReady)return;profileChanged();pts[active]=pts[active].map((v,j)=>v+x*f.basis[0][j]-y*f.basis[2][j]);paint()}
+function place(e){const d=sub(at(e),point(pts[active]));shift(d[0]*f.pitch_m,-d[1]*f.pitch_m)}
+$('marks').onpointerdown=e=>{if(!viewReady||pending)return;const p=at(e);if(pick){inspect(p);return}const r=pts.map(q=>norm(sub(p,point(q))));drag=true;$('marks').setPointerCapture(e.pointerId);if(Math.min(...r)<22)edit(r[0]<r[1]?0:1);else place(e)};
+$('marks').onpointermove=e=>{if(drag)place(e)};$('marks').onlostpointercapture=()=>drag=false;
+$('move').onclick=e=>{if(e.target.tagName!=='BUTTON')return;const step=[1,10,100,1000][$('step').selectedIndex]*1e-6;shift((+e.target.dataset.x||0)*step,(+e.target.dataset.y||0)*step)};
+$('zones').onchange=$('grid').onchange=paint;
+function draw(frame){
+ f=frame;serial=f.serial;displayLayer();updateGlass();
+ $('spread').textContent=f.spread_nm.toFixed(3)+' nm';
+ const right=axis(f.basis[0]),up=axis(f.basis[2].map(v=>-v));
+ $('plane').textContent=f.settings.side.toUpperCase()+'    ·    → '+right+'    ↑ '+up;
+ $('scale').textContent=dist(f.span_m)+' square   ·   '+(f.pitch_m*1e6).toFixed(3)+' µm/px';
+ $('live').textContent='532 nm   ·   '+f.live_bursts+' bursts   ·   '+(f.seconds*1000).toFixed(0)+' ms';
+ $('power').textContent=(100*f.admitted).toFixed(2)+'%';$('spill').textContent=(100*f.outside_stop).toFixed(2)+'%';$('spacing').textContent=f.spacing_um.toFixed(1)+' µm';
+ $('zoneinfo').textContent=f.zones.length?'Rim calibration   ·   '+f.zones.length+' T4 regions   ·   '+f.zones.reduce((n,z)=>n+z.exit_records,0).toLocaleString()+' wave exits':'';
+ paint()
+}
+function refresh(j){
+ if(pending)return;
+ if(!s||!equal(s,j.settings)){if(!s||s.field!==j.settings.field)moveToField(j.settings.field);s={...j.settings};sync()}
+ if(j.frame)draw(j.frame);
+ paused=j.paused;$('hold').textContent=paused?'Resume':'Hold';$('status').textContent='●  '+(paused?'Held':j.status);
+ const ready=viewReady=!!f&&equal(s,f.settings)&&!j.error;
+ compiled=j.compiled;$('backend').textContent='AbstractTensor.linalg.solve   ·   '+(compiled?'WebAssembly on this page':'local engine')+'   /   T4 on the light table';
+ $('fit').disabled=!readyFit()||solving;
+ $('fitHint').textContent=readyFit()?($('goal').value==='flat'?'Ø ':'Gap ')+dist(norm(sub(pts[1],pts[0]).slice(1)))+(layer==='back'?' · after foil':' · before foil'):'Use T4 rim • right or left';
+ for(const id of ['picker','cut','curve0','curve1'])$(id).disabled=!ready||s.field==='wheel';
+ $('picker').disabled=$('picker').disabled||layer!=='rays';
+ $('export').disabled=!ready;$('busy').hidden=!!ready;$('busy').textContent=j.status+'…';
+ if(j.error)msg(j.error)
+}
+async function loop(){try{const token=revision;const j=await post('frame',{after:serial});if(token===revision)refresh(j)}catch(e){msg(e)}setTimeout(loop,180)}
+$('export').onclick=async()=>{try{
+ ++revision;const j=await post('pause',{paused:true});refresh(j);
+ const doc=await post('export',{serial,points:pts});const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)],{type:'application/json'}));
+ a.download='diagram-'+f.settings.field+'-'+f.settings.side+'-'+serial+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+}catch(e){msg(e)}};loop()
+</script></html>

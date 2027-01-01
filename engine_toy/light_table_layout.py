@@ -18,7 +18,7 @@ FRAME: the middle of the board, at the beam height, is the origin; X along the b
 are 32-bit, and only near the origin are they finer than a wavelength.
 
 OPERATORS take a scene and return a new one, or raise ValueError with the reason: ``place``, ``remove``, ``move``,
-``set_joint``, ``nudge``, ``wire``, ``aim``. ``apply`` runs one given as a record, the form an interface sends.
+``set_joint``, ``nudge``, ``nudge_view``, ``wire``, ``aim``. ``apply`` runs one given as a record, the form an interface sends.
 
 ADJUSTMENT comes in the steps the hardware has (``STEPS``): a rail's scale, 0.1 mm; a micrometer's one degree of
 barrel, 1.39 um; the piezo's drive code, 0.305 nm. ``nudge`` counts those steps; a position is never written.
@@ -162,7 +162,7 @@ def _board(width_m, depth_m):
 def _frames(scene):
     """{id: (rotation, origin, riser height or 0)}: where every part stands, in the scene's frame."""
     board = _board(**scene["board"])
-    parts, frames = _by_id(scene), {}
+    parts, frames, rest_y = _by_id(scene), {}, {}
     deck_y = obp.breadboard_hole(board, 0, 0)[1]
 
     def frame(ident):
@@ -173,17 +173,22 @@ def _frames(scene):
         if "hole" in mount:
             x, y, z = obp.breadboard_hole(board, *mount["hole"])
             at = np.array([x, y - deck_y - scene["beam_height_m"], z])
+            rest_y[ident] = at[1]
         else:
             under = parts[mount["on"]]
             below, origin, _ = frame(mount["on"])
             port = _port(under["item"], "rail-seat") or _port(under["item"], "deck")
             node = next(p.identity for p in _item(under["item"])[0].parts if any(q is port for q in p.ports))
+            rest_y[ident] = rest_y[under["id"]] + port.position[1]
             r, shift = _travel(under["item"], under["joints"], node)
             at = origin + below @ (r @ np.asarray(port.position, np.float64) + shift)
             turn = below @ r @ turn
         rise = 0.
         if part["post"]:
-            rise = -(at[1] + _optic_height(part["item"]))
+            # Cut a fixed riser at the neutral deck height. Stage travel must
+            # carry the optic, never resize its post to cancel a vertical move.
+            rise = -(rest_y[ident] + _optic_height(part["item"]))
+            rest_y[ident] += rise
             if rise < 0.003:
                 raise ValueError(f"{ident}: there is no room for a riser under it at this beam height")
             at = at + (0., rise, 0.)
@@ -387,6 +392,41 @@ def nudge(scene, id, action, steps):
     return set_joint(scene, id, action, (now + int(steps)) * step)
 
 
+def view_drives(scene, id, side, *, frames=None):
+    """Directions served by a single linear drive in this diagram square."""
+    from camera_designer.beam_diagram import OverheadPlane
+    part = _by_id(scene).get(id)
+    if not part:
+        raise ValueError(f"there is no {id!r} on the table")
+    view = OverheadPlane((0.,1.),(0.,1.),1,side)
+    turn = (_frames(scene) if frames is None else frames)[id][0]
+    result = {}
+    for action in _settable(part["item"]):
+        joint = _joint(part["item"],action)
+        if action not in STEPS or joint["unit"]!="m":
+            continue
+        way = turn @ np.asarray(joint["axis"],np.float64)
+        for name,desired in (("right",view.shift(1.,0.)),("left",view.shift(-1.,0.)),
+                             ("up",view.shift(0.,1.)),("down",view.shift(0.,-1.))):
+            sign = 1 if way @ desired>0 else -1
+            # Only quadrant rotations admit an axis-aligned move. Allow the
+            # floating-point sine/cosine residual from the placement chain.
+            if np.linalg.norm(sign*way-desired,np.inf)<=8*np.finfo(float).eps:
+                result[name] = dict(action=action, sign=sign, step_m=STEPS[action][1])
+    return result
+
+
+def nudge_view(scene, id, side, direction, steps):
+    """One counted drive move parallel to the diagram. Depth remains fixed."""
+    if type(steps) is not int or steps<=0:
+        raise ValueError("Use a positive whole number of steps")
+    moves = view_drives(scene,id,side)
+    if not isinstance(direction,str) or direction not in moves:
+        raise ValueError(f"{id} has no drive aligned with {direction} in the {side} diagram")
+    drive = moves[direction]
+    return nudge(scene,id,drive["action"],steps*drive["sign"])
+
+
 def wire(scene, kind, channel, id):
     """Lead a programmer channel to a laser ("lasers") or its trim pot ("pots")."""
     if kind not in ("lasers", "pots"):
@@ -396,7 +436,7 @@ def wire(scene, kind, channel, id):
     return check(new)
 
 
-OPERATORS = {"place": place, "remove": remove, "move": move, "set_joint": set_joint, "nudge": nudge, "wire": wire}
+OPERATORS = {"place": place, "remove": remove, "move": move, "set_joint": set_joint, "nudge": nudge, "nudge_view": nudge_view, "wire": wire}
 
 
 def apply(scene, operation):
@@ -523,7 +563,7 @@ def _light_on(scene, laser, grating):
             raise ValueError(f"there is no {ident!r} on the table")
     laser_wavelength_m(scene, laser)
     optic = next((p.attributes["optic"] for p in _item(parts[grating]["item"])[0].parts
-                  if p.attributes.get("optic", {}).get("form") == "ruled-grating"), None)
+                  if p.attributes.get("optic", {}).get("form") in ("ruled-grating", "sinusoidal-phase-grating")), None)
     if optic is None:
         raise ValueError(f"{grating} has no ruled film: take a grating with a ruling from the inventory")
     r, at, _ = frames[laser]
@@ -531,6 +571,8 @@ def _light_on(scene, laser, grating):
     start, light = r @ np.asarray(emitter["face_center_m"]) + at, r @ np.asarray(emitter["direction"], np.float64)
     r, at, _ = frames[grating]
     middle, normal, ruling = r @ np.asarray(optic["center_m"]) + at, r[:, 2], r[:, 0]
+    if optic["form"] == "sinusoidal-phase-grating":
+        middle = middle + .5 * optic["thickness_m"] * normal
     if light @ normal <= 0.:
         raise ValueError(f"{laser} meets the back of {grating}: the film faces the way the light leaves")
     miss = np.linalg.norm(np.cross(middle - start, light))
