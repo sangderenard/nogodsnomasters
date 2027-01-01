@@ -11,6 +11,7 @@
 
 The disk is the folder DARK_PHOTO_DISK names:
   <name>.lightbake/       a light bake (spectral-analyzer/docs/LIGHT_BAKES.md); its pictures/ holds the finished pictures
+  tables/<name>.json      a saved light table
   orders/<number>.json    an order and how far it is; <number>.cancel beside it asks the worker to stop
   feed/wanted.json        the feed's settings; feed/state.json what it is doing; feed/frame.jpg its newest frame
 
@@ -23,9 +24,13 @@ AN ORDER (JSON; only `angle` and `bake` are needed)
   brightness  {source: brightness}: 0 turns a source off; those not named keep the angle's
   look        {setting: number} over the angle's look
   new_bake    settings (BAKE_SETTINGS) for a bake that does not exist yet
+  table       a saved table (light_table_desk): makes a new bake of it, for the angles named table-
   export      true also writes the bake's USD, glTF and ribbons
   animation   settings (CLIP_SETTINGS) for a clip instead of a picture. The camera stands still while the window of rays
               moves on; an angle that turns goes once round instead, each frame with its own window of saved rays
+
+A TABLE ORDER is {"table_order": {...}}, an order of light_table_desk.do: make, copy, look at or change a saved table.
+The worker carries it out, since composing a table takes longer than a turn; the order's row then holds what it reported.
 
 THE FEED (JSON; only `angle` and `bake` are needed): angle, bake, turn, width, brightness and look as in an order, and
   video_width the width the frames are sent at: the picture is drawn at `width`, then scaled
@@ -115,6 +120,13 @@ ANGLES = {
                   brightness={CYAN: .35}, look={"surface": .12, "bloom": .05}, width=1920),
     "wave-phase": dict(shows="the phase of the blue laser's wave behind each pair of slits, and its screen",
                        camera="wave", brightness={}, look={}, width=2560),
+    # a saved table's own angles, in its frame: the board's middle, at beam height. `each` is every laser's brightness
+    "table-above": dict(shows="a saved table from straight above, its beams over its parts", table=True, each=3e3,
+                        camera={"kind": "OverheadPlane", "x_m": (-.6, .6), "z_m": (-.375, .375)},
+                        brightness={}, look={"bloom": 0., "parts": 1.}, width=2560),
+    "table-side": dict(shows="a saved table's right half from its front edge", table=True, each=2e3,
+                       camera=_eye((.02, .17, .36), (.10, -.03, -.01), 52., (1920, 1080)),
+                       brightness={}, look={"surface": .03, "bloom": 0.}, width=1920),
 }
 #: what `look` may set: for a view from an eye, and for one from straight above
 EYE_LOOK, ABOVE_LOOK = ("fill", "surface", "smooth_px", "bloom"), ("bloom", "parts")
@@ -133,7 +145,8 @@ WIDTHS = (320, 4096)
 #: bytes one traced ray takes on the disk, measured on the 43 million ray phase bench (1276 MB)
 RAY_BYTES = 31
 FREE_BYTES = 10 * 2 ** 30               # left free on the disk after a trace
-ORDER_KEYS = {"angle", "bake", "turn", "width", "rays", "brightness", "look", "new_bake", "export", "animation"}
+ORDER_KEYS = {"angle", "bake", "turn", "width", "rays", "brightness", "look", "new_bake", "export", "animation", "table"}
+NAME = r"[a-z0-9][a-z0-9-]{0,47}"
 
 
 # ------------------------------------------------------------------------------------------------ orders
@@ -154,11 +167,17 @@ def _only(given, allowed, what):
 
 def check_order(order, disk):
     """The order with every setting filled in, or a ValueError that says what is wrong with it."""
+    if "table_order" in order:
+        _only(order, {"table_order"}, "a table order")
+        wanted = order["table_order"]
+        if not isinstance(wanted, dict) or not isinstance(wanted.get("table"), str) or not re.fullmatch(NAME, wanted["table"]):
+            raise ValueError("a table order names its table in small letters, digits and dashes")
+        return {"table_order": wanted}
     _only(order, ORDER_KEYS, "an order")
     if order.get("angle") not in ANGLES:
         raise ValueError(f"angle is one of {', '.join(ANGLES)}")
     bake = order.get("bake")
-    if not isinstance(bake, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", bake):
+    if not isinstance(bake, str) or not re.fullmatch(NAME, bake):
         raise ValueError("bake is a name of small letters, digits and dashes")
     angle, exists = ANGLES[order["angle"]], (Path(disk) / f"{bake}.lightbake/bake.json").exists()
     full = {"angle": order["angle"], "bake": bake}
@@ -168,8 +187,24 @@ def check_order(order, disk):
         full["new_bake"] = _bake_settings(order["new_bake"])
         if not order.get("rays"):
             raise ValueError("a new bake needs rays")
+    elif "table" in order:
+        if exists:
+            raise ValueError(f"the bake {bake} exists; name a new one for the table as it is now")
+        if not isinstance(order["table"], str) or not re.fullmatch(NAME, order["table"]) \
+                or not (Path(disk) / f"tables/{order['table']}.json").exists():
+            raise ValueError(f"there is no table {order['table']}")
+        if not order.get("rays"):
+            raise ValueError("a new bake needs rays")
+        full["table"] = order["table"]
     elif not exists and not _bake_ordered(disk, bake):
         raise ValueError(f"there is no bake {bake}; give new_bake to make it")
+    if exists:
+        of_table = "table" in json.loads((Path(disk) / f"{bake}.lightbake/bake.json").read_text(encoding="utf-8"))["notes"]
+    else:
+        of_table = "table" in full or any(row["order"].get("bake") == bake and "table" in row["order"]
+                                          for row in read_orders(disk).values())
+    if of_table != angle.get("table", False):
+        raise ValueError(f"{bake} is {'a saved table: its angles are named table-' if of_table else 'the bench, not a saved table'}")
     if angle["camera"] == "orbit":
         full["turn"] = _number(order.get("turn", 0.), "turn", 0., 1.)
     elif "turn" in order:
@@ -184,7 +219,8 @@ def check_order(order, disk):
     full["rays"] = _number(order.get("rays", 0), "rays", 0, 1e10, whole=True)
     if full["rays"] * RAY_BYTES + FREE_BYTES > shutil.disk_usage(disk).free:
         raise ValueError(f"{full['rays']} rays do not fit on the disk")
-    given = _only(order.get("brightness", {}), {LAMP, GREEN, RED, CYAN}, "brightness")
+    given = order.get("brightness", {})
+    _only(given, given if of_table else {LAMP, GREEN, RED, CYAN}, "brightness")
     full["brightness"] = {**angle["brightness"],
                           **{s: _number(v, f"brightness of {s}", 0., 1e4) for s, v in given.items()}}
     given = _only(order.get("look", {}), ABOVE_LOOK if above else EYE_LOOK, "look")
@@ -228,12 +264,22 @@ def check_feed(settings, disk):
         raise ValueError(f"the bake {order['bake']} is not made yet")
     full = {**{k: order[k] for k in shared if k in order},
             **{k: settings.get(k, v) for k, v in FEED_SETTINGS.items() if k not in shared}}
+    full["brightness"] = _brightness(json.loads(
+        (Path(disk) / f"{order['bake']}.lightbake/bake.json").read_text(encoding="utf-8"))["sources"], order)
     full["video_width"] = _number(full["video_width"] or full["width"], "video_width", *WIDTHS, whole=True)
     full["fps"] = _number(full["fps"], "fps", 1., 60.)
     full["history"] = _number(full["history"], "history", 1, 100000, whole=True)
     if full["exposure"] not in ("held", "following"):
         raise ValueError("exposure is held or following")
     return full
+
+
+def _brightness(sources, order):
+    """An order's brightness of each source; a saved table's sources are known once its bake is made."""
+    if not ANGLES[order["angle"]].get("table"):
+        return order["brightness"]
+    _only(order["brightness"], sources, "brightness")
+    return {**dict.fromkeys(sources, ANGLES[order["angle"]]["each"]), **order["brightness"]}
 
 
 def set_feed(disk, settings):
@@ -286,14 +332,14 @@ def read_orders(disk):
 
 
 def _bake_ordered(disk, bake):
-    return any(row["order"]["bake"] == bake and "new_bake" in row["order"] and row["state"] in ("queued", "working")
+    return any(row["order"].get("bake") == bake and {"new_bake", "table"} & set(row["order"]) and row["state"] in ("queued", "working")
                for row in read_orders(disk).values())
 
 
 def submit(disk, order):
     """File a checked order and return its number."""
     full = check_order(order, disk)
-    if "new_bake" in full and _bake_ordered(disk, full["bake"]):
+    if {"new_bake", "table"} & set(full) and _bake_ordered(disk, full["bake"]):
         raise ValueError(f"the bake {full['bake']} is already ordered")
     folder = Path(disk) / "orders"
     number = max(read_orders(disk), default=0) + 1
@@ -360,6 +406,18 @@ def make_bake(folder, settings):
                                    "untraced": summary["untraced"]})
 
 
+def make_table_bake(folder, path):
+    """A new, empty light bake of a saved table as it is now."""
+    import light_table_layout as layout
+    from camera_designer.light_bake import LightBake
+    from machine_object_export import json_graph
+
+    scene = layout.load(path)
+    arrays, config, summary = layout.beam_job(scene, broadband_lanes=BAKE_SETTINGS["broadband_lanes"])
+    return LightBake.create(folder, arrays, config, document=json_graph(layout.document(scene)),
+                            notes={"table": scene["name"], "scene": scene, "untraced": summary["untraced"]})
+
+
 def _ray_budget(folder):
     return json.loads((folder / "job/config.json").read_text(encoding="utf-8"))["emitter_sampling"]["ray_budget"]
 
@@ -370,8 +428,14 @@ def take(disk, number, order, report):
     folder = Path(disk) / f"{order['bake']}.lightbake"
     if not (folder / "bake.json").exists():
         report("setting up the bench")
-        make_bake(folder, order["new_bake"])
+        if "table" in order:
+            make_table_bake(folder, Path(disk) / f"tables/{order['table']}.json")
+        elif "new_bake" in order:
+            make_bake(folder, order["new_bake"])
+        else:
+            raise ValueError(f"the bake {order['bake']} was not made: its own order failed")
     bake = LightBake(folder)
+    order = {**order, "brightness": _brightness(bake.meta["sources"], order)}
     budget = _ray_budget(folder)
     held = bake.rays_traced()
     if order["rays"] > held:
@@ -445,7 +509,12 @@ def work(disk):
 
             try:
                 report("starting")
-                result = {"state": "done", "picture": take(disk, number, row["order"], report)}
+                if "table_order" in row["order"]:
+                    import light_table_desk as desk
+                    _, told = desk.do(disk, row["order"]["table_order"])
+                    result = {"state": "done", **({"report": told} if told else {})}
+                else:
+                    result = {"state": "done", "picture": take(disk, number, row["order"], report)}
             except Cancelled:
                 result = {"state": "cancelled"}
             except Exception as error:      # the order's own failure: it is told, and the next order is taken
@@ -575,7 +644,7 @@ def _lists(disk):
         meta = json.loads(path.read_text(encoding="utf-8"))
         bakes.append({"bake": path.parent.name.removesuffix(".lightbake"), "made": meta["created"],
                       "sources": meta["sources"], "settings": meta["notes"].get("settings")})
-    rows = [{"order": number, "angle": row["order"]["angle"], "bake": row["order"]["bake"],
+    rows = [{"order": number, **{k: row["order"][k] for k in ("angle", "bake", "table_order") if k in row["order"]},
              **{k: v for k, v in row.items() if k != "order"}} for number, row in orders.items()]
     return orders, _record({"orders": rows}, LIST_BYTES), _record({"bakes": bakes}, LIST_BYTES)
 

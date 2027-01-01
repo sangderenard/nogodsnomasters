@@ -1,8 +1,9 @@
 {
   "note": "What the shove page's lights say. state: planned, idle or training, as of the last published run. loss: the mean over the last window of that run. chip: the page's switch that runs it, once one does.",
   "networks": [
-    {"name": "Balance", "state": "idle", "loss": 0.0076, "said": "Trained on the detailed person"},
-    {"name": "One pose at a time", "state": "idle", "said": "Five poses trained, loss not kept"},
+    {"name": "All movement", "state": "idle", "loss": 0.461},
+    {"name": "Person balancing", "state": "idle", "loss": 1.42, "chip": "mind"},
+    {"name": "Dog balancing", "state": "idle", "loss": 0.29, "chip": "mind"},
     {"name": "Falling", "state": "planned"},
     {"name": "Walking", "state": "planned"}
   ]

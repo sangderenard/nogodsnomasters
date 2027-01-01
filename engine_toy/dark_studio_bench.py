@@ -94,35 +94,25 @@ def volumetric_light_card(name: str = VOLUMETRIC_IDENTITY):
 def adaptive_volumetric_light_unit() -> object:
     """3U rack machine hosting the SymPy -> AbstractTensor adaptive volumetric grid router."""
     import fabricator
+    import synth_rack_parts as rack
 
-    units = 3
     name = VOLUMETRIC_IDENTITY
-    m = ltp._machine(
+    m, (_, y), face = rack.rack_chassis(
         name,
         "Adaptive Volumetric Light Processor",
         "3U binned-brick radiative transfer processor (SymPy -> AbstractTensor -> LLVM) for Dark Studio.",
+        units=3, depth=0.18,
     )
-    half_h = 0.5 * (units * lab.RACK_U - lab.RACK_CLEARANCE) - 0.001
-    depth = 0.18
-    front = 0.5 * depth
-    y = half_h + 0.006
-
-    chassis = fabricator._box(f"{name}.chassis", (0.0, y, 0.0), (0.205, half_h, front - 0.004),
-                              "black_anodize", hull="wrapper", role="structure")
-    fascia = fabricator._box(
-        f"{name}.fascia", (0.0, y, front), (0.207, half_h, 0.003),
-        "black_anodize", hull="front-panel", role="structure",
-        shape="rounded-loft", loft_half_m=[0.207, half_h],
-        loft_normal=[0.0, 0.0, 1.0], loft_u=[1.0, 0.0, 0.0],
-        loft_radius_m=0.003, loft_profile_m=[[0.0, -0.003], [0.0, 0.002]], loft_cap=True,
-    )
-    card = _box(f"{name}.card", (-0.14, 0.018, -0.06), (0.14, 0.020, 0.06), "fr4-laminate",
+    case, fitted = m.parts[0], len(m.parts)
+    front = face + 0.003
+    deck = y - 0.022
+    card = _box(f"{name}.card", (-0.14, deck - 0.003, 0.02), (0.14, deck, 0.14), "fr4-laminate",
                 role="circuit-board", pcb_machine=asdict(volumetric_light_card(name)),
                 volumetric_processor=True)
-    crystal = _box(f"{name}.card.Y1", (-0.11, 0.020, 0.03), (-0.099, 0.0235, 0.0346),
+    crystal = _box(f"{name}.card.Y1", (-0.11, deck, 0.11), (-0.099, deck + 0.0035, 0.1146),
                    "nickel-plate", role="pcb-component", component=CRYSTAL,
                    timing_crystal={"reference": "Y1", "frequency": CRYSTAL})
-    m.parts.extend([chassis, fascia, card, crystal])
+    m.parts.extend([card, crystal])
 
     # Front-panel rotary knobs for physical medium parameters (sigma_t, albedo, HG g).
     for idx, (setting, label, x) in enumerate((
@@ -150,9 +140,9 @@ def adaptive_volumetric_light_unit() -> object:
         m.parts.append(fabricator._label(f"{name}.{setting}_label", label, x - 0.024, y - 0.026, front + 0.0035, 0.004))
 
     m.parts.append(fabricator._label(f"{name}.title", "ADAPTIVE VOLUMETRIC GRID", -0.175, y + 0.044, front + 0.0035, 0.0045))
-    for part in m.parts[1:]:
-        m.lines.append(ltp._contact(f"{part.identity}.in_unit", chassis.identity, part.identity))
-    return lab.rack_form(m, units=units)
+    for part in m.parts[fitted:]:
+        m.lines.append(ltp._contact(f"{part.identity}.in_unit", case.identity, part.identity))
+    return m
 
 
 def optics_power():
@@ -459,6 +449,34 @@ def _aim_plus_z(origin, target) -> tuple[tuple[float, float, float], ...]:
     return tuple(tuple(float(c) for c in row) for row in mat)
 
 
+def optics_rack_station() -> list[Placement]:
+    """The optics rack against the west wall and the readout on its pedestal beside it."""
+    from dyno_desk import readout
+
+    # Compact studio monitor pedestal beside the optics rack for the live volumetric readout.
+    mon_pedestal = ltp._machine("optics-monitor-stand", "Optics monitor console", "Pedestal for the Dark Studio live readout.")
+    mon_pedestal.parts.extend((
+        _box("optics-monitor-stand.base", (-0.22, 0.0, -0.18), (0.22, 0.025, 0.18), "black_anodize"),
+        _box("optics-monitor-stand.column", (-0.035, 0.025, -0.035), (0.035, 0.96, 0.035), "black_anodize"),
+        _box("optics-monitor-stand.top", (-0.24, 0.96, -0.16), (0.24, 0.99, 0.16), "studio-oak"),
+    ))
+    mon_screen = readout(
+        "dark-studio-screen", "Dark Studio volumetric readout",
+        {"object": "dark_studio_volumetric"}, width=0.34, height=0.21, pixels=(960, 600),
+    )
+    return [
+        Placement("optics_rack", dark_studio_optics_rack(), (0.74, 0.014, 0.88), yaw(math.pi / 2.0)),
+        Placement("monitor_stand", mon_pedestal, (0.98, 0.014, 1.62), yaw(math.radians(52.0))),
+        Placement("dark_monitor", mon_screen, (0.98, 1.004, 1.62), yaw(math.radians(52.0))),
+    ]
+
+
+def laboratory_station() -> list[Placement]:
+    """What the House's Dark Studio holds beside its product bench: the laboratory bench, 0.72 m in front of the
+    product bench's stage, the optics rack and the readout."""
+    return [Placement("laboratory_bench", dark_studio_optics_bench(), (0.45, 0.014, -0.40)), *optics_rack_station()]
+
+
 def dark_studio_laboratory(
     height: float = 3.14,
     riser_aperture: tuple[float, float, float, float] = (1.47, 1.69, 0.035, 0.24),
@@ -469,7 +487,6 @@ def dark_studio_laboratory(
     lighting: str = "laser",
 ) -> AssembledMachine:
     """Upgraded Dark Studio room with laboratory bench, framed tripod camera, studio softboxes and optics rack."""
-    from dyno_desk import readout
     from house_parts import room_light, shop_light
     from studio_room_parts import studio_flash
 
@@ -539,24 +556,10 @@ def dark_studio_laboratory(
     top_at = (2.89, 2.62, 0.65)
     down_rot = _aim_plus_z(top_at, (2.89, 1.25, 0.65))
 
-    # Compact studio monitor pedestal beside the optics rack for the live volumetric readout.
-    mon_pedestal = ltp._machine("optics-monitor-stand", "Optics monitor console", "Pedestal for the Dark Studio live readout.")
-    mon_pedestal.parts.extend((
-        _box("optics-monitor-stand.base", (-0.22, 0.0, -0.18), (0.22, 0.025, 0.18), "black_anodize"),
-        _box("optics-monitor-stand.column", (-0.035, 0.025, -0.035), (0.035, 0.96, 0.035), "black_anodize"),
-        _box("optics-monitor-stand.top", (-0.24, 0.96, -0.16), (0.24, 0.99, 0.16), "studio-oak"),
-    ))
-    mon_screen = readout(
-        "dark-studio-screen", "Dark Studio volumetric readout",
-        {"object": "dark_studio_volumetric"}, width=0.34, height=0.21, pixels=(960, 600),
-    )
-
     place = [
         Placement("shell", shell, (0.0, 0.0, 0.0)),
         Placement("optics_bench", bench, bench_origin),
-        Placement("optics_rack", dark_studio_optics_rack(), (0.74, 0.014, 0.88), yaw(math.pi / 2.0)),
-        Placement("monitor_stand", mon_pedestal, (0.98, 0.014, 1.62), yaw(math.radians(52.0))),
-        Placement("dark_monitor", mon_screen, (0.98, 1.004, 1.62), yaw(math.radians(52.0))),
+        *optics_rack_station(),
         *dark_studio_camera_placements(bench_world_center, beam_world_y),
         *studio_flash("dark_key", 1, key_at, _aim_plus_z(key_at, bench_aim),
                       size=(0.68, 0.46), depth=0.24, power=0.65, stand=True, power_stops=-2,
@@ -606,5 +609,7 @@ __all__ = [
     "dark_studio_laboratory",
     "dark_studio_optics_bench",
     "dark_studio_optics_rack",
+    "laboratory_station",
+    "optics_rack_station",
     "volumetric_light_card",
 ]

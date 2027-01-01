@@ -170,9 +170,11 @@ def masses(body, com, tensor, mass, carries, free_axis, free_slide, free_pivot, 
 '''
 
 DRIVES = '''
-def drives(matrix, load, v, q, want, step, lower, upper, peak, top_speed, rotor, drag, stiffness, damping, stop, passive, extra, ceiling, floor, live, torque, factor, change, after):
+def drives(matrix, load, v, q, want, step, lower, upper, peak, top_speed, rotor, drag, stiffness, damping, stop, passive, extra, ceiling, floor, live, torque, factor, change, after, effort, shaken, whole_set, target, tension, firm, soak):
     dt = step[0]
     power = step[1]
+    summed = 1.0 if whole_set[0] > 0.5 else 0.0
+    sprung = 1.0 - summed
     for free in range(6):
         passive[free] = -load[free]
         extra[free] = 0.0
@@ -197,10 +199,17 @@ def drives(matrix, load, v, q, want, step, lower, upper, peak, top_speed, rotor,
             change[fresh] = passive[fresh]
         for motor in range(__N__):
             place = 6 + motor
-            soft = power * live[motor]
+            on_m = power * live[motor]
             corner = factor[place * __F__ + place]
-            factor[place * __F__ + place] = corner + soft * (dt * damping[motor] + dt * dt * stiffness[motor])
-            pull = soft * (stiffness[motor] * (want[motor] - q[motor] - dt * v[place]) - damping[motor] * v[place])
+            tight = tension[motor] * firm[motor] * stiffness[motor]
+            damped = tension[motor] * soak[motor] * damping[motor]
+            m_tight = tight if sprung > 0.5 else 0.35 * tension[motor] * min(firm[motor], 1.5) * stiffness[motor]
+            m_damped = damped if sprung > 0.5 else 0.30 * tension[motor] * min(soak[motor], 1.5) * damping[motor]
+            goal = target[motor] + (want[motor] - target[motor]) / tension[motor] if sprung > 0.5 else target[motor]
+            stretch = min(max(target[motor] - q[motor], -0.05), 0.05)
+            goal_err = (goal - q[motor]) if sprung > 0.5 else stretch
+            factor[place * __F__ + place] = corner + on_m * (dt * m_damped + dt * dt * m_tight)
+            pull = on_m * (m_tight * (goal_err - dt * v[place]) - m_damped * v[place] + summed * effort[motor] + shaken[motor])
             change[place] = passive[place] + pull + (1.0 - live[motor]) * torque[motor]
         for pivot in range(__F__):
             root = factor[pivot * __F__ + pivot] ** 0.5
@@ -221,7 +230,15 @@ def drives(matrix, load, v, q, want, step, lower, upper, peak, top_speed, rotor,
             change[line] = total / factor[line * __F__ + line]
         for drive in range(__N__):
             later = v[6 + drive] + dt * change[6 + drive]
-            asked = power * (stiffness[drive] * (want[drive] - q[drive] - dt * later) - damping[drive] * later)
+            tight_d = tension[drive] * firm[drive] * stiffness[drive]
+            damped_d = tension[drive] * soak[drive] * damping[drive]
+            m_tight_d = tight_d if sprung > 0.5 else 0.35 * tension[drive] * min(firm[drive], 1.5) * stiffness[drive]
+            m_damped_d = damped_d if sprung > 0.5 else 0.30 * tension[drive] * min(soak[drive], 1.5) * damping[drive]
+            aimed = target[drive] + (want[drive] - target[drive]) / tension[drive] if sprung > 0.5 else target[drive]
+            stretch_d = min(max(target[drive] - q[drive], -0.05), 0.05)
+            aim_err = (aimed - q[drive]) if sprung > 0.5 else stretch_d
+            sprang = m_tight_d * (aim_err - dt * later) - m_damped_d * later
+            asked = power * (sprang + summed * effort[drive] + shaken[drive])
             held = min(ceiling[drive], max(floor[drive], asked))
             torque[drive] = live[drive] * held + (1.0 - live[drive]) * torque[drive]
             live[drive] = 0.0 if abs(asked - held) > 0.000000001 * step[3] * step[4] else live[drive]
@@ -350,7 +367,7 @@ def spans(e):
             "jv": 3*m*f, "jw": 3*m*f, "wv": 3*m*f, "ww": 3*m*f, "matrix": f*f, "load": f, "want": n, "step": 5, "lower": n, "upper": n, "peak": n, "top_speed": n, "rotor": n,
             "drag": n, "stiffness": n, "damping": n, "stop": n, "passive": f, "extra": f, "ceiling": n, "floor": n, "live": n, "torque": n, "factor": f*f, "change": f, "after": f,
             "contact": p, "contact_at": 3*p, "contact_radius": p, "contact_carries": p*f, "height": s, "x0": s, "x1": s, "z0": s, "z1": s, "j": 3*p*f, "spread": 3*p*f,
-            "aim": 3*p, "scale": 3*p, "offsets": 3*p, "response": 9*p*p, "push": 3*p, "look": 3*p, "fresh": 3*p, "impulse": 3*p, "contact_n": p}
+            "aim": 3*p, "scale": 3*p, "offsets": 3*p, "response": 9*p*p, "push": 3*p, "look": 3*p, "fresh": 3*p, "impulse": 3*p, "contact_n": p, "effort": n, "shaken": n, "whole_set": 17, "target": n, "tension": n, "firm": n, "soak": n}
 
 
 def source(kernel, e):
@@ -469,6 +486,7 @@ class Tick:
         for name, table in (("carries", constants["carries"]), ("contact_carries", constants["touch_carries"])):
             s[name][:] = np.hstack([np.ones((len(table), 6)), table]).ravel()
         s["free_slide"][[0, 4, 8]] = 1.
+        s["tension"][:] = s["firm"][:] = s["soak"][:] = 1.
         s["step"][2:] = constants["friction"], constants["heavy"], constants["tall"]
         self.runs = []
         for kernel, (ids, artifact) in kernels(e).items():

@@ -70,16 +70,25 @@ def bench_beam_job(*, broadband_lanes: int, ray_budget: int = 4096, seed: int = 
     declarations); the result says which, so a partial trace is never
     mistaken for the bench.
     """
+    placements, _stage_top, _deck_y, _beam_y = dsb.dark_studio_bench_placements()
+    return table_beam_job(placements, dsb.dark_studio_optics_bench().document, dsb.BENCH_CATALOGUE_KEYS,
+                          broadband_lanes=broadband_lanes, ray_budget=ray_budget, seed=seed, max_bounces=max_bounces,
+                          omit=omit)
+
+
+def table_beam_job(placements, doc, catalogue_keys, *, broadband_lanes: int, ray_budget: int = 4096, seed: int = 42,
+                   max_bounces: int = 8, omit: tuple[str, ...] = (), camera: dict | None = None):
+    """``bench_beam_job`` of any light table: its placements, its composed document with the programmed lasers' wiring,
+    and the inventory key of each placement that declares optics. ``camera`` ({"eye_m", "target_m"}) is where the
+    Studio's camera stands: its housing is solid, and without one it stands at the origin."""
     from camera_designer.studio_named_emitters import named_emitter
     from light_table_scene import programmed_steady_gains, sync_programmed_emitters
     from studio_parts import studio_part
 
-    placements, _stage_top, _deck_y, _beam_y = dsb.dark_studio_bench_placements()
     by_name = {placement.name: placement for placement in placements}
     unknown = set(omit) - set(by_name)
     if unknown:
         raise ValueError(f"cannot omit unplaced parts: {sorted(unknown)}")
-    doc = dsb.dark_studio_optics_bench().document
     pots = {node["placement"]: node["pot_fraction"] for node in doc["nodes"] if "pot_fraction" in node}
     fractions = {channel: pots[name] for channel, name in doc["programmed_pots"].items()}
     _currents, gains = programmed_steady_gains(doc, fractions)
@@ -140,7 +149,7 @@ def bench_beam_job(*, broadband_lanes: int, ray_budget: int = 4096, seed: int = 
                               frame_gain=True))
 
     elements = []
-    for name, key in dsb.BENCH_CATALOGUE_KEYS.items():
+    for name, key in catalogue_keys.items():
         if name in omit:
             continue
         placement = by_name[name]
@@ -171,6 +180,8 @@ def bench_beam_job(*, broadband_lanes: int, ray_budget: int = 4096, seed: int = 
             "optical_elements": elements,
         },
     }
+    if camera is not None:
+        config["camera"] = camera
     return arrays, config, dict(omitted=sorted(omit), laser_gains={str(k): float(v) for k, v in gains.items()},
                                 sources=[r["receiver"] for r in receivers], elements=len(elements),
                                 untraced=untraced)

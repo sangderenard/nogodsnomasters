@@ -6,11 +6,16 @@ compiled step (`live`) with the compiled settling law (`resonance`) on every cor
 
     drag from a creature   shove it that way, harder the longer the drag       1 2 3 4 animals, relatives, House guests, mechs
     click it               shove it away from you at the strength shown5 6     insects, all of them
-    [ ]                    strength: m/s for a weight 1 m up, less for less    T       a 9 Hz tremor in every joint
+    [ ]                    strength: m/s for a weight 1 m up, less for less    T       every muscle's own tremor: normal, tired, severe, off
     right drag, wheel      look around, come closer                            V       settle vibration, on or off
     R, space, Esc          stand them up, pause, leave                         F       the force each node needs, drawn
                                                                                C       swing what is free as a counterweight
                                                                                Z       let tension fade while the ears are quiet
+                                                                               B       brace the core and crouch a little at any trouble
+                                                                               G       take a step when the weight is falling
+                                                                               I       let the resting pose go while the ears feel trouble
+                                                                               N       let the network drive, for the creatures that have one
+                                                                               E P O   show what the eyes see, what hurts, a robot's power cord
 """
 from __future__ import annotations
 
@@ -23,12 +28,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import anybody, live, resonance, toys
+from . import anybody, aware, live, nerves, resonance, toys, yoke
 
 STOCK = Path(__file__).with_name("stock")
 NINE = "person dog cat horse hen elephant frog lizard theropod".split()
-ALL = 5                                                          # the key after the last group's shows them together
-TREMOR = .012                                                    # rad, the drives' own shake that T turns on
+ALL = 6                                                          # the key after the last group's shows them together
+LEVELS = "off", "normal", "tired", "severe"                       # what T goes through
 
 BODY_V = """#version 330
 in vec3 at; in vec3 normal; in vec3 ink; in vec4 bones; in vec4 shares;
@@ -66,7 +71,8 @@ def stock():
     return ([(f.stem.replace("-", " ").capitalize(), 0 if f.stem in NINE else 1, f) for f in animals]
             + [("House "+("person" if f.stem == "member" else f.stem.replace("-", " ")), 2, f) for f in house]
             + [(f.stem.capitalize()+" (mech)", 3, f) for f in machines]
-            + [("Praying mantis" if f.stem == "mantis" else f.stem.capitalize(), 4, f) for f in insects])
+            + [("Praying mantis" if f.stem == "mantis" else f.stem.capitalize(), 4, f) for f in insects]
+            + [(f.stem.replace("-", " ").capitalize(), 5, f) for f in sorted((STOCK/"stable").glob("*.glb"))])
 
 
 class Standing:
@@ -74,7 +80,7 @@ class Standing:
 
     def __init__(self, name, group, motion):
         self.name, self.group, self.live = name, group, motion
-        self.owed, self.spot, self.tremor = 0., np.zeros(3), False
+        self.owed, self.spot = 0., np.zeros(3)
         self.slow, self.pace = max(1., 1/240/motion.dt), motion.tall**.5
         rig = motion.body.rig
         self.rest = np.array([b[2] for b in rig.bones], float)
@@ -95,11 +101,9 @@ class Standing:
         shown slowed (`slow` times), at 240 ticks a second; what stands higher moves as slowly as it really does.
         """
         self.owed += seconds/self.slow/self.live.dt
-        many, s = int(self.owed), self.live.spans
+        many = int(self.owed)
         self.owed -= many
         for _ in range(many):
-            i = self.live.ticks
-            self.live.shaking = TREMOR*np.where(np.arange(len(s["sway"])) % 5 == 2, math.sin(2*math.pi*9*i/240), 0.) if self.tremor else 0.
             self.live.tick()
         return many
 
@@ -162,7 +166,9 @@ class Window:
         self.workers = workers or os.cpu_count() or 2
         self.pool = ThreadPoolExecutor(self.workers)
         self.cast, self.group, self.strength = [], 0, .4
-        self.ease, self.settle, self.swing, self.tremor, self.forces, self.paused = False, True, True, False, False, False
+        self.lets, self.sees, self.hurts, self.cord, self.yoke = False, False, False, False, False
+        self.minds = False
+        self.steps, self.ease, self.brace, self.settle, self.swing, self.tremor, self.forces, self.paused = False, False, False, True, True, "off", False, False
         self.yaw, self.pitch, self.near, self.pace, self.held = .3, .26, 1., 1., None
         self.say("Compiling the creatures. The first start takes a few minutes.")
 
@@ -176,7 +182,8 @@ class Window:
         self.say("Compiling the creatures. The first start takes a few minutes.")
         self.herd = live.Herd(bodies)
         self.cast = [Standing(name, group, motion) for (name, group, _), motion in zip(chosen, self.herd)]
-        for x in self.cast:
+        for x, (_, group, file) in zip(self.cast, chosen):
+            x.weights = nerves.known(("house-" if group == 2 else "")+file.stem)
             x.lines = self.c.buffer(x.vertices.tobytes())
             x.drawn = self.c.vertex_array(self.body, [(x.lines, "3f 3f 3f 4f 4f", "at", "normal", "ink", "bones", "shares")], self.c.buffer(x.faces.tobytes()))
         self.show(min(x.group for x in self.cast))
@@ -214,7 +221,18 @@ class Window:
     def advance(self, seconds):
         """Every creature on show, this much further, on all the cores."""
         for x in self.here:
-            x.live.calm.on, x.live.swing.on, x.tremor = self.settle, self.swing, self.tremor
+            if self.minds and x.live.mind is None and x.weights is not None:
+                x.live.mind = nerves.Mind(x.live, x.weights)
+            elif not self.minds:
+                x.live.mind = None
+            x.live.calm.on, x.live.swing.on, x.live.ease.strength = self.settle, self.swing, .6*self.ease
+            x.live.stepping.strength = 1.*self.steps
+            x.live.spans["adrift"][0] = aware.LETS*self.lets
+            x.live.cord = self.cord
+            x.live.spans["yoke"][0] = float(self.yoke)
+            x.live.ease.core, x.live.crouch.strength = 1.*self.brace, 1.*self.brace
+            if x.live.tremor.level != self.tremor:
+                x.live.tremor.level, x.live.shaking = self.tremor, 0.
         return sum(self.pool.map(lambda x: x.advance(seconds)*x.live.dt*x.slow, self.here))/len(self.here)
 
     # -------------------------------------------------------------- pictures
@@ -280,12 +298,44 @@ class Window:
                     size = np.linalg.norm(f)
                     if size > .05:
                         self.arrow(page, x.at(p), x.at(p)+.1*f/math.sqrt(size), (255, 160, 70), 2)
+        few = len(self.here) < 20
+        for x in self.here:
+            s = x.live.spans
+            being, weight = x.at(s["being"][:3]), x.at(s["sense"][[15, 18, 16]])
+            if self.sees and few:                                # each ray, as bright as what it says
+                for r, v in enumerate(s["seen"]):
+                    a, b = self.seen(x.at(s["eye_from"][3*(r//aware.RAYS)+np.arange(3)])), self.seen(x.at(s["eye_to"][3*r:3*r+3]))
+                    self.pg.draw.line(page, (int(60+195*v), int(60+180*v), int(80+80*v)), a, b, 1)
+            if self.cord:
+                self.pg.draw.lines(page, (16, 16, 18), False, [self.seen(x.at(p)) for p in s["cord_at"].reshape(-1, 3)], 3)
+            # what it is (its weight) and where it holds itself from (its being), and the lever between
+            a, b, reach = self.seen(being), self.seen(weight), .2*x.high
+            self.pg.draw.line(page, (240, 240, 235), a, b, 2)
+            if s["tip"][0] > .02:                                       # a ring that fills as it nears tipping over
+                self.pg.draw.arc(page, (255, 209, 102) if s["tip"][0] < .5 else (255, 106, 61), (b[0]-14, b[1]-14, 28, 28), math.pi/2, math.pi/2+2*math.pi*s["tip"][0], 4)
+            self.pg.draw.line(page, (90, 220, 230), a, self.seen(being+[0., reach, 0.]), 2)          # upright, as it means to be
+            self.pg.draw.line(page, (240, 120, 200), a, self.seen(being+reach*s["being"][3:]), 3)     # as it is
+            self.pg.draw.polygon(page, (90, 220, 230), [(a[0], a[1]-7), (a[0]+7, a[1]), (a[0], a[1]+7), (a[0]-7, a[1])])
+            self.pg.draw.circle(page, (255, 255, 255), b, 6)
+            self.pg.draw.circle(page, (35, 17, 10), b, 6, 2)
+            if self.yoke:
+                left, right = [self.seen(x.at(p)) for p in x.live.spans["yoke_at"].reshape(4, 3)[:2]]
+                self.pg.draw.line(page, (190, 140, 80), left, right, 4)
+                for end, pail, water in zip((left, right), self.pails(x), x.live.spans["yoke"][1:3]):
+                    self.pg.draw.line(page, (190, 170, 140), end, pail, 1)
+                    self.pg.draw.rect(page, (120, 130, 135), (pail[0]-9, pail[1]-9, 18, 18), 2)
+                    self.pg.draw.rect(page, (90, 170, 255), (pail[0]-7, pail[1]+7-14*water, 14, 14*water))
+            if self.hurts and few:
+                px, py = self.seen(x.spot+[0., x.high, 0.])
+                for i, (kind, sharp, whole) in enumerate(zip(aware.KINDS, x.live.pain.now.max(0), x.live.pain.damage.sum(0))):
+                    label = self.small.render(f"{kind} {sharp:.1f}, in all {whole:.1f}", True, (255, 150, 130) if sharp > (.9 if i == 2 else .5) else (205, 225, 220))
+                    page.blit(label, (px-60, py-90+18*i))
         if self.held and self.held[1] is not None:
             top = self.hips(self.held[0])
             self.arrow(page, top, top+self.held[1], (255, 220, 110), 5)
         on = lambda flag: "on" if flag else "off"
-        top = [f"Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Tremor {on(self.tremor)} (T)    Forces {on(self.forces)} (F)    Shove {self.strength:.1f}  [ ]",
-               "Drag from a creature to shove it. R stands them up. 1 animals, 2 relatives, 3 House, 4 mechs, 5 insects, 6 all."]
+        top = [f"Network drives {on(self.minds)} (N)    Settling vibration {on(self.settle)} (V)    Counterweights {on(self.swing)} (C)    Tranquilizer {on(self.ease)} (Z)    Bracing {on(self.brace)} (B)    Stepping {on(self.steps)} (G)    Pose indifference {on(self.lets)} (I)    Tremor {self.tremor} (T)    Forces {on(self.forces)} (F)    Yoke {on(self.yoke)} (Y)    Shove {self.strength:.1f}  [ ]",
+               "Drag from a creature to shove it. Click a bucket to pour water in, right click to empty it. R stands them up. 1 animals, 2 relatives, 3 House, 4 mechs, 5 insects, 6 all."]
         for i, words in enumerate(top):
             page.blit(self.small.render(words, True, (205, 225, 220)), (16, 14+22*i))
         pace = "paused" if self.paused else f"{100*self.pace:.0f}% of real time"
@@ -341,6 +391,16 @@ class Window:
                 best = off, x
         return best and best[1]
 
+    def pails(self, x):
+        """Where its two buckets are in the window."""
+        return [self.seen(x.at(p)) for p in x.live.spans["yoke_at"].reshape(4, 3)[2:]]
+
+    def pail(self, at):
+        """(creature, 1 or 2) for the bucket under the pointer, or None."""
+        near = [(math.dist(at, p), i, k+1) for i, x in enumerate(self.here) for k, p in enumerate(self.pails(x))] if self.yoke else []
+        best = min(near, default=(99., 0, 0))
+        return (self.here[best[1]], best[2]) if best[0] < 26 else None
+
     def way(self, start, now):
         """A drag across the window as a shove along the floor: a third of the window is a hard one."""
         across, up = now[0]-start[0], start[1]-now[1]
@@ -354,15 +414,21 @@ class Window:
         if e.type == pg.QUIT or e.type == pg.KEYDOWN and e.key == pg.K_ESCAPE:
             return False
         if e.type == pg.KEYDOWN:
-            if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5, pg.K_6) and (e.key == pg.K_6 or any(x.group == e.key-pg.K_1 for x in self.cast)):
+            if e.key in (pg.K_1, pg.K_2, pg.K_3, pg.K_4, pg.K_5, pg.K_6, pg.K_7) and (e.key == pg.K_7 or any(x.group == e.key-pg.K_1 for x in self.cast)):
                 self.show(e.key-pg.K_1)
-            for key, name in ((pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_t, "tremor"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
+            for key, name in ((pg.K_n, "minds"), (pg.K_v, "settle"), (pg.K_c, "swing"), (pg.K_z, "ease"), (pg.K_b, "brace"), (pg.K_g, "steps"), (pg.K_i, "lets"), (pg.K_e, "sees"), (pg.K_p, "hurts"), (pg.K_o, "cord"), (pg.K_y, "yoke"), (pg.K_f, "forces"), (pg.K_SPACE, "paused")):
                 if e.key == key:
                     setattr(self, name, not getattr(self, name))
+            if e.key == pg.K_t:
+                self.tremor = LEVELS[(LEVELS.index(self.tremor)+1) % len(LEVELS)]
             if e.key == pg.K_r:
                 self.stand()
             if e.key in (pg.K_LEFTBRACKET, pg.K_RIGHTBRACKET):
                 self.strength = min(1.2, max(.1, self.strength+(.1 if e.key == pg.K_RIGHTBRACKET else -.1)))
+        elif e.type == pg.MOUSEBUTTONDOWN and e.button in (1, 3) and (pail := self.pail(e.pos)):
+            x, side = pail
+            water = x.live.spans["yoke"]
+            water[side] = min(1., water[side]+yoke.POURS) if e.button == 1 else 0.
         elif e.type == pg.MOUSEBUTTONDOWN and e.button == 1:
             x = self.under(e.pos)
             self.held = (x, None, e.pos) if x else None
