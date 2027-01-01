@@ -18,54 +18,64 @@ SETTLES, WAKES = .6, .02
 HARD, BUILDS, LEAKS = .10, 1., 5.
 #: control samples an ear averages over when it is to let a tremor pass and mind only where it is being carried (7.5 Hz and up are gone)
 SLOW = 16
+#: bracing, the other way on the same dial. Muscles that pull against each other cancel, and what is left of their frustrated torque is a
+#: stiffer, better damped joint. How much of it is left a joint further from the core, or from a joint that is giving way
+FADE = .6
+#: a joint is giving way when it is turned against its own push: at this (rad/s for a weight 1 m up, at full strength) entirely so,
+#: and how long a joint remembers that it was (s for a weight 1 m up)
+GIVES, MINDS = .5, .3
+
+
+def hops(skeleton, n):
+    """(joints between each two pins, joints between each pin and the core), along the body's own graph."""
+    pins = [i for i, p in enumerate(skeleton.pins) if p.stage.simulated]
+    bones, parent = [skeleton.pins[i].bone for i in pins], skeleton.parent
+    jointed = set(bones)
+
+    def line(i):
+        out = []
+        while i >= 0:
+            if i in jointed:
+                out.append(i)
+            i = parent[i]
+        return out
+    lines = {b: line(b) for b in jointed}
+    apart = lambda a, b: len(set(lines[a]) ^ set(lines[b]))
+    core = [b for b in jointed if b in set(skeleton.parts.trunk)] or [min(jointed, key=lambda b: len(lines[b]))]
+    far, out = np.full((n, n), np.inf), np.full(n, np.inf)
+    for i, a in enumerate(bones):
+        out[i] = min(apart(a, b) for b in core)
+        far[i, :len(bones)] = [apart(a, b) for b in bones]
+    return far, out
+
+
+def spreads(skeleton, n):
+    """(how much a joint is braced by each other that gives way, and by the core), fading along the body's own graph."""
+    far, out = hops(skeleton, n)
+    fades = lambda x: np.where(np.isfinite(x), FADE**np.where(np.isfinite(x), x, 0), 0.)
+    return fades(far), fades(out)
 
 
 class Tranquil:
-    """`tension` 1 is every drive as stiff as built. With `strength` .6 it sinks to .4 while the ears are quiet.
+    """The dials of `instinct.ease`, and what it came to. With `strength` .6 the muscles sink to .4 of their tension while the ears are quiet.
 
-    `keeps` leaves the effort that is meant (weight, righting, settling) whole, and slackens only the spring about the pose.
-    Without it the muscle just lets go of its share of everything. `tolerance`: each muscle earns its tension back by using it.
-    `slow`: the ears let a tremor pass, or it would keep them awake and never sink into the slack.
+    `core` braces outward from the trunk at the ears' alarm, `local` about a joint that gives way; `tolerance` lets a muscle that keeps
+    working earn its tension back.
     """
 
-    def __init__(self, one, strength=0., keeps=True, tolerance=True, slow=True):
-        self.one, self.strength, self.keeps, self.tolerance, self.slow = one, strength, keeps, tolerance, slow
-        s, bones = one.spans, one.body.skeleton
-        i = bones.parts.head
-        self.pin, self.beat = one.last[i], one.tall**.5
-        middle = .5*(np.array(bones.heads[i])+bones.tails[i])-bones.heads[one.carrier[i]]
-        self.ears = middle+np.array([[1., 0., 0.], [-1., 0., 0.]])*max(bones.bones[i].radius, .02*one.tall)
-        self.calm, self.seen = 0., []
-        self.used = np.zeros(len(s["sway"]))                                # to the tranquilizer, muscle by muscle
-        self.tension = np.ones(len(self.used))
+    def __init__(self, one):
+        self.one, self.pin, self.ears = one, int(one.spans["ease_ears"][0]), one.spans["ease_ears"][1:].reshape(2, 3)
+        self.tension, self.used, self.radiates = one.spans["tension"], one.spans["ease_used"], one.spans["ease_out"]
 
-    def feel(self, seconds):
-        """(push off its weight at the worse ear, g; the head's turning, rad a beat)."""
-        s = self.one.spans
-        frame = s["frame"].reshape(-1, 3, 3)[self.pin]
-        at = s["pivot"].reshape(-1, 3)[self.pin]+self.ears @ frame.T
-        wide = SLOW if self.slow else 1
-        self.seen = [*self.seen[-(wide+1):], (at.copy(), frame.copy())]
-        if len(self.seen) < wide+2:
-            return np.inf, np.inf
-        mean = lambda k, i: sum(x[i] for x in self.seen[k:k+wide])/wide
-        (a, b, c), (was, now) = (mean(k, 0) for k in range(3)), (mean(k, 1) for k in (1, 2))
-        push = np.linalg.norm(c-2*b+a, axis=1).max()/seconds**2/9.81
-        turn = np.linalg.norm(now @ was.T-np.eye(3))/math.sqrt(2)/seconds
-        return push, turn*self.beat
+    @property
+    def on(self):
+        return bool(self.strength or self.core or self.local)
 
-    def watch(self, seconds):
-        """Once a control sample."""
-        push, turn = self.feel(seconds)
-        quiet = 1/(1+(push/PUSH)**2+(turn/TURN)**2)
-        over = SETTLES if quiet > self.calm else WAKES
-        self.calm += (quiet-self.calm)*min(1., seconds/self.beat/over)
-        if self.tolerance:
-            s = self.one.spans
-            pushing = np.minimum(np.abs(s["torque"])/(HARD*s["peak"]), 1.)*self.calm
-            self.used += seconds/self.beat*(pushing*(1-self.used)/BUILDS-self.used/LEAKS)
-        self.tension = 1-self.strength*self.calm*(1-self.used)
 
-    def want(self, want, target):
-        """The setpoints for a drive this slack."""
-        return target+(want-target)/self.tension if self.keeps else want
+def _dial(name, i):
+    return property(lambda self: self.one.spans["ease_set"][i], lambda self, x: self.one.spans["ease_set"].__setitem__(i, x))
+
+
+for _i, _name in enumerate(("strength", "core", "local")):
+    setattr(Tranquil, _name, _dial(_name, _i))
+Tranquil.calm, Tranquil.tolerance = _dial("calm", 4), _dial("tolerance", 7)

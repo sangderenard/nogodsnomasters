@@ -20,6 +20,7 @@ admittance evaluated from the laws that publish it.
 """
 from __future__ import annotations
 
+import collections
 import sympy as sp
 
 import lab_instrument as lab
@@ -120,9 +121,10 @@ def _ends(ports, side):
 
 def _inlet_nodes(doc):
     """{placement: the inlet node} for every instrument with a mains inlet."""
-    # Nested equipment shares the outer placement but has separate inlets.
-    return {n["identity"].rpartition("/")[0] or n["placement"]: n for n in doc["nodes"]
-            if (n.get("law") or {}).get("module") == "mains_inlet_law"}
+    found = [n for n in doc["nodes"] if (n.get("law") or {}).get("module") == "mains_inlet_law"]
+    held = collections.Counter(n["placement"] for n in found)
+    # Nested equipment that shares one outer placement has separate inlets, each named by its own place in it.
+    return {n["placement"] if held[n["placement"]] == 1 else n["identity"].rpartition("/")[0]: n for n in found}
 
 
 def inlets(doc):
