@@ -66,6 +66,7 @@ SERVICES = (
     {"method": "GET", "path": "/bakes", "type": "record", "from": f"{CHIP}.bakes"},
     {"method": "PUT", "path": "/feed/set", "type": "record", "to": f"{CHIP}.feed_set"},
     {"method": "GET", "path": "/feed", "type": "record", "from": f"{CHIP}.feed"},
+    {"method": "GET", "path": "/raster", "type": "record", "from": "raster.published"},
 )
 
 LAMP, GREEN, RED, CYAN = "lamp:lab-lamp", "laser-green", "laser-red", "laser-cyan"
@@ -167,6 +168,10 @@ def _only(given, allowed, what):
 
 def check_order(order, disk):
     """The order with every setting filled in, or a ValueError that says what is wrong with it."""
+    if "raster" in order:
+        import scatter_fiber
+        _only(order, {"raster", "band"}, "a detector exposure")
+        return scatter_fiber.check(order, disk)
     if "table_order" in order:
         _only(order, {"table_order"}, "a table order")
         wanted = order["table_order"]
@@ -424,6 +429,10 @@ def _ray_budget(folder):
 
 def take(disk, number, order, report):
     """Carry one order out and return its picture's path on the disk."""
+    if "raster" in order:
+        import scatter_fiber
+        report("reading detector")
+        return scatter_fiber.print_frame(disk, number, order)
     from camera_designer.light_bake import LightBake
     folder = Path(disk) / f"{order['bake']}.lightbake"
     if not (folder / "bake.json").exists():
@@ -644,7 +653,7 @@ def _lists(disk):
         meta = json.loads(path.read_text(encoding="utf-8"))
         bakes.append({"bake": path.parent.name.removesuffix(".lightbake"), "made": meta["created"],
                       "sources": meta["sources"], "settings": meta["notes"].get("settings")})
-    rows = [{"order": number, **{k: row["order"][k] for k in ("angle", "bake", "table_order") if k in row["order"]},
+    rows = [{"order": number, **{k: row["order"][k] for k in ("angle", "bake", "table_order", "raster", "band") if k in row["order"]},
              **{k: v for k, v in row.items() if k != "order"}} for number, row in orders.items()]
     return orders, _record({"orders": rows}, LIST_BYTES), _record({"bakes": bakes}, LIST_BYTES)
 
@@ -750,6 +759,8 @@ def dark_photo_server():
     controller = server_parts.server_machine(m)
     controller.boards[0].chips.append(pcb.Chip(CHIP, "python", pins, source="dark_photo_server:orders_row",
                                                bus=("disk",)))
+    import scatter_fiber
+    scatter_fiber.fit_input(m, controller)
     pcb.check_memory(controller)
     board, = (part for part in m.parts if part.identity == f"{IDENTITY}.eth0_board")
     board.attributes["pcb_machine"] = asdict(controller)

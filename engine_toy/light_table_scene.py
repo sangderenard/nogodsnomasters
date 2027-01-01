@@ -263,7 +263,10 @@ def compose_programmed_lasers(placements, laser_channels, *, pot_channels=None,
         raise ValueError("Each connected remote pot needs one laser channel and its own placement")
     base = compose(placements)
     ports = {}
+    driven = {"supply", "programmer", *laser_channels.values(), *pot_channels.values()}
     for node in base["nodes"]:
+        if node["placement"] not in driven:
+            continue  # unrelated hardware can have repeated roles, e.g. rack ears
         for port in node.get("ports", ()):
             key = (node["placement"], port["port_role"])
             if key in ports:
