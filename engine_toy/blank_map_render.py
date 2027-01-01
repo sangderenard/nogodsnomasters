@@ -143,11 +143,13 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                    for p in range(PLANTS) for k, segment in enumerate(CLOVER) for body in ("stem", "leaf")]
     graph = compose(placed)
     if card_diagnostic_bench:
-        from card_diagnostic_bench import power_leads
+        from card_diagnostic_bench import power_leads, probe_targets
 
         cables = compose(power_leads(graph))
         for key in ("nodes", "edges"):
             graph[key].extend(cables[key])
+        (folder / "probe-targets.json").write_text(json.dumps(probe_targets(graph), indent=2) + "\n",
+                                                  encoding="utf-8")
     if equipment:
         cables, automation_findings = rack_automation(graph, equipment)
         cable_graph = compose(cables)
@@ -468,9 +470,12 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                     f'inventory_portable {index} {x-.09} {y} {z-.027} {x+.075} {y+.031} {z+.027} "coax-crimper"',
                 ))
                 continue
+            from card_diagnostic_bench import probe_bounds
+
+            limits = " ".join(f"{value:.12g}" for value in probe_bounds(graph, probe.name))
             records.extend((
                 f'inventory_part "{probe.name}" "{probe.machine.label}" {pose} 1 {x} {y} {z} 0 0 0 .074 0 0 ""',
-                f'inventory_portable {index} {x-.063} {y} {z-.008} {x+.070} {y+.017} {z+.008} "scope-probe"',
+                f'inventory_portable {index} {limits} "scope-probe"',
             ))
     if with_coop:
         x, y, z = creature_view.HEN_EYE

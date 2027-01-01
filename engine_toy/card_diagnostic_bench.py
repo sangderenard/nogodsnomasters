@@ -325,8 +325,7 @@ def placements(output, *, live_cabling=False):
     length, depth = job.design.width / 1000., job.design.height / 1000.
     fixture.parts.append(_box("open-panel-fixture.carrier",
                               (-.015, 0., -depth - .015), (length + .015, .012, .015), "black-nylon"))
-    fixture.parts.extend(workpiece_mesh(job, board, "tone-panel", (0., .028, 0.),
-                                        (1., 0., 0.), (0., 0., -1.)))
+    fixture.parts.extend(probeable_panel(job, board))
     strips = _machine("terminal-breadboard", "Terminal breadboard", "Solderless tie strips for the bench.")
     strips.parts, _ = breadboard("terminal-breadboard.body", (0., 0., 0.), n=(0., 1., 0.))
     return (
@@ -334,20 +333,173 @@ def placements(output, *, live_cabling=False):
         Placement("diagnostic-instruments", instrument_stack(live_cabling=live_cabling), (-.48, .935, -.06)),
         Placement("open-tone-panel", fixture, (-.13, .935, .14)),
         Placement("terminal-breadboard", strips, (-.17, .935, -.22)),
+        Placement("diagnostic-thruster", diagnostic_thruster(), (-.23, .935 + THRUSTER_STAND_HEIGHT, .25)),
     )
 
 
+THRUSTER_STAND_HEIGHT = .055
+
+
+def probeable_panel(job, board):
+    """Expose the fitted PCB's routed, soldered pad metal in the fixture."""
+    import numpy as np
+    from light_table_parts import _port
+
+    board_name = "tone-panel"
+    parts = workpiece_mesh(job, board, board_name, (0., .028, 0.), (1., 0., 0.), (0., 0., -1.))
+    by_id = {part.identity: part for part in parts}
+    for ref, number, x, y, size, drill, _, net in job.pads:
+        if ref not in board.soldered or net is None:
+            continue
+        pad = by_id.get(f"{board_name}.pad_{ref}_{number}_f")
+        if pad is None:
+            continue
+        # For a plated hole, land between its rim and the outer edge of the pad.
+        surface = board_layout.surface(job, ref, number)
+        across = 0. if surface else (size + drill) * .00025
+        radius = (min(surface[1:3]) if surface else size - drill) * .00025
+        touch = np.asarray(pad.position) + (across, .00002, 0.)
+        pad.attributes["probe_pin"] = {"group": board_name, "part": ref, "pin": number, "net": net,
+                                       "diagram_mm": [x, y]}
+        if (component := f"{board_name}.{ref}") in by_id:
+            pad.attributes["probe_pin"]["component"] = component
+        _port(pad, "contact", "electrical-contact", touch, (0., 1., 0.), radius,
+              mating=False, role="probe-pin")
+    return parts
+
+
+def diagnostic_thruster():
+    """Bench mount the two-axis pack and terminate both motor pairs on one Micro-Fit."""
+    import numpy as np
+    import connector_bin as connector
+    from drone_thruster_pack import AXES, pack
+    from light_table_parts import _contact, _port
+    from machines import MachineLine
+
+    identity = "diagnostic-thruster"
+    motor_roles = ("drive-plus", "drive-return")
+    signals = [(axis.name, role) for axis in AXES for role in motor_roles]
+    body = pack(identity)
+    stand = _box(f"{identity}.stand", (-.047, -THRUSTER_STAND_HEIGHT, -.034),
+                 (.054, -.049, .048), "black_anodize")
+    upright = _box(f"{identity}.upright", (-.029, -.049, -.034), (.029, -.011, -.022),
+                   "black_anodize")
+    socket_mount = _box(f"{identity}.socket_mount", (.033, -.049, .035), (.045, -.035, .046),
+                        "black_anodize")
+    body.lines.extend((_contact(f"{upright.identity}.seat", stand.identity, upright.identity),
+                       _contact(f"{socket_mount.identity}.seat", stand.identity, socket_mount.identity),
+                       _contact(f"{identity}.mounted", upright.identity, body.parts[0].identity)))
+    body.parts.extend((stand, upright, socket_mount))
+
+    header_name = f"{identity}.motor_socket"
+    header = connector.molex(
+        header_name, (.039, -.031, .046), (0., 0., -1.), (0., 1., 0.),
+        family="Micro-Fit-3.0", rows=2, cols=2, gender="female", side="board",
+        pinout=[{"label": f"{axis} {'+' if role == 'drive-plus' else '−'}"}
+                for axis, role in signals],
+    )
+    housing = header[0]
+    body.lines.append(_contact(f"{housing.identity}.seat", socket_mount.identity, housing.identity))
+    for part in header:
+        if part is not housing:
+            body.lines.append(_contact(f"{part.identity}.seat", housing.identity, part.identity))
+    body.parts.extend(header)
+    motors = {part.actuator.identity.removesuffix("-motor"): part for part in body.parts
+              if part.part_role == "servo-motor" and part.actuator is not None}
+    for number, (axis, role) in enumerate(signals, 1):
+        terminal, = (port for port in motors[axis].ports if port.role == role)
+        socket, = (part for part in header if part.identity == f"{header_name}.socket_{number}")
+        _port(socket, "seat", "electrical-contact", socket.position, (0., 0., 1.), .0004,
+              mating=False, role="probe-pin")
+        socket.attributes["probe_pin"] = {
+            "group": header_name, "part": header_name, "pin": str(number),
+            "component": housing.identity,
+            "net": f"{axis}-{role}", "label": housing.attributes["pinout"][number - 1]["label"],
+            "diagram_mm": [1000. * (socket.position[0] - housing.position[0]),
+                           1000. * (socket.position[1] - housing.position[1])],
+        }
+        p = np.asarray(terminal.position)
+        q = np.asarray(socket.position)
+        lead = connector._tube(f"{identity}.motor_lead_{number}",
+                               (p, p + (.0, -.007, -.006), (q[0], q[1], q[2] - .014), q),
+                               .0006, "black-nylon" if role == "drive-return" else "cable-band-blue",
+                               role="motor-lead")
+        body.parts.append(lead)
+        body.lines.append(MachineLine(f"{lead.identity}.circuit", motors[axis].identity, socket.identity,
+                                      constraint="electrical", radius=.0006,
+                                      circuit_identity=f"{axis}-{role}", material="copper",
+                                      attributes={"a_port": terminal.identity, "b_port": socket.ports[0].identity,
+                                                  "in_view": False}))
+    return body
+
+
 def probes():
-    """Loose scope leads, stored where the visitor can pick them up."""
+    """BNC-backed probes with separate tip and reference contacts."""
+    import connector_bin as connector
+    from lab_instrument import BNC_LENGTH, BNC_SLEEVE_R
+    from light_table_parts import _contact, _port
+    from machines import MachineLine
+
     for index, material in enumerate(("cable-band-red", "cable-band-blue"), start=1):
         identity = f"scope-probe-{index}"
         probe = _machine(identity, f"Scope probe {index}", "Passive oscilloscope probe.")
-        probe.parts.extend((
-            _box(f"{identity}.grip", (-.045, 0., -.008), (.038, .017, .008), material),
-            _box(f"{identity}.tip", (.038, .006, -.001), (.070, .009, .001), "steel-plate"),
-            _box(f"{identity}.strain-relief", (-.063, .004, -.004), (-.045, .012, .004), "black-nylon"),
-        ))
-        yield Placement(identity, probe, (.14, .935, -.185 + .07 * index))
+        grip = _box(f"{identity}.grip", (-.043, .0, -.008), (.038, .017, .008), material)
+        tip = connector._lathe(f"{identity}.tip", (.038, .008, 0.), (1., 0., 0.),
+                               [(0., .0016), (.024, .0016), (.032, .00022), (.032, 0.)],
+                               "steel-plate", role="probe-tip")
+        _port(tip, "contact", "electrical-contact", (.070, .008, 0.), (1., 0., 0.), .00022,
+              mating=False, role="probe-tip")
+        bnc = connector.bnc_panel_jack(f"{identity}.rear_bnc", (-.043, .010, .0), (-1., 0., 0.))
+        _port(bnc[0], "centre", "signal-contact", (-.043 - BNC_LENGTH, .010, 0.), (-1., 0., 0.),
+              .0005, mating=False, role="bnc-centre")
+        _port(bnc[0], "shield", "electrical-contact", (-.043 - BNC_LENGTH, .010 + BNC_SLEEVE_R, 0.),
+              (-1., 0., 0.), .0005, mating=False, role="bnc-shield")
+        reference = connector._lathe(f"{identity}.reference", (-.028, .009, .008), (0., 0., 1.),
+                                     [(0., .0018), (.0015, .0018)], "nickel-plate", role="probe-reference")
+        _port(reference, "contact", "electrical-contact", (-.028, .009, .0095), (0., 0., 1.),
+              .0007, mating=False, role="probe-reference")
+        probe.parts.extend((grip, tip, reference, *bnc))
+        for part in (tip, reference, *bnc):
+            probe.lines.append(_contact(f"{part.identity}.seat", grip.identity, part.identity))
+        centre, shield = bnc[0].ports
+        probe.lines.append(MachineLine(f"{identity}.signal", tip.identity, bnc[0].identity,
+                                       constraint="electrical", radius=.00022, circuit_identity="probe-signal",
+                                       material="copper",
+                                       attributes={"a_port": tip.ports[0].identity, "b_port": centre.identity,
+                                                   "in_view": False}))
+        probe.lines.append(MachineLine(f"{identity}.reference_path", reference.identity, bnc[0].identity,
+                                       constraint="electrical", radius=.0007, circuit_identity="probe-reference",
+                                       material="copper",
+                                       attributes={"a_port": reference.ports[0].identity, "b_port": shield.identity,
+                                                   "in_view": False}))
+        yield Placement(identity, probe, (.09, .935, -.185 + .07 * index))
+
+
+def probe_targets(graph):
+    """Use one authored contact for the close-up target and the world attachment point."""
+    targets = []
+    for part in graph["nodes"]:
+        pin = part.get("probe_pin")
+        if pin is None:
+            continue
+        contact, = (port for port in part["ports"] if port.get("port_role") == "probe-pin")
+        placement = part["placement"]
+        target = {**pin, "placement": placement, "group": f"{placement}/{pin['group']}",
+                  "contact": contact["identity"], "position_m": contact["position"], "normal": contact["direction"]}
+        if "component" in pin:
+            target["component"] = f"{placement}/{pin['component']}"
+        targets.append(target)
+    return targets
+
+
+def probe_bounds(graph, placement):
+    """Bounds follow the rendered tip and BNC lugs as well as the grip."""
+    import numpy as np
+    from vehicle_mesh import _node_solid_geometry
+
+    points = np.concatenate([_node_solid_geometry(node)[0] for node in graph["nodes"]
+                             if node["placement"] == placement])
+    return (*points.min(axis=0), *points.max(axis=0))
 
 
 def bnc_stock():

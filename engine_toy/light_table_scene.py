@@ -217,6 +217,9 @@ def compose(placements, wires=()) -> dict:
                                   for q in e["waypoints"]]
             e["identity"] = f"{pl.name}/{e['identity']}"
             e["a"], e["b"] = rename[e["a"]], rename[e["b"]]
+            for end in ("a_port", "b_port"):
+                if e.get(end) in local_ports:
+                    e[end] = f"{pl.name}/{e[end]}"
             if "jacket" in e:
                 e["jacket"] = rename[e["jacket"]]
             edges.append(e)
