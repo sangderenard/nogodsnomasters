@@ -77,7 +77,8 @@ def bench_beam_job(*, broadband_lanes: int, ray_budget: int = 4096, seed: int = 
 
 
 def table_beam_job(placements, doc, catalogue_keys, *, broadband_lanes: int, ray_budget: int = 4096, seed: int = 42,
-                   max_bounces: int = 8, omit: tuple[str, ...] = (), camera: dict | None = None):
+                   max_bounces: int = 8, omit: tuple[str, ...] = (), camera: dict | None = None,
+                   bank_settings: dict | None = None):
     """``bench_beam_job`` of any light table: its placements, its composed document with the programmed lasers' wiring,
     and the inventory key of each placement that declares optics. ``camera`` ({"eye_m", "target_m"}) is where the
     Studio's camera stands: its housing is solid, and without one it stands at the origin."""
@@ -89,10 +90,15 @@ def table_beam_job(placements, doc, catalogue_keys, *, broadband_lanes: int, ray
     unknown = set(omit) - set(by_name)
     if unknown:
         raise ValueError(f"cannot omit unplaced parts: {sorted(unknown)}")
-    pots = {node["placement"]: node["pot_fraction"] for node in doc["nodes"] if "pot_fraction" in node}
-    fractions = {channel: pots[name] for channel, name in doc["programmed_pots"].items()}
-    _currents, gains = programmed_steady_gains(doc, fractions)
-    sync_programmed_emitters(doc, gains)
+    if bank_settings is None:
+        pots = {node["placement"]: node["pot_fraction"] for node in doc["nodes"] if "pot_fraction" in node}
+        fractions = {channel: pots[name] for channel, name in doc["programmed_pots"].items()}
+        _currents, gains = programmed_steady_gains(doc, fractions)
+        sync_programmed_emitters(doc, gains)
+    else:
+        from scatter_spectrum import solve_banks
+        drive = solve_banks(doc, bank_settings)
+        gains = drive["gains"]
 
     static_mesh, moving_mesh = engine_mesh.build_engine_mesh(doc)
     merged = engine_mesh.merge_engine_meshes([static_mesh, moving_mesh])
@@ -133,7 +139,11 @@ def table_beam_job(placements, doc, catalogue_keys, *, broadband_lanes: int, ray
         if not emitter or float(emitter.get("gain", 0.0)) <= 0.0:
             continue
         placement = node["placement"]
+        if bank_settings is not None and placement == "aux":
+            placement = node["identity"].split("/")[1]
         definition, _ = named_emitter(emitter["profile"])
+        if "inline_profile" in emitter and definition["definition"] != emitter["inline_profile"]:
+            raise ValueError(f"{placement}: stored and named laser profiles differ")
         gain = float(emitter["gain"])
         # Studio's rule (marble_optics_station.js): only the emitter body's
         # front faces, whose normals lie along the declared direction, shine.
@@ -195,7 +205,8 @@ def table_beam_job(placements, doc, catalogue_keys, *, broadband_lanes: int, ray
         config["fixtures"]["volume_bodies"] = volumes
     if camera is not None:
         config["camera"] = camera
-    return arrays, config, dict(omitted=sorted(omit), laser_gains={str(k): float(v) for k, v in gains.items()},
+    return arrays, config, dict(**({"drive": drive} if bank_settings is not None else {}),
+                                omitted=sorted(omit), laser_gains={str(k): float(v) for k, v in gains.items()},
                                 sources=[r["receiver"] for r in receivers], elements=len(elements),
                                 untraced=untraced)
 

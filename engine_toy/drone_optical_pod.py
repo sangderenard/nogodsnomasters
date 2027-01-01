@@ -139,7 +139,7 @@ def shell(instrument):
     return m
 
 
-def probe(index=1,*,catalog=CATALOG,drawing=None):
+def fitted_cartridge(index,*,catalog=CATALOG,drawing=None):
     """Fit one detent with the matching glass or a serialized cut of that master."""
     spec,design,spacing = cartridge(index,catalog)
     if drawing is not None:
@@ -161,6 +161,12 @@ def probe(index=1,*,catalog=CATALOG,drawing=None):
         if fabricate(master,int(cut.serial),part["figure_nm"]).heights_nm!=cut.heights_nm:
             raise ValueError("As-built heights disagree with this die's fabrication record")
         design = replace(design,relief=cut)
+    return spec,design,spacing,part if drawing is not None else None
+
+
+def probe(index=1,*,catalog=CATALOG,drawing=None):
+    """Build the housed single-path probe with the specified insert."""
+    spec,design,spacing,part = fitted_cartridge(index,catalog=catalog,drawing=drawing)
     optics = optical_assembly(index,design=design,spec=spec,spacing_m=spacing,reducer_seat=True)
     case = shell(optics.document)
     doc = compose([Placement("case",case,tuple(DATUM)),Placement("optics",optics,tuple(DATUM))])
