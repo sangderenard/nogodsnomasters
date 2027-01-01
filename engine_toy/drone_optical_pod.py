@@ -38,6 +38,17 @@ def circle(u,v,r,n=64):
     return r*(np.cos(a[:,None])*u+np.sin(a[:,None])*v)
 
 
+def housing_plate(m,name,at,outline,holes,thick,mat,role,base):
+    def area(ring):
+        return np.linalg.norm(np.cross(ring,np.roll(ring,-1,axis=0)).sum(0))*.5
+    area_mm2 = area(outline)-sum(map(area,holes))
+    return _seat(m,MachinePart(name,"structural-member",tuple(np.asarray(at)*MM),
+        tuple((np.ptp(outline,axis=0)+thick)*MM/2),material=mat,part_role=role,
+        mass_kg=area_mm2*thick*MM**3*DENSITY[mat],
+        attributes=dict(shape="panel",panel_corners_m=(outline*MM).tolist(),
+            panel_thickness_m=thick*MM,panel_holes_m=[(h*MM).tolist() for h in holes])),base)
+
+
 def shell(instrument):
     """Make the removable jacket, end plates, journal, saddles and optical compartment."""
     m = _machine("phase-housing","Probe case","Two saddle lands on the stock survey flange.")
@@ -57,15 +68,8 @@ def shell(instrument):
         half = (b-a)/2
         return _seat(m,_box(name,(a+b)/2,half,np.eye(3),mat,role=role,
                      mass_kg=_box_mass(half,DENSITY[mat])),base)
-    def plate(name,at,outline,holes,thick,mat,role,base):
-        def area(ring):
-            return np.linalg.norm(np.cross(ring,np.roll(ring,-1,axis=0)).sum(0))*.5
-        area_mm2 = area(outline)-sum(map(area,holes))
-        return _seat(m,MachinePart(name,"structural-member",tuple(np.asarray(at)*MM),
-            tuple((np.ptp(outline,axis=0)+thick)*MM/2),material=mat,part_role=role,
-            mass_kg=area_mm2*thick*MM**3*DENSITY[mat],
-            attributes=dict(shape="panel",panel_corners_m=(outline*MM).tolist(),
-                panel_thickness_m=thick*MM,panel_holes_m=[(h*MM).tolist() for h in holes])),base)
+    def plate(*args):
+        return housing_plate(m,*args)
     def screw(name,at,axis,size,base):
         return turn(name,at,axis,np.array([(0,0),(0,1),(.48,1),(.7,.78),(.7,0)])*size,
                     SS,"retainer-screw",base,6)

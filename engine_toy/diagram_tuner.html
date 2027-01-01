@@ -53,7 +53,7 @@ a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 <main>
 <header><h1><a href="/" title="Return to the studios’ light table">Photo studios</a><span> / Dark Studio / </span>Diagram tuner</h1>
 <div class="row"><input type="file" id="drawing" accept=".json,application/json" hidden><button id="reload">Load dimensions</button><button id="hold">Hold</button><button id="export" disabled>Export dimensions ↓</button></div></header>
-<nav id="fields" aria-label="Field"><button data-v="head">Receiver</button><button data-v="train">Reducer</button><button data-v="stop">Snoot</button><button data-v="rim">T4 rim</button><button data-v="wheel">Full instrument</button><span class="dot" id="status">Connecting</span></nav>
+<nav id="fields" aria-label="Field"><button data-v="head">Receiver</button><button data-v="train">Reducer</button><button data-v="stop">Snoot</button><button data-v="rim">T4 rim</button><button data-v="wheel">Single port</button><button data-v="crown">Five beams</button><button data-v="projector">Assembly</button><button data-v="facet">Facets</button><button data-v="forward">Forward</button><button data-v="scanner">Scanner</button><span class="dot" id="status">Connecting</span></nav>
 <div id="work"><div id="left">
 <div class="bar"><b id="plane">Orthographic</b><span id="scale"></span></div>
 <div id="layers" hidden><button data-layer="rays">Rays</button><button data-layer="front">Before foil</button><button data-layer="back">After foil</button><label><input type="checkbox" id="phase">Phase hue</label></div>
@@ -80,7 +80,30 @@ a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
 <label for="light">Beam exposure <output id="lightVal"></output></label><input id="light" type="range" min="0" max="30" step=".1">
 <label for="parts">Hardware <output id="partsVal"></output></label><input id="parts" type="range" min="0" max="12" step=".1">
 </section>
-<section><h2>Receiver optics</h2>
+<section id="projectorTools" hidden><h2>Shared aiming lens</h2>
+<small>Five reference arms · Ø 5.6 mm aperture · 12 mm nominal focal length. Amber shows 850 nm, magenta shows 365 nm.</small>
+<div id="aimSlide">
+<label>Optical distance <select id="range_mm"><option value="17">17 mm · fixed</option></select></label>
+<div id="rangeControls" hidden>
+<label>Focus trim, µm <input type="number" id="focus_trim_um" step="1" min="-7100" max="7100"></label>
+<label>Exit bore <select id="exit_mm"><option value="0">Clear</option><option>4.8</option><option>4</option><option>3</option><option>2</option><option>1.5</option><option>1</option><option>0.75</option><option>0.5</option></select> mm</label>
+<label>Case and flocking <input type="checkbox" id="cased"></label>
+<label>Scan head <input type="checkbox" id="scanner"></label>
+<div id="scanControls" hidden>
+<label>200 × 200 RGB finder <input type="checkbox" id="finder"></label>
+<label>Fast axis, ° <input type="number" id="fast_deg" min="-1" max="1" step="any"></label>
+<label>Slow axis, ° <input type="number" id="slow_deg" min="-1.4" max="1.4" step="any"></label>
+<small>Held mirror pose · two folds add 8 mm to the optical path. Minimum path 35 mm.</small></div>
+</div>
+<label>Lens Y, µm <input type="number" id="aim_y" min="-300" max="300" step="1"></label>
+<label>Lens Z, µm <input type="number" id="aim_z" min="-300" max="300" step="1"></label>
+<label>Vertex X, mm <input type="number" id="vertex" min="4" max="7" step="0.01"></label>
+<button id="refit">Fit lens and expose</button>
+<div id="rangeReport" hidden><div class="pair">Glass separation <b id="separation"></b></div>
+<small id="rangeSource"></small><div id="footprint"></div></div>
+<small>Travel is 300 µm radially. The moving group spans 3.1–10.2 mm. Refitting restarts the exposure.</small></div>
+<small id="bankNote"></small></section>
+<section id="singleTools"><h2>Receiver optics</h2>
 <label>Black snoot <select id="bore"><option value="0">Open</option><option value="120">120 µm bore</option><option value="140">140 µm bore</option><option value="160">160 µm bore</option></select></label>
 <label>Lens trim, µm <input id="trim" type="number" min="-20" max="20" step="any"></label>
 <details id="cartridge"><summary style="color:var(--cyan);cursor:pointer;margin:8px 0">Silica cartridge</summary>
@@ -116,13 +139,14 @@ let f=null,s=null,serial=0,paused=false,active=1,drag=false,pending=0,timer,pts=
 const msg=e=>{$('fault').textContent=e.message||String(e)};
 let pick=false,layer='rays',layerId='',glassKey='',fit=null,solving=false,revision=0,viewReady=false;
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const bankField=v=>['crown','projector','facet','forward','scanner'].includes(v);
 function moveToField(v){
  if(s)save[s.field]=pts;
- pts=save[v]||({head:[[0,0,0],[.0024,0,0]],train:[[-.0161,0,0],[-.00245,0,0]],stop:[[-.00215,0,0],[-.0017,0,0]],rim:[[-.0016925,0,-55e-6],[-.0016925,0,55e-6]],wheel:[[-.022,0,0],[0,0,0]]})[v];
+ pts=save[v]||({head:[[0,0,0],[.0024,0,0]],train:[[-.0161,0,0],[-.00245,0,0]],stop:[[-.00215,0,0],[-.0017,0,0]],rim:[[-.0016925,0,-55e-6],[-.0016925,0,55e-6]],wheel:[[-.022,0,0],[0,0,0]],crown:[[0,.012,0],[0,0,0]],projector:[[-.022,0,0],[.017,0,0]],facet:[[0,0,0],[0,0,.0015]],forward:[[.005,0,0],[.017,0,0]],scanner:[[.022,0,0],[.022,0,.008]]})[v];
  layer='rays';layerId='';pick=false;$('picker').setAttribute('aria-pressed',false)
 }
 function updateGlass(){
- if(!f)return;
+ if(!f||bankField(f.settings.field))return;
  const i=+$('lens').value,g=f.glass[i],key=JSON.stringify([i,g]);
  if(key===glassKey)return;glassKey=key;
  $('glass').textContent=g.glass+'  ·  Ø '+dist(g.diameter_m)+'  ·  center '+dist(g.center_thickness_m)+'  ·  K '+g.conics.map(v=>v.toFixed(4)).join(' / ');
@@ -314,6 +338,14 @@ function choose(id,val){for(const b of $(id).querySelectorAll('button'))b.setAtt
 function labels(){for(const key of ['history','light','parts'])$(key+'Val').textContent=key==='history'?s[key]+' bursts':s[key].toFixed(1)+'×'}
 function sync(){
  choose('fields',s.field);choose('faces',s.side);showInsert();
+ const assembly=bankField(s.field);
+ $('tools').hidden=$('singleTools').hidden=assembly;
+ $('projectorTools').hidden=!assembly;$('aimSlide').hidden=s.field==='crown';
+ $('bankNote').textContent=s.field==='crown'?'Open crossing · collector removed':'Curved collector · five sectors · +X output';
+ for(const k of ['aim_y','aim_z','vertex','range_mm','focus_trim_um','fast_deg','slow_deg'])$(k).value=s[k];
+ $('exit_mm').value=String(s.exit_mm||0);$('cased').checked=!!s.cased;
+ $('scanner').checked=!!s.scanner;$('finder').checked=!!s.finder;scanControls();
+ $('rangeControls').hidden=s.range_mm===17;$('rangeReport').hidden=true;
  for(const k of ['bore','trim','history','light','parts'])if(document.activeElement!==$(k))$(k).value=s[k];
  for(const k of ['bore','trim'])$(k).disabled=s.field==='wheel';
  $('zoneLabel').style.display=s.field==='rim'?'flex':'none';labels();
@@ -327,10 +359,33 @@ for(const key of ['history','light','parts','bore','trim'])$(key)[key==='bore'?'
  if(key==='bore'&&s.insert&&Number($(key).value)!==120){$(key).value=s.bore;return msg('Remove the silica insert before changing the bore.')}
  s[key]=Number($(key).value);apply(key==='bore'?0:key==='trim'?450:130)
 };
+function scanControls(){
+ $('scanner').disabled=+$('range_mm').value<35;
+ if($('scanner').disabled)$('scanner').checked=false;
+ $('scanControls').hidden=!$('scanner').checked;
+ $('finder').disabled=+$('range_mm').value<50||!$('scanner').checked;
+ if($('finder').disabled)$('finder').checked=false
+}
+$('scanner').onchange=scanControls;
+$('range_mm').onchange=()=>{$('rangeControls').hidden=+$('range_mm').value===17;$('focus_trim_um').value=0;scanControls()};
+$('refit').onclick=()=>{
+ const inputs=['aim_y','aim_z','vertex','range_mm','focus_trim_um','fast_deg','slow_deg'];
+ if(inputs.some(k=>!$(k).checkValidity()||!$(k).value)||Math.hypot(+$('aim_y').value,+$('aim_z').value)>300)return msg('Check lens travel.');
+ const offset=$('scanner').checked ? .008 : 0;
+ if((+$('range_mm').value!==s.range_mm||s.scanner!==$('scanner').checked)&&['forward','projector'].includes(s.field))
+  pts=[[0,0,0],[+$('range_mm').value/1000-offset,0,offset]];
+ s.scanner=$('scanner').checked;s.finder=$('finder').checked;
+ if(!s.scanner&&s.field==='scanner'){moveToField('projector');s.field='projector'}
+ for(const k of inputs)s[k]=+$(k).value;
+ s.exit_mm=+$('exit_mm').value||null;s.cased=$('cased').checked;
+ apply()
+};
 $('fields').onclick=e=>{const v=e.target.dataset.v;if(!v||!s||v===s.field)return;
  moveToField(v);profileChanged();
 
- s.field=v;s.side=v==='rim'?'right':'top';apply()
+ if(v==='scanner'){s.scanner=true;if(s.range_mm<35){s.range_mm=50;s.focus_trim_um=0}}
+ if(bankField(v)&&!bankField(s.field)){s.parts=.6;s.light=14;s.history=48}
+ s.field=v;s.side=['crown','rim'].includes(v)?'right':'top';apply()
 };
 $('trim').onblur=()=>{if(s)$('trim').value=s.trim};
 $('faces').onclick=e=>{if(s&&e.target.dataset.v){s.side=e.target.dataset.v;apply()}};
@@ -372,19 +427,43 @@ $('marks').onpointerdown=e=>{if(!viewReady||pending)return;const p=at(e);if(pick
 $('marks').onpointermove=e=>{if(drag)place(e)};$('marks').onlostpointercapture=()=>drag=false;
 $('move').onclick=e=>{if(e.target.tagName!=='BUTTON')return;const step=[1,10,100,1000][$('step').selectedIndex]*1e-6;shift((+e.target.dataset.x||0)*step,(+e.target.dataset.y||0)*step)};
 $('zones').onchange=$('grid').onchange=paint;
+function rangeReport(f){
+ const row=f.range_calibration,measured=f.card_reading;
+ $('rangeReport').hidden=!row;
+ if(!row)return;
+ $('separation').textContent=f.projector.focus_mm.toFixed(3)+' mm';
+ const stop=row.exit_stops.find(e=>e.diameter_mm===f.settings.exit_mm);
+ $('rangeSource').textContent=measured?'Card exposure · '+measured.roots.toLocaleString()+' launches · 80% power radius '+(measured.scan_deg?'about each centroid':'about the axis'):
+  'Centred calibration · '+row.input_flights+' flights · 80% power radius before trims and mirrors';
+ const list=$('footprint');list.replaceChildren();
+ const channels=measured?.channels||stop?.channels;
+ if(!channels)return;
+ for(const [name,reading] of Object.entries(channels)){
+  const line=document.createElement('div'),val=document.createElement('b');
+  line.className='pair';line.textContent=name.slice(6).toUpperCase()+' · '+reading.count+' hits';
+  val.textContent=reading.r80_mm===null?'No light':reading.r80_mm.toFixed(3)+' mm';
+  line.append(val);list.append(line)
+ }
+}
 function draw(frame){
  f=frame;serial=f.serial;displayLayer();updateGlass();
- $('spread').textContent=f.spread_nm.toFixed(3)+' nm';
+ const assembly=bankField(f.settings.field);
+ rangeReport(f);
+ if(!assembly)$('spread').textContent=f.spread_nm.toFixed(3)+' nm';
  const right=axis(f.basis[0]),up=axis(f.basis[2].map(v=>-v));
  $('plane').textContent=f.settings.side.toUpperCase()+'    ·    → '+right+'    ↑ '+up;
  $('scale').textContent=dist(f.span_m)+' square   ·   '+(f.pitch_m*1e6).toFixed(3)+' µm/px';
- $('live').textContent='532 nm   ·   '+f.live_bursts+' bursts   ·   '+(f.seconds*1000).toFixed(0)+' ms';
- $('power').textContent=(100*f.admitted).toFixed(2)+'%';$('spill').textContent=(100*f.outside_stop).toFixed(2)+'%';$('spacing').textContent=f.spacing_um.toFixed(5)+' µm';
+ $('live').textContent=(assembly?'365 · 450 · 532 · 632.8 · 850 nm   /   ':'532 nm   ·   ')+f.live_bursts+' bursts   ·   '+(f.seconds*1000).toFixed(0)+' ms';
+ if(!assembly){$('power').textContent=(100*f.admitted).toFixed(2)+'%';$('spill').textContent=(100*f.outside_stop).toFixed(2)+'%';$('spacing').textContent=f.spacing_um.toFixed(5)+' µm'}
  $('zoneinfo').textContent=f.zones.length?'Rim calibration   ·   '+f.zones.length+' T4 regions   ·   '+f.zones.reduce((n,z)=>n+z.exit_records,0).toLocaleString()+' wave exits':'';
  paint()
 }
 function refresh(j){
  if(pending)return;
+ if(!s){
+  for(const d of j.distances_mm||[])$('range_mm').add(new Option(d+' mm',d));
+  if(!j.distances_mm)for(const b of $('fields').querySelectorAll('button'))if(bankField(b.dataset.v))b.hidden=true;
+ }
  if(!s||!equal(s,j.settings)){if(!s||s.field!==j.settings.field)moveToField(j.settings.field);s={...j.settings};sync()}
  if(j.frame)draw(j.frame);
  paused=j.paused;$('hold').textContent=paused?'Resume':'Hold';$('status').textContent='●  '+(paused?'Held':j.status);

@@ -19,6 +19,7 @@ from drone_reducer import Reducer,GREEN,pupil
 from diagram_fit import TRAVEL_UM
 from drone_relief import Relief,COUNT,STOCK_NM
 from drone_coatings import index as film_index
+from drone_range_focus import DISTANCES
 
 FIELDS = {
     "train": ([-9000,0,0],19200),
@@ -26,8 +27,14 @@ FIELDS = {
     "stop": ([-1900,0,0],1600),
     "rim": ([-(WHEEL_HEAD.input_at-WHEEL_HEAD.foil/2)/UM,0,0],240),
     "wheel": ([-47675,-10850,0],115200),
+    "crown": ([0,0,0],34000),
+    "projector": ([-2400,0,0],43500),
+    "facet": ([0,0,0],7600),
+    "forward": ([8300,0,0],20500),
+    "scanner": ([22100,0,4000],19200),
 }
-DEFAULT = dict(field="head",side="top",history=24,light=3.,parts=4.,bore=120,trim=0,bend=[0.,0.,0.,0.],insert=None)
+ASSEMBLY_FIELDS = {"crown","projector","facet","forward","scanner"}
+DEFAULT = dict(aim_y=0.,aim_z=0.,vertex=5.,range_mm=17,focus_trim_um=0.,scanner=False,finder=False,fast_deg=0.,slow_deg=0.,exit_mm=4.8,cased=True,field="head",side="top",history=24,light=3.,parts=4.,bore=120,trim=0,bend=[0.,0.,0.,0.],insert=None)
 WIDTH = 640
 
 
@@ -41,6 +48,24 @@ def checked(raw):
     for key,lo,hi,whole in (("trim",-TRAVEL_UM,TRAVEL_UM,False),("history",1,160,True),
                             ("light",0,30,False),("parts",0,12,False)):
         row[key] = server._number(row[key],key,lo,hi,whole)
+    for k,lo,hi in (("aim_y",-300,300),("aim_z",-300,300),("vertex",4,7)):
+        row[k] = server._number(row[k],k,lo,hi,False)
+    row["range_mm"] = server._number(row["range_mm"],"range",17,max(DISTANCES),True)
+    if row["range_mm"] not in (17,*DISTANCES) or type(row["cased"]) is not bool:
+        raise ValueError("Choose a measured distance and a casing state")
+    if type(row["scanner"]) is not bool or (row["scanner"] and row["range_mm"]<35):
+        raise ValueError("The steering head needs at least 35 mm of unfolded distance")
+    if type(row["finder"]) is not bool or (row["finder"] and (not row["scanner"] or row["range_mm"]<50)):
+        raise ValueError("The colour finder needs the steering head and a path of at least 50 mm")
+    if row["field"]=="scanner" and not row["scanner"]:
+        raise ValueError("Fit the steering head for its detail view")
+    for key,limit in (("fast_deg",1.),("slow_deg",1.4)):
+        row[key] = server._number(row[key],key,-limit,limit)
+    row["focus_trim_um"] = server._number(row["focus_trim_um"],"focus trim",-7100,7100)
+    if row["exit_mm"] is not None:
+        row["exit_mm"] = server._number(row["exit_mm"],"exit diameter",.1,4.8)
+    if math.hypot(row["aim_y"],row["aim_z"])>300:
+        raise ValueError("Maximum radial slide is 300 µm")
     if float(row["trim"]).is_integer():
         row["trim"] = int(row["trim"])
     if not isinstance(row["bend"],list) or len(row["bend"])!=4:
@@ -98,8 +123,16 @@ def checked(raw):
     return row
 
 
+def field_dimensions(s):
+    if s["field"] in ("projector","forward") and s["range_mm"]!=17 and s["side"] not in ("left","right"):
+        a = -25 if s["field"]=="projector" else -3
+        b = s["range_mm"]+3
+        return [(a+b)*500,0,0],(b-a)*1000
+    return FIELDS[s["field"]]
+
+
 def field_view(s):
-    point,span = FIELDS[s["field"]]
+    point,span = field_dimensions(s)
     square = dict(side=s["side"],centre_m=(np.array(point)*UM).tolist(),span_m=span*UM)
     return server.camera(dict(angle="overhead-parts",width=WIDTH,square=square))
 
@@ -118,7 +151,64 @@ def optics(s):
     return spec,lens,spacing
 
 
+def range_drawing(disk,s):
+    from drone_five_projector import Projector
+    from drone_range_focus import calibrate
+    part = Projector(y_um=s["aim_y"],z_um=s["aim_z"],vertex_mm=s["vertex"])
+    if s["range_mm"]==17:
+        return part,None
+    base,_,_ = fitted_bank(disk,{**s,"range_mm":17,"scanner":False,"finder":False,"aim_y":0.,"aim_z":0.,"vertex":5.})
+    cache = disk/"range-focus.json"
+    data = json.loads(cache.read_text()) if cache.is_file() else None
+    if not data or data["source"]!=base.meta["sha256"] or "exit_stops" not in data["settings"][0]:
+        if base.rays_traced()<85000:
+            base.trace(rays=85000-base.rays_traced(),ray_budget=6144,chunk_bursts=5,gpu=False)
+        data = calibrate(base)
+        cache.write_text(json.dumps(data,indent=2,allow_nan=False))
+    row, = (v for v in data["settings"] if v["distance_mm"]==s["range_mm"])
+    setting = round(row["focus_mm"]+s["focus_trim_um"]*.001,9)
+    part = replace(part,card_mm=s["range_mm"],focus_mm=setting,exit_mm=s["exit_mm"],cased=s["cased"])
+    return part,dict(row,source=data["source"],step_um=data["step_um"],input_flights=data["input_flights"])
+
+
+def fitted_bank(disk,s):
+    from drone_five_focus import setup as bank_setup
+    from drone_five_projector import Projector
+    from dataclasses import asdict
+    base = disk/"crown.lightbake"
+    bake = LightBake(base) if (base/"bake.json").exists() else bank_setup(base)
+    if bake.meta["notes"].get("source")!="five-focus":
+        raise ValueError("Expected a five-arm exposure")
+    projector = calibration = None
+    if s["field"]!="crown":
+        part,calibration = range_drawing(disk,s)
+        projector = asdict(part)
+        scan_deg = [s["fast_deg"],s["slow_deg"]] if s["scanner"] else None
+        drawing = dict(projector,scan_deg=scan_deg) if scan_deg else projector
+        if s["finder"]:
+            drawing["finder"] = True
+        suffix = "" if part==Projector() else "-"+hashlib.sha256(json.dumps(drawing,sort_keys=True).encode()).hexdigest()[:16]
+        path = disk/("forward"+suffix+".lightbake")
+        parent = bake.meta["sha256"]
+        bake = LightBake(path) if (path/"bake.json").exists() else part.fit(bake,path,scan_deg=scan_deg,finder=s["finder"])
+        notes = bake.meta["notes"]
+        if (notes.get("parent")!=parent or asdict(Projector(**notes["drawing"]))!=projector
+                or notes.get("scan_deg")!=scan_deg or notes.get("finder",False)!=s["finder"] or not notes.get("witness")):
+            raise ValueError("Incompatible projected bench or witness")
+    graph = json.loads((bake.folder/"experiment.json").read_text())
+    witness = bake.folder/("scan-witness.json" if bake.meta["notes"].get("scan_deg") else "witness.json")
+    measured = json.loads(witness.read_text()) if witness.exists() else None
+    if measured and (measured["drawing"]!=projector or measured["roots"]!=bake.rays_traced()):
+        measured = None
+    return bake,None,dict(bake=bake.folder.name,job=bake.meta["sha256"],projector=projector,card_reading=measured,
+        volumes=[],glass=[],optics={},sources=bake.meta["sources"],lanes_um=bake.meta["lanes_um"],
+        parts=bake.meta["notes"].get("parts",[]),origin_m=bake.meta["notes"]["origin_m"],
+        assembly=graph["optics"],head=graph.get("projector"),range_calibration=calibration)
+
+
 def fitted(disk,s):
+    if s["field"] in ASSEMBLY_FIELDS:
+        return fitted_bank(disk,s)
     spec,lens,spacing = optics(s)
     product = s["field"]=="wheel"
     key = "turret" if product else f"receiver-{s['trim']}-{s['bore']}"
@@ -190,6 +280,8 @@ class Tuner:
             if not self.latest or self.latest["settings"]!=self.wanted or checked(order.get("settings"))!=self.wanted:
                 raise ValueError("Wait for the requested view to finish fitting")
             s,fields = self.latest["settings"],self.fields
+            if s["field"] in ASSEMBLY_FIELDS:
+                raise ValueError("Select the single-channel bench for a reducer fit")
             if order["op"]=="pick":
                 col,row = (server._number(order.get(k),k,0,WIDTH-1,True) for k in ("x","y"))
                 index = int(self.pick[row,col])
@@ -320,7 +412,7 @@ class Tuner:
                 return all((self.disk/"stages"/name).is_file() for name in
                            (stem+".batch.wasm",stem+".batch.abi.json","turing-wasm-shell.js"))
             return dict(status=self.status,paused=self.paused,error=self.error,settings=self.wanted,
-                        compiled=installed("diagram_curvature"),compiled_train=installed("diagram_train"),
+                        distances_mm=DISTANCES,compiled=installed("diagram_curvature"),compiled_train=installed("diagram_train"),
                         frame=latest if latest and order.get("after")!=latest["serial"] else None)
 
     def _export(self,order):
@@ -334,6 +426,9 @@ class Tuner:
             geometry=self.geometry,calibration=self.calibration,
             calipers=dict(points_m=points.tolist(),delta_m=delta.tolist(),distance_m=float(np.linalg.norm(delta)),
                           projected_delta_m=field_view(row["settings"]).local(delta)[[0,2]].tolist()))
+        if row["settings"]["field"] in ASSEMBLY_FIELDS:
+            profile.update(frame="collector datum, +X forward, +Y up",calibration=None)
+            return profile
         fit = self.proposal
         if fit:
             travel = fit["trim_um"] if fit["lens"]=="train" else fit["original"]["trim"]
@@ -359,10 +454,15 @@ class Tuner:
                     continue
                 s = self.wanted.copy()
             try:
-                if self.calibration is None:
+                bank = s["field"] in ASSEMBLY_FIELDS
+                if not bank and self.calibration is None:
                     self.status = "Calibrating T4 rim"
                     self._calibrate()
                 key = (s["field"]=="wheel",s["trim"],s["bore"],tuple(s["bend"]),s["insert"])
+                if bank:
+                    key = ("crown",) if s["field"]=="crown" else ("projector",s["aim_y"],s["aim_z"],s["vertex"],
+                        s["range_mm"],s["focus_trim_um"],s["exit_mm"],s["cased"],
+                        s["scanner"],s["fast_deg"],s["slow_deg"],s["finder"])
                 if key!=assembly:
                     self.status = "Fitting optics"
                     if live:
@@ -376,7 +476,7 @@ class Tuner:
                     name = "tune-"+s["field"]+"-"+s["side"]
                     bake.add_view(name,view)
                     if live is None:
-                        live = LiveLight(bake,name,history=s["history"],ray_budget=128,gpu=False)
+                        live = LiveLight(bake,name,history=s["history"],ray_budget=6144 if bank else 128,gpu=False)
                     else:
                         live.window = LightWindow(bake,name,s["history"])
                     scale = None
@@ -389,9 +489,13 @@ class Tuner:
                 if not scale:
                     scale = exposures(bake,film,{src:1. for src in bake.meta["sources"]})
                 gains = {k:v*s["light"] for k,v in scale.items()}
-                frame = drawn(bake,name,film,gains,parts=s["parts"],bloom=.035,outlines=.72)
+                display = {}
+                if bank:
+                    from drone_five_focus import diagram_colours
+                    display["lane_rgb"] = diagram_colours(bake)
+                frame = drawn(bake,name,film,gains,parts=s["parts"],bloom=.035,outlines=.72,**display)
                 photo = base64.b64encode(jpeg(frame,quality=94)).decode()
-                point,span = FIELDS[s["field"]]
+                point,span = field_dimensions(s)
                 info = geometry["optics"]
                 elapsed = time.monotonic()-start
                 with self.lock:
@@ -399,14 +503,16 @@ class Tuner:
                         continue
                     self.serial += 1
                     self.geometry,self.fields = geometry,fields
-                    self.pick = glass_triangles(bake,name)
+                    self.pick = None if bank else glass_triangles(bake,name)
                     self.latest = dict(jpg=photo,serial=self.serial,settings=s,seed=live.seed-1,
                         live_bursts=live.seed-first,history_bursts=live.window.history,
+                        projector=geometry.get("projector"),range_calibration=geometry.get("range_calibration"),
+                        card_reading=geometry.get("card_reading"),
                         retained_per_burst=math.exp(-1/live.window.history),seconds=elapsed,gains=gains,
                         basis=view.basis.tolist(),centre_m=(np.asarray(point)*UM).tolist(),
                         span_m=span*UM,width=WIDTH,pitch_m=span*UM/WIDTH,
-                        glass=geometry["glass"],admitted=info["admitted"],outside_stop=info["outside_stop"],
-                        spread_nm=info["opl_span_nm"],spacing_um=info["spacing_um"],
+                        glass=geometry["glass"],admitted=info.get("admitted"),outside_stop=info.get("outside_stop"),
+                        spread_nm=info.get("opl_span_nm"),spacing_um=info.get("spacing_um"),
                         zones=self.calibration["zones"] if s["field"]=="rim" else [])
                     self.status = "Live"
                 time.sleep(max(0.,.08-elapsed))

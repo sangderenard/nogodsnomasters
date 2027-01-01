@@ -17,6 +17,13 @@ WAVE = 532e-9
 STOPS = np.array([35.,55.,80.,110.,145.])*1.e-6
 
 
+def ball_profile(metrology=False):
+    """Meridian from the exposed pole to the rear pole, in metres."""
+    t = np.linspace(-1.,1.,513 if metrology else 81)
+    alpha = np.pi/2*(1+np.sin(t*np.pi/2))
+    return np.column_stack([BALL*(1-np.cos(alpha)),BALL*np.sin(alpha)])
+
+
 def microscope(focus_m=.0078,aperture_m=.000055,*,metrology=False):
     if not .004<=focus_m<=.014 or not 0<aperture_m<BALL:
         raise ValueError("Outside microscope slide or pupil travel")
@@ -24,9 +31,7 @@ def microscope(focus_m=.0078,aperture_m=.000055,*,metrology=False):
     tube,turned = z.housing(m,metrology,.00414)
     # A lathe meridian from the front pole to the back pole. Concentrate
     # the metrology samples near both poles without replacing the surfaces.
-    t = np.linspace(-1.,1.,513 if metrology else 81)
-    alpha = np.pi/2*(1+np.sin(t*np.pi/2))
-    profile = np.column_stack([BALL*(1-np.cos(alpha)),BALL*np.sin(alpha)])
+    profile = ball_profile(metrology)
     lens = turned("ball",0.,profile,"N-BK7","receiver-objective",tube,
         optic=dict(vertex_m=(z.FRONT*Z).tolist(),axis=Z.tolist(),clear_m=BALL,
                    radius_front_m=BALL,radius_back_m=-BALL,thickness_m=2*BALL))

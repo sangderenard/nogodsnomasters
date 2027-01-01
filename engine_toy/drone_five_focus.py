@@ -189,13 +189,23 @@ def setup(folder,*,setting=.1):
         purpose="simultaneous five-colour launch to a common sample point"))
 
 
+def diagram_colours(bake):
+    from camera_designer.beam_diagram import lane_colours
+    colours = lane_colours(bake.meta["lanes_um"])
+    for i,wave in enumerate(bake.meta["lanes_um"]):
+        if wave == .850:
+            colours[i] = [1.,.38,.012]  # IR identifier
+        if wave == .365:
+            colours[i] = [.66,.015,1.]  # UV identifier
+    return colours
+
+
 def diagram(bake,name,camera,*,parts=1.,outlines=.5,levels=(1.,),history=24.):
     """Develop the same accumulated flight history from another diagram camera."""
     from PIL import Image
     from camera_designer.light_window import LightWindow
     from camera_designer.light_bake import DRAWN_FIELDS
     from camera_designer.light_bake_picture import drawn,exposures
-    from camera_designer.beam_diagram import lane_colours
     bake.add_view(name,camera)
     window = LightWindow(bake,name,history)
     count = 0
@@ -204,12 +214,7 @@ def diagram(bake,name,camera,*,parts=1.,outlines=.5,levels=(1.,),history=24.):
             window.add({key:chunk[key] for key in DRAWN_FIELDS},int(chunk["roots"]),bursts)
             count += int(chunk["roots"])
     film = window.film()
-    colours = lane_colours(bake.meta["lanes_um"])
-    for i,wave in enumerate(bake.meta["lanes_um"]):
-        if wave == .850:
-            colours[i] = [1.,.38,.012]  # IR identifier
-        if wave == .365:
-            colours[i] = [.66,.015,1.]  # UV identifier
+    colours = diagram_colours(bake)
     folder = bake.folder/"pictures"/name
     folder.mkdir(parents=True,exist_ok=True)
     np.savez_compressed(folder/"integrated.npz",**film)

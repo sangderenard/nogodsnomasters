@@ -173,13 +173,18 @@ def controller(machine,board,face,lv_at,chip_at):
     return design
 
 
-def fit_transmitter(machine):
+def fit_readout(machine):
     face = _port(machine,"raster_out",(-.151,0.,-.012))
     board = cbin._box(machine.identity+".readout",(-.151,-.0035,0.),(.018,.0008,.012),np.eye(3),
                       "fr4-laminate",role="circuit-board")
     design = controller(machine,board,face,(-.162,-.0006,-.012),(-.157,-.0043,.002))
-    from light_table_parts import _contact
     machine.parts.append(board)
+    return board,design
+
+
+def fit_transmitter(machine):
+    from light_table_parts import _contact
+    board,design = fit_readout(machine)
     detector = next(p for p in machine.parts if p.part_role=="optical-detector")
     # Keep the jack and serializer behind the backs of the 72.8 mm collimators.
     lead = cbin._tube(machine.identity+".flex",[np.asarray(detector.position)-[.0008,0.,0.],

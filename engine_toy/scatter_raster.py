@@ -68,19 +68,29 @@ def settings(doc,clock=None):
 
 def fit_mirrors(mount,plate,offsets,face,register_m,reflectance):
     """Replace fixed relief with independently tipped circular flats on the same mounting face."""
-    for i,role in enumerate(ROLES):
-        _port(plate,"scan_"+role,"electrical-contact",face-.008*Z+(i-1.5)*.003*X,-Z,.0007,
-              mating=False,role="control-"+role)
+    scan_ports(plate,face)
     for k,(y,z) in enumerate(offsets):
         centre = np.array([np.sqrt(2)*z,y,.0008])
         normal = _unit(_unit(register_m*Z-FOLD@centre)-X)
         local = FOLD.T@normal
-        flat = _lathe(f"{plate.identity}.scanner{k}",face+centre,local,
-            [(-.00025,0.),(-.00025,.0033),(0.,.0033),(0.,0.)],"aluminum_mirror",
-            role="scan-flat",channel=k,reflectance=reflectance,face_normal=local.tolist(),
-            clear_radius_m=.0033,axes_deg=[1.,1.4],control_inputs=["mod:1","mod:2"])
-        mount.parts.append(flat)
-        mount.lines.append(_contact(flat.identity+".seat",plate.identity,flat.identity))
+        fit_flat(mount,plate,face+centre,local,reflectance,k)
+
+
+def scan_ports(plate,face):
+    for i,role in enumerate(ROLES):
+        _port(plate,"scan_"+role,"electrical-contact",face-.008*Z+(i-1.5)*.003*X,-Z,.0007,
+              mating=False,role="control-"+role)
+
+
+def fit_flat(mount,plate,centre,local,reflectance,k):
+    """One 6.6 mm two-axis scan flat, with its pivot on the optical surface."""
+    flat = _lathe(f"{plate.identity}.scanner{k}",centre,local,
+        [(-.00025,0.),(-.00025,.0033),(0.,.0033),(0.,0.)],"aluminum_mirror",
+        role="scan-flat",channel=k,reflectance=reflectance,face_normal=local.tolist(),
+        clear_radius_m=.0033,axes_deg=[1.,1.4],control_inputs=["mod:1","mod:2"])
+    mount.parts.append(flat)
+    mount.lines.append(_contact(flat.identity+".seat",plate.identity,flat.identity))
+    return flat
 
 
 def exposure_step(coordinator, *, clock, table_s=None, sync=None):
@@ -117,6 +127,12 @@ def program(duration,phase_deg=0.):
     return (generator("mod:1","sine",SIDE/(2*duration),phase_deg),generator("mod:2","ramp_up",0.,0.))
 
 
+def mirror_basis(normal,fast,slow):
+    u = _unit(np.cross(Y,normal))
+    v = np.cross(normal,u)
+    return _turn(v,fast)@_turn(u,slow)@np.column_stack((u,v,normal))
+
+
 class Raster:
     """Offline shutter transaction. One scheduled frame per colour, with the same phase restart."""
     def __init__(self,doc,*,clock=None,table_s=.1,camera_s=.08,phase_deg=0.,coordinator=None):
@@ -142,10 +158,26 @@ class Raster:
             raise ValueError("Install the scan mirrors before arming the raster")
         self.times,self.angles,self.keys,self.barriers = [],[],[],[]
 
-    def reflect(self,doc,incident,wavelengths):
-        from camera_designer.parametric_surfaces import MirrorSurface
+    def schedule(self,node):
+        """One camera frame of mirror angles. All beams on the same flat share the slices."""
         from camera_software.trigger_generators import camera_generator_signals
         from camera_software.exposure_timing import CameraTimeline,ExposureBarrier
+        step = exposure_step(self.coordinator,clock=self.clock,table_s=self.table_s,sync=self.sync)
+        frame = step.exposure_frame
+        if len(frame.slices)!=SIDE**2 or frame.t0!=step.t0 or frame.t1!=step.t1:
+            raise ValueError("The scanner needs one camera slice per packet on the table interval")
+        barrier = ExposureBarrier(CameraTimeline.from_exposure_frame(frame))
+        self.barriers.append(barrier)
+        signals = camera_generator_signals(frame,program(step.scene_dt,self.phase_deg))
+        angles = np.stack([signals[channel] for channel in node["control_inputs"]],axis=1)
+        angles = (2.*angles-1.)*node["axes_deg"]*self.ranges
+        self.angles.append(angles)
+        self.times.append([s.t0 for s in frame.slices])
+        self.keys.append([s.causality_id for s in frame.slices])
+        return frame,angles,barrier
+
+    def reflect(self,doc,incident,wavelengths):
+        from camera_designer.parametric_surfaces import MirrorSurface
         if self.barriers or len(incident)!=len(self.mirrors) or incident.shape[1:3]!=(SIDE,SIDE):
             raise ValueError("One fresh raster and one installed mirror per band are required")
         origins = np.zeros_like(incident[...,:3],dtype=float)
@@ -154,28 +186,15 @@ class Raster:
         self.integrating = np.zeros_like(power,dtype=bool)
         facets = np.full_like(power,-1,dtype=int)
         for k,node in enumerate(self.mirrors):
-            step = exposure_step(self.coordinator,clock=self.clock,table_s=self.table_s,sync=self.sync)
-            frame = step.exposure_frame
-            if len(frame.slices)!=SIDE**2 or frame.t0!=step.t0 or frame.t1!=step.t1:
-                raise ValueError("The scanner needs one camera slice per packet on the table interval")
-            barrier = ExposureBarrier(CameraTimeline.from_exposure_frame(frame))
-            self.barriers.append(barrier)
-            signals = camera_generator_signals(frame,program(step.scene_dt,self.phase_deg))
-            angles = np.stack([signals[channel] for channel in node["control_inputs"]],axis=1)
-            angles = (2.*angles-1.)*node["axes_deg"]*self.ranges
-            self.angles.append(angles)
-            self.times.append([s.t0 for s in frame.slices])
-            self.keys.append([s.causality_id for s in frame.slices])
+            frame,angles,barrier = self.schedule(node)
             pivot = np.asarray(node["reference_position"])-doc["calibration_origin_m"]
             normal = _unit(np.asarray(node["face_normal"]))
-            u = _unit(np.cross(Y,normal))
-            v = np.cross(normal,u)
             surface = MirrorSurface(r_max=node["clear_radius_m"])
             for s,(fast,slow) in zip(frame.slices,angles,strict=True):
                 i = (k,*divmod(s.slice_id,SIDE))
                 self.integrating[i] = s.sensor_integrating
                 ro,rd = incident[i][:3].astype(float),incident[i][3:6].astype(float)
-                basis = (_turn(v,fast)@_turn(u,slow)@np.column_stack((u,v,normal)))
+                basis = mirror_basis(normal,fast,slow)
                 t,hit,n = surface.intersect(basis.T@(ro-pivot),basis.T@rd)
                 admitted = np.isfinite(t) and t>0 and np.any(n) and s.flash_active
                 barrier.record_emission_work_dispatched(s.slice_id,int(admitted))

@@ -627,7 +627,7 @@ def folded_sheet_mesh(path_uv, thickness: float, center, axis, half_length: floa
 
 def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
                phase_deg: float = 0.0, smooth: bool = True,
-               lobes=None, flat=None) -> tuple[np.ndarray, np.ndarray]:
+               lobes=None, flat=None, arc_deg=360.) -> tuple[np.ndarray, np.ndarray]:
     """A body turned on a lathe: the profile [(z, r), ...] (z along `axis`
     from `centre`, r from it) revolved through a full turn in `segments`
     steps. Trace the profile the way a turned part's section reads with its
@@ -651,11 +651,16 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
         u = _normalized3(u - axis * float(u @ axis))
         v = np.cross(axis, u)
     phase = math.radians(phase_deg)
-    radial = [math.cos(phase + 2 * math.pi * k / segments) * u +
-              math.sin(phase + 2 * math.pi * k / segments) * v for k in range(segments)]
-    # A closed turn shares its first edge exactly, even on an optical axis
-    # at zero where the floating-point sine of a full turn remains visible.
-    radial.append(radial[0])
+    if not 0. < arc_deg <= 360.:
+        raise ValueError("Invalid lathe sector")
+    span = math.radians(arc_deg)
+    radial = [math.cos(phase + span * k / segments) * u +
+              math.sin(phase + span * k / segments) * v for k in range(segments)]
+    if arc_deg == 360.:
+        # Identical seam vertices, including the zero coordinate on an optical axis.
+        radial.append(radial[0])
+    else:
+        radial.append(math.cos(phase+span)*u+math.sin(phase+span)*v)
     verts, norms = [], []
 
     def reach(r, k):
@@ -698,6 +703,22 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
                     tn = (facet, facet, facet)
                 verts.extend(tri)
                 norms.extend(tn)
+    if arc_deg < 360.:
+        # Cap the two radial cuts of a convex turned blank. The same
+        # meridian as the outside wall keeps even the micron edges welded.
+        section = np.asarray(profile, float)
+        if lobes is not None or flat is not None or not np.array_equal(section[0],section[-1]):
+            raise ValueError("A sector requires a closed, unmodified lathe section")
+        for index,sign in ((0,-1),(-1,1)):
+            d = radial[index]
+            normal = sign*np.cross(axis,d)
+            rim = [centre + axis*z + d*r for z,r in section]
+            middle = np.mean(rim[:-1],axis=0)
+            for a,b in zip(rim,rim[1:]):
+                if np.dot(np.cross(a-middle,b-middle),normal) < 0:
+                    a,b = b,a
+                verts.extend((middle,a,b))
+                norms.extend((normal,normal,normal))
     return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)
 
 
