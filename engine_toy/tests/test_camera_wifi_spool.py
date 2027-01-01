@@ -42,6 +42,11 @@ def test_every_unit_gives_its_controls_as_fields():
     assert controls["camera_estimator"]["positions"] == ["gpu-caustic", "native-t5", "light-bake"]
     assert controls["light_bake.style"]["positions"] == ["bench", "diagram", "beams"]
     assert sum(bool(unit["selector"]) for unit in found["units"]) == 1
+    knobs = {knob["identity"]: knob for unit in found["units"] for knob in unit["knobs"]}
+    assert len(knobs) == sum(len(stage[1]) for stage in photo_control.STAGES.values()) == 48
+    assert set(knobs) <= {node["identity"] for node in nodes}
+    assert knobs["photo-camera.knob_camera_identity"]["step"] == len(photo_control.CAMERAS)
+    assert all(control["range"][0] <= control["start"] <= control["range"][1] for control in controls.values())
 
 
 def test_the_camera_router_leaves_the_printers_its_own():
