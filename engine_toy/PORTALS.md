@@ -39,6 +39,20 @@ Nodus has each part of this. Nothing here may be a second transport.
 5. **It comes home.** Walking back through is the same with `hand = 0`. If the link is lost, the kit comes home by itself, and the
    body stands before the door again.
 
+**The simplest door leaves the table where it is.** The pilot's cables then need no kit at all. Only the three to the place change,
+and they are plain records, so they can cross a link as any cable does (`nodus_headless_hub_cable`, `nodus_headless_cross_cable`):
+
+| Cable | Record |
+|---|---|
+| orders to the walker | `WalkOrder`, 48 bytes: a ticket, an operation, four numbers |
+| receipts back | `WalkReceipt`, 16 bytes |
+| what the body observes | `ActorWalkObservation`, 88 bytes |
+
+A door is one table in the first level, between the avatar's machine and both walkers. It sends each order to the level the body is in
+and passes on that level's receipts and observations. A crossing is two orders of the kind `place` (`WalkOperation`, 7): the seat in the other
+level is put at its spawn point, and the body left behind is put out of sight. Nothing is planted or built while somebody walks.
+If the link closes, the door puts the body back before itself. Carrying the whole table as a kit is for a body whose pilot should go too.
+
 What does not cross, and why the door must say so:
 
 - **The charger's cord.** It is a thing in the first level, held at the back of the head. The door stays shut to a body on a cord.

@@ -430,6 +430,51 @@ def cords(document):
     return Placement("cords", _held(m), (0, 0, 0))
 
 
+#: the box behind the rack where the trunk from the service cabinet comes apart into its fibres, and how far out on the floor it comes along
+FAN, LANE = np.array((-0.82, 0.16, OUT + 0.10)), 2.55
+
+
+def _from_cabinet(document):
+    """The fibres from that box to the sockets on the rack whose other end is in the service cabinet."""
+    import connector_bin as cbin
+    from light_table_parts import _machine
+    from room_parts import _box
+
+    m = _machine("holodeck-cabinet-links", "Cabinet links", "A trunk's breakout box, and a fibre from it to each machine that talks with the service cabinet.")
+    sockets = {(n.get("compute_fiber_owner", n["placement"]).rpartition("/")[2], n["compute_fiber_port"]): n for n in document["nodes"] if n.get("compute_fiber_port")}
+    m.parts.append(_box("fan_out", FAN - (0.05, 0.09, 0.03), FAN + (0.05, 0.09, 0.03), "black_anodize", role="fibre-breakout", fibres=len(machines.TO_CABINET)))
+    for k, (writer, reader, _) in enumerate(machines.TO_CABINET):
+        name, _, field = (writer if writer.partition(".")[0] in machines.BY_NAME else reader).partition(".")
+        if name == writer.partition(".")[0]:
+            field = machines.sockets(machines.BY_NAME[name], field)[[c[1] for c in machines.CABLES if c[0] == writer].index(reader)]
+        end = sockets[name, field]
+        at = np.asarray(end["reference_position"], float)
+        plug = cbin.lc_plug(f"cabinet_{k + 1}", at, (0, 0, -1), (0, 1, 0))
+        plug[0].attributes.update(connected_to=end["identity"], direction=[0, 0, -1], service_connector="lc-plug")
+        m.parts += plug
+        back, x, y = at[2] - 0.050 - 0.003 * k, -0.57 - 0.0045 * k, FAN[1] + 0.075 - 0.011 * k
+        m.parts.append(cbin._tube(f"cabinet_fibre_{k + 1}", cable_factory._fillet([np.asarray(q, float) for q in (
+            at - (0, 0, 0.027), (at[0], at[1], back), (x, at[1], back), (x, y, back), (FAN[0] + 0.05, y, back), (FAN[0] + 0.05, y, FAN[2]))], 0.012), 0.0023, "fibre-aqua",
+            role="compute-optical-fiber", carries=f"{writer} > {reader}"))
+    return Placement("cabinet_links", _held(m), (0, 0, 0))
+
+
+def trunk(at):
+    """The trunk itself, over the level's floor: from a gland in the cabinet's side to the box behind the rack that stands at `at`."""
+    import connector_bin as cbin
+    from light_table_parts import _machine
+    from map_service_cabinet import HALF_WIDTH, MAP_POSITION
+
+    gland = np.asarray(MAP_POSITION, float) + (HALF_WIDTH, 0.12, -0.40)
+    fan, lane = np.asarray(at, float) + FAN, at[2] + LANE
+    m = _machine("holodeck-trunk", "Cabinet trunk", "An armoured fibre trunk between the service cabinet and the holodeck's rack.")
+    run = [gland + (0.030, 0, 0), gland + (0.16, 0, 0), gland + (0.16, 0.009 - gland[1], 0), (gland[0] + 0.16, 0.009, lane), (fan[0] - 0.10, 0.009, lane),
+           (fan[0] - 0.10, 0.009, fan[2]), (fan[0] - 0.10, fan[1], fan[2]), (fan[0] - 0.05, fan[1], fan[2])]
+    m.parts = [cbin._lathe("gland", gland, X, [(0.0, 0.020), (0.010, 0.020), (0.012, 0.014), (0.034, 0.012)], "black-nylon", role="cable-gland"),
+               cbin._tube("trunk", cable_factory._fillet([np.asarray(q, float) for q in run], 0.07), 0.008, "black-nylon", role="fibre-trunk", fibres=len(machines.TO_CABINET))]
+    return _held(m)
+
+
 def room():
     """The room, its rack and its hydraulic unit as one machine."""
     import rack_parts
@@ -441,7 +486,7 @@ def room():
                         Placement("rack", machines.rack_of_units(), RACK_AT),
                         Placement("hydraulics", machines.hydraulic_bay(), bay), Placement("umbilical", avatar_pack.harness(), avatar_pack.POST)]
     document = compose(parts)
-    document = compose([*parts, cords(document)])
+    document = compose([*parts, cords(document), _from_cabinet(document)])
     for n in document["nodes"]:         # nothing that hangs behind the rack may come through the wall
         if n["identity"].startswith("rack/") and "sweep_points_m" in n:
             z = n["reference_position"][2] + min(p[2] for p in n["sweep_points_m"])
@@ -486,11 +531,12 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
     def __init__(self, at, products):
         self.at, self.products = np.asarray(at, float), products
         # who walks outside while the player walks inside: the avatar on the card, and where its eye is at first
-        self.players = [(avatar_card.Card("Player two", body="person", wears="pack"), tuple(self.at + BODY + (0, avatar_card.SEAT_EYE, 0)))]
+        self.players = [(avatar_card.Card("Player two", body="walker", wears="pack"), tuple(self.at + BODY + (0, avatar_card.SEAT_EYE, 0)))]
         self.placements = [Placement(IDENTITY, room(), tuple(at)), Placement(STAND_PLACE, avatar_pack.stand(), tuple(self.at + avatar_pack.STAND)),
                            Placement(BATTERY_PLACE, avatar_pack.battery(), tuple(self.at + avatar_pack.STOOD_AT), tuple(map(tuple, avatar_pack.STOOD.T))),
                            Placement(REMOTE_PLACE, remote(), tuple(self.at + STATION + HOOK * (-1, 1, -1)), yaw(np.pi)),
                            Placement(laser_pistol.PLACE, laser_pistol.pistol(), tuple(self.at + STATION + ARMS * (-1, 1, -1)), yaw(np.pi))]
+        self.placements.append(Placement("Holodeck trunk", trunk(self.at), (0.0, 0.0, 0.0)))
         self.floor_part, self.cord_part = f"{IDENTITY}/floor/membrane", f"{IDENTITY}/umbilical/cord"
         self.first_seat = (*self.players[0][1], *FACING)
         self.plug = avatar_pack.plug_at(self.at)
@@ -552,7 +598,7 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         points, normals = membrane()
         yield self.floor_part, points, normals, self.at + (0, PIT, 0), SCREEN
         skin = avatar_cord.drawn(avatar_cord.rest(self.first_seat, *self.plug)[0], self.plug[0])
-        yield self.cord_part, skin[:, :3], skin[:, 3:], self.plug[0], "elastomer"
+        yield self.cord_part, skin[:, :3], skin[:, 3:], self.plug[0], "cable-band-orange"
 
     def screens(self):
         """The one picture the projector sends; the room's parts show its regions."""
@@ -620,6 +666,14 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         yield from photo.led_records(board[machines.DISPLAYS], digits, lamps)
         yield from (f"map_hidden_pose {self.glass[part]}" for part in machines.GLASS)      # dark until their law says otherwise
 
+    def knobs(self, graph):
+        """Where each knob of the rack is, and how its pointer stands when it starts: at the nearest of the angles its photograph has."""
+        parts = {n["identity"].rpartition("/")[2]: n for n in graph["nodes"] if n["identity"].startswith(IDENTITY + "/")}
+        for name, field, value, step in machines.KNOBS:
+            x, y, _ = parts[f"{name}.knob_{field}"]["reference_position"]
+            angle = parts[f"{name}.pointer_{field}"]["pointer_angle_deg"]
+            yield x, y, np.radians(45 * round(angle / 45) - angle), value, step
+
     def records(self, folder, graph, drawn, controls, boxes):
         """The level's records of the room, and in the package what they name. `controls` is every face_control line, `boxes` what else
         stops a walker: low and high corners."""
@@ -633,7 +687,7 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
                              ("screens.frag", "robofluid_holodeck.frag")):
             shutil.copyfile(shaders / source, chips / name)
         receipts = {law: chip_products.install(self.products, folder, law) for law in laws.LAWS}
-        site = machines.Site(glass=tuple(self.glass[part] for part in machines.GLASS), origin=tuple(self.at + (0, PIT, 0)), stands=tuple(self.at), double=self.players[0][0].body, door_poses=tuple(self.poses[b] for b in BODIES),
+        site = machines.Site(glass=tuple(self.glass[part] for part in (*machines.GLASS, *machines.POINTERS)), knobs=tuple(self.knobs(graph)), origin=tuple(self.at + (0, PIT, 0)), stands=tuple(self.at), double=self.players[0][0].body, door_poses=tuple(self.poses[b] for b in BODIES),
                              level=machines.level_rom([n for n in graph["nodes"] if not n["identity"].startswith((BODY_PLACE + "/", BATTERY_PLACE + "/", REMOTE_PLACE + "/", laser_pistol.PLACE + "/"))]),
                              names=tuple(avatar_card.bays(graph)),
                              remote=(("crowd", machines.CROWD), ("item", self.remote_item + 1), ("room", (*(self.at + (-HALF, PIT, -HALF)), *(self.at + (HALF, TOP, HALF))))), pistol=(("crowd", machines.CROWD), ("item", self.pistol_item + 1)),

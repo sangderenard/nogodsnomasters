@@ -246,8 +246,13 @@ The body outside has a cord in the back of its head. Once you walk it you are he
 | Battery | The UPS's own expansion pack (`battery_pack`, pack-51-lfp: 48 LFP cells, 51.2 V, 18 Ah, 921 Wh). An item in the inventory | `avatar_gear` |
 | Stand | Where the battery stands when nobody carries it, beside the umbilical | |
 
-- **It holds.** The pack tells the Player machine's seat chip how taut the cord is and which way. From 6.6 m of the plug the
-  body's steps that way grow shorter, and at 7.2 m there are none left. It can still walk round the post.
+- **It holds.** The pack tells the Player machine's seat chip how taut the cord is and which way. From 6.9 m of the plug the
+  body's steps that way grow shorter, and at 7.2 m there are none left. Whoever gets there at a walk or a run is jerked back by it, the
+  harder the faster they came, and the cord has to go slack before it does that again. It can still walk round the post.
+- **You see it.** It leaves the back of the head, so turn round: it lies behind you over the floor to its post, and comes off the floor as
+  it goes taut. The pack's board sends the cord's points, by its aerial, to the Map Machine, whose law `holodeck_lead` makes the skin
+  round them as the place's last slice (`holodeck_double.py`). In the hall, where you see the body from outside, the same slice
+  has the battery on its back and the post.
 - **It does not go through things.** The post, the rack and the whole room are solid to the cord. While the body is inside the
   room the cord comes in by the door, over the step.
 - **It feeds.** The charger carries the body first and fills the battery with what `CHARGE A` allows: 5 A as it is set, 18 A at
@@ -276,7 +281,11 @@ has the battery out of the inventory's state. The law `avatar_gear` on the avata
 handle and its lamps from that.
 
 **What the body looks like** is the creature workshop's person (`avatar_body.py` reads `creature/stock/animals/person.glb`), as tall as
-the eyes of the seat. It is one more body for a memory card. It stands and glides; walking with its legs is that workshop's work.
+the eyes of the seat. It is one more body for a memory card. As `person` it is stiff. As `walker` its
+knees and elbows are apart and it walks: the law `avatar_gait` on the Player machine's memory board mixes the workshop's own walk
+(`creature/motions.py`, kept as `creature/stock/person-walk.npz`) and moves it on by as much as the body has gone over the ground, so
+a foot that stands stays where it stands. Its chest carries the eyes, the pack and the socket, so those sway with it.
+The body in the hall has the same poses.
 
 **Whose cable it is.** The bench's cable simulator (`cable_bake`) finds the shape a lead rests in, and takes 40 seconds for this one. A
 cord on a walking head needs its next shape sixty times a second. So `avatar_cord` takes the bench's own energy, floor friction and
@@ -333,7 +342,7 @@ write its own. It declares its rack to that one, with these records:
 A knob turns without end. The law it feeds keeps to what its machine can do.
 
 The first start of a newly laid level takes the photographs: one of the whole face and one for each look of each moving piece.
-The holodeck's rack has 533. They are kept in the level's `photos` folder and used at every later start, until the level is
+The holodeck's rack has 566. They are kept in the level's `photos` folder and used at every later start, until the level is
 exported again; a host that is stopped halfway goes on where it was. Start a level's host once and leave it until
 `photos/<rack>.front.png` is there before you hand it over. Keep away from the rack meanwhile: it is a real camera, and whoever
 stands in front of it is in the picture. Look at the photograph before you call it done.
@@ -429,13 +438,27 @@ Three rules that cost a night each:
 - A Python chip is one file and runs alone from the level's package. It imports nothing of ours and has no `@dataclass`.
 - Start a level with `--share-samples` and `--share-control`, or the graph page has nothing to show of it and no switch for it.
 
+## A ray-traced photograph of a level
+
+The house's ray camera takes a level too (`turing/examples/meowdoku/house_camera_exposure.py`):
+
+1. Lay the level with `map_record_geometry "Service cabinet/Recorder"` in its scene. Its renderer then writes where every part stands, and
+   every mesh that moves, to `geometry-log` beside the canvas. This is for a copy you photograph, not for a level people play: it writes all the time,
+   and keeps 2 GB at most. The recorder is a table without a machine of its own yet.
+2. `house_archive_exposure.recorded_moment(log, package, eye, direction, before=N)` is the level as it stood at packet N.
+3. `capture_geometry(package, name, all_house=True, archived_frame=moment, screens=[...], seen_from=(eye, angle))` is that moment as a scene. `screens` are
+   the pictures that are on: each cell shines with its own colour. `seen_from` leaves out what is smaller than a pixel: two
+   thirds of a level's faces are chip legs and screws. A screen's picture comes from the level itself, brought back to light: the inside
+   ones from the player's window (an equisolid fisheye: 20 mm, a gate 24 mm high), the outside ones from a `map_level_camera` still with
+   the screens on less the same still with them off. 262,144 light roots are all there are, three for each shining face: spend the
+   faces where the camera can tell.
+4. `_studio_render` exposes it. Say `settings={"caustic_photons": False}` unless glass must throw patterns of light: the level is about ten times as
+   fast without.
+
 ## Not done yet
 
 - The bare template has a sun and no sky, so outside faces turned from the sun are black.
-- The knobs of a rack turn in its photograph (V) and not on the rack itself.
-- The cable from the service cabinet to the holodeck's rack is not drawn.
 - The number keys and the inventory screen belong to the first player. The avatar picks its battery up with the use key, and the latch
   is how it gives it back.
-- The avatar's body does not move its legs.
-- The body the avatar sees of itself inside the hall wears no pack and no cord.
+- The avatar walks and has no run of its own: at a run its walk is drawn out by a quarter and goes faster. Turning on the spot, its feet slide.
 - The outside faces are meant to show the visitor inside. Nobody has yet stood outside and watched somebody in there.

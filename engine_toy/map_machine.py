@@ -113,7 +113,7 @@ def keep(cell, served, piece, piece_ground, made, pieces, grounds):
     return float(slot), bytes(made) + grounds, pieces[:slot * size] + head + piece[24:] + pieces[(slot + 1) * size:], grounds
 
 
-def ask(place, elapsed, held, pose_came, creature_came, served, made_due, ready, sent, since, asked):
+def ask(place, elapsed, held, pose_came, cord_came, creature_came, served, made_due, ready, sent, since, asked):
     """Of the place that is `served` (its first number: below 0 made up, 0 the hall, 1 the level as the body outside knows it, 2 and up the menu's pages): whether who stands at `place` needs other tiles than were sent, or never got those (`held` is what it has), whether the
     drawn place's next slice is due, whether that or the moving figure goes out now, what is then sent (the block's first tile, the room's height it is for, and 1 more than its place's number), and how long
     ago a slice and the tiles were."""
@@ -127,30 +127,35 @@ def ask(place, elapsed, held, pose_came, creature_came, served, made_due, ready,
     due = due and ready != 0.0
     since += elapsed
     draw_due = since >= DRAW_EVERY
-    # the body outside walks about in the server's own place; in the level the eyes are its own
-    figure_due = pose_came != 0.0 and source == 0.0 or creature_came != 0.0 and source < 0.0
+    # the body outside walks about in the server's own place; in the level the eyes are its own, and its cord is what they see
+    figure_due = pose_came != 0.0 and source == 0.0 or cord_came != 0.0 and 0.0 <= source <= 1.0 or creature_came != 0.0 and source < 0.0
     return (float(due), float(draw_due), float(draw_due or figure_due or made_due != 0.0), pack("4d", *block, y, mark) if due else bytes(sent),
             0.0 if draw_due else since, 0.0 if due else asked + elapsed)
 
 
-def draw(drawn, level, menu, pieces, served, figure, creature, draw_due, made_due, slot, cursor):
-    """The next slice of the whole chosen place, and which comes after it; the figure's own slice while none is due. A piece that was
-    just made goes before any other."""
+def draw(drawn, level, menu, pieces, served, figure, lead_faces, creature, draw_due, made_due, slot, cursor, turn):
+    """The next slice of the whole chosen place, and which comes after it; what moves in it has slices of its own while none is due:
+    the figure and its cord in turns, or the cord alone. A piece that was just made goes before any other."""
     size = (SLICE + 1) * WIDTH * 8
     if made_due:
         k = int(slot)
-        return pieces[k * size:(k + 1) * size], cursor
+        return pieces[k * size:(k + 1) * size], cursor, turn
     source, c, s, *bays, _ = unpack("8d", served)
     if not draw_due:
-        return bytes(creature if source < 0.0 else figure), cursor
+        if source < 0.0:
+            return bytes(creature), cursor, turn
+        if source == 0.0 and not turn:
+            return bytes(figure), cursor, 1.0
+        _, count, triangles = unpack("3d", (level if source else drawn)[:24])
+        return pack("13d", count - 1.0, count, triangles, *(0.0,) * (WIDTH - 3)) + bytes(lead_faces), cursor, 0.0
     if source < 0.0:
         drawn, source = pieces, 0.0
     if source >= 2.0:
-        return page(menu, int(source) - 2, int(cursor), c, s, bays)
+        return *page(menu, int(source) - 2, int(cursor), c, s, bays), turn
     if source:
         drawn = level
     k = int(cursor) % (len(drawn) // size)
-    return bytes(drawn[k * size:(k + 1) * size]), float((k + 1) % (len(drawn) // size))
+    return bytes(drawn[k * size:(k + 1) * size]), float((k + 1) % (len(drawn) // size)), turn
 
 
 def page(menu, which, cursor, c, s, bays):

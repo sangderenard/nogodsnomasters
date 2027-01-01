@@ -11,6 +11,7 @@ native code.
   holodeck_contact    a round foot resting on that floor, and how far it may go before a face too high to step on
   holodeck_sequence   the order the room comes on in once its door has shut, and what it has charge of meanwhile
   holodeck_double     the second player's body, as the served place shows it
+  holodeck_lead       the cord in its head and the battery on its back, as the served place shows them
   holodeck_door       the lifting wall's four-bar linkage: where its wall, arms and cylinders stand, the pressure its weight
                       asks of the cylinders and the oil they take
 
@@ -586,21 +587,22 @@ ONE, S, W = (1, 1), len(STAGES), 4 * 3 * LOOKS
 AREA = (GROUNDS, GROUNDS)
 AREA_ROWS = 2 * GROUNDS + 1        # what the filter hands over at once: the ground, what is solid, and the block's first patch
 DOUBLE_SOURCE = holodeck_double.SOURCE
+LEAD_SOURCE = holodeck_double.LEAD_SOURCE
 DUNGEON_PIECE_SOURCE, DUNGEON_FOES_SOURCE, DUNGEON_SPRITE_SOURCE = dungeon.SOURCE, dungeon_foes.FOES_SOURCE, dungeon_foes.SPRITE_SOURCE
 AVATAR_CORD_SOURCE, AVATAR_JACKET_SOURCE, AVATAR_BATTERY_SOURCE = avatar_cord.SOURCE, avatar_cord.JACKET_SOURCE, avatar_battery.SOURCE
 AVATAR_CHARGER_SOURCE = avatar_battery.CHARGER_SOURCE
 #: The displays and the lamps on the rack's faces, as the diagnostic bench has its own: a digit is seven fitted strokes, each
 #: shown or hidden by its pose, and a lamp is one. Every number is shown whole and is -1 while its unit has no supply, which
 #: is a blank display. The numbers are read five times a second, as a meter's are, so a reading can be read; lamps follow at once.
-#: `poses` has a row for each stroke, then one for each lamp.
-GAUGES, DIGITS, LAMPS, UNITS_LIT = 13, 3, 16, 9
+#: `poses` has a row for each stroke, then one for each lamp, then one for each knob's pointer.
+GAUGES, DIGITS, LAMPS, UNITS_LIT, KNOBS = 13, 3, 16, 9, 12
 STROKES = GAUGES * DIGITS * 7
 VALUES = GAUGES + 14               # the station's two lamps show what the Supervisor's two do
 DISPLAY_VOLTS, DISPLAY_EVERY_S = 60.0, 0.2
-_terms = lambda name, n: " + ".join(f"{name}{k} * {name}_slots[{k}:{k + 1}, :]" for k in range(n))  # noqa: E731
+_terms = lambda name, n, slots=None: " + ".join(f"{name}{k} * {slots or name + '_slots'}[{k}:{k + 1}, :]" for k in range(n))  # noqa: E731
 DISPLAYS_SOURCE = f"""
 def holodeck_displays_row({", ".join(f"n{k}" for k in range(VALUES))}, {", ".join(f"v{k}" for k in range(UNITS_LIT))},
-                          elapsed, since, held, n_slots, v_slots, gauges, gauge_unit, of_digit, tens, codes, glyphs, lamps, lamp_unit, strokes_at, lamps_at, stands, last):
+                          {", ".join(f"k{k}" for k in range(KNOBS))}, knob_slots, knob_from, knob_rad, knob_cos, knob_sin, knob_still, knobs_at, glass_at, elapsed, since, held, n_slots, v_slots, gauges, gauge_unit, of_digit, tens, codes, glyphs, lamps, lamp_unit, strokes_at, lamps_at, stands, last):
     numbers = ({_terms("n", VALUES)}).swapaxes(0, 1)
     fed = ((({_terms("v", UNITS_LIT)}).swapaxes(0, 1) - {DISPLAY_VOLTS!r}) * 1e9).clamp(min=0.0, max=1.0)
     lit = gauge_unit @ fed
@@ -614,19 +616,32 @@ def holodeck_displays_row({", ".join(f"n{k}" for k in range(VALUES))}, {", ".joi
     digit = places - (places / 10.0 + 1e-9).floor() * 10.0
     strokes = ((1.0 - (digit - codes).abs()).clamp(min=0.0, max=1.0) @ glyphs) * (of_digit @ lit)
     on = ((lamps @ numbers - 0.5) * 1e9).clamp(min=0.0, max=1.0) * (lamp_unit @ fed)
-    poses = (strokes_at @ strokes.reshape({STROKES}, 1) + lamps_at @ on) * stands + last
+    # a knob's pointer stands an eighth of a turn on for every step its number is from where it began, as its photograph has it
+    turned = (({_terms("k", KNOBS, "knob_slots")}).swapaxes(0, 1) - knob_from) * knob_rad
+    pointers = turned.cos() * knob_cos + turned.sin() * knob_sin + knob_still
+    poses = glass_at @ ((strokes_at @ strokes.reshape({STROKES}, 1) + lamps_at @ on) * stands + last) + knobs_at @ pointers
     return poses, since_next, held_next, {", ".join(f"shown[{k}:{k + 1}, :]" for k in range(GAUGES))}, {", ".join(f"on[{k}:{k + 1}, :]" for k in range(LAMPS))}
 """
 
 
-def displays_constants(gauges, lamps):
-    """`gauges` and `lamps`: which number each one shows, and which unit's supply lights it."""
+def knob_constants(knobs):
+    """The pointers' part of the displays' ROM. `knobs`: the middle of each, x and y, the angle its pointer starts from beside how it is
+    made, and the number it starts with and how much of it an eighth of a turn is."""
+    x, y, off, begins, step = np.reshape(np.asarray(knobs, float), (KNOBS, 5)).T[:, :, None]
+    at, every = np.eye(16)[:, None], np.eye(STROKES + LAMPS + KNOBS)
+    return {"knob_slots": np.eye(KNOBS), "knob_from": begins - off * step / (np.pi / 4), "knob_rad": np.pi / 4 / step,
+            "knob_cos": at[0] + at[5] - x * at[12] - y * at[13], "knob_sin": at[4] - at[1] - y * at[12] + x * at[13],
+            "knob_still": at[10] + at[15] + x * at[12] + y * at[13], "glass_at": every[:, :STROKES + LAMPS], "knobs_at": every[:, STROKES + LAMPS:]}
+
+
+def displays_constants(gauges, lamps, knobs):
+    """`gauges` and `lamps`: which number each one shows, and which unit's supply lights it. `knobs`: see `knob_constants`."""
     import segment_display
 
     one = lambda rows, n: np.eye(n)[list(rows)]  # noqa: E731
     glyphs = np.array([[letter in segment_display.GLYPHS[str(d)] for letter in "abcdefg"] for d in range(10)], float)
     at = np.eye(STROKES + LAMPS)
-    return {"n_slots": np.eye(VALUES), "v_slots": np.eye(UNITS_LIT), "gauges": one([g[0] for g in gauges], VALUES),
+    return {**knob_constants(knobs), "n_slots": np.eye(VALUES), "v_slots": np.eye(UNITS_LIT), "gauges": one([g[0] for g in gauges], VALUES),
             "gauge_unit": one([g[1] for g in gauges], UNITS_LIT), "of_digit": one([g for g in range(GAUGES) for _ in range(DIGITS)], GAUGES),
             "tens": np.array([[10.0 ** p] for _ in range(GAUGES) for p in range(DIGITS - 1, -1, -1)]), "codes": np.arange(10.0)[None],
             "glyphs": glyphs, "lamps": one([m[0] for m in lamps], VALUES), "lamp_unit": one([m[1] for m in lamps], UNITS_LIT),
@@ -638,12 +653,14 @@ def displays_constants(gauges, lamps):
 LAWS_FROM = {}
 LAWS = {   # name: (source, {input: shape}, {output: shape})
     "holodeck_displays": (DISPLAYS_SOURCE, {
-        **{f"n{k}": ONE for k in range(VALUES)}, **{f"v{k}": ONE for k in range(UNITS_LIT)}, "elapsed": ONE, "since": ONE, "held": (GAUGES, 1),
+        **{f"n{k}": ONE for k in range(VALUES)}, **{f"v{k}": ONE for k in range(UNITS_LIT)}, **{f"k{k}": ONE for k in range(KNOBS)},
+        "knob_slots": (KNOBS, KNOBS), "knob_from": (KNOBS, 1), "knob_rad": (KNOBS, 1), **{n: (KNOBS, 16) for n in ("knob_cos", "knob_sin", "knob_still")},
+        "knobs_at": (STROKES + LAMPS + KNOBS, KNOBS), "glass_at": (STROKES + LAMPS + KNOBS, STROKES + LAMPS), "elapsed": ONE, "since": ONE, "held": (GAUGES, 1),
         "n_slots": (VALUES, VALUES),
         "v_slots": (UNITS_LIT, UNITS_LIT), "gauges": (GAUGES, VALUES), "gauge_unit": (GAUGES, UNITS_LIT), "of_digit": (GAUGES * DIGITS, GAUGES),
         "tens": (GAUGES * DIGITS, 1), "codes": (1, 10), "glyphs": (10, 7), "lamps": (LAMPS, VALUES), "lamp_unit": (LAMPS, UNITS_LIT),
         "strokes_at": (STROKES + LAMPS, STROKES), "lamps_at": (STROKES + LAMPS, LAMPS), "stands": (1, 16), "last": (1, 16)},
-        {"glass_poses": (STROKES + LAMPS, 16), "since_next": ONE, "held_next": (GAUGES, 1), **{f"shown{k}": ONE for k in range(GAUGES)}, **{f"lamp{k}": ONE for k in range(LAMPS)}}),
+        {"glass_poses": (STROKES + LAMPS + KNOBS, 16), "since_next": ONE, "held_next": (GAUGES, 1), **{f"shown{k}": ONE for k in range(GAUGES)}, **{f"lamp{k}": ONE for k in range(LAMPS)}}),
     "holodeck_filter": (FILTER_SOURCE, {
         "near": (FACES * TILES ** 2 + 1, 9), "place": (1, 3), "points_x": (FACES * TILES ** 2, CELLS),
         "points_z": (FACES * TILES ** 2, CELLS), "spread": AREA, "spread_t": AREA,
@@ -686,7 +703,7 @@ LAWS = {   # name: (source, {input: shape}, {output: shape})
         "elapsed": ONE, "which": (N + 1, N + 1), "rated": (N + 1, 1), "branches": (N, N + 1), "legs": (2, N), "first_leg": (2, 1)},
         {"closed_next": (N + 1, 1), "tripped_next": (N + 1, 1), "heat_next": (N + 1, 1), "branch_v": (N, 1), "room_a": ONE, "leg_volts": ONE,
          **{f"{b}_on": ONE for b in BREAKERS}}),
-    "holodeck_double": holodeck_double.LAW, "dungeon_piece": dungeon.LAW, "dungeon_foes": dungeon_foes.FOES_LAW, "dungeon_sprite": dungeon_foes.SPRITE_LAW,
+    "holodeck_double": holodeck_double.LAW, "holodeck_lead": holodeck_double.LEAD_LAW, "dungeon_piece": dungeon.LAW, "dungeon_foes": dungeon_foes.FOES_LAW, "dungeon_sprite": dungeon_foes.SPRITE_LAW,
     **avatar_cord.LAWS, **avatar_battery.LAWS,
     **display_panel_law.batch(N),
 }

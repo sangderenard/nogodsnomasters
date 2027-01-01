@@ -176,6 +176,17 @@ def as_worn(room):
     return worn, off
 
 
+def worn_box():
+    """The battery as it is worn, as a box in the body's own frame: its middle and its half size."""
+    return WORN_AT + (0.0, 0.005, -0.023), np.array((0.218, 0.275, 0.022))
+
+
+def post_boxes(room):
+    """The post as two boxes of the level: its breakout, and its column."""
+    at = np.asarray(room, float) + POST
+    return (at + (0.0, PLUG_HEIGHT, -0.005), np.array((0.075, 0.100, 0.045))), (at + (0.0, 0.42, 0.0), np.array((0.030, 0.42, 0.030)))
+
+
 def plug_at(room):
     """Where the cord leaves the post's plug in the level, and which way."""
     return np.asarray(room, float) + POST + (0.0, PLUG_HEIGHT, 0.150), Z.copy()

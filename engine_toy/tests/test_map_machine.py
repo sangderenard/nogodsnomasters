@@ -35,11 +35,11 @@ class Machine:
         if due:
             self.cells.append(unpack("2d", cell))
             slot, lots, self.pieces, self.grounds = mm.keep(cell, served, *_piece(cell), self.made, self.pieces, self.grounds)
-        near_due, draw_due, slice_due, self.sent, self.since, self.asked = mm.ask(place, 1 / 60, self.held, 0.0, 0.0, served, due, ready, self.sent, self.since, self.asked)
+        near_due, draw_due, slice_due, self.sent, self.since, self.asked = mm.ask(place, 1 / 60, self.held, 0.0, 0.0, 0.0, served, due, ready, self.sent, self.since, self.asked)
         if near_due:
             self.near, self.held = np.frombuffer(mm.near(bytes(0), bytes(0), self.made, self.grounds, self.sent)).reshape(-1, 9), self.sent
         if slice_due:
-            out, self.cursor = mm.draw(bytes(0), bytes(0), bytes(0), self.pieces, served, bytes(0), bytes(0), draw_due, due, slot, self.cursor)
+            out, self.cursor, _ = mm.draw(bytes(0), bytes(0), bytes(0), self.pieces, served, bytes(0), bytes(0), bytes(0), draw_due, due, slot, self.cursor, 0.0)
             self.slices.append(np.frombuffer(out).reshape(mm.SLICE + 1, mm.WIDTH))
         return due
 

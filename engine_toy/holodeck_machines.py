@@ -189,14 +189,15 @@ UNITS = (
         (Knob("top_speed", "TOP SPEED", 8.0, 0.0, 12.0, 0.5), Knob("centring", "CENTRING", 3.0, 0.0, 6.0, 0.25),
          Knob("briskness", "BRISKNESS", 14.0, 1.0, 20.0, 0.5), Gauge("belt_speed", "M/S", "red"))),
     Unit(PLACE, "MAP MACHINE", "THE MAP AROUND YOU, MADE AS YOU GO", 3, 40.0, (
-        In(("place", "held", "pose", "served", "creature")),
+        In(("place", "held", "figure_poses", "served", "creature", "carried")), In(("cord",), copper=True),
         Python("map_machine:seek", ("place", "served"), ("made",), ("cell", "made_due", "ready")),
         If("made_due", (Law("dungeon_piece"),
                         Python("map_machine:keep", ("cell", "served", "piece", "piece_ground", "made"), ("pieces", "grounds"), ("slot", "lots")), Out(("lots",)))),
-        Python("map_machine:ask", ("place", "elapsed", "held", "pose_came", "creature_came", "served", "made_due", "ready"), ("sent", "since", "asked"), ("near_due", "draw_due", "slice_due")),
+        Python("map_machine:ask", ("place", "elapsed", "held", "figure_poses_came", "cord_came", "creature_came", "served", "made_due", "ready"), ("sent", "since", "asked"), ("near_due", "draw_due", "slice_due")),
         If("near_due", (Python("map_machine:near", ("tiles", "level_tiles", "made", "grounds", "sent"), (), ("near",)), Out(("near", "sent")))),
-        If("pose_came", (Law("holodeck_double"),)),
-        If("slice_due", (Python("map_machine:draw", ("drawn", "level", "pages", "pieces", "served", "figure", "creature", "draw_due", "made_due", "slot"), ("cursor",), ("geometry",)), Out(("geometry",)))))),
+        If("figure_poses_came", (Law("holodeck_double"),)),
+        If("cord_came", (Law("holodeck_lead"),)),
+        If("slice_due", (Python("map_machine:draw", ("drawn", "level", "pages", "pieces", "served", "figure", "lead_faces", "creature", "draw_due", "made_due", "slot"), ("cursor", "turn"), ("geometry",)), Out(("geometry",)))))),
     Unit(GAME, "GAME CARD", "WHAT LIVES IN THE DEEP, AND WHAT YOU DO ABOUT IT", 3, 45.0, (
         In(("lots", "place", "eye", "served")), In(("shot",), copper=True), Window("bag", 3),
         Python("dungeon_foes:arena", ("lots", "place", "eye", "served", "shot", "elapsed", "bite", "downed", "crowd", "evil", "rounds"),
@@ -259,7 +260,7 @@ BESIDE = (GAME, PLACE, FLOOR, SCREENS, PACK)
 PACKED = Unit(PACK, "AVATAR PACK", "THE BATTERY AND THE CORD", 0, 0.0, (
     In(("seat", "supply_a", "carried"), copper=True), Volts("charger_v"),
     Law("avatar_cord", {f"{n}_next": n for n in ("points", "speeds", "plugged")}),
-    Law("avatar_battery", {"soc_next": "soc", "last_next": "last", "closed_next": "closed"}), Out(("reins", "asks", "closed", "soc"), copper=True),
+    Law("avatar_battery", {f"{n}_next": n for n in ("soc", "last", "closed", "caught", "jerk")}), Out(("reins", "asks", "closed", "soc", "points"), copper=True),
     Law("avatar_jacket"), Row("field_mesh", ("mesh",), outs=("mesh_update",))),
     (Button("socket_press", "UNPLUG", "blue", "plugged"), Button("breaker_press", "BATTERY", "red", "closed")))
 #: The remote on the wall inside (holodeck_remote): an item, with its own cell, board and button. On the wall its contacts send a press
@@ -286,11 +287,14 @@ BY_NAME = {unit.name: unit for unit in UNITS}
 SHOWN = tuple((unit.name, c.field if isinstance(c, Gauge) else c.lamp, c.colour, isinstance(c, Gauge))
               for gauges in (True, False) for unit in UNITS for c in unit.panel if isinstance(c, (Gauge, Button)) and isinstance(c, Gauge) == gauges)
 LIT = tuple(dict.fromkeys(name for name, *_ in SHOWN))
+#: the knobs of every unit: whose, its field, what it starts at and a step of it. Their pointers stand by the same law
+KNOBS = tuple((unit.name, c.field, c.value, c.step) for unit in UNITS for c in unit.panel if isinstance(c, Knob))
 _short = lambda name: name.removeprefix("holodeck-").replace("-", "_")  # noqa: E731
 FACES = Unit(DISPLAYS, "DISPLAYS", "", 0, 0.0, (
-    *(Volts(f"{_short(name)}_v") for name in LIT), In(tuple(f"{_short(name)}_{field}" for name, field, *_ in SHOWN)),
+    *(Volts(f"{_short(name)}_v") for name in LIT), *(In(tuple(f"{_short(name)}_{field}" for name, field, *_ in some)) for some in (SHOWN, KNOBS)),      # a row takes 32 at most
     Law("holodeck_displays", {"since_next": "since", "held_next": "held"}, reads={**{f"n{k}": f"{_short(name)}_{field}" for k, (name, field, *_) in enumerate(SHOWN)},
-                                    **{f"v{k}": f"{_short(name)}_v" for k, name in enumerate(LIT)}}),
+                                    **{f"v{k}": f"{_short(name)}_v" for k, name in enumerate(LIT)},
+                                    **{f"k{k}": f"{_short(name)}_{field}" for k, (name, field, *_) in enumerate(KNOBS)}}),
     Row("field_poses", ("glass_poses",), outs=("glass",))), passive=True)
 #: the pressed buttons' lamps in the law's order, the last two at the station inside: (their part, the number each shows)
 LAMPS = (*((f"{unit.name}.lamp_{c.field}", c.lamp, unit.name) for unit in UNITS for c in unit.panel if isinstance(c, Button)),
@@ -298,8 +302,8 @@ LAMPS = (*((f"{unit.name}.lamp_{c.field}", c.lamp, unit.name) for unit in UNITS 
 #: every stroke of every digit, then every lamp: the parts the law's poses show and hide, in its order
 STROKES = tuple(f"{name}.{field}_digit_{d}_{letter}" for name, field, _, gauge in SHOWN if gauge for d in range(laws.DIGITS) for letter in "abcdefg")
 GLASS = (*STROKES, *(part for part, *_ in LAMPS))
-#: the knobs' pointers, which turn on the rack's photograph
-POINTERS = tuple(f"{unit.name}.pointer_{c.field}" for unit in UNITS for c in unit.panel if isinstance(c, Knob))
+#: the knobs' pointers, in the law's order after the glass
+POINTERS = tuple(f"{name}.pointer_{field}" for name, field, *_ in KNOBS)
 #: what each fibre carries: (from, its output), (to, its input), and how: a reader that falls behind gets only the `newest`,
 #: or `every` message; `poses` are the walker's pose edits. The walker and the raster are the level's own, not the rack's.
 WALKER, RASTER, MAINS = "walker", "raster", "mains.load"
@@ -323,7 +327,9 @@ CABLES = tuple((*cable, "newest")[:3] for cable in (
     # which place is served, and where the second body's eyes are in the level: with its map chosen the room stands there. That body
     # faces the way who is inside does.
     (f"{SYSTEM}.sheet", f"{PROJECTOR}.sheet"), (f"{SYSTEM}.served", f"{TREADMILL}.served"), (f"{SYSTEM}.served", f"{PLACE}.served"), (f"{avatar_card.BOARD}.seat", f"{TREADMILL}.seat"), (f"{TREADMILL}.eye", f"{avatar_card.BOARD}.lead"),
-    ("Player machine.pose", f"{PLACE}.pose"), (f"{PLACE}.geometry", f"{PROJECTOR}.geometry", "every"),
+    # the cord goes by the pack's aerial, and whether the battery is on that body by fibre: they are drawn in the shown place
+    (f"{PACK}.points", f"{PLACE}.cord"), (f"{avatar_card.BOARD}.carried", f"{PLACE}.carried"),
+    (f"{avatar_card.BOARD}.figure_poses", f"{PLACE}.figure_poses"), (f"{PLACE}.geometry", f"{PROJECTOR}.geometry", "every"),
     (f"{FILTER}.area", f"{FLOOR}.area"),
     # the game: where its walker is and on what ground, the shots of the pistol, and the creatures it sends to be drawn
     (f"{PLACE}.lots", f"{GAME}.lots"), (f"{TREADMILL}.place", f"{GAME}.place"), (f"{TREADMILL}.eye", f"{GAME}.eye"), (f"{SYSTEM}.served", f"{GAME}.served"),
@@ -347,7 +353,7 @@ CABLES = tuple((*cable, "newest")[:3] for cable in (
 
 
 #: what the boards' panel headers and supplies give the displays on their faces: no fibre, and nothing on the rack's back
-FACE_CABLES = (*((f"{name}.{field}", f"{DISPLAYS}.{_short(name)}_{field}", "newest") for name, field, *_ in SHOWN),
+FACE_CABLES = (*((f"{name}.{field}", f"{DISPLAYS}.{_short(name)}_{field}", "newest") for name, field, *_ in (*SHOWN, *KNOBS)),
                *((f"{name}.volts", f"{DISPLAYS}.{_short(name)}_v", "packet:8") for name in LIT),
                (f"{DISPLAYS}.poses_out", f"{WALKER}.edits", "poses"))
 
@@ -369,7 +375,7 @@ def place_roms():
     """The place the holodeck shows, as its map server holds it."""
     import holodeck_world
 
-    return map_machine.roms(holodeck_world.triangles(), laws.FACES, more=1)
+    return map_machine.roms(holodeck_world.triangles(), laws.FACES, more=2)
 
 
 def level_rom(nodes):
@@ -413,7 +419,7 @@ def level_rom(nodes):
     normal = np.cross(faces[:, 1] - faces[:, 0], faces[:, 2] - faces[:, 0])
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-12)
     rest = np.concatenate([normal, np.repeat(tints, 2, axis=0), np.zeros((len(faces), 1))], axis=1)
-    return map_machine.slices(np.concatenate([faces, np.repeat(rest[:, None], 3, axis=1)], axis=2), map_machine.LEVEL)
+    return map_machine.slices(np.concatenate([faces, np.repeat(rest[:, None], 3, axis=1)], axis=2), map_machine.LEVEL, more=1)
 
 
 def level_ground(solids):
@@ -432,7 +438,7 @@ def level_ground(solids):
 CROWD, POCKETS = 32, 10              # whom the inventory counts, and the slots of each
 SHAPES = {"place": (1, 3), "sheet": (1, 4 + holodeck_os.WIDTH * holodeck_os.HEIGHT * 4), "signs": (1, holodeck_menu.signs(holodeck_menu.read(())).size), "fire": (1, 7), "bag": (1, CROWD * (POCKETS + 1)), "room": (1, 6), "served": (1, 8), "bays": (1, 4), "menu": (1, holodeck_menu.entries(holodeck_menu.read(())).size), "pages": (1, holodeck_menu.place(holodeck_menu.read(())).size), "occupant": (1, 10),
           "level": (1, map_machine.LEVEL * (map_machine.SLICE + 1) * map_machine.WIDTH), "level_tiles": (1, 4 + map_machine.LOT ** 2 * map_machine.LEVEL_FACES * 9), "drawn": (1, len(place_roms()["drawn"])), "tiles": (1, len(place_roms()["tiles"])), "sent": (1, 4), "cell": (1, 2), "made": (1, map_machine.RING ** 2 * 3), "pieces": (1, map_machine.RING ** 2 * (map_machine.SLICE + 1) * map_machine.WIDTH),
-          "grounds": (1, map_machine.RING ** 2 * map_machine.CELL ** 2), "piece": (map_machine.SLICE + 1, map_machine.WIDTH), "piece_ground": (map_machine.CELL ** 2, 1), "held": (1, 4), "holds": (1, 4), "pose": (1, 16), "near": (laws.FACES * laws.TILES ** 2 + 1, 9), "geometry": (map_machine.SLICE + 1, map_machine.WIDTH), "creature": (map_machine.SLICE + 1, map_machine.WIDTH),
+          "grounds": (1, map_machine.RING ** 2 * map_machine.CELL ** 2), "piece": (map_machine.SLICE + 1, map_machine.WIDTH), "piece_ground": (map_machine.CELL ** 2, 1), "held": (1, 4), "holds": (1, 4), "figure_poses": (avatar_card.GAIT_POSES, 16), "near": (laws.FACES * laws.TILES ** 2 + 1, 9), "geometry": (map_machine.SLICE + 1, map_machine.WIDTH), "creature": (map_machine.SLICE + 1, map_machine.WIDTH),
           "lots": (1, map_machine.RING ** 2 * (3 + map_machine.CELL ** 2)), "shot": (1, 7), "eye": (1, 5), "at": (1, 3), "foe": (1, dungeon_foes.NUMBERS), "spare": (dungeon_foes.SPARES, 3), "aim": (1, 7), "corner": (1, 2), "player": (1, 3),
           "foes": (dungeon_foes.FOES, dungeon_foes.NUMBERS), "scent": (dungeon_foes.SPAN,) * 2, "height": (dungeon_foes.SPAN,) * 2}
 
@@ -447,6 +453,11 @@ def steps(program):
 #: what goes by copper from a terminal block, and the cables drawn as fibres in the rack
 COPPER = {f"{unit.name}.{n}" for unit in UNITS for step in steps(unit.program) if isinstance(step, Out) and step.copper for n in step.fields}
 RACKED = tuple(c for c in CABLES if c[0] not in COPPER and not any(end.partition(".")[0] in (WALKER, RASTER, "mains", SCREENS, avatar_card.BOARD, PACK, REMOTE, PISTOL, "inventory", DESK) for end in c[:2]))
+
+#: what the rack's machines have with the service cabinet's: its walker, its renderer and its Player machine. They go by one trunk.
+#: (Of the inventory's word, a terminal block: that one goes by an aerial.)
+TO_CABINET = tuple(c for c in CABLES if c[0] not in COPPER and (c[0].partition(".")[0] in BY_NAME) != (c[1].partition(".")[0] in BY_NAME)
+                   and {c[0].partition(".")[0], c[1].partition(".")[0]} & {WALKER, RASTER, avatar_card.BOARD})
 
 
 def shapes(unit):
@@ -726,6 +737,7 @@ class Site:
     start: tuple = (0.0, 0.0)          # where in the served place the room stands at first
     machine: int = 1
     glass: tuple = ()                  # the pose of each part in GLASS
+    knobs: tuple = ()                  # of each of KNOBS, what holodeck_rows.knob_constants asks
     stones: tuple = ()                 # the pose of each of the labyrinth's pieces
     spots: tuple = ()                  # and of each spot of blood and mark of a bullet
     stands: tuple = (0.0, 0.0, 0.0)    # the level's floor under the room's middle
@@ -753,6 +765,14 @@ def _double(site):
     return holodeck_double.constants(site.double, site.stands, holodeck_world.BOX, len(drawn), drawn[0, 0, 2])
 
 
+def _lead(site):
+    import avatar_pack
+    import holodeck_double
+    import holodeck_world
+
+    return holodeck_double.lead_constants(site.stands, holodeck_world.BOX, avatar_pack.worn_box(), avatar_pack.post_boxes(site.stands))
+
+
 #: What a level brings for units of its own, beside its laws (holodeck_rows.LAWS, LAWS_FROM) and its fields' shapes (SHAPES):
 #: law -> what makes its ROM from the site, and unit -> what makes the values its fields start with.
 ROMS, STARTS = {}, {}
@@ -767,7 +787,7 @@ def constants(law, site):
     return {
         "holodeck_door": lambda: laws.door_constants([x, y]),
         "holodeck_belt": lambda: {"bay": laws.floor_constants()["bay"], "origin": site.origin, "eye_slots": np.eye(5), "world_slots": np.eye(5)},
-        "holodeck_double": lambda: _double(site),
+        "holodeck_double": lambda: _double(site), "holodeck_lead": lambda: _lead(site),
         "dungeon_piece": dungeon.constants, "dungeon_foes": dungeon_foes.foes_constants, "dungeon_sprite": dungeon_foes.sprite_constants,
         "holodeck_filter": laws.filter_constants,
         "holodeck_floor": laws.floor_constants,
@@ -781,7 +801,8 @@ def constants(law, site):
         "display_panel": laws.panel_constants,
         "holodeck_displays": lambda: laws.displays_constants(
             [(k, LIT.index(name)) for k, (name, _, _, gauge) in enumerate(SHOWN) if gauge],
-            [(next(k for k, (owner, field, *_) in enumerate(SHOWN) if (owner, field) == (name, lamp)), LIT.index(name)) for _, lamp, name in LAMPS]),
+            [(next(k for k, (owner, field, *_) in enumerate(SHOWN) if (owner, field) == (name, lamp)), LIT.index(name)) for _, lamp, name in LAMPS],
+            site.knobs or [(0.0, 0.0, 0.0, value, step) for _, _, value, step in KNOBS]),
         "holodeck_sequence": lambda: laws.sequence_constants(site.machine, (x - half, y - 0.1, z - half), (x + half, y + laws.HEIGHT, z + half)),
     }[law]()
 
@@ -790,7 +811,7 @@ def constants(law, site):
 def _menu(names):
     pages = holodeck_menu.read(names)
     slices = holodeck_menu.place(pages).shape[1]
-    taken = {map_machine.LEVEL, map_machine.RING ** 2 + map_machine.GUESTS, 1 + len(place_roms()["drawn"]) // ((map_machine.SLICE + 1) * map_machine.WIDTH)}
+    taken = {map_machine.LEVEL + 1, map_machine.RING ** 2 + map_machine.GUESTS, 2 + len(place_roms()["drawn"]) // ((map_machine.SLICE + 1) * map_machine.WIDTH)}
     if taken & {slices + k for k in range(len(pages))}:
         raise ValueError("A page of the menu has as many slices as another place, which it then does not replace")
     return pages
@@ -979,7 +1000,7 @@ def program_file(unit, site, products, folder):
                 half = laws.ROOM / 2
                 rows.append(f"surface {first} {capacity} {laws.CORNERS} {EVEN} {-half} {-half} {half} {half} 0 -0.02 0 0 0")
             else:
-                slices = max(map_machine.LEVEL, map_machine.RING ** 2 + map_machine.GUESTS, 1 + len(place_roms()["drawn"]) // ((map_machine.SLICE + 1) * map_machine.WIDTH))
+                slices = max(map_machine.LEVEL + 1, map_machine.RING ** 2 + map_machine.GUESTS, 2 + len(place_roms()["drawn"]) // ((map_machine.SLICE + 1) * map_machine.WIDTH))
                 rows.append(f'projector "chips/world.vert" "chips/world.frag" "chips/screens.frag" {map_machine.SLICE} {slices} '
                             f"{laws.ROOM} {laws.HEIGHT} {laws.RISE} {EVEN} {EVEN} {CUBE} {site.picture_size[0]} {site.picture_size[1]}")
                 for name, *numbers in site.pictures:
@@ -987,7 +1008,7 @@ def program_file(unit, site, products, folder):
 
     lay(unit.program)
     given = {n for row in rows if row.startswith("out ") for n in row.split()[1:]}
-    if shown := [n for n in dict.fromkeys(field for name, field, *_ in SHOWN if name == unit.name) if n not in given]:
+    if shown := [n for n in dict.fromkeys(field for name, field, *_ in (*SHOWN, *KNOBS) if name == unit.name) if n not in given]:
         rows.append(" ".join(("out", *shown)))
     numbers, lines = [], ["thread"] * (unit.own_thread or unit.name in BESIDE) + ["passive"] * unit.passive
     if any(isinstance(s, If) and s.field.endswith("_came") for s in steps(unit.program)):

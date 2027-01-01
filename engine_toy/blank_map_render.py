@@ -138,7 +138,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     for card, _ in players:
         placed.append(Placement(f"{card.seat} body", avatar_card.body(card), (0., 0., 0.)))
         player_poses[card.seat] = next_pose
-        next_pose += 1
+        next_pose += 1 + len(avatar_card.limbs(card))
     # A world of its own keeps the template's floor, cabinet and racks out of sight and out of the way: they stand on one pose, which starts
     # unseen and not solid. Everything in them runs, and whoever may have them gets them back with that pose.
     veil = next_pose if any(getattr(room, "veils", False) for room in rooms) else 0
@@ -223,7 +223,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                 elif (owner := identity.split("/", 1)[0]) in portable_probes:
                     owners[identity] = portable_probes[owner][1]
                 elif (owner := identity.split("/", 1)[0].removesuffix(" body")) in player_poses:
-                    owners[identity] = player_poses[owner]
+                    owners[identity] = avatar_card.pose_of(next(card for card, _ in players if card.seat == owner), identity, player_poses[owner])
                 elif moved := next((p for room in rooms if (p := room.pose_of(identity))), 0):
                     owners[identity] = moved
                 elif body.get("map_cabinet_door"):

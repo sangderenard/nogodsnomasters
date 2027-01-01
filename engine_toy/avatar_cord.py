@@ -31,7 +31,8 @@ MASS = SPEC["kg_per_m"] * REST
 
 DRAWN = 0.004, 0.03                 # drawn out by this much of its length it begins to stop the body, and stops it
 LEAD = 10                          # the cable's way at the head is from this node
-TAUT, SLACK = 0.96, 0.88            # of its length: where the cord stops the body, and where it begins to
+PULLS = 1.6                        # how taut it gets when somebody is past that: over 1 it draws the body back
+TAUT, SLACK = 0.96, 0.92            # of its length: where the cord stops the body, and where it begins to
 
 SOURCE = f"""
 def avatar_cord_row(points, speeds, seat, plugged, socket_press, supply_a, charger_v, harness, harness_out, low_x, high_x, low_z, high_z, high_y, open_y, elapsed, ends, lead, links_mean, up, east, north,
@@ -98,7 +99,7 @@ def avatar_cord_row(points, speeds, seat, plugged, socket_press, supply_a, charg
     # then lets the body go no farther: away from where the cable near its head comes from
     d = link @ x
     drawn_out = links_mean @ ((d * d) @ one + 1e-30).sqrt() / {REST!r} - 1.0
-    straight = ((far - {SLACK * LENGTH!r}) / {(TAUT - SLACK) * LENGTH!r}).clamp(min=0.0, max=1.0)
+    straight = ((far - {SLACK * LENGTH!r}) / {(TAUT - SLACK) * LENGTH!r}).clamp(min=0.0, max={PULLS!r})
     taut = held * straight.maximum(((drawn_out - {DRAWN[0]!r}) / {DRAWN[1] - DRAWN[0]!r}).clamp(min=0.0, max=1.0))
     reach = socket - lead @ x
     along = reach * flat / ((reach * flat * reach) @ one + 1e-12).sqrt()
