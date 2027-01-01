@@ -50,7 +50,7 @@ STATION = (-0.80, PIT + 1.50, HALF)     # the buttons inside, on the +z wall, cl
 BODY = (-3.6, 0.0, 2.6)
 BATTERY_PLACE, STAND_PLACE = "Avatar battery", "Avatar battery stand"
 BODY_PLACE, FACING = "Player two body", (0.581, 0.0, -0.814)      # its placement in the level, and where it looks at first (the map's first look)
-CORD_ROUND = ("pit", "rack", "step 1")  # what its cord lies round
+CORD_ROUND = ("rack", "step 1")  # what its cord lies round
 SCREEN = "electroreactive-film"
 MIDDLE = HALF + WALL / 2                # half way through a wall: its panel's middle, and the cable tray's under it
 BODIES = ("wall", "upper_arms", "lower_arms", "barrels", "rods")       # holodeck_door's poses, in its order
@@ -642,7 +642,8 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
                              level_tiles=machines.level_ground([*boxes, *((self.at + low, self.at + high) for _, low, high in self.solids())]),
                              membrane=(drawn[self.floor_part], len(membrane()[0])),
                              seat=self.first_seat, plug=self.plug, jacket=(drawn[self.cord_part], avatar_cord.VERTICES),
-                             cord_boxes=tuple((self.at + low, self.at + high) for name, low, high in SOLID if name in CORD_ROUND), pictures=tuple(self.pictures()), picture_size=PICTURE)
+                             cord_boxes=((self.at + (-OUT, 0, -OUT), self.at + (OUT, TOP + WALL, OUT), self.at[1] + PIT),       # the room itself, and its floor
+                                         *((self.at + low, self.at + high) for name, low, high in SOLID if name in CORD_ROUND)), pictures=tuple(self.pictures()), picture_size=PICTURE)
         if idle := machines.unrun([n | {"identity": n["identity"].removeprefix(IDENTITY + "/")} for n in graph["nodes"]
                                    if n.get("pcb_machine") and n["identity"].startswith((IDENTITY + "/", BODY_PLACE + "/", REMOTE_PLACE + "/", laser_pistol.PLACE + "/"))]):
             raise ValueError("The room has chips that nothing runs: " + "; ".join(idle))
@@ -650,9 +651,11 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
             raise ValueError("Cables with ends of different sizes: " + "; ".join(wrong))
         owners = {n["pcb_machine"]["name"]: n["identity"].rpartition("/")[0] for n in graph["nodes"] if n.get("pcb_machine")}
         board = {unit.name: unit.name.replace("holodeck-", "Holodeck ").replace("-", " ") for unit in machines.UNITS}
-        board[machines.PACK], board[machines.REMOTE], board[machines.PISTOL] = "Avatar pack", "Holodeck handset", "Laser pistol"
+        board[machines.PACK], board[machines.REMOTE], board[machines.PISTOL] = "Avatar pack", "Holodeck handset", "Pistol circuit"
         owners[machines.SCREENS], board[machines.SCREENS] = f"{IDENTITY}/panel_px", "Holodeck panels"
         owners[machines.DISPLAYS], board[machines.DISPLAYS] = owners[machines.SUPERVISOR], "Holodeck displays"
+        if same := {p.name for p in self.placements} & set(board.values()):       # the builder would take the table for the body
+            raise ValueError(f"A machine's table and its body need names of their own: {sorted(same)}")
         for unit in (*machines.UNITS, machines.PACKED, machines.HANDSET, machines.SIDEARM, machines.WALLS, machines.FACES):
             for chip in () if unit.passive else machines.circuit(unit).chips().values():
                 if chip.kind == "python":        # its program goes with the level, and runs from there

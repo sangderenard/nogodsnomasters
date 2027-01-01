@@ -85,7 +85,9 @@ def test_each_creature_has_a_slice_and_a_shot_comes_first():
         out, turn, glow = df.tell(sprite, still, 5.0, DEEP, 0.016, turn, 0.0)
         seen.append(unpack("3d", out[:24]))
         assert out[24:] == sprite[24:]
-    assert seen == [(mm.RING ** 2 + k, df.TRACE + 1, -1) for k in range(df.FOES)] and turn == 0
+    assert seen == [(mm.RING ** 2 + k, df.TRACE + 1, -1) for k in range(df.FOES)] and turn == df.FOES
+    out, turn, glow = df.tell(sprite, still, 5.0, DEEP, 0.016, turn, 0.0)           # then the trace's own turn, with nothing there
+    assert unpack("3d", out[:24])[0] == df.TRACE and not any(np.frombuffer(out)[3:]) and turn == 0
     out, turn, glow = df.tell(sprite, pack("7d", 1, 0, 1.6, 0, 0, 0, 1), 5.0, DEEP, 0.016, turn, 0.0)
     drawn = np.frombuffer(out).reshape(-1, mm.WIDTH)
     assert drawn[0, 0] == df.TRACE and len(out) == len(sprite) and glow > 0 and turn == 0
@@ -116,3 +118,26 @@ def test_the_pistol_fires_for_whoever_has_it_in_hand():
     bag[1] = 4
     due, shot = ask()
     assert due == 1 and unpack("7d", shot) == (1, 1, 2, 3, 0, 0, 1)
+
+
+def test_the_card_has_the_maps_numbers():
+    import dungeon
+
+    assert all(getattr(df, name) == getattr(mm, name) for name in ("CELL", "TILE", "ROUND", "RING", "SLICE", "WIDTH", "GUESTS")) and df.DAIS == dungeon.DAIS
+
+
+def test_a_chips_program_runs_alone():
+    """Only its own file goes with the level: at its head it may name Python's own modules, numpy, and what the engine shop has had for good."""
+    import ast
+    import sys
+    from pathlib import Path
+
+    import holodeck_machines as machines
+
+    units = (*machines.UNITS, machines.PACKED, machines.HANDSET, machines.SIDEARM)
+    programs = {chip.source.partition(":")[0] for unit in units for chip in machines.circuit(unit).chips().values() if chip.kind == "python"}
+    assert "dungeon_foes" in programs
+    for name in programs:
+        tree = ast.parse(Path(machines.__file__).with_name(name + ".py").read_text(encoding="utf-8"))
+        heads = {a.name.partition(".")[0] for n in tree.body if isinstance(n, ast.Import) for a in n.names} | {n.module.partition(".")[0] for n in tree.body if isinstance(n, ast.ImportFrom)}
+        assert heads <= {*sys.stdlib_module_names, "numpy", "hydraulics"}, name

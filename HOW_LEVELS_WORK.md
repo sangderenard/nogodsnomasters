@@ -33,8 +33,9 @@ stands in this level, as a machine somebody can walk up to.
 4. **Machines meet through cables.** A table never steps another and never waits for one. It takes the newest message, or
    every message where each counts, and shows its last good state until the next.
 5. **Do not add delay.** The buffers between machines are the delay.
-6. **A slow machine goes on its own clock** (`own_thread`), so that it does not hold the others' tick. Its `mode` on the graph
-   page is then 3. Fusing keeps that: only tables with the same clock are made into one row.
+6. **A machine that takes a millisecond or more goes on its own clock** (`own_thread`, or its name in `BESIDE`), so that it does
+   not hold the others' tick. It runs beside the main tick, once a tick at most, and is heard a tick later. Its `mode` on the
+   graph page is then 3. Fusing keeps that: only tables with the same clock are made into one row.
 7. **Machines pass inspection.** `studio_property.machine_health` must return no findings: a power board, a BIOS chip, a timing
    card, a contact behind every control, a servo on it, a source for every chip.
 8. **The program is the board's.** What a table runs must be the chips on the board that stands in the level, no fewer and no
@@ -236,6 +237,8 @@ The body outside has a cord in the back of its head. Once you walk it you are he
 
 - **It holds.** The pack tells the Player machine's seat chip how taut the cord is and which way. From 6.6 m of the plug the
   body's steps that way grow shorter, and at 7.2 m there are none left. It can still walk round the post.
+- **It does not go through things.** The post, the rack and the whole room are solid to the cord. While the body is inside the
+  room the cord comes in by the door, over the step.
 - **It feeds.** The charger carries the body first and fills the battery with what `CHARGE A` allows: 5 A as it is set, 18 A at
   most. That is on the same breakers as the walls and the floor. Out goes the main, and the battery carries it.
 - **The body pays for moving**, about what a robot of its size does: 100 W standing and 500 W at a brisk walk (1.4 m/s). Those two are
@@ -319,11 +322,20 @@ write its own. It declares its rack to that one, with these records:
 A knob turns without end. The law it feeds keeps to what its machine can do.
 
 The first start of a newly laid level takes the photographs: one of the whole face and one for each look of each moving piece.
-The holodeck's rack has 380, which take about 17 minutes, and the window's pictures come slowly until they are done. They are
-kept in the level's `photos` folder and used at every later start, until the level is exported again. Take them before you
-hand the level over: start its host and wait for `photos/<rack>.front.png`. The camera works between the game's own pictures,
-and the game draws none while nothing moves, so somebody must be walking about meanwhile. They must keep away from the rack:
-it is a real camera, and whoever stands in front of it is in the picture. Look at the photograph before you call it done.
+The holodeck's rack has 533. They are kept in the level's `photos` folder and used at every later start, until the level is
+exported again; a host that is stopped halfway goes on where it was. Start a level's host once and leave it until
+`photos/<rack>.front.png` is there before you hand it over. Keep away from the rack meanwhile: it is a real camera, and whoever
+stands in front of it is in the picture. Look at the photograph before you call it done.
+
+**The renderer's mixer.** One graphics worker draws everything, and one of its jobs is in real time. The others are cut into parts
+and fitted in. A level says how, and `blank_map_render.RENDER_JOBS` is what Blank Union gives every level:
+
+| Record | Says |
+|---|---|
+| `map_render_job "<job>" <priority> <part_ms> <still_s>` | The job with the least priority goes first. It gets `part_ms` at a time, and only once the player's view has stood still for `still_s` |
+
+The jobs are `live picture`, `player camera`, `studio photographs` and `rack photographs` (`render_mixer.h`). A job with less than the
+live picture's priority goes before it. Rack photographs come last and wait for 5 s of a still view, so they never slow a game.
 
 ## Faults found by playing it
 
