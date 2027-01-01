@@ -6,8 +6,8 @@ composite machine ready for 6-DOF hover / combat flight (`W/S` surge, `A/D` stra
 
   - **Armored spherical hull** (`R = 0.21 m`, centered at `EYES = 1.45 m`, front = `+Z`) with
     equatorial armor band, roll-cage ribs, and recessed forward wide-optic sensor dome.
-  - **Avatar umbilical port** on the rear `-Z` hemisphere matching `avatar_pack.py`'s 8-contact
-    machined socket + locking collar (`button_socket_press`, facing `-Z`) plus rear thruster-board bay.
+  - **Avatar umbilical port** centered under the belly, matching `avatar_pack.py`'s 8-contact
+    socket and locking collar (`button_socket_press`, facing `-Y`) plus rear thruster-board bay.
   - **Twin thin metal graspers** mounted ventrally: slender titanium/steel upper & forearm struts,
     micro-clevis pivots, rotary wrists, and thin opposing pincer jaws with `part_motion` revolute joints.
   - **6-DOF thruster pods** (4 canted diagonal RCS pods + ventral hover / dorsal retro nozzles)
@@ -28,7 +28,8 @@ from room_parts import _box
 IDENTITY = "hostile-drone"
 RADIUS = 0.210                         # m: outer armored sphere radius
 EYES = 1.450                           # m: hover eye height (front optic centerline)
-SOCKET_Z = -RADIUS - 0.002             # m: rear -Z avatar port flange contact
+SOCKET_Y = -RADIUS + .006              # m: socket root in the body frame
+DOCK_Y = SOCKET_Y - .028               # socket mouth and cargo ring seating plane
 COLLAR = "button_socket_press"
 
 # Standard 3D hover flight bindings (also supports Space/C vertical alias alongside Q/E)
@@ -198,9 +199,9 @@ def drone(identity: str = IDENTITY, *, hover_y: float = EYES):
           for side, s in (("left", -1.0), ("right", 1.0))),
     ]
 
-    # 3. Rear (-Z) Avatar Umbilical Port (exact match to avatar_pack.py socket + locking collar)
-    back = -Z
-    sock_root = np.array((0.0, hover_y, SOCKET_Z)) - 0.008 * back
+    # 3. Rotate the entire eight-way avatar coupling, including the release actuator.
+    back = -Y
+    sock_root = np.array((0.0, hover_y + SOCKET_Y, 0.0))
     m.parts += [
         cbin._lathe(p("socket_flange"), tuple(sock_root), tuple(back),
                     [(0.0, 0.034), (0.005, 0.034), (0.009, 0.026)], "stainless-steel",
@@ -212,7 +213,7 @@ def drone(identity: str = IDENTITY, *, hover_y: float = EYES):
                     [(0.005, 0.0035), (0.023, 0.0035), (0.025, 0.0)], "gold-plate",
                     role="avatar-socket", segments=14, **core),
         *(cbin._lathe(p(f"socket_contact_{k + 1}"),
-                      tuple(sock_root + 0.0095 * (math.cos(a) * X + math.sin(a) * Y)),
+                      tuple(sock_root + 0.0095 * (math.cos(a) * X - math.sin(a) * Z)),
                       tuple(back), [(0.005, 0.0016), (0.019, 0.0016), (0.020, 0.0)], "gold-plate",
                       role="avatar-socket", segments=10, **core)
           for k, a in enumerate(np.arange(8) * math.pi / 4.0)),
@@ -223,7 +224,7 @@ def drone(identity: str = IDENTITY, *, hover_y: float = EYES):
                     control_label="UNPLUG", control_role="momentary",
                     button_spec={"actuator": "hand"},
                     led={"form": "button", "colour": "blue"}, light_group=p(COLLAR),
-                    box_axes=[[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]], **core),
+                    box_axes=[(-X).tolist(), (-Z).tolist(), back.tolist()], **core),
         # Rear avionics / Alpha thruster-board mounting bay (below avatar socket)
         _box(p("thruster_board_bay"), (-0.068, hover_y - 0.112, -RADIUS - 0.018),
              (0.068, hover_y - 0.044, -RADIUS + 0.010), "black_anodize",
@@ -267,6 +268,8 @@ def drone(identity: str = IDENTITY, *, hover_y: float = EYES):
     root_id = m.parts[0].identity
     m.lines += [_contact(f"{identity}.holds_{part.identity.rpartition('.')[2]}", root_id, part.identity)
                 for part in m.parts[1:]]
+    from drone_cargo import fit_receiver
+    fit_receiver(m, np.array((0., hover_y + DOCK_Y, 0.)), m.parts[0], identity)
     return m
 
 

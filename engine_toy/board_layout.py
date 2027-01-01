@@ -27,7 +27,7 @@ import hashlib
 import os
 import pickle
 from pathlib import Path
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -42,7 +42,8 @@ TRACE, CLEAR = 0.40, 0.25                   # trace width, clearance (mm)
 #: the grid for 6/6 mil copper, which the etcher can hold only with its tighter exposure and motion tolerance
 #: (the plotter's step and the UV dose set the narrowest line it can keep): neighbouring cells 0.3175 mm apart
 #: leave 0.1675 mm between 0.15 mm traces.
-RULES = {"standard": (GRID, TRACE, CLEAR), "fine": (0.3175, 0.15, 0.15)}
+RULES = {"standard": (GRID, TRACE, CLEAR), "fine": (0.3175, 0.15, 0.15),
+         "coarse": (GRID, 0.8128, 0.381), "coarse-socket": (GRID, 0.508, 0.381)}
 
 
 def rules(design):
@@ -185,6 +186,8 @@ def rj45():
 B2B_PADS = {2.54: (1.6, 1.0), 2.0: (1.4, 0.8), 1.27: (1.0, 0.6)}
 SLOT_HEIGHT, SLOT_SEAT = 10.0, 2.0          # a card-edge socket's height; the card's edge stops this far above the board
 FINGER_LENGTH = 7.0                         # gold fingers from the card's edge
+CARD_THICKNESS = 1.6                        # mm, the plated edge connector takes the standard FR4 stock
+FINGER_SURFACE = CARD_THICKNESS / 2 + .05   # laminate centre to outer surface of the gold land
 SOCKET_HEIGHT, HEADER_PLASTIC = 8.5, 2.5    # a mezzanine's female socket on the mother; the male header's spacer
 
 
@@ -256,6 +259,47 @@ class Component:
         return self.kind not in {"mount-hole", "cpu-contact-pad"} and not self.edge
 
 
+@dataclass(frozen=True)
+class HeightLimit:
+    """Two planar clearance surfaces, specified at the left and right edges in mm."""
+    top: tuple[float, float]
+    bottom: tuple[float, float]
+
+    def __post_init__(self):
+        for pair in (self.top, self.bottom):
+            if len(pair) != 2 or not all(np.isfinite(v) and v >= 0 for v in pair):
+                raise ValueError("A height limit needs two finite nonnegative heights per face")
+
+    def mesh(self, width, height):
+        """The same two triangles per face used by the placement test, in board coordinates."""
+        surfaces = {}
+        for side, (a, b) in (("top", self.top), ("bottom", self.bottom)):
+            if side == "bottom":
+                a, b = -CARD_THICKNESS - a, -CARD_THICKNESS - b
+            corners = [(0., 0., a), (width, 0., b), (width, height, b), (0., height, a)]
+            surfaces[side] = [[corners[i] for i in tri] for tri in ((0, 1, 2), (0, 2, 3))]
+        return surfaces
+
+    def placement_margin(self, component, width):
+        """At x=0, the minimum vertical clearance over the actual rotated package, and its slope."""
+        from light_table_parts import _machine
+        from vehicle_mesh import _node_solid_geometry
+
+        left, right = self.bottom if component.side == "bottom" else self.top
+        slope = (right - left) / width
+        u, v, n = np.eye(3)
+        def at(x, y, z=0.):
+            return (.001 * x, .001 * y, z)
+
+        part = replace(component, at=(0., 0.))
+        package = _machine("clearance", "Package clearance", "")
+        package.parts = _part_mesh(part, "clearance", at, u, v, n)
+        if not package.parts:
+            raise ValueError(f"{component.ref}: no package mesh for the height check")
+        vertices = np.concatenate([_node_solid_geometry(node)[0] for node in package.build_graph()["nodes"]])
+        return float(left + 1000. * np.min(slope * vertices[:, 0] - vertices[:, 2])), slope
+
+
 @dataclass
 class Design:
     name: str
@@ -270,10 +314,25 @@ class Design:
                                                   # (e.g. {"GND": 1, "VCC": 2}: a 4-layer board); empty: 2 layers
 
     component_models: dict = field(default_factory=dict)  # behavior parameters keyed by fitted reference
+    height_limit: HeightLimit | None = None
 
     @property
     def layers(self):
         return 2 + len(self.planes)
+
+    def check_heights(self):
+        """Check hand placement too, including designs retrieved from the route cache."""
+        clearances = {}
+        if self.height_limit is not None:
+            for part in self.components:
+                if not part.requires_placement or part.at is None:
+                    continue
+                start, slope = self.height_limit.placement_margin(part, self.width)
+                margin = start + slope * part.at[0]
+                if margin < 0:
+                    raise ValueError(f"{part.ref} exceeds the {part.side} height limit by {-margin:.3f} mm")
+                clearances[part.ref] = margin
+        return clearances
 
 
 def _pad_xy(c: Component, pad: Pad):
@@ -293,6 +352,7 @@ def _extent(c: Component):
 
 def pack(design: Design, margin=1.5):
     """Place each unplaced component left to right, bottom to top, in the first free spot on a 1.27 mm step."""
+    design.check_heights()
     boxes = [(c.at[0] - _extent(c)[0] - margin, c.at[1] - _extent(c)[1] - margin,
               c.at[0] + _extent(c)[0] + margin, c.at[1] + _extent(c)[1] + margin)
              for c in design.components if c.at is not None] + list(design.keepout)
@@ -306,11 +366,14 @@ def pack(design: Design, margin=1.5):
         if c.at is not None:
             continue
         w, h = _extent(c)
+        clearance = None
+        if design.height_limit is not None and c.requires_placement:
+            clearance = design.height_limit.placement_margin(c, design.width)
         done = False
         for y in np.arange(h + margin + 1.0, design.height - h - margin, 1.27):
             for x in np.arange(w + margin + 1.0, design.width - w - margin, 1.27):
                 b = (x - w - margin, y - h - margin, x + w + margin, y + h + margin)
-                if free(b):
+                if free(b) and (clearance is None or clearance[0] + x * clearance[1] >= 0):
                     c.at = (float(x), float(y))
                     boxes.append(b)
                     done = True
@@ -404,6 +467,7 @@ def _design_key(design: Design, passes: int) -> str:
 
 def route(design: Design, passes: int = 5) -> Job:
     """`_route`, kept in ROUTE_DIR by the design: the first call routes, the rest read back."""
+    design.check_heights()
     path = ROUTE_DIR / f"{_design_key(design, passes)}.pkl"
     if path.exists():
         with open(path, "rb") as f:
@@ -434,7 +498,12 @@ def _route(design: Design, passes: int = 5) -> Job:
 
 
 def _route_once(design: Design, first=()) -> Job:
-    GRID, _, CLEAR = rules(design)
+    GRID, width, CLEAR = rules(design)
+    coarse = design.rules in {"coarse", "coarse-socket"}
+    pad_clearance = CLEAR + (.5 * width if coarse else 0.)
+    neighbours = ((1, 0), (-1, 0), (0, 1), (0, -1))
+    if coarse and GRID * np.sqrt(2.) < width + CLEAR:
+        neighbours += ((1, 1), (1, -1), (-1, 1), (-1, -1))
     nx, ny = int(design.width / GRID) + 1, int(design.height / GRID) + 1
     owner = np.full((2, ny, nx), -1, np.int32)
     owner[:, :2, :] = owner[:, -2:, :] = owner[:, :, :2] = owner[:, :, -2:] = -2       # the edge
@@ -464,8 +533,8 @@ def _route_once(design: Design, first=()) -> Job:
                 smd[(c.ref, pad.number)] = (layers[0], w, h, pad.gold)
             cx, cy = int(round(x / GRID)), int(round(y / GRID))
             if pad.h:                                    # a rectangle, its clearance all round
-                hx = 0.5 * (pad.h if quarter else pad.size) + CLEAR
-                hy = 0.5 * (pad.size if quarter else pad.h) + CLEAR
+                hx = 0.5 * (pad.h if quarter else pad.size) + pad_clearance
+                hy = 0.5 * (pad.size if quarter else pad.h) + pad_clearance
                 for j in range(max(int(np.floor((y - hy) / GRID)), 0), min(int(np.ceil((y + hy) / GRID)) + 1, ny)):
                     for i in range(max(int(np.floor((x - hx) / GRID)), 0),
                                    min(int(np.ceil((x + hx) / GRID)) + 1, nx)):
@@ -473,7 +542,7 @@ def _route_once(design: Design, first=()) -> Job:
                             for l in layers:
                                 owner[l, j, i] = net if net >= 0 else -2
             else:
-                r = 0.5 * pad.size + CLEAR
+                r = 0.5 * pad.size + pad_clearance
                 k = int(np.ceil(r / GRID))
                 for j in range(max(cy - k, 0), min(cy + k + 1, ny)):
                     for i in range(max(cx - k, 0), min(cx + k + 1, nx)):
@@ -490,7 +559,7 @@ def _route_once(design: Design, first=()) -> Job:
             return False
         if owner[l, j, i] not in (-1, net):
             return False
-        for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):      # a cell's neighbours: no other net's trace
+        for di, dj in neighbours:
             a, b = i + di, j + dj
             if 0 <= a < nx and 0 <= b < ny and copper[l, b, a] >= 0 and copper[l, b, a] != net:
                 return False
@@ -1036,15 +1105,24 @@ def _part_mesh(c: Component, identity, at, u, v, n):
         hw, hh = c.footprint.body
         h = c.footprint.height * 1e-3
         ax3 = np.array([cu, cv, n])
-        out = [cbin._box(f"{name}_wall_a", at(x, y - 0.5 * hh, 0.5 * h), (hw * 1e-3, 0.5e-3 * hh - 0.0002, 0.5 * h), ax3,
-                         "black-nylon", role="edge-socket", component=c.value),
-               cbin._box(f"{name}_wall_b", at(x, y + 0.5 * hh, 0.5 * h), (hw * 1e-3, 0.5e-3 * hh - 0.0002, 0.5 * h), ax3,
-                         "black-nylon", role="edge-socket"),
-               cbin._box(f"{name}_floor", at(x, y, 0.0015), (hw * 1e-3, 0.0011, 0.0015), ax3, "black-nylon",
-                         role="edge-socket")]
-        for p in c.footprint.pads[::2]:                      # the contact springs' tops along the slot
-            out.append(cbin._box(f"{name}_spring_{p.number}", at(x + p.x, y, h - 0.0012), (0.0004, 0.0009, 0.0011),
-                                 ax3, "gold-plate", role="edge-socket"))
+        centre = np.asarray(at(x, y))
+        gap = (FINGER_SURFACE + .35) * 1e-3
+        wall = .5 * (hh * 1e-3 - gap)
+        out = []
+        for side, key in ((-1, "a"), (1, "b")):
+            mid = centre + side * (gap + wall) * cv + .5 * h * n
+            out.append(cbin._box(f"{name}_wall_{key}", mid, (hw * 1e-3, wall, .5 * h), ax3,
+                                 "black-nylon", role="edge-socket", component=c.value))
+        seat = SLOT_SEAT * .001
+        out.append(cbin._box(f"{name}_floor", centre + .5 * seat * n, (hw * .001, gap, .5 * seat),
+                             ax3, "black-nylon", role="edge-socket"))
+        for pad in c.footprint.pads:
+            side = np.sign(pad.y)
+            spring = centre + pad.x * .001 * cu + side * .5 * (gap + .001 * FINGER_SURFACE) * cv
+            spring += (seat + .0005 * FINGER_LENGTH) * n
+            out.append(cbin._box(f"{name}_spring_{pad.number}", spring,
+                                 (.0004, .5 * (gap - .001 * FINGER_SURFACE), .0027), ax3,
+                                 "gold-plate", role="edge-socket", contact_number=pad.number))
         return out
     if fp.startswith("MountingHole"):
         return []                                            # a plated hole: the board's own copper
