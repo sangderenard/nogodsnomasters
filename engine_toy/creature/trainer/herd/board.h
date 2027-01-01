@@ -17,6 +17,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <random>
 #include <sstream>
@@ -55,12 +56,13 @@ struct Motion { std::string name; int goal, identity; bool once; size_t many; do
 enum Which { MIND, WILL, MOVE, LOSS, SWING, POSE, MIND_BACK, WILL_BACK, MOVE_BACK, CHIPS };
 struct Animal { std::string name; double dt, tall, weight, stands; const double *keeps, *hips, *peak, *points; size_t many, stride; const double* faces; size_t corners, bones; const double *last, *local; double high; std::vector<std::pair<int, size_t>> own[CHIPS]; std::vector<Motion> motions; };
 struct Board {
-    Row numbers, first; std::vector<std::string> wants, identities; std::vector<std::pair<std::string, size_t>> weights; Chip adam, chips[CHIPS]; std::vector<Animal> animals; size_t many = 0, n = 0, p = 0; std::vector<std::string> part; std::vector<size_t> at; size_t PARTS = 0;      // `n` joints and `p` points of touch, as many for every body
+    std::shared_ptr<Row> kept = std::make_shared<Row>(); Row first; std::vector<std::string> wants, identities; std::vector<std::pair<std::string, size_t>> weights; Chip adam, chips[CHIPS]; std::vector<Animal> animals; size_t many = 0, n = 0, p = 0; std::vector<std::string> part; std::vector<size_t> at; size_t PARTS = 0;      // `n` joints and `p` points of touch, as many for every body
+    static void read(std::istream& in, Chip& c, const std::string& folder, bool apart = false) { std::string w, file; size_t k, z; in >> w >> w >> c.name >> file >> k; c.sizes.resize(k); for (auto& s : c.sizes) in >> s; in >> c.room; c.places.resize(c.sizes.size()); for (auto& s : c.places) in >> s; if (apart) { c.room = 0; for (size_t i = 0; i < c.sizes.size(); i++) { c.places[i] = c.room; c.room += (c.sizes[i]+7)/8*8; } } in >> k; while (k--) { in >> w >> z; c.at[w] = int(z); }
+            if (file.find(':') == std::string::npos) file = folder+file; HMODULE lib = LoadLibraryA(file.c_str()); if (!lib) stop("cannot load "+file); c.run = reinterpret_cast<Law>(GetProcAddress(lib, c.name.c_str())); if (!c.run) stop("no "+c.name+" in "+file); }
     explicit Board(const std::string& folder = "", bool apart = false) {      // `apart`: a place of its own for every number, to hold the sharing against
         std::ifstream raw(folder+"board.bin", std::ios::binary | std::ios::ate), in(folder+"board.txt"); if (!raw || !in) stop("no board.bin and board.txt in "+folder);
-        numbers.resize(size_t(raw.tellg())/8); raw.seekg(0); raw.read(reinterpret_cast<char*>(numbers.data()), std::streamsize(numbers.size()*8)); std::string w; size_t k, z;
-        auto chip = [&](Chip& c) { std::string file; in >> w >> w >> c.name >> file >> k; c.sizes.resize(k); for (auto& s : c.sizes) in >> s; in >> c.room; c.places.resize(c.sizes.size()); for (auto& s : c.places) in >> s; if (apart) { c.room = 0; for (size_t i = 0; i < c.sizes.size(); i++) { c.places[i] = c.room; c.room += (c.sizes[i]+7)/8*8; } } in >> k; while (k--) { in >> w >> z; c.at[w] = int(z); }
-            if (file.find(':') == std::string::npos) file = folder+file; HMODULE lib = LoadLibraryA(file.c_str()); if (!lib) stop("cannot load "+file); c.run = reinterpret_cast<Law>(GetProcAddress(lib, c.name.c_str())); if (!c.run) stop("no "+c.name+" in "+file); };
+        Row& numbers = *kept; numbers.resize(size_t(raw.tellg())/8); raw.seekg(0); raw.read(reinterpret_cast<char*>(numbers.data()), std::streamsize(numbers.size()*8)); std::string w; size_t k, z;
+        auto chip = [&](Chip& c) { read(in, c, folder, apart); };
         auto place = [&](const double*& p) { size_t x; in >> x; p = &numbers[x]; };
         in >> w >> k; for (size_t i = 0; i < k; i++) { in >> w >> z; weights.push_back({w, z}); many += z; } in >> z; first.assign(&numbers[z], &numbers[z]+many);
         in >> w >> k; wants.resize(k); for (auto& s : wants) in >> s; in >> w >> k; identities.resize(k); for (auto& s : identities) in >> s;
@@ -70,6 +72,11 @@ struct Board {
             while (k--) { Motion m; in >> m.name >> m.goal >> m.identity >> m.once >> m.many >> m.seconds; for (const double** to : {&m.q, &m.hips, &m.turn, &m.v, &m.torque, &m.contact, &m.goes}) place(*to); a.motions.push_back(m); } animals.push_back(a); }
         PARTS = part.size(); size_t all = 0; for (size_t s = 0; s < PARTS; s++) { at.push_back(all); const Chip& m = chips[MIND]; all += s >= KEPT ? keeps[s-KEPT] : s >= QUICK ? n : m.sizes[size_t(m.slot(part[s]))]; } at.push_back(all);
         if (!in) stop("board.txt is cut short"); }
+    // The same bodies with another network card (nets.py): its weights, its `mind`, that one's reverse and its Adam. One that learns by descent has neither of the last two.
+    Board(const Board& like, const std::string& folder, const std::string& net) : Board(like) {
+        std::ifstream in(folder+"net_"+net+".txt"); std::string w; size_t k, z, from; int learns = 0; if (!(in >> w >> w >> learns)) stop("no net_"+net+".txt in "+folder); weights.clear(); many = 0; in >> w >> k; while (k--) { in >> w >> z; weights.push_back({w, z}); many += z; } in >> from; if (!in || from+many > kept->size()) stop("net_"+net+".txt is not this board's"); first.assign(kept->begin()+long(from), kept->begin()+long(from+many));
+        adam = Chip{}; chips[MIND_BACK] = Chip{}; read(in, chips[MIND], folder); if (learns) { read(in, chips[MIND_BACK], folder); read(in, adam, folder); }
+        for (auto& a : animals) for (int c : {MIND, MIND_BACK}) { auto& o = a.own[c]; o.clear(); if (c == MIND_BACK && !learns) continue; in >> k; while (k--) { int s; in >> s >> z; o.push_back({s, z}); } } if (!in) stop("net_"+net+".txt is cut short"); }
     size_t of(const std::string& name) const { for (size_t s = 0; s < PARTS; s++) if (part[s] == name) return s; stop("nothing carried is called "+name); } size_t size(size_t s) const { return at[s+1]-at[s]; }
 };
 
@@ -90,7 +97,7 @@ struct Player {
     static int room(const Board& b, int most) { size_t one = 0, own = 0; for (int k = 0; k < CHIPS; k++) if (k != POSE) { one = std::max(one, Bench::wants(b.chips[k])); std::vector<bool> in(b.chips[k].sizes.size()); for (auto& [n, s] : b.chips[k].at) if (n[0] != '=') in[size_t(s)] = true; for (size_t i = 0; i < in.size(); i++) if (in[i]) own += b.chips[k].sizes[i]; }
         MEMORYSTATUSEX m{}; m.dwLength = sizeof m; GlobalMemoryStatusEx(&m); const double free = double(m.ullAvailPhys)-3e9, each = 8.*double(one+own)+1e8; return std::clamp(int(free/each), 1, most); }
     Seat& on(int k) { return seats[size_t(k)]; }
-    void be(const Animal& a) { if (body == &a) return; body = &a; for (int k = 0; k < CHIPS; k++) on(k).wear(a.own[k], b.numbers); }
+    void be(const Animal& a) { if (body == &a) return; body = &a; for (int k = 0; k < CHIPS; k++) on(k).wear(a.own[k], *b.kept); }
     Row stand() const { Row s(size, 0.); std::copy_n(body->hips, 3, &s[b.at[HIPS]]); for (int i = 0; i < 3; i++) s[b.at[TURN]+size_t(4*i)] = 1.; begin(s); return s; }
     void begin(Row& s) const { std::fill(s.begin()+long(b.at[GATES]), s.end(), 0.); std::fill_n(&s[b.at[GATES]], b.size(GATES), .5); std::copy_n(body->keeps, size-b.at[KEPT], &s[b.at[KEPT]]); }      // every switchable layer half open until the discriminator says, and the solver as it starts
     static void mix(const Motion& m, const double* rows, size_t width, double phase, double* out) { double at = m.once ? std::clamp(phase, 0., 1.)*double(m.many-1) : (phase-std::floor(phase))*double(m.many); const size_t i = m.once ? std::min(size_t(at), m.many-2) : size_t(at) % m.many, j = (i+1) % m.many; at -= double(i); for (size_t k = 0; k < width; k++) out[k] = (1-at)*rows[i*width+k]+at*rows[j*width+k]; }
@@ -132,6 +139,7 @@ struct Player {
         out.sound = std::isfinite(out.loss); out.far = (pool.back()[b.at[HIPS]+2]-was)/body->tall; out.high = pool.back()[b.at[HIPS]+1]/body->stands; return out; }
     // From the end of the try to its beginning. `most` caps what one tick may hand the one before it, in the state's own measure; 0 leaves it as it is.
     double walk_back(const Lesson& l, Row& gradient, double most = 0., Row* first = nullptr) {
+        if (!b.chips[MIND_BACK].run) stop("this network card has no reverse");
         held = 0.; Row after(size, 0.), before, swings(2*b.n, 0.); double largest = 0.; std::vector<Row> drows(rows.size()), dheard(rows.size()), owed(l.ticks+1); for (auto& r : drows) r.assign(row, 0.); for (auto& r : dheard) r.assign(ear, 0.);      // `owed`: to a state from a look that came later, by its joints and their targets
         for (size_t t = l.ticks; t-- > 0;) {
             if (halt && *halt) return INFINITY; if (did) *did += 5; auto to = [&](Row& g, size_t k) { return &g[b.at[k]]; }; before.assign(size, 0.); Row dsay(say[t].size(), 0.);

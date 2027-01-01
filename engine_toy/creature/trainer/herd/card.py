@@ -1,8 +1,9 @@
 """Bake a chip for every body at once, and certify it on every body: the forward against the same text on NumPy, every gradient against differences of the same.
-    card.py mind|will|move|loss|swing|pose [back] [again]
+    card.py mind|will|move|loss|swing|pose [back] [again] [net=linear|layers|...]
 A tick is `mind`, then on the first of every pair `will`, then `move` (cards.py). `loss` and `swing` are the removable cards: what the body lacks, and the counterweights'
 two wants; they carry their own gradients. `pose`: where the bones are, to draw. `back`: the chip's reverse. `again`: what is baked is held to its text again."""
 from shared import *
+from nets import NETS
 from ops import chip_ops, Route, routed
 from reverse import Program, reverse
 import pickle, src.common.tensors.abstraction as ab
@@ -10,10 +11,11 @@ from src.compiler.llvm_training_runtime import compile_native_graph_forward
 from src.compiler.ssa_llvm_backend import prepare_artifact_execution
 from src.compiler.work_contract import PRESETS, scoped_work_contract
 from src.common.tensors.accelerator_backends.ssa_backend import SSATensorOperations as O
-which, learns = sys.argv[1], "back" in sys.argv or sys.argv[1] in ("loss", "swing"); file = which+("_back" if "back" in sys.argv else ""); routed(); r = np.random.default_rng(3)
+whose = next((a[4:] for a in sys.argv if a.startswith("net=")), "herd"); NET = NETS[whose]      # `mind` is the one chip that is a network card's own; cards.mind is the card `herd`
+which, learns = sys.argv[1], "back" in sys.argv or sys.argv[1] in ("loss", "swing"); file = which+("" if whose == "herd" else "_"+whose)+("_back" if "back" in sys.argv else ""); routed(); r = np.random.default_rng(3)
 SHOW, POSED = ("show_on", "show_q", "show_torque"), ("show_q", "show_turn", "show_high", "show_torque"); SEEN = "q", "hips", "turn", "v", "torque", "contact_n"; FELT = (*SEEN, "gates", "quick", "slow", "stride", "shift"); OWN = (*SEEN, "target", "drift", "away", "going", "then")
 #: what each is given that a gradient goes back to, what else it is given, and what it says
-MOVES, TOLD, SAYS_ = {"mind": ((*SEEN, "pull", "gates", "hidden", *shapes()), ("goal", "motion", *SHOW, "glass"), ("say", "gates_after", "hidden_after")),
+MOVES, TOLD, SAYS_ = {"mind": ((*SEEN, "pull", "gates", "hidden", *NET.shapes()), ("goal", "motion", *SHOW, "glass"), ("say", "gates_after", "hidden_after")),
     "will": ((*SEEN, *KEEPS, "say", "gates", "hist", "felt"), ("fresh", "show_on", "show_q"), (*HELD, *(a+"_after" for a in KEEPS), "row", "heard")),
     "move": (("q", "hips", "turn", "v", *HELD, "say", "gates"), SHOW, tuple(a+"_after" for a in SEEN)),
     "loss": (FELT, ("counts", *POSED), ("loss", "lacks", "quick_after", "slow_after")), "swing": (OWN, ("torque_still", "had", "counts"), ("loss", "lacks", "away_after", "going_after", "asked")), "pose": (("q", "hips", "turn"), (), ("frame", "pivot"))}[which]
@@ -22,7 +24,7 @@ START = dict(standing=(-.003, .0), fallen=(-.04, .25))
 def law_(xp, g, c, plan, dt, inverse):
     """What the chip does: one text for the chip and for what it is held to."""
     show = {a[5:]: g[a] for a in g if a.startswith("show_")}; keyed = lambda d, tail="_after": {a+tail: v for a, v in d.items()}
-    if which == "mind": said, hidden, gates = mind(xp, plan, c, g, g, g["goal"], g["motion"], show, g["glass"]); return {"say": said, "gates_after": gates, "hidden_after": hidden}
+    if which == "mind": said, hidden, gates = NET.mind(xp, plan, c, g, g, g["goal"], g["motion"], show, g["glass"]); return {"say": said, "gates_after": gates, "hidden_after": hidden}
     if which == "will": asks, pose = steered(xp, c, g["say"], g["gates"], show); held, after, row, ears = control.control(xp, plan, c, g, asks, pose, dt, inverse, g["hist"], g["felt"]); return {**{a: held[a] for a in HELD}, **keyed({a: after[a] for a in KEEPS}), "row": row, "heard": ears}
     if which == "move":
         wide = 1e3+0.*c["floor"]; o = moved(xp, plan, c, g, g["say"], g["gates"], show, {"height": c["floor"], "x0": -1.*wide, "x1": wide, "z0": -1.*wide, "z1": wide}, dt)
@@ -53,7 +55,7 @@ class Body:
                "away": few(.03), "going": few(.1), "then": few(.05), "torque_still": few(.1)*peak, "had": np.ones(1), **w}
         return {a: np.asarray(out[a], float) for a in TAKES}
     def say(self, g): return {a: np.atleast_1d(np.asarray(v)) for a, v in law_(self.xp, {a: plain_(v) for a, v in g.items()}, self.cp, self.plan, self.d.sample/2, lambda a: np.linalg.inv(np.asarray(a)).view(Plain)).items()}
-w = {a: (.3*r.normal(size=v.shape)/np.sqrt(max(v.shape[0], 1)) if not v.any() else v) for a, v in fresh(1).items()} if which == "mind" else {}
+w = {a: (.3*r.normal(size=v.shape)/np.sqrt(max(v.shape[0], 1)) if not v.any() else v) for a, v in NET.fresh(1).items()} if which == "mind" else {}
 if __name__ == "__main__":
     names = list(LAYOUT["slots"]); one = Body(names[0]); g0 = one.start("standing", w); prog = Program(f"creatures_{file}"); b = {a: O.input(prog, v.shape) for a, v in g0.items()}; cb = {a: O.input(prog, v.shape) for a, v in one.c.items()}; assert not set(b) & set(cb), set(b) & set(cb)          # an input and a constant may not share a name
     where = pathlib.Path("chips")/file; tells = [] if "back" in sys.argv else list(SAYS_)
@@ -65,7 +67,7 @@ if __name__ == "__main__":
             ops = chip_ops(lambda n: cb["identity"], cb["counted"]); out = law_(ops, b, cb, chip_plan(cb, Route), cb["dt"], ops.inverse); ahead = len(prog.block.instrs); seeds = {a: O.input(prog, out[a].shape) for a in SEEDED if a != "loss"}
             back = dict(zip(WRT, reverse(prog, {**b, **cb}, [(out[a], out[a].ones_like() if a == "loss" else seeds[a]) for a in SEEDED], [b[a] for a in WRT]))) if learns else {}
         t = time.time(); where.mkdir(parents=True, exist_ok=True); says = [*tells, *("d_"+a for a in back)]; print(file, "instructions", ahead, len(prog.block.instrs), flush=True)
-        made = compile_native_graph_forward([*(out[a] for a in tells), *back.values()], bindings={**b, **cb, **{"g_"+a: v for a, v in seeds.items()}}, source=pathlib.Path(__file__).with_name("cards.py").read_text(encoding="utf8"), name=f"creatures_{file}", directory=where)
+        made = compile_native_graph_forward([*(out[a] for a in tells), *back.values()], bindings={**b, **cb, **{"g_"+a: v for a, v in seeds.items()}}, source=pathlib.Path(__file__).with_name("cards.py" if whose == "herd" else "nets.py").read_text(encoding="utf8"), name=f"creatures_{file}", directory=where)
         print(file, "baked in %.0f s" % (time.time()-t), "buffers %.0f MB" % (sum(int(np.prod(z or (1,))) for z in made.artifact.buffer_shapes)*8e-6), flush=True); ids, outs = made.input_value_ids, dict(zip(says, made.output_value_ids)); pickle.dump({"ids": ids, "outs": outs, "library": str(made.artifact.library_path), "artifact": made.artifact}, open(where/"chip.pickle", "wb")); artifact = made.artifact
     kept = {int(i) for i in artifact.buffer_order}
     # what is exactly nothing is left at that: most of the control law's memories have a corner there, and a difference is no slope at a corner

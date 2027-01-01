@@ -69,7 +69,12 @@ NN machine (`engine_toy/learning_rack.py`, `SLOTS`). No machine is laid in a lev
 
 `try_law.cpp` is one whole try as a law for Nodus's law worker (`nodus.law.worker`): the weights, an animal, a goal and a seed go in; the gradient, what it was worth, how it ended and a film of it
 come out. It keeps nothing between calls, so several run at once. `try_check.exe <folder> [ticks]` holds it bit for bit to the window's own classes and writes its record for the worker's settings.
-Another network is another such library beside its own board, under another program number.
+
+**Network cards.** The network is one chip, `mind`; the solver, the body, the loss and the counterweights are the same chips whatever it is. `nets.py` has the others: one linear layer,
+two layers, gated memory, attention, rhythm (an oscillator at every joint) and the coop's small graph. Each is given the same senses and says the same things. All but the last learn by
+their own gradient through an Adam of their own length, and start out saying nothing. The small graph has connections that are there or not, and learns by descent (Nodus's `creature_breeder`),
+so it has no reverse. `card.py mind [back] net=linear` and `adam.py net=linear` bake one, `board.py cards` puts what is baked beside the board (`net_linear.txt`) and leaves the bodies as they
+are, and `creature_try_linear` in the same library runs its tries. `try_check.exe <folder> [ticks] linear` holds it as it does the herd's.
 
 The film is ready to be drawn: each frame holds the body's bones, the example's, and how open every switchable layer is (`try_law.h`). `bodies.exe <folder>` writes `creature_bodies.bin`, the meshes
 and names that go with it. Nodus's rows `creature_boxes` and `creature_overlay` make this window's picture out of the two, with no window.

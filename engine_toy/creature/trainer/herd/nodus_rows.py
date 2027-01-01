@@ -5,7 +5,6 @@ What a chip is given and what it says are columns of the table it sits in, by th
 import ctypes, hashlib, json, pathlib, pickle, shlex, shutil, sys
 import numpy as np
 CHIPS = "mind", "will", "move", "loss", "swing", "pose", "mind_back", "will_back", "move_back", "adam"
-SOURCES = {"adam": "adam.py"}
 def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 def columns(k):
     """Every buffer the chip has, in the order it takes them: (value, role, column or nothing, shape)."""
@@ -17,7 +16,7 @@ def write(which, chips, out):
     k = pickle.load(open(chips/which/"chip.pickle", "rb")); a = k["artifact"]; rows = columns(k); home = out/which; back = home/"backend"; back.mkdir(parents=True, exist_ok=True); library = back/f"{a.name}.dll"; shutil.copyfile(k["library"], library)
     name = lambda i, c: "%"+(c or f"room_{i}"); text = ["NODUS BUFFER ABI V2", 'BACKEND "llvm"', f'TOOL "creature.{which}.llvm" "creature trainer: {which}"', f'ENTRY "{a.name}"', 'EXTENT_DTYPE "i32"']
     text += [f'VALUE {role} "{name(i, c)}" "f64" {len(s)} '+" ".join(map(str, s)) for i, role, c, s in rows]; text += [f'COLUMN "{name(i, c)}" "{c}"' for i, _, c, _ in rows if c]; text += [f'BUFFER "{name(i, c)}"' for i, _, c, _ in rows]
-    abi = back/f"{a.name}.nodus_buffer_abi.txt"; abi.write_text("\n".join(text)+"\n", encoding="utf-8", newline="\n"); shutil.copyfile(pathlib.Path(__file__).with_name(SOURCES.get(which, "cards.py")), home/"authored-source.py")
+    abi = back/f"{a.name}.nodus_buffer_abi.txt"; abi.write_text("\n".join(text)+"\n", encoding="utf-8", newline="\n"); shutil.copyfile(pathlib.Path(__file__).with_name("adam.py" if which.startswith("adam") else "nets.py" if which.startswith("mind_") and which != "mind_back" else "cards.py"), home/"authored-source.py")
     rel = lambda p: p.relative_to(home).as_posix(); manifest = {"schema": "nodus-turing-row-tool-product-v1", "loadable": True, "backend": "llvm", "row_entry": a.name, "artifacts": [{"kind": "native-library", "path": rel(library), "sha256": digest(library)}, {"kind": "buffer-abi", "path": rel(abi), "sha256": digest(abi)}]}
     (home/"nodus-row-tool-product.json").write_text(json.dumps(manifest, indent=2)+"\n", encoding="utf-8", newline="\n")
     (home/"nodus-row-tool-product.receipt").write_text(f'NODUS ROW TOOL PRODUCT V1\nBACKEND "llvm"\nMANIFEST "nodus-row-tool-product.json"\nABI "{rel(abi)}"\nBINARY "{rel(library)}"\n', encoding="utf-8", newline="\n"); return home

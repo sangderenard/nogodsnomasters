@@ -76,15 +76,22 @@ def horizon(xp, c, seen, way):
     return (k*f+1e-12).sqrt()/(k+f)*(light-dark)
 
 
-def mind(xp, plan, c, s, w, goal, identity, show, glass):
-    """(what is said, every cell's memory after, how far open each layer and the example's gate are)."""
-    n = c["lower"].shape[0]; h = s["hidden"]; span = c["upper"]-c["lower"]
+def sensed(xp, plan, c, s, goal, show, glass, blind=False):
+    """(what each joint senses, what the whole body does, what the eyes see). Every network card is given the same (nets.py)."""
+    n = c["lower"].shape[0]; span = c["upper"]-c["lower"]
     column = lambda a: a.reshape(n, 1)
     joint = xp.concatenate([column((2.*(s["q"]-c["lower"])/span-1.)), column((c["beat"]*.25*s["v"][6:]).tanh()), column(s["torque"]/c["peak"]), (c["feels"]@(s["contact_n"]*(1./c["weight"])).reshape(-1, 1)).tanh(), c["like"],
         column(s["pull"]/c["peak"]), column(show["on"]*2.*(show["q"]-s["q"])/span), column(show["on"]*show["torque"]/c["peak"])], 1)          # what the solver last asked, and the example beside it
-    turn = s["turn"]; frame, pivot, _ = places(xp, plan, c, s["q"], s["hips"], turn, s["v"]); com = pivot[plan["body"]]+body_law.carry(xp, frame[plan["body"]], c["com"]); image, _ = sight(xp, plan, c, frame, pivot, com, glass)
-    glance = ((image.reshape(2, RAYS*RAYS)-BLANK)@w["look"]+w["look_bias"]).tanh().reshape(1, 2*GLANCE)@w["glance"]
+    turn = s["turn"]; image = None
+    if not blind: frame, pivot, _ = places(xp, plan, c, s["q"], s["hips"], turn, s["v"]); com = pivot[plan["body"]]+body_law.carry(xp, frame[plan["body"]], c["com"]); image, _ = sight(xp, plan, c, frame, pivot, com, glass)
     brain = xp.concatenate([turn[1:2], (s["v"][0:3].reshape(1, 3)@turn*(2./c["pace"])).tanh(), (s["v"][3:6].reshape(1, 3)@turn*(.5*c["beat"])).tanh(), (s["hips"][1:2]*(1./c["stands"])).reshape(1, 1), goal.reshape(1, len(GOALS)), c["lineage"], c["one"]], 1)
+    return joint, brain, image
+
+
+def mind(xp, plan, c, s, w, goal, identity, show, glass):
+    """(what is said, every cell's memory after, how far open each layer and the example's gate are)."""
+    h = s["hidden"]; joint, brain, image = sensed(xp, plan, c, s, goal, show, glass)
+    glance = ((image.reshape(2, RAYS*RAYS)-BLANK)@w["look"]+w["look_bias"]).tanh().reshape(1, 2*GLANCE)@w["glance"]
     e = (c["joints"]@(joint@w["J"])+c["brain"]@(brain@w["B"]+glance)).tanh()
     x = xp.concatenate([e, c["near"]@h, c["borne"]@h, c["bears"]@h, c["everyone"]@h], 1)
     said, memory = CELL.forward(x, h, **{k: w[k] for k in shapes() if k.startswith(("input_", "recurrent_", "hidden_", "dendrite_", "output_", "direct_"))}, dendrite_mask=c["mask"])

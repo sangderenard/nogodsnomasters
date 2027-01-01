@@ -47,6 +47,7 @@ def fitted(d, name):
         if a == "identity": v = np.eye(6+SLOTS)
         elif a in KINDS: v = spread(a, v, s, {"lower": -1., "upper": 1., "touch_radius": -1e2, "peak": float(np.median(k["peak"])), "stiffness": float(np.median(k["stiffness"])), "damping": float(np.median(k["damping"])), "stop": 0., "rotor": float(np.max(k["rotor"])), "drag": 0., "top_speed": 1e3}.get(a, 0.))
         out[a] = np.atleast_1d(v)
+    out["present"] = np.tile(out["everyone"][:, 0], (SLOTS+1, 1)); out["ones"] = np.ones((SLOTS+1, 1)); out["example_only"] = (np.arange(LAYERS+1) == LAYERS)*1.      # what the other network cards need (nets.py)
     own = control_facts(name)[0]; out.update({a: spread(a, v, s) for a, v in own.items()})
     out.update(control.wide(SLOTS, PARTS, POINTS, d, out["mass"], out["carries"], out["rotor"], out["peak"])); out["part_thin"][len(d.mass):] = 1e9
     idle = np.setdiff1d(np.arange(SLOTS), s); out["axis"][idle] = [1., 0., 0.]
