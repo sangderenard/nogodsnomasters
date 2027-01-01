@@ -355,20 +355,17 @@ class ArenaNetPolicy:
         self._native_out_id = None
         self._x_buf = np.zeros((NODES, FEATURES), dtype=float)
         if use_native_llvm:
-            try:
-                from src.compiler.ssa_llvm_backend import prepare_artifact_execution
+            from src.compiler.ssa_llvm_backend import prepare_artifact_execution
 
-                chip = compile_arenanet_native()
-                feeds_dict = {"x": self._x_buf, **self.topo, **self.weights}
-                feed_map = {
-                    chip.native.input_value_ids[k]: feeds_dict[k]
-                    for k in chip.native.input_value_ids
-                    if k in feeds_dict
-                }
-                self._native_run = prepare_artifact_execution(chip.native.artifact, feed_map)
-                self._native_out_id = chip.native.output_value_ids[0]
-            except Exception:
-                self._native_run = None
+            chip = compile_arenanet_native()
+            feeds_dict = {"x": self._x_buf, **self.topo, **self.weights}
+            feed_map = {
+                chip.native.input_value_ids[k]: feeds_dict[k]
+                for k in chip.native.input_value_ids
+                if k in feeds_dict
+            }
+            self._native_run = prepare_artifact_execution(chip.native.artifact, feed_map)
+            self._native_out_id = chip.native.output_value_ids[0]
 
     def infer(self, x: np.ndarray) -> np.ndarray:
         if self._native_run is not None:

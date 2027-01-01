@@ -1,20 +1,21 @@
 # Creature Momentum Arena — Observations & Engineering Report (2026-12-31)
 
-- **Branch:** `gemini/creature-momentum-arena` (clean squash onto `nogodsnomasters`, superseding `codex/creature-momentum-arena` with all early Python SDL shell & software-rasterizer scratch artifacts stripped)
-- **Physics Plant:** 100% unmodified compiled LLVM plant (`motion`, `choose`, `feel`, `bearing`, `see`, `footing`, `past`, `masses`, `drives`, `touch`, `contact`, `settle`, `hurt`) with fixed built `stiffness`, `damping`, `peak`, `top_speed`, `lower`, `upper`, and `friction`.
-- **Verification:** `pytest tests/test_creature_arena.py -v` -> **4/4 passed** (LLVM-vs-NumPy parity `< 1e-12` on both `wbc_solve` and `ArenaNet`, zero-init identity, rest equilibrium `being_y > 0.99`, and hard shove survival).
+- **Branch:** `gemini/creature-momentum-arena` (clean squash onto `nogodsnomasters` at `f916a8a4`, superseding `codex/creature-momentum-arena` with all early Python SDL shell & software-rasterizer scratch artifacts stripped)
+- **Measurement Provenance (Important):** All saved benchmark JSONs in `engine_toy/creature/arena_results/` and the scorecard numbers below were measured on `codex/creature-momentum-arena` (`44173ef`), forked from commit `33243a58` (before `b47bc1b8`, `0aa38ae9`, and `a3c5f69c` modified `aware.py`, `crouch.py`, `instinct.py`, `live.py`, `native.py`, and `whole.py`). Comparisons against `laws-built` and opponent checkpoints therefore describe the `33243a58` stack and have not yet been re-run on `f916a8a4` (where full `live.Herd` compilation currently awaits the upstream Turing `whole.WANTS` concordance fix documented in `creatures-corrective-handoff-2026-12-31.md`).
+- **Physics Plant:** 100% unmodified compiled LLVM plant (`motion`, `choose`, `feel`, `bearing`, `see`, `footing`, `past`, `masses`, `drives`, `touch`, `contact`, `settle`, `hurt`) with fixed built `stiffness`, `damping`, `peak`, `top_speed`, `lower`, `upper`, and `friction`. Native LLVM mode (`use_native_llvm=True`) fails loudly on any compile or zero-copy buffer mismatch; NumPy execution is opt-in only via `use_native_llvm=False`.
+- **Verification:** `pytest tests/test_creature_arena.py -v` -> **4/4 passed** at `33243a58` (LLVM-vs-NumPy parity `< 1e-12` on both `wbc_solve` and `ArenaNet`, zero-init identity, rest equilibrium `being_y > 0.99`, and hard shove survival).
 - **Live Video Contract:** Live interactive rendering is handled exclusively by the compiled Nodus Blank Union composite level (`Rigid Body Arena` via `Play.ps1 -Instance "Rigid Body Arena"` and native C++ `phong_raster` / `avatar_projector` / `studio_shell.exe`), with zero Python display/rendering modules in this branch.
 
 ---
 
 ## 1. Executive Summary
 
-We built a competing creature balance/stepping solver (`MomentumWBC`) and a multi-scale body-graph + cross-limb attention neural residual policy (`ArenaNet`), compiled both to native LLVM via Turing, and benchmarked head-to-head against the opponent stack across 4 species (`person`, `hen`, `dog`, `horse`) on the exact unseen `seed=7` suites (`evolve`: 24 shoves; `winners`: 32 hard shoves up to `1.0 * sqrt(tall)` m/s).
+We built a competing creature balance/stepping solver (`MomentumWBC`) and a multi-scale body-graph + cross-limb attention neural residual policy (`ArenaNet`), compiled both to native LLVM via Turing, and benchmarked head-to-head against the `33243a58` opponent stack across 4 species (`person`, `hen`, `dog`, `horse`) on the `seed=7` suites (`evolve`: 24 shoves; `winners`: 32 hard shoves up to `1.0 * sqrt(tall)` m/s; held out from NES optimization in `arena_train.py`, though `person | evolve (seed=7)` was inspected during the `crouch_wide` ablation in Section 3.3).
 
-**Headline Results:**
+**Headline Results (measured at base `33243a58`):**
 1. **`person` (Hardest Biped — Narrow 6 cm Support Polygon):**
-   - On `evolve` (24 unseen shoves), **untuned `MomentumWBC`** achieves **`score = 1.0159`**, **`merit = 0.7640`**, **`83.7%` uptime**, **`16.1%` downtime**, **`18/24` never down** — decisively beating every opponent solver (`winners-person`: `1.8551` / `57.8%` / `10/24`; `evolve-person`: `1.8628` / `59.8%` / `11/24`; `laws-built`: `2.1331` / `56.6%` / `10/24`) while cutting jerk pain by **4.7×** vs `laws-built` (`21.03` vs `99.06`).
-   - On `winners` (32 hard unseen shoves), **Stage 1 NES-tuned `MomentumWBC` (`person_wbc.json`)** achieves **`score = 1.2909`**, **`merit = 0.6877`**, **`77.2%` uptime**, **`22.1%` downtime**, **`18/32` never down** — beating the opponent's best `winners-person` (`1.7972` / `0.4679` / `55.2%` / `39.2%` / `12/32`) by **+22.0 percentage points of uptime**, **+47% higher merit**, **44% less downtime**, and **22% less jerk** (`31.41` vs `40.40`, and **4.1× less jerk** than `laws-built`'s `128.71`).
+   - On `evolve` (24 shoves, `seed=7`), **untuned `MomentumWBC`** achieves **`score = 1.0159`**, **`merit = 0.7640`**, **`83.7%` uptime**, **`16.1%` downtime**, **`18/24` never down** — outperforming the `33243a58` opponent solvers (`winners-person`: `1.8551` / `57.8%` / `10/24`; `evolve-person`: `1.8628` / `59.8%` / `11/24`; `laws-built`: `2.1331` / `56.6%` / `10/24`) while cutting jerk pain by **4.7×** vs `laws-built` (`21.03` vs `99.06`).
+   - On `winners` (32 hard shoves, `seed=7`), **Stage 1 NES-tuned `MomentumWBC` (`person_wbc.json`, evaluated in `wbc_v3_person.json` with `crouch_wide=0.05, crouch_stagger=0.035, step_kick_mg=0.22` — now recorded explicitly in `person_wbc.json`)** achieves **`score = 1.2909`**, **`merit = 0.6877`**, **`77.2%` uptime**, **`22.1%` downtime**, **`18/32` never down** — beating `33243a58`'s best `winners-person` (`1.7972` / `0.4679` / `55.2%` / `39.2%` / `12/32`) by **+22.0 percentage points of uptime**, **+47% higher merit**, **44% less downtime**, and **22% less jerk** (`31.41` vs `40.40`, and **4.1× less jerk** than `laws-built`'s `128.71`).
 2. **`dog` (Quadruped — Zero Tuning):**
    - Beats `laws-built` on **both** suites out of the box: `evolve` `score = 0.5092` vs `0.7500` (**100.0% uptime, 24/24 never down, 0.0 impact, 0.0 overextension, 40% less jerk**), and `winners` `score = 1.1365` vs `1.1630` (**3.4× less jerk**, **3.3× less overextension**).
 3. **`hen` & `horse` (Zero Tuning):**
@@ -25,9 +26,9 @@ We built a competing creature balance/stepping solver (`MomentumWBC`) and a mult
 
 ---
 
-## 2. Complete 4-Species Head-to-Head Scorecard (Unseen `seed=7` Suites)
+## 2. Complete 4-Species Head-to-Head Scorecard (Measured at Base `33243a58`, `seed=7` Suites)
 
-Lower `evolve_score` is better; higher `winners_merit`, `up_pct`, and `never_down` are better. `dmg` = `[impact, overextended, overexerted, jerked]`.
+Lower `evolve_score` is better; higher `winners_merit`, `up_pct`, and `never_down` are better. `dmg` = `[impact, overextended, overexerted, jerked]`. All rows below reproduce the historical JSON runs from `codex/creature-momentum-arena` (`44173ef`, base `33243a58`). In `wbc_v3_person.json`, both `wbc-default` (`1.0873` / `1.4643`) and `wbc-tuned` (`1.2909`, saved in `person_wbc.json`) ran with `crouch_wide=0.05, crouch_stagger=0.035, step_kick_mg=0.22`.
 
 ### A. `person` (Biped)
 
@@ -101,7 +102,7 @@ Lower `evolve_score` is better; higher `winners_merit`, `up_pct`, and `never_dow
 - **A/B Test of the 3 Gleaned Ideas:**
   1. **Tick-0 lowest-foot height grounding guard (`lowest + 0.03 * tall`)**: Cleanly guards initial `sup_center` & `h_stand` against hovering toes/paws. **Kept.**
   2. **Pre-unload loaded-foot push-off kick (`step_kick_mg = 0.22`)**: Brief vertical impulse right before unloading single-support foot. **Kept.**
-  3. **Wide fight-stance crouch (`wide = 0.05, stagger = 0.035`)**: Implemented cleanly inside `momentum_wbc.py` without touching `crouch.py`. A/B testing on `person | evolve` revealed that pushing planted feet sideways against floor friction before liftoff slightly degraded score (`1.0159 -> 1.0873`, `18/24 -> 17/24`). **Kept opt-in (`crouch_wide = 0.0, crouch_stagger = 0.0` default)** so bipeds avoid planted-foot shear while exposing the knob for future search.
+  3. **Wide fight-stance crouch (`wide = 0.05, stagger = 0.035`)**: Implemented cleanly inside `momentum_wbc.py` without touching `crouch.py`. An A/B comparison on `person | evolve (seed=7)` (so `seed=7` was inspected for this default choice, not held out from it) showed that pushing planted feet sideways against floor friction before liftoff slightly degraded score (`1.0159 -> 1.0873`, `18/24 -> 17/24`). **Kept opt-in (`crouch_wide = 0.0, crouch_stagger = 0.0` default)** so bipeds avoid planted-foot shear by default, while `person_wbc.json` explicitly records `crouch_wide = 0.05, crouch_stagger = 0.035, step_kick_mg = 0.22` to match `wbc_v3_person.json`.
 
 ### 3.4 Turing Compiler & LLVM Cache Findings
 1. **Retained-Loop `ConcordanceRefusal` Rule:** Reusing a loop variable name (e.g. `k`) across multiple `for` loops in a retained-loop kernel triggers `ConcordanceRefusal: physical_dtype 'int64' versus 'int'`. Using **distinct loop variable names** (`k_init`, `it_pgs`, `k_pgs`, `j_id`, `k_id`) and **branchless ternary expressions** compiled `wbc_solve` with **0 shortfalls** and `2.78e-17` NumPy parity (`arena_wbc_solve.dll`).

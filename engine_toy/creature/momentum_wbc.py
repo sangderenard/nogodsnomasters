@@ -7,9 +7,9 @@ fixed built `stiffness`, `damping`, `peak`, `top_speed`, `lower`, `upper`, and `
 Core first-principles improvements over the opponent stack:
 1. Exact Centroidal Momentum & Inertia (`A_lin`, `A_ang`, `I_G`) extracted directly from the
    unmodified `masses` kernel (`wv`, `ww`, `coms`, `load`) at full 240 Hz with zero ZOH lag.
-2. Exact 3D Coulomb Friction-Cone Contact Force QP (`f_k in K_mu`) via warm-started FISTA
-   supporting dynamic vertical acceleration (`sum F_y != m*g`), active angular-momentum
-   control (`H_dot_des`), and smooth per-foot unloading (`w_k -> 0` before liftoff).
+2. Exact 3D Coulomb Friction-Cone Contact Force QP (`f_k in K_mu`) via warm-started 16-sweep
+   Projected Block-Gauss-Seidel (PGS) supporting dynamic vertical acceleration (`sum F_y != m*g`),
+   active angular-momentum control (`H_dot_des`), and smooth per-foot unloading (`w_k -> 0`).
 3. Exact Inverse-Dynamics Torque Mapping (`tau_id = load - J_c^T f*`) + Continuous
    Angular-Momentum Spillover Counterweights onto free unloaded limbs (zero threshold jumps).
 4. Non-Destructive World-Anchored Dynamic Stepping: `q0` is immutable; capture-point (DCM)
@@ -541,7 +541,7 @@ class WBCConfig:
             ("k_theta", 0.5, 20.0),
             ("k_omega", 0.3, 12.0),
             ("qp_wh", 0.2, 5.0),
-            ("qp_lam", 0.005, 0.5),
+            ("qp_lam", 0.0005, 0.5),
             ("upright_waist_gain", 0.0, 2.0),
             ("upright_hip_gain", 0.0, 2.0),
             ("spill_gain", 0.0, 2.5),
@@ -583,7 +583,7 @@ def _rot_err_world(R_des: np.ndarray, R_now: np.ndarray) -> np.ndarray:
     return (2.0 / (1.0 + 0.28 * float(np.dot(h, h)))) * h
 
 
-_CROUCH_CACHE: dict[tuple[int, float, float], np.ndarray] = {}
+_CROUCH_CACHE: dict[tuple[str, float, float], np.ndarray] = {}
 
 
 def _wide_crouch_offsets(d, drop: float = 0.08, out: float = 0.22, wide: float = 0.05, stagger: float = 0.035, rounds: int = 50) -> np.ndarray:
@@ -680,8 +680,34 @@ def _wide_crouch_offsets(d, drop: float = 0.08, out: float = 0.22, wide: float =
     return x[:n]
 
 
+def _dynamics_fingerprint(d) -> str:
+    """Content-derived geometry fingerprint for `d` (immune to Python `id()` reuse across species)."""
+    h = hashlib.sha256()
+    for arr in (
+        d.angles,
+        d.root,
+        d.turn,
+        d.contact_at,
+        d.contact_body,
+        d.bodies,
+        d.pins,
+        d.skeleton.masses,
+        d.skeleton.heads,
+        d.skeleton.middles,
+        d.skeleton.lower,
+        d.skeleton.upper,
+        d.skeleton.parent,
+    ):
+        a = np.ascontiguousarray(arr)
+        h.update(str(a.shape).encode("ascii"))
+        h.update(str(a.dtype).encode("ascii"))
+        h.update(a.tobytes())
+    h.update(f"{float(d.tall):.8g}|{int(d.chest)}|{int(d.head)}".encode("ascii"))
+    return h.hexdigest()
+
+
 def _cached_crouch_offsets(d, wide: float = 0.05, stagger: float = 0.035) -> np.ndarray:
-    key = (id(d), round(float(wide), 4), round(float(stagger), 4))
+    key = (_dynamics_fingerprint(d), round(float(wide), 4), round(float(stagger), 4))
     if key not in _CROUCH_CACHE:
         _CROUCH_CACHE[key] = _wide_crouch_offsets(d, wide=wide, stagger=stagger).copy()
     return _CROUCH_CACHE[key].copy()
@@ -812,32 +838,29 @@ class MomentumWBC:
 
         self._native_run = None
         if self.cfg.use_native_llvm:
-            try:
-                from src.compiler.ssa_llvm_backend import prepare_artifact_execution
+            from src.compiler.ssa_llvm_backend import prepare_artifact_execution
 
-                ids, artifact = compile_wbc_native()
-                feeds = {
-                    ids["spots"]: s["spots"],
-                    ids["x_com"]: self._buf_x_com,
-                    ids["w_foot"]: self._buf_w_foot,
-                    ids["w_des"]: self._buf_w_des,
-                    ids["mu_arr"]: self._buf_mu,
-                    ids["f_cap_arr"]: self._buf_f_cap,
-                    ids["lam_arr"]: self._buf_lam,
-                    ids["contact_carries"]: s["contact_carries"],
-                    ids["free_axis"]: s["free_axis"],
-                    ids["free_pivot"]: s["free_pivot"],
-                    ids["load_vec"]: s["load"],
-                    ids["f_state"]: self._buf_f_state,
-                    ids["tau_id"]: self._buf_tau_id,
-                    ids["w_ach"]: self._buf_w_ach,
-                }
-                run = prepare_artifact_execution(artifact, feeds)
-                if any(not np.shares_memory(run.buffers[i], v) for i, v in feeds.items()):
-                    raise RuntimeError("wbc_solve buffer was copied instead of shared")
-                self._native_run = run
-            except Exception:
-                self._native_run = None
+            ids, artifact = compile_wbc_native()
+            feeds = {
+                ids["spots"]: s["spots"],
+                ids["x_com"]: self._buf_x_com,
+                ids["w_foot"]: self._buf_w_foot,
+                ids["w_des"]: self._buf_w_des,
+                ids["mu_arr"]: self._buf_mu,
+                ids["f_cap_arr"]: self._buf_f_cap,
+                ids["lam_arr"]: self._buf_lam,
+                ids["contact_carries"]: s["contact_carries"],
+                ids["free_axis"]: s["free_axis"],
+                ids["free_pivot"]: s["free_pivot"],
+                ids["load_vec"]: s["load"],
+                ids["f_state"]: self._buf_f_state,
+                ids["tau_id"]: self._buf_tau_id,
+                ids["w_ach"]: self._buf_w_ach,
+            }
+            run = prepare_artifact_execution(artifact, feeds)
+            if any(not np.shares_memory(run.buffers[i], v) for i, v in feeds.items()):
+                raise RuntimeError("wbc_solve buffer was copied instead of shared")
+            self._native_run = run
 
     def _yaw_rotation(self, turn_3x3: np.ndarray) -> np.ndarray:
         """Pure yaw rotation matrix matching current horizontal facing of root."""
