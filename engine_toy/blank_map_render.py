@@ -510,6 +510,10 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     scene_file = lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
     for written in {Path(scene_file), folder / "render-scene.sdl.txt"}:
         carried_lamps(written, data["placements"], owners)
+        if any(getattr(room, "sunless", False) for room in rooms):              # under the ground: what no lamp reaches is dark
+            lines = written.read_text(encoding="utf-8").splitlines()
+            written.write_text("\n".join(" ".join([*line.split()[:4], "0", "0", "0"]) if line.startswith("sun ") else line for line in lines) + "\n",
+                               encoding="utf-8", newline="\n")
     if players:
         (bay, card), = avatar_card.read(graph)
         records.extend(avatar_card.records(folder, products, bay.rpartition("/")[0], card, player_poses[card.seat], gear, avatar_card.bays(graph)))

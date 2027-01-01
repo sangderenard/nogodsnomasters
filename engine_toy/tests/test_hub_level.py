@@ -6,6 +6,8 @@ import holodeck_machines as machines
 import hub_doorman as doorman
 import hub_level as hub
 import hub_room as room
+import labyrinth
+import labyrinth_stone
 
 
 @pytest.fixture(scope="module")
@@ -20,10 +22,21 @@ def _free(level, x, y, z, r=0.24, tall=1.75):
     return not any((low < b).all() and (high > a).all() for _, a, b in level.solids())
 
 
-def test_the_wall_is_round_and_shut(level):
+def test_the_wall_is_round_and_open_only_at_the_four_hallways(level):
     for a in np.linspace(0, 2 * np.pi, 73):
         x, z = np.sin(a), np.cos(a)
-        assert _free(level, 4.12 * x, 0, 4.12 * z) and not _free(level, 4.55 * x, 0, 4.55 * z)
+        hallway = min(abs(x), abs(z)) * 4.55 < room.HALL / 2 - 0.24
+        shut = min(abs(x), abs(z)) * 4.55 > room.HALL / 2
+        assert _free(level, 4.12 * x, 0, 4.12 * z)
+        assert _free(level, 4.55 * x, 0, 4.55 * z) if hallway else not shut or not _free(level, 4.55 * x, 0, 4.55 * z)
+    for x, z in labyrinth.WAYS:
+        assert all(_free(level, r * x, 0, r * z) for r in np.arange(4.0, labyrinth_stone.MOUTH - 0.3, 0.1))
+
+
+def test_no_door_ever_stands_in_a_hallway():
+    for n in range(1, room.MOST + 1):
+        for a in room.ring(n) + 0.0:
+            assert min(abs(np.sin(a)), abs(np.cos(a))) * room.DOOR_AT > room.HALL / 2 + 0.5, n
 
 
 def test_a_doorway_can_be_reached_and_one_can_jump(level):
@@ -35,9 +48,9 @@ def test_each_bay_has_its_own_pose_and_the_stones_none(level):
     poses = {}
     for identity, corners, normals, at, *_ in level.meshes():
         poses.setdefault(identity.split("/")[1], set()).add(level.pose_of(identity))
-        assert corners.shape == normals.shape and tuple(at) == (-5.0, 0.0, 7.0)
-    assert poses.pop("stone") == {0}
-    assert sorted(p for each in poses.values() for p in each) == list(range(21, 21 + room.MOST))
+        assert corners.shape == normals.shape and tuple(at) == ((0, 0, 0) if "/piece " in identity else (-5.0, 0.0, 7.0))
+    assert poses.pop("stone") == poses.pop("hallways") == poses.pop("rock") == {0}
+    assert sorted(p for each in poses.values() for p in each) == list(range(21, 21 + room.MOST + labyrinth.COUNT))
     assert level.pose_of("Nexus rack/rack/portal-nexus/x") == 20
 
 
@@ -46,8 +59,9 @@ def test_the_torches_light_the_room():
 
 
 def test_every_chip_answers_as_its_board_says(level):
-    site = machines.Site(origin=(-5.0, 0.0, 7.0), door_poses=level.bays, membrane=(), pictures=(), picture_size=())
-    assert not machines.wrong_answers(hub.NEXUS_UNIT, machines.starts(hub.NEXUS_UNIT, site))
+    site = machines.Site(origin=(-5.0, 0.0, 7.0), door_poses=level.bays, stones=level.stones, membrane=(), pictures=(), picture_size=())
+    for unit in (hub.NEXUS_UNIT, hub.MAZE_UNIT):
+        assert not machines.wrong_answers(unit, machines.starts(unit, site))
     chips = machines.circuit(hub.NEXUS_UNIT).chips()
     assert {"admit", "through", "hub_ring", "field_poses"} <= set(chips) and chips["hub_ring"].source == "hub_rows:RING_SOURCE"
 

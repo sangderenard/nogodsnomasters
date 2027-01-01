@@ -724,6 +724,7 @@ class Site:
     start: tuple = (0.0, 0.0)          # where in the served place the room stands at first
     machine: int = 1
     glass: tuple = ()                  # the pose of each part in GLASS
+    stones: tuple = ()                 # the pose of each of the labyrinth's pieces
     stands: tuple = (0.0, 0.0, 0.0)    # the level's floor under the room's middle
     level: object = None               # the level itself as the Place Server holds it (level_rom), and underfoot (level_ground)
     level_tiles: object = None
@@ -965,7 +966,7 @@ def program_file(unit, site, products, folder):
             elif isinstance(step, Python):
                 rows.append(f'python "chips/chip.{unit.name}.{chips[step.source]}.pyrow"')
             elif step.name == "field_poses":
-                rows.append(" ".join(("poses", *step.reads, *map(str, site.glass if step.reads == ("glass_poses",) else site.door_poses))))
+                rows.append(" ".join(("poses", *step.reads, *map(str, {"glass_poses": site.glass, "stones": site.stones}.get(step.reads[0], site.door_poses)))))
             elif step.name == "field_mesh":
                 rows.append(" ".join(map(str, ("mesh", *step.reads, *site.jacket))))
             elif step.name == "lattice_surface":

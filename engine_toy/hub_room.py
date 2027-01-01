@@ -20,6 +20,8 @@ RADIUS = 4.6                       # m to the wall's face
 HEIGHT = 2.75                      # m: a walker's crown is at 1.75 and a jump lifts it under a metre
 MOST = 12                          # bays the circle has room for
 DOOR_AT = RADIUS - 0.10            # m: how far out a door's sheet stands
+HALL = 1.30                        # m across a hallway: one to every quarter of the compass, and no door stands there
+CLEAR, SPREAD = 20 / 90, 66 / 90     # of a quarter: where its first door stands, and how far the others go on from there
 SEED = 1131                        # the stones and the runes are the same every time
 
 #: name -> (colour, roughness, metal, what it is made of)
@@ -73,11 +75,11 @@ class _Heap:
 GRID = 5                           # a stone's face has this many corners each way
 
 
-def _stones(heap, rng, count, face, sizes, bulge):
-    """Stones on a surface. `face(k, u, v, out)` places the point (u, v) of stone k, each -1..1, raised by `out`; `sizes` its half sides."""
-    u, v = np.meshgrid(np.linspace(-1, 1, GRID), np.linspace(-1, 1, GRID), indexing="ij")
+def _stones(heap, rng, count, face, bulge, grid=GRID):
+    """Stones on a surface. `face(k, u, v, out)` places the point (u, v) of stone k, each -1..1, raised by `out`."""
+    u, v = np.meshgrid(np.linspace(-1, 1, grid), np.linspace(-1, 1, grid), indexing="ij")
     fall = (1 - np.abs(u) ** 3.2) * (1 - np.abs(v) ** 3.2)                     # flat on top, down to the mortar at its edge
-    a = np.arange(GRID * GRID).reshape(GRID, GRID)
+    a = np.arange(grid * grid).reshape(grid, grid)
     quad = np.concatenate([np.stack([a[:-1, :-1], a[1:, :-1], a[1:, 1:]], -1).reshape(-1, 3), np.stack([a[:-1, :-1], a[1:, 1:], a[:-1, 1:]], -1).reshape(-1, 3)])
     kinds = rng.integers(0, 3, count)
     for kind in range(3):
@@ -87,8 +89,20 @@ def _stones(heap, rng, count, face, sizes, bulge):
             top = bulge * (0.65 + 0.7 * rng.random()) * (1 + lean[0] * u + lean[1] * v) + rng.normal(0, 0.0022, u.shape)
             round_ = 1 - 0.13 * (u * v) ** 2                                   # its corners are worn
             points.append(face(k, u * round_, v * round_, fall ** 0.45 * top - 0.012 * (fall < 1e-6)))
-            faces.append(quad + GRID * GRID * (len(points) - 1))
-        heap.add(f"hub-cobble-{kind}", np.concatenate(points), np.concatenate(faces))
+            faces.append(quad + grid * grid * (len(points) - 1))
+        if points:
+            heap.add(f"hub-cobble-{kind}", np.concatenate(points), np.concatenate(faces))
+
+
+def _clear(t, half):
+    """What is left of a stone from t - half to t + half round the wall, without the mouths of the four hallways."""
+    gap = np.arcsin(HALL / 2 / RADIUS) + 0.0026
+    low, high = t - half, t + half
+    for k in range(int(np.floor(low / (np.pi / 2))), int(np.ceil(high / (np.pi / 2))) + 1):
+        a, b = k * np.pi / 2 - gap, k * np.pi / 2 + gap
+        if low < b and high > a:
+            return [((x + y) / 2, (y - x) / 2) for x, y in ((low, min(high, a)), (max(low, b), high)) if y - x > 0.02]
+    return [(t, half)]
 
 
 @lru_cache(maxsize=1)
@@ -103,13 +117,14 @@ def stone():
         edges = np.append(cuts / cuts[-1], 1 + cuts[0] / cuts[-1]) * 2 * np.pi + rng.uniform(0, 6)
         wall += [((a + b) / 2, (b - a) / 2 - 0.0026, y + tall / 2, tall / 2 - 0.011) for a, b in zip(edges, edges[1:])]
         y += tall
-    wall = np.array(wall)
+    # a hallway's mouth has no stones; those beside it end at its jamb
+    wall = np.array([(m, h, *up) for t, half, *up in wall for m, h in _clear(t, half)])
 
     def on_wall(k, u, v, out):
         t, r = wall[k, 0] - wall[k, 1] * u, RADIUS - out
         return np.stack([r * np.sin(t), wall[k, 2] + wall[k, 3] * v, r * np.cos(t)], -1).reshape(-1, 3)
 
-    _stones(heap, rng, len(wall), on_wall, None, 0.045)
+    _stones(heap, rng, len(wall), on_wall, 0.045)
     # the floor in rings, trodden flat; the ceiling the same, of larger stones that hang lower towards the wall
     for level, up, deep, low, high, bulge in ((0.0, 1, 0.20, 0.17, 0.30, 0.014), (HEIGHT, -1, 0.34, 0.30, 0.55, 0.05)):
         slabs, r = [], 0.0
@@ -125,12 +140,13 @@ def stone():
             t, q = slabs[k, 0] - up * slabs[k, 1] * u, slabs[k, 2] + slabs[k, 3] * v
             return np.stack([q * np.sin(t), level + up * (out - (0.014 if up > 0 else 0.0)), q * np.cos(t)], -1).reshape(-1, 3)
 
-        _stones(heap, rng, len(slabs), on_flat, None, bulge)
+        _stones(heap, rng, len(slabs), on_flat, bulge)
     # what is behind the stones
     a = np.linspace(0, 2 * np.pi, 97)
     ring_ = np.stack([np.sin(a), 0 * a, np.cos(a)], -1) * (RADIUS + 0.004)
     k = np.arange(96)
-    heap.add("hub-mortar", np.concatenate([ring_, ring_ + (0, HEIGHT, 0)]), np.concatenate([np.stack([k, k + 97 + 1, k + 1], 1), np.stack([k, k + 97, k + 98], 1)]))
+    solid = np.array([m for m in range(96) if _clear(float(a[m] + a[m + 1]) / 2, np.pi / 96) == [((a[m] + a[m + 1]) / 2, np.pi / 96)]])
+    heap.add("hub-mortar", np.concatenate([ring_, ring_ + (0, HEIGHT, 0)]), np.concatenate([np.stack([solid, solid + 98, solid + 1], 1), np.stack([solid, solid + 97, solid + 98], 1)]))
     for y, way in ((-0.022, 1), (HEIGHT + 0.006, -1)):
         points = np.concatenate([[(0, y, 0)], ring_ + (0, y, 0)])
         heap.add("hub-mortar", points, np.stack([0 * k, k + 1, k + 2], 1)[:, ::way], smooth=False)
@@ -157,6 +173,18 @@ def _runes(heap, rng, x, y, z, tall, count):
             heap.add("hub-rune", p, [(0, 2, 1), (0, 3, 2)] if np.cross(p[1] - p[0], p[2] - p[0])[2] > 0 else [(0, 1, 2), (0, 2, 3)], smooth=False)
 
 
+def torch(out):
+    """A torch on a wall whose face is `out` m away on +z: an iron ring on a plate, a stave leaning out of it, and its flame."""
+    heap = _Heap()
+    heap.box("hub-iron", (-0.045, 1.42, out - 0.075), (0.045, 1.66, out - 0.045))
+    heap.lathe("hub-iron", [(0.040, 1.535), (0.046, 1.535), (0.046, 1.565), (0.040, 1.565), (0.040, 1.535)], (0, 0, out - 0.13), 12)
+    heap.lathe("hub-wood", [(0.0, 1.38), (0.017, 1.385), (0.026, 1.70), (0.0, 1.70)], (0, 0, out - 0.13), 10)
+    heap.lathe("hub-char", [(0.026, 1.67), (0.042, 1.69), (0.045, 1.75), (0.030, 1.785), (0.0, 1.79)], (0, 0, out - 0.13), 10)
+    for size, off in ((1.0, 0.0), (0.62, 0.020), (0.5, -0.022)):
+        heap.lathe("hub-flame", [(0.0, 1.755), (0.026 * size, 1.775), (0.034 * size, 1.80), (0.024 * size, 1.80 + 0.07 * size), (0.0, 1.80 + 0.145 * size)], (off, 0, out - 0.13 - abs(off) * 0.4), 9)
+    return heap.done()
+
+
 @lru_cache(maxsize=MOST)
 def bay(k):
     rng, heap = np.random.default_rng((SEED, k)), _Heap()
@@ -176,26 +204,21 @@ def bay(k):
     _runes(mark, rng, 0.0, 0.0, -half[2] - 0.0015, 0.105, int(half[0] * 2 / 0.075) - 1)
     for finish, (corners, normals) in mark.done().items():
         heap.rows.setdefault(finish, []).append((corners @ lean.T + middle, normals @ lean.T))
-    # the torch, to one side: an iron ring on a plate, a stave leaning out of it, and its flame
+    # the torch, to one side
     a = np.pi / MOST                                                            # half way to the next bay when the ring is full
     wall = np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
-    torch = _Heap()
-    torch.box("hub-iron", (-0.045, 1.42, RADIUS - 0.075), (0.045, 1.66, RADIUS - 0.045))
-    torch.lathe("hub-iron", [(0.040, 1.535), (0.046, 1.535), (0.046, 1.565), (0.040, 1.565), (0.040, 1.535)], (0, 0, RADIUS - 0.13), 12)
-    torch.lathe("hub-wood", [(0.0, 1.38), (0.017, 1.385), (0.026, 1.70), (0.0, 1.70)], (0, 0, RADIUS - 0.13), 10)
-    torch.lathe("hub-char", [(0.026, 1.67), (0.042, 1.69), (0.045, 1.75), (0.030, 1.785), (0.0, 1.79)], (0, 0, RADIUS - 0.13), 10)
-    for size, off in ((1.0, 0.0), (0.62, 0.020), (0.5, -0.022)):
-        torch.lathe("hub-flame", [(0.0, 1.755), (0.026 * size, 1.775), (0.034 * size, 1.80), (0.024 * size, 1.80 + 0.07 * size), (0.0, 1.80 + 0.145 * size)], (off, 0, RADIUS - 0.13 - abs(off) * 0.4), 9)
-    for finish, (corners, normals) in torch.done().items():
+    for finish, (corners, normals) in torch(RADIUS).items():
         heap.rows.setdefault(finish, []).append((corners @ wall.T, normals @ wall.T))
     return heap.done()
 
 
 def ring(n):
-    """The angle each of n bays stands at, about the upright, from +z."""
+    """The angle each of n bays stands at, about the upright, from +z: spread over the four quarters, clear of the hallways between them."""
     if not 0 <= n <= MOST:
         raise ValueError(f"The ring has room for {MOST} doors, not {n}")
-    return 2 * np.pi * np.arange(n) / max(n, 1)
+    # a place is one of MOST, three to a quarter: what lies between the last of them and the next hallway is that hallway's
+    at = np.floor(MOST * np.arange(n) / max(n, 1) + 1e-9) * 4 / MOST + 1e-9
+    return (np.floor(at) + CLEAR + SPREAD * (at - np.floor(at))) * np.pi / 2
 
 
 def turned(rows, angle):
