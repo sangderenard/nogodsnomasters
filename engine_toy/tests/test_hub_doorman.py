@@ -29,27 +29,27 @@ def test_the_doorman_and_the_ring_agree():
 
 def test_every_service_has_a_bay_and_the_hub_has_none():
     ring = Ring()
-    assert ring.hears("signal", "nexus", "holodeck")[:3] == ["holodeck", "signal", ""]
+    assert ring.hears("signal", "Nexus", "Holodeck")[:3] == ["Holodeck", "signal", ""]
     assert ring.present[:3] == (1, 1, 0) and ring.leads[:3] == (19120, 0, 0)
 
 
 def test_a_bay_is_kept_until_its_door_is_in_the_wall():
     ring = Ring()
-    ring.hears("holodeck", "signal")
+    ring.hears("Holodeck", "signal")
     ring.out[:2] = 1.0, 1.0
     for _ in range(5):
-        assert ring.hears("signal")[0] == "holodeck" and ring.present[0] == 1        # it may only have been late
+        assert ring.hears("signal")[0] == "Holodeck" and ring.present[0] == 1        # it may only have been late
     ring.hears("signal"), ring.hears("signal")
     assert ring.present[:2] == (0, 1)
-    assert ring.hears("signal", "house")[:3] == ["holodeck", "signal", "house"]
+    assert ring.hears("signal", "House")[:3] == ["Holodeck", "signal", "House"]
     ring.out[0] = 0.0
-    assert ring.hears("signal", "house", "coop")[:3] == ["coop", "signal", "house"] and ring.present[:3] == (1, 1, 1)
+    assert ring.hears("signal", "House", "coop")[:3] == ["coop", "signal", "House"] and ring.present[:3] == (1, 1, 1)
 
 
 def test_nothing_is_forgotten_between_two_rounds():
     ring = Ring()
-    ring.hears("holodeck")
-    assert ring.hears(came=0.0)[0] == "holodeck" and ring.present[0] == 1
+    ring.hears("Holodeck")
+    assert ring.hears(came=0.0)[0] == "Holodeck" and ring.present[0] == 1
 
 
 def test_more_services_than_bays():
@@ -70,7 +70,7 @@ def _at(ahead, aside, a, rested=9.0, clear=1.0, port=19120.0, came=1.0):
 def test_one_goes_through_a_door_and_not_past_it():
     for a in (0.0, 1.0, 2.5, -2.0):
         due, service, back, home, rested = _at(4.2, 0.1, a)
-        assert due == 1 and bytes(int(v) for v in unpack("4d", service)) == (19120).to_bytes(4, "little") and rested == 0 and home == HOME
+        assert due == 1 and service == 19120.0 and rested == 0 and home == HOME
         assert unpack("<Ii", back[:8]) == (2, -1) and unpack("6d", back[16:64]) == unpack("6d", HOME)
         for no in (_at(3.9, 0.1, a), _at(4.2, 0.6, a), _at(-4.2, 0.1, a), _at(4.2, 0.1, a, clear=0.0), _at(4.2, 0.1, a, port=0.0), _at(4.2, 0.1, a, rested=1.0), _at(4.2, 0.1, a, came=0.0)):
             assert no[0] == 0

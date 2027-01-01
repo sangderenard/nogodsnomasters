@@ -50,3 +50,15 @@ def test_every_chip_answers_as_its_board_says(level):
     assert not machines.wrong_answers(hub.NEXUS_UNIT, machines.starts(hub.NEXUS_UNIT, site))
     chips = machines.circuit(hub.NEXUS_UNIT).chips()
     assert {"admit", "through", "hub_ring", "field_poses"} <= set(chips) and chips["hub_ring"].source == "hub_rows:RING_SOURCE"
+
+
+def test_a_lamp_goes_with_the_body_that_carries_it(tmp_path):
+    from blank_map_render import carried_lamps
+
+    scene = tmp_path / "scene.txt"
+    scene.write_text('emissive_light 0 0 0 1 1 1 1 "flame" "bay 0"\nemissive_light 0 0 0 1 1 1 1 "led" "Render rack"\n', encoding="utf-8")
+    parts = [[0, 3, "flame", "Nexus/bay 0/flame", None, None, None, None, None, None, None, "bay 0"],
+             [3, 3, "led", "Service cabinet/led", None, None, None, None, None, None, None, "Render rack"]]
+    assert carried_lamps(scene, parts, {"Nexus/bay 0/flame": 7}) == ['light_pose "bay 0" 7']
+    assert carried_lamps(scene, parts, {"Nexus/bay 0/flame": 7}) == []
+    assert scene.read_text(encoding="utf-8").count("light_pose") == 1

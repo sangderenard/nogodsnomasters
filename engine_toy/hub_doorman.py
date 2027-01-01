@@ -12,8 +12,8 @@ QUIET = 6.0                        # s without a word of a service before it is 
 REACH, HALF = 4.10, 0.42           # m: how far out one is in a doorway, and how far to a side of its middle
 REST = 3.0                         # s after somebody went before anybody can go again
 
-ITSELF = "nexus"                   # its own name among them
-DOORS = {"holodeck": 19120, "blank-union": 19140, "house": 18810}
+ITSELF = "Nexus"                   # its own name among them
+DOORS = {"Holodeck": 19120, "Blank Union Template": 19100, "House": 18810}
 
 
 def directory():
@@ -48,7 +48,7 @@ def through(occupant, occupant_came, angle, open_, leads, elapsed, home, rested)
     from math import cos, pi, sin
 
     rested = min(rested + elapsed, 1e3)
-    still = 0.0, bytes(32), bytes(144)
+    still = 0.0, 0.0, bytes(144)
     if not occupant_came:
         return *still, home, rested
     x, y, z, yaw, pitch, _, _, foot = unpack("8d", occupant[:64])
@@ -60,5 +60,5 @@ def through(occupant, occupant_came, angle, open_, leads, elapsed, home, rested)
         ahead = (x - middle[0]) * sin(a) + (z - middle[2]) * cos(a)
         aside = (x - middle[0]) * cos(a) - (z - middle[2]) * sin(a)
         if rested > REST and clear > 0.0 and port > 0.0 and REACH < ahead < REACH + 1.0 and abs(aside) < HALF:
-            return 1.0, pack("4d", *int(port).to_bytes(4, "little")), pack("<Iiii16d", 2, -1, 0, 0, *middle, *(0.0,) * 10), home, 0.0
+            return 1.0, port, pack("<Iiii16d", 2, -1, 0, 0, *middle, *(0.0,) * 10), home, 0.0
     return *still, home, rested

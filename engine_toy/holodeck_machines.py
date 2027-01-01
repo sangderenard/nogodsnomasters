@@ -92,7 +92,8 @@ class Window:
 
 @dataclass(frozen=True)
 class Packet:
-    """A field sent as the plain message an older machine's port takes: a byte for each number, or its float64s."""
+    """A field sent as the plain message an older machine's port takes: a byte for each number (0 or 1), its float64s,
+    or with a width of 4 the whole numbers themselves."""
     field: str
     numbers: int
     width: int

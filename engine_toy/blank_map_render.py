@@ -3,6 +3,7 @@
 import json
 from collections import defaultdict
 from itertools import chain
+from pathlib import Path
 
 import numpy as np
 
@@ -261,7 +262,9 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                     engine_finishes[material] = {"pbr": finish.pbr_record(), "phong": finish.phong_record()}
                 placements.append([first, count, material, identity, part.frame.tolist(), part.translation.tolist(),
                                    body.get("phong_segment", -1), 0, None, None, False, scope, [], None, identity, bridge])
-        for identity, vertices, normals, at, bridge, *finish in (mesh for room in rooms for mesh in room.meshes()):
+        for room, (identity, vertices, normals, at, bridge, *finish) in ((room, mesh) for room in rooms for mesh in room.meshes()):
+            if pose := room.pose_of(identity):
+                owners[identity] = pose
             count = int(np.size(vertices))
             np.asarray(vertices, dtype="<f4").tofile(geometry)
             np.asarray(normals, dtype="<f4").tofile(geometry)
@@ -344,7 +347,6 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         bounds["Service cabinet"] = [cabinet]
         bounds["Service cabinet/Render rack"] = [cabinet]
         if union_true_blank:
-            from pathlib import Path
             from map_service_cabinet import cabinet_faceplates, cabinet_object_details, fitted_object_library
             from safe_parts import fitted_cards
             from studio_property import _inventory_parts, living_map, player_seat_boards, rest_routes
@@ -506,6 +508,8 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     if object_catalogue is not None and not with_coop:
         (folder / "catalogue-layout.json").write_text(json.dumps(catalogue_report, indent=2), encoding="utf-8")
     scene_file = lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
+    for written in {Path(scene_file), folder / "render-scene.sdl.txt"}:
+        carried_lamps(written, data["placements"], owners)
     if players:
         (bay, card), = avatar_card.read(graph)
         records.extend(avatar_card.records(folder, products, bay.rpartition("/")[0], card, player_poses[card.seat], gear, avatar_card.bays(graph)))
@@ -518,6 +522,22 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     if rooms or players:
         records = [line for line in records if not line.startswith("poses ")] + [f"poses {next_pose}", chip_products.timing(folder)]
     return records, scene_file
+
+
+def carried_lamps(scene, placements, owners):
+    """Lamps on a body that moves go with it: a `light_pose` for each group of lamps whose every part has the one pose."""
+    text = Path(scene).read_text(encoding="utf-8")
+    lit = {json.loads('"' + line.rsplit('"', 2)[1] + '"') for line in text.splitlines() if line.startswith(("emissive_light ", "grouped_emissive_light "))}
+    told = {line.split('"')[1] for line in text.splitlines() if line.startswith("light_pose ")}
+    poses = {}
+    for _, _, _, part, _, _, *details in placements:
+        group = (details[5] if len(details) > 5 else None) or (details[3] if len(details) > 3 else None)
+        if group in lit - told:
+            poses.setdefault(group, set()).add(owners.get(part, 0))
+    lines = [f"light_pose {json.dumps(group)} {pose}" for group, (pose, *more) in poses.items() if pose and not more]
+    if lines:
+        Path(scene).write_text(text.rstrip("\n") + "\n" + "\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    return lines
 
 
 def fabricator_placements():

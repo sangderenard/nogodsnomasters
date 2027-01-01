@@ -2,7 +2,8 @@
 
     python blank_map.py OUT --union-template --room hub_level X 0 Z --products CHIPS
 
-X and Z are where the template has its visitor stand at first, which is then the ring's middle. Nothing of the template is seen
+X and Z are where the template has its visitor stand at first, which is then the ring's middle: -6.7 and 9.38. (Not its camera, at -5 and 7:
+the walker starts 0.34 of the way to the camera's target behind that.) Nothing of the template is seen
 (`veils`), and the nexus's own rack stands outside the wall, out of sight too. The rack has one machine, the NEXUS unit, whose programs
 are the ring's law (hub_rows) and the doorman (hub_doorman). It hears which services run from the level's own graph ("graph.services") and
 who is in the room from the walker, turns each bay with its pose, and tells the window which service to join next ("window.service").
@@ -28,17 +29,17 @@ from light_table_scene import Placement
 IDENTITY, NEXUS, BOARD = "Nexus", "portal-nexus", "Portal nexus"
 RACK, RACK_AT, RACK_UNITS = "Nexus rack", (0.0, 0.0, -room.RADIUS - 1.6), 8
 B, SLICE = room.MOST, 0.15         # m: the round wall is as solid as boxes along slices of it
-GLOWS = {"hub-flame": 14.0, "portal-in": 0.5, "portal-out": 0.5, "portal-lamp": 3.0}
+GLOWS = {"hub-flame": 60.0, "portal-in": 0.2, "portal-out": 0.2, "portal-lamp": 3.0}
 MADE_OF = {"portal-wire": "steel-plate", "portal-steel": "steel-plate", "portal-brass": "brass", "portal-timber": "studio-oak", "portal-paint": "studio-oak"}
 
 NEXUS_UNIT = Unit(NEXUS, "NEXUS", "WHICH SERVICES RUN, AND THE WAY TO EACH", 3, 40.0, (
     In(("services", "occupant")),
     Python("hub_doorman:admit", ("services", "services_came", "directory", "elapsed", "out"), ("bays", "silent"), ("present", "leads")),
-    Law("hub_ring", {"angle_next": "angle", "out_next": "out"}), Row("field_poses", ("poses",), outs=("doors",)),
+    Law("hub_ring", {"angle_next": "angle", "out_next": "out"}), Row("field_poses", ("poses",), outs=("poses_out",)),
     Python("hub_doorman:through", ("occupant", "occupant_came", "angle", "open", "leads", "elapsed"), ("home", "rested"), ("gone", "service", "back")),
-    If("gone", (Packet("service", 4, 1), Packet("back", 18, 8)))))
+    If("gone", (Packet("service", 1, 4), Packet("back", 18, 8)))))
 CABLES = (("graph.services", f"{NEXUS}.services", "newest"), ("walker.occupant", f"{NEXUS}.occupant", "newest"),
-          (f"{NEXUS}.doors", "walker.edits", "poses"), (f"{NEXUS}.back_packet", "walker.edits", "queue:144"),
+          (f"{NEXUS}.poses_out", "walker.edits", "poses"), (f"{NEXUS}.back_packet", "walker.edits", "queue:144"),
           (f"{NEXUS}.service_packet", "window.service", "queue:4"))
 
 laws.LAWS.update(hub_rows.LAWS)
@@ -47,7 +48,7 @@ machines.ROMS["hub_ring"] = lambda site: hub_rows.constants(site.origin)
 machines.STARTS[NEXUS] = lambda site: {"directory": np.frombuffer(doorman.directory()), "silent": np.zeros(B)}
 NAME = doorman.LETTERS // 8
 machines.SHAPES.update(services=(doorman.NAMES, NAME), occupant=(1, 10), directory=(len(doorman.DOORS), NAME + 1), bays=(B, NAME), silent=(1, B),
-                       leads=(1, B), present=(1, B), angle=(1, B), out=(1, B), open=(1, B), home=(1, 6), service=(1, 4), back=(1, 18))
+                       leads=(1, B), present=(1, B), angle=(1, B), out=(1, B), open=(1, B), home=(1, 6), service=(1, 1), back=(1, 18))
 
 
 def finish(name):
