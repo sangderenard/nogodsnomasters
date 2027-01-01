@@ -236,4 +236,3 @@ inline double merit(Stage s, const Ran& r, double drop, double ground = GROUND) 
     double w = ground*std::clamp(r.gained, -2., 20.); for (int k = 0; k < WANTS_; k++) w -= COUNTS[k]*r.lack[k]; return w; }
 // classroom.OPENS: falling opens getting up at half the pain of a body that just drops, and getting up opens walking when it is on its feet at the end about half the time
 inline double mark(Stage s, const Ran& r, double drop) { return s == FALL ? ache(r, drop) : s == RISE ? r.late : r.gained; }
-inline bool passes(Stage s, double m) { return s == FALL ? m <= .5 : s == RISE ? m >= .5 : false; }
