@@ -32,10 +32,10 @@ def _unit(v):
     return v / np.linalg.norm(v, axis=-1, keepdims=True)
 
 
-def mirror(offsets, *, cells=CELLS, field_deg=FIELD_DEG, fill=FILL):
+def mirror(offsets, *, cells=CELLS, field_deg=FIELD_DEG, fill=FILL, register_m=None, raster=False):
     """Cut a separate relief patch for each collimator on the same dark backing."""
     diameter = ltp.kit("cps_beam_d")
-    if not (1 <= len(offsets) <= 4 and isinstance(cells, int) and 1 <= cells <= 32
+    if not (1 <= len(offsets) <= 5 and isinstance(cells, int) and 1 <= cells <= 32
             and 0 < fill <= 1 and 0 <= field_deg <= 12):
         raise ValueError("Invalid facet layout")
     optic_d = max(.0254, 2*max(np.hypot(y,np.sqrt(2)*z) for y,z in offsets)+.012)
@@ -54,10 +54,19 @@ def mirror(offsets, *, cells=CELLS, field_deg=FIELD_DEG, fill=FILL):
                         face_normal=Z.tolist(), reflectance=surface["reflectance"]))
     mount.parts.append(flat)
     mount.lines.append(_contact(flat.identity+".seat",plate.identity,flat.identity))
+    if raster:
+        from scatter_raster import fit_mirrors
+        fit_mirrors(mount,plate,offsets,centre+LIFT*Z,register_m,surface["reflectance"])
+        return mount, centre + LIFT*Z
     for channel,(offset,z_offset) in enumerate(offsets):
         for row, col in np.ndindex(cells, cells):
             s, t = (np.array((col,row))+.5)/cells*2-1
-            normal = _unit(_unit(Z + np.tan(np.deg2rad(.5*field_deg))*(s*X+t*Y)) - X)
+            aim = Z + np.tan(np.deg2rad(.5*field_deg))*(s*X+t*Y)
+            if register_m is not None:
+                # Corresponding facets from displaced cans aim at one card coordinate.
+                origin = FOLD @ [np.sqrt(2)*(z_offset+s*diameter/2),offset+t*diameter/2,0.]
+                aim = register_m*aim-origin
+            normal = _unit(_unit(aim) - X)
             local = FOLD.T @ normal
             # Each facet's outline lies within its own cell on the substrate.
             half = .5*step*fill
@@ -80,7 +89,7 @@ def mirror(offsets, *, cells=CELLS, field_deg=FIELD_DEG, fill=FILL):
 
 
 def dark_lab(*, distance=.28, lines=LINES, cells=CELLS, field_deg=FIELD_DEG, fill=FILL, capped=False,
-             photo_server=False, plugged=True):
+             photo_server=False, plugged=True, five=False, raster=False, sync=True, **optics):
     """Reconfigure a copy of the actual laboratory table. Retain its lasers, pots, drive and one card."""
     from dark_studio_bench import dark_studio_bench_placements
 
@@ -90,9 +99,14 @@ def dark_lab(*, distance=.28, lines=LINES, cells=CELLS, field_deg=FIELD_DEG, fil
     named = {p.name:p for p in stock}
     bx, _, bz = named["breadboard"].at_m
     fold = np.array((bx, height, bz-.16))
-    spec = CircularFill(count=len(lines))
+    if five:
+        from scatter_spectrum import RING, mount_banks
+        spec = RING
+    else:
+        spec = CircularFill(count=len(lines))
     offsets = tuple(spec.centres())
-    mount, face = mirror(offsets, cells=cells, field_deg=field_deg, fill=fill)
+    mount, face = mirror(offsets, cells=cells, field_deg=field_deg, fill=fill,
+                         register_m=distance if five or raster else None,raster=raster)
     foot = fold - FOLD @ face
     placements = [named[k] for k in ("product_stage","breadboard","supply","programmer")]
     tower = ltp.optical_block(.06, foot[1]-deck, .06)
@@ -101,11 +115,20 @@ def dark_lab(*, distance=.28, lines=LINES, cells=CELLS, field_deg=FIELD_DEG, fil
     placements.append(Placement("laser_base", ltp.optical_block(.030, height-deck-spec.radius, .040),
                                 (fold[0]-.07,deck,fold[2])))
     channels, pots, modules = {}, {}, []
-    for k,name in enumerate(lines):
-        channels[k], pots[k] = "laser_"+name, "pot_"+name
-        modules.append((channels[k],named[channels[k]].machine))
-        placements.append(named[pots[k]])
-    placements.extend(head_placements(spec,fold,modules,capped=capped))
+    if five:
+        channels,pots,aux = mount_banks(placements,named,fold,stage,capped,**optics)
+    else:
+        for k,name in enumerate(lines):
+            channels[k], pots[k] = "laser_"+name, "pot_"+name
+            modules.append((channels[k],named[channels[k]].machine))
+            placements.append(named[pots[k]])
+        placements.extend(head_placements(spec,fold,modules,capped=capped,**optics))
+    if raster:
+        from scatter_raster import patch_controls
+        patch_controls(placements,stage+.002)
+        if sync:
+            import camera_dt
+            placements.append(camera_dt.patch(compose(placements),stage+.002))
     card = named["sensor_card"]
     front, = (p for p in card.machine.parts if "sensor" in p.attributes)
     placements.append(replace(card, at_m=(fold[0],deck,fold[2]+distance+front.half_extent_m[2]), rotation=None))
@@ -117,6 +140,8 @@ def dark_lab(*, distance=.28, lines=LINES, cells=CELLS, field_deg=FIELD_DEG, fil
             _, cord = patch(compose(placements))
             placements.append(cord)
     doc = compose_programmed_lasers(placements, channels, pot_channels=pots, floor_y_m=stage+.002, slack_fraction=.10)
+    if five:
+        doc["aux_lasers"] = aux
     doc.update(identity="dark-scatter-calibration", label="Dark Studio • Scatter mirror",
                beam_height_m=height, breadboard_deck_m=deck, calibration_origin_m=fold.tolist(),
                card_distance_m=distance)
@@ -125,6 +150,9 @@ def dark_lab(*, distance=.28, lines=LINES, cells=CELLS, field_deg=FIELD_DEG, fil
 
 def solve_drive(doc, settings):
     from light_table_scene import sync_programmed_emitters
+    if "aux_lasers" in doc:
+        from scatter_spectrum import solve_banks
+        return solve_banks(doc,settings)
     currents, gains = programmed_steady_gains(doc, dict.fromkeys(doc["programmed_lasers"],1.), settings)
     sync_programmed_emitters(doc, gains)
     volts, = (n["supply_volts"] for n in doc["nodes"] if n.get("placement")=="supply" and "supply_volts" in n)
@@ -154,12 +182,26 @@ def illumination(doc, side=SIDE):
     sample = np.arange(count)
     a = sample * np.pi * (3-np.sqrt(5))
     r = np.sqrt((sample+.5)/count)
-    rays = np.zeros((len(doc["programmed_lasers"]),count,INTENT_WORDS), np.float32)
-    wavelengths, gains = [], []
+    lasers = {}
     for k,name in doc["programmed_lasers"].items():
-        laser, = (n["emitter"] for n in doc["nodes"] if n.get("placement")==name and "emitter" in n)
-        spectrum = named_emitter(laser["profile"])[0]["definition"]["spectral"]
-        lam = spectrum["center_um"]*1e-6
+        lasers[k], = (n["emitter"] for n in doc["nodes"] if n.get("placement")==name and "emitter" in n)
+    for k,name in doc.get("aux_lasers",{}).items():
+        lasers[k+len(doc["programmed_lasers"])], = (n["emitter"] for n in doc["nodes"]
+            if n["identity"].startswith("aux/"+name+"/") and "emitter" in n)
+    rays = np.zeros((len(lasers),count,INTENT_WORDS), np.float32)
+    wavelengths, gains = [], []
+    for k,laser in lasers.items():
+        if "inline_profile" in laser:
+            from camera_designer.emitter_profile import EmitterProfile, CoherenceModel
+            source = EmitterProfile.from_dict(laser["inline_profile"])
+            if source.phase.model!=CoherenceModel.COHERENT:
+                raise ValueError("Phase capture requires a coherent source")
+            lam = source.spectral.center_um*1.e-6
+        elif "probe_nm" in laser:
+            lam = laser["probe_nm"]*1e-9
+        else:
+            spectrum = named_emitter(laser["profile"])[0]["definition"]["spectral"]
+            lam = spectrum["center_um"]*1e-6
         wavelengths.append(lam)
         gains.append(laser["gain"])
         centre = np.asarray(laser["face_center_m"])-doc["calibration_origin_m"]

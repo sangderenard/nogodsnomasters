@@ -28,8 +28,10 @@ def _belt(radius,wall,back,front):
     return [*outside,*inside,outside[0]]
 
 
-def aimable(*,pitch=0.,yaw_deg=0.):
+def aimable(*,pitch=0.,yaw_deg=0.,zoom=None,focus_m=None,x_sync=False,insert=None):
     """A socket, two nested angular coordinates, a removable objective and a stationary LC tail."""
+    if insert is not None and (zoom is not None or focus_m is not None):
+        raise ValueError("Set the insert's own focus before installation")
     outer,inner = _pose(pitch,yaw_deg)
     aim = outer@inner
     m = _machine(SOURCE,"Ball reader","52 mm diameter optical head. Packaging study only.")
@@ -64,8 +66,12 @@ def aimable(*,pitch=0.,yaw_deg=0.):
     bezel = _seat(m,_lathe("ball.bezel",np.zeros(3),aim@Z,
         [(.016,.006),(.016,.0067),(.021,.0067),(.021,.0074),(.022,.0074),(.022,.0046),(.018,.0046),(.018,.006),(.016,.006)],
         "black_anodize",role="objective-bezel"),ball)
-    _seat(m,_lathe("ball.gold",np.zeros(3),aim@Z,[(.022,.0061),(.022,.0074),(.0225,.0071),(.0225,.0061),(.022,.0061)],
-                   "brass",role="retaining-ring"),bezel)
+    if zoom is None and insert is None:
+        _seat(m,_lathe("ball.gold",np.zeros(3),aim@Z,[(.022,.0061),(.022,.0074),(.0225,.0071),(.0225,.0061),(.022,.0061)],
+                       "brass",role="retaining-ring"),bezel)
+    else:
+        from drone_zoom import clamp
+        clamp(m,bezel,aim)
     shoe = _seat(m,_box("ball.shoe",aim@(.010*Y+.009*Z),(.004,.0027,.0005),aim.T,
                          "copper",role="diode-spreader"),ball)
     rgb = _seat(m,_box("ball.rgb",aim@(.010*Y+.0101*Z),(.0035,.0023,.0006),aim.T,
@@ -81,14 +87,30 @@ def aimable(*,pitch=0.,yaw_deg=0.):
                        "axis":(aim@Z).tolist()}),rgb)
         _seat(m,_lathe(f"ball.stop{i}",center,aim@Z,[(.0107,.00096),(.0107,.00106),(.020,.00106),
                     (.020,.00096),(.0107,.00096)],"black_anodize",role="beam-barrel"),rgb)
-    _seat(m,_box("base.tail",(0.,-.0035,-.041),(.012,.0008,.011),np.eye(3),
-                 "fr4-laminate",role="transceiver-envelope"),flange)
-    fiber_port(m,"raster_out",(0.,0.,-.052))
+    from scatter_fiber import controller
+    tail = _seat(m,_box("base.tail",(.0015,-.0035,-.042),(.024,.0008,.012),np.eye(3),
+                 "fr4-laminate",role="circuit-board"),flange)
+    face = fiber_port(m,"raster_out",(0.,0.,-.052))
+    controller(m,tail,face,(-.012,-.0006,-.054),(-.005,-.0043,-.041))
+    if x_sync:
+        from drone_lights import camera_sync
+        camera_sync(m,tail)
     _seat(m,_tube("base.flex",[aim@(-.014*Z),aim@(-.023*Z),-.028*Z,-.034*Z-.003*Y],
                  .001,"pvc-grey-light",role="detector-flex"),socket)
-    doc = compose([Placement("body",m,(0.,0.,0.)),
-                   Placement("receiver",receiver(fiber=False),tuple(aim@((FRONT_Z-FRONT)*Z)),
-                             tuple(map(tuple,aim@np.array(yaw(-np.pi/2)))) )])
+    if insert is not None:
+        from drone_zoom import check_insert
+        check_insert(insert,bezel)
+        rx = Placement("receiver",insert,tuple(np.zeros(3)),tuple(map(tuple,aim)))
+    elif zoom is None:
+        rx = Placement("receiver",receiver(fiber=False),tuple(aim@((FRONT_Z-FRONT)*Z)),
+                       tuple(map(tuple,aim@np.array(yaw(-np.pi/2)))))
+    else:
+        from drone_zoom import cartridge
+        rx = Placement("receiver",cartridge(zoom,focus_m),tuple(np.zeros(3)),tuple(map(tuple,aim)))
+    doc = compose([Placement("body",m,(0.,0.,0.)),rx])
+    if zoom is not None or insert is not None:
+        from drone_zoom import seat
+        seat(doc)
     doc.update(identity="scatter-ball",aim_axis=(aim@Z).tolist(),pitch_deg=pitch,yaw_deg=yaw_deg,
                ball_diameter_m=2*RADIUS,seat_clearance_m=GAP,calibrated=False)
     return AssembledMachine(doc["identity"],m.label,m.note,doc)

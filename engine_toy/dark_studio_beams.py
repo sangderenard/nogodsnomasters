@@ -105,12 +105,19 @@ def table_beam_job(placements, doc, catalogue_keys, *, broadband_lanes: int, ray
 
     surface_ids = {}
     records, receivers, untraced = [], [], []
+    volumes = []
     for part_name, (start, end) in zip(merged.part_names, merged.part_ranges):
         node = nodes.get(part_name)
         if node is None or start >= end:
             continue
         if node.get("placement") in omit:
             keep[start:end] = False
+            continue
+        if node.get("optic", {}).get("form") == "plate-beamsplitter":
+            # Both faces of the same closed, bare substrate. The volume
+            # marcher owns Fresnel choices, including the displaced return.
+            volumes.append(dict(part=node["identity"], start=int(keep[:start].sum()),
+                                count=int(end-start), medium={"glass": node["optic"]["glass"]}))
             continue
         if node.get("part_role") == "lamp-envelope":
             # A bulb's thin glass, all but square to the light leaving its coil: named below, not traced.
@@ -157,6 +164,10 @@ def table_beam_job(placements, doc, catalogue_keys, *, broadband_lanes: int, ray
         frame = {"origin_m": [float(v) for v in placement.at_m],
                  "rotation": placement.matrix().tolist()}
         for body in entry["bodies"]:
+            if body.get("optic", {}).get("form") == "plate-beamsplitter":
+                if not any(v["part"] == f"{name}/{body['identity']}" for v in volumes):
+                    raise ValueError(f"{name} has no closed splitter body")
+                continue
             for kind in _DECLARED:
                 if kind in body:
                     elements.append(dict(part=_part_id(name), catalogue=key, body=body["identity"],
@@ -180,6 +191,8 @@ def table_beam_job(placements, doc, catalogue_keys, *, broadband_lanes: int, ray
             "optical_elements": elements,
         },
     }
+    if volumes:
+        config["fixtures"]["volume_bodies"] = volumes
     if camera is not None:
         config["camera"] = camera
     return arrays, config, dict(omitted=sorted(omit), laser_gains={str(k): float(v) for k, v in gains.items()},

@@ -652,7 +652,10 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
         v = np.cross(axis, u)
     phase = math.radians(phase_deg)
     radial = [math.cos(phase + 2 * math.pi * k / segments) * u +
-              math.sin(phase + 2 * math.pi * k / segments) * v for k in range(segments + 1)]
+              math.sin(phase + 2 * math.pi * k / segments) * v for k in range(segments)]
+    # A closed turn shares its first edge exactly, even on an optical axis
+    # at zero where the floating-point sine of a full turn remains visible.
+    radial.append(radial[0])
     verts, norms = [], []
 
     def reach(r, k):

@@ -40,7 +40,13 @@ def _pixels(xy, half, side):
     return np.minimum(rc.astype(int),side-1).T
 
 
-def receive(doc, calibration, points, gains, rho, *, seed=0):
+def iris(radius, blades=8):
+    from camera_software.physical_aperture import LivePhysicalAperture
+    return LivePhysicalAperture.iris("scatter-stop",blade_count=blades,opening_radius_m=radius,
+                                    assembly_radius_m=.005,thickness_m=.0004)
+
+
+def receive(doc, calibration, points, gains, rho, *, seed=0, packet_w=None, return_dir=None):
     """One pupil sample per diffuse landing. Spectral bands are time-separated.
 
     points are the outbound card landings in the calibration frame, with
@@ -59,6 +65,10 @@ def receive(doc, calibration, points, gains, rho, *, seed=0):
     flux = kit("cps_power_w")*np.asarray(gains)[:,None,None]*calibration.fraction
     if points.shape != (*flux.shape,3) or rho.shape != flux.shape or not np.isfinite(flux).all() or (flux<0).any():
         raise ValueError("Each calibrated spot needs a landing and nonnegative finite incident power")
+    if packet_w is not None:
+        if packet_w.shape!=flux.shape or packet_w.dtype!=np.float64:
+            raise ValueError("One float64 watt reading per launch required")
+        packet_w.fill(0.)
     valid = np.isfinite(points).all(axis=-1) & (flux>0.)
     card = card_geometry(doc)
     lo,hi = card.min(axis=(0,1)),card.max(axis=(0,1))
@@ -84,6 +94,9 @@ def receive(doc, calibration, points, gains, rho, *, seed=0):
     with closing(vm.Body(outline[[(0,1,2),(0,2,3)]],closed=False)) as flat:
         which,distance = flat.nearest(pupil,ray)
     mask = which>=0
+    if stop.get("iris_blades"):
+        offsets = pupil - (np.asarray(stop["reference_position"])-origin)
+        mask &= iris(aperture,stop["iris_blades"]).open_mask(offsets[:,1],offsets[:,2])
     blockers = [_mesh(doc,n) for n in doc["nodes"] if n.get("part_role")=="receiver-cap"]
     if blockers:
         with closing(vm.Body(np.concatenate(blockers),closed=False)) as hood:
@@ -113,6 +126,11 @@ def receive(doc, calibration, points, gains, rho, *, seed=0):
     t,hit,_ = sensor.intersect_batch(trace["position_m"][:,::-1],trace["direction"][:,::-1])
     ok = (trace["ending"]==vm.LEFT) & (trace["entries"]>0) & np.isfinite(t) & (t>0.)
     rc = _pixels(hit[ok,:2],spec["radius_m"],spec["side"])
-    np.add.at(out.watts,(channel[ok],*rc),weight[ok]*trace["power"][ok])
+    received = weight[ok]*trace["power"][ok]
+    if packet_w is not None:
+        packet_w.flat[np.flatnonzero(valid)[ids[ok]]] = received
+    if return_dir is not None:
+        return_dir.reshape(-1,3)[np.flatnonzero(valid)[ids[ok]]] = -reflected[visible][ok]
+    np.add.at(out.watts,(channel[ok],*rc),received)
     np.add.at(out.samples,(channel[ok],*rc),1)
     return out

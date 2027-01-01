@@ -46,6 +46,11 @@ def sightlines(machine, *, side=SIDE, field_deg=90., transform=None):
         world = local @ pose[:3,:3].T
         grid[..., 3:6] = world / np.linalg.norm(world, axis=-1, keepdims=True)
         grid.view(np.int32)[..., 9] = i
+    return tag_batch(records)
+
+
+def tag_batch(records):
+    """Preserve a unique return address per beam through T1 compaction."""
     flat = records.reshape(-1, INTENT_WORDS)
     flat.view(np.int32)[:, 7] = -1
     flat.view(np.uint32)[:, 13] = np.arange(len(flat))
