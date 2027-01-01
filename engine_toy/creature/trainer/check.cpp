@@ -4,9 +4,9 @@
 extern "C" void turing_validation_error(long long code) { std::fprintf(stderr, "the compiled step stopped itself: %lld\n", code); std::abort(); }
 int main() {
     Zoo z("./"); const size_t n = z.animals.size(); std::FILE* f = std::fopen("native.csv", "w");
-    for (auto& a : z.animals) { Body b(z, a); b.learn(z.first.data());
-        for (int i = 0; i < 768; i++) { if (i == 48) { b.unhurt(); b.shove(0., .2*std::sqrt(a.tall)); } b.tick(); double w = 0; for (size_t k = 0; k < b.size("sway"); k++) w += std::fabs(b.span("sway")[k]);
-            std::fprintf(f, "%s,%.17g,%.17g,%.17g,%.17g,%.17g\n", a.name.c_str(), b.being[4], b.sense[16], b.sense[18], b.pain(), w); } }
+    for (auto& a : z.animals) for (bool solver : {false, true}) { Body b(z, a); b.steers = solver; b.stand(); b.learn(z.start(solver).data());        // a steering layer that has learned nothing is the solver
+        for (int i = 0; i < 768; i++) { if (i == 48) { b.unhurt(); b.shove(0., .2*std::sqrt(a.tall)); } b.tick(); double w = 0; const char* said = solver ? "effort" : "sway"; for (size_t k = 0; k < b.size(said); k++) w += std::fabs(b.span(said)[k]);
+            std::fprintf(f, "\"%s%s\",%.17g,%.17g,%.17g,%.17g,%.17g\n", a.name.c_str(), solver ? ", solver" : "", b.being[4], b.sense[16], b.sense[18], b.pain(), w); } }
     std::fclose(f);
     std::vector<double> low(n*FALLS), ached(n*FALLS); std::vector<Drop> limp(n*FALLS); std::atomic<size_t> next{0}; std::vector<std::thread> pool; const auto t = std::chrono::steady_clock::now();
     for (int h = 0; h < 12; h++) pool.emplace_back([&] { for (size_t i; (i = next++) < low.size();) { Body b(z, z.animals[i/FALLS]); b.steps = true; b.drives = HEAD[FALL]; limp[i] = dropped(b, z.first, int(i % FALLS)); ached[i] = attempt(b, z.first.data(), fall(int(i % FALLS))).lack[PAIN];

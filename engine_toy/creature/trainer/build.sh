@@ -7,4 +7,5 @@ ls build/law/*.ll | xargs -P 10 -I{} sh -c 'o=build/obj/$(basename {} .ll).obj; 
 C="clang++ -std=c++20 -O2 -march=native -Wno-deprecated-declarations -D_CRT_SECURE_NO_WARNINGS -Ibuild"
 $C train.cpp build/obj/*.obj -o build/train.exe & a=$!; $C check.cpp build/obj/*.obj -o build/check.exe & b=$!
 $C -I$V/include -I$W/nodus/include trainer_shell.cpp build/obj/*.obj $V/lib/SDL3.lib -lopengl32 -luser32 -o build/trainer_shell.exe & c=$!
-wait $a; wait $b; wait $c; cp -u $V/bin/SDL3.dll build/
+$C versus.cpp build/obj/*.obj -o build/versus.exe & d=$!
+wait $a; wait $b; wait $c; wait $d; cp -u $V/bin/SDL3.dll build/

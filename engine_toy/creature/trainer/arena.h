@@ -25,16 +25,20 @@ struct Param { std::string name; size_t size, at; };                            
 struct Animal {
     std::string name; double dt, tall, high, wide; const double* start;
     const double* vertices; int many, stride; const double* faces; int corners; int bones; const double* last; const double* local;
-    std::vector<std::pair<int, const double*>> settle, school, swing;                      // the chips' constants that are this body's own
+    std::vector<std::pair<int, const double*>> settle, school, swing, steer;               // the chips' constants that are this body's own
 };
 
 struct Zoo {
     Row numbers, first;                                                                   // `first`: the brain everybody starts from
     std::vector<size_t> sizes, at; std::map<std::string, int> span; size_t room = 0;
-    std::vector<Call> calls; Call notice, utter, speak; Chip settle, school, swing;
+    std::vector<Call> calls; Call notice, utter, speak; Chip settle, school, swing, steer;
     struct Fed { int in, span; size_t from; }; std::vector<Fed> fed;
     std::vector<Param> params; std::vector<Animal> animals;
+    struct Dial { int span, which; double on; }; std::vector<int> laws, off, cares; std::vector<Dial> dials; std::vector<Param> steers; Row steady;                    // steer.py: the spans and settings it speaks for, its layers, and how they start
     int nodes, asked, skills, wide, effort, every;
+
+    // where a brain starts: the network that says every effort itself, or a steering layer for each skill, which leaves the solver as it is
+    Row start(bool steering) const { if (!steering) return first; Row r; for (int k = 0; k < skills; k++) r.insert(r.end(), steady.begin(), steady.end()); return r; }
 
     explicit Zoo(const std::string& folder) {
         std::ifstream raw(folder+"creatures.bin", std::ios::binary | std::ios::ate), in(folder+"creatures.txt");
@@ -49,19 +53,21 @@ struct Zoo {
         auto chip = [&](Chip& c) { std::string name, s; size_t k; int i; in >> word >> name >> k >> c.out; c.run = law(name); c.sizes.resize(k); for (auto& z : c.sizes) in >> z; in >> word >> k; while (k--) { in >> s >> i; c.in[s] = i; } };
         chip(settle); in >> word >> n; while (n--) { std::string s; Fed f; in >> s >> f.span >> f.from; f.in = settle.in[s]; fed.push_back(f); }
         chip(school); in >> word >> n; while (n--) { Param p; in >> p.name >> p.size >> at_; p.at = first.size(); first.insert(first.end(), &numbers[at_], &numbers[at_]+p.size); params.push_back(p); }
-        chip(swing);
+        chip(swing); chip(steer); in >> word >> n; while (n--) { int k; in >> word >> k; laws.push_back(span.at(word)); off.push_back(k); } in >> n; while (n--) { Dial d; in >> word >> d.which >> d.on; d.span = span.at(word); dials.push_back(d); } in >> n; while (n--) { int k; in >> k; cares.push_back(k); }
+        in >> n; while (n--) { Param p; in >> p.name >> p.size >> at_; p.at = steady.size(); steady.insert(steady.end(), &numbers[at_], &numbers[at_]+p.size); steers.push_back(p); }
         in >> word >> nodes >> asked >> skills >> wide >> effort >> every >> word >> n;
         for (size_t i = 0; i < n; i++) { Animal a; size_t s, v, f, l, o; in >> a.name >> a.dt >> a.tall >> s >> v >> a.many >> a.stride >> f >> a.corners >> a.bones >> l >> o >> a.high >> a.wide;
             a.start = &numbers[s]; a.vertices = &numbers[v]; a.faces = &numbers[f]; a.last = &numbers[l]; a.local = &numbers[o]; in >> word; std::getline(in, word);
             auto own = [&](const std::string& line, Chip& c, auto& to) { char name[64]; size_t p; int used; const char* t = line.c_str(); while (std::sscanf(t, " %63s %zu%n", name, &p, &used) == 2) { to.push_back({c.in[name], &numbers[p]}); t += used; } };
-            own(word, settle, a.settle); in >> word; std::getline(in, word); own(word, school, a.school); in >> word; std::getline(in, word); own(word, swing, a.swing); animals.push_back(a); }
+            own(word, settle, a.settle); in >> word; std::getline(in, word); own(word, school, a.school); in >> word; std::getline(in, word); own(word, swing, a.swing); in >> word; std::getline(in, word); own(word, steer, a.steer); animals.push_back(a); }
         if (!in) { std::fprintf(stderr, "creatures.txt is cut short\n"); std::exit(1); }
     }
 };
 
 struct Body {
     const Zoo& z; const Animal& a; Row mem; std::vector<double*> s; std::vector<std::vector<void*>> tables; std::vector<void*> t_notice, t_utter, t_speak;
-    struct Cells { Row mem; std::vector<void*> table; double* operator[](int i) { return static_cast<double*>(table[size_t(i)]); } } calm, mind, sway_;
+    struct Cells { Row mem; std::vector<void*> table; double* operator[](int i) { return static_cast<double*>(table[size_t(i)]); } } calm, mind, sway_, helm;
+    bool steers = false; Row written, cared, own, strong; static constexpr double PUSH = .25;      // steer.py in charge: the solver drives, and this says how strong its laws are; `PUSH`: of a joint's peak, the most it says itself
     int drives = -1;                                                                  // the skill a lesson puts in charge; -1 leaves it to the judge
     long ticks = 0; bool settles = false, steps = false; double heard = 1.; Row laws; /* `heard`: nerves.Mind has the same share between the laws and the network; `steps`: the G key of window.py */ Row relevant; long thoughts = 0;
     double *sense, *being, *hurt, *rest;
@@ -74,19 +80,36 @@ struct Body {
         t_notice = table(z.notice); t_utter = table(z.utter); t_speak = table(z.speak);
         auto lay = [](const Chip& c, Cells& to, auto& own) { size_t all = 8; for (size_t k : c.sizes) all += (k+7)/8*8; to.mem.assign(all, 0.); double* p = reinterpret_cast<double*>((reinterpret_cast<uintptr_t>(to.mem.data())+63)/64*64);
             for (size_t k : c.sizes) { to.table.push_back(p); p += (k+7)/8*8; } for (auto& [i, from] : own) std::memcpy(to[i], from, c.sizes[size_t(i)]*8); };
-        lay(z.settle, calm, a.settle); lay(z.school, mind, a.school); lay(z.swing, sway_, a.swing);
+        lay(z.settle, calm, a.settle); lay(z.school, mind, a.school); lay(z.swing, sway_, a.swing); lay(z.steer, helm, a.steer);
         sense = span("sense"); being = span("being"); hurt = span("hurt_sum"); rest = span("rest_set"); stand();
     }
     double* span(const char* name) { return s[size_t(z.span.at(name))]; }
     size_t size(const char* name) const { return z.sizes[size_t(z.span.at(name))]; }
-    void stand() { const double* p = a.start; for (size_t i = 0; i < s.size(); i++) { std::memcpy(s[i], p, z.sizes[i]*8); p += z.sizes[i]; } if (steps) for (const char* n : {"stride", "shift", "leap"}) span(n)[0] = 1.; ticks = 0; thoughts = 0; std::fill(relevant.begin(), relevant.end(), 0.); }
+    void stand() { const double* p = a.start; for (size_t i = 0; i < s.size(); i++) { std::memcpy(s[i], p, z.sizes[i]*8); p += z.sizes[i]; } if (steers) { written.clear(); for (int l : z.laws) written.insert(written.end(), s[size_t(l)], s[size_t(l)]+size("q")); cared.clear(); for (int c : z.cares) cared.push_back(span("whole_set")[c]); }
+        arm();
+        if (steps) for (const char* n : {"stride", "shift", "leap"}) span(n)[0] = 1.; ticks = 0; thoughts = 0; std::fill(relevant.begin(), relevant.end(), 0.); }
+    // who drives: the solver just as it is written, or the network, with the solver's efforts off
+    void arm() { settles = steers; span("whole_set")[0] = double(steers); if (!steers) return; const size_t n = size("q"); own.assign(n, 0.); strong.assign(n, 1.);
+        for (auto& d : z.dials) s[size_t(d.span)][d.which] = 0.; for (size_t k = 0; k < z.laws.size(); k++) for (size_t j = 0; j < n; j++) s[size_t(z.laws[k])][j] = z.off[k] ? 0. : written[k*n+j]; }
     Row pose() const { Row r; for (size_t i = 0; i < s.size(); i++) r.insert(r.end(), s[i], s[i]+z.sizes[i]); return r; }
-    void lie(const Row& r) { const double* p = r.data(); for (size_t i = 0; i < s.size(); i++) { std::memcpy(s[i], p, z.sizes[i]*8); p += z.sizes[i]; } }
-    void learn(const double* brain) { for (auto& p : z.params) std::memcpy(mind[z.school.in.at(p.name)], brain+p.at, p.size*8); }
+    void lie(const Row& r) { const double* p = r.data(); for (size_t i = 0; i < s.size(); i++) { std::memcpy(s[i], p, z.sizes[i]*8); p += z.sizes[i]; } arm(); }
+    void learn(const double* brain) { if (steers) { const double* w = brain+size_t(std::max(drives, 0))*z.steady.size(); for (auto& p : z.steers) std::memcpy(helm[z.steer.in.at(p.name)], w+p.at, p.size*8); return; }
+        for (auto& p : z.params) std::memcpy(mind[z.school.in.at(p.name)], brain+p.at, p.size*8); }
     void shove(double x, double zed) { double* v = span("v"); v[0] += x; v[2] += zed; }
     void unhurt() { for (const char* n : {"hurt_now", "hurt_worst", "hurt_sum", "hurt_quick", "hurt_slow"}) std::fill_n(span(n), size(n), 0.); }
     double pain() const { double k = 0.; for (size_t i = 0; i < size("hurt_sum"); i++) k += hurt[i]; return k; }
 
+    // the laws' strengths, 0 to twice what is written, the sum's cares, a tenth to ten times, and a little effort of each joint's own
+    void steer() {
+        z.notice.run(t_notice.data(), 0); std::memcpy(helm[z.steer.in.at("x")], span("mind_x"), size("mind_x")*8); z.steer.run(helm.table.data(), 0);
+        const double* said = helm[z.steer.out]; const size_t n = size("q"), l = z.laws.size(), w = l+1+z.cares.size();
+        for (size_t j = 0; j < n; j++) { const double* y = said+(j+1)*w; strong[j] = 1.+y[0]; own[j] = PUSH*y[l]; }
+        // a law that is off has a dial too, in the same order: up as soon as any joint asks for a quarter of it, and off when none does
+        for (size_t k = 0, dial = 0; k < l; k++) { double most = 0.; for (size_t j = 0; j < n; j++) { const double y = said[(j+1)*w+k], x = z.off[k] ? 2.*std::max(y, 0.) : 1.+y; s[size_t(z.laws[k])][j] = x*written[k*n+j]; most = std::max(most, x); }
+            if (z.off[k]) { const auto& d = z.dials[dial++]; s[size_t(d.span)][d.which] = d.on*std::min(1., 4.*most); } }
+        for (size_t k = 0; k < z.cares.size(); k++) span("whole_set")[z.cares[k]] = cared[k]*std::pow(10., said[l+1+k]);
+        relevant[size_t(std::max(drives, 0))] += 1.; thoughts++;
+    }
     // school.py: every head answers, and the one the judge finds most relevant drives
     void think() {
         z.notice.run(t_notice.data(), 0);
@@ -109,8 +132,9 @@ struct Body {
                 double *sway = span("sway"), *known = span("known"), *stiff = span("stiffness"); const size_t n = size("sway"); if (heard < 1.) laws.assign(sway, sway+n);
                 z.speak.run(t_speak.data(), 0);
                 if (heard < 1.) for (size_t j = 0; j < n; j++) { const double both = (1-heard)*laws[j]+heard*sway[j]; known[j] += (both-sway[j])*stiff[j]; sway[j] = both; } }
-            c.run(tables[i].data(), 0); }
-        if (++ticks % z.every == 0) think();
+            c.run(tables[i].data(), 0);
+            if (steers && c.name == "solves") { double *effort = span("effort"), *known = span("known"), *peak = span("peak"); for (size_t j = 0; j < own.size(); j++) { const double was = effort[j]; effort[j] = strong[j]*was+own[j]*peak[j]; known[j] += effort[j]-was; } } }
+        if (++ticks % z.every == 0) { if (steers) steer(); else think(); }
     }
     bool sound() const { const double* q = s[size_t(z.span.at("q"))]; for (size_t i = 0; i < size("q"); i++) if (!std::isfinite(q[i])) return false; return true; }
 };
@@ -193,7 +217,7 @@ inline Ran attempt(Body& b, const double* brain, Trouble by, const Row* lies = n
     for (int i = 0; i < STILL+after; i++) {
         if (i == STILL) { d.begin(); high = b.being[1]; if (lies) b.lie(*lies); else b.shove(push*std::sin(by.angle), push*std::cos(by.angle)); b.unhurt(); was = b.sense[16]; }
         b.tick();
-        if (!b.sound()) { Ran r{}; r.damage = 1e6; r.relevant.assign(size_t(b.z.skills), 1./b.z.skills); std::fill_n(r.lack, WANTS_, 1.); r.went_down = true; return r; }
+        if (!b.sound()) { Ran r{}; r.damage = 1e6; r.relevant.assign(size_t(b.z.skills), 1./b.z.skills); std::fill_n(r.lack, WANTS_, 1.); r.lack[PAIN] = 20.; r.went_down = true; return r; }
         if (i >= STILL) { const bool on = b.being[4] >= .85 && b.being[1] > .7*high; stood += on; went |= b.being[4] < .5 || b.being[1] < .5*high; far = b.sense[16]-was; d.look();
             if (i-STILL >= third) { late += on; risen += std::clamp(b.being[1]/high, 0., 1.)*.5*(1.+b.being[4]); } } }
     Ran out{}; out.up = stood/after; out.damage = b.pain(); out.gained = far/b.a.tall; out.relevant = b.relevant; for (double& x : out.relevant) x /= double(std::max(1L, b.thoughts));
@@ -201,10 +225,10 @@ inline Ran attempt(Body& b, const double* brain, Trouble by, const Row* lies = n
     for (int k = 0; k < 4; k++) out.kinds[k] = d.kinds[k]/after; for (int w = 0; w < WANTS_; w++) out.lack[w] = d.mean(w); return out;
 }
 inline Drop dropped(Body& b, const Row& first, int k) {
-    Row limp = first; for (auto& p : b.z.params) if (p.name == "P" || p.name == "Q") std::fill_n(&limp[p.at], p.size, 0.);
-    Drop d; const Ran r = attempt(b, limp.data(), fall(k)); d.pain = std::max(r.lack[PAIN], 1e-3); d.down = b.being[4] < .5 && b.sound(); d.lies = b.pose(); return d; }
+    const bool steered = b.steers; b.steers = false; Row limp = first; for (auto& p : b.z.params) if (p.name == "P" || p.name == "Q") std::fill_n(&limp[p.at], p.size, 0.);
+    Drop d; const Ran r = attempt(b, limp.data(), fall(k)); d.pain = std::max(r.lack[PAIN], 1e-3); d.down = b.being[4] < .5 && b.sound(); d.lies = b.pose(); b.steers = steered; return d; }
 // How much it hurt beside a body that just drops (1 is as much), and what a try at each skill was worth.
-inline double ache(const Ran& r, double drop) { return std::min(r.lack[PAIN]/drop, 5.); }
+inline double ache(const Ran& r, double drop) { return std::min(r.lack[PAIN]/drop, 20.); }
 inline double wants(const Ran& r, std::initializer_list<int> which) { double w = 0.; for (int k : which) w += COUNTS[k]*r.lack[k]; return w; }
 inline double merit(Stage s, const Ran& r, double drop, double ground = GROUND) {
     if (s == FALL) return -ache(r, drop)-.2*wants(r, {EARS, HORIZON, PLACE, TORQUE, STEP});              // a hard shove tips anybody: here it is the pain that counts

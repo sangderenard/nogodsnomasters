@@ -1,7 +1,7 @@
 // The creature trainer's window: SDL3 and OpenGL as studio_shell.cpp opens them, the real meshes drawn with creature/window.py's shaders,
 // seen from the side with no perspective. The shell only shows: bodies run on their own threads, and the trainer on others.
 //
-//   trainer_shell [--hands=N] [--brain=file] [--still]           1-4 one animal, 0 all, Space start the runs again, T training on or off, Esc quit
+//   trainer_shell [--steer] [--hands=N] [--brain=file] [--still]           1-4 one animal, 0 all, Space start the runs again, T training on or off, Esc quit
 #include "trainer.h"
 #include "shaders.h"
 #include "stb_easy_font.h"
@@ -19,7 +19,7 @@ extern "C" void turing_validation_error(long long code) { std::fprintf(stderr, "
 GL_CALLS(GL_NAME)
 
 // What a body shown in the window does next: the lesson its animal is at, by the network as it is now.
-struct Plan { Row brain; int lesson = 0; Stage stage = FALL; Trouble by{}; const Row* lies = nullptr; };
+struct Plan { Row brain; bool steers = false; int lesson = 0; Stage stage = FALL; Trouble by{}; const Row* lies = nullptr; };
 // One body at its lesson in real time, and the pose it was last in.
 struct Runner {
     struct Pose { std::vector<float> rig; double along = 0., gone = 0., up = 1., time = 0.; int lesson = 0, stage = 0; double shove = 0., lack[WANTS_]{}; };
@@ -28,7 +28,7 @@ struct Runner {
     ~Runner() { stop = true; self.join(); }
     void run() {
         Body b(z, a); b.steps = true; Desires d(b); Plan now_; int run = 0; double was = 0., felt[WANTS_]{};
-        auto begin = [&] { now_ = ask(run++); b.stand(); b.drives = HEAD[now_.stage]; b.learn(now_.brain.data()); was = b.sense[16]; std::fill_n(felt, WANTS_, 0.); };
+        auto begin = [&] { now_ = ask(run++); b.steers = now_.steers; b.stand(); b.drives = HEAD[now_.stage]; b.learn(now_.brain.data()); was = b.sense[16]; std::fill_n(felt, WANTS_, 0.); };
         begin(); auto last = std::chrono::steady_clock::now(); double owed = 0.;
         while (!stop) {
             auto now = std::chrono::steady_clock::now(); owed = std::min(owed+std::chrono::duration<double>(now-last).count(), .1); last = now;
@@ -75,7 +75,7 @@ static std::string say(const char* f, auto... x) { char b[300]; std::snprintf(b,
 
 int main(int argc, char** argv) {
     std::string folder = SDL_GetBasePath() ? SDL_GetBasePath() : "./", shot; double shot_at = 0.; Trainer::Setting set; set.hands = std::max(2, int(std::thread::hardware_concurrency())*2/3); set.file = folder+"brains/stages.bin"; bool still = false;
-    for (int i = 1; i < argc; i++) { std::string a = argv[i]; if (a.starts_with("--hands=")) set.hands = std::max(1, std::atoi(a.c_str()+8)); if (a.starts_with("--brain=")) set.file = a.substr(8); if (a == "--still") still = true; if (a.starts_with("--shot=")) { shot = a.substr(a.find(',')+1); shot_at = std::atof(a.c_str()+7); } }
+    for (int i = 1; i < argc; i++) { std::string a = argv[i]; if (a.starts_with("--hands=")) set.hands = std::max(1, std::atoi(a.c_str()+8)); if (a.starts_with("--brain=")) set.file = a.substr(8); if (a == "--still") still = true; if (a == "--steer") { set.steers = true; set.nudge = .4; set.step = .25; if (set.file.ends_with("stages.bin")) set.file = folder+"brains/steering.bin"; } if (a.starts_with("--shot=")) { shot = a.substr(a.find(',')+1); shot_at = std::atof(a.c_str()+7); } }
     std::error_code e; std::filesystem::create_directories(std::filesystem::path(set.file).parent_path(), e);
     Zoo z(folder); const size_t n = z.animals.size();
     if (!SDL_Init(SDL_INIT_VIDEO)) { std::fprintf(stderr, "%s\n", SDL_GetError()); return 1; }
@@ -87,7 +87,7 @@ int main(int argc, char** argv) {
     Painter paint(z); auto trainer = std::make_unique<Trainer>(z, set); trainer->rest = still; trainer->begin();
     std::vector<std::unique_ptr<Runner>> now, first;
     for (size_t i = 0; i < n; i++) { const Animal& a = z.animals[i];
-        auto plan = [&, i](int run, bool taught) { Plan p; std::lock_guard l(trainer->lock); p.brain = taught ? z.first : trainer->brain; p.lesson = trainer->steps; p.stage = Stage(trainer->open[i]); if (!trainer->ready) { p.stage = FALL; p.by = fall(run*5 % FALLS); return p; }
+        auto plan = [&, i](int run, bool taught) { Plan p; std::lock_guard l(trainer->lock); p.steers = set.steers; p.brain = taught ? trainer->start : trainer->brain; p.lesson = trainer->steps; p.stage = Stage(trainer->open[i]); if (!trainer->ready) { p.stage = FALL; p.by = fall(run*5 % FALLS); return p; }
             const auto& k = trainer->falls[i]; const int one = k[size_t(run*5) % k.size()]; p.by = fall(one); if (p.stage == RISE) p.lies = &trainer->drops[i][size_t(one)].lies; if (p.stage == WALK) p.by = {SHOVE[0]+(SHOVE[1]-SHOVE[0])*double(run*3 % 5)/4., 0.}; return p; };
         now.push_back(std::make_unique<Runner>(z, a, [plan](int run) { return plan(run, false); })); first.push_back(std::make_unique<Runner>(z, a, [plan](int run) { return plan(run, true); })); }
     std::vector<double> eye(n, 0.); int one = -1; bool on = true; const Uint64 began = SDL_GetTicks(); Uint64 last = began; size_t was_tries = 0; double speed = 0.; Uint64 counted = began;
@@ -131,7 +131,7 @@ int main(int argc, char** argv) {
         glColor3f(.03f, .08f, .09f); glRectf(0, 0, float(w), bar); for (size_t k = 1; k < lanes; k++) { glColor3f(.03f, .08f, .09f); glRectf(0, bar+float(k)*tall-1.5f*u, float(w), bar+float(k)*tall+1.5f*u); }
         for (auto& l : labels) words(l.text, l.x, l.y, l.size, l.r, l.g, l.b);
         words(say("First fall without getting hurt, then get up, then walk.  Round %d   %s", steps, !trainer->ready ? "measuring limp falls first" : trainer->rest ? "training is off" : say("%.1f tries a second", speed).c_str()), 18*u, 9*u, 1.5f*u, .92f, .95f, .93f);
-        words("Dark one behind: as the balance solver taught it, before any of this.   1-4 one animal   0 all   Space run again   T training on/off   Esc quit", 18*u, 29*u, 1.1f*u, .55f, .70f, .69f);
+        words(std::string("Dark one behind: ")+(set.steers ? "the balance solver as it is written." : "as the balance solver taught it, before any of this.")+"   1-4 one animal   0 all   Space run again   T training on/off   Esc quit", 18*u, 29*u, 1.1f*u, .55f, .70f, .69f);
         if (!shot.empty() && double(t-began)/1000. > shot_at) { std::vector<unsigned char> px(size_t(w*h*3)); glPixelStorei(GL_PACK_ALIGNMENT, 1); glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, px.data()); std::ofstream f(shot, std::ios::binary); f << "P6\n" << w << " " << h << "\n255\n"; for (int y = h-1; y >= 0; y--) f.write(reinterpret_cast<char*>(&px[size_t(y*w*3)]), w*3); std::printf("%s, %.1f frames a second now\n", glGetString(GL_RENDERER), dt > 0 ? 1/dt : 0.); on = false; }
         SDL_GL_SwapWindow(window);
     }

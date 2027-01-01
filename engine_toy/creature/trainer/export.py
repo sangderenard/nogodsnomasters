@@ -12,6 +12,7 @@ import src.transmogrifier.ssa                                                   
 import numpy as np
 from creature import hair, live, window, anybody, nerves, classroom, school, mindful, whole, record
 from src.compiler.llvm_training_runtime import compile_native_graph_forward
+sys.path.insert(0, str(HERE)); import steer
 NAMES = ["Dog", "Hen", "Horse", "Cat"]
 FILES = {f.stem.replace("-", " ").capitalize(): f for _, g, f in window.stock() if g in (0, 1)}
 
@@ -24,6 +25,11 @@ def chip():
     return classroom.Pupil._ahead
 
 
+def steering():
+    net = steer.network(); out, b = net.trace("creature_steer")
+    return compile_native_graph_forward(out, bindings=b, source=net.source, name="creature_steer", directory=OUT/"native")
+
+
 def taught():
     """What the network knew once it had learned to copy the balance solver, and the measure its senses are in."""
     base, scale = classroom.general(); kept = np.load(HERE/"solver-taught.npz")
@@ -32,11 +38,11 @@ def taught():
 
 w, scale = taught(); weights = {**w, **scale}
 bodies = [anybody.load(FILES[n]) for n in NAMES]; herd = live.Herd(bodies); e = herd.extents
-school_chip, settle = chip().native, herd[0].calm.made
+school_chip, steer_chip, settle = chip().native, steering(), herd[0].calm.made
 for f in LAW.glob("*.ll"): f.unlink()
 pieces = {f"creature_{k}": a.llvm_ir for k, (_, a) in herd.kernels.items()}
 swing = herd[0].swing.made
-for a in (settle.artifact, school_chip.artifact, swing.artifact):
+for a in (settle.artifact, school_chip.artifact, swing.artifact, steer_chip.artifact):
     pieces |= {a.name: a.llvm_ir, **dict(a.linked_llvm)}
 for name, text in pieces.items():
     text = re.sub(r"^target triple.*$", "", text, flags=re.M)
@@ -59,6 +65,8 @@ lines.append(f"fed {len([n for n in inputs if n in fed])} "+" ".join(f"{n} {orde
 asked = chipped(school_chip, None); params = [n for n in asked if n in w]
 lines.append(f"weights {len(params)} "+" ".join(f"{n} {w[n].size} {put(w[n])}" for n in params))
 swung = chipped(swing, None)
+steered = chipped(steer_chip, None); own = steer.fresh()
+lines.append(f"steering {len(steer.LAWS)} "+" ".join(f"{k} {v}" for k, v in steer.LAWS.items())+f" {len(steer.DIALS)} "+" ".join(f"{a} {i} {v}" for a, i, v in steer.DIALS)+f" {len(steer.CARES)} "+" ".join(str(whole.AT[k]) for k in steer.CARES)+f" {len(own)} "+" ".join(f"{n} {v.size} {put(v)}" for n, v in own.items()))
 lines.append(f"facts {nerves.NODES} {nerves.ASKED} {len(school.SKILLS)} {school.WIDE} {classroom.EFFORT} {record.EVERY}")
 lines.append(f"animals {len(NAMES)}")
 reference = {}
@@ -76,6 +84,12 @@ for name, body, one in zip(NAMES, bodies, herd):
             one.tick(); rows.append([s["being"][4], s["sense"][16], s["sense"][18], s["hurt_sum"].sum(), np.abs(s["sway"]).sum()])
         reference[name] = np.array(rows); one.mind = None
         for n, v in start.items(): s[n][:] = v
+        rows = []                                                       # and the solver's own, with no network
+        for i in range(768):
+            if i == 48: one.pain.clear(); one.shove(0., .2*one.tall**.5)
+            one.tick(); rows.append([s["being"][4], s["sense"][16], s["sense"][18], s["hurt_sum"].sum(), np.abs(s["effort"]).sum()])
+        reference[name+", solver"] = np.array(rows)
+        for n, v in start.items(): s[n][:] = v
     mindful.lay(one, weights); whole.put(s, on=0., swing=1.)
     asks = school.asks([name], parents, np.zeros((1, nerves.NODES, nerves.FEATURES)))
     x = window.Standing(name, 0, one); sk = body.skeleton; rest = np.array([b[2] for b in body.rig.bones], float)
@@ -84,9 +98,10 @@ for name, body, one in zip(NAMES, bodies, herd):
     lines.append("settle "+" ".join(f"{n} {put(one.calm.k[n])}" for n in inputs if n not in fed))
     lines.append("school "+" ".join(f"{n} {put(asks[n])}" for n in asked if n not in w and n != "x"))
     lines.append("swing "+" ".join(f"{n} {put(np.asarray(one.swing.k[n], float))}" for n in swung))
+    lines.append("steer "+" ".join(f"{n} {put(v)}" for n, v in steer.given(asks, w).items() if n in steered))
     print(name, "dt", one.dt, "tall", one.tall, "vertices", len(x.vertices), "bones", len(one.last), flush=True)
 np.concatenate(blob).tofile(OUT/"creatures.bin"); (OUT/"creatures.txt").write_text("\n".join(lines)+"\n")
-NEAR = [settle.artifact.name, school_chip.artifact.name, swing.artifact.name]
+NEAR = [settle.artifact.name, school_chip.artifact.name, swing.artifact.name, steer_chip.artifact.name]
 fns = sorted({k.split(":")[0] for k in calls})
 (OUT/"law.h").write_text("// made by export.py: what Turing compiled\n#pragma once\nextern \"C\" {\n"+"".join(f"void {f}(void**, long long);\n" for f in [*("creature_"+k for k in fns), *NEAR])
     +"}\nusing Law = void (*)(void**, long long);\nstruct Named { const char* name; Law run; };\nstatic const Named LAWS[] = {"+", ".join(f'{{"{k}", creature_{k}}}' for k in fns)+"".join(f', {{"{n}", {n}}}' for n in NEAR)+"};\n")

@@ -35,6 +35,35 @@ counterweight and steps.
 Learning is `classroom.py`'s: mirrored pairs of nudged networks, the better pulling the network its way; here 24 pairs a round, moving all
 of the network but the judge (`V`, `R`) and what a branch of the family tree adds (`C`).
 
+## Who drives
+
+Two ways, chosen when it starts:
+
+- **Steering the solver** (`trainer_shell --steer`, `train ... steer`; `steer.py`). The balance solver (`whole.py`) drives, and two small layers
+  with bias and tanh, over the school's own brain as taught, say at every joint how strong each law is there (balance, settle, slack,
+  brace, yields, crouch, and how readily the resting pose is let go), a little effort of its own (`Body::PUSH` of the joint's peak), and, once for the body,
+  how much the solver cares for its weight, height, chest, head and pose. Every skill has layers of its own, 1005 numbers. They start at
+  nothing, which is the solver exactly as it is written (`compare.py` holds it to that). Laws that are off as a creature stands stay off until
+  a joint asks for them.
+- **The network alone.** It says every joint's effort itself, in place of the solver, which it began by copying.
+
+The README of `creature` says of the strengths that no network puts them out. Here one does, by the owner's decision of 2027-01-01.
+
+A tick costs about two and a half times as much when the solver drives: the settling chip has to run.
+
+Pain of a fall beside a body that just drops (1), 2027-01-01, `versus.exe`: over the lesson's throws / over 8 throws no lesson has.
+
+| | Dog | Hen | Horse | Cat |
+|---|---|---|---|---|
+| solver as written | 4.90 / 5.18 | 6.02 / 4.88 | 4.78 / 5.86 | 5.20 / 5.43 |
+| network as taught | 1.10 / 1.24 | 1.10 / 1.06 | 1.05 / 1.02 | 1.19 / 1.16 |
+| network, 335 rounds | .91 / 1.03 | 1.11 / .90 | .76 / 1.02 | .87 / .95 |
+| steering, 35 rounds (the last 10 at step .08) | .80 / .76 | .93 / .81 | .63 / .79 | .64 / .68 |
+
+What steering learned for falling is to turn the balance law off altogether (to 0), yield and brace, and use most of its own effort. So in a
+fall the solver's cares say nothing; they matter only to a skill that keeps some balance. Nobody has reached the pass mark of .5, and steering
+has not been tried at getting up or walking.
+
 ## Running it
 
 It needs `classroom.py` and `school.py` (branch `claude/cave-school` until that lands) and a Turing that compiles every creature kernel
@@ -42,13 +71,14 @@ It needs `classroom.py` and `school.py` (branch `claude/cave-school` until that 
 `creature` from) say where those are; `WORKSPACE` is the folder `nodus/` and `spectral-analyzer/` are in.
 
     python export.py all        # kernels, animals, meshes and weights into build/; hours with an empty CREATURE_NATIVE_CACHE
-    sh build.sh                 # the window, train.exe and check.exe
+    sh build.sh                 # the window, train.exe, check.exe and versus.exe
     cd build && ./check.exe     # no thrown body ends below the floor
-    python compare.py           # the native loop beside the same try in Python
-    build/trainer_shell.exe     # 1-4 one animal, 0 all, Space run again, T training on or off, Esc quit
+    python compare.py           # the native loop beside the same try in Python, for the network and for the solver
+    cd build && ./versus.exe brains/steering.bin brains/stages.bin     # who falls best, every brain thrown the same ways
+    build/trainer_shell.exe     # --steer for the steering layer. 1-4 one animal, 0 all, Space run again, T training on or off, Esc quit
 
-What is learned is kept in `build/brains/stages.bin`, every 5 rounds. The dark animal behind each is the network before any of this:
-`solver-taught.npz`, which learned to copy the balance solver from 4000 steps of its work.
+What is learned is kept in `build/brains/` every 5 rounds, in `steering.bin` or `stages.bin`. The dark animal behind each is the solver as it
+is written, or the network before any of this: `solver-taught.npz`, which learned to copy the balance solver from 4000 steps of its work.
 
 ## Not done
 
