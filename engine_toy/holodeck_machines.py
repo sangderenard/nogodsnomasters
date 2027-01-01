@@ -249,6 +249,10 @@ UNITS = (
         (Knob("charge_a", "CHARGE A", avatar_battery.CHARGE_A, 0.0, avatar_battery.CHARGE_MOST, 1.0), Gauge("charge_pct", "PACK %", "green"), Gauge("mains_a", "AMPS", "red"))),
 )
 #: The board the second body wears (avatar_pack): it watches the battery on its back and the cord in its head. It is not in the rack.
+#: These take one to ten milliseconds each of the main tick's sixteen, so they are worked beside it: once a tick, each on a thread
+#: of its own. What they send is heard a tick later, as what any machine sends is.
+BESIDE = (GAME, PLACE, FLOOR, SCREENS, PACK)
+
 PACKED = Unit(PACK, "AVATAR PACK", "THE BATTERY AND THE CORD", 0, 0.0, (
     In(("seat", "supply_a", "carried"), copper=True), Volts("charger_v"),
     Law("avatar_cord", {f"{n}_next": n for n in ("points", "speeds", "plugged")}),
@@ -978,7 +982,7 @@ def program_file(unit, site, products, folder):
     given = {n for row in rows if row.startswith("out ") for n in row.split()[1:]}
     if shown := [n for n in dict.fromkeys(field for name, field, *_ in SHOWN if name == unit.name) if n not in given]:
         rows.append(" ".join(("out", *shown)))
-    numbers, lines = [], ["thread"] * unit.own_thread + ["passive"] * unit.passive
+    numbers, lines = [], ["thread"] * (unit.own_thread or unit.name in BESIDE) + ["passive"] * unit.passive
     if any(isinstance(s, If) and s.field.endswith("_came") for s in steps(unit.program)):
         fields |= {s.field: 1 for s in steps(unit.program) if isinstance(s, If)}
     for name, count in fields.items():

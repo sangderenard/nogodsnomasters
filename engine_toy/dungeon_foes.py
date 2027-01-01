@@ -16,9 +16,8 @@ from struct import pack, unpack
 
 import numpy as np
 
-import map_machine
-from dungeon import DAIS
-from map_machine import CELL, GUESTS, RING, ROUND, SLICE, TILE, WIDTH
+# The map machine's numbers and a dais's height (map_machine.py, dungeon.py), said again: a chip's program runs alone, from the level's package.
+CELL, TILE, ROUND, RING, SLICE, WIDTH, GUESTS, DAIS = 8, 0.5, 3, 8, 512, 13, 7, 0.18
 
 FOES, NUMBERS = GUESTS - 1, 12              # creatures; numbers each: x, z, which way (2), speed, health, moment, kind, hurt, rest, there, wanted
 SPAN = (2 * ROUND + 1) * CELL      # tiles a side of the map that is kept
@@ -338,8 +337,9 @@ def arena(lots, place, eye, served, shot, elapsed, bite, downed, crowd, height, 
 
 
 def tell(sprite, aim, reach, served, elapsed, turn, glow):
-    """A message for who draws the place: the trace of a shot as soon as it is fired and nothing in its place when it has faded, else the
-    creature whose turn it is, which the sprite law has just drawn. -> the message and whose turn is next."""
+    """A message for who draws the place: the trace of a shot as soon as it is fired, else the creature whose turn it is, which the
+    sprite law has just drawn. After the last creature it is the trace's turn, and nothing is there once it has faded; so a message
+    that is not drawn is made good a round later. -> the message and whose turn is next."""
     source = unpack("d", served[:8])[0]
     head = lambda k: pack("3d", k, TRACE + 1, source)          # noqa: E731
     fired, x, y, z, u, v, w = unpack("7d", aim)
@@ -364,14 +364,20 @@ def tell(sprite, aim, reach, served, elapsed, turn, glow):
                 out[k, 9:] = 1.0, 0.5, 0.2, 1.0
                 k += 1
         return head(TRACE) + out[0, 3:].tobytes() + out[1:].tobytes(), turn, GLOW
-    if 0.0 < glow <= elapsed:
+    left, after = max(glow - elapsed, 0.0), float((int(turn) + 1) % (FOES + 1))
+    if glow > 0.0 and left == 0.0:
         return head(TRACE) + bytes(((SLICE + 1) * WIDTH - 3) * 8), turn, 0.0
-    return head(RING * RING + int(turn)) + bytes(sprite[24:]), float((int(turn) + 1) % FOES), max(glow - elapsed, 0.0)
+    if int(turn) == FOES:
+        if left == 0.0:
+            return head(TRACE) + bytes(((SLICE + 1) * WIDTH - 3) * 8), after, 0.0
+        after = 1.0 % FOES                                    # it still glows: the first creature instead
+        turn = 0.0
+    return head(RING * RING + int(turn)) + bytes(sprite[24:]), after, left
 
 
 def pick(foes, height, corner, turn):
-    """The creature whose turn it is to be drawn, and the ground under it."""
-    n = int(turn) * NUMBERS * 8
+    """The creature whose turn it is to be drawn, and the ground under it; the first one when it is the trace's turn."""
+    n = int(turn) % FOES * NUMBERS * 8
     foe = bytes(foes[n:n + NUMBERS * 8])
     x, z = unpack("2d", foe[:16])
     cx, cz = unpack("2d", corner)

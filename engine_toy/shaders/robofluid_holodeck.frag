@@ -202,7 +202,7 @@ void main() {
         // Floor metric stretch sheen + treadmill belt micro-glint
         if (surfId == 0) {
             float stretchEx = clamp(fl.g - 1.06, 0.0, 0.9);
-            rgb += 0.22 * stretchEx * vec3(0.75, 0.88, 0.96);
+            rgb *= 1.0 + 0.42 * stretchEx * vec3(0.82, 0.95, 1.05);      // as strong as what it lies on is bright, or a dark place's walls stand on pale ones
             float bSpd = length(uBeltVel);
             if (bSpd > 0.05) {
                 vec2 bDir = uBeltVel / bSpd;

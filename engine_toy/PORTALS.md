@@ -30,6 +30,10 @@ Nodus has each part of this. Nothing here may be a second transport.
 3. **Its connections are packed as a kit's are.** A kit carried whole (`nodus_headless_plant_canvas_kit`) takes a table with its
    state and gives every cable at it a root: a link of its own, offered over the hub. Handed over, the table runs in the other
    instance, and its cables run back. So the pilot in the holodeck goes on driving the avatar, and sees through its eyes.
+   **Two sorts of cable leave it, and a door must tell them apart.** Those to its *pilot* run back, as a kit's do. Those to its *place*
+   must not: they would go on moving the body in the level it has left. For the avatar the place's are three, all to the walker: its
+   orders, their receipts, and what it observes. At the door these leave the first walker's seat and are joined to the same three of
+   the seat it is given in the other level. So a level that takes travellers offers those three of each free seat over its link.
 4. **It has a seat there.** The other level's map gives it one of its free seats at the door's far end, as it gives one to a guest.
    Its body's meshes must be in that level's scene, so a level with a door has the travellers' bodies in it from when it is laid.
 5. **It comes home.** Walking back through is the same with `hand = 0`. If the link is lost, the kit comes home by itself, and the

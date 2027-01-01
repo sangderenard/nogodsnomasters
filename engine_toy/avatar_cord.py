@@ -29,10 +29,12 @@ BODY = 0.25                        # m: how near the body's middle it may come, 
 KB = SPEC["ei"] / REST ** 3
 MASS = SPEC["kg_per_m"] * REST
 
+DRAWN = 0.004, 0.03                 # drawn out by this much of its length it begins to stop the body, and stops it
+LEAD = 10                          # the cable's way at the head is from this node
 TAUT, SLACK = 0.96, 0.88            # of its length: where the cord stops the body, and where it begins to
 
 SOURCE = f"""
-def avatar_cord_row(points, speeds, seat, plugged, socket_press, supply_a, charger_v, harness, harness_out, low_x, high_x, low_z, high_z, high_y, elapsed, ends, up, east, north,
+def avatar_cord_row(points, speeds, seat, plugged, socket_press, supply_a, charger_v, harness, harness_out, low_x, high_x, low_z, high_z, high_y, open_y, elapsed, ends, lead, links_mean, up, east, north,
                     flat, one, all_boxes, even, odd, slots,
                     link, link_t, bend, bend_t):
     h = elapsed.clamp(min=1e-4, max=0.018) / {float(STEPS)!r}
@@ -46,6 +48,9 @@ def avatar_cord_row(points, speeds, seat, plugged, socket_press, supply_a, charg
     first = ends[:, 0:1] * held
     second = ends[:, 1:2] * held
     free = 1.0 - first - second - ends[:, 2:3] - ends[:, 3:4]
+    # a room is solid to its ceiling, but only to its floor while the body itself is in it
+    within = ((seat[:, 0:1] - low_x).minimum(high_x - seat[:, 0:1]).minimum((seat[:, 2:3] - low_z).minimum(high_z - seat[:, 2:3])) * 1e9).clamp(min=0.0, max=1.0)
+    top_y = high_y - (high_y - open_y) * within
     clamp = first @ socket + second @ (socket + out * {REST!r}) + ends[:, 3:4] @ harness + ends[:, 2:3] @ (harness + harness_out * {REST!r})
     mobility = (link.abs() @ free).clamp(min=1e-12)
     x = points * free + clamp
@@ -70,7 +75,7 @@ def avatar_cord_row(points, speeds, seat, plugged, socket_press, supply_a, charg
         east_in = high_x - y[:, 0:1]
         south = y[:, 2:3] - low_z
         north_in = high_z - y[:, 2:3]
-        over = high_y - y[:, 1:2]
+        over = top_y - y[:, 1:2]
         side_x = west.minimum(east_in)
         side_z = south.minimum(north_in)
         side = side_x.minimum(side_z)
@@ -89,8 +94,13 @@ def avatar_cord_row(points, speeds, seat, plugged, socket_press, supply_a, charg
         lies = (sunk * 1e9).clamp(min=0.0, max=1.0)
         slide = ((v * flat * v) @ one + 1e-12).sqrt()
         v = v * (1.0 - lies @ flat * ({SPEC["mu"] * cable_bake.GRAVITY!r} * h / slide).clamp(min=0.0, max=1.0))
-    # how taut it is, and which way along the floor it then lets the body go no farther
-    taut = held * ((far - {SLACK * LENGTH!r}) / {(TAUT - SLACK) * LENGTH!r}).clamp(min=0.0, max=1.0)
+    # how taut it is, by the way across or by how far it is drawn out round what it lies against, and which way along the floor it
+    # then lets the body go no farther: away from where the cable near its head comes from
+    d = link @ x
+    drawn_out = links_mean @ ((d * d) @ one + 1e-30).sqrt() / {REST!r} - 1.0
+    straight = ((far - {SLACK * LENGTH!r}) / {(TAUT - SLACK) * LENGTH!r}).clamp(min=0.0, max=1.0)
+    taut = held * straight.maximum(((drawn_out - {DRAWN[0]!r}) / {DRAWN[1] - DRAWN[0]!r}).clamp(min=0.0, max=1.0))
+    reach = socket - lead @ x
     along = reach * flat / ((reach * flat * reach) @ one + 1e-12).sqrt()
     live = held * ((charger_v - 90.0) * 1e9).clamp(min=0.0, max=1.0)
     feed = (held * slots[0:1, :] + supply_a * live * slots[1:2, :] + taut * slots[2:3, :]
@@ -158,23 +168,28 @@ def constants():
     ends = np.zeros((NODES, 4))
     ends[0, 0] = ends[1, 1] = ends[-2, 2] = ends[-1, 3] = 1.0
     even = (n % 2 == 0).astype(float)[:, None]
-    return {"ends": ends, "up": [[0.0, 1.0, 0.0]], "east": [[1.0, 0.0, 0.0]], "north": [[0.0, 0.0, 1.0]], "flat": [[1.0, 0.0, 1.0]],
+    lead = np.zeros((1, NODES))
+    lead[0, LEAD] = 1.0
+    return {"ends": ends, "lead": lead, "links_mean": np.full((1, LINKS), 1.0 / LINKS), "up": [[0.0, 1.0, 0.0]], "east": [[1.0, 0.0, 0.0]], "north": [[0.0, 0.0, 1.0]], "flat": [[1.0, 0.0, 1.0]],
             "one": np.ones((3, 1)), "all_boxes": np.ones((BOXES, 1)), "even": even, "odd": 1.0 - even, "slots": np.eye(5), "link": link, "link_t": link.T, "bend": bend, "bend_t": bend.T}
 
 
 def box_constants(boxes):
-    """The law's columns from low and high corners; what is left of them stands nowhere near."""
+    """The law's columns from low and high corners, and for a room how high it still is while the body is in it; what is left of
+    them stands nowhere near."""
     if len(boxes) > BOXES:
         raise ValueError(f"The cord lies round {BOXES} things, not {len(boxes)}")
     low, high = np.full((BOXES, 3), 900.0), np.full((BOXES, 3), 901.0)
-    for k, (a, b) in enumerate(boxes):
+    opened = high[:, 1].copy()
+    for k, (a, b, *floor) in enumerate(boxes):
         low[k], high[k] = np.asarray(a, float) - SPEC["radius"], np.asarray(b, float) + SPEC["radius"]
-    return {"low_x": low[:, 0], "high_x": high[:, 0], "low_z": low[:, 2], "high_z": high[:, 2], "high_y": high[:, 1]}
+        opened[k] = floor[0] + SPEC["radius"] if floor else high[k, 1]
+    return {"low_x": low[:, 0], "high_x": high[:, 0], "low_z": low[:, 2], "high_z": high[:, 2], "high_y": high[:, 1], "open_y": opened}
 
 
 SHAPE, V3, ONE = (NODES, 3), (1, 3), (1, 1)
 LAWS = {"avatar_cord": (SOURCE, {"points": SHAPE, "speeds": SHAPE, "seat": (1, 6), "plugged": ONE, "socket_press": ONE, "supply_a": ONE, "charger_v": ONE, "harness": V3, "harness_out": V3,
-                                 **{n: (1, BOXES) for n in ("low_x", "high_x", "low_z", "high_z", "high_y")}, "elapsed": ONE, **{n: np.shape(v) for n, v in constants().items()}},
+                                 **{n: (1, BOXES) for n in ("low_x", "high_x", "low_z", "high_z", "high_y", "open_y")}, "elapsed": ONE, **{n: np.shape(v) for n, v in constants().items()}},
                         {"points_next": SHAPE, "speeds_next": SHAPE, "plugged_next": ONE, "feed": (1, 5)}),
         "avatar_jacket": (JACKET_SOURCE, {"points": SHAPE, "harness": V3, **{n: np.shape(v) for n, v in jacket_constants().items()}}, {"mesh": (VERTICES, 6)})}
 

@@ -40,6 +40,11 @@ def plant_pose(plant, segment, body):
     return PLANT_POSE + 2 * (plant * len(CLOVER) + segment) + (body == "leaf")
 
 
+#: The renderer's mixer: each of its jobs, its priority (the least goes first), the milliseconds it is given at a time, and the
+#: seconds the player's view must have stood still before its turn.
+RENDER_JOBS = (("live picture", 0, 0, 0), ("player camera", 1, 25, 0), ("studio photographs", 2, 25, 0), ("rack photographs", 3, 100, 5))
+
+
 def plant_records(product):
     agents, _ = layout(len(SPAWNS))
     first = len(SPAWNS)             # the plants are the agents after the hens
@@ -306,6 +311,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     if missing_bindings:
         data["unbound_panel_controls"] = missing_bindings
     records = developer_records + control_records(data["faceplates"])
+    records.extend(f'map_render_job "{name}" {priority} {part} {still}' for name, priority, part, still in RENDER_JOBS)
     records.extend(workshop_collision(graph, workshop))
     if diagnostic_bench_table is not None:
         from card_diagnostic_bench import FABRICATOR, instrument_records, scope_screen
