@@ -456,6 +456,8 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                 records.append(f'inventory_part {json.dumps(carried["part"])} {json.dumps(carried["label"])} {carried["pose"]} 0 '
                                f'{numbers_of("position")} 0 0 0 {carried["radius"]:g} 0 0 ""')
                 records.append(f'inventory_portable {idx} {numbers_of("low", "high")} {json.dumps(carried["kind"])}')
+                if game := carried.get("game_item"):
+                    records.append(f'inventory_game_item {idx} {json.dumps(game["kind"])} {json.dumps(game["mode"])} {int(game["loaded"])}')
                 if wearer := carried.get("worn_by"):
                     records.append(f"inventory_worn {idx} {seats.index(wearer)}")
             gear = next((room.gear(items_at, seats, actor_capacity) for room in rooms if room.players), None)
@@ -626,7 +628,7 @@ def control_records(faceplates, every=False):
     _package_face_controls(faceplates, {}, {},
                            lambda *words: lines.append(" ".join(map(str, words))), lambda text: json.dumps(str(text)))
     installed_controls = ('"creature_view"', '"power"', '"nodus.studio.phong.panel"', '"nodus.studio.video.matrix"',
-                          '"nodus.studio.joystick_reader"', '"nodus.studio.map_console"', '"nodus.studio.geometry.filter"', '"ups"')
+                          '"nodus.studio.joystick_reader"', '"nodus.studio.map_console"', '"nodus.studio.geometry.filter"', '"ups"', '"game"')
     return [line for line in lines if every or any(firmware in line for firmware in installed_controls)]
 
 

@@ -150,9 +150,20 @@ comes up somewhere else you could be reached from. `engine_toy/dungeon_foes.py` 
   poses, and what it paints between those is its own, so they are never quite still.
 - **The laser pistol** hangs inside, beside the remote, and is an item: take it by the grip with E, choose it with the number keys, fire with the left
   mouse button. A shot stops at the first wall or creature. Three fell one. Take it before the interior comes on: the belt holds you away from the
-  wall after that.
+  wall after that. With the remote in somebody's pocket it never runs out.
 - **Being bitten** takes 14 of your 100 a second. At 0 the score starts again, after five seconds of peace. The card's face shows both, and
   has a knob for how many there are.
+
+**Without the remote it is no game.** Whoever starts The Deep with the remote in nobody's pocket is shut in with it, and then it is evil
+(`dungeon_foes.trapped`):
+
+- All six creatures come, a third faster, and they are red. A bite takes 1.6 times as much, and nothing gives it back.
+- The pistol shoots what is in the two cells in its grip, 12 shots each, and then no more. A spare cell lies about now and then, 4 to 10 m
+  off, three at most. Walk over one and it goes in, if there is room for it.
+- A ring round your feet shows what you have: yellow for each shot, red for what is left of you.
+- The room's own lamps go down with you, and under 40 of 100 they beat. At 0 it goes dark. You come to before the menu, still shut in.
+
+The Game Card hears from the inventory who carries what, and tells the Panel Driver how far down the lamps are and the OS when you are out.
 
 ### The remote
 
@@ -401,6 +412,22 @@ nobody's way, and all of them run. `engine_toy/PORTALS.md` says how somebody is 
    yourself out with the second body, unplug it, go in again and walk it past the end of its cord.
 6. Run the inspection and the fabricator.
 7. Take pictures from the running level, and say that is what they are.
+
+## Things a level can ask for
+
+| What | How | Example |
+|---|---|---|
+| Lamps that move with a body | A glowing material (`shine`) on a body with a pose. A picture is lit by its strongest few | The lantern in the labyrinth |
+| Nothing beyond the level, no sun | `bounds` and `sunless` in the `level` class | `hub_level.py` |
+| Things for the inventory that the game's rules know: a pistol, a case, powder | `inventory_game_item` records, from a part's `game_item` | The gun bench in the nexus |
+| A pistol that shoots | `map_projectile_trigger_board` and the trigger board's settings. Its `actor shot launch` goes to whatever works out what a bullet does | `hub_level.HUNT_UNIT` |
+| Water, ladders and ropes | The law `walker_hold` (`hub_rows.py`). It claims the space somebody is in, as the holodeck does, and is the ground there | `labyrinth.hold` |
+
+Three rules that cost a night each:
+
+- A level's host program must be as new as the rows the level was laid with. An old host starts, and draws nothing.
+- A Python chip is one file and runs alone from the level's package. It imports nothing of ours and has no `@dataclass`.
+- Start a level with `--share-samples` and `--share-control`, or the graph page has nothing to show of it and no switch for it.
 
 ## Not done yet
 

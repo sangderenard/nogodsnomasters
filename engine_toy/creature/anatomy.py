@@ -1,86 +1,46 @@
-"""What is inside a creature, what a bullet does on its way through it, and what the animal can still do after.
+"""What is inside a creature: an anatomy laid out from its own skeleton, skin and mass, for `wounds` to put a bullet through.
 
-There are no hit points. A body is laid out from its own skeleton and skin: spine, ribs, skull and limb bones, heart, lungs, liver,
-kidneys, gut, brain, cord and the great vessels, each where its own trunk, neck and head put it, as big as its mass says. A bullet loses
-speed to whatever it passes (`path`), and leaves holes and broken bones there. What follows is plumbing and nerves (`Life`): blood runs out
-of the holes as its pressure drives it, the heart pumps what is left, and the brain lasts as long as it is supplied.
+Spine, ribs, skull and limb bones, heart, lungs, liver, kidneys, gut, brain, cord and the great vessels, each where its own trunk, neck and
+head put it. What a bullet does there, what becomes of the animal, and where the numbers are from: see `wounds`.
 
     inside = lay_out(body)                              # once for a body: shapes at rest, each on a bone
     wound = path(inside, turns, places, muzzle, direction, get_calibre("9mm"))
-    life = Life(inside); life.hurt(wound); life.step(dt); life.awake, life.legs
-
-Where the numbers are from. Looked up: resistance of 10% gelatin, 340 kg/m3 and 560 kPa (Gao and others on rifle bullets in gelatin), which
-stands for flesh; skin gives way at 1.25 A/m + 22 m/s (Sperrazza and Kokinakis, A/m in cm2/g); the heart is .55% of a mammal and its blood 7%;
-the heart pumps 187 M^.81 mL/min at 241 M^-.25 beats (Stahl 1967); with the brain's blood stopped a person is out after 5 to 10 s, 6.4 to 6.9
-on average (Rossen, Kabat and Anderson 1943); a loss of 15% of the blood changes little, from 30 to 40% the pressure falls and the mind
-clouds, and over 40% is fatal untreated (the ATLS classes). NOT looked up, and marked `assumed` below: the other organs' sizes and places,
-bone's strength, how much softer fat, lung and brain are than gelatin, how freely each tissue bleeds, and the pressures.
+    life = wounds.hurt(inside.fresh(), wound.passed, inside.shapes)
 """
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 import numpy as np
 
-# ------------------------------------------------------------------------------------------------ tissues
-#: (half the density times the drag, kg/m3; the strength, Pa; how freely a hole in it bleeds, 1 = an open vessel)
-GELATIN = 340., 560e3
-
-
-def _skin_strength(thickness=.0015, mass=.008, diameter=.00902):
-    """What skin must resist with so that a service pistol's bullet is stopped by it under Sperrazza and Kokinakis's speed."""
-    area = math.pi*diameter**2/4
-    v = 1.25*(area*1e4)/(mass*1e3)+22.
-    return .5*mass*v*v/(area*thickness)
-
-
-TISSUE = {
-    "air": (0., 0., 0.),
-    "skin": (GELATIN[0], _skin_strength(), .001),
-    "fat": (300., 300e3, .001),                         # assumed
-    "muscle": (*GELATIN, .004),                         # its bleeding assumed
-    "gut": (320., 300e3, .006),                         # assumed
-    "lung": (85., 100e3, .05),                          # a quarter as dense: assumed
-    "liver": (*GELATIN, .10), "kidney": (*GELATIN, .25), "heart": (*GELATIN, 1.),
-    "brain": (*(GELATIN[0], 200e3), .10), "cord": (*(GELATIN[0], 200e3), .01),
-    "vessel": (GELATIN[0], 1.0e6, 1.),
-    "bone": (580., 130e6, .003),                         # cortical bone's crushing strength: assumed
-}
-KINDS = tuple(TISSUE)
-TABLE = np.array([TISSUE[k] for k in KINDS])
-#: the part of a body each organ is of its mass. Heart: looked up. The rest: assumed, a person's round numbers
-SHARE = {"heart": .0055, "lung": .016, "liver": .025, "kidney": .0042, "brain": .020}
-DENSITY = {"heart": 1060., "lung": 250., "liver": 1060., "kidney": 1050., "brain": 1040.}
-BLOOD, PRESSURE, BLOOD_KG_M3 = .07, 13300., 1060.       # of the mass; Pa (100 mmHg), assumed the same for all mammals
-
-
-# ------------------------------------------------------------------------------------------------ laying it out
-@dataclass
-class Shapes:
-    """Shapes at rest. A capsule from a to b; an ellipsoid where `round_`: middle a, half-axes as rows of `axes`. The first that holds a point owns it."""
-    name: list
-    kind: np.ndarray            # row of KINDS
-    bone: np.ndarray            # which bone carries it
-    a: np.ndarray
-    b: np.ndarray
-    radius: np.ndarray
-    axes: np.ndarray            # (n, 3, 3): inverse, so that |axes (x-a)| <= 1 is inside
-    round_: np.ndarray
+import wounds
+from wounds import DENSITY, KINDS, PARTS, SHARE
 
 
 @dataclass
 class Inside:
     skeleton: object
     kg: float
-    shapes: Shapes
+    names: list                 # of every shape. The first shape that holds a point owns it
+    shapes: np.ndarray          # wounds.SHAPE numbers a shape; its body is the bone that carries it
+    flesh: np.ndarray           # wounds.FLESH numbers a point
+    spacing: float
     brain_m3: float
-    place: np.ndarray           # points all through the flesh, at rest
-    owner: np.ndarray           # the bone that carries each
-    depth: np.ndarray
-    cell: float
-    spacing: float              # further than this from any of those points is outside
-    fat_to: np.ndarray          # how deep the fat goes at each
+
+    @property
+    def joints(self):
+        return self.skeleton.heads
+
+    def fresh(self, size=1.):
+        """It unhurt, and `size` times as large as it was made."""
+        return wounds.fresh(self.kg*size**3, self.brain_m3*size**3)
+
+    def onto(self, bodies):
+        """(flesh, shapes) for a body posed in fewer pieces than it has bones: which piece carries each bone."""
+        flesh, shapes = self.flesh.copy(), self.shapes.copy()
+        flesh[:, 4], shapes[:, 2] = np.asarray(bodies)[flesh[:, 4].astype(int)], np.asarray(bodies)[shapes[:, 2].astype(int)]
+        return flesh, shapes
 
 
 NAMES = {"pelvis": ("Hips", "Pelvis"), "chest": ("UpperChest", "Ribs"), "neck": ("Neck",), "head": ("Head",),
@@ -204,186 +164,47 @@ def lay_out(body, volume=None, made=None):
     organ("liver", "liver", .50, -.10, -.18, SHARE["liver"]*kg, (.62, 1.05, 1.35))
     m, h, w = girth(.22)
     add("gut", "gut", carrier(.22), spot(.22, -.12), half=(.30*long, .62*h, .74*w), frame=frame)
-    soft = np.argsort(depth)
-    fat_to = np.full(len(at), np.sort(depth)[int(made.fat*len(at))])
-    return Inside(s, kg, Shapes(name, np.array(kind), np.array(bone), np.array(a), np.array(b), np.array(radius), np.array(axes), np.array(round_)),
-                  4*math.pi/3*float(np.prod(half_brain)), at, owner, depth, volume.cell, 1.0*volume.each_m3**(1/3), fat_to)
-
-
-# ------------------------------------------------------------------------------------------------ the bullet's way
-#: how finely a way is looked at (m), and how much a yawed bullet turns when a bone pushes it aside is the impact law's
-STEP = .0025
+    fat = np.sort(depth)[int(made.fat*len(at))]
+    part = [PARTS.index(n) if n in PARTS else 0 for n in name]
+    shapes = np.column_stack([kind, part, bone, np.array(round_, float), radius, a, b, np.array(axes).reshape(-1, 9)]).astype(float)
+    flesh = np.column_stack([at, depth, owner, np.full(len(at), fat)]).astype(float)
+    return Inside(s, kg, name, shapes, flesh, volume.each_m3**(1/3), 4*math.pi/3*float(np.prod(half_brain)))
 
 
 @dataclass
 class Wound:
-    """What one bullet did, in the order it did it."""
-    passed: list                # (name, kind, metres of it, joules left there, hole m2)
+    passed: np.ndarray          # wounds.strike
+    line: np.ndarray
     speeds: np.ndarray
-    went: np.ndarray            # places, one a step
-    stopped: bool
-    depth: float
-    joules: float
-    broken: list
-    cut: list
+    names: list                 # what it went through, in order
+
+    @property
+    def joules(self):
+        return float(self.passed[:, 4].sum())
+
+    @property
+    def metres(self):
+        return float(self.passed[:, 3].sum())
 
 
-def kinds_along(inside, turns, places, line):
-    """(shape row or -1, kind, owner) at every one of a line's places, for a posed body: each place is carried back to rest by the bone of
-    the nearest flesh, and looked up there."""
-    s = inside.skeleton
-    posed = np.einsum("nij,nj->ni", turns[inside.owner], inside.place-s.heads[inside.owner])+places[inside.owner]
-    apart = np.linalg.norm(line[:, None]-posed[None], axis=2)
-    near = apart.argmin(1)
-    # every point knows how far it is under the skin, so a ball of that size about it is body
-    outside = (apart-inside.depth).min(1) > .35*inside.spacing
-    own = inside.owner[near]
-    rest = np.einsum("nji,nj->ni", turns[own], line-places[own])+s.heads[own]
-    sh = inside.shapes
-    d = sh.b-sh.a
-    along = np.clip(np.einsum("nkj,kj->nk", rest[:, None]-sh.a[None], d)/np.maximum((d*d).sum(1), 1e-12), 0., 1.)
-    off = np.linalg.norm(rest[:, None]-sh.a[None]-along[..., None]*d[None], axis=2)/np.maximum(sh.radius, 1e-9)
-    ball = np.linalg.norm(np.einsum("kij,nkj->nki", sh.axes, rest[:, None]-sh.a[None]), axis=2)
-    held = np.where(sh.round_, ball, off) <= 1.
-    which = np.where(held.any(1), held.argmax(1), -1)
-    depth = inside.depth[near]
-    flesh = np.where(depth < inside.fat_to[near], KINDS.index("fat"), KINDS.index("muscle"))
-    kind = np.where(which >= 0, sh.kind[which], flesh)
-    return np.where(outside, -1, which), np.where(outside, 0, kind), own
+def poses(turns, places):
+    """A skeleton's pose as matrices a body: the axes' images as rows, then the joint's place."""
+    out = np.zeros((len(turns), 4, 4))
+    out[:, :3, :3], out[:, 3, :3], out[:, 3, 3] = np.transpose(turns, (0, 2, 1)), places, 1.
+    return out
 
 
-def path(inside, turns, places, muzzle, direction, calibre, speed=None, reach=4.):
-    """One bullet through a posed body. Poncelet's resistance, integrated exactly over every step: a v2 + b on the face it shows."""
-    way = np.asarray(direction, float)/np.linalg.norm(direction)
-    middle = np.einsum("nij,nj->ni", turns[inside.owner], inside.place-inside.skeleton.heads[inside.owner])+places[inside.owner]
-    ahead = (middle-muzzle) @ way
-    near = np.linalg.norm(middle-muzzle-ahead[:, None]*way, axis=1) < 3*inside.cell+.02
-    if not (near & (ahead > 0)).any():
+def path(inside, turns, places, muzzle, direction, calibre, reach=30.):
+    """One bullet of a calibre through a posed body, or None where it passes by."""
+    way, muzzle = np.asarray(direction, float)/np.linalg.norm(direction), np.asarray(muzzle, float)
+    far = max(float(((places-muzzle) @ way).min()), 0.)
+    bullet = calibre.muzzle_m_s*math.exp(-calibre.drag_k_per_m*far), calibre.mass_kg, calibre.diameter_m, calibre.length_m, calibre.hardness_pa, calibre.yaw_rad
+    passed, line, speeds = wounds.strike(muzzle, way, bullet, inside.flesh, inside.shapes, inside.joints, poses(turns, places), inside.spacing, reach)
+    if not len(passed):
         return None
-    first, last = max(ahead[near & (ahead > 0)].min()-.05, 0.), ahead[near].max()+.05
-    far = np.arange(first, min(last, first+reach), STEP)
-    line = muzzle+far[:, None]*way
-    which, kind, own = kinds_along(inside, turns, places, line)
-    if not kind.any():
-        return None
-    v = calibre.muzzle_m_s*math.exp(-calibre.drag_k_per_m*first) if speed is None else speed
-    m, face, wide = calibre.mass_kg, math.pi*calibre.diameter_m**2/4, 1.
-    yaw, soft = calibre.yaw_rad, calibre.hardness_pa < .5e9
-    skin = np.flatnonzero((kind[1:] > 0) & (kind[:-1] == 0))+1
-    passed, speeds, k = [], np.zeros(len(far)), 0
-    for k in range(len(far)):
-        speeds[k] = v
-        if kind[k] == 0:
-            continue
-        shown = face*wide**2*min(abs(math.cos(yaw))+max(1., calibre.length_m/calibre.diameter_m)*abs(math.sin(yaw)), 4.)
-        a, b, _ = TABLE[kind[k]]
-        before, left = v*v, v*v
-        if k in skin:                                   # the skin it goes in by, and its like where it comes out
-            left -= 2*TABLE[KINDS.index("skin")][1]*.0015*shown/m
-        if left > 0:
-            left = (left+b/a)*math.exp(-2*a*shown*STEP/m)-b/a
-        left = max(left, 0.)
-        spent = .5*m*(before-left)
-        n = inside.shapes.name[which[k]] if which[k] >= 0 else KINDS[kind[k]]+" of "+_plain(inside.skeleton.bones[own[k]].name)
-        if passed and passed[-1][0] == n:
-            passed[-1][2] += STEP; passed[-1][3] += spent; passed[-1][4] = max(passed[-1][4], shown)
-        else:
-            passed.append([n, KINDS[kind[k]], STEP, spent, shown])
-            if kind[k] == KINDS.index("bone"):          # a bone throws it about: an eighth of a turn for a light one
-                yaw = min(yaw+.35*min(calibre.length_m/calibre.diameter_m-1., 1.5), math.pi/2)
-        if soft and wide < 1.6 and v > 250.:            # bare lead and hollow points open up in the first flesh they meet
-            wide = min(wide+.08, 1.6)
-        v = math.sqrt(left)
-        if v < 1.:
-            break
-    joules = sum(p[3] for p in passed)
-    gone = [p for p in passed if p[1] != "air"]
-    broken = sorted({p[0] for p in gone if p[1] == "bone" and p[3] > 3. and p[0] not in ("rib",)})
-    return Wound([tuple(p) for p in gone], speeds[:k+1], line[:k+1], v < 1., float(sum(p[2] for p in gone)), joules, broken,
-                 sorted({p[0] for p in gone if p[1] == "vessel"}))
+    names = [inside.names[int(w)] if w >= 0 else f"{KINDS[int(k)]} of {_plain(inside.skeleton.bones[int(b)].name)}" for w, k, b, *_ in passed]
+    return Wound(passed, line, speeds, list(dict.fromkeys(names)))
 
 
 def _plain(name):
     return name.replace(".L", "").replace(".R", "").lower()
-
-
-# ------------------------------------------------------------------------------------------------ what becomes of it
-#: how long the mind lasts without blood (s); the pressure under which the brain goes short (Pa); assumed: how long a small hole bleeds (s)
-LASTS, SHORT, CLOTS = 6.7, .55*PRESSURE, 240.
-
-
-class Life:
-    """A mammal's blood, breath and nerves. Everything in it is a quantity somebody could measure."""
-
-    def __init__(self, inside):
-        kg = inside.kg
-        self.kg, self.volume = kg, BLOOD*kg/BLOOD_KG_M3              # m3
-        self.pumps = 187.*kg**.81*1e-6/60.                           # m3/s at rest
-        self.resists = PRESSURE/self.pumps
-        self.blood, self.pressure, self.mind, self.air = 1., PRESSURE, 1., 1.
-        self.heart, self.lungs, self.breathes, self.brain = 1., {"left lung": 1., "right lung": 1.}, 1., 1.
-        self.legs = {"arm.L": 1., "arm.R": 1., "leg.L": 1., "leg.R": 1.}
-        self.holes, self.seconds, self.out = [], 0., 0.
-        self.organ = {"heart": SHARE["heart"]*kg/DENSITY["heart"], "brain": inside.brain_m3}
-        self.why = ""
-
-    def hurt(self, wound):
-        """Put a bullet's holes in it."""
-        if wound is None:
-            return
-        for n, kind, far, joules, hole in wound.passed:
-            bleeds = TISSUE[kind][2]
-            self.holes.append([hole*(.55 if kind == "vessel" else 1.)*bleeds, kind not in ("vessel", "heart"), self.seconds])
-            torn = hole*far+joules/2.0e6                             # crushed, and torn by the stretch about it: assumed, 2 J to the cm3
-            if kind == "heart":
-                self.heart = max(0., self.heart-6.*torn/self.organ["heart"])
-            elif kind == "lung":
-                self.lungs[n] = max(0., self.lungs[n]-.55)           # a lung with a hole in it falls in
-            elif kind == "brain":
-                self.brain = max(0., self.brain-8.*torn/self.organ["brain"]-.55)
-            elif n == "neck cord":
-                self.legs, self.breathes = dict.fromkeys(self.legs, 0.), 0.
-            elif n == "cord":
-                self.legs.update({"leg.L": 0., "leg.R": 0.})
-            elif kind == "bone" and " bone" in n and joules > 3.:
-                limb = n.replace(" bone", "")
-                self.legs[limb] = min(self.legs[limb], .1)
-            elif kind == "bone" and "spine" in n and joules > 60.:   # its splinters reach the cord
-                self.legs.update({"leg.L": 0., "leg.R": 0.} if n == "spine" else dict.fromkeys(self.legs, 0.))
-
-    @property
-    def awake(self):
-        return self.mind > 0. and self.brain > .5
-
-    @property
-    def alive(self):
-        return self.out < 240. and self.brain > 0.
-
-    def step(self, dt):
-        lost = max(1.-self.blood, 0.)
-        # half of it gone and nothing comes back to the heart; the vessels draw tight as the first third goes
-        fills = min(max((self.blood-.45)/.40, 0.), 1.)
-        tight = 1.+.6*min(lost/.30, 1.)
-        beats = self.heart*(1. if self.brain > 0. and self.out < 90. else 0.)
-        self.pressure += (PRESSURE*min(beats*fills*tight, 1.15)-self.pressure)*min(dt/1.2, 1.)
-        drives = math.sqrt(max(2*self.pressure/BLOOD_KG_M3, 0.))
-        runs = 0.
-        for area, small, since in self.holes:
-            runs += .6*area*drives*(math.exp(-(self.seconds-since)/CLOTS) if small else 1.)
-        runs = min(runs, 1.5*self.pumps*max(beats*fills, .15))       # no more leaves than is pumped and drains
-        self.blood = max(self.blood-runs*dt/self.volume, 0.)
-        works = .5*(self.lungs["left lung"]+self.lungs["right lung"])*self.breathes*(1. if self.out < 30. else 0.)
-        self.air += ((1. if works > .4 else works/.4)-self.air)*min(dt/60., 1.)
-        supply = min(self.pressure/SHORT, 1.)*self.air*(.25+.75*min(self.blood/.6, 1.))
-        self.mind = min(max(self.mind+(supply-.55)/.55*dt/LASTS, 0.), 1.)
-        self.out = self.out+dt if not self.awake else 0.
-        self.seconds += dt
-        return self
-
-    def strength(self, limb):
-        """What is left of a limb's push."""
-        return self.legs[limb]*(min(self.pressure/PRESSURE, 1.)*.7+.3)*(1. if self.awake else 0.)
-
-    def say(self):
-        return "%5.1f s  blood %3.0f%%  pressure %3.0f mmHg  mind %3.0f%%  %s" % (self.seconds, 100*self.blood, self.pressure/133.3, 100*self.mind,
-               "awake" if self.awake else "out cold" if self.alive else "dead")

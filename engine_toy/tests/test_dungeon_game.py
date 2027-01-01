@@ -26,12 +26,16 @@ def _ground(a, b):
     return np.sin(u * 1.3) * np.cos(v * 0.7) / 4
 
 
+CALM = 0.0, 24.0, 100.0, b"", bytes(24), b"", b""            # what only who is trapped is shown
+
+
 class Card:
-    def __init__(self):
+    def __init__(self, evil=0.0, rounds=24.0):
+        self.evil, self.rounds = evil, rounds
         self.kept = (bytes(df.SPAN ** 2 * 8), bytes(df.SPAN ** 2 * 8), bytes(24), -1.0, 0.0, 100.0, 0.0, 0.0)
 
     def turn(self, place=(0, 0, 0), served=DEEP, shot=bytes(56), bite=0.0, downed=0.0, cell=(0, 0), dt=0.05):
-        out = df.arena(_lots(*cell), pack("3d", *place), pack("5d", 0.1, 1.6, -0.2, 0, 0), served, shot, dt, bite, downed, 4.0, *self.kept)
+        out = df.arena(_lots(*cell), pack("3d", *place), pack("5d", 0.1, 1.6, -0.2, 0, 0), served, shot, dt, bite, downed, 4.0, self.evil, self.rounds, *self.kept)
         self.kept = out[5:]
         return out[:5]
 
@@ -82,18 +86,18 @@ def test_each_creature_has_a_slice_and_a_shot_comes_first():
     sprite, still = np.random.default_rng(1).random((mm.SLICE + 1, mm.WIDTH)).tobytes(), bytes(56)
     turn, seen = 0.0, []
     for _ in range(df.FOES):
-        out, turn, glow = df.tell(sprite, still, 5.0, DEEP, 0.016, turn, 0.0)
+        out, turn, glow = df.tell(sprite, still, 5.0, DEEP, 0.016, *CALM, turn, 0.0)
         seen.append(unpack("3d", out[:24]))
         assert out[24:] == sprite[24:]
-    assert seen == [(mm.RING ** 2 + k, df.TRACE + 1, -1) for k in range(df.FOES)] and turn == df.FOES
-    out, turn, glow = df.tell(sprite, still, 5.0, DEEP, 0.016, turn, 0.0)           # then the trace's own turn, with nothing there
+    assert seen == [(mm.RING ** 2 + k, df.MARKS + 1, -1) for k in range(df.FOES)] and turn == df.FOES
+    out, turn, glow = df.tell(sprite, still, 5.0, DEEP, 0.016, *CALM, turn, 0.0)           # then the trace's own turn, with nothing there
     assert unpack("3d", out[:24])[0] == df.TRACE and not any(np.frombuffer(out)[3:]) and turn == 0
-    out, turn, glow = df.tell(sprite, pack("7d", 1, 0, 1.6, 0, 0, 0, 1), 5.0, DEEP, 0.016, turn, 0.0)
+    out, turn, glow = df.tell(sprite, pack("7d", 1, 0, 1.6, 0, 0, 0, 1), 5.0, DEEP, 0.016, *CALM, turn, 0.0)
     drawn = np.frombuffer(out).reshape(-1, mm.WIDTH)
     assert drawn[0, 0] == df.TRACE and len(out) == len(sprite) and glow > 0 and turn == 0
     assert drawn[1:, 2:9:3].max() == pytest.approx(5.0, abs=0.05)              # it ends where the shot did
     while glow > 0:
-        out, turn, glow = df.tell(sprite, still, 5.0, DEEP, 0.016, turn, glow)
+        out, turn, glow = df.tell(sprite, still, 5.0, DEEP, 0.016, *CALM, turn, glow)
     assert unpack("3d", out[:24])[0] == df.TRACE and not any(np.frombuffer(out)[3:])
 
 
@@ -141,3 +145,81 @@ def test_a_chips_program_runs_alone():
         tree = ast.parse(Path(machines.__file__).with_name(name + ".py").read_text(encoding="utf-8"))
         heads = {a.name.partition(".")[0] for n in tree.body if isinstance(n, ast.Import) for a in n.names} | {n.module.partition(".")[0] for n in tree.body if isinstance(n, ast.ImportFrom)}
         assert heads <= {*sys.stdlib_module_names, "numpy", "hydraulics"}, name
+
+
+REMOTE, EMPTY = 7.0, bytes(df.SPARES * 24)
+
+
+class Trap:
+    """`trapped`, turn after turn, for one person of two with three pockets each."""
+    def __init__(self):
+        self.kept = 0.0, 24.0, EMPTY, 0.0, 0.0, 0.0
+        self.height = np.zeros((df.SPAN, df.SPAN))
+
+    def turn(self, *pockets, served=DEEP, fired=0.0, health=100.0, at=(0.0, 0.0), dt=0.05):
+        bag = pack("8d", 1, 0, *pockets, *(0.0,) * (6 - len(pockets)))
+        out = df.trapped(served, bag, 2.0, REMOTE, pack("7d", fired, *(0.0,) * 6), health, self.height.tobytes(), pack("2d", -14, -14), pack("3d", at[0], 1.6, at[1]), dt, *self.kept)
+        self.kept = out[3:]
+        return out[:3]
+
+
+def test_with_the_remote_in_a_pocket_it_is_a_game():
+    trap = Trap()
+    for health in (100.0, 30.0, 0.0):
+        assert trap.turn(3.0, REMOTE, health=health, fired=1.0) == (0.0, 0.0, 0.05) and trap.kept[:2] == (0.0, 24.0)
+
+
+def test_without_it_the_cells_run_out_and_spare_ones_lie_about():
+    trap = Trap()
+    trap.turn(3.0)
+    assert trap.kept[0] == 1.0
+    for k in range(30):
+        trap.turn(3.0, fired=float(trap.kept[1] > 0))
+    assert trap.kept[1] == 0.0
+    for _ in range(int(3.5 * df.LYING / 0.05)):
+        trap.turn(3.0)
+    lie = np.frombuffer(trap.kept[2]).reshape(-1, 3)
+    assert lie[:, 2].all() and (np.hypot(*lie[:, :2].T) > 4.0).all() and trap.kept[1] == 0.0
+    trap.turn(3.0, at=tuple(lie[1, :2]))
+    assert trap.kept[1] == df.ROUNDS and np.frombuffer(trap.kept[2]).reshape(-1, 3)[1, 2] == 0.0
+
+
+def test_the_lamps_go_down_with_them_and_they_wake_before_the_menu():
+    trap = Trap()
+    assert trap.turn(3.0)[0] == 0.0 and 0.2 < trap.turn(3.0, health=50.0)[0] < 0.3
+    dims = [trap.turn(3.0, health=0.0)[:2] for _ in range(60)]
+    assert dims[0][1] == 0.0 and dims[-1] == (1.0, 1.0) and all(a[0] <= b[0] + 0.2 for a, b in zip(dims, dims[1:]))
+    menu = pack("8d", 2, 1, 0, 0, 0, 0, 0, 0)
+    light = [trap.turn(3.0, served=menu)[:2] for _ in range(100)]
+    assert all(over == 0.0 for _, over in light) and light[0][0] > 0.9 and light[-1][0] == 0.0 and trap.kept[1] == 24.0
+
+
+def test_who_is_trapped_is_hurt_more_and_gets_no_second_life():
+    calm, evil = Card(), Card(evil=1.0)
+    for card in (calm, evil):
+        card.turn()
+        card.turn(bite=1.0)
+    assert 100 - evil.kept[5] == pytest.approx(df.WORSE * (100 - calm.kept[5]))
+    for _ in range(200):
+        living = evil.turn(bite=1.0)[3]
+    assert evil.kept[5] == 0.0 and living == df.FOES
+    shot = pack("7d", 1, 0, 0, 0, 0, 0, 1)
+    for rounds, fires in ((0.0, 0.0), (1.0, 1.0)):
+        card = Card(evil=1.0, rounds=rounds)
+        card.turn()
+        assert unpack("7d", card.turn(shot=shot)[2])[0] == fires
+
+
+def test_the_marks_at_their_feet_have_a_turn_of_their_own():
+    sprite, still = np.random.default_rng(1).random((mm.SLICE + 1, mm.WIDTH)).tobytes(), bytes(56)
+    height, turn, seen, glow = np.zeros((df.SPAN, df.SPAN)).tobytes(), 0.0, {}, 0.0
+    spare = pack("9d", 3.0, 2.0, 1.0, *(0.0,) * 6)
+    for _ in range(df.FOES + 2):
+        out, turn, glow = df.tell(sprite, still, 5.0, DEEP, 0.016, 1.0, 7.0, 40.0, spare, pack("3d", 1, 1.6, 1), height, pack("2d", -14, -14), turn, glow)
+        rows = np.frombuffer(out).reshape(-1, mm.WIDTH)
+        seen[int(rows[0, 0])] = rows[1:]
+    assert sorted(seen) == [*range(mm.RING ** 2, mm.RING ** 2 + df.FOES), df.TRACE, df.MARKS] and turn == 0.0
+    marks = seen[df.MARKS][np.any(seen[df.MARKS], 1)]
+    assert len(marks) == 4 * (7 + 8) + 2 * 16 and marks[:, 2:9:3].max() < 4.0
+    red = np.frombuffer(sprite).reshape(-1, mm.WIDTH)[1:, 9:12]
+    assert np.allclose(seen[mm.RING ** 2][:, 9:12], red @ df.RED.T)

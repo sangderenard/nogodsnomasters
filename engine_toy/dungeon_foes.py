@@ -6,7 +6,12 @@ best neighbour's, so it leads round corners by the shortest way; a small network
 and says how it turns and how fast it goes. `sprite` is another network, from a dot's place, the kind and the moment to the dot's colour:
 it was taught four kinds of two poses each and is asked for what lies between them, so no two moments look quite the same.
 
-`arena` puts the map's pieces together for the law. `tell` gives the drawing out, one creature a message, and the shot's trace.
+Whoever starts a game with the remote in nobody's pocket is shut in with it, and then it turns on them (`trapped`): all that lives there
+comes, redder and faster, their bites stay and the room's lamps go down with what is left of the player; the pistol shoots what is in its
+two cells and no more, and a spare one lies about here and there. At nothing it goes dark, and they wake before the menu, still shut in.
+
+`arena` puts the map's pieces together for the law. `tell` gives the drawing out, one creature a message, the shot's trace, and round
+the feet of who is trapped what is left of them and of their cells.
 """
 
 from functools import lru_cache
@@ -17,9 +22,9 @@ from struct import pack, unpack
 import numpy as np
 
 # The map machine's numbers and a dais's height (map_machine.py, dungeon.py), said again: a chip's program runs alone, from the level's package.
-CELL, TILE, ROUND, RING, SLICE, WIDTH, GUESTS, DAIS = 8, 0.5, 3, 8, 512, 13, 7, 0.18
+CELL, TILE, ROUND, RING, SLICE, WIDTH, GUESTS, DAIS = 8, 0.5, 3, 8, 512, 13, 8, 0.18
 
-FOES, NUMBERS = GUESTS - 1, 12              # creatures; numbers each: x, z, which way (2), speed, health, moment, kind, hurt, rest, there, wanted
+FOES, NUMBERS = GUESTS - 2, 12              # creatures; numbers each: x, z, which way (2), speed, health, moment, kind, hurt, rest, there, wanted
 SPAN = (2 * ROUND + 1) * CELL      # tiles a side of the map that is kept
 STEPS = 8                          # tiles the scent runs in a turn
 FADE = 0.96
@@ -292,17 +297,25 @@ SPRITE_LAW = (SPRITE_SOURCE, {"foe": (1, NUMBERS), "ground": (1, 1), "player": (
 
 # ---------------------------------------------------------------------------------------------------------- the card's own chips
 TRACE = RING * RING + FOES         # the slice of the shot's trace, after the creatures' own
+MARKS = TRACE + 1                  # and the slice of the marks at their feet and of the spare cells
 GLOW, HURTS, CALM = 0.09, 14.0, 5.0            # seconds a trace is seen; how much a second of being bitten takes of 100, and seconds of peace after that is gone
+
+
+CELLS, ROUNDS, SPARES = 2, 12, 3   # cells in the grip, shots in each, and spare ones lying about at most
+LYING = 14.0                       # s from one spare cell to the next
+HASTE, WORSE = 1.35, 1.6           # how much faster they are to who is trapped, and how much more a bite takes
+FAINT, WAKES = 2.5, 4.0            # s to the dark, and back out of it
+RED = np.array([[0.20, 0.0, 0.0], [0.45, 0.25, 0.0], [0.45, 0.0, 0.25]])       # their colours then, from red, green and blue
 
 
 def _piece(v):
     return floor((v + CELL / 2) / CELL)
 
 
-def arena(lots, place, eye, served, shot, elapsed, bite, downed, crowd, height, scent, at, heard, clock, health, felled, calm):
+def arena(lots, place, eye, served, shot, elapsed, bite, downed, crowd, evil, rounds, height, scent, at, heard, clock, health, felled, calm):
     """What the law is given. The ground of the pieces round the walker, as the map machine last told them (`lots`: which piece each slot
     has and their ground); the scent as it lay, moved along when they enter another piece; the walker's place, and the shot's line in
-    it if one was fired since. And the score: what is left of the walker, and how many were felled."""
+    it if one was fired since and there was one left. And the score: what is left of the walker, and how many were felled."""
     source, count = unpack("d", served[:8])[0], unpack("d", shot[:8])[0]
     fired = count != heard and heard >= 0.0
     if source != -1.0:
@@ -319,29 +332,88 @@ def arena(lots, place, eye, served, shot, elapsed, bite, downed, crowd, height, 
     there = (held[:, :, 0] == a) & (held[:, :, 1] == b) & (held[:, :, 2] == source)
     ground = np.where(there[:, :, None, None], grounds[a % RING, b % RING], 9.0).transpose(0, 2, 1, 3).reshape(SPAN, SPAN)
     if was != source:
-        scent = bytes(SPAN * SPAN * 8)
+        scent, health, felled = bytes(SPAN * SPAN * 8), 100.0, 0.0
     elif (i, k) != (last_i, last_k):
         old, new = np.frombuffer(scent).reshape(SPAN, SPAN), np.zeros((SPAN, SPAN))
         di, dk = int(i - last_i) * CELL, int(k - last_k) * CELL
         if abs(di) < SPAN and abs(dk) < SPAN:
             new[max(-di, 0):SPAN - max(di, 0), max(-dk, 0):SPAN - max(dk, 0)] = old[max(di, 0):SPAN - max(-di, 0), max(dk, 0):SPAN - max(-dk, 0)]
         scent = new.tobytes()
-    health -= HURTS * elapsed * bite
+    health = max(health - HURTS * (WORSE if evil else 1.0) * elapsed * bite, 0.0)
     calm = max(calm - elapsed, 0.0)
-    if health <= 0.0:
+    if health <= 0.0 and not evil:
         health, felled, calm = 100.0, 0.0, CALM
     # it is fired from where the eye is in the place, the way the hand points it
-    aim = pack("7d", float(fired), *walker, *unpack("3d", shot[32:56]))
-    return (pack("2d", (i * CELL - CELL / 2) * TILE, (k * CELL - CELL / 2) * TILE), pack("3d", *walker), aim, crowd if calm == 0.0 else 0.0, 1.0,
+    aim = pack("7d", float(fired and not (evil and (rounds <= 0.0 or health <= 0.0))), *walker, *unpack("3d", shot[32:56]))
+    return (pack("2d", (i * CELL - CELL / 2) * TILE, (k * CELL - CELL / 2) * TILE), pack("3d", *walker), aim, float(FOES) if evil else crowd if calm == 0.0 else 0.0, 1.0,
             ground.tobytes(), bytes(scent), pack("3d", i, k, source), count, clock + elapsed, health, felled + downed, calm)
 
 
-def tell(sprite, aim, reach, served, elapsed, turn, glow):
+def trapped(served, bag, people, remote, aim, health, height, corner, player, elapsed, evil, rounds, spare, wait, dark, beat):
+    """One turn of what a game is to who cannot leave. `bag` is what the inventory says everybody carries: the slot each of the `people` has
+    chosen, then every slot; with the `remote` in none of them it is evil. -> how far the room's lamps are down, 1 once they are out cold (until
+    something else is served) and the creatures' time; then what it keeps: whether it is evil, the shots left, where spare cells
+    lie (x, z, there), when the next one comes, how dark it is, and a clock."""
+    if unpack("d", served[:8])[0] != -1.0:
+        dark = max(dark - elapsed / WAKES, 0.0)
+        return dark, 0.0, elapsed, 0.0, float(CELLS * ROUNDS), bytes(SPARES * 24), 0.3 * LYING, dark, 0.0
+    evil = float(remote not in memoryview(bag).cast("d")[int(people):])
+    if not evil:
+        return 0.0, 0.0, elapsed, 0.0, float(CELLS * ROUNDS), bytes(SPARES * 24), 0.3 * LYING, 0.0, 0.0
+    beat += elapsed
+    rounds -= unpack("d", aim[:8])[0]
+    x, _, z = unpack("3d", player)
+    cx, cz = unpack("2d", corner)
+    lie, wait = np.frombuffer(spare).reshape(SPARES, 3).copy(), max(wait - elapsed, 0.0) if wait else LYING
+    for cell in lie:
+        if cell[2] and np.hypot(cell[0] - x, cell[1] - z) < 0.7 and rounds <= (CELLS - 1) * ROUNDS:      # it goes in where an empty one was
+            rounds, cell[2] = rounds + ROUNDS, 0.0
+        elif not (0.0 < cell[0] - cx < SPAN * TILE and 0.0 < cell[1] - cz < SPAN * TILE):                 # its part of the map is gone
+            cell[2] = 0.0
+    if wait == 0.0 and not lie[:, 2].all():
+        ground = np.frombuffer(height).reshape(SPAN, SPAN)
+        i, k = np.nonzero(ground < 1.0)
+        away = np.hypot(cx + (i + 0.5) * TILE - x, cz + (k + 0.5) * TILE - z)
+        some = np.flatnonzero((away > 4.0) & (away < 10.0))
+        if len(some):
+            n = some[int((beat * 977.13) % 1.0 * len(some))]
+            lie[int(np.argmin(lie[:, 2]))] = cx + (i[n] + 0.5) * TILE, cz + (k[n] + 0.5) * TILE, 1.0
+    left = health / 100.0
+    dark = min(dark + elapsed / FAINT, 1.0) if left <= 0.0 else 0.0
+    low = 0.5 * (1.0 - left) + 0.2 * max(0.4 - left, 0.0) / 0.4 * max(np.sin(beat * 9.0), 0.0)            # under 40 it goes with the heart
+    return float(low + (1.0 - low) * dark), float(dark == 1.0), elapsed * HASTE, evil, rounds, lie.tobytes(), wait, dark, beat
+
+
+def _marks(rounds, health, spare, player, height, corner):
+    """What the trapped one sees of it: a ring at their feet, yellow for each shot left and red for what is left of them, and the cells."""
+    x, _, z = unpack("3d", player)
+    cx, cz = unpack("2d", corner)
+    ground = np.frombuffer(height).reshape(SPAN, SPAN)
+    floor_ = lambda a, b: min(float(ground[min(max(int((a - cx) / TILE), 0), SPAN - 1), min(max(int((b - cz) / TILE), 0), SPAN - 1)]), DAIS)     # noqa: E731
+    out, rows = np.zeros((SLICE + 1, WIDTH)), []
+    y = floor_(x, z) + 0.03
+    for count, of, inner, outer, colour in ((rounds, CELLS * ROUNDS, 0.94, 1.06, (1.0, 0.78, 0.10)), (np.ceil(health / 5.0), 20, 0.80, 0.86, (1.0, 0.06, 0.04))):
+        for n in range(int(count)):
+            a, b = (2 * np.pi * (n + e) / of for e in (0.14, 0.86))
+            p, q, r, s = ((x + d * np.cos(t), y, z + d * np.sin(t)) for d, t in ((inner, a), (outer, a), (outer, b), (inner, b)))
+            rows += [(*t, *colour, 1.0) for t in ((*p, *q, *r), (*p, *r, *s), (*p, *r, *q), (*p, *s, *r))]
+    for a, b, there in np.frombuffer(spare).reshape(SPARES, 3) if spare else ():
+        low = floor_(a, b) + 0.25
+        for wide, y0, y1, colour in ((0.07, low, low + 0.30, (1.0, 0.78, 0.10)), (0.03, low + 0.30, low + 0.34, (0.9, 0.9, 0.85))) if there else ():
+            ring = [(a + wide * np.cos(t), b + wide * np.sin(t)) for t in np.pi * np.array((0.25, 0.75, 1.25, 1.75))]
+            for (px, pz), (qx, qz) in zip(ring, ring[1:] + ring[:1], strict=True):
+                p, q, r, s = (px, y0, pz), (qx, y0, qz), (qx, y1, qz), (px, y1, pz)
+                rows += [(*t, *colour, 1.0) for t in ((*p, *q, *r), (*p, *r, *s), (*p, *r, *q), (*p, *s, *r))]
+    out[1:1 + len(rows)] = np.array(rows).reshape(-1, WIDTH)
+    return out
+
+
+def tell(sprite, aim, reach, served, elapsed, evil, rounds, health, spare, player, height, corner, turn, glow):
     """A message for who draws the place: the trace of a shot as soon as it is fired, else the creature whose turn it is, which the
     sprite law has just drawn. After the last creature it is the trace's turn, and nothing is there once it has faded; so a message
-    that is not drawn is made good a round later. -> the message and whose turn is next."""
+    that is not drawn is made good a round later. Who is trapped has the marks' turn after that. -> the message and whose turn is next."""
     source = unpack("d", served[:8])[0]
-    head = lambda k: pack("3d", k, TRACE + 1, source)          # noqa: E731
+    head = lambda k: pack("3d", k, MARKS + 1, source)          # noqa: E731
     fired, x, y, z, u, v, w = unpack("7d", aim)
     if fired:
         out = np.zeros((SLICE + 1, WIDTH))
@@ -364,14 +436,21 @@ def tell(sprite, aim, reach, served, elapsed, turn, glow):
                 out[k, 9:] = 1.0, 0.5, 0.2, 1.0
                 k += 1
         return head(TRACE) + out[0, 3:].tobytes() + out[1:].tobytes(), turn, GLOW
-    left, after = max(glow - elapsed, 0.0), float((int(turn) + 1) % (FOES + 1))
+    left, after = max(glow - elapsed, 0.0), float((int(turn) + 1) % (FOES + 1 + bool(evil)))
+    if int(turn) == FOES + 1:
+        marks = _marks(rounds, health, spare, player, height, corner) if evil else np.zeros((SLICE + 1, WIDTH))
+        return head(MARKS) + marks[0, 3:].tobytes() + marks[1:].tobytes(), after, left
     if glow > 0.0 and left == 0.0:
         return head(TRACE) + bytes(((SLICE + 1) * WIDTH - 3) * 8), turn, 0.0
     if int(turn) == FOES:
         if left == 0.0:
             return head(TRACE) + bytes(((SLICE + 1) * WIDTH - 3) * 8), after, 0.0
-        after = 1.0 % FOES                                    # it still glows: the first creature instead
+        after = FOES + 1.0 if evil else 1.0 % FOES                                    # it still glows: the first creature instead
         turn = 0.0
+    if evil:
+        sprite = np.frombuffer(sprite).reshape(SLICE + 1, WIDTH).copy()
+        sprite[1:, 9:12] = sprite[1:, 9:12] @ RED.T
+        sprite = sprite.tobytes()
     return head(RING * RING + int(turn)) + bytes(sprite[24:]), after, left
 
 

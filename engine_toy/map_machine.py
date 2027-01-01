@@ -28,7 +28,7 @@ DRAW_EVERY = 0.05                  # seconds between slices
 AGAIN = 0.5                        # seconds after which tiles that did not arrive are sent again
 CELL = 8                           # tiles a side of a piece of a place that is made up
 ROUND, RING = 3, 8                 # pieces kept to every side of the one somebody is in, and slots a side of the ring that holds them
-GUESTS = 7                         # slices after a made up place's own, for what lives in it: they come from another machine
+GUESTS = 8                         # slices after a made up place's own, for what lives in it: they come from another machine
 RISEN = 0.05                       # the room has risen or sunk so far that other faces are over its reach
 
 

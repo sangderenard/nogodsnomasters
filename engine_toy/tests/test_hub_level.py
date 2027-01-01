@@ -48,9 +48,9 @@ def test_each_bay_has_its_own_pose_and_the_stones_none(level):
     poses = {}
     for identity, corners, normals, at, *_ in level.meshes():
         poses.setdefault(identity.split("/")[1], set()).add(level.pose_of(identity))
-        assert corners.shape == normals.shape and tuple(at) == ((0, 0, 0) if "/piece " in identity else (-5.0, 0.0, 7.0))
+        assert corners.shape == normals.shape and tuple(at) == ((0, 0, 0) if "/piece " in identity or "/spot " in identity else (-5.0, 0.0, 7.0))
     assert poses.pop("stone") == poses.pop("hallways") == poses.pop("rock") == {0}
-    assert sorted(p for each in poses.values() for p in each) == list(range(21, 21 + room.MOST + labyrinth.COUNT))
+    assert sorted(p for each in poses.values() for p in each) == list(range(21, 21 + room.MOST + labyrinth.COUNT + len(level.spots)))
     assert level.pose_of("Nexus rack/rack/portal-nexus/x") == 20
 
 
@@ -59,8 +59,8 @@ def test_the_torches_light_the_room():
 
 
 def test_every_chip_answers_as_its_board_says(level):
-    site = machines.Site(origin=(-5.0, 0.0, 7.0), door_poses=level.bays, stones=level.stones, membrane=(), pictures=(), picture_size=())
-    for unit in (hub.NEXUS_UNIT, hub.MAZE_UNIT):
+    site = machines.Site(origin=(-5.0, 0.0, 7.0), door_poses=level.bays, stones=level.stones, spots=level.spots, membrane=(), pictures=(), picture_size=())
+    for unit in (hub.NEXUS_UNIT, hub.MAZE_UNIT, hub.HUNT_UNIT):
         assert not machines.wrong_answers(unit, machines.starts(unit, site))
     chips = machines.circuit(hub.NEXUS_UNIT).chips()
     assert {"admit", "through", "hub_ring", "field_poses"} <= set(chips) and chips["hub_ring"].source == "hub_rows:RING_SOURCE"
@@ -76,3 +76,25 @@ def test_a_lamp_goes_with_the_body_that_carries_it(tmp_path):
     assert carried_lamps(scene, parts, {"Nexus/bay 0/flame": 7}) == ['light_pose "bay 0" 7']
     assert carried_lamps(scene, parts, {"Nexus/bay 0/flame": 7}) == []
     assert scene.read_text(encoding="utf-8").count("light_pose") == 1
+
+
+def test_the_pistols_lie_on_the_bench_each_with_a_pose_of_its_own(level):
+    items = list(level.items())
+    kinds = [i["game_item"]["kind"] for i in items]
+    assert kinds.count("pistol") == 3 and all(kinds.count(k) == hub.ROUNDS for k in ("case", "slug", "primer", "filler"))
+    poses = [i["pose"] for i in items]
+    assert len(set(poses)) == len(poses) and min(poses) > max(level.spots)
+    for a, i in enumerate(items):
+        assert all(h - l > 0.02 for l, h in zip(i["low"], i["high"]))
+        for j in items[:a]:                                                      # none stands in another
+            assert any(i["high"][k] <= j["low"][k] + 1e-9 or j["high"][k] <= i["low"][k] + 1e-9 for k in range(3)), (i["part"], j["part"])
+    assert level.pose_of(items[0]["part"].replace(".grip", ".body")) == poses[0] and not level.pose_of("Gun bench/station/game-reloader.top")
+
+
+def test_the_button_that_reloads_is_laid_as_one_a_hand_can_press():
+    import blank_map_render
+
+    button = {"role": "control", "id": "b", "label": "Reload", "machine": "game", "action": "reload", "drag": False, "center": (0, 0, 0),
+              "right": (1, 0, 0), "up": (0, 1, 0), "normal": (0, 0, 1), "half": (.1, .1), "face_center": (0, 0, 0), "face_half": (.1, .1)}
+    assert [line.split()[:6] for line in blank_map_render.control_records({hub.BENCH: [button]})] == [
+        ["face_control", '"Gun', 'bench"', '"b"', '"Reload"', '"game"']]

@@ -24,14 +24,15 @@ WIDTH, HEIGHT = 640, 120           # its points: once round the four walls, and 
 SIGN, INK = 8, (44, 160)           # a sign: its page (from 1), the way to it, its bay, its foot, its colour, 0; then its ink, row by row
 
 
-def run(menu, awake, place, occupant, bays, bays_came, menu_press, elapsed, serves, facing, ready, unheard, written):
+def run(menu, awake, place, occupant, bays, bays_came, menu_press, over, elapsed, serves, facing, ready, unheard, written):
     """One turn -> the message to the Place Server and the Treadmill, 1 for the MENU lamp, 1 when the walls are to be written anew;
     then what it keeps: what is served, the way its page faces, whether a choice may be made, how long the bays have been quiet,
     and what page is written on the walls."""
     unheard = 0.0 if bays_came else min(unheard + elapsed, 1e3)
     fitted = unpack("4d", bays) if unheard < QUIET else (0.0,) * 4
+    # a game that has had them is `over`: they come to before the menu
     asked, x, _, z = None, *unpack("3d", place)
-    if not awake or menu_press or serves == AVATARS_MAP and not any(fitted):
+    if not awake or menu_press or over and serves < 0.0 or serves == AVATARS_MAP and not any(fitted):
         asked = PAGES
     elif serves >= PAGES:
         if x * x + z * z < MIDDLE * MIDDLE:

@@ -387,14 +387,15 @@ SEAMS = 0.015                      # how much of it comes in when the wall is sh
 #: back of the light in the hall. Inside there is only as much of that as the open wall lets in, so the shut room is dark.
 DRIVE_SOURCE = f"""
 def holodeck_drive_row(screen_press, lamp_press, glass_press, screen_switch, lamp_switch, glass_switch, levels, awake, hold, glow,
-                       openness, within, front, back, of_front, of_back, slots):
+                       openness, dim, within, front, back, of_front, of_back, slots):
     screens_on = (screen_switch - screen_press).abs()
     lamps_on = (lamp_switch - lamp_press).abs()
     glass_on = (glass_switch - glass_press).abs()
+    there = (1.0 - dim).clamp(min=0.0, max=1.0)        # a game turns the lamps down on who has lost it, and they never quite fail the glass
     asked = levels.swapaxes(0, 1)
     ahead = front @ asked
     behind = back @ asked
-    drive = (ahead * screens_on * slots[0:1, :] + behind * screens_on * slots[1:2, :] + (ahead * 0.0 + 1.0) * lamps_on * awake * slots[2:3, :]
+    drive = (ahead * screens_on * slots[0:1, :] + behind * screens_on * slots[1:2, :] + (ahead * 0.0 + 1.0) * lamps_on * awake * there * slots[2:3, :]
              + ahead * glass_on * hold.clamp(min=0.0, max=1.0) * slots[3:4, :])
     of = of_front + of_back
     shown = of_front @ glow[:, 3:4] + of_back @ glow[:, 4:5]
@@ -592,7 +593,7 @@ AVATAR_CHARGER_SOURCE = avatar_battery.CHARGER_SOURCE
 #: shown or hidden by its pose, and a lamp is one. Every number is shown whole and is -1 while its unit has no supply, which
 #: is a blank display. The numbers are read five times a second, as a meter's are, so a reading can be read; lamps follow at once.
 #: `poses` has a row for each stroke, then one for each lamp.
-GAUGES, DIGITS, LAMPS, UNITS_LIT = 12, 3, 16, 9
+GAUGES, DIGITS, LAMPS, UNITS_LIT = 13, 3, 16, 9
 STROKES = GAUGES * DIGITS * 7
 VALUES = GAUGES + 14               # the station's two lamps show what the Supervisor's two do
 DISPLAY_VOLTS, DISPLAY_EVERY_S = 60.0, 0.2
@@ -677,7 +678,7 @@ LAWS = {   # name: (source, {input: shape}, {output: shape})
          "claims": (1, 11), "door_order": ONE, "awake": ONE, "dock_heard_next": ONE, "flash_heard_next": ONE}),
     "holodeck_drive": (DRIVE_SOURCE, {
         **{f"{n}_{what}": ONE for what in ("press", "switch") for n in ("screen", "lamp", "glass")}, "levels": (1, len(PICTURES)), "awake": ONE,
-        "hold": ONE, "glow": (N, 5), "openness": ONE, "within": (len(PICTURES), 1), "front": (N, len(PICTURES)), "back": (N, len(PICTURES)), "of_front": (len(PICTURES), N),
+        "hold": ONE, "glow": (N, 5), "openness": ONE, "dim": ONE, "within": (len(PICTURES), 1), "front": (N, len(PICTURES)), "back": (N, len(PICTURES)), "of_front": (len(PICTURES), N),
         "of_back": (len(PICTURES), N), "slots": (4, 4)},
         {"screen_next": ONE, "lamp_next": ONE, "glass_next": ONE, "drive": (N, 4), "skins": (len(PICTURES), 4)}),
     "holodeck_breakers": (BREAKERS_SOURCE, {

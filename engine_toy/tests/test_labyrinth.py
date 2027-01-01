@@ -62,6 +62,7 @@ class Visit:
 
     def __init__(self, seed, evil):
         self.rng, self.rom = np.random.default_rng(seed), {k: np.asarray(v, float) for k, v in lab.constants(AT).items()}
+        self.life, self.quarry = bytes(64), bytes(48)
         self.state = {k: self.rom[k].tobytes() for k in ("ways", "mood", "home", "set_down", "stones")}
         if evil:
             mood = self.rom["mood"].copy()
@@ -106,7 +107,7 @@ class Visit:
         cell = self.cell()
         foot = 0.0 if max(map(abs, cell)) <= lab.HALF else lab.TREAD * high[cell[0] + lab.EDGE, cell[1] + lab.EDGE]
         told, rom, s = pack("10d", self.at[0], foot + 1.65, self.at[1], 0.3, 0, 0, 0, foot, 0, 0), {k: v.tobytes() for k, v in self.rom.items()}, self.state
-        taken, back, s["ways"], s["mood"], s["home"] = lab.mind(told, 1.0, dt, rom["high"], rom["nexus"], s["ways"], s["mood"], s["home"])
+        taken, back, self.quarry, s["ways"], s["mood"], s["home"] = lab.mind(told, 1.0, dt, rom["high"], rom["nexus"], self.life, s["ways"], s["mood"], s["home"])
         s["set_down"], s["stones"] = lab.lay(told, s["ways"], rom["high"], rom["lure"], rom["nexus"], s["mood"], rom["bear_joints"], s["set_down"], s["stones"])
         if self.mood[lab.PHASE] == lab.TRAPPED:
             self.graves.add(int(self.mood[lab.DOOM]))
@@ -232,3 +233,73 @@ def test_its_programs_load_as_rows_do():
     alone = {"__name__": "a row"}
     exec(compile(Path(lab.__file__).read_text(encoding="utf-8"), "labyrinth.py", "exec"), alone)      # noqa: S102
     assert alone["COUNT"] == lab.COUNT
+
+
+def _mood(**numbers):
+    mood = np.zeros(lab.MOODS)
+    for name, v in numbers.items():
+        mood[getattr(lab, name)] = v
+    return mood.tobytes()
+
+
+def test_some_ends_have_a_shaft_over_them_and_it_holds_who_climbs():
+    plan_ = lab.plan(lab.SEED)
+    ways, high, nexus = lab.told(plan_), plan_.high.astype(float), np.zeros(3)
+    found = {}
+    for at in lab.steps(plan_, lab.HALLS[0]):
+        kind, came = lab._shaft(ways, at)
+        if kind:
+            found.setdefault(kind, []).append((at, came))
+    assert {k: len(v) > 4 for k, v in found.items()} == {"ladder": True, "rope": True}
+    for kind, [(at, came), *_] in found.items():
+        assert plan_.out(at) == [(at[0] + lab.WAYS[came][0], at[1] + lab.WAYS[came][1])] and at != lab.HEART
+        floor = lab.TREAD * plan_.floor(at)
+        told = np.array([lab.CELL * at[0], floor + 1.65, lab.CELL * at[1], 0, 0, 0, 0, floor, 0, 0], float)
+        water, climb, *rest = np.frombuffer(lab.hold(told.tobytes(), ways.tobytes(), high.tobytes(), nexus.tobytes(), _mood())).reshape(6, 11)
+        assert not water.any() and not np.any(rest) and climb[1] == 1 and climb[3] == pytest.approx(floor) and climb[10] < floor + lab.SHAFT - 1.7
+        assert tuple(climb[8:10]) == ((-lab.WAYS[came][0], -lab.WAYS[came][1]) if kind == "ladder" else (0, 0))
+
+
+def test_the_water_that_comes_up_holds_them_only_in_its_sector():
+    plan_ = lab.plan(lab.SEED)
+    ways, high, nexus = lab.told(plan_), plan_.high.astype(float), np.zeros(3)
+    a, b = lab.sector_of(*lab.HEART)
+    floor = lab.TREAD * plan_.floor(lab.HEART)
+    told = np.array([lab.CELL * lab.HEART[0], floor + 1.65, lab.CELL * lab.HEART[1], 0, 0, 0, 0, floor, 0, 0], float).tobytes()
+    for sector, there in (((a, b), 1.0), ((a + 1, b), 0.0)):
+        mood = _mood(DOOM=lab.FLOOD, AT_A=sector[0], AT_B=sector[1], WATER=floor + 1.5, PHASE=lab.TRAPPED)
+        water = np.frombuffer(lab.hold(told, ways.tobytes(), high.tobytes(), nexus.tobytes(), mood)).reshape(6, 11)[0]
+        assert water[0] == there and (not there or water[6] == pytest.approx(floor + 1.5) and water[10] == pytest.approx(floor + lab.CEILING - 1.75))
+
+
+def test_the_bear_comes_in_under_who_is_up_a_ladder_and_looks_up_at_them():
+    visit = Visit(1, True)
+    plan_ = lab.plan(lab.SEED)
+    cell, came = next((c, lab._shaft(visit.ways, c)[1]) for c in lab.steps(plan_, lab.HALLS[0])
+                      if lab._shaft(visit.ways, c)[0] == "ladder" and lab.sector_of(*c) == lab.sector_of(*(np.add(c, lab.WAYS[lab._shaft(visit.ways, c)[1]]))))
+    way, middle = np.array(lab.WAYS[came]), np.array([AT[0], AT[2]]) + lab.CELL * np.array(cell)
+    low, beside = lab.TREAD * visit.rom["high"][cell[0] + lab.EDGE, cell[1] + lab.EDGE], middle + lab.CELL * way
+    at = middle - 0.9 * way
+    mood = np.frombuffer(_mood(EVIL=1.0, PHASE=lab.TRAPPED, DOOM=lab.BEAR, CLOCK=lab.DREAD + 1, SHUT=1.0, NUMBER=1, AT_A=lab.sector_of(*cell)[0], AT_B=lab.sector_of(*cell)[1],
+                               BEAR_X=beside[0], BEAR_Z=beside[1], BEAR_I=cell[0] + way[0], BEAR_J=cell[1] + way[1])).copy()
+    mood[lab.LIMBS:lab.LIMBS + 4] = 1.0
+    visit.state["mood"] = mood.tobytes()
+
+    def turn(up, hind=1.0):
+        life = pack("8d", 1, 1, 1, hind, hind, 1, 1, 0)
+        told, rom, s = pack("10d", at[0], low + up + 1.65, at[1], 0, 0, 0, 0, low + up, 0, 0), {k: v.tobytes() for k, v in visit.rom.items()}, visit.state
+        *_, s["ways"], s["mood"], s["home"] = lab.mind(told, 1.0, 0.05, rom["high"], rom["nexus"], life, s["ways"], s["mood"], s["home"])
+        return visit.mood
+
+    for _ in range(20 * 12):
+        m = turn(3.0)
+        assert m[lab.PHASE] == lab.TRAPPED                                       # it never has them up there
+    bear = np.array([m[lab.BEAR_X], m[lab.BEAR_Z]])
+    assert 0.7 < np.hypot(*(bear - at)) < 1.7 and m[lab.BEAR_UP] == 1.0         # where they see it, and can aim at its head
+    assert np.array([np.sin(m[lab.BEAR_YAW]), np.cos(m[lab.BEAR_YAW])]) @ (at - bear) / np.hypot(*(at - bear)) > 0.99
+    for _ in range(20 * 2):
+        m = turn(3.0, hind=0.0)
+    assert m[lab.BEAR_UP] == 0.0                                                 # nothing stands on legs it has not got
+    for _ in range(20 * 3):
+        m = turn(0.0)
+    assert m[lab.PHASE] == lab.DYING                                             # and has them when they come down

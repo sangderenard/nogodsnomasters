@@ -198,16 +198,18 @@ UNITS = (
         If("pose_came", (Law("holodeck_double"),)),
         If("slice_due", (Python("map_machine:draw", ("drawn", "level", "pages", "pieces", "served", "figure", "creature", "draw_due", "made_due", "slot"), ("cursor",), ("geometry",)), Out(("geometry",)))))),
     Unit(GAME, "GAME CARD", "WHAT LIVES IN THE DEEP, AND WHAT YOU DO ABOUT IT", 3, 45.0, (
-        In(("lots", "place", "eye", "served")), In(("shot",), copper=True),
-        Python("dungeon_foes:arena", ("lots", "place", "eye", "served", "shot", "elapsed", "bite", "downed", "crowd"),
+        In(("lots", "place", "eye", "served")), In(("shot",), copper=True), Window("bag", 3),
+        Python("dungeon_foes:arena", ("lots", "place", "eye", "served", "shot", "elapsed", "bite", "downed", "crowd", "evil", "rounds"),
                ("height", "scent", "at", "heard", "clock", "health", "felled", "calm"), ("corner", "player", "aim", "living", "playing")),
-        If("playing", (Law("dungeon_foes", {"foes_next": "foes", "scent_next": "scent"}),
+        Python("dungeon_foes:trapped", ("served", "bag", "people", "remote", "aim", "health", "height", "corner", "player", "elapsed"),
+               ("evil", "rounds", "spare", "wait", "dark", "beat"), ("dim", "over", "hasten")), Out(("dim", "over")),
+        If("playing", (Law("dungeon_foes", {"foes_next": "foes", "scent_next": "scent"}, {"elapsed": "hasten"}),
                        Python("dungeon_foes:pick", ("foes", "height", "corner", "turn"), (), ("foe", "ground")), Law("dungeon_sprite"),
-                       Python("dungeon_foes:tell", ("sprite", "aim", "reach", "served", "elapsed"), ("turn", "glow"), ("creature",)), Out(("creature",))))),
-        (Knob("crowd", "CREATURES", 4.0, 0.0, float(dungeon_foes.FOES), 1.0), Gauge("health", "HEALTH", "green"), Gauge("felled", "FELLED", "red"))),
+                       Python("dungeon_foes:tell", ("sprite", "aim", "reach", "served", "elapsed", "evil", "rounds", "health", "spare", "player", "height", "corner"), ("turn", "glow"), ("creature",)), Out(("creature",))))),
+        (Knob("crowd", "CREATURES", 4.0, 0.0, float(dungeon_foes.FOES), 1.0), Gauge("health", "HEALTH", "green"), Gauge("rounds", "SHOTS", "blue"), Gauge("felled", "FELLED", "red"))),
     Unit(SYSTEM, "HOLODECK OS", "WALK TO WHAT YOU WANT", 3, 30.0, (
-        In(("awake", "place", "occupant", "bays")),
-        Python("holodeck_os:run", ("menu", "awake", "place", "occupant", "bays", "bays_came", "menu_press", "elapsed"),
+        In(("awake", "place", "occupant", "bays", "over")),
+        Python("holodeck_os:run", ("menu", "awake", "place", "occupant", "bays", "bays_came", "menu_press", "over", "elapsed"),
                ("serves", "facing", "ready", "unheard", "written"), ("served", "in_menu", "page_due")),
         Out(("served",)), If("page_due", (Python("holodeck_os:sheet", ("signs", "served", "facing"), (), ("sheet",)), Out(("sheet",))))),
         (Button("menu_press", "MENU", "blue", "in_menu"),)),
@@ -226,7 +228,7 @@ UNITS = (
         (Knob("backface", "BACKFACE", 0.22, 0.0, 1.0, 0.05), Knob("fresnel", "FRESNEL", 0.56, 0.0, 1.0, 0.05),
          Knob("seam", "CORNER SEAM", 1.0, 0.0, 2.0, 0.1), Knob("shadow", "SHADOW", 1.0, 0.0, 2.0, 0.1)), own_thread=True),
     Unit(PANELS, "PANEL DRIVER", "SCREENS, LAMPS AND GLASS OF SEVEN PANELS", 3, 45.0, (
-        In(("levels", "awake", "glow", "openness")),
+        In(("levels", "awake", "glow", "openness", "dim")),
         Law("holodeck_drive", {f"{n}_next": f"{n}_switch" for n in ("screen", "lamp", "glass")}),
         Out(("drive", "skins"))),
         (Button("screen_press", "SCREENS", "blue", "screen_switch"), Button("lamp_press", "LAMPS", "amber", "lamp_switch"),
@@ -325,7 +327,7 @@ CABLES = tuple((*cable, "newest")[:3] for cable in (
     (f"{FILTER}.area", f"{FLOOR}.area"),
     # the game: where its walker is and on what ground, the shots of the pistol, and the creatures it sends to be drawn
     (f"{PLACE}.lots", f"{GAME}.lots"), (f"{TREADMILL}.place", f"{GAME}.place"), (f"{TREADMILL}.eye", f"{GAME}.eye"), (f"{SYSTEM}.served", f"{GAME}.served"),
-    (f"{PISTOL}.shot", f"{GAME}.shot"), (f"{GAME}.creature", f"{PLACE}.creature"),
+    (f"{PISTOL}.shot", f"{GAME}.shot"), ("inventory.belongings", f"{GAME}.bag"), (f"{GAME}.over", f"{SYSTEM}.over"), (f"{GAME}.dim", f"{PANELS}.dim"), (f"{GAME}.creature", f"{PLACE}.creature"),
     ("inventory.unclaimed fire", f"{PISTOL}.fire", "queue:56"), ("inventory.belongings", f"{PISTOL}.bag"),
     (f"{FLOOR}.support", f"{TREADMILL}.support"), (f"{FLOOR}.even_grid", f"{PROJECTOR}.floor"),
     (f"{WALKER}.occupant", f"{TREADMILL}.occupant"), (f"{WALKER}.occupant", f"{FLOOR}.occupant"),
@@ -431,7 +433,7 @@ CROWD, POCKETS = 32, 10              # whom the inventory counts, and the slots 
 SHAPES = {"place": (1, 3), "sheet": (1, 4 + holodeck_os.WIDTH * holodeck_os.HEIGHT * 4), "signs": (1, holodeck_menu.signs(holodeck_menu.read(())).size), "fire": (1, 7), "bag": (1, CROWD * (POCKETS + 1)), "room": (1, 6), "served": (1, 8), "bays": (1, 4), "menu": (1, holodeck_menu.entries(holodeck_menu.read(())).size), "pages": (1, holodeck_menu.place(holodeck_menu.read(())).size), "occupant": (1, 10),
           "level": (1, map_machine.LEVEL * (map_machine.SLICE + 1) * map_machine.WIDTH), "level_tiles": (1, 4 + map_machine.LOT ** 2 * map_machine.LEVEL_FACES * 9), "drawn": (1, len(place_roms()["drawn"])), "tiles": (1, len(place_roms()["tiles"])), "sent": (1, 4), "cell": (1, 2), "made": (1, map_machine.RING ** 2 * 3), "pieces": (1, map_machine.RING ** 2 * (map_machine.SLICE + 1) * map_machine.WIDTH),
           "grounds": (1, map_machine.RING ** 2 * map_machine.CELL ** 2), "piece": (map_machine.SLICE + 1, map_machine.WIDTH), "piece_ground": (map_machine.CELL ** 2, 1), "held": (1, 4), "holds": (1, 4), "pose": (1, 16), "near": (laws.FACES * laws.TILES ** 2 + 1, 9), "geometry": (map_machine.SLICE + 1, map_machine.WIDTH), "creature": (map_machine.SLICE + 1, map_machine.WIDTH),
-          "lots": (1, map_machine.RING ** 2 * (3 + map_machine.CELL ** 2)), "shot": (1, 7), "eye": (1, 5), "at": (1, 3), "foe": (1, dungeon_foes.NUMBERS), "aim": (1, 7), "corner": (1, 2), "player": (1, 3),
+          "lots": (1, map_machine.RING ** 2 * (3 + map_machine.CELL ** 2)), "shot": (1, 7), "eye": (1, 5), "at": (1, 3), "foe": (1, dungeon_foes.NUMBERS), "spare": (dungeon_foes.SPARES, 3), "aim": (1, 7), "corner": (1, 2), "player": (1, 3),
           "foes": (dungeon_foes.FOES, dungeon_foes.NUMBERS), "scent": (dungeon_foes.SPAN,) * 2, "height": (dungeon_foes.SPAN,) * 2}
 
 
@@ -725,6 +727,7 @@ class Site:
     machine: int = 1
     glass: tuple = ()                  # the pose of each part in GLASS
     stones: tuple = ()                 # the pose of each of the labyrinth's pieces
+    spots: tuple = ()                  # and of each spot of blood and mark of a bullet
     stands: tuple = (0.0, 0.0, 0.0)    # the level's floor under the room's middle
     level: object = None               # the level itself as the Place Server holds it (level_rom), and underfoot (level_ground)
     level_tiles: object = None
@@ -824,7 +827,9 @@ def starts(unit, site):
     if unit.name == PISTOL:
         out |= dict(site.pistol)
     if unit.name == GAME:              # it has heard of no shot yet
-        out |= {"heard": -1.0, "health": 100.0, "served": (2.0, 1.0, *(0.0,) * 6)}
+        remote = dict(site.remote)
+        out |= {"heard": -1.0, "health": 100.0, "served": (2.0, 1.0, *(0.0,) * 6), "rounds": float(dungeon_foes.CELLS * dungeon_foes.ROUNDS),
+                "people": float(CROWD), "remote": remote["item"], "bag": np.full((1, CROWD * (POCKETS + 1)), float(remote["item"]))}      # nobody is trapped until it is known who has what
     if unit.name == TREADMILL:
         out["seat"] = site.seat or np.zeros(6)
     if unit.name == FLOOR:
@@ -966,7 +971,7 @@ def program_file(unit, site, products, folder):
             elif isinstance(step, Python):
                 rows.append(f'python "chips/chip.{unit.name}.{chips[step.source]}.pyrow"')
             elif step.name == "field_poses":
-                rows.append(" ".join(("poses", *step.reads, *map(str, {"glass_poses": site.glass, "stones": site.stones}.get(step.reads[0], site.door_poses)))))
+                rows.append(" ".join(("poses", *step.reads, *map(str, {"glass_poses": site.glass, "stones": site.stones, "spots": site.spots}.get(step.reads[0], site.door_poses)))))
             elif step.name == "field_mesh":
                 rows.append(" ".join(map(str, ("mesh", *step.reads, *site.jacket))))
             elif step.name == "lattice_surface":

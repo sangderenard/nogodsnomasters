@@ -43,7 +43,7 @@ EYE = 1.48                              # the wall cameras' height over the floo
 ARM_Z, ROD_Z = OUT + 0.10, OUT + 0.19   # the lifting arms and the cylinders, either side of the room
 STEPS, TREAD = 3, 0.30
 TRAY = PIT - 0.13                       # the cable tray's floor
-RACK_AT = (-0.15, 0.0, OUT + 1.06)      # its links hang behind it, each a lane further back: the last 1.056 m from its panels
+RACK_AT = (-0.15, 0.0, OUT + 1.10)      # its links hang behind it, each a lane further back: the last 1.066 m from its panels
 STATION = (-0.80, PIT + 1.50, HALF)     # the buttons inside, on the +z wall, clear of the wall that closes
 # While the ground moves it holds whoever walks at the room's middle, and an arm is 1.65 m long: nobody reaches the buttons
 # from there, and that is meant. Their walking also walks the body outside (BODY), which can press the rack's.

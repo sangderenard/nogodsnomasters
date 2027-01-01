@@ -12,9 +12,12 @@ deadly."
 | The stones: cells, ways, walls, cracks, gate stones | `labyrinth_stone.py` | made |
 | What stands about a visitor | `labyrinth.py` `lay` | a Python chip |
 | Evil mode: changes unseen, flood, cave-in | `labyrinth.py` `mind` | a Python chip |
-| An animal, for whoever is caught higher up | | not made |
-| Water coming down the webs' walls; the sound of the stones | | not made |
-| More than one visitor at a time | | not made: both chips hear one occupant |
+| The bear, for whoever is caught higher up | `labyrinth.py` `bear`, `_hunt` | a Python chip |
+| Hunting it: pistols, bullets, wounds | `wounds.py`, `creature/anatomy.py` | a Python chip |
+| Water that one swims in, ladders, ropes | `hub_rows.py` `walker_hold`, `labyrinth.py` `hold` | compiled by Turing |
+| Any sound | | not made |
+| Other animals, and calm ones | | not made |
+| More than one visitor at a time | | not made: the chips hear one occupant |
 
 ## Why it is made so
 
@@ -64,11 +67,35 @@ come down in its gates, it is grown anew, and they go up again. After 75 s in th
 way only, unseen; whoever leaves in time gets away. Somebody who stands where a gate can be seen keeps it from closing: after 25 s it gives up
 and begins elsewhere. Three things happen to whoever is shut in, and each ends with the lantern going out and the nexus round them.
 
-- **Below 2.2 m, the water.** It has been coming down the walls and rising since the first stone moved.
+- **Below 2.2 m, the water.** It has been coming down the walls and rising since the first stone moved. They swim in it and come up with it,
+  until there is no more room under the ceiling.
 - **Higher up, the ceiling** comes down on them, stone after stone, or
 - **the bear.** It was in the farthest corner all along: 1.35 times the size of any, furless, pale, with red eyes. It comes by the ways
   there are at a walk, and at a run once it sees them. Its shape is the black bear of `creature/stock`. Its walk is written by hand in
   `labyrinth.bear` and is to be replaced by the creatures' own networks (`creature.school`, `creature.classroom`), which train apart.
+
+## Shafts
+
+Some ends of a way have no ceiling. Their walls go on up 6.4 m to a grate with daylight over it, and an iron ladder or a rope goes up there. The
+daylight is a lamp, and the grate does not open. But it is the last place the water comes to, and the bear does not reach who is up one: it comes in under them, stands up and looks at them, and has them when they come down.
+
+Walk into a ladder and you climb it; look down and you go down; back off the lowest rung, or jump, and you are off. A rope is taken by looking up
+it. In water you float with your eyes just above it, and go under by looking down and going on.
+
+## Hunting
+
+On a bench in the nexus lie three of the house's pistols, each loaded with one round. The bench and its trigger board are the house's too. To
+reload, take a case and a slug of the pistol's kind, a primer and a filler, hold the empty pistol and press RELOAD. There is enough for one more
+round each. What a bullet does is worked out on the way it goes, with no hit points anywhere.
+
+- The bear carries its insides: hide, fat, muscle, bones, heart, lungs, vessels, liver, gut, brain and spine, laid out in the bodies it is drawn in
+  and moving with them (`creature/anatomy.py`).
+- A bullet goes straight on and is slowed by everything it goes through, each by its density and strength. It stops, or comes out again.
+- What it cut bleeds at the rate that vessel carries. Blood lost, a stopped heart, a collapsed lung, or a hit to the brain or spine take the animal down, each in its own time.
+  A broken limb drags, and it runs slower.
+- Blood falls where it goes, and bullets leave their marks on the stones. When it lies still, the gate stones go up again.
+
+What is simplified: the bullet's whole way is worked out at once, so it does not drop or take time to get there. The bullet and the wounds are a Python chip and not a compiled one.
 
 A way down keeps the ceiling of its highest step, because whoever comes down has the head over the next steps while still on this one.
 

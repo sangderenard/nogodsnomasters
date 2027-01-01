@@ -19,17 +19,17 @@ from functools import lru_cache
 import numpy as np
 
 from hub_room import HALL, HEIGHT, RADIUS, SEED, _Heap, _stones, torch, turned
-from labyrinth import CELL, EDGE, HALF, LAP, SECTOR, STEEP, TOP, TREAD
+from labyrinth import CEILING, CELL, EDGE, HALF, LAP, SECTOR, SHAFT, STEEP, TOP, TREAD
 
 H = HALL / 2                       # m: from a cell's middle to its walls
 FAR = CELL - H                     # where the neighbour's cell begins
 MOUTH = CELL * (HALF + 1) - H      # and how far from the nexus's middle the first cells do
-TALL, LOW = 2.35, 2.10             # m: a cell's ceiling, and a way's over each of its treads
+TALL, LOW = CEILING, 2.10             # m: a cell's ceiling, and a way's over each of its treads
 DOWN, UP = 0.60, 0.60              # how far a wall goes on below the floor and above the ceiling
 TIGHT = 0.45                       # m: half a steep way's width
 LOOKS = 6                          # how many pieces of a kind differ
 FINISHES = {"lab-water": ((0.006, 0.012, 0.014), 0.06, 0.0, "elastomer"), "lab-fall": ((0.11, 0.15, 0.18), 0.07, 0.0, "elastomer"),
-            "lab-flame": ((1.0, 0.46, 0.13), 0.90, 0.0, "elastomer"),
+            "lab-flame": ((1.0, 0.46, 0.13), 0.90, 0.0, "elastomer"), "lab-rope": ((0.30, 0.22, 0.12), 0.90, 0.0, "elastomer"), "lab-sky": ((0.62, 0.78, 1.0), 0.60, 0.0, "elastomer"), "lab-chip": ((0.46, 0.43, 0.38), 0.85, 0.0, "concrete"), "lab-blood": ((0.16, 0.004, 0.003), 0.12, 0.0, "elastomer"),
             "lab-skin": ((0.62, 0.74, 0.84), 0.42, 0.0, "elastomer"), "lab-eye": ((1.0, 0.03, 0.02), 0.25, 0.0, "elastomer"), "lab-slab": ((0.040, 0.050, 0.070), 0.72, 0.0, "concrete")}
 
 
@@ -217,6 +217,48 @@ def _node(heap, rng):
     _ceiling(heap, rng, (-H, -H), (H, H), TALL)
 
 
+def _shaft(heap, rng):
+    """An end of a way with no ceiling: its walls go on up, to a grate with light over it that looks like day."""
+    _floor(heap, rng, (-H, -H), (H, H), 0.0)
+    for quarter in range(4):
+        one = _Heap()
+        _panel(one, rng, (H, TALL - 0.03, H), -X, Y, 2 * H, SHAFT - TALL + 0.03)
+        for name, parts in turned(one.done(), quarter * np.pi / 2).items():
+            heap.rows.setdefault(name, []).append(parts)
+    p = np.array([(x, SHAFT, z) for x in (-H, H) for z in (-H, H)])
+    heap.add("lab-sky", p, [(0, 2, 1), (1, 2, 3)], smooth=False)
+    heap.add("lab-sky", p, [(0, 1, 2), (1, 3, 2)], smooth=False)
+    for k in np.linspace(-H + 0.12, H - 0.12, 6):
+        heap.box("hub-iron", (k - 0.014, SHAFT - 0.09, -H), (k + 0.014, SHAFT - 0.06, H))
+        heap.box("hub-iron", (-H, SHAFT - 0.12, k - 0.014), (H, SHAFT - 0.09, k + 0.014))
+
+
+def _ladder(heap, rng):
+    """A shaft with an iron ladder up its +z wall, a rung every 0.28 m (ISO 14122-4 allows 0.225 to 0.300)."""
+    _shaft(heap, rng)
+    z = H - 0.17
+    for x in (-0.22, 0.22):
+        heap.box("hub-iron", (x - 0.022, 0.0, z - 0.011), (x + 0.022, SHAFT - 0.3, z + 0.011))
+        for y in np.arange(0.6, SHAFT - 0.3, 1.4):
+            heap.box("hub-iron", (x - 0.012, y, z), (x + 0.012, y + 0.02, H))
+    for y in np.arange(0.28, SHAFT - 0.35, 0.28):
+        heap.box("hub-iron", (-0.22, y - 0.011, z - 0.011), (0.22, y + 0.011, z + 0.011))
+
+
+def _rope(heap, rng):
+    """A shaft with a rope down its middle, three strands laid round one another and a knot every 0.56 m."""
+    _shaft(heap, rng)
+    y = np.arange(0.35, SHAFT - 0.05, 0.03)
+    for strand in np.arange(3) * 2 * np.pi / 3:
+        turn, a = strand + y * 2 * np.pi / 0.16, np.arange(6) * np.pi / 3
+        swell = 1.0 + 1.1 * np.exp(-(((y - 0.35) % 0.56 - 0.28) / 0.035) ** 2)
+        x, z, r = 0.011 * swell * np.cos(turn), 0.011 * swell * np.sin(turn), 0.0115 * swell
+        p = np.stack([x[:, None] + r[:, None] * np.cos(a), np.repeat(y[:, None], 6, 1), z[:, None] + r[:, None] * np.sin(a)], -1).reshape(-1, 3)
+        k = np.arange((len(y) - 1) * 6).reshape(-1, 6)
+        n = np.roll(k, -1, 1)
+        heap.add("lab-rope", p, np.concatenate([np.stack([k, k + 6, n], -1).reshape(-1, 3), np.stack([n, k + 6, n + 6], -1).reshape(-1, 3)]))
+
+
 @lru_cache(maxsize=1)
 def hallways():
     """The four hallways between the nexus's round wall and the labyrinth's first cells, as they stand about the nexus's middle."""
@@ -246,7 +288,7 @@ def rock_about():
 
 
 MAKES = {"node": _node, "plug": lambda heap, rng: _panel(heap, rng, (H, -0.05, H), -X, Y, 2 * H, TALL + 0.1), "pinch": _pinch, "slab": _slab, "rock": _rock,
-         "lantern": _lantern, "water": _water, "pour": _pour, **{f"link {k}": (lambda heap, rng, k=k: _link(heap, rng, k)) for k in range(STEEP + 1)}}
+         "ladder": _ladder, "rope": _rope, "lantern": _lantern, "water": _water, "pour": _pour, **{f"link {k}": (lambda heap, rng, k=k: _link(heap, rng, k)) for k in range(STEEP + 1)}}
 
 
 @lru_cache(maxsize=None)
@@ -264,10 +306,34 @@ def meshes(kind, k):
     return _made(kind, k % LOOKS)
 
 
+@lru_cache(maxsize=None)
+def spot(blood, look):
+    """Blood on the stones, with what splashed from it, or the crushed stone a bullet leaves on one. It lies on y = 0, facing up: what
+    stops a bullet is the flat behind the stones, so a mark stands out of it as far as they do."""
+    heap, rng = _Heap(), np.random.default_rng((SEED, 9, int(blood), look))
+    drops = [(0.0, 0.0, 0.055)] + [(r * np.cos(a), r * np.sin(a), s) for r, a, s in zip(rng.uniform(0.06, 0.14, 7), rng.uniform(0, 2 * np.pi, 7), rng.uniform(0.006, 0.020, 7))] if blood else [(0.0, 0.0, 0.022)]
+    for x, z, r in drops:
+        n = 18 if r > 0.03 else 9
+        a = np.linspace(0, 2 * np.pi, n, endpoint=False)
+        out = r * (1 + 0.22 * np.convolve(np.tile(rng.normal(0, 1, n), 3), (0.25, 0.5, 0.25), "same")[n:2 * n])
+        high = 0.022 if blood else 0.056                                         # over the curve of a cobble
+        rings = [(1.0, -0.006), (0.94, high - 0.004), (0.70, high)] if blood else [(1.9, -0.006), (1.5, high - 0.012), (1.0, high), (0.45, high - 0.010)]
+        p = np.array([(x + k * o * np.cos(t), y, z + k * o * np.sin(t)) for k, y in rings for o, t in zip(out, a)] + [(x, rings[-1][1], z)])
+        k = np.arange(n)
+        nxt = (k + 1) % n
+        f = [t for i in range(len(rings) - 1) for t in np.concatenate([np.stack([i * n + k, (i + 1) * n + k, i * n + nxt], 1), np.stack([i * n + nxt, (i + 1) * n + k, (i + 1) * n + nxt], 1)])]
+        last = (len(rings) - 1) * n
+        heap.add("lab-blood" if blood else "lab-chip", p, [*f, *np.stack([last + k, np.full(n, len(p) - 1), last + nxt], 1)])
+    return heap.done()
+
+
 def solids(kind):
     far, low, top = H + 0.35, -DOWN, TALL + UP
     if kind == "node":
         return [((-H, low, -H), (H, 0.0, H)), ((-H, TALL, -H), (H, top, H))]
+    if kind in ("ladder", "rope"):
+        return [((-H, low, -H), (H, 0.0, H)), ((-H, SHAFT, -H), (H, SHAFT + 0.3, H)),
+                *(((-far, TALL, a), (far, SHAFT, b)) for a, b in ((-far, -H), (H, far))), *(((a, TALL, -H), (b, SHAFT, H)) for a, b in ((-far, -H), (H, far)))]
     if kind == "plug":
         return [((-H, low, H), (H, top, far))]
     if kind == "pinch":

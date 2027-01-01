@@ -210,15 +210,18 @@ def goal(plan_):
 
 # The two programs of the machine. They know the place as `ways`, a number a cell and way (+x and +z): 0 shut, 1 a way, 2 a gate.
 
-PIECES = (("node", 40), ("plug", 76), ("link 0", 34), ("link 1", 26), ("link 2", 24), ("link 3", 20), ("pinch", 10), ("torch", 6),
+PIECES = (("node", 40), ("plug", 76), ("link 0", 34), ("link 1", 26), ("link 2", 24), ("link 3", 20), ("pinch", 10), ("torch", 6), ("ladder", 3), ("rope", 3),
           ("slab", 4), ("rock", 12), ("water", 1), ("lantern", 1), ("pour", 8), ("bear", 14))
 FIRST = {name: sum(n for _, n in PIECES[:k]) for k, (name, _) in enumerate(PIECES)}
 COUNT = sum(n for _, n in PIECES)
+STANDS = 10                        # kinds that stand where the plan says; the others move
+CEILING, SHAFT = 2.35, 6.4         # m: a cell's ceiling, and that of a shaft, which some ends of a way have over them: with a ladder up its wall, or a rope
 AWAY = -400.0                      # m: where a piece stands that nobody needs
 STRAIGHT, AROUND = 6, 3            # cells seen down a straight way, and cells round every corner that are there before one turns it
-MOODS = 24                         # numbers of `mood`:
+MOODS = 33                         # numbers of `mood`:
 PHASE, CLOCK, AT_A, AT_B, SHUT, WATER, DOOM, DARK, EVIL, TURN, BEEN, TOMB_X, TOMB_Y, TOMB_Z, OWED, POUR = range(16)
-BEAR_X, BEAR_Z, BEAR_YAW, BEAR_STEP, BEAR_UP, BEAR_PACE, BEAR_I, BEAR_J = range(16, MOODS)
+BEAR_X, BEAR_Z, BEAR_YAW, BEAR_STEP, BEAR_UP, BEAR_PACE, BEAR_I, BEAR_J, NUMBER, DOWN, LAIN, HITS, FLINCH = range(16, 29)
+LIMBS = 29                         # and what is left of each of its limbs; `life` (wounds.take) tells them: the animal's number, its limbs, awake, alive, hits
 REST, CLOSING, OPENING, TRAPPED, DYING = range(5)
 FLOOD, CAVE_IN, BEAR = 1, 2, 3
 PAUSE, SLOW, FADE = 9.0, 7.0, 3.0  # s: between two changes, a stone's way down, and the light's way out
@@ -228,6 +231,7 @@ SWELL, RISE = 0.030, 0.070         # m/s: the water while the stones come down, 
 DEEP = WEB                         # treads: below this a grave floods; above it the ceiling comes down, or the bear does
 DREAD = 5.0                        # s between the last stone coming to rest and the bear setting out
 PROWL, CHARGE, REACHES = 1.5, 3.4, 2.10   # m/s: how it comes, and when it sees somebody down a way; m: and how near it has them
+LAID = 9.0                         # s it lies still before the stones go up again
 HUGE = 1.35                        # how much larger than any bear it is when it is the death of somebody
 POURS, FALLS, LAP, TOP = 2.5, 2.4, 0.6, 2.7   # s from one fall of water to the next, m/s, m: after which a fall looks the same, and its length
 LEVEL = 0.65                       # m: how far from a cell's middle its floor is level, before the treads to the next one
@@ -249,6 +253,14 @@ def lures(plan_, heart):
     for i, j in steps(plan_, HALLS[0]):
         out[i + EDGE, j + EDGE] = (i, j) not in way and plan_.floor((i, j)) > WEB and (i * 7 + j * 13) % 5 == 0
     return out
+
+
+def _shaft(ways, at):
+    """What goes up from a cell: "ladder", "rope" or None; and the side it is across from, by which one came in."""
+    sides = [_way(ways, at, w) for w in WAYS]
+    if sides.count(0) != 3 or at in (HEART, *HALLS) or (at[0] * 5 + at[1] * 11) % 3:
+        return None, 0
+    return ("ladder", "rope")[(at[0] + at[1]) % 2], next(k for k, open_ in enumerate(sides) if open_)
 
 
 def _way(ways, at, w):
@@ -332,9 +344,10 @@ def _trail(ways, start, end, sector):
     return out[::-1]
 
 
-def bear(joints, x, y, z, yaw, slope, step, up, pace, size=1.0):
+def bear(joints, x, y, z, yaw, slope, step, up, pace, size=1.0, down=0.0, limbs=(1.0, 1.0, 1.0, 1.0)):
     """The bear's 14 bodies: trunk, head, then left and right upper arm, forearm, hand, thigh, shin, foot. `joints` is where each hangs
-    in the bear as it was made, which looks along +z and stands on 0. It walks as bears do, each hind foot before the fore foot of its side."""
+    in the bear as it was made, which looks along +z and stands on 0. It walks as bears do, each hind foot before the fore foot of its side.
+    `down`: how far it has fallen on its side. `limbs`: what is left of each, left and right arm, left and right leg; a broken one drags."""
     def tip(a):
         return np.array([[1.0, 0.0, 0.0], [0.0, np.cos(a), np.sin(a)], [0.0, -np.sin(a), np.cos(a)]])
 
@@ -354,15 +367,23 @@ def bear(joints, x, y, z, yaw, slope, step, up, pace, size=1.0):
     for side, (fore, hind) in enumerate(((0.75, 0.50), (0.25, 0.0))):
         f, h = (2 * np.pi * (step + o) for o in (fore, hind))
         lift, rear = max(-np.cos(f), 0.0) * (1 - up), max(-np.cos(h), 0.0) * (1 - up)
-        hang(2 + side, 0, wide * np.sin(f) * (1 - up) - (0.95 + 0.25 * side) * up)
-        hang(4 + side, 2 + side, -0.75 * lift - 0.55 * up)
+        arm, leg = limbs[side], limbs[2 + side]
+        lift, rear = lift * arm, rear * leg
+        hang(2 + side, 0, wide * np.sin(f) * (1 - up) * arm - (0.95 + 0.25 * side) * up + 1.0 * down)
+        hang(4 + side, 2 + side, -0.75 * lift - 0.55 * up - 1.3 * down)
         hang(6 + side, 4 + side, 0.95 * lift + 0.50 * up)
-        hang(8 + side, 0, wide * np.sin(h) * (1 - up) - 0.30 * rear + 0.85 * up)
-        hang(10 + side, 8 + side, 0.80 * rear)
+        hang(8 + side, 0, wide * np.sin(h) * (1 - up) * leg - 0.30 * rear + 0.85 * up - 0.9 * down)
+        hang(10 + side, 8 + side, 0.80 * rear + 1.2 * down)
         hang(12 + side, 10 + side, -0.55 * rear)
     out = np.zeros((14, 16))
     for k in range(14):
         out[k, :3], out[k, 4:7], out[k, 8:11], out[k, 12:15], out[k, 15] = *(size * turns[k]), places[k], 1.0
+    if down:                                                                     # over the edge of its own width, and back to the middle of the way
+        a, edge = np.pi / 2 * down * down, np.array([x, y, z]) + size * 0.27 * ground[0]
+        roll = ground.T @ np.array([[np.cos(a), -np.sin(a), 0.0], [np.sin(a), np.cos(a), 0.0], [0.0, 0.0, 1.0]]) @ ground
+        for row in (0, 4, 8):
+            out[:, row:row + 3] = out[:, row:row + 3] @ roll
+        out[:, 12:15] = (out[:, 12:15] - edge) @ roll + edge - size * 0.62 * down * ground[0]
     return out
 
 
@@ -379,25 +400,26 @@ def lay(occupant, ways, high, lure, nexus, mood, bear_joints, set_down, stones):
     mark = (*at, mood[TURN], 1.0)
     if tuple(was[COUNT]) != mark:
         ways, lure = _ways(ways), np.frombuffer(lure).reshape(SIDE, SIDE)
-        wanted, linked = {name: {} for name, _ in PIECES[:8]}, set()
+        wanted, linked = {name: {} for name, _ in PIECES[:STANDS]}, set()
         for c in sight(ways, at):
             (px, pz), py, h = spot(c), floor(c), int(high[c[0] + EDGE, c[1] + EDGE])
-            wanted["node"][(*c, 4)] = _stand(px, py, pz)
+            up_, came = _shaft(ways, c)
+            wanted[up_ or "node"][(*c, 4)] = _stand(px, py, pz, WAYS[(came + 2) % 4] if up_ else (0, 1))
             sides = [_way(ways, c, w) for w in WAYS]
             for k, (w, open_) in enumerate(zip(WAYS, sides)):
                 n = c[0] + w[0], c[1] + w[1]
                 if open_ == 0:
                     # a web's last cells close to a crack straight before whoever came in
-                    tight = h <= WEB and sides.count(0) == 3 and sides[(k + 2) % 4] != 0
+                    tight = h <= WEB and sides.count(0) == 3 and sides[(k + 2) % 4] != 0 and not up_
                     wanted["pinch" if tight else "plug"][(*c, k)] = _stand(px, py, pz, w)
-                    if not tight and lure[c[0] + EDGE, c[1] + EDGE] and k == next(m for m in range(4) if sides[m] == 0):
+                    if not tight and not up_ and lure[c[0] + EDGE, c[1] + EDGE] and k == next(m for m in range(4) if sides[m] == 0):
                         wanted["torch"][(*c, k)] = _stand(px, py, pz, w)
                 elif open_ > 0 and frozenset((c, n)) not in linked:
                     linked.add(frozenset((c, n)))
                     up = int(high[n[0] + EDGE, n[1] + EDGE]) - h
                     low, way, side = (c, w, k) if up > 0 or up == 0 and sum(w) > 0 else (n, (-w[0], -w[1]), (k + 2) % 4)
                     wanted[f"link {abs(up)}"][(*low, side)] = _stand(spot(low)[0], floor(low), spot(low)[1], way)
-        for name, count in PIECES[:8]:
+        for name, count in PIECES[:STANDS]:
             first, want = FIRST[name], wanted[name]
             keys = dict(list(want.items())[:count])
             stays = {tuple(int(v) for v in kept[k, :3]): k for k in range(first, first + count) if kept[k, 3]}
@@ -459,11 +481,11 @@ def lay(occupant, ways, high, lure, nexus, mood, bear_joints, set_down, stones):
         poses[k] = _stand(spot(c)[0], floor(c) + down, spot(c)[1], WAYS[int(side)]) if fell > 0.0 else _stand(0.0, AWAY, 0.0)
     b = FIRST["bear"]
     poses[b:b + 14] = _stand(0.0, AWAY, 0.0)
-    if mood[DOOM] == BEAR and mood[PHASE] >= TRAPPED:
+    if mood[DOWN] or mood[DOOM] == BEAR and mood[PHASE] >= TRAPPED:
         turn, ways = mood[BEAR_YAW], _ways(ways)
         fore, back = (_ground(mood[BEAR_X] + d * np.sin(turn), mood[BEAR_Z] + d * np.cos(turn), ways, high, middle) for d in (0.38, -0.38))
         poses[b:b + 14] = bear(np.frombuffer(bear_joints).reshape(14, 3), mood[BEAR_X], (fore + back) / 2, mood[BEAR_Z], turn,
-                               float(np.arctan2(fore - back, 0.76)), mood[BEAR_STEP], mood[BEAR_UP], mood[BEAR_PACE], HUGE)
+                               float(np.arctan2(fore - back, 0.76)), mood[BEAR_STEP], mood[BEAR_UP], mood[BEAR_PACE], HUGE, mood[DOWN], mood[LIMBS:LIMBS + 4])
     # the lantern goes with the hand, which holds it out of the water as long as it can, and sinks out of sight as its flame dies
     c, s = np.cos(yaw), np.sin(yaw)
     wet = middle[1] + mood[WATER] - y if mood[DOOM] == FLOOD else -9.0
@@ -471,6 +493,33 @@ def lay(occupant, ways, high, lure, nexus, mood, bear_joints, set_down, stones):
     lit = mood[DARK] < 0.5 and not drowned
     poses[FIRST["lantern"]] = (c, 0.0, s, 0.0, 0.0, 1.0, 0.0, 0.0, -s, 0.0, c, 0.0, x, y + held - 1.5 * mood[DARK] if lit else AWAY, z, 1.0)
     return kept.tobytes(), poses.tobytes()
+
+
+def hold(occupant, ways, high, nexus, mood):
+    """What about somebody holds whoever is not on the ground, as walker_hold (hub_rows) reads it: the water that is coming up where they
+    are, and the ladder or the rope of the shaft over them."""
+    out = np.zeros((6, 11))
+    if not any(occupant[:48]):
+        return out.tobytes()
+    (x, _, z, yaw), middle, mood = unpack("4d", occupant[:32]), unpack("3d", nexus), unpack(f"{MOODS}d", mood)
+    at = _cell(x, z, middle)
+    if max(abs(at[0]), abs(at[1])) > EDGE:
+        return out.tobytes()
+    ways, high = _ways(ways), np.frombuffer(high).reshape(SIDE, SIDE)
+    up_, came = _shaft(ways, at)
+    floor = middle[1] + TREAD * float(high[at[0] + EDGE, at[1] + EDGE])
+    under = (SHAFT if up_ else CEILING) - 1.75
+    px, pz = middle[0] + CELL * at[0], middle[2] + CELL * at[1]
+    if mood[DOOM] == FLOOD and sector_of(*at) == (mood[AT_A], mood[AT_B]):
+        ground = _ground(x, z, ways, high, middle)
+        out[0] = 1.0, 0.0, x - 9.0, ground, z - 9.0, x + 9.0, middle[1] + mood[WATER], z + 9.0, 0.0, 0.0, max(ground, floor) + under
+    if up_:
+        w = WAYS[(came + 2) % 4] if up_ == "ladder" else (0, 0)
+        # off the wall, where a push still is one; and an arm's length from a rope, whichever way they look at it
+        px, pz = (px + 0.20 * w[0], pz + 0.20 * w[1]) if up_ == "ladder" else (px - 0.30 * np.cos(yaw), pz - 0.30 * np.sin(yaw))
+        wide = 0.33 if up_ == "ladder" else 0.60
+        out[1] = 0.0, 1.0, px - wide, floor, pz - wide, px + wide, floor + SHAFT, pz + wide, *w, floor + under - 0.15
+    return out.tobytes()
 
 
 def _hunt(state, ways, place, sector, at, x, z, dt):
@@ -488,7 +537,10 @@ def _hunt(state, ways, place, sector, at, x, z, dt):
         gx, gz = x, z
     pace = CHARGE if straight and trail[-1] == at else PROWL
     state[BEAR_PACE] += float(np.clip((pace - PROWL) / (CHARGE - PROWL) - state[BEAR_PACE], -dt / 0.6, dt / 0.6))
-    speed = PROWL + (CHARGE - PROWL) * state[BEAR_PACE] + 0.01 * state[CLOCK]
+    fore, hind = (state[LIMBS] + state[LIMBS + 1]) / 2, (state[LIMBS + 2] + state[LIMBS + 3]) / 2
+    speed = (PROWL + (CHARGE - PROWL) * state[BEAR_PACE] + 0.01 * state[CLOCK]) * min(1.2 * fore, 1.0) * min(0.1 + 0.9 * hind, 1.0)
+    if state[FLINCH] > 0.0:                                                      # it has just been hit
+        speed *= 0.15
     far = float(np.hypot(gx - bx, gz - bz))
     if far > 1e-6:
         turn = float(np.arctan2(gx - bx, gz - bz))
@@ -497,15 +549,17 @@ def _hunt(state, ways, place, sector, at, x, z, dt):
         go = min(speed * dt * max(0.25, float(np.cos(off))), far)
         state[BEAR_X], state[BEAR_Z] = bx + go * (gx - bx) / far, bz + go * (gz - bz) / far
         state[BEAR_STEP] += go / (HUGE * (0.95 + 0.75 * state[BEAR_PACE]))
-    return trail[-1] == at and away < REACHES
+    return trail[-1] == at and away < REACHES and fore > 0.05 and state[BEAR_UP] < 0.05
 
 
-def mind(occupant, occupant_came, elapsed, high, nexus, ways, mood, home):
+def mind(occupant, occupant_came, elapsed, high, nexus, life, ways, mood, home):
     """What the labyrinth does. It is a puzzle until somebody comes to its heart; from then on it changes wherever nobody can see: the
     stones come down in a sector's gates, it is grown anew, and they go up again. A stone moves only while nobody can see it. Now and then
     the sector is the one somebody is in. Deep down the water runs down its walls and comes up in it; higher up the ceiling comes down, or
-    a bear is in there with them. Then the light goes out, and they stand in the nexus (`back`, a WalkEdit)."""
-    nothing = 0.0, bytes(144)
+    a bear is in there with them. Then the light goes out, and they stand in the nexus (`back`, a WalkEdit). The bear can be shot: `life`
+    is what that did to it, and when it lies still the stones go up again. `quarry` is which animal there is to hit, the
+    first of its bodies, how large it is and where it stands."""
+    nothing = 0.0, bytes(144), bytes(48)
     state, place, dt = list(unpack(f"{MOODS}d", mood)), unpack("3d", nexus), min(elapsed, 0.1)
     if not any(occupant[:48]):
         return *nothing, bytes(ways), bytes(mood), bytes(home)
@@ -525,6 +579,8 @@ def mind(occupant, occupant_came, elapsed, high, nexus, ways, mood, home):
     grow = False
     if state[PHASE] == REST:
         if at == HEART or state[CLOCK] > PAUSE:
+            if state[DOWN] and _cell(state[BEAR_X], state[BEAR_Z], place) not in sight(plan_, at):
+                state[DOWN] = 0.0
             seen = {sector_of(*c) for c in sight(plan_, at)}
             rng = np.random.default_rng((SEED, 5, int(state[TURN])))
             far = [(a, b) for a in range(-REACH, REACH + 1) for b in range(-REACH, REACH + 1) if (a, b) != (0, 0) and (a, b) not in seen]
@@ -563,6 +619,8 @@ def mind(occupant, occupant_came, elapsed, high, nexus, ways, mood, home):
                 lair = max(lot, key=lambda c: (c not in seen, len(_trail(plan_, at, c, chosen)), c))
                 state[BEAR_X], state[BEAR_Z], state[BEAR_I], state[BEAR_J] = place[0] + CELL * lair[0], place[2] + CELL * lair[1], *lair
                 state[BEAR_YAW] = state[BEAR_STEP] = state[BEAR_UP] = state[BEAR_PACE] = 0.0
+                state[NUMBER] += 1
+                state[DOWN:LIMBS + 4] = 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0
         elif state[PHASE] == OPENING and state[SHUT] == 0.0:
             state[PHASE], state[CLOCK], state[DOOM] = REST, 0.0, 0.0
             state[TURN] += 1
@@ -572,7 +630,30 @@ def mind(occupant, occupant_came, elapsed, high, nexus, ways, mood, home):
             state[POUR] += dt
             over = place[1] + state[WATER] > y + 0.05
         elif state[DOOM] == BEAR:
-            over = state[CLOCK] > DREAD and _hunt(state, plan_, place, chosen, at, x, z, dt)
+            number, *limbs, awake, _, hits = unpack("8d", life)
+            over, state[FLINCH] = False, max(state[FLINCH] - dt, 0.0)
+            if number == state[NUMBER]:
+                state[LIMBS:LIMBS + 4] = limbs
+                if hits > state[HITS]:
+                    state[HITS], state[FLINCH] = hits, 0.7
+            if number == state[NUMBER] and not awake:
+                state[DOWN], state[LAIN] = min(state[DOWN] + dt / 1.1, 1.0), state[LAIN] + dt
+                if state[LAIN] > LAID:
+                    state[PHASE], state[CLOCK] = OPENING, 0.0
+            else:
+                state[DOWN], state[LAIN] = max(state[DOWN] - dt / 2.5, 0.0), 0.0
+                # up a shaft it does not reach them: it comes in before the ladder, and waits there looking up, on its hind legs while it has them
+                lifted = foot - place[1] - TREAD * float(tall[at[0] + EDGE, at[1] + EDGE]) > 2.2
+                in_ = WAYS[_shaft(plan_, at)[1]] if lifted else (0, 0)
+                under = (place[0] + CELL * at[0] + 0.65 * in_[0], place[2] + CELL * at[1] + 0.65 * in_[1]) if lifted else (x, z)
+                up = lifted and np.hypot(under[0] - state[BEAR_X], under[1] - state[BEAR_Z]) < 0.15
+                rears = up and min(state[LIMBS + 2:LIMBS + 4]) > 0.5
+                state[BEAR_UP] = min(max(state[BEAR_UP] + (dt if rears else -dt) / 0.8, 0.0), 1.0)
+                if up:
+                    turn = (float(np.arctan2(x - state[BEAR_X], z - state[BEAR_Z])) - state[BEAR_YAW] + np.pi) % (2 * np.pi) - np.pi
+                    state[BEAR_YAW] += float(np.clip(turn, -4.5 * dt, 4.5 * dt))
+                elif state[CLOCK] > DREAD and not state[DOWN]:
+                    over = _hunt(state, plan_, place, chosen, at, *under, dt) and not lifted
         else:
             over = state[CLOCK] > 7.5
             if state[CLOCK] < 2.4:
@@ -592,7 +673,7 @@ def mind(occupant, occupant_came, elapsed, high, nexus, ways, mood, home):
         state[POUR] += dt
         if state[DARK] == 1.0:
             state[PHASE], state[CLOCK], state[DARK], state[DOOM], state[BEEN], grow = OPENING, 0.0, 0.0, 0.0, 0.0, True
-            nothing = 1.0, pack("<Iiii16d", 2, -1, 0, 0, *unpack("6d", home), *(0.0,) * 10)
+            nothing = 1.0, pack("<Iiii16d", 2, -1, 0, 0, *unpack("6d", home), *(0.0,) * 10), bytes(48)
     if grow:
         plan_ = plan_.copy()
         a, b = (c * SECTOR for c in chosen)
@@ -606,6 +687,8 @@ def mind(occupant, occupant_came, elapsed, high, nexus, ways, mood, home):
             c, n = sorted(way)
             plan_[c[0] + EDGE, c[1] + EDGE, int(n[0] == c[0])] = 1.0
         ways = plan_.tobytes()
+    if state[DOWN] or state[DOOM] == BEAR and state[PHASE] >= TRAPPED:
+        nothing = *nothing[:2], pack("6d", state[NUMBER], FIRST["bear"], HUGE, state[BEAR_X], _ground(state[BEAR_X], state[BEAR_Z], _ways(ways), tall, place), state[BEAR_Z])
     return *nothing, bytes(ways), pack(f"{MOODS}d", *state), bytes(home)
 
 
@@ -613,4 +696,4 @@ def constants(middle=(0.0, 0.0, 0.0), joints=None):
     """The machine's ROM, and how its fields start. `joints` is where the bear's bodies hang (labyrinth_stone.bear_joints)."""
     first = plan(SEED)
     return {"high": first.high.astype(float), "lure": lures(first, HEART), "bear_joints": np.zeros((14, 3)) if joints is None else np.asarray(joints, float), "nexus": np.asarray(middle, float).reshape(1, 3), "ways": told(first),
-            "mood": np.zeros((1, MOODS)), "set_down": np.zeros((COUNT + 1, 4)), "stones": np.array([_stand(0.0, AWAY, 0.0)] * COUNT), "home": np.zeros((1, 6))}
+            "mood": np.zeros((1, MOODS)), "set_down": np.zeros((COUNT + 1, 4)), "stones": np.array([_stand(0.0, AWAY, 0.0)] * COUNT), "home": np.zeros((1, 6)), "life": np.zeros((1, 8))}

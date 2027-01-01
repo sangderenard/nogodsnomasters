@@ -3,12 +3,12 @@ import math
 import sys
 from functools import lru_cache
 from pathlib import Path
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import wounds as W
 from calibres import get_calibre
 from creature import anatomy as A
 from creature import anybody
@@ -24,33 +24,31 @@ def beast(name):
 
 
 def spot(inside, name):
-    k = inside.shapes.name.index(name)
-    return .5*(inside.shapes.a[k]+inside.shapes.b[k])
+    k = inside.names.index(name)
+    return .5*(inside.shapes[k, 5:8]+inside.shapes[k, 8:11])
 
 
-def shoot(name, at, calibre="9mm", way=None, aside=(0., 0., 0.)):
+def shoot(name, at, calibre="9mm", aside=(0., 0., 0.)):
     inside, turns, places = beast(name)
-    way = np.array(way if way is not None else ((-1., 0., 0.) if name != "person" else (0., 0., -1.)))
+    way = np.array((-1., 0., 0.) if name != "person" else (0., 0., -1.))
     return inside, A.path(inside, turns, places, spot(inside, at)+np.array(aside)-5*way, way, get_calibre(calibre))
 
 
 def after(inside, wound, seconds=400., dt=.05):
     """(life, when it went down)."""
-    life = A.Life(inside)
-    life.hurt(wound)
-    down = None if life.awake else 0.
-    while life.seconds < seconds and life.alive:
-        life.step(dt)
-        if down is None and not life.awake:
-            down = life.seconds
+    life = inside.fresh() if wound is None else W.hurt(inside.fresh(), wound.passed, inside.shapes)
+    down = None if W.awake(life) else 0.
+    while life[W.SECONDS] < seconds and W.alive(life):
+        life = W.live(life, dt)
+        if down is None and not W.awake(life):
+            down = life[W.SECONDS]
     return life, down
 
 
-def gelatin(calibre, metres=1.5):
-    """How far a bullet gets in a block of 10% gelatin, by the law `path` uses."""
-    c, (a, b) = get_calibre(calibre), A.GELATIN
-    face = math.pi*c.diameter_m**2/4
-    return c.mass_kg/(2*a*face)*math.log(1+a*c.muzzle_m_s**2/b)
+def gelatin(calibre):
+    """How far a bullet gets in a block of 10% gelatin, by the law `strike` uses."""
+    c, (a, b) = get_calibre(calibre), W.GELATIN
+    return c.mass_kg/(2*a*math.pi*c.diameter_m**2/4)*math.log(1+a*c.muzzle_m_s**2/b)
 
 
 def test_in_a_block_of_gelatin_a_service_pistol_goes_most_of_a_metre():
@@ -59,60 +57,60 @@ def test_in_a_block_of_gelatin_a_service_pistol_goes_most_of_a_metre():
 
 def test_an_unhurt_animal_stays_as_it_is():
     life, down = after(beast("black-bear")[0], None, 120.)
-    assert down is None and life.blood == 1. and abs(life.pressure/A.PRESSURE-1) < .01
+    assert down is None and life[W.BLOOD] == 1. and abs(life[W.PRESS]/W.PRESSURE-1) < .01
 
 
 @pytest.mark.parametrize("name", ("person", "black-bear", "dog"))
 def test_the_organs_are_inside_the_body_and_where_a_hunter_looks_for_them(name):
     inside, turns, places = beast(name)
     for organ in ("heart", "left lung", "right lung", "liver", "gut", "brain", "left kidney"):
-        which, kind, _ = A.kinds_along(inside, turns, places, spot(inside, organ)[None])
-        assert kind[0] != 0, organ
-    if name != "person":                                # the heart is low in the chest, under the lungs' middle and the spine, behind nothing but ribs
+        _, kind, _ = W.along(spot(inside, organ)[None], inside.flesh, inside.shapes, inside.joints, A.poses(turns, places), inside.spacing)
+        assert kind[0] != W.AIR, organ
+    if name != "person":                                # low in the chest, under the lungs' middle and the spine
         heart, lung, gut = spot(inside, "heart"), spot(inside, "left lung"), spot(inside, "gut")
         assert heart[1] < lung[1] < spot(inside, "left kidney")[1] and heart[2] > gut[2]
 
 
 def test_through_the_heart_it_falls_in_seconds_and_through_the_gut_it_runs():
     inside, wound = shoot("person", "heart")
-    assert "heart" in [p[0] for p in wound.passed]
+    assert "heart" in wound.names
     life, down = after(inside, wound)
-    assert 5. < down < 40. and not life.alive
+    assert 5. < down < 40. and not W.alive(life)
     inside, wound = shoot("black-bear", "gut")
     life, down = after(inside, wound, 120.)
-    assert down is None and life.strength("leg.L") > .8
+    assert down is None and W.strength(life, W.LEG_L) > .8
 
 
 def test_through_the_brain_it_is_over_at_once():
     for name in ("person", "black-bear"):
         inside, wound = shoot(name, "brain")
-        assert "brain" in [p[0] for p in wound.passed]
+        assert "brain" in wound.names
         assert after(inside, wound)[1] < .2, name
 
 
 def test_the_cord_takes_the_legs_behind_it_and_leaves_the_rest():
     inside = beast("person")[0]
-    life = A.Life(inside)
-    life.hurt(A.Wound([("cord", "cord", .01, 20., 6e-5)], None, None, False, .01, 20., [], []))
-    assert life.strength("leg.L") == 0. and life.strength("arm.L") > .9 and life.awake
+    k = inside.names.index("cord")
+    life = W.hurt(inside.fresh(), np.array([[k, W.KINDS.index("cord"), 0, .01, 20., 6e-5]]), inside.shapes)
+    assert W.strength(life, W.LEG_L) == 0. and W.strength(life, W.ARM_L) > .9 and W.awake(life)
 
 
 def test_a_broken_leg_does_not_hold_and_does_not_kill():
     inside, wound = shoot("person", "leg bone.L")
-    assert "leg bone.L" in wound.broken
+    assert "leg bone.L" in wound.names
     life, down = after(inside, wound, 120.)
-    assert life.legs["leg.L"] <= .1 and life.legs["leg.R"] == 1. and down is None
+    assert life[W.LEG_L] <= .1 and life[W.LEG_R] == 1. and down is None
 
 
 def test_blood_is_lost_as_the_classes_of_bleeding_say():
-    inside = beast("person")[0]
     def at(blood):
-        life = A.Life(inside); life.blood = blood
+        life = beast("person")[0].fresh()
+        life[W.BLOOD] = blood
         for _ in range(400):
-            life.step(.05)
+            life = W.live(life, .05)
         return life
-    assert at(.86).pressure > .95*A.PRESSURE and at(.86).awake
-    assert at(.72).awake and at(.50).awake is False
+    assert at(.86)[W.PRESS] > .95*W.PRESSURE and W.awake(at(.86))
+    assert W.awake(at(.72)) and not W.awake(at(.50))
 
 
 def test_out_of_the_way_is_a_miss_and_energy_is_not_made():
@@ -120,3 +118,17 @@ def test_out_of_the_way_is_a_miss_and_energy_is_not_made():
     for calibre in ("9mm", ".22 lr", "7.62 nato"):
         _, wound = shoot("black-bear", "heart", calibre)
         assert 0 < wound.joules <= get_calibre(calibre).muzzle_energy_j and (np.diff(wound.speeds) <= 1e-9).all()
+
+
+def test_a_body_carried_elsewhere_turned_and_larger_is_hit_in_the_same_place():
+    inside, turns, places = beast("black-bear")
+    c, s, size = math.cos(.7), math.sin(.7), 1.35
+    turn, to = np.array([[c, 0., s], [0., 1., 0.], [-s, 0., c]]), np.array([31., -4., 7.])
+    still = A.poses(turns, places)
+    moved = still.copy()
+    moved[:, :3, :3], moved[:, 3, :3] = size*still[:, :3, :3] @ turn.T, size*still[:, 3, :3] @ turn.T+to
+    at, way = spot(inside, "heart"), np.array((-1., 0., 0.))
+    line = at+np.linspace(-.4, .4, 161)[:, None]*way
+    one = W.along(line, inside.flesh, inside.shapes, inside.joints, still, inside.spacing)
+    two = W.along(size*line @ turn.T+to, inside.flesh, inside.shapes, inside.joints, moved, inside.spacing)
+    assert (one[1] == two[1]).mean() > .97 and W.KINDS.index("heart") in two[1]
