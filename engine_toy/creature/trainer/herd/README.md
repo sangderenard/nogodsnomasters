@@ -78,3 +78,13 @@ are, and `creature_try_linear` in the same library runs its tries. `try_check.ex
 
 The film is ready to be drawn: each frame holds the body's bones, the example's, and how open every switchable layer is (`try_law.h`). `bodies.exe <folder>` writes `creature_bodies.bin`, the meshes
 and names that go with it. Nodus's rows `creature_boxes` and `creature_overlay` make this window's picture out of the two, with no window.
+
+**The Creature Day Care** is the level this runs in: one machine on a bare canvas, whose only output is its picture. Nodus's `tools/creature_daycare_lay.cpp` lays it (branch `claude/creature-trainer`), and
+`creature_daycare_lay check <canvas>` says what is in it; neither runs anything. Behind the picture stand a board for each network card, the carousel, the worker, the front panel and the supply.
+
+- **Power:** P, or the Power key on the picture, presses the supply's switch. Every board but the panel and the picture goes dark, and goes on from where it was when it is switched on again.
+- **Knobs:** L new tries on or off, up and down the tries at once, `[` and `]` the learning rate, left and right the network card, 1 to 5 one goal alone, 0 all of them. Click the picture to use the mouse on it; Esc lets go of it.
+- **What is kept:** a saved canvas keeps no field, so each card's board writes what it has learned to `cards/<card>.fields` beside the canvas whenever it has changed, and starts from there the next time. The falls it gets up from are many numbers and go to `<card>.falls.fields`, every 24 tries. Laying the level again writes those files anew.
+- **The herd network** begins with the weights the window had when the level was laid. The window goes on by itself and is not touched.
+
+A board that is moved with its `chips` folder uses the chips beside it (`board.h`), so a level has its own copies and a later bake does not change them.
