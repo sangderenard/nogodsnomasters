@@ -12,7 +12,7 @@ def test_two_opposed_guide_bores():
     from vehicle_mesh import _node_solid_geometry
     path = np.outer(np.arange(7)*.03,[0.,0.,1.])
     tube = Passage()
-    guides = tube.guides(path,[0.,1.,0.]).build_graph()
+    guides = tube.guides(path,[0.,1.,0.],tracking=False).build_graph()
     assert len(guides["nodes"])==2
     for sign,node in zip((-1.,1.),guides["nodes"],strict=True):
         xyz = _node_solid_geometry(node)[0]
