@@ -370,6 +370,13 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
             render_records.extend(bench_control_records(scene_only, rendered))
             if diagnostic_bench_table is not None:
                 render_records.extend(cable_factory_records(folder, rendered))
+        if not with_coop:
+            views = [view for room in rooms if (view := getattr(room, "spawn_camera", None)) is not None]
+            if len(views) > 1:
+                raise ValueError("A Blank level has one starting camera")
+            if views:
+                camera_record = "camera " + " ".join(f"{value:.9g}" for value in views[0])
+                scene_records = [camera_record if line.startswith("camera ") else line for line in scene_records]
         if any(line.startswith("poses ") for line in scene_only):
             scene_records = [line for line in scene_records if not line.startswith("poses ")]
         scene = output / f"{name}.sdl.txt"
