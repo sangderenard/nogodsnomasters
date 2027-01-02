@@ -143,3 +143,15 @@ def test_every_seat_comes_round_to_the_door():
 def test_it_refuses_to_stand_where_it_cannot(where):
     with pytest.raises(ValueError):
         nn.nn_carousel(**where)
+
+
+def test_a_card_stands_in_any_holder_of_its_side_and_a_holder_may_be_empty():
+    keys = list(nn.NETWORKS)
+    machine = nn.nn_carousel(seats={keys[0]: 25, keys[1]: 48, keys[3]: None})
+    cards = {p.identity.split(".")[-1]: p for p in machine.parts if p.attributes.get("nn_network")}
+    assert len(cards) == 2 and sorted(p.attributes["nn_seat"] for p in cards.values()) == [25, 48]
+    disc = next(p for p in machine.parts if p.identity == "nn-carousel.turn")
+    assert len(disc.attributes["card_holders"]) == 48            # there with a card or without
+    for wrong in ({keys[0]: 2}, {keys[0]: 3, keys[2]: 3}):
+        with pytest.raises(ValueError):
+            nn.nn_carousel(seats=wrong)

@@ -185,7 +185,7 @@ def door(m, face, panel, opened, contact):
     leaf += [cbin._box(f"{i}.door_glass", at(.5 * width, 0.), (.5 * width - stile + .002, half - stile + .002, .0015), axes, "clear-glass", role="door-glass"),
              cbin._box(f"{i}.door_latch", at(width - .5 * stile, 0., .015), (.004, .016, .005), axes, "aluminium", role="door-latch"),
              cbin._box(f"{i}.door_striker", at(x + w - .0035 - HINGE_X, -.066, -.006), (.002, .004, .006), axes, "black-nylon", role="switch-striker")]
-    seal = [cbin._box(f"{i}.gasket_{key}", (x + a, y + b, face + .00175), (c, d, .00175), np.eye(3), "rubber", role="gasket", seals=f"{i}.door")
+    seal = [cbin._box(f"{i}.gasket_{key}", (x + a, y + b, face + .00175), (c, d, .00175), np.eye(3), "elastomer", role="gasket", seals=f"{i}.door")
             for key, a, b, c, d in (("top", 0., h + .003, w + .006, .002), ("foot", 0., -h - .003, w + .006, .002), ("hinge", -w - .004, 0., .002, h + .001),
                                     ("latch", w + .004, 0., .002, h + .001))]
     pins = [_rod(f"{i}.hinge{k}", (HINGE_X - .0035, y + up - .010, face + .0035), (HINGE_X - .0035, y + up + .010, face + .0035), .003, role="hinge") for k, up in enumerate((-.060, .060))]

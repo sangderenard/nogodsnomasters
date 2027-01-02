@@ -183,11 +183,12 @@ def _seated(mesh, base, parts, line):
     return parts
 
 
-def nn_carousel(pickups=None, networks=NETWORKS, *, lever=0., turn=0., door=0.):
+def nn_carousel(pickups=None, networks=NETWORKS, *, lever=0., turn=0., door=0., seats=None):
     """The card changer in its rack case: the power ring on its turntable, the network cards standing in it, and the NN machine on top
     of them, a ring of its card slots facing down with its controller on the back. The lines that pick a card and the supply go down
     the open middle. `pickups`: a folder `fabricate` has filled, for the very boards that came out of the Fabricator; without it the
-    boards are drawn finished from the same routed jobs. `lever`, `turn`, `door`: where those stand, in degrees (nn_carousel_lift)."""
+    boards are drawn finished from the same routed jobs. `lever`, `turn`, `door`: where those stand, in degrees (nn_carousel_lift).
+    `seats`: the holder each network's card is in, 1 to 48, or None for a card that is not in the machine; without it, in their order."""
     import nn_carousel_lift as gear
     import connector_bin as cbin
     import lab_instrument as lab
@@ -204,6 +205,10 @@ def nn_carousel(pickups=None, networks=NETWORKS, *, lever=0., turn=0., door=0.):
         raise ValueError(f"The lever, ring or door is past its stop: {lever}, {turn}, {door}")
     if lever < gear.LEVER_DEG and abs(turn - steps * 360. / BAYS) > 1e-9:
         raise ValueError(f"The ring cannot stand at {turn} degrees with the machine down on its cards")
+    seats = {key: place for place, key in enumerate(networks, 1)} if seats is None else {key: seats.get(key) for key in networks}
+    full = [place for place in seats.values() if place is not None]
+    if len(set(full)) != len(full):
+        raise ValueError("Two cards are in one holder")
     jobs = orders(networks) if pickups is None else {}
     X, Y, Z = np.eye(3)
     thick = .001 * bl.CARD_THICKNESS
@@ -326,19 +331,28 @@ def nn_carousel(pickups=None, networks=NETWORKS, *, lever=0., turn=0., door=0.):
                                        material="copper", circuit_identity=f"{plate}.{behind[pad.number]}",
                                        attributes={"a_port": spring.ports[-1].identity, "b_port": finger.ports[-1].identity, "in_view": False}))
 
-    signal = {**{f"machine.{key}": key for key, _ in EDGE_IN}, **{writer: key for key, writer in EDGE_OUT}, "GND": "GND"}
-    for place, (key, (label, products)) in enumerate(networks.items(), 1):
-        bay, shape = Bay.at(place), Shape()
+    def holder(bay, shape=Shape()):
+        """The slot of a bay's seat, and where a card in it has its corner and which way its x goes."""
         below = plates["power"][(bay.quarter + FIRST_QUARTER) % QUADRANTS]
         held = next(c for c in below[0].design.components if c.ref == bay.slot)
         a = np.radians(held.rot)
         out = np.cos(a) * below[3] + np.sin(a) * below[4]
+        return below, held, spot(below, held.at) + .001 * bl.SLOT_SEAT * Y - .001 * bay.fingers(shape) * out + .5 * thick * np.cross(out, Y), out
+
+    disc = next(p for p in m.parts if p.identity == carrier)
+    disc.attributes["card_holders"] = [[*(foot - disc.position).tolist(), *out.tolist()] for place in range(1, SEATS * BAYS + 1)
+                                       for _, _, foot, out in (holder(Bay.at(place)),)]
+    signal = {**{f"machine.{key}": key for key, _ in EDGE_IN}, **{writer: key for key, writer in EDGE_OUT}, "GND": "GND"}
+    for number, (key, (label, products)) in enumerate(networks.items(), 1):
+        if (place := seats[key]) is None:
+            continue
+        bay, shape = Bay.at(place), Shape()
+        below, held, foot, out = holder(bay, shape)
         front = np.cross(out, Y)
-        foot = spot(below, held.at) + .001 * bl.SLOT_SEAT * Y - .001 * bay.fingers(shape) * out + .5 * thick * front
-        name = f"{carrier}.card{place}"
-        card, pieces = board(f"card-{place}", name, foot, out, Y)
+        name = f"{carrier}.card{number}"
+        card, pieces = board(f"card-{number}", name, foot, out, Y)
         if card.design.height_limit != bay.limit(shape):
-            raise ValueError(f"{name} was not packed for bay {bay}")
+            raise ValueError(f"{name} was laid out for the other side of a bay, not for holder {place}")
         card.design.check_heights()
         pieces[name].attributes.update(nn_network=key, nn_label=label, nn_seat=place, nn_products=dict(products))
         nets = lambda ref: {str(pin): net for net, pads in card.design.nets.items() for at, pin in pads if at == ref}
@@ -351,8 +365,8 @@ def nn_carousel(pickups=None, networks=NETWORKS, *, lever=0., turn=0., door=0.):
             mated(over, slot.ref, name, card, pieces, edges["JTOP"], nets("JTOP"), front, signal.get)
 
     for q in range(QUADRANTS - 1):                          # each plate's quarters joined end to end
-        ribbon(f"power_link{q + 1}", plates["power"][q][-1], mouth(plates["power"][q], "PB"), mouth(plates["power"][q + 1], "PA"), 12, .009)
-        ribbon(f"ring_link{q + 1}", plates["ring"][q][-1], mouth(plates["ring"][q], "JA"), mouth(plates["ring"][q + 1], "JB"), 20, .009)
+        ribbon(f"turn.power_link{q + 1}", plates["power"][q][-1], mouth(plates["power"][q], "PB"), mouth(plates["power"][q + 1], "PA"), 12, .009)
+        ribbon(f"lift.ring_link{q + 1}", plates["ring"][q][-1], mouth(plates["ring"][q], "JA"), mouth(plates["ring"][q + 1], "JB"), 20, .009)
 
     # the controller on the back of the ring, behind the opening
     name = f"{carried}.main"
@@ -366,7 +380,7 @@ def nn_carousel(pickups=None, networks=NETWORKS, *, lever=0., turn=0., door=0.):
     a, b = mouth(top, "J1"), mouth(plates["ring"][MACHINE_QUARTER], "JT")
     x, over = a[0][0], a[0][1] + .014
     ends = CENTRE + np.array((x, 0., -x))                   # on the diagonal its header lies across
-    folded("machine_link", name, a, b, 20, .014, [(x, over, ends[2])])
+    folded("lift.machine_link", name, a, b, 20, .014, [(x, over, ends[2])])
     for q in range(QUADRANTS):                              # a quarter's twelve lines, each down the middle on its own side of it
         a, b = mouth(top, f"J{(q - FIRST_QUARTER) % QUADRANTS + 2}"), mouth(plates["power"][q], "JS")
         lift = .006 if q < 2 else .010
