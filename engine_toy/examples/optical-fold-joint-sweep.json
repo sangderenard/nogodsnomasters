@@ -1,0 +1,97 @@
+{
+  "distance_from_outlet_m": 0.12,
+  "wavelength": "stock wired green channel",
+  "results": [
+    {
+      "bend_deg": 45,
+      "mirror_turn_deg": -22.5,
+      "roots": 3232,
+      "reflected_segments": 6770,
+      "arrivals": 3237,
+      "received_to_launched": 0.9259862225574492,
+      "centroid_mm": [
+        0.013215711352579549,
+        0.021226856111053707
+      ],
+      "rms_radius_mm": 1.4141322224228055
+    },
+    {
+      "bend_deg": 55,
+      "mirror_turn_deg": -17.5,
+      "roots": 3232,
+      "reflected_segments": 6821,
+      "arrivals": 3236,
+      "received_to_launched": 0.9259570301235374,
+      "centroid_mm": [
+        0.017967649490479416,
+        0.019865188045926206
+      ],
+      "rms_radius_mm": 1.4617313877042533
+    },
+    {
+      "bend_deg": 65,
+      "mirror_turn_deg": -12.5,
+      "roots": 3232,
+      "reflected_segments": 6836,
+      "arrivals": 3238,
+      "received_to_launched": 0.9259816907501774,
+      "centroid_mm": [
+        -0.000630558614271733,
+        0.006868996220717196
+      ],
+      "rms_radius_mm": 1.4547717106639537
+    },
+    {
+      "bend_deg": 75,
+      "mirror_turn_deg": -7.5,
+      "roots": 3232,
+      "reflected_segments": 6849,
+      "arrivals": 3237,
+      "received_to_launched": 0.9261530690356314,
+      "centroid_mm": [
+        0.013069150363559547,
+        0.014382557055651462
+      ],
+      "rms_radius_mm": 1.489735277069066
+    },
+    {
+      "bend_deg": 90,
+      "mirror_turn_deg": 0.0,
+      "roots": 3232,
+      "reflected_segments": 6824,
+      "arrivals": 3233,
+      "received_to_launched": 0.9255589899552473,
+      "centroid_mm": [
+        -0.0007472919716862039,
+        0.0017777837686567151
+      ],
+      "rms_radius_mm": 1.305953898979251
+    },
+    {
+      "bend_deg": 105,
+      "mirror_turn_deg": 7.5,
+      "roots": 3232,
+      "reflected_segments": 6805,
+      "arrivals": 3239,
+      "received_to_launched": 0.9267224860790169,
+      "centroid_mm": [
+        0.016236952909538294,
+        0.017469764704143034
+      ],
+      "rms_radius_mm": 1.6512872892756916
+    },
+    {
+      "bend_deg": 120,
+      "mirror_turn_deg": 15.0,
+      "roots": 3232,
+      "reflected_segments": 6891,
+      "arrivals": 3238,
+      "received_to_launched": 0.9265266523003005,
+      "centroid_mm": [
+        -0.0038631666622918207,
+        -0.0023710080426804295
+      ],
+      "rms_radius_mm": 1.5957295044270272
+    }
+  ]
+}

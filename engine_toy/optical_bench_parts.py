@@ -1184,6 +1184,39 @@ def pose_bench_joint(graph: dict, joint_name: str, value: float) -> dict:
     return graph
 
 
+def plate_beamsplitter():
+    from plate_splitter import plate_beamsplitter as build
+    return build()
+
+
+def phase_grating():
+    """A sinusoidal relief in the exit face of a 2 mm crown slide."""
+    m = diffraction_grating_mount(lines_per_mm=125.)
+    m.identity = "phase-grating"
+    m.label = "Three-order phase grating"
+    m.note = "N-BK7 relief on 8 micron centres, balanced at 532 nm for normal incidence."
+    slide, = (p for p in m.parts if p.part_role=="optic")
+    spec = slide.attributes["optic"]
+    spec.pop("slit_width_m")
+    spec.update(form="sinusoidal-phase-grating",relief_pv_m=467.0e-9,
+                thickness_m=2*slide.half_extent_m[2],ruled_axis=[1.,0.,0.])
+    _context(slide,slide.position,.00015,kind="wave",role="phase-ruling")
+    return m
+
+
+def beat_sample_grating():
+    """Low-power sensing combiner with a bounded sampled relief."""
+    m = phase_grating()
+    m.identity = "beat-sample-grating"
+    m.label = "Beat sampling grating"
+    slide, = (p for p in m.parts if p.part_role=="optic")
+    spec = slide.attributes["optic"]
+    pitch = 650e-9 * math.hypot(.100,.300) / .100
+    spec.update(pitch_m=pitch,lines_per_mm=.001/pitch,sample_radius_m=40e-6)
+    spec["relief_pv_m"] = 560e-9
+    return m
+
+
 #: Expanded laboratory optical-bench part catalogue.
 OPTICAL_BENCH_PARTS = {
     "optical-breadboard": optical_breadboard,
@@ -1194,6 +1227,9 @@ OPTICAL_BENCH_PARTS = {
     "piezo-stage": piezo_stage,
     "kinematic-mirror-mount": kinematic_mirror_mount,
     "beamsplitter-cube": beamsplitter_cube,
+    "plate-beamsplitter": plate_beamsplitter,
+    "phase-grating": phase_grating,
+    "beat-sample-grating": beat_sample_grating,
     "iris-diaphragm": iris_diaphragm,
     "diffraction-grating-mount": diffraction_grating_mount,
     "phase-slit-slide": phase_slit_slide,
@@ -1209,6 +1245,8 @@ __all__ = [
     "achromat_lens_housing",
     "beam_dump",
     "beamsplitter_cube",
+    "plate_beamsplitter",
+    "phase_grating",
     "breadboard_hole",
     "collimated_lab_lamp",
     "diffraction_grating_mount",

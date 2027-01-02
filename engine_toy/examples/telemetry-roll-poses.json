@@ -1,0 +1,12 @@
+{
+  "schema": "dark-studio-pose-dictionary-v1",
+  "loop": true,
+  "poses": {
+    "home": {},
+    "roll": {"source-roll": 30, "head_coupling_roll": 20, "front-roll": -15}
+  },
+  "schedule": [
+    {"pose": "home", "dt_s": 0.5},
+    {"pose": "roll", "dt_s": 0.5}
+  ]
+}

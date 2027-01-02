@@ -36,11 +36,11 @@ _POINTS_KEYS = ("vertices_m",)
 #: attribute keys holding several offsets from the node's own centre: turned, not moved
 _OFFSETS_KEYS = ("panel_corners_m", "sweep_points_m")
 #: attribute keys holding a direction in the part frame
-_VECTOR_KEYS = ("direction", "axis", "annulus_axis", "drum_axis", "optical_axis", "face_normal",
+_VECTOR_KEYS = ("contact_normal", "direction", "axis", "annulus_axis", "drum_axis", "optical_axis", "face_normal",
                 "tangent", "joint_axis", "lathe_axis", "lathe_u", "keyed_axis", "keyed_u",
                 "loft_normal", "loft_u", "sheet_axis", "sheet_u", "sheet_v", "ring_axis", "flow_axis",
                 "port_direction", "origin_offset", "sweep_section_normal",
-                "sheet_mesh_u", "sheet_mesh_v", "sheet_mesh_n", "card_offset_m")
+                "sheet_mesh_u", "sheet_mesh_v", "sheet_mesh_n", "card_offset_m", "centroid_offset_m", "aperture_offset_m", "ruled_axis")
 # These records use an unqualified centre and their own frame directions.
 _PRINT_FRAME_VECTORS = {"label_region": ("normal",), "label_face_m": ("normal", "up"), "print": ("u", "v")}
 
@@ -102,6 +102,9 @@ def _placed(value, rotation, offset):
                 for axis in _PRINT_FRAME_VECTORS[k]:
                     if axis in v:
                         out[k][axis] = (rotation @ np.asarray(v[axis], np.float64)).tolist()
+            elif k == "optic" and isinstance(v, dict) and "normal" in v:
+                out[k] = _placed(v, rotation, offset)
+                out[k]["normal"] = (rotation @ np.asarray(v["normal"], np.float64)).tolist()
             elif k in _POINT_KEYS and vec:
                 out[k] = point(v)
             elif k in _VECTOR_KEYS and vec:
@@ -168,8 +171,13 @@ def compose(placements, wires=()) -> dict:
             target = n.get("connected_to")
             if isinstance(target, str) and (target in rename or target in local_ports):
                 n["connected_to"] = f"{pl.name}/{target}"
-            if "terminal" in n and isinstance(n["terminal"], str) and n["terminal"] in rename:
-                n["terminal"] = rename[n["terminal"]]
+            for contact in n.get("induction_contacts",{}).values():
+                for key,value in contact.items():
+                    if value in rename or value in local_ports:
+                        contact[key]=f"{pl.name}/{value}"
+            for key in ("terminal","carrier","service_parent"):
+                if isinstance(n.get(key),str) and n[key] in rename:
+                    n[key]=rename[n[key]]
             # A joint's parent names a part of the same composite: either its full identity there or one relative to
             # the node's own placement inside it (part_motion's two forms). Nested, it becomes the full new identity.
             if isinstance(n.get("joint"), dict) and isinstance(under := n["joint"].get("parent"), str):
@@ -217,6 +225,15 @@ def compose(placements, wires=()) -> dict:
                                   for q in e["waypoints"]]
             e["identity"] = f"{pl.name}/{e['identity']}"
             e["a"], e["b"] = rename[e["a"]], rename[e["b"]]
+            for end in ("a_port", "b_port"):
+                if e.get(end) in local_ports:
+                    e[end] = f"{pl.name}/{e[end]}"
+            if "contact_axis" in e:
+                e["contact_axis"] = (rot @ np.asarray(e["contact_axis"],float)).tolist()
+            if e.get("rotor") in rename:
+                e["rotor"] = rename[e["rotor"]]
+            if isinstance(e.get("conductor"),str) and e["conductor"] in rename:
+                e["conductor"] = rename[e["conductor"]]
             if "jacket" in e:
                 e["jacket"] = rename[e["jacket"]]
             edges.append(e)
@@ -260,7 +277,10 @@ def compose_programmed_lasers(placements, laser_channels, *, pot_channels=None,
         raise ValueError("Each connected remote pot needs one laser channel and its own placement")
     base = compose(placements)
     ports = {}
+    driven = {"supply", "programmer", *laser_channels.values(), *pot_channels.values()}
     for node in base["nodes"]:
+        if node["placement"] not in driven:
+            continue  # unrelated hardware can have repeated roles, e.g. rack ears
         for port in node.get("ports", ()):
             key = (node["placement"], port["port_role"])
             if key in ports:
@@ -780,7 +800,7 @@ def sync_programmed_emitters(doc, gains) -> None:
     by_name = {name: channel for channel, name in channels.items()}
     found = set()
     for node in doc["nodes"]:
-        emitter = node.get("emitter")
+        emitter = node.get("pump_emitter") or node.get("emitter")
         name = node.get("placement")
         if emitter and emitter.get("electrical") == "drive" and name in by_name:
             channel = by_name[name]

@@ -10,7 +10,7 @@ from light_modifiers import hung_head, softbox
 from light_table_scene import Placement, Wire, compose, port_landing, yaw
 
 
-def studio_camera_head(*, sync_channel=None, shoe_flash=None):
+def studio_camera_head(*, sync_channel=None, shoe_flash=None, media_carrier=False):
     """Tripod camera head with a swappable barrel and back, and a pose output board."""
     from dataclasses import asdict, replace
     from blueprint_machine import FIBER, fiber_port
@@ -74,8 +74,11 @@ def studio_camera_head(*, sync_channel=None, shoe_flash=None):
         mount = "transmitter" if shoe_flash is None else "flash"
         camera.lines.append(_contact(f"{name}.{mount}_mount", shoe.identity, accessory.identity + ".foot"))
     design = camera_head_circuit(name, sampling_controls, f"{name}.pose", "lc-duplex")
-    camera.parts.append(_box(f"{name}.head",(-.069,-.033,-.036),(.069,-.030,.038),"fr4-laminate",
+    camera.parts.append(_box(f"{name}.head",(-.069,-.033,-.036),(.069,-.030,.052),"fr4-laminate",
                              role="circuit-board",pcb_machine=asdict(design),camera_head=f"{name}.front_glass"))
+    if not media_carrier:
+        from camera_dt import fit
+        fit(camera,camera.parts[-1],(.022,-.0218,.054),(0.,0.,1.),(0.,1.,0.))
     fiber_port(camera,"pose",(-.053,-.022,.054),(0.,0.,1.),"studio_camera_pose")
     return camera
 
@@ -86,6 +89,7 @@ def camera_head_circuit(name, sampling_controls, pose_part, pose_kind):
     from blueprint_machine import FIBER
     import pcb
 
+    from camera_dt import DT
     photo_taken = pcb.Signal("i64", 2, 1, 60., "PhotoTaken: shutter ticket and image tensor handle")
     pins = (pcb.Pin("pose", "out", FIBER),
             pcb.Pin("view", "in", pcb.Signal("i64", 1, 1, 60., "view pushbutton")),
@@ -94,10 +98,11 @@ def camera_head_circuit(name, sampling_controls, pose_part, pose_kind):
             pcb.Pin("image", "in", photo_taken),
             pcb.Pin("photo_taken", "out", photo_taken),
             *(pcb.Pin(setting, "in", pcb.Signal("i32", 1, 1, 60., label))
-              for setting, label, _ in sampling_controls))
+              for setting, label, _ in sampling_controls),pcb.Pin("dt_sync","out",DT))
     chip = pcb.Chip("native","nodus",pins,source="nodus.studio.camera.head",settings={"prototype":True})
     return pcb.Machine(name,[pcb.Board("head",[chip],rules="fine")],
                        [pcb.Connector("pose","native.pose",pose_part,pose_kind),
+                        pcb.Connector("dt_sync","native.dt_sync",f"{name}.dt_sync","bnc"),
                         pcb.Connector("view","native.view",f"{name}.button_finder","panel-control"),
                         *(pcb.Connector(setting, f"native.{setting}", f"{name}.button_{setting}", "panel-control")
                           for setting, _, _ in sampling_controls)])
@@ -144,8 +149,10 @@ def broadcast_camera_head(name="broadcast-camera"):
     receptacle[0].attributes.update(smpte_face="camera", face_normal=[0.,0.,1.])
     camera.parts += receptacle
     design = camera_head_circuit(name, BROADCAST_SAMPLING, f"{name}.smpte", "smpte-304m")
-    camera.parts.append(_box(f"{name}.head", (-.060,-.110,.280), (.060,.090,.284), "fr4-laminate",
+    camera.parts.append(_box(f"{name}.head", (-.065,-.110,.280), (.060,.090,.284), "fr4-laminate",
                              role="circuit-board", pcb_machine=asdict(design), camera_head=f"{name}.front_glass"))
+    from camera_dt import fit
+    fit(camera,camera.parts[-1],(-.066,.008,.2718),(-1.,0.,0.),(0.,0.,-1.))
     return camera
 from modular_assembly import AssembledMachine
 from room_parts import _box, hung_door, stud_wall

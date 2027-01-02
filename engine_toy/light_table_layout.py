@@ -18,7 +18,7 @@ FRAME: the middle of the board, at the beam height, is the origin; X along the b
 are 32-bit, and only near the origin are they finer than a wavelength.
 
 OPERATORS take a scene and return a new one, or raise ValueError with the reason: ``place``, ``remove``, ``move``,
-``set_joint``, ``nudge``, ``wire``, ``aim``. ``apply`` runs one given as a record, the form an interface sends.
+``set_joint``, ``nudge``, ``nudge_view``, ``wire``, ``aim``. ``apply`` runs one given as a record, the form an interface sends.
 
 ADJUSTMENT comes in the steps the hardware has (``STEPS``): a rail's scale, 0.1 mm; a micrometer's one degree of
 barrel, 1.39 um; the piezo's drive code, 0.305 nm. ``nudge`` counts those steps; a position is never written.
@@ -59,10 +59,13 @@ _SCENE_KEYS = {"schema", "name", "board", "beam_height_m", "parts", "wires"}
 def inventory():
     """{key: builder}: every part and variant of the Studio's catalogue, and the rail and carrier that bolt down."""
     from studio_parts import VARIANTS
+    from light_table_fold_joint import KEY, part as fold_joint
     found = {**ltp.LIGHT_TABLE_PARTS, **obp.OPTICAL_BENCH_PARTS, **VARIANTS,
              "stage-programmer": lambda: ltp.stage_programmer(),
              "table-rail": lambda: rails.table_rail(RAIL_LENGTH_M),
-             "table-rail-carrier": lambda: rails.bound_carrier(RAIL_LENGTH_M)}
+             "table-rail-carrier": lambda: rails.bound_carrier(RAIL_LENGTH_M),
+             "table-rail/225mm": lambda: rails.table_rail(.225),
+             "table-rail-carrier/225mm": lambda: rails.bound_carrier(.225), KEY: fold_joint}
     del found["optical-breadboard"]         # the board is the scene's, not a part on it
     return found
 
@@ -105,7 +108,7 @@ def _optic_height(key):
         if (port := _port(key, role)) is not None:
             return float(port.position[1])
     for part in parts:
-        if part.part_role == "optic":
+        if part.part_role == "optic" or "optic" in part.attributes:
             return float(part.position[1])
     raise ValueError(f"{key} has no optical axis to bring to the beam height")
 
@@ -113,7 +116,10 @@ def _optic_height(key):
 @functools.lru_cache(maxsize=None)
 def _box(key):
     """The upright box round an item: (low, high) in its own frame."""
-    parts = _item(key)[0].parts
+    return _part_box(_item(key)[0].parts)
+
+
+def _part_box(parts):
     low = np.min([np.asarray(p.position) - p.half_extent_m for p in parts], axis=0)
     high = np.max([np.asarray(p.position) + p.half_extent_m for p in parts], axis=0)
     return low, high
@@ -162,7 +168,7 @@ def _board(width_m, depth_m):
 def _frames(scene):
     """{id: (rotation, origin, riser height or 0)}: where every part stands, in the scene's frame."""
     board = _board(**scene["board"])
-    parts, frames = _by_id(scene), {}
+    parts, frames, rest_y = _by_id(scene), {}, {}
     deck_y = obp.breadboard_hole(board, 0, 0)[1]
 
     def frame(ident):
@@ -173,17 +179,22 @@ def _frames(scene):
         if "hole" in mount:
             x, y, z = obp.breadboard_hole(board, *mount["hole"])
             at = np.array([x, y - deck_y - scene["beam_height_m"], z])
+            rest_y[ident] = at[1]
         else:
             under = parts[mount["on"]]
             below, origin, _ = frame(mount["on"])
             port = _port(under["item"], "rail-seat") or _port(under["item"], "deck")
             node = next(p.identity for p in _item(under["item"])[0].parts if any(q is port for q in p.ports))
+            rest_y[ident] = rest_y[under["id"]] + port.position[1]
             r, shift = _travel(under["item"], under["joints"], node)
             at = origin + below @ (r @ np.asarray(port.position, np.float64) + shift)
             turn = below @ r @ turn
         rise = 0.
         if part["post"]:
-            rise = -(at[1] + _optic_height(part["item"]))
+            # Cut a fixed riser at the neutral deck height. Stage travel must
+            # carry the optic, never resize its post to cancel a vertical move.
+            rise = -(rest_y[ident] + _optic_height(part["item"]))
+            rest_y[ident] += rise
             if rise < 0.003:
                 raise ValueError(f"{ident}: there is no room for a riser under it at this beam height")
             at = at + (0., rise, 0.)
@@ -261,9 +272,9 @@ def check(scene):
                 raise ValueError(f"{ident}: {action} follows its stage; set the stage")
             unit = math.degrees(1.) if joint["unit"] == "rad" else 1.
             low, high = joint["limit"]["lower"] * unit, joint["limit"]["upper"] * unit
-            if not isinstance(value, (int, float)) or not low <= value <= high:
+            if not isinstance(value, (int, float)) or not low-1e-12 <= value <= high+1e-12:
                 raise ValueError(f"{ident}: {action} goes from {low:g} to {high:g}")
-        if part["joints"] and any(k in p.attributes for p in machine.parts for k in ("optic", "emitter")):
+        if part["joints"] and part["item"]!="optical-fold-joint" and any(k in p.attributes for p in machine.parts for k in ("optic", "emitter")):
             raise ValueError(f"{ident}: its optic would have to be traced turned in its mount, which is not carried yet; "
                              "stand it on a stage")
         seen, at = {ident}, part
@@ -284,7 +295,11 @@ def check(scene):
             rails.rail_on_table(ident, _item(part["item"])[0], Placement("breadboard", board, (0, 0, 0)),
                                 tuple(part["mount"]["hole"]), along="x" if part["yaw_deg"] % 180. else "z")
         turn, at, rise = frames[ident]
-        low, high = _box(part["item"])
+        if part["item"]=="optical-fold-joint":
+            from light_table_fold_joint import from_controls
+            low, high = _part_box(from_controls(part["joints"]).parts)
+        else:
+            low, high = _box(part["item"])
         corners = np.array([(low[0], 0, low[2]), (high[0], 0, low[2]), (high[0], 0, high[2]), (low[0], 0, high[2])])
         boxes[ident] = ((corners @ turn.T + at)[:, [0, 2]], at[1] + low[1] - rise, at[1] + high[1])
     names = list(boxes)
@@ -358,11 +373,25 @@ def set_joint(scene, id, action, value):
     part = _by_id(scene).get(id)
     if part is None:
         raise ValueError(f"there is no {id!r} on the table")
+    if part["item"]=="optical-fold-joint":
+        from light_table_fold_joint import CATCH_TRAVEL_M
+        side, _, control = action.partition("-")
+        if control=="roll":
+            if part["joints"].get(side+"-catch",CATCH_TRAVEL_M)==0.:
+                raise ValueError(f"Release the {side} catch before rolling the collar")
+            value = float(value)%360.
+        if control=="catch" and value not in (0.,CATCH_TRAVEL_M):
+            raise ValueError("The catch is either engaged or retracted")
     return _changed(scene, id, joints={**part["joints"], str(action): float(value)})
 
 
 #: what turns an action, and one step of it: metres, or degrees for the rotary stage's worm
 STEPS = {
+    "bend": ("hinge degree", 1.),
+    "inlet-roll": ("collar degree", 1.),
+    "outlet-roll": ("collar degree", 1.),
+    "inlet-catch": ("catch travel", .008),
+    "outlet-catch": ("catch travel", .008),
     "slide": ("rail scale", 1e-4),
     "translate_x": ("micrometer degree", obp.lab_kit("micrometer_lead") / 360.),
     "translate_y": ("micrometer degree", obp.lab_kit("micrometer_lead") / 360.),
@@ -381,10 +410,46 @@ def nudge(scene, id, action, steps):
     part = _by_id(scene).get(id)
     if part is None:
         raise ValueError(f"there is no {id!r} on the table")
-    _joint(part["item"], action)
+    joint = _joint(part["item"], action)
     step = STEPS[action][1]
-    now = round(part["joints"].get(action, 0.) / step)
+    neutral = math.degrees(joint["value"]) if joint["unit"]=="rad" else joint["value"]
+    now = round(part["joints"].get(action, neutral) / step)
     return set_joint(scene, id, action, (now + int(steps)) * step)
+
+
+def view_drives(scene, id, side, *, frames=None):
+    """Directions served by a single linear drive in this diagram square."""
+    from camera_designer.beam_diagram import OverheadPlane
+    part = _by_id(scene).get(id)
+    if not part:
+        raise ValueError(f"there is no {id!r} on the table")
+    view = OverheadPlane((0.,1.),(0.,1.),1,side)
+    turn = (_frames(scene) if frames is None else frames)[id][0]
+    result = {}
+    for action in _settable(part["item"]):
+        joint = _joint(part["item"],action)
+        if action not in STEPS or joint["unit"]!="m":
+            continue
+        way = turn @ np.asarray(joint["axis"],np.float64)
+        for name,desired in (("right",view.shift(1.,0.)),("left",view.shift(-1.,0.)),
+                             ("up",view.shift(0.,1.)),("down",view.shift(0.,-1.))):
+            sign = 1 if way @ desired>0 else -1
+            # Only quadrant rotations admit an axis-aligned move. Allow the
+            # floating-point sine/cosine residual from the placement chain.
+            if np.linalg.norm(sign*way-desired,np.inf)<=8*np.finfo(float).eps:
+                result[name] = dict(action=action, sign=sign, step_m=STEPS[action][1])
+    return result
+
+
+def nudge_view(scene, id, side, direction, steps):
+    """One counted drive move parallel to the diagram. Depth remains fixed."""
+    if type(steps) is not int or steps<=0:
+        raise ValueError("Use a positive whole number of steps")
+    moves = view_drives(scene,id,side)
+    if not isinstance(direction,str) or direction not in moves:
+        raise ValueError(f"{id} has no drive aligned with {direction} in the {side} diagram")
+    drive = moves[direction]
+    return nudge(scene,id,drive["action"],steps*drive["sign"])
 
 
 def wire(scene, kind, channel, id):
@@ -396,7 +461,7 @@ def wire(scene, kind, channel, id):
     return check(new)
 
 
-OPERATORS = {"place": place, "remove": remove, "move": move, "set_joint": set_joint, "nudge": nudge, "wire": wire}
+OPERATORS = {"place": place, "remove": remove, "move": move, "set_joint": set_joint, "nudge": nudge, "nudge_view": nudge_view, "wire": wire}
 
 
 def apply(scene, operation):
@@ -436,8 +501,13 @@ def lower(scene):
         rotation = tuple(map(tuple, turn.tolist()))
         if rise:
             placements.append(Placement(f"{ident}_riser", _riser(rise), tuple((at - (0., rise, 0.)).tolist()), rotation))
-        placements.append(Placement(ident, copy.deepcopy(_item(_by_id(scene)[ident]["item"])[0]), tuple(at.tolist()),
-                                    rotation))
+        spec = _by_id(scene)[ident]
+        if spec["item"]=="optical-fold-joint":
+            from light_table_fold_joint import from_controls
+            machine = from_controls(spec["joints"])
+        else:
+            machine = copy.deepcopy(_item(spec["item"])[0])
+        placements.append(Placement(ident, machine, tuple(at.tolist()), rotation))
     return placements
 
 
@@ -453,6 +523,8 @@ def document(scene):
     else:
         doc = compose(placements)
     for part in scene["parts"]:
+        if part["item"]=="optical-fold-joint":
+            continue  # The carrier, dependent mirror and optical ports were posed together in lower().
         for action, value in part["joints"].items():
             obp.pose_bench_joint(doc, f"{part['id']}/{_joint(part['item'], action)['name']}", value)
     return doc
@@ -523,7 +595,7 @@ def _light_on(scene, laser, grating):
             raise ValueError(f"there is no {ident!r} on the table")
     laser_wavelength_m(scene, laser)
     optic = next((p.attributes["optic"] for p in _item(parts[grating]["item"])[0].parts
-                  if p.attributes.get("optic", {}).get("form") == "ruled-grating"), None)
+                  if p.attributes.get("optic", {}).get("form") in ("ruled-grating", "sinusoidal-phase-grating")), None)
     if optic is None:
         raise ValueError(f"{grating} has no ruled film: take a grating with a ruling from the inventory")
     r, at, _ = frames[laser]
@@ -531,6 +603,8 @@ def _light_on(scene, laser, grating):
     start, light = r @ np.asarray(emitter["face_center_m"]) + at, r @ np.asarray(emitter["direction"], np.float64)
     r, at, _ = frames[grating]
     middle, normal, ruling = r @ np.asarray(optic["center_m"]) + at, r[:, 2], r[:, 0]
+    if optic["form"] == "sinusoidal-phase-grating":
+        middle = middle + .5 * optic["thickness_m"] * normal
     if light @ normal <= 0.:
         raise ValueError(f"{laser} meets the back of {grating}: the film faces the way the light leaves")
     miss = np.linalg.norm(np.cross(middle - start, light))

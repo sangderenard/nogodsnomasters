@@ -1,0 +1,9 @@
+{
+  "method": "Every yaw conservatively covered by per-triangle radial and height intervals against stationary triangles; spherical shell uses separate full sphere test",
+  "potential_contacts": {
+    "coolant-cowl": [],
+    "fold-joint": [],
+    "spacer": [],
+    "stock-pen-bank": []
+  }
+}

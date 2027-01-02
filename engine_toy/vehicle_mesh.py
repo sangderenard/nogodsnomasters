@@ -522,7 +522,7 @@ _SHAPE_FIELDS = {
     "folded-sheet": ("sheet_path_m", "sheet_thickness_m", "sheet_axis", "sheet_half_length_m", "sheet_u", "sheet_v",
                      "sheet_windows_m", "sheet_bores_m"),
     "lathe": ("lathe_axis", "lathe_u", "lathe_profile_m", "lathe_segments", "lathe_phase_deg",
-              "lathe_smooth", "lathe_lobes", "lathe_flat_m"),
+              "lathe_smooth", "lathe_lobes", "lathe_flat_m", "lathe_arc_deg"),
 }
 _DRUM_FIELDS = ("drum_axis", "drum_radius_m", "drum_length_m", "drum_bevel_m", "drum_end_radius_m", "draw_segments")
 _AXIAL_FIELDS = {"ring": "ring_axis", "annulus": "annulus_axis", "drum": "drum_axis"}
@@ -816,7 +816,7 @@ def _node_solid_geometry(node):
             phase_deg=float(node.get("lathe_phase_deg", 0.0)),
             smooth=bool(node.get("lathe_smooth", True)),
             lobes=tuple(node["lathe_lobes"]) if node.get("lathe_lobes") else None,
-            flat=node.get("lathe_flat_m"))
+            flat=node.get("lathe_flat_m"), arc_deg=float(node.get("lathe_arc_deg",360.)))
         return vertices, normals
     if shape == "drum" and drum_axis is not None:
         from mesh_primitives import capped_tube_mesh

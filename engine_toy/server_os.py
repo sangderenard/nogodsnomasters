@@ -890,13 +890,19 @@ class PanelJobController:
         from sheet_metal_parts import panel_order_geometry
 
         self.sheet_order = self.sheet_plan = self.pcb_plan = self.harness_plan = ""
-        order,_ = put_panel_order(self.drive,machine,self.manifests)
+        machine, _, option = machine.strip().partition(" ")
+        option = option.strip()
+        if option not in {"", "nocase"}:
+            raise ValueError("Use a saved machine name, optionally followed by nocase")
+        order,_ = put_panel_order(self.drive,machine,self.manifests,nocase=option == "nocase")
         routes = next(record for record in self.manifests if record["machine"] == "server").get("rear_harness_routes",{})
         sheet_plan,pcb_plan,harness_plan = panel_order_geometry(order,routes)
-        save_panel_notebook_meshes(self.drive,order,sheet_plan,machine)
+        if sheet_plan:
+            save_panel_notebook_meshes(self.drive,order,sheet_plan,machine)
         jobs = self.server.request(self.address,"PUT","/jobs/submit",{"board_order":order.name})
         self.sheet_order,self.sheet_plan,self.pcb_plan,self.harness_plan = order.name,sheet_plan,pcb_plan,harness_plan
-        return f"{len(jobs)} PCB jobs queued  {order.name[:12]}   Sheet programs ready"
+        message = f"{len(jobs)} PCB jobs queued  {order.name[:12]}"
+        return message + ("   Sheet programs ready" if sheet_plan else "   No case")
 
     def check_circuit(self):
         """Apply the bench's voltage step to the saved design using Electrofluid."""

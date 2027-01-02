@@ -627,7 +627,7 @@ def folded_sheet_mesh(path_uv, thickness: float, center, axis, half_length: floa
 
 def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
                phase_deg: float = 0.0, smooth: bool = True,
-               lobes=None, flat=None) -> tuple[np.ndarray, np.ndarray]:
+               lobes=None, flat=None, arc_deg=360.) -> tuple[np.ndarray, np.ndarray]:
     """A body turned on a lathe: the profile [(z, r), ...] (z along `axis`
     from `centre`, r from it) revolved through a full turn in `segments`
     steps. Trace the profile the way a turned part's section reads with its
@@ -651,8 +651,16 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
         u = _normalized3(u - axis * float(u @ axis))
         v = np.cross(axis, u)
     phase = math.radians(phase_deg)
-    radial = [math.cos(phase + 2 * math.pi * k / segments) * u +
-              math.sin(phase + 2 * math.pi * k / segments) * v for k in range(segments + 1)]
+    if not 0. < arc_deg <= 360.:
+        raise ValueError("Invalid lathe sector")
+    span = math.radians(arc_deg)
+    radial = [math.cos(phase + span * k / segments) * u +
+              math.sin(phase + span * k / segments) * v for k in range(segments)]
+    if arc_deg == 360.:
+        # Identical seam vertices, including the zero coordinate on an optical axis.
+        radial.append(radial[0])
+    else:
+        radial.append(math.cos(phase+span)*u+math.sin(phase+span)*v)
     verts, norms = [], []
 
     def reach(r, k):
@@ -695,6 +703,22 @@ def lathe_mesh(centre, axis, profile, segments: int = 48, *, u_dir=None,
                     tn = (facet, facet, facet)
                 verts.extend(tri)
                 norms.extend(tn)
+    if arc_deg < 360.:
+        # Cap the two radial cuts of a convex turned blank. The same
+        # meridian as the outside wall keeps even the micron edges welded.
+        section = np.asarray(profile, float)
+        if lobes is not None or flat is not None or not np.array_equal(section[0],section[-1]):
+            raise ValueError("A sector requires a closed, unmodified lathe section")
+        for index,sign in ((0,-1),(-1,1)):
+            d = radial[index]
+            normal = sign*np.cross(axis,d)
+            rim = [centre + axis*z + d*r for z,r in section]
+            middle = np.mean(rim[:-1],axis=0)
+            for a,b in zip(rim,rim[1:]):
+                if np.dot(np.cross(a-middle,b-middle),normal) < 0:
+                    a,b = b,a
+                verts.extend((middle,a,b))
+                norms.extend((normal,normal,normal))
     return np.array(verts, dtype=np.float64), np.array(norms, dtype=np.float64)
 
 
@@ -788,7 +812,17 @@ def _pierced_panel(outline, holes, normal, thickness):
     origin = outline[0]
     u = _normalized3(outline[1]-origin)
     v = np.cross(normal,u)
-    frame = np.stack((u,v),axis=1)
+    # A sweep along a chord of a round plate passes through mirrored
+    # contour vertices at mathematically equal stations. In a posed part,
+    # roundoff splits those stations into strips narrower than an exported
+    # coordinate. Pick the best separated sweep, leaving every rim vertex
+    # and the cut dimensions untouched. Oblique axes break grid symmetry.
+    offsets = np.concatenate((outline,*holes))-origin
+    def spacing(direction):
+        return np.diff(np.sort(offsets @ direction)).min()
+    u = max((u, v, _normalized3(u+np.sqrt(2)*v), _normalized3(u-np.sqrt(2)*v)),
+            key=spacing)
+    frame = np.stack((u,np.cross(normal,u)),axis=1)
     contours = [(ring-origin) @ frame for ring in (outline,*holes)]
     limits = sorted({point[0] for ring in contours for point in ring})
     edges = [(a,b) for ring in contours for a,b in zip(ring,np.roll(ring,-1,axis=0)) if a[0] != b[0]]
@@ -807,6 +841,9 @@ def _pierced_panel(outline, holes, normal, thickness):
 
     def ordinate(edge,x):
         a,b = edge
+        # Shared corners must use the exact endpoint from either edge.
+        if x == b[0]:
+            return b[1]
         return a[1] + (x-a[0])*(b[1]-a[1])/(b[0]-a[0])
 
     half = normal*(thickness*.5)

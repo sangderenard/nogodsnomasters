@@ -103,12 +103,15 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     workshop = fabricator_placements() if fabricator_play_set else ()
     placed.extend(workshop)
     portable_probes = {}
+    service_table = None
     if card_diagnostic_bench:
-        from card_diagnostic_bench import bnc_stock, cable_jackets, placements as diagnostic_placements, probes, wire_factory_placements
+        from card_diagnostic_bench import (bnc_stock, cable_jackets, disassembly_table,
+                                           placements as diagnostic_placements, probes, wire_factory_placements)
 
         bench = diagnostic_placements(folder / "front-panel", live_cabling=diagnostic_bench_table is not None)
-        placed.extend(bench)
-        workshop += bench[:1]
+        service_table = disassembly_table()
+        placed.extend((*bench, service_table))
+        workshop += (*bench[:1], service_table)
         tools = [*probes()]
         if diagnostic_bench_table is not None:
             rack, outlet, crimper = wire_factory_placements()
@@ -157,11 +160,13 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                    for p in range(PLANTS) for k, segment in enumerate(CLOVER) for body in ("stem", "leaf")]
     graph = compose(placed)
     if card_diagnostic_bench:
-        from card_diagnostic_bench import power_leads
+        from card_diagnostic_bench import power_leads, probe_targets
 
         cables = compose(power_leads(graph))
         for key in ("nodes", "edges"):
             graph[key].extend(cables[key])
+        (folder / "probe-targets.json").write_text(json.dumps(probe_targets(graph), indent=2) + "\n",
+                                                  encoding="utf-8")
     if equipment:
         cables, automation_findings = rack_automation(graph, equipment)
         cable_graph = compose(cables)
@@ -316,6 +321,12 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     records = developer_records + control_records(data["faceplates"])
     records.extend(f'map_render_job "{name}" {priority} {part} {still}' for name, priority, part, still in RENDER_JOBS)
     records.extend(workshop_collision(graph, workshop))
+    if service_table is not None:
+        top = next(node for node in graph["nodes"]
+                   if node["identity"] == f"{service_table.name}/utility-bench.top")
+        x, y, z = top["reference_position"]
+        mount_y = y + top["body_half_extent_m"][1]
+        records.append(f"inventory_workbench {x:.9g} {mount_y:.9g} {z:.9g}")
     if diagnostic_bench_table is not None:
         from card_diagnostic_bench import FABRICATOR, instrument_records, scope_screen
 
@@ -492,9 +503,12 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                     f'inventory_portable {index} {x-.09} {y} {z-.027} {x+.075} {y+.031} {z+.027} "coax-crimper"',
                 ))
                 continue
+            from card_diagnostic_bench import probe_bounds
+
+            limits = " ".join(f"{value:.12g}" for value in probe_bounds(graph, probe.name))
             records.extend((
                 f'inventory_part "{probe.name}" "{probe.machine.label}" {pose} 1 {x} {y} {z} 0 0 0 .074 0 0 ""',
-                f'inventory_portable {index} {x-.063} {y} {z-.008} {x+.070} {y+.017} {z+.008} "scope-probe"',
+                f'inventory_portable {index} {limits} "scope-probe"',
             ))
     if with_coop:
         x, y, z = creature_view.HEN_EYE

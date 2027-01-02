@@ -136,7 +136,9 @@ def overhead_camera(name="overhead-camera", *, drop_m=.18):
     ]
     antenna = wifi_adapter(camera, (-.040, -drop_m + .060, 0.))
     design = camera_head_circuit(name, OVERHEAD_SAMPLING, antenna, "wifi")
-    camera.parts.append(_box(f"{name}.head", (-.050, -drop_m + .050, -.032), (.050, -drop_m + .052, .032),
+    camera.parts.append(_box(f"{name}.head", (-.050, -drop_m + .050, -.032), (.050, -drop_m + .052, .036),
                              "fr4-laminate", role="circuit-board", pcb_machine=asdict(design),
                              camera_head=f"{name}.front_glass", overhead_view="beam-diagram"))
+    from camera_dt import fit
+    fit(camera,camera.parts[-1],(-.020,-drop_m+.0418,.038),(0.,0.,1.),(0.,-1.,0.))
     return camera

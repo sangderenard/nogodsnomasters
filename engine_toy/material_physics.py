@@ -221,10 +221,12 @@ COATS: dict[str, Coat] = {
 }
 
 PHYSICS: dict[str, tuple[str, str | None]] = {
+    "tactical-olive": ("aluminium", "powder-coat"),
     "black_matte_paint": ("carbon-steel", "matte-paint"), "black_anodize": ("aluminium", "anodized"),
     "aluminum_mirror": ("soda-lime-glass", "mirror"), "blackened_steel": ("carbon-steel", "black-oxide"),
     "chrome_mirror": ("soda-lime-glass", "chrome-film"),
     "N-BK7": ("optical-glass", None), "SF5": ("optical-glass", None),
+    "FUSED-SILICA": ("quartz", None),
     "steel-plate": ("carbon-steel", None), "a36": ("carbon-steel", None),
     "concrete": ("concrete", None), "laminated-glass": ("soda-lime-glass", None),
     "electroreactive-film": ("dispersed-liquid-crystal", None), "plastic": ("abs", None),

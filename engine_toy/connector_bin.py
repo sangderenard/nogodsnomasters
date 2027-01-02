@@ -2051,6 +2051,15 @@ def idc_header(identity, at, along, up=(0.0, 1.0, 0.0), *, pins=10):
     return parts
 
 
+def ribbon_socket(identity, at, frame, pins):
+    """An IDC cable socket at the mouth of its matching box header."""
+    half_l = 0.5 * (pins // 2 - 1) * IDC_PITCH + 0.0030
+    frame = np.asarray(frame, dtype=float)
+    return _box(identity, np.asarray(at) - 0.001 * frame[2],
+                (half_l, 0.5 * IDC_PITCH + 0.0016, 0.0030), frame, "pvc-insulation",
+                role="ribbon-socket", connector=f"IDC-{pins}", connector_gender="female")
+
+
 def ribbon_cable(identity, a_at, b_at, along, *, pins=10, lift=0.012, via=(), end_axes=None):
     """A flat ribbon between two box headers (their mouths at `a_at`,
     `b_at`, both facing up, rows `along`): an IDC socket pressed onto each,
@@ -2061,17 +2070,12 @@ def ribbon_cable(identity, a_at, b_at, along, *, pins=10, lift=0.012, via=(), en
     t = _unit(along)
     n = np.array((0.0, 1.0, 0.0))
     w = np.cross(n, t)
-    cols = pins // 2
     width = pins * 0.00127
     a_at, b_at = np.asarray(a_at, float), np.asarray(b_at, float)
     sock_h = 0.0060
-    half_l = 0.5 * (cols - 1) * IDC_PITCH + 0.0030
-    parts = []
     frames = (np.array([t, w, n]),) * 2 if end_axes is None else np.asarray(end_axes, dtype=float)
-    for name, at, frame in zip(("a", "b"), (a_at, b_at), frames, strict=True):
-        parts.append(_box(f"{identity}.socket_{name}", at + frame[2] * (0.5 * sock_h - 0.0040),
-                          (half_l, 0.5 * IDC_PITCH + 0.0016, 0.5 * sock_h), frame, "pvc-insulation",
-                          role="ribbon-socket", connector=f"IDC-{pins}", connector_gender="female"))
+    parts = [ribbon_socket(f"{identity}.socket_{name}", at, frame, pins)
+             for name, at, frame in zip(("a", "b"), (a_at, b_at), frames, strict=True)]
     an, bn = frames[0][2], frames[1][2]
     if end_axes is None:
         top = max(a_at[1], b_at[1]) + lift

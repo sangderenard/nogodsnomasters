@@ -704,7 +704,8 @@ class FrameSolver:
     def _recover(self, u, K, f, fixed) -> dict:
         """Per-member strains, in the form the game's material law wants."""
         out = {"identities": [], "axial_strain": [], "bending_strain": [],
-               "shear_strain": [], "axial_force_n": [], "length_m": []}
+               "shear_strain": [], "axial_force_n": [], "length_m": [],
+               "shear_strain_y": [], "shear_strain_z": []}
         for edge in self.members:
             ia, ib = self.index[edge["a"]], self.index[edge["b"]]
             a, b = self.position[ia], self.position[ib]
@@ -749,7 +750,11 @@ class FrameSolver:
             if released & {"ry", "rz"}:
                 bending = 0.0
             if released & {"y", "z", "rx"}:
-                shear = 0.0
+                shear = shear_y = shear_z = 0.0
+            # A strain rosette needs signed local engineering shear. Keep the
+            # existing invariant (including twist) for the damage model.
+            out["shear_strain_y"].append(shear_y)
+            out["shear_strain_z"].append(shear_z)
             out["identities"].append(edge["identity"])
             out["axial_strain"].append(axial)
             out["bending_strain"].append(bending)
@@ -757,7 +762,7 @@ class FrameSolver:
             out["axial_force_n"].append(axial * E * A)
             out["length_m"].append(L)
         for key in ("axial_strain", "bending_strain", "shear_strain",
-                    "axial_force_n", "length_m"):
+                    "axial_force_n", "length_m", "shear_strain_y", "shear_strain_z"):
             out[key] = np.array(out[key])
         out["displacement"] = u.reshape(-1, DOF_PER_NODE)
         out["reaction"] = (K @ u - f).reshape(-1, DOF_PER_NODE)
