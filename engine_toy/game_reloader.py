@@ -38,7 +38,9 @@ def component_token(kind, mode, finish):
     return model
 
 
-def reloader_station():
+def reloader_station(boards=None, rounds=1):
+    """The bench, the pistols on it and what reloads them. `boards`: those of the projectile controller that run where it stands (all, in the
+    house). `rounds`: how many of what every calibre needs."""
     machine=_machine("game-reloader","Game reload station","Fictional inventory workbench.")
     machine.parts.extend((
         _box("game-reloader.bench",(-.38,.0,-.22),(.38,.86,.22),"blackened_steel"),
@@ -57,7 +59,7 @@ def reloader_station():
     import pcb
     from projectile_machine import controller_machine
     controller=controller_machine(4)
-    for index, card in enumerate(controller.boards):
+    for index, card in enumerate(b for b in controller.boards if boards is None or b.name in boards):
         chips={chip.name for chip in card.chips}
         contacts=[connector for connector in controller.connectors
                   if connector.pin.split(".",1)[0] in chips]
@@ -72,6 +74,8 @@ def reloader_station():
         placements.append(Placement(f"pistol-{i}",pistol_prop(mode,finish),(x,.91,.18)))
         placements.append(Placement(f"case-{i}",component_token("case",mode,finish),(x,.935,.085)))
         placements.append(Placement(f"slug-{i}",component_token("slug",mode,finish),(x,.935,-.01)))
-    placements.append(Placement("primer",component_token("primer","","white-enamel"),(-.1,.935,-.15)))
-    placements.append(Placement("filler-token",component_token("filler","","black-nylon"),(.02,.935,-.15)))
+    for k in range(rounds):
+        more=f"-{k+1}" if k else ""
+        placements.append(Placement("primer"+more,component_token("primer","","white-enamel"),(-.1+.06*(k%2)*(rounds>1),.935+.046*(k//2),-.15)))
+        placements.append(Placement("filler-token"+more,component_token("filler","","black-nylon"),(.02+.06*(k%2)*(rounds>1),.935+.046*(k//2),-.15)))
     return assembled("game-reloader-bench","Garage reload station",placements)

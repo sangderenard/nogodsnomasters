@@ -6,6 +6,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import numpy as np
+
 from map_service_cabinet import (MAP_SERVER, UNION_RACK_UNITS, cabinet_collision, cabinet_collision_records,
                                  cabinet_door_records)
 
@@ -350,6 +352,13 @@ def save_maps(output, builder, library, coop_canvas=None, assets=DEFAULT_ASSETS,
                                                     ledger_path=ledger_path,
                                                     map_product=map_product, machines=machines, products=products,
                                                     rooms=() if with_coop else rooms)
+        if veil := 0 if with_coop else next((room.veil for room in rooms if getattr(room, "veil", 0)), 0):
+            scene_records = [" ".join([*line.split()[:10], str(veil)]) if line.startswith("surface ") and line.split()[10:] in ([], ["0"]) else
+                             f"box {veil} {line[6:]}" if line.startswith("box 0 ") else line for line in scene_records]
+        if bounds := None if with_coop else next((room.bounds for room in rooms if getattr(room, "bounds", None)), None):
+            walks = {"minimum": np.minimum, "maximum": np.maximum}              # a level may reach farther than the template's floor
+            scene_records = [" ".join([key, *(f"{v:.9g}" for v in walks[key](bounds[key == "maximum"], [float(v) for v in line.split()[1:4]]))])
+                             if (key := line.split(" ")[0]) in walks else line for line in scene_records]
         rendered = render_scene.read_text(encoding="utf-8").splitlines()
         render_records = [line for line in rendered if line.startswith(
             ("sun ", "map_object_class ", "map_object ", "map_unit ", "panel_screen "))]

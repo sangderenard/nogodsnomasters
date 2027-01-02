@@ -69,20 +69,19 @@ vec3 shadeLosWorld(vec3 rd) { return texture(uWorld, rd).rgb; }
 // The ground the room stands over, seen straight down. The floor is real bent ground: it wears this, fixed to itself.
 uniform sampler2D uGround;
 
-// What the second body outside sees, drawn from where it stands in the level, hung in the middle of the wall that opens: 0 wide
-// while the level has not all come.
-uniform sampler2D uSeat;
-uniform vec2 uSeatHalf;
+// A picture that plays on the walls, over the world: once round them, from the corner at +x -z to the right as seen from inside.
+uniform sampler2D uSheet;
+vec4 sheet(vec3 at, int surfId) {
+    float h = 0.5 * uRoomSize;
+    float along = surfId == 2 ? at.z + h : surfId == 4 ? uRoomSize + h - at.x : surfId == 1 ? 2.0 * uRoomSize + h - at.z : 3.0 * uRoomSize + h + at.x;
+    return surfId >= 1 && surfId <= 4 ? texture(uSheet, vec2(along / (4.0 * uRoomSize), 1.0 - at.y / uRoomHeight)) : vec4(0.0);
+}
 
 // What a screen shows at a place on it. Behind the foot of a wall the floor is a screen like the others.
 vec3 shown(vec3 at, int surfId) {
     vec3 through = shadeLosWorld(normalize(at - uEyeRoom));
-    if (surfId == 1 && uSeatHalf.x > 0.0) {
-        vec2 off = vec2(-at.z, at.y - 1.9) / uSeatHalf;
-        float edge = max(abs(off.x), abs(off.y));
-        if (edge < 1.04) return edge < 1.0 ? texture(uSeat, 0.5 + 0.5 * off).rgb : vec3(0.02);
-    }
-    return surfId != 0 ? through : mix(texture(uGround, at.xz / uRoomSize + 0.5).rgb, through, smoothstep(0.3, 0.6, sampleFloor(at.xz).a));
+    vec4 over = sheet(at, surfId);
+    return surfId != 0 ? mix(through, over.rgb, over.a) : mix(texture(uGround, at.xz / uRoomSize + 0.5).rgb, through, smoothstep(0.3, 0.6, sampleFloor(at.xz).a));
 }
 
 // Intersect ray with 4 walls, ceiling, and deformed Bezier floor heightfield.
@@ -203,7 +202,7 @@ void main() {
         // Floor metric stretch sheen + treadmill belt micro-glint
         if (surfId == 0) {
             float stretchEx = clamp(fl.g - 1.06, 0.0, 0.9);
-            rgb += 0.22 * stretchEx * vec3(0.75, 0.88, 0.96);
+            rgb *= 1.0 + 0.42 * stretchEx * vec3(0.82, 0.95, 1.05);      // as strong as what it lies on is bright, or a dark place's walls stand on pale ones
             float bSpd = length(uBeltVel);
             if (bSpd > 0.05) {
                 vec2 bDir = uBeltVel / bSpd;

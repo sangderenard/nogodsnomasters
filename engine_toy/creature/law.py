@@ -35,7 +35,8 @@ class NumPy:
 def turing():
     """Turing's root, made importable, or None where it is not alongside."""
     here = Path(__file__).resolve()
-    for root in (here.parents[2] / "turing", here.parents[3] / "turing", here.parents[3] / "Turing"):
+    # a checkout of its own has no Turing beside it: then the one that is importable already
+    for root in (here.parents[2] / "turing", here.parents[3] / "turing", here.parents[3] / "Turing", *map(Path, filter(None, sys.path))):
         if (root / "src/common/tensors").is_dir():
             if str(root) not in sys.path:
                 sys.path.append(str(root))

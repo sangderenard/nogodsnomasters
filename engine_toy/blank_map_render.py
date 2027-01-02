@@ -3,6 +3,7 @@
 import json
 from collections import defaultdict
 from itertools import chain
+from pathlib import Path
 
 import numpy as np
 
@@ -38,6 +39,11 @@ COOP_POSES = PLANT_POSE + 2 * len(CLOVER) * PLANTS
 
 def plant_pose(plant, segment, body):
     return PLANT_POSE + 2 * (plant * len(CLOVER) + segment) + (body == "leaf")
+
+
+#: The renderer's mixer: each of its jobs, its priority (the least goes first), the milliseconds it is given at a time, and the
+#: seconds the player's view must have stood still before its turn.
+RENDER_JOBS = (("live picture", 0, 0, 0), ("player camera", 1, 25, 0), ("studio photographs", 2, 25, 0), ("rack photographs", 3, 100, 5))
 
 
 def plant_records(product):
@@ -132,7 +138,15 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     for card, _ in players:
         placed.append(Placement(f"{card.seat} body", avatar_card.body(card), (0., 0., 0.)))
         player_poses[card.seat] = next_pose
+        next_pose += 1 + len(avatar_card.limbs(card))
+    # A world of its own keeps the template's floor, cabinet and racks out of sight and out of the way: they stand on one pose, which starts
+    # unseen and not solid. Everything in them runs, and whoever may have them gets them back with that pose.
+    veil = next_pose if any(getattr(room, "veils", False) for room in rooms) else 0
+    if veil:
         next_pose += 1
+        own = {placement.name for room in rooms for placement in room.placements}
+        for room in rooms:
+            room.veil = veil
     if with_coop:
         placed.append(Placement("coop", chicken_coop(count=len(SPAWNS), free_roam=True), (0., 0., 0.)))
         x, y, z = MAP_POSITION
@@ -209,7 +223,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                 elif (owner := identity.split("/", 1)[0]) in portable_probes:
                     owners[identity] = portable_probes[owner][1]
                 elif (owner := identity.split("/", 1)[0].removesuffix(" body")) in player_poses:
-                    owners[identity] = player_poses[owner]
+                    owners[identity] = avatar_card.pose_of(next(card for card, _ in players if card.seat == owner), identity, player_poses[owner])
                 elif moved := next((p for room in rooms if (p := room.pose_of(identity))), 0):
                     owners[identity] = moved
                 elif body.get("map_cabinet_door"):
@@ -220,6 +234,8 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                     owners[identity] = lives[identity.partition("/")[0]]
                 elif with_coop and identity.rpartition(".")[2] in SERVICE_LEAF:
                     owners[identity] = DOOR_POSE
+                elif veil and identity.partition("/")[0] not in own:
+                    owners[identity] = veil
                 if _panel_role(body) is not None:
                     controls[identity] = np.asarray(part.geometry[0]).reshape(-1, 3) @ part.frame + part.translation
                 shape = body.get("print") and _printed_geometry(prints, body) or part.geometry     # a label is its letters, not its plate
@@ -246,17 +262,23 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                     engine_finishes[material] = {"pbr": finish.pbr_record(), "phong": finish.phong_record()}
                 placements.append([first, count, material, identity, part.frame.tolist(), part.translation.tolist(),
                                    body.get("phong_segment", -1), 0, None, None, False, scope, [], None, identity, bridge])
-        for identity, vertices, normals, at, bridge in (mesh for room in rooms for mesh in room.meshes()):
+        for room, (identity, vertices, normals, at, bridge, *finish) in ((room, mesh) for room in rooms for mesh in room.meshes()):
+            if pose := room.pose_of(identity):
+                owners[identity] = pose
             count = int(np.size(vertices))
             np.asarray(vertices, dtype="<f4").tofile(geometry)
             np.asarray(normals, dtype="<f4").tofile(geometry)
             material = entry(bridge)["studio"]
             materials.setdefault(bridge, {**profile(bridge), "studio": material})
+            if finish:                                                          # a look of its own, over what it is made of
+                material = f"engine_sim_{finish[0].name}"
+                engine_finishes[material] = {"pbr": finish[0].pbr_record(), "phong": finish[0].phong_record()}
             placements.append([offset, count, material, identity, np.eye(3).tolist(), np.asarray(at, float).tolist(),
                                -1, 0, None, None, False, identity.split("/")[1], [], None, identity, bridge])
             offset += 2 * count
 
     eye = numbers("camera")
+    boxes = [[float(value) for value in line.split()[1:]] for line in scene if line.startswith("box ")]
     walk = {
         "schema": "engine-toy.house-walk-v1",
         "camera": {"first_person": {"eye_m": eye[:3], "target_m": eye[3:6],
@@ -266,7 +288,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         "collision_boxes": [
             {"part": "cabinet", "center_m": box[2:5], "half_extent_m": box[5:8],
              "axes": np.eye(3).tolist(), "walk_support": False}
-            for box in ([float(value) for value in line.split()[1:]] for line in scene if line.startswith("box "))
+            for box in boxes
         ],
         "site": {"lot_m": [[low_limit[0], low_limit[2]], [high_limit[0], high_limit[2]]]},
     }
@@ -292,6 +314,7 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     if missing_bindings:
         data["unbound_panel_controls"] = missing_bindings
     records = developer_records + control_records(data["faceplates"])
+    records.extend(f'map_render_job "{name}" {priority} {part} {still}' for name, priority, part, still in RENDER_JOBS)
     records.extend(workshop_collision(graph, workshop))
     if diagnostic_bench_table is not None:
         from card_diagnostic_bench import FABRICATOR, instrument_records, scope_screen
@@ -324,7 +347,6 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
         bounds["Service cabinet"] = [cabinet]
         bounds["Service cabinet/Render rack"] = [cabinet]
         if union_true_blank:
-            from pathlib import Path
             from map_service_cabinet import cabinet_faceplates, cabinet_object_details, fitted_object_library
             from safe_parts import fitted_cards
             from studio_property import _inventory_parts, living_map, player_seat_boards, rest_routes
@@ -434,9 +456,11 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
                 records.append(f'inventory_part {json.dumps(carried["part"])} {json.dumps(carried["label"])} {carried["pose"]} 0 '
                                f'{numbers_of("position")} 0 0 0 {carried["radius"]:g} 0 0 ""')
                 records.append(f'inventory_portable {idx} {numbers_of("low", "high")} {json.dumps(carried["kind"])}')
+                if game := carried.get("game_item"):
+                    records.append(f'inventory_game_item {idx} {json.dumps(game["kind"])} {json.dumps(game["mode"])} {int(game["loaded"])}')
                 if wearer := carried.get("worn_by"):
                     records.append(f"inventory_worn {idx} {seats.index(wearer)}")
-            gear = next((room.gear(items_at, seats) for room in rooms if room.players), None)
+            gear = next((room.gear(items_at, seats, actor_capacity) for room in rooms if room.players), None)
         else:
             records.extend((
                 f'map_blank_service_rack "{MAP_SERVER}" "{AUTOMATOR}"',
@@ -486,15 +510,40 @@ def package_rendering(folder, scene, law, defaults, assets, *, with_coop, plant_
     if object_catalogue is not None and not with_coop:
         (folder / "catalogue-layout.json").write_text(json.dumps(catalogue_report, indent=2), encoding="utf-8")
     scene_file = lower_property(document, assets, folder, standalone_walk=True, pose_owners=owners)
+    for written in {Path(scene_file), folder / "render-scene.sdl.txt"}:
+        carried_lamps(written, data["placements"], owners)
+        if any(getattr(room, "sunless", False) for room in rooms):              # under the ground: what no lamp reaches is dark
+            lines = written.read_text(encoding="utf-8").splitlines()
+            written.write_text("\n".join(" ".join([*line.split()[:4], "0", "0", "0"]) if line.startswith("sun ") else line for line in lines) + "\n",
+                               encoding="utf-8", newline="\n")
     if players:
         (bay, card), = avatar_card.read(graph)
-        records.extend(avatar_card.records(folder, products, bay.rpartition("/")[0], card, player_poses[card.seat], gear))
+        records.extend(avatar_card.records(folder, products, bay.rpartition("/")[0], card, player_poses[card.seat], gear, avatar_card.bays(graph)))
     if rooms:
         records.extend(line for room in rooms for line in room_collision_records(room))
-        records.extend(room_records(folder, graph, control_records(data["faceplates"], every=True), rooms, [p[14] for p in placements], scene_file))
+        records.extend(room_records(folder, graph, control_records(data["faceplates"], every=True), rooms, [p[14] for p in placements], scene_file,
+                                    [(np.subtract(b[2:5], b[5:8]), np.add(b[2:5], b[5:8])) for b in boxes if b[0] == 0]))
+    if veil:
+        records.extend(f"map_hidden_pose {pose}" for pose in (veil, cabinet_pose, cabinet_pose + 1, bag_pose, *(pose for _, pose in union_tools.values())))
     if rooms or players:
         records = [line for line in records if not line.startswith("poses ")] + [f"poses {next_pose}", chip_products.timing(folder)]
     return records, scene_file
+
+
+def carried_lamps(scene, placements, owners):
+    """Lamps on a body that moves go with it: a `light_pose` for each group of lamps whose every part has the one pose."""
+    text = Path(scene).read_text(encoding="utf-8")
+    lit = {json.loads('"' + line.rsplit('"', 2)[1] + '"') for line in text.splitlines() if line.startswith(("emissive_light ", "grouped_emissive_light "))}
+    told = {line.split('"')[1] for line in text.splitlines() if line.startswith("light_pose ")}
+    poses = {}
+    for _, _, _, part, _, _, *details in placements:
+        group = (details[5] if len(details) > 5 else None) or (details[3] if len(details) > 3 else None)
+        if group in lit - told:
+            poses.setdefault(group, set()).add(owners.get(part, 0))
+    lines = [f"light_pose {json.dumps(group)} {pose}" for group, (pose, *more) in poses.items() if pose and not more]
+    if lines:
+        Path(scene).write_text(text.rstrip("\n") + "\n" + "\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    return lines
 
 
 def fabricator_placements():
@@ -546,8 +595,9 @@ def region_records(polygon, cabinet, bounds):
         yield record("map_placement_bounds", name, np.min(lows, axis=0), np.max(highs, axis=0))
 
 
-def room_records(folder, graph, faces, rooms, identities, scene_file):
-    """The records of the rooms that stand in the map with machines of their own, and in the drawn scene the screens they show."""
+def room_records(folder, graph, faces, rooms, identities, scene_file, boxes):
+    """The records of the rooms that stand in the map with machines of their own, and in the drawn scene the screens they show.
+    `boxes` are what else in the map stops a walker and never moves: low and high corners."""
     lines, drawn, at = [], {}, 0
     counts = [len(room.screens()) for room in rooms]
     firsts = [sum(counts[:k]) for k in range(len(rooms))]        # each room's first screen among them all
@@ -566,7 +616,7 @@ def room_records(folder, graph, faces, rooms, identities, scene_file):
     scene_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
     records = []
     for room in rooms:
-        records += room.records(folder, graph, drawn, faces)
+        records += room.records(folder, graph, drawn, faces, boxes)
     return records
 
 
@@ -578,7 +628,7 @@ def control_records(faceplates, every=False):
     _package_face_controls(faceplates, {}, {},
                            lambda *words: lines.append(" ".join(map(str, words))), lambda text: json.dumps(str(text)))
     installed_controls = ('"creature_view"', '"power"', '"nodus.studio.phong.panel"', '"nodus.studio.video.matrix"',
-                          '"nodus.studio.joystick_reader"', '"nodus.studio.map_console"', '"nodus.studio.geometry.filter"', '"ups"')
+                          '"nodus.studio.joystick_reader"', '"nodus.studio.map_console"', '"nodus.studio.geometry.filter"', '"ups"', '"game"')
     return [line for line in lines if every or any(firmware in line for firmware in installed_controls)]
 
 
