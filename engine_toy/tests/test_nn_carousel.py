@@ -7,6 +7,7 @@ import pytest
 import board_layout as bl
 import fab_chips as fc
 import nn_carousel as nn
+import nn_carousel_lift as gear
 import slot_ring as ring
 
 
@@ -64,3 +65,81 @@ def test_the_machine_seats_its_cards_top_and_bottom():
         assert {f"{card.identity}.JTOP_{pin}" for pin in nn.CONTACTS.values()} <= joined
     front = next(p for p in machine.parts if p.attributes.get("hull") == "front-panel")
     assert front.attributes["rack"]["units"] == nn.UNITS
+
+
+def _solid(node):
+    from vehicle_mesh import _node_solid_geometry
+    return np.asarray(_node_solid_geometry(node)[0], float).reshape(-1, 3)
+
+
+def _marks(node):
+    """The corners of a part; of a round one, whose corners may be anywhere round it, two points on its axis."""
+    way = node.get("lathe_axis") if node.get("lathe_axis") is not None else node.get("annulus_axis")
+    if way is None:
+        return _solid(node)
+    at = np.asarray(node["reference_position"], float)
+    return np.array((at, at + .01 * np.asarray(way, float)))
+
+
+def _about(points, origin, axis, angle):
+    k, p = np.asarray(axis, float), points - origin
+    return origin + p * np.cos(angle) + np.cross(k, p) * np.sin(angle) + np.outer(p @ k, k) * (1. - np.cos(angle))
+
+
+def test_its_joints_move_it_to_where_it_is_built():
+    """The lever, lift, ring, door and tie rod say how they move: moving the closed machine by that gives the open one."""
+    import part_motion
+    at = {"lever": gear.LEVER_DEG, "turn": 150., "door": 105.}
+    shut, opened = (nn.nn_carousel(**where).build_graph() for where in ({}, at))
+    joints = {j["name"].split("nn-carousel.")[-1]: j for j in part_motion.articulation(shut)["joints"]}
+    ends = {j["name"].split("nn-carousel.")[-1]: j["value"] for j in part_motion.articulation(opened)["joints"]}
+    solids, final = ({n["identity"]: n for n in g["nodes"]} for g in (shut, opened))
+    astray = []
+    for name in ("lever", "follower", "tie", "lift", "turn", "door"):
+        joint = joints[name]
+        assert joint["parts"] and ends[name] > 0.
+        for part in joint["parts"]:
+            try:
+                points, there = _marks(solids[part]), _marks(final[part])
+            except (KeyError, ValueError):
+                continue                                    # a part with no solid of its own
+            if len(points) != len(there):                   # a notched disc is cut into other triangles once turned: its middle
+                points, there = (np.asarray(n[part]["reference_position"], float)[None] for n in (solids, final))
+            origin = np.array(joint["origin"])
+            if joint["type"] == "prismatic":
+                points = points + ends[name] * np.array(joint["axis"])
+            else:
+                points = _about(points, origin, joint["axis"], ends[name])
+                if name == "tie":                           # carried round on the lever's crank
+                    points = _about(points, np.array(joints["lever"]["origin"]), joints["lever"]["axis"], ends["lever"])
+            if np.abs(points - there).max() >= 2e-4:
+                astray.append((name, part, round(1e3 * float(np.abs(points - there).max()), 3)))
+    assert not astray, astray[:6]
+
+
+def test_the_power_is_off_before_a_card_lets_go():
+    nodes = {n["identity"].split("nn-carousel.")[-1]: n for n in nn.nn_carousel().build_graph()["nodes"]}
+    finger = _solid(nodes["turn.card1.pad_JTOP_1_f"])[:, 1]
+    spring = np.concatenate([_solid(n)[:, 1] for key, n in nodes.items() if key.startswith("lift.ring") and "_spring_" in key])
+    engaged = finger.max() - .5 * (spring.min() + spring.max())
+    assert gear.raised(gear.CUT_DEG) < .5 * engaged
+    assert nodes["cutoff"]["contactor"]["closed"]
+    for where in ({"lever": gear.CUT_DEG}, {"door": 5.}, {"lever": gear.LEVER_DEG, "turn": 60., "door": 105.}):
+        parts = {p.identity.split("nn-carousel.")[-1]: p for p in nn.nn_carousel(**where).parts}
+        assert not parts["cutoff"].attributes["contactor"]["closed"]
+
+
+def test_every_seat_comes_round_to_the_door():
+    x, _, w, _ = gear.DOOR
+    half, clear = np.radians(180. / ring.BAYS), np.degrees(np.arctan2(w, .32 - nn.CENTRE[2]))
+    for quarter in range(nn.QUADRANTS):
+        for bay in range(ring.BAYS // nn.QUADRANTS):
+            angle = 90. * quarter + np.degrees(half) * (2 * bay + 1)
+            turns = np.arange(-gear.TURN_DEG, gear.TURN_DEG + 1., 360. / ring.BAYS)
+            assert np.abs((angle + turns + 180.) % 360. - 180.).min() < .5 * clear
+
+
+@pytest.mark.parametrize("where", ({"turn": 20.}, {"lever": 40., "turn": 5.}, {"turn": 180.}, {"lever": 120.}))
+def test_it_refuses_to_stand_where_it_cannot(where):
+    with pytest.raises(ValueError):
+        nn.nn_carousel(**where)

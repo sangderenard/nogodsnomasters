@@ -170,9 +170,9 @@ def fabricate(folder, jobs):
 
 
 # ------------------------------------------------------------------------------------- the machine
-UNITS, DEPTH, RATED_W = 5, .32, 60.
+UNITS, DEPTH, RATED_W = 6, .32, 60.
 CENTRE = np.array((0., 0., .135))           # the ring's middle in the case
-POST_M, MAIN_POST_M = .008, .010            # the lower plate off the case's pan, and the controller off the back of the upper one
+POST_M, MAIN_POST_M = .006, .010            # the lower plate off its turntable, and the controller off the back of the upper one
 FIRST_QUARTER = 2                           # where seat 1 is: the quarter behind the window (they go round from the back right)
 MACHINE_QUARTER = 2                         # whose header on the back of the ring the controller plugs into
 
@@ -183,11 +183,12 @@ def _seated(mesh, base, parts, line):
     return parts
 
 
-def nn_carousel(pickups=None, networks=NETWORKS):
-    """The card changer in its rack case: the power ring on the floor, the network cards standing in it, and the NN machine on top of
-    them, a ring of its card slots facing down with its controller on the back. The lines that pick a card and the supply go down
+def nn_carousel(pickups=None, networks=NETWORKS, *, lever=0., turn=0., door=0.):
+    """The card changer in its rack case: the power ring on its turntable, the network cards standing in it, and the NN machine on top
+    of them, a ring of its card slots facing down with its controller on the back. The lines that pick a card and the supply go down
     the open middle. `pickups`: a folder `fabricate` has filled, for the very boards that came out of the Fabricator; without it the
-    boards are drawn finished from the same routed jobs."""
+    boards are drawn finished from the same routed jobs. `lever`, `turn`, `door`: where those stand, in degrees (nn_carousel_lift)."""
+    import nn_carousel_lift as gear
     import connector_bin as cbin
     import lab_instrument as lab
     import panel_adjusters
@@ -198,11 +199,16 @@ def nn_carousel(pickups=None, networks=NETWORKS):
     from light_table_parts import _contact, _port
     from machines import MachineLine
 
+    steps = round(turn * BAYS / 360.)
+    if not (0. <= lever <= gear.LEVER_DEG and abs(turn) <= gear.TURN_DEG and 0. <= door <= 110.):
+        raise ValueError(f"The lever, ring or door is past its stop: {lever}, {turn}, {door}")
+    if lever < gear.LEVER_DEG and abs(turn - steps * 360. / BAYS) > 1e-9:
+        raise ValueError(f"The ring cannot stand at {turn} degrees with the machine down on its cards")
     jobs = orders(networks) if pickups is None else {}
     X, Y, Z = np.eye(3)
     thick = .001 * bl.CARD_THICKNESS
     m, (_, mid), face = rack.rack_chassis("nn-carousel", "NN carousel", "One NN machine over a ring of network cards: turn to a seat and it runs "
-                                          "that card. The machine lifts off the top to change them.", units=UNITS, depth=DEPTH, rated_w=RATED_W)
+                                          "that card. The lever lifts the machine off them, and the ring turns to bring any card to the door.", units=UNITS, depth=DEPTH, rated_w=RATED_W)
     pan = next(p for p in m.parts if p.attributes.get("hull") == "bottom-pan")
     floor = pan.position[1] + pan.half_extent_m[1]
     design = controller()
@@ -247,15 +253,20 @@ def nn_carousel(pickups=None, networks=NETWORKS):
         (at, af), (bt, bf) = a, b
         _seated(m, host, cbin.ribbon_cable(f"{m.identity}.{name}", at, bt, af[0], pins=pins, lift=lift, via=via, end_axes=(af, bf), laid=laid), _contact)
 
-    def folded(name, host, a, b, pins, lift, corners):
+    def folded(name, host, a, b, pins, lift, corners, across=()):
         """A ribbon from one header to another through level and upright runs. Its width lies across each level run and stays as it
-        was going down one, and pin 1 has to come out at pin 1."""
+        was going down one, unless `across` gives it for the run to that corner; and pin 1 has to come out at pin 1."""
         (at, af), (bt, bf) = a, b
         points = [at, at + lift * af[2], *(np.asarray(c, float) for c in corners), bt + lift * bf[2], bt]
-        points = [p for k, p in enumerate(points) if k == 0 or np.linalg.norm(p - points[k - 1]) > 1e-6]
+        across = [None, *(across or [None] * len(corners)), None, None]
+        kept = [k for k, p in enumerate(points) if k == 0 or np.linalg.norm(p - points[k - 1]) > 1e-6]
+        points, across = [points[k] for k in kept], [across[k - 1] for k in kept[1:]]
         laid = []
-        for p, q in zip(points, points[1:]):
+        for p, q, given in zip(points, points[1:], across):
             way = np.cross(q - p, Y)
+            if given is not None:                           # a hanging run: as it has turned there, square to the way it goes
+                along = (q - p) / np.linalg.norm(q - p)
+                way = given - (given @ along) * along
             way = af[0] if not laid else laid[-1] if np.linalg.norm(way) < 1e-6 else way / np.linalg.norm(way)
             laid.append(way if not laid or way @ laid[-1] >= 0 else -way)
         laid[-1] = bf[0]
@@ -263,21 +274,33 @@ def nn_carousel(pickups=None, networks=NETWORKS):
             raise ValueError(f"{name} comes to its header turned {np.degrees(np.arccos(np.clip(laid[-2] @ bf[0], -1, 1))):.0f} degrees")
         ribbon(name, host, a, b, pins, lift, points[2:-2], laid)
 
-    low = floor + POST_M + thick                            # the lower plate's face, and the upper one's, which looks down at it
-    high = low + .001 * FACE_MM
+    carrier, stand = gear.turntable(m, CENTRE, floor, turn, _contact, pan.identity)
+    low = stand + POST_M + thick                            # the lower plate's face, and the upper one's, which looks down at it
+    lift = gear.raised(lever)
+    high = low + .001 * FACE_MM + lift
+    carried, drive = gear.carriage(m, CENTRE, floor, high + thick, lever, _contact, pan.identity)
     ways = ((X, -Z), (-Z, -X), (-X, Z), (Z, X))
     plates = {"power": [], "ring": []}
     for q, (u, v) in enumerate(ways):
-        for plate, height, (a, b) in (("power", low, (u, v)), ("ring", high, (v, u))):
-            name = f"{m.identity}.{plate}{q + 1}"
-            origin = CENTRE + height * Y + .0001 * (u + v)
+        for plate, height, (a, b) in (("power", low, (gear.turned(u, turn), gear.turned(v, turn))), ("ring", high, (v, u))):
+            name = f"{carrier if plate == 'power' else carried}.{plate}{q + 1}"
+            origin = CENTRE + height * Y + .0001 * (a + b)
             plates[plate].append((*board(f"{plate}-{q + 1}", name, origin, a, b), origin, a, b, name))
         below, over = plates["power"][q], plates["ring"][q]
         for k, at in enumerate((*slot_ring.RIM_HOLES, *slot_ring.POST_HOLES)):
             foot = spot(below, at)
-            post(f"{below[-1]}.foot{k + 1}", pan.identity, below[-1], (foot[0], floor, foot[2]), POST_M)
-        for k, at in enumerate(slot_ring.POST_HOLES):
-            post(f"{over[-1]}.post{k + 1}", below[-1], over[-1], spot(below, at), high - low)
+            post(f"{below[-1]}.foot{k + 1}", carrier, below[-1], (foot[0], stand, foot[2]), POST_M)
+        for k, at in enumerate(slot_ring.RIM_HOLES):
+            post(f"{over[-1]}.hanger{k + 1}", over[-1], carried, spot(over, at) + thick * Y, .005)
+    back = high + thick
+    for q in range(QUADRANTS):                              # the machine's quarters, joined across their seams inside the cards
+        ends = [spot(plates["ring"][q], slot_ring.POST_HOLES[0]), spot(plates["ring"][(q + 1) % QUADRANTS], slot_ring.POST_HOLES[1])]
+        for k, end in enumerate(ends):
+            post(f"{carried}.splice{q + 1}_post{k + 1}", plates["ring"][(q + k) % QUADRANTS][-1], f"{carried}.splice{q + 1}", (end[0], back, end[2]), .004)
+        along = (ends[1] - ends[0]) / np.linalg.norm(ends[1] - ends[0])
+        bar = cbin._box(f"{carried}.splice{q + 1}", np.array((*(.5 * (ends[0] + ends[1]))[:1], back + .005, .5 * (ends[0][2] + ends[1][2]))),
+                        (.5 * np.linalg.norm(ends[1] - ends[0]) + .004, .001, .004), (along, Y, np.cross(along, Y)), "aluminium", role="bracket")
+        m.parts.append(bar)
 
     def mated(tile, ref, name, card, pieces, edge, nets, front, named):
         """A card's edge in a slot: every finger that carries something meets its own spring, and the same net behind it."""
@@ -291,7 +314,7 @@ def nn_carousel(pickups=None, networks=NETWORKS):
             finger = pieces[f"{name}.pad_{edge.ref}_{pad.number}_{'f' if side == 1 else 'b'}"]
             at = np.array(finger.position) + side * finger.half_extent_m[2] * front
             gap = np.linalg.norm(np.array(spring.position) - side * spring.half_extent_m[1] * front - at)
-            if gap > 1e-9:
+            if gap > (1e-9 if steps == 0 else .0002):       # at another bay the 0.1 mm between the quarters is somewhere else
                 raise ValueError(f"{name} contact {edge.ref}.{pad.number} misses its spring by {1e3 * gap:.3f} mm")
             if net is None:
                 continue
@@ -306,14 +329,13 @@ def nn_carousel(pickups=None, networks=NETWORKS):
     signal = {**{f"machine.{key}": key for key, _ in EDGE_IN}, **{writer: key for key, writer in EDGE_OUT}, "GND": "GND"}
     for place, (key, (label, products)) in enumerate(networks.items(), 1):
         bay, shape = Bay.at(place), Shape()
-        where = (bay.quarter + FIRST_QUARTER) % QUADRANTS
-        below, over = plates["power"][where], plates["ring"][where]
+        below = plates["power"][(bay.quarter + FIRST_QUARTER) % QUADRANTS]
         held = next(c for c in below[0].design.components if c.ref == bay.slot)
         a = np.radians(held.rot)
         out = np.cos(a) * below[3] + np.sin(a) * below[4]
         front = np.cross(out, Y)
         foot = spot(below, held.at) + .001 * bl.SLOT_SEAT * Y - .001 * bay.fingers(shape) * out + .5 * thick * front
-        name = f"{m.identity}.card{place}"
+        name = f"{carrier}.card{place}"
         card, pieces = board(f"card-{place}", name, foot, out, Y)
         if card.design.height_limit != bay.limit(shape):
             raise ValueError(f"{name} was not packed for bay {bay}")
@@ -323,15 +345,17 @@ def nn_carousel(pickups=None, networks=NETWORKS):
         edges = {c.ref: c for c in card.design.components if c.edge}
         mated(below, bay.slot, name, card, pieces, edges["J1"], nets("J1"), front,
               {"VCC": "P1", "GND": "P1_RETURN", "seat.active": f"A{bay.slot[1:]}"}.get)
-        mated(over, bay.above, name, card, pieces, edges["JTOP"], nets("JTOP"), front, signal.get)
+        if lever == 0.:                                     # every slot of the machine is the same, so whichever the ring has brought it to
+            over, slot = min(((tile, c) for tile in plates["ring"] for c in tile[0].design.components if c.kind == "edge-socket"),
+                             key=lambda q: np.linalg.norm((spot(q[0], q[1].at) - spot(below, held.at))[[0, 2]]))
+            mated(over, slot.ref, name, card, pieces, edges["JTOP"], nets("JTOP"), front, signal.get)
 
     for q in range(QUADRANTS - 1):                          # each plate's quarters joined end to end
         ribbon(f"power_link{q + 1}", plates["power"][q][-1], mouth(plates["power"][q], "PB"), mouth(plates["power"][q + 1], "PA"), 12, .009)
         ribbon(f"ring_link{q + 1}", plates["ring"][q][-1], mouth(plates["ring"][q], "JA"), mouth(plates["ring"][q + 1], "JB"), 20, .009)
 
     # the controller on the back of the ring, behind the opening
-    name = f"{m.identity}.main"
-    back = high + thick
+    name = f"{carried}.main"
     at = CENTRE + np.array((-.061, back + MAIN_POST_M + thick, -.001 * MAIN_BACK_MM))
     job, parts = board("main", name, at, X, -Z)
     top = (job, parts, at, X, -Z, name)
@@ -347,53 +371,77 @@ def nn_carousel(pickups=None, networks=NETWORKS):
         a, b = mouth(top, f"J{(q - FIRST_QUARTER) % QUADRANTS + 2}"), mouth(plates["power"][q], "JS")
         lift = .006 if q < 2 else .010
         over = a[0][1] + lift
+        home = np.array((1. if q in (0, 3) else -1., 0., -1. if q < 2 else 1.)) / np.sqrt(2.)     # its side, before the ring turns
         if q < 2:                                           # straight across to it
-            drop = CENTRE + .0092 * np.array((1. if q == 0 else -1., 0., -1.))
+            drop = CENTRE + .013 * home
             corners = [(drop[0], over, drop[2])]
         else:                                               # past the middle, and out again to its own side
             x = a[0][0]
             drop = CENTRE + np.array((x, 0., abs(x)))
             corners = [(x, over, drop[2])]
-        corners.append((drop[0], b[0][1] + lift, drop[2]))
-        folded(f"lines{q + 1}", name, a, b, 16, lift, corners)
+        hole = high - .004                                  # below the machine it hangs free, with slack for the lift and the turn
+        end = b[0][1] + lift
+        runs = lambda raise_, turn_: gear.down_the_middle(CENTRE, np.array((drop[0], hole - lift_now + raise_, drop[2])), np.array((drop[0], end, drop[2])), home, turn_)
+        lift_now = gear.raised(lever)
+        points, turns = runs(lift_now, turn)
+        longest = np.linalg.norm(np.diff(runs(gear.LIFT_M, gear.TURN_DEG)[0](0.), axis=0), axis=1).sum() + .002
+        hanging = gear.drape(points, longest)
+        side = np.cross(Y, home)
+        folded(f"lines{q + 1}", name, a, b, 16, lift, [*corners, *hanging], [*[None] * (len(corners) + 1), *(gear.turned(side, angle) for angle in turns)])
 
-    _supply(m, plates, top, mouth, floor, cbin, _contact)
+    _supply(m, plates, top, mouth, floor, drive, high, lever, turn, door, pan, cbin, gear, _contact)
     _front(m, mid, face, networks, design, lab, panel_adjusters, _legend)
+    gear.door(m, face, next(p for p in m.parts if p.attributes.get("hull") == "front-panel").identity, door, _contact)
     _back(m, mid, design, cbin, rack)
     parts[name].attributes.update(role="circuit-board", pcb_machine=asdict(design))
     return m
 
 
-def _supply(m, plates, top, mouth, floor, cbin, contact):
-    """5 V: one lead under the power ring and up its middle to the first bus, and one to the controller."""
+def _supply(m, plates, top, mouth, floor, drive, high, lever, turn, door, pan, cbin, gear, contact):
+    """5 V: through the cutoff, then a lead to the controller and one down the open middle to the power ring's first bus. Both hang
+    with slack for the lift, and the second for the turn as well."""
     Y = np.array((0., 1., 0.))
     supply = next(p for p in m.parts if p.part_role == "power-supply")
     sx, sy, sz = supply.position
     left, front = sx - supply.half_extent_m[0], sz + supply.half_extent_m[2]
+    half = np.array((.022, .018, .012))
+    box = np.array((.148, floor + .020, -.158))
+    gear.cutoff(m, box, half, drive, floor, lever < gear.CUT_DEG and door == 0., contact, pan.identity)
     (bus, bf), (own, of) = mouth(plates["power"][0], "P1"), mouth(top, "J_PWR")
+    lift = gear.raised(lever)
+    def span(a, b):
+        """A lead from the fixed cutoff to where it is clipped to the machine, sagging by what the lift has not taken up."""
+        share = np.linspace(0., 1., 13)[:, None]
+        hung = lambda b_: lambda sag: a + share * (b_ - a) - sag * 4. * share * (1. - share) * Y
+        up = b + (gear.LIFT_M - lift) * Y
+        return gear.drape(hung(b), np.linalg.norm(up - a) + .003)
+
     for k, (pole, colour) in enumerate((("5v", "cable-band-red"), ("return", "cable-band-black"))):
         # pins 1 and 3 are the supply and stand on one side of the plug, 2 and 4 on the other
         sign = 1. if k == 0 else -1.
-        end = bus + sign * .00135 * bf[1]
-        start = np.array((left + .006 + .005 * k, sy + .002, front - .004))
-        under, x, z = floor + .0016 + .0032 * k, CENTRE[0] + .010 - .005 * k, CENTRE[2] + .0025
-        rise = bus[1] + .012 + .004 * k
-        way = [start, start + .010 * Y, (start[0], sy + .012, front + .006 + .004 * k), (start[0], under, front + .006 + .004 * k),
-               (x, under, front + .006 + .004 * k), (x, under, z), (x, rise, z), (end[0], rise, z), end + (.012 + .004 * k) * Y, end - .002 * Y]
-        runs = [(f"bus_{pole}", plates["power"][0][-1], way)]
-        up = 1 - k                                          # the one that goes farther passes over the other
-        end = own + sign * .00135 * of[1]
-        start = np.array((left + .018 + .005 * up, sy + .002, front - .004))
-        rise = own[1] + .012 + .004 * up
-        runs.append((f"machine_{pole}", top[-1], [start, start + .010 * Y, (start[0], sy + .012, front + .006), (start[0], rise, front + .006),
-                                                  (end[0], rise, front + .006), (end[0], rise, end[2]), end - .002 * Y]))
+        start, into = np.array((left + .030 + .005 * k, sy + .002, front - .004)), box + np.array((-half[0], .004 - .008 * k, 0.))
+        runs = [(f"in_{pole}", f"{m.identity}.cutoff", [start, start + .010 * Y, (start[0], sy + .012, front + .006 + .004 * k), (start[0], into[1], box[2]), into])]
+        riser = box + np.array((.015 - .005 * k, half[1], 0.))
+        own_end, level = own + sign * .00135 * of[1], own[1] + .019 + .004 * (1 - k)
+        a, b = np.array((riser[0] - .020, .188, riser[2])), np.array((own_end[0], level, own_end[2] - .022))
+        runs.append((f"machine_{pole}", top[-1], [riser - .020 * np.eye(3)[0], *span(a, b), (own_end[0], level, own_end[2]), own_end - .002 * Y]))
+        x, z, level = CENTRE[0], CENTRE[2] + .0053 - .0046 * k, own[1] + .019 + .004 * (1 - k)
+        rise = bus[1] + .012 + .004 * k                     # the one whose pin is farther passes over the other
+        a, b = np.array((riser[0], .188, riser[2])), np.array((x, level, own_end[2] - .022))
+        out = np.eye(3)[0]
+        hang = lambda raise_, turn_: gear.down_the_middle(CENTRE, np.array((x, high - lift + raise_, z)), np.array((x, rise, z)), out, turn_)[0]
+        longest = np.linalg.norm(np.diff(hang(gear.LIFT_M, gear.TURN_DEG)(0.), axis=0), axis=1).sum() + .002
+        local = lambda point: CENTRE + gear.turned(np.asarray(point, float) - CENTRE, turn)
+        flat = CENTRE + gear.turned(bus - CENTRE, -turn)
+        runs.append((f"bus_{pole}", plates["power"][0][-1], [riser, *span(a, b), (x, level, z), *gear.drape(hang(lift, turn), longest), local((flat[0] - .006 * k, rise, z)),
+                                                             bus + sign * .00135 * bf[1] + (rise - bus[1]) * Y, bus + sign * .00135 * bf[1] - .002 * Y]))
         for name, host, points in runs:
             wire = cbin._tube(f"{m.identity}.supply_{name}", [np.asarray(p, float) for p in points], .0011, colour, role="connector-wire")
             _seated(m, host, wire if isinstance(wire, list) else [wire], contact)
 
 
 def _front(m, y, face, networks, design, lab, panel_adjusters, legend):
-    """A window on the cards, and beside it the seat knob, the networks by their seats, the trainer's settings, and LEARN."""
+    """The opening the cards come out of, and beside it the seat knob, the networks by their seats, the trainer's settings, and LEARN."""
     from light_table_parts import _contact
     from room_parts import _box
     ports = {c.name: c for c in design.connectors if c.kind == "panel-control"}
@@ -401,35 +449,34 @@ def _front(m, y, face, networks, design, lab, panel_adjusters, legend):
     for part in m.parts:
         if part.attributes.get("hull") in ("front-panel", "wrapper", "wrapper-flange", "back-panel"):
             part.material = "black_anodize"
-    wx, half = -.066, (.130, .078)
-    panel.attributes["loft_hole_m"] = [wx - panel.position[0], y - panel.position[1], *half, .010]
-    pane = _box(f"{m.identity}.window", (wx - half[0] - .005, y - half[1] - .005, face - .0075), (wx + half[0] + .005, y + half[1] + .005, face - .0050), "clear-glass")
-    m.parts.append(pane)
-    m.lines.append(_contact(f"{m.identity}.window_held", panel.identity, pane.identity))
-    legend(m, "title", "NN CAROUSEL", (.137, y + .083, face + .001), .0075)
-    parts, lines = lab.knob(m.identity, "seat", .100, y + .040, face, {"control_role": "seat", "control_label": "SEAT", "law_column": "seat",
+    from nn_carousel_lift import DOOR
+    wx, wy, *half = DOOR
+    panel.attributes["loft_hole_m"] = [wx - panel.position[0], wy - panel.position[1], *half, .006]
+    legend(m, "title", "NN CAROUSEL", (.128, y + .101, face + .001), .0075)
+    parts, lines = lab.knob(m.identity, "seat", .092, y + .068, face, {"control_role": "seat", "control_label": "SEAT", "law_column": "seat",
                             "control_positions": list(range(1, SEATS * BAYS + 1)), "control_sweep_deg": 330., "control_step": 1.,
                             "control_multiplicative": False}, angle_deg=-165.)
     m.parts += parts
     m.lines += [*lines, _contact(f"{m.identity}.panel_holds_seat", panel.identity, parts[0].identity)]
     ports["seat"].part = parts[0].identity
-    legend(m, "seat_legend", "SEAT", (.100, y + .020, face + .001), .0042)
+    legend(m, "seat_legend", "SEAT", (.092, y + .050, face + .001), .0042)
     for place, (key, (label, _)) in enumerate(networks.items(), 1):
-        legend(m, f"seat_{place}", f"{place} {label}", (.165, y + .066 - .0080 * (place - 1), face + .001), .0036)
+        legend(m, f"seat_{place}", f"{place} {label}", (.144, y + .084 - .0080 * (place - 1), face + .001), .0036)
     for k, (key, title, default, low, high) in enumerate(CONTROLS):
-        x = .086 + .0262 * k
-        parts = panel_adjusters.recessed_trimmer(f"{m.identity}.{key}", (x, y - .012, face), (0, 0, 1), column=key, label=title,
+        x = .080 + .0225 * k
+        parts = panel_adjusters.recessed_trimmer(f"{m.identity}.{key}", (x, y + .004, face), (0, 0, 1), column=key, label=title,
                                                  setting=(default - low) / (high - low), minimum=low, maximum=high)
         ports[key].part = parts[0].identity
         m.parts += parts
-        legend(m, f"{key}_legend", title, (x, y - .001, face + .001), .0028)
-    for key, title, x, bits in (("accumulation", "ACCUMULATE", .097, (0, 0, 0, 0)), ("clip_enable", "CLIP ON", .137, (0,))):
-        parts = panel_adjusters.recessed_dip(f"{m.identity}.{key}", (x, y - .042, face), (0, 0, 1), column=key, label=title, bits=bits)
+        legend(m, f"{key}_legend", title, (x, y + .015, face + .001), .0026)
+    for key, title, x, bits in (("accumulation", "ACCUMULATE", .090, (0, 0, 0, 0)), ("clip_enable", "CLIP ON", .126, (0,))):
+        parts = panel_adjusters.recessed_dip(f"{m.identity}.{key}", (x, y - .030, face), (0, 0, 1), column=key, label=title, bits=bits)
         ports[key].part = parts[0].identity
         m.parts += parts
-        legend(m, f"{key}_legend", title, (x, y - .055, face + .001), .0028)
-    m.parts.append(_box(f"{m.identity}.learn", (.165, y - .054, face), (.203, y - .032, face + .010), "aluminium", nn_action="learn"))
-    legend(m, "learn_label", "LEARN", (.184, y - .064, face + .001), .0042)
+        legend(m, f"{key}_legend", title, (x, y - .043, face + .001), .0026)
+    m.parts.append(_box(f"{m.identity}.learn", (.146, y - .040, face), (.176, y - .020, face + .010), "aluminium", nn_action="learn"))
+    legend(m, "learn_label", "LEARN", (.161, y - .049, face + .001), .0042)
+    legend(m, "change_cards_legend", "LIFT TO CHANGE CARDS", (.140, y - .080, face + .001), .0036)
 
 
 def _back(m, y, design, cbin, rack):
