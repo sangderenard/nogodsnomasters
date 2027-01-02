@@ -79,6 +79,22 @@ def dip(n, rows=7.62):
     return Footprint(f"DIP-{n}_W{rows:.2f}mm", pads, (0.5 * k * P, 0.5 * rows - 1.0), 4.0)
 
 
+def cpu_contact_pad(side, *, pitch=3.0, face="top", contacts=None):
+    """A keyed square socket made from plated surface contacts on the card."""
+    if side < 1 or face not in {"top", "bottom"}:
+        raise ValueError("A CPU contact grid needs a positive side and a board face")
+    active = range(1, side * side + 1) if contacts is None else contacts
+    half = (side - 1) * pitch / 2
+    pads = []
+    for contact in active:
+        row, column = divmod(contact - 1, side)
+        if contact < 1 or row >= side:
+            raise ValueError("CPU contact lies outside the socket")
+        pads.append(Pad(str(contact), column * pitch - half, row * pitch - half + (0.7 if face == "bottom" else 0.0),
+                        size=1.3, drill=0, square=contact == 1, face=face, gold=True))
+    return Footprint(f"CPU_Contact_{side}x{side}_{face}", pads, (half + pitch, half + pitch), 0.0)
+
+
 #: single digits by character height: (row spacing, body half width, body half height) mm
 DIGITS = {"0.39in": (10.16, 4.9, 6.9), "0.56in": (15.24, 6.3, 9.5)}
 
@@ -237,7 +253,7 @@ class Component:
 
     @property
     def requires_placement(self):
-        return self.kind != "mount-hole" and not self.edge
+        return self.kind not in {"mount-hole", "cpu-contact-pad"} and not self.edge
 
 
 @dataclass
