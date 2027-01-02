@@ -9,6 +9,7 @@ from camera_designer.studio_named_emitters import named_emitter
 from drone_five_projector import Projector
 from drone_survey_head import seated,package,IN_SOCKET
 from drone_thruster_pack import _turn
+from diagram_pose_schedule import compile_schedule, positions, pose_key
 from drone_telemetry_sources import jacket
 from drone_telemetry_rack import (CANISTER_SETBACK_M, CARTRIDGE_DATUM_M,
                                   cap_spindle, focus_rack, front_roll, head_coupling,
@@ -21,7 +22,18 @@ parser = argparse.ArgumentParser()
 parser.add_argument('studio', type=Path, help='Published raised-ring Studio evidence root')
 parser.add_argument('--empty-neck', action='store_true', help='Leave the sampler and collector on the bench')
 parser.add_argument('--max-bounces', type=int, default=96, help='Native transport bounce limit')
+parser.add_argument('--pose-program', type=Path, help='Pose dictionary with a compiled dt schedule')
+parser.add_argument('--pose-sample', type=int, default=0, help='Zero-based schedule sample to bake')
+parser.add_argument('--capture-pose', action='store_true', help='Integrate and save a cutaway frame without changing the live fixture')
 args = parser.parse_args()
+command = positions({})
+if args.pose_program:
+    samples = compile_schedule(json.loads(args.pose_program.read_text(encoding='utf-8-sig')))['samples']
+    if not 0 <= args.pose_sample < len(samples):
+        parser.error('Pose sample is outside the schedule')
+    command = samples[args.pose_sample]['positions_deg']
+if args.pose_program and not args.capture_pose:
+    parser.error('Use --capture-pose for a scheduled pose')
 if not 1 <= args.max_bounces <= 200:
     parser.error('--max-bounces must be between 1 and 200')
 root = args.studio
@@ -29,6 +41,12 @@ dock=root/'dock-survey'
 pub=dock/'spin/share'
 previous=pub/'telemetry-side-return-upright'
 disk=root/'micro/diagrams'
+key = pose_key(command)
+if args.capture_pose:
+    captured = disk/'telemetry-pose-frames'/(key+'.jpg')
+    if captured.is_file():
+        print(captured, flush=True)
+        raise SystemExit(0)
 fit=json.loads((previous/'position.json').read_bytes())
 donor=json.loads((pub.parent/'snub/telemetry-drone-installed.json').read_bytes())
 datum=np.asarray(donor['telemetry_sources']['datum_m'])
@@ -38,6 +56,12 @@ R=_turn(np.array([0.,0.,1.]),fit['clock'])@out.T
 height_shift=np.array([0.,.100,.030+fit['extension_mm']/1000.])
 centroid=np.array([0.,.178,.264])
 project_frame=IN_SOCKET
+forward = np.array([0.,0.,1.])
+roll_axis = R@forward
+source_turn = _turn(roll_axis,command['source-roll']%360.)
+head_turn = _turn(forward,command['head_coupling_roll']%360.)
+front_turn = _turn(forward,command['front-roll']%360.)
+head_axis_point = pivot
 stage=Path((dock/'feedback/stage-folder.txt').read_text().strip())
 recipe=json.loads((dock/'feedback/stage-settings.json').read_bytes())
 records=json.loads((stage/'experiment.json').read_bytes())
@@ -121,8 +145,14 @@ with np.load(pub/'geometry/forward.npz') as data:
             elif args.empty_neck:
                 continue
             else:
-                rotation = R
-                shift = collector_to_neck-R@collector_at
+                rotation = source_turn@R
+                shift = collector_to_neck-rotation@collector_at
+        if role in focus_roles or '/survey/head/mosaic/' in ident:
+            turn = head_turn
+            if (n.get('carrier','').split('/')[-1]=='index.rotor' or ident.endswith('/index.rotor')):
+                turn = head_turn@front_turn
+            rotation = turn@rotation
+            shift = head_axis_point+turn@(shift-head_axis_point)
         transform = project_frame.T@rotation
         drawing_offset = project_frame.T@(shift-centroid)
         mesh = xyz[index==i].astype(float)+height_shift
@@ -134,13 +164,23 @@ def make(nodes, rotate, shift, tag, enable=False):
     if old['identity']=='post':continue
     raw=_node_solid_geometry(old)[0].reshape(-1,3,3)
     if not len(raw):continue
-    trans=project_frame.T@rotate
-    posed=_placed(old,trans,(shift-centroid)@project_frame)
+    turn, hinge = np.eye(3), pivot
+    identity = old['identity']
+    if tag=='bank' or identity in ('canister.rotor','cap.spindle'):
+        turn = source_turn
+    elif tag=='focus-rack' or identity in ('coupling.collar','front.stator','front.race'):
+        turn = head_turn
+    elif identity=='front.rotor':
+        turn = head_turn@front_turn
+    part_rotation = turn@rotate
+    part_offset = hinge+turn@(shift-hinge)
+    trans=project_frame.T@part_rotation
+    posed=_placed(old,trans,(part_offset-centroid)@project_frame)
     posed['identity']=tag+'/'+old['identity']
     if enable and old.get('emitter'):
        k=old['placement'].split('telemetry-source-')[-1].replace('_','-')
        posed['tuner_source']=dict(posed['emitter'],key=k)
-    add(posed,((raw@rotate.T+shift)-centroid)@project_frame)
+    add(posed,((raw@part_rotation.T+part_offset)-centroid)@project_frame)
 make(part(fit['bend']).build_graph()['nodes'],R,pivot,'fold')
 make(light_shield(fit['bend']).build_graph()['nodes'],R,pivot,'shield')
 make(sampler_neck().build_graph()['nodes'],R,pivot,'cartridge-seat')
@@ -166,16 +206,46 @@ settings=dict(transport='fixed:8',max_bounces=args.max_bounces,camera_visible=Fa
  emitter_profiles=dict(version=1,records=emitters),optics_receiver_candidates=candidates,optical_elements=[]))
 arrays=dict(vertices=np.zeros((0,3,3),np.float32),material_ids=np.zeros(0,np.int32),pbr=np.zeros((0,16),np.float32))
 suffix = '-empty' if args.empty_neck else ''
-folder=disk/(f'telemetry-fold-roll-drive{suffix}-b{args.max_bounces}.lightbake')
-notes=dict(source='telemetry-fold',parts=parts,origin_m=[0.,0.,0.],sampler_installed=not args.empty_neck,max_bounces=args.max_bounces,
+pose_suffix = f'-pose-{key[:16]}' if args.capture_pose else ''
+folder=disk/(f'telemetry-fold-roll-drive{suffix}-b{args.max_bounces}{pose_suffix}.lightbake')
+notes=dict(source='telemetry-fold',parts=parts,origin_m=[0.,0.,0.],sampler_installed=not args.empty_neck,max_bounces=args.max_bounces,positions_deg=command,
  inputs='Telemetry packaging preview. The switchable neck holds the saved sampler and collector. Optical delivery, cooling and mechanical clearance are unqualified.',
  prescriptions=prescriptions_out,mesh_rounding=welds,publication_mesh_sha256=hashlib.file_digest((pub/'geometry/forward.npz').open('rb'),'sha256').hexdigest())
 print('Bake',offset,len(volumes),'lenses',len(prescriptions_out),'sources',len(emitters),flush=True)
-bake=LightBake.create(folder,arrays,settings,notes=notes)
-manifest = disk/'telemetry-fold.json'
-staged = manifest.with_suffix('.json.next')
-staged.write_text(json.dumps({'bake':folder.name}),encoding='utf-8')
-staged.replace(manifest)
-(pub/('Telemetry-fold-rack-lens-inventory'+suffix+'.json')).write_text(json.dumps({'origin_world_m':centroid.tolist(),
-  'world_to_diagram':project_frame.T.tolist(),'lenses':prescriptions_out},indent=2),encoding='utf-8')
+bake = LightBake(folder) if args.capture_pose and (folder/'bake.json').exists() else LightBake.create(
+    folder,arrays,settings,notes=notes)
+if args.capture_pose:
+    from camera_designer.light_bake_picture import drawn, exposures
+    from camera_designer.light_window import LiveLight
+    from diagram_tuner import checked, field_view, jpeg
+
+    view = checked(dict(field='telemetry_fold',side='front',parts=8,cased=False))
+    name = 'pose-front-cutaway'
+    bake.add_view(name,field_view(view))
+    bake.surfaces(name,omit_roles=('fold-shield-panel','coolant-jacket-shell','coolant-jacket-cap',
+        'coolant-jacket-liner','radiator-fin','reader-jacket','spherical-shell','mirror-block','cowl-face'))
+    live = LiveLight(bake,name,history=24,ray_budget=800,gpu=False,seed=42)
+    try:
+        live.step(4)
+        film = live.window.film()
+        scale = exposures(bake,film,{source:1. for source in bake.meta['sources']})
+        frame = drawn(bake,name,film,{source:3.*value for source,value in scale.items()},
+                      parts=8,bloom=.035,outlines=.72)
+    finally:
+        live.close()
+    frames = disk/'telemetry-pose-frames'
+    frames.mkdir(exist_ok=True)
+    target = frames/(key+'.jpg')
+    temporary = target.with_suffix('.jpg.next')
+    temporary.write_bytes(jpeg(frame,quality=94))
+    temporary.replace(target)
+    print(target,flush=True)
+else:
+    manifest = disk/'telemetry-fold.json'
+    staged = manifest.with_suffix('.json.next')
+    staged.write_text(json.dumps({'bake':folder.name}),encoding='utf-8')
+    staged.replace(manifest)
+    (pub/('Telemetry-fold-rack-lens-inventory'+suffix+'.json')).write_text(json.dumps({
+        'origin_world_m':centroid.tolist(),'world_to_diagram':project_frame.T.tolist(),
+        'lenses':prescriptions_out},indent=2),encoding='utf-8')
 print(folder,bake.meta['sources'],flush=True)

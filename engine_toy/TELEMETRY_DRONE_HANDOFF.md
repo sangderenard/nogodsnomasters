@@ -49,6 +49,14 @@ The roll packaging preview adds a dry motor and two bearing seats beside the can
 
 The new fixture requests 96 bounces by default. The [native tuner frame](examples/telemetry-fold-roll-drive/tuner-front-cutaway-b96.jpg) was captured live with that limit. This uses the local change in Spectral Analyzer's `camera_designer/studio_t5_scene.py` that brings the preview validator up to the 200-bounce bound used by the native sensor path. The 12-bounce archive remains available. Use `--max-bounces` on the fixture builder for an explicit limit. Beam placement is still diagnostic and is independent of the unloaded motor test.
 
+## Roll pose dictionary and playback
+
+Open the [roll pose player](http://127.0.0.1:8947/tuner#telemetry-poses) on the local tuner. [The example program](examples/telemetry-roll-poses.json) defines named poses in degrees and a schedule of `{pose, dt_s}` events. Optional `signals` add the existing tone-generator waveform to a joint target using `wave`, `hz`, `amplitude_deg` and `phase_cycles`. The three joint names are `source-roll`, `head_coupling_roll` and `front-roll`. The first sample is at time zero. Each positive `dt_s` sets how long its sample owns the timeline, including the last sample before a loop.
+
+The explicit-pose and signal examples resolve to the same two commands. Both have native 96-bounce frames. The second rotates the source, the head and the front element by +30°, +20° and −15° respectively. When a custom schedule has an unbaked sample, the page shows the target and marks its exposure pending. It does not invent an intermediate optical frame.
+
+Bake a custom sample with `python examples/build_telemetry_fold_rack.py <studio-root> --pose-program <program.json> --pose-sample <zero-based-index> --capture-pose`. The builder transforms the archived meshes and optical records on their corresponding axes, then uses the same native exposure path. It writes the keyed frame without replacing the live fixture. These are commanded poses. An electrical trajectory and a synchronized sensor exposure still require the running motor and optical solver to share a scene clock.
+
 ## Designs with evidence and prototypes that need work
 
 | Work | Evidence and status | Next verification |
