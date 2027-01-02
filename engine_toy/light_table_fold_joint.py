@@ -173,6 +173,64 @@ def assembly(bend_deg=90., inlet=Collar(), outlet=Collar()):
     return doc
 
 
+def light_shield(bend_deg):
+    """Fixed shell for an installed angle; open only at the two optical collars."""
+    from scipy.spatial import ConvexHull
+    from vehicle_mesh import _node_solid_geometry
+
+    pin_frame,out_frame,_ = frames(bend_deg)
+    axes = (-pin_frame[:,2],out_frame[:,2])
+    machine = part(bend_deg)
+    shell = _machine("fold-light-shield","Fold adapter light shield","Fixed-angle opaque guard")
+    glass, = (n for n in machine.build_graph()["nodes"] if n.get("optic"))
+    # Enclose the mirror chamber. Keep the lower sliding linkage serviceable
+    # and join the chamber to the existing opaque journals with two necks.
+    neck_start = .035
+    neck_radius = .014
+    shoulders = [np.stack((neck_start*w-neck_radius*np.cross(Y,w),
+                          neck_start*w+neck_radius*np.cross(Y,w))) for w in axes]
+    vertices = np.concatenate([_node_solid_geometry(glass)[0].reshape(-1,3),*shoulders])
+    hull = ConvexHull(vertices[:,[0,2]])
+    rim = vertices[hull.vertices][:,[0,2]]
+    # Expand each edge straight outward. The resulting corner intersections
+    # keep a uniform wall clearance around the mirror chamber.
+    following = np.roll(rim,-1,axis=0)
+    edge = following-rim
+    unit = edge/np.linalg.norm(edge,axis=1,keepdims=True)
+    normal = np.column_stack((unit[:,1],-unit[:,0]))
+    back = np.roll(normal,1,axis=0)
+    clearance = .0015
+    rim += clearance*(normal+back)/(1.+np.sum(normal*back,axis=1,keepdims=True))
+    low = float(vertices[:,1].min())-clearance
+    high = float(vertices[:,1].max())+clearance
+    thickness = .001
+
+    for name,yu in (("lower",low),("upper",high)):
+        plate = _box(name,(0.,yu,0.),(.1,thickness/2,.1),np.eye(3),"black_anodize",role="fold-shield-panel")
+        plate.attributes.update(shape="panel",panel_thickness_m=thickness,
+            panel_corners_m=np.column_stack((rim[:,0],np.zeros(len(rim)),rim[:,1])).tolist())
+        shell.parts.append(plate)
+    for i,(a,b) in enumerate(zip(rim,np.roll(rim,-1,axis=0),strict=True)):
+        direction=unit[i]
+        mid=(a+b)/2
+        # A collar's clear opening and its coupling lip stay unobstructed.
+        if any(mid@w[[0,2]]>.034 and abs(mid@np.array([-w[2],w[0]]))<.014 for w in axes):
+            continue
+        axes_box=np.array([[direction[0],0.,direction[1]],[0.,1.,0.],[normal[i,0],0.,normal[i,1]]])
+        stave=_box(f"wall-{i:02}",(mid[0],(low+high)/2,mid[1]),
+                   (np.linalg.norm(b-a)/2,(high-low)/2,thickness/2),axes_box,
+                   "black_anodize",role="fold-shield-panel")
+        shell.parts.append(stave)
+        shell.lines.append(_contact(stave.identity+".join","lower",stave.identity))
+    for name,w in zip(("inlet","outlet"),axes,strict=True):
+        neck = _lathe(name+".neck",(0.,0.,0.),w,
+            [(neck_start,.012),(neck_start,neck_radius),(.049,neck_radius),(.049,.012),(neck_start,.012)],
+            "black_anodize",role="fold-shield-panel",segments=64)
+        shell.parts.append(neck)
+        shell.lines.append(_contact(neck.identity+".join","lower",neck.identity))
+    return shell
+
+
 def bench(bend_deg=90., inlet=Collar(), outlet=Collar()):
     """Seat the joint on the stock wired green channel's bench beam axis."""
     from dark_studio_bench import _aim_plus_z, dark_studio_bench_placements

@@ -25,6 +25,14 @@ At that fixed bend and clocking, a conservative radial-height envelope check fou
 
 The [front detail](examples/telemetry-fold-packaging-fit/front-close.png) and [whole-drone render](examples/telemetry-fold-packaging-fit/installed-candidate.png) use the raised-ring reference meshes. The [pose](examples/telemetry-fold-packaging-fit/position.json), [shortlist comparison](examples/telemetry-fold-packaging-fit/candidate-comparison.json), and [rotational envelope](examples/telemetry-fold-packaging-fit/rotation-envelope.json) are beside the separate fold, cowl, spacer, and pen-bank triangle files.
 
+## Upright cowl and side return
+
+The later solid-fit check included the raised upper illuminator and its brackets. It supersedes the earlier clearance result for those parts. The new preview uses a 90° fold, 90° clocking, and the original 15 mm test spacer. The cowl sits upright. A compact hood encloses the beam and mirror while leaving the linkage exposed. The stock fold hardware still intersects adjacent structure in this pose.
+
+The [Studio Phong detail](examples/telemetry-side-return-upright/front-close.png) shows the brass return facing directly across the craft. The static mesh check found no return-fitting intersections at this pose, with bounding-box gaps of 55.58 mm to the upper illuminator and 57.03 mm to the front optics. See the [pose and known intersections](examples/telemetry-side-return-upright/position.json). The newer cowl mesh is available [as triangles](examples/telemetry-side-return-upright/coolant-cowl.npz).
+
+The center supply passes through the removable screw cap in a separate sleeve. The dry volume below the cap reserves space for future power, logic, or passive fiber inserts. Coolant passages, pressure, flow, and insert interfaces remain to be implemented. The local tuner at http://127.0.0.1:8947/tuner#telemetry-fold uses this pose as a packaging preview and exposes 56 lens prescriptions. The full optical path and rotating fit remain to be verified.
+
 ## Designs with evidence and prototypes that need work
 
 | Work | Evidence and status | Next verification |
