@@ -315,6 +315,26 @@ class Design:
 
     component_models: dict = field(default_factory=dict)  # behavior parameters keyed by fitted reference
     height_limit: HeightLimit | None = None
+    ring: tuple = ()                              # (inner, outer) mm: a quarter of a ring about the board's corner, its
+                                                  # width and height the outer radius; empty: a rectangle
+
+    def outline(self, inset=0.0, step=3.0):
+        """The board's edge anticlockwise, `inset` mm inside it, its arcs in steps of `step` degrees."""
+        if not self.ring:
+            lo, w, h = inset, self.width - inset, self.height - inset
+            return [(lo, lo), (w, lo), (w, h), (lo, h)]
+        inner, outer = self.ring[0] + inset, self.ring[1] - inset
+        def arc(r):
+            a = np.linspace(np.arcsin(inset / r), np.arccos(inset / r), int(np.ceil(90.0 / step)) + 1)
+            return [(float(r * np.cos(x)), float(r * np.sin(x))) for x in a]
+        return arc(outer) + arc(inner)[::-1]
+
+    def holds(self, box, edge=1.0):
+        """Whether a part's (x0, y0, x1, y1) lies on the board, `edge` mm inside it."""
+        x0, y0, x1, y1 = box
+        if x0 < edge or y0 < edge or x1 > self.width - edge or y1 > self.height - edge:
+            return False
+        return not self.ring or (np.hypot(x1, y1) <= self.ring[1] - edge and np.hypot(x0, y0) >= self.ring[0] + edge)
 
     @property
     def layers(self):
@@ -358,7 +378,7 @@ def pack(design: Design, margin=1.5):
              for c in design.components if c.at is not None] + list(design.keepout)
 
     def free(b):
-        if b[0] < 1.0 or b[1] < 1.0 or b[2] > design.width - 1.0 or b[3] > design.height - 1.0:
+        if not design.holds(b):
             return False
         return all(b[2] <= o[0] or b[0] >= o[2] or b[3] <= o[1] or b[1] >= o[3] for o in boxes)
 
@@ -461,7 +481,7 @@ def _design_key(design: Design, passes: int) -> str:
                for p in c.footprint.pads], *((c.rot,) if c.rot else ())) for c in design.components]
     blob = repr((ROUTE_VERSION, passes, design.name, design.width, design.height, comps,
                  sorted((k, sorted(map(tuple, v))) for k, v in design.nets.items()),
-                 design.keepout, design.rules, sorted(design.planes.items())))
+                 design.keepout, design.rules, sorted(design.planes.items()), *((design.ring,) if design.ring else ())))
     return hashlib.sha1(blob.encode()).hexdigest()[:20]
 
 
@@ -507,6 +527,9 @@ def _route_once(design: Design, first=()) -> Job:
     nx, ny = int(design.width / GRID) + 1, int(design.height / GRID) + 1
     owner = np.full((2, ny, nx), -1, np.int32)
     owner[:, :2, :] = owner[:, -2:, :] = owner[:, :, :2] = owner[:, :, -2:] = -2       # the edge
+    if design.ring:                                      # a ring's two arcs are its edge as well
+        far = np.hypot(*np.meshgrid(np.arange(nx) * GRID, np.arange(ny) * GRID))
+        owner[:, (far < design.ring[0] + 2 * GRID) | (far > design.ring[1] - 2 * GRID)] = -2
     copper = np.full_like(owner, -1)                     # routed traces only: the clearance between traces
     names = sorted(design.nets)
     net_of = {}
@@ -759,9 +782,13 @@ def silk(job: Job):
     out = []
     for c in d.components:
         w, h = _extent(c)
-        out.append((c.ref, c.at[0], c.at[1] + h + 1.2, 1.0))
-    if d.title:
-        out.append((d.title, 0.5 * d.width, d.height - 2.2, 1.4))
+        under = c.edge and c.at[1] > 0.5 * d.height          # fingers along the top: theirs is under them, on the board
+        out.append((c.ref, c.at[0], c.at[1] + (-1 if under else 1) * (h + 1.2), 1.0))
+    if d.title and d.ring:                                   # in the ring's width, clear of its arcs
+        out.append((d.title, *(float(0.5 * sum(d.ring) * np.sqrt(0.5)),) * 2, 1.4))
+    elif d.title:                                            # a card with fingers along its top: under the slot they go into
+        top = d.height - (SLOT_HEIGHT - SLOT_SEAT if any(c.edge and c.at[1] > 0.5 * d.height for c in d.components) else 0.0)
+        out.append((d.title, 0.5 * d.width, top - 2.2, 1.4))
     return out
 
 
@@ -773,9 +800,9 @@ def gerber_plane(job: Job, net: str):
     out = _gerber_head(d, f"Copper,L{k + 1},Inr", polarity="Positive")
     out.append("%LPD*%")
     out.append("G36*")
-    for x, y in ((0.5, 0.5), (d.width - 0.5, 0.5), (d.width - 0.5, d.height - 0.5), (0.5, d.height - 0.5),
-                 (0.5, 0.5)):
-        out.append(f"X{_xy(x)}Y{_xy(y)}D0{'2' if (x, y) == (0.5, 0.5) and len(out) and out[-1] == 'G36*' else '1'}*")
+    copper = d.outline(0.5)
+    for x, y in (*copper, copper[0]):
+        out.append(f"X{_xy(x)}Y{_xy(y)}D0{'2' if out[-1] == 'G36*' else '1'}*")
     out.append("G37*")
     out.append("%LPC*%")
     clears = sorted({round(p[5] + 0.8, 2) for p in job.pads if p[5] > 0 and p[7] != net} | {round(VIA_DRILL + 0.8, 2)})
@@ -822,8 +849,10 @@ def gerber_silk(job: Job):
 
 def gerber_edge(job: Job):
     d = job.design
-    out = _gerber_head(d, "Profile,NP") + ["%ADD10C,0.100*%", "D10*", "X0Y0D02*"]
-    for x, y in ((d.width, 0.0), (d.width, d.height), (0.0, d.height), (0.0, 0.0)):
+    out = _gerber_head(d, "Profile,NP") + ["%ADD10C,0.100*%", "D10*"]
+    edge = d.outline()
+    out.append(f"X{_xy(edge[0][0])}Y{_xy(edge[0][1])}D02*")
+    for x, y in (*edge[1:], edge[0]):
         out.append(f"X{_xy(x)}Y{_xy(y)}D01*")
     out.append("M02*")
     return "\n".join(out) + "\n"
@@ -909,7 +938,7 @@ RESIST = "cable-band-blue"                  # dry-film photoresist: a blue film 
 
 
 def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.6, solder_mask=None,
-               stage="finished", placed=None, soldered=None, silkscreen=None, holes=None, riveted=None):
+               stage="finished", placed=None, soldered=None, silkscreen=None, holes=None, riveted=None, cut=True):
     """The board: its lower left corner at `origin` (m), x along `u`, y along `v` (its top face's normal u x v).
 
     `stage` is how far it has come (STAGES): a copper-clad blank, coated with photoresist, exposed, developed
@@ -945,6 +974,8 @@ def board_mesh(job: Job, identity, origin, u, v, *, populated=True, thickness=1.
                        axes, "fr4-laminate", role="pcb", pcb={"board": d.name, "files": f"{d.name}-*.gbr",
                                                              "stage": stage, "placed": sorted(placed),
                                                              "soldered": sorted(soldered)})]
+    if d.ring and cut:                                       # before that it is still its square blank
+        parts[0].attributes.update(shape="panel", panel_thickness_m=t, panel_corners_m=[(np.subtract(at(x, y, -0.5 * t), parts[0].position)).tolist() for x, y in d.outline()])
     half_sheet = (0.5e-3 * d.width - 0.0002, 0.5e-3 * d.height - 0.0002, 0.000018)
     if k_stage < STAGES.index("developed"):
         # the copper still whole on both faces; from coated on, the resist film over it

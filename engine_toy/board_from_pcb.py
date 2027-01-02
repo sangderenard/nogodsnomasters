@@ -275,19 +275,21 @@ def design(machine: pcb.Machine, board_name: str, *, title=""):
             wc, wp = pcb._split(writer)
             ends = []
             if wc in here:
-                ends = conductor_pads(wc, wp)
+                ends = [conductor_pads(wc, wp)]
                 read.add((wc, wp))
             else:                                         # the readers of this writer on this board
                 for t in (t for b in machine.boards for t in b.traces if t.writer == writer):
                     for r in t.readers:
                         rc, rp = pcb._split(r)
                         if rc in here:
-                            ends = conductor_pads(rc, rp)
+                            ends.append(conductor_pads(rc, rp))      # every reader on this board, not the last one only
                             written.add((rc, rp))
-            for k, (cref, cpad) in enumerate(ends):
-                name = f"{writer}" + (f"[{k}]" if k else "")
-                net(name, ref, first + k)
-                net(name, cref, cpad)
+            for j, pads in enumerate(ends):
+                for k, (cref, cpad) in enumerate(pads):
+                    name = f"{writer}" + (f"[{k}]" if k else "")
+                    if j == 0:
+                        net(name, ref, first + k)
+                    net(name, cref, cpad)
 
     # ---- board-mounted RJ45 jacks. Panel harnesses terminate at J_IO.
     jacks = 0

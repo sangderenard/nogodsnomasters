@@ -40,6 +40,9 @@ baked/
 # baked cable rest shapes (cable_bake.baked): rebuilt on demand
 cable_bakes/
 
+# a machine's moving cables in every place (nn_carousel_poses.cables): rebuilt on demand
+pose_bakes/
+
 # routed board layouts (fabricator.own_boards): rebuilt on demand
 board_bakes/
 baked_boards/
