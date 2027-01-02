@@ -15,6 +15,10 @@ from src.common.dt_system.dt_scaler import Metrics
 # Game flight settings. Tank contents and consumption are fractions in the course.
 GRAVITY = 2.8
 THRUST_PER_ACTUATOR = 3.4
+NOZZLE_LIMIT = .25
+NOZZLE_RATE = 1.8
+VALVE_OPEN_RATE = 3.8
+VALVE_CLOSE_RATE = 6.0
 MAX_SPEED = 3.0
 MAX_STEP = 1 / 90
 MAX_TICK = 1 / 15
@@ -164,7 +168,6 @@ class _Flight:
         self.finish = self.room + FINISH
         self.launch = self.room + (START[0], LAUNCH_PAD_Y, START[2])
         self.axes, self.joints, self.neutral_clearance = _actuators()
-        self.allocate_step = .92 / np.linalg.norm(self.axes, ord=2) ** 2
         self.targets = Targets(cfl=.5, div_max=1., mass_max=1.)
         self.previous = np.zeros(7, dtype=bool)
         self.reset()
@@ -181,6 +184,12 @@ class _Flight:
         self.hatch_amount = self.leg_amount = self.grip_amount = 0.
         self.fuel_mode = 0
         self.tanks = np.ones(drone_autopilot.TANKS)
+        self.nozzle_angles = np.zeros((2, self.axes.shape[1]))
+        self.valves = np.zeros(self.axes.shape[1])
+        self.feed = (-1, 0)
+        self.flow = np.zeros(self.axes.shape[1])
+        self.ignition = np.zeros(self.axes.shape[1])
+        self.fuel_source = np.zeros(self.axes.shape[1])
         self.controller = STController()
         self.next_step = MAX_STEP
 
@@ -261,25 +270,68 @@ class _Flight:
             deck = self.finish[1]
         return deck + self._ride_height()
 
-    def _demand(self, command, rotation, power):
-        ready = self.tanks > 0.
-        tank = int(np.argmax(ready)) if np.any(ready) else -1
-        desired = rotation.T @ (_unit_limit(command, 4.4) + GRAVITY * UP)
-        throttle = np.zeros(self.axes.shape[1])
-        if power and tank >= 0:
-            pressure = FUEL_TUNING[self.fuel_mode][0] * THRUST_PER_ACTUATOR
-            aim = desired / pressure
-            for _ in range(32):
-                throttle = np.clip(throttle + self.allocate_step * (self.axes.T @ (aim - self.axes @ throttle)), 0., 1.)
-            return throttle, tank, rotation @ (pressure * (self.axes @ throttle)) - GRAVITY * UP
-        return throttle, tank, -GRAVITY * UP
+    def _orientation(self):
+        return (_rotation(UP, self.yaw) @ _rotation((1., 0., 0.), self.pitch)
+                @ _rotation((0., 0., 1.), self.roll))
+
+    def _nozzle_axes(self):
+        """Rotate the fitted rest directions about each local gimbal axis."""
+        x, y, z = self.axes
+        cx, cz = np.cos(self.nozzle_angles)
+        sx, sz = np.sin(self.nozzle_angles)
+        tilted_y = cx * y - sx * z
+        return np.array((cz * x - sz * tilted_y, sz * x + cz * tilted_y, sx * y + cx * z))
+
+    def _propulsion(self, desired, orientation, powered, armed, duration):
+        if powered:
+            aim = np.zeros_like(self.nozzle_angles)
+            length = np.linalg.norm(desired)
+            if armed and length > 0.:
+                turn = np.cross(self.axes.T, desired / length)
+                aim = np.clip(.35 * turn[:, (0, 2)].T, -NOZZLE_LIMIT, NOZZLE_LIMIT)
+            self.nozzle_angles = _approach(self.nozzle_angles, aim, NOZZLE_RATE * duration)
+        axes = self._nozzle_axes()
+
+        ready = np.flatnonzero(self.tanks > 0.)
+        wanted = (int(ready[0]) if ready.size else -1, self.fuel_mode)
+        # Isolate the old line as the cartridge selector changes. A source
+        # cannot come into circuit until the old metering valves close.
+        tank, mode = self.feed
+        if not self.valves.any():
+            self.feed = tank, mode = wanted
+        pressure, consumption = FUEL_TUNING[mode]
+        thrust = pressure * THRUST_PER_ACTUATOR
+        requested = np.zeros_like(self.valves)
+        if armed and tank >= 0 and self.feed == wanted:
+            rate = .92 / np.linalg.norm(axes, ord=2) ** 2
+            aim = desired / thrust
+            requested = self.valves.copy()
+            for _ in range(24):
+                requested = np.clip(requested + rate * (axes.T @ (aim - axes @ requested)), 0., 1.)
+        travel = np.clip(requested - self.valves, -VALVE_CLOSE_RATE * duration, VALVE_OPEN_RATE * duration)
+        metered = self.valves + .5 * travel
+        self.valves += travel
+        self.flow.fill(0.)
+        self.ignition.fill(0.)
+        self.fuel_source.fill(0.)
+        applied = -GRAVITY * UP
+        if powered and tank >= 0:
+            flow = consumption * metered
+            using = float(np.sum(flow)) * duration
+            if using > 0.:
+                supply = min(self.tanks[tank], using)
+                self.tanks[tank] -= supply
+                fraction = supply / using
+                self.flow = flow * fraction
+                self.ignition = (self.flow > 0.).astype(np.float64)
+                self.fuel_source = self.ignition * float(1 + mode + len(drone_autopilot.FUEL_MODES) * tank)
+                applied = orientation @ (thrust * (axes @ (metered * fraction))) - GRAVITY * UP
+        return applied
 
     def _poses(self):
         from drone_course_parts import HATCH_AXIS, HATCH_HINGE, HATCH_OPEN_DEG, LANDING_AXES, LANDING_STROKE
 
-        orientation = (_rotation(UP, self.yaw) @ _rotation((1., 0., 0.), self.pitch)
-                       @ _rotation((0., 0., 1.), self.roll))
-        flight = _matrix(orientation, self.position)
+        flight = _matrix(self._orientation(), self.position)
         built = _matrix(np.eye(3), -self.origin)
         local = [np.eye(4), _hinge(np.asarray(HATCH_HINGE), HATCH_AXIS, HATCH_OPEN_DEG * self.hatch_amount)]
         local.extend(_matrix(np.eye(3), np.asarray(axis) * (LANDING_STROKE * self.leg_amount)) for axis in LANDING_AXES)
@@ -323,35 +375,34 @@ class _Flight:
             demand = np.zeros(3)
         self._plan()
         step = min(elapsed, MAX_TICK)
-        local = _rotation(UP, self.yaw)
+        local = self._orientation()
         fuel_live = bool(np.any(self.tanks > 0.))
         ground = self._ground()
         taking_off = self.running or max(self.position[1], self.target[1]) > ground + .04
         armed = bool(powered and fuel_live and taking_off)
-        throttle, tank, acceleration = self._demand(demand, local, armed)
-        rate = FUEL_TUNING[self.fuel_mode][1] * throttle
+        desired = local.T @ (_unit_limit(demand, 4.4) + GRAVITY * UP)
+        acceleration = -GRAVITY * UP
+        nozzle_before = self.nozzle_angles.copy()
+        valves_before = self.valves.copy()
+        delivered = np.zeros_like(self.flow)
         interval = 0.
         if step > 0.:
             before = self.position.copy()
 
             def advance(_state, duration):
+                nonlocal acceleration
                 parts = max(1, math.ceil(duration / self.next_step))
                 span = duration / parts
-                accel = acceleration.copy()
-                if tank >= 0:
-                    used = float(np.sum(rate)) * duration
-                    if used > 0.:
-                        received = min(self.tanks[tank], used)
-                        self.tanks[tank] -= received
-                        accel = (acceleration + GRAVITY * UP) * (received / used) - GRAVITY * UP
                 for _ in range(parts):
-                    self.velocity = _unit_limit(self.velocity + span * (accel - .45 * self.velocity), MAX_SPEED)
+                    acceleration = self._propulsion(desired, local, powered, armed, span)
+                    delivered[:] += self.flow * span
+                    self.velocity = _unit_limit(self.velocity + span * (acceleration - .45 * self.velocity), MAX_SPEED)
                     self.position += span * self.velocity
                     floor = self._ground()
                     if self.position[1] < floor:
                         self.position[1] = floor
                         self.velocity[1] = max(0., self.velocity[1])
-                return True, Metrics(max_vel=float(np.linalg.norm(self.velocity)), max_flux=float(np.sum(rate)),
+                return True, Metrics(max_vel=float(np.linalg.norm(self.velocity)), max_flux=float(np.sum(delivered)) / duration,
                                      div_inf=0., mass_err=0., dt_limit=MAX_STEP, advanced_dt=duration)
 
             _, suggested, interval = step_with_dt_control_used(
@@ -375,19 +426,20 @@ class _Flight:
             self.grip_amount = float(_approach(self.grip_amount, float(self.collect), 2.2 * interval))
         poses, servos = self._poses()
         hose = float(powered and self.collect and self.hatch_amount > .85)
-        work = (7.5 + 2.4 * np.sum(throttle) + 3.0 * hose + 4.0 * self.grip_amount
+        motion = 0.
+        if interval > 0.:
+            motion = (np.mean(abs(self.nozzle_angles - nozzle_before)) + np.mean(abs(self.valves - valves_before))) / interval
+        work = (7.5 + 2.4 * np.sum(self.valves) + motion + 3.0 * hose + 4.0 * self.grip_amount
                 + 2.0 * abs(float(self.hatch) - self.hatch_amount) + 2.0 * abs(float(self.legs) - self.leg_amount))
         bus, current, next_charge, mains_current = self._power(spec, mains, plugged, charge, interval, work)
         # The physical socket exposes these six contacts for cameras. The
         # course carrier has no camera capture wired to the current row.
         camera = np.zeros(drone_autopilot.CAMERAS)
-        vector = local.T @ demand
-        active = (throttle > 1.e-3).astype(np.float64)
-        source = active * float(1 + self.fuel_mode + len(drone_autopilot.FUEL_MODES) * tank) if tank >= 0 else throttle
+        flow = delivered / interval if interval > 0. else self.flow
         return (_packet(self.position), _packet(self.velocity), _packet(self.target), float(interval), float(armed),
-                _packet(poses), _packet(throttle), _packet(rate), _packet(throttle * bus),
-                _packet(active * np.clip(vector[0] * .1, -.25, .25)), _packet(active * np.clip(vector[2] * .1, -.25, .25)),
-                _packet(active), _packet(source), _packet(self.tanks), _packet(camera),
+                _packet(poses), _packet(self.valves), _packet(flow), _packet(self.valves * bus),
+                _packet(self.nozzle_angles[0]), _packet(self.nozzle_angles[1]),
+                _packet(self.ignition), _packet(self.fuel_source), _packet(self.tanks), _packet(camera),
                 _packet(np.full(drone_autopilot.STRUTS, self.leg_amount)), _packet(servos),
                 bus, current, hose, _packet(raw), _packet(integrated), float(self.gate + 1 if self.gate < len(self.centres) else 0),
                 float(self.gate), self.elapsed_run, float(self.finished), next_charge, mains_current)
