@@ -57,6 +57,14 @@ The explicit-pose and signal examples resolve to the same two commands. Both hav
 
 Bake a custom sample with `python examples/build_telemetry_fold_rack.py <studio-root> --pose-program <program.json> --pose-sample <zero-based-index> --capture-pose`. The builder transforms the archived meshes and optical records on their corresponding axes, then uses the same native exposure path. It writes the keyed frame without replacing the live fixture. These are commanded poses. An electrical trajectory and a synchronized sensor exposure still require the running motor and optical solver to share a scene clock.
 
+## Continuous source-bank roll and integrating sensor card
+
+The [live Dark Studio sensor view](http://127.0.0.1:8947/tuner#telemetry-scan) follows the source-roll motor circuit's shutter events. The head drive and front-element drive are held at zero. The rotating group is the five-source bank and its top sampler and collector hardware. The fixed fold, focus rack, mirror box and front element retain the same optical geometry. The PCB circuit and rotary plant advance at 2 kHz with estimated assembly inertia. The current program schedules 1,024 distinct positions per turn, 0.3515625° apart. Triggers are 125 circuit ticks apart and the unwrapped shaft angle continues into each new turn.
+
+Each native 96-bounce exposure uses the shaft angle from its electrical trigger. A bounded, lossless queue slows wall-time playback when transport is behind. The card view accumulates each measured per-band received-to-launched ratio over one trigger interval in simulated seconds. A direct native witness ray registered on the card. That check is recorded separately from the rays through the assembled optics.
+
+Run `python examples/scan_telemetry_roll_card.py <diagram-disk> <new-run-folder> --continuous --samples 1024 --period 64 --wall-rate 1` to reproduce the live sweep. The browser reads the rolling results and retains two turns of samples. The scanner archives the first complete set of radial positions separately. The earlier 25-exposure run exercised the head axis, and does not count toward the source sweep.
+
 ## Designs with evidence and prototypes that need work
 
 | Work | Evidence and status | Next verification |
