@@ -6,89 +6,92 @@
       "bend_deg": 45,
       "mirror_turn_deg": -22.5,
       "roots": 3232,
-      "reflected_segments": 7665,
-      "arrivals": 0,
-      "received_to_launched": 0.0,
-      "centroid_mm": null,
-      "rms_radius_mm": null
+      "reflected_segments": 6770,
+      "arrivals": 3237,
+      "received_to_launched": 0.9259862225574492,
+      "centroid_mm": [
+        0.013215711352579549,
+        0.021226856111053707
+      ],
+      "rms_radius_mm": 1.4141322224228055
     },
     {
       "bend_deg": 55,
       "mirror_turn_deg": -17.5,
       "roots": 3232,
-      "reflected_segments": 7094,
-      "arrivals": 2050,
-      "received_to_launched": 0.58581502060136,
+      "reflected_segments": 6821,
+      "arrivals": 3236,
+      "received_to_launched": 0.9259570301235374,
       "centroid_mm": [
-        0.5394773347345723,
-        -0.00978734877704926
+        0.017967649490479416,
+        0.019865188045926206
       ],
-      "rms_radius_mm": 1.1973473016625207
+      "rms_radius_mm": 1.4617313877042533
     },
     {
       "bend_deg": 65,
       "mirror_turn_deg": -12.5,
       "roots": 3232,
-      "reflected_segments": 6823,
-      "arrivals": 3236,
-      "received_to_launched": 0.9261388197822248,
+      "reflected_segments": 6836,
+      "arrivals": 3238,
+      "received_to_launched": 0.9259816907501774,
       "centroid_mm": [
-        -0.006870220666068504,
-        0.012576591430098793
+        -0.000630558614271733,
+        0.006868996220717196
       ],
-      "rms_radius_mm": 1.5089610131643223
+      "rms_radius_mm": 1.4547717106639537
     },
     {
       "bend_deg": 75,
       "mirror_turn_deg": -7.5,
       "roots": 3232,
-      "reflected_segments": 6835,
-      "arrivals": 3234,
-      "received_to_launched": 0.9257548267625908,
+      "reflected_segments": 6849,
+      "arrivals": 3237,
+      "received_to_launched": 0.9261530690356314,
       "centroid_mm": [
-        0.013455626789634224,
-        0.013965445490946408
+        0.013069150363559547,
+        0.014382557055651462
       ],
-      "rms_radius_mm": 1.3653804346566871
+      "rms_radius_mm": 1.489735277069066
     },
     {
       "bend_deg": 90,
       "mirror_turn_deg": 0.0,
       "roots": 3232,
-      "reflected_segments": 6841,
-      "arrivals": 3237,
-      "received_to_launched": 0.9263346537270024,
+      "reflected_segments": 6824,
+      "arrivals": 3233,
+      "received_to_launched": 0.9255589899552473,
       "centroid_mm": [
-        0.00799952676478535,
-        0.00917762368480274
+        -0.0007472919716862039,
+        0.0017777837686567151
       ],
-      "rms_radius_mm": 1.5592921930185546
+      "rms_radius_mm": 1.305953898979251
     },
     {
       "bend_deg": 105,
       "mirror_turn_deg": 7.5,
       "roots": 3232,
-      "reflected_segments": 6831,
-      "arrivals": 3238,
-      "received_to_launched": 0.9259816891496591,
+      "reflected_segments": 6805,
+      "arrivals": 3239,
+      "received_to_launched": 0.9267224860790169,
       "centroid_mm": [
-        -0.008859580776716317,
-        0.010328725000003511
+        0.016236952909538294,
+        0.017469764704143034
       ],
-      "rms_radius_mm": 1.4346331212941035
+      "rms_radius_mm": 1.6512872892756916
     },
     {
       "bend_deg": 120,
       "mirror_turn_deg": 15.0,
       "roots": 3232,
-      "reflected_segments": 6860,
-      "arrivals": 3235,
-      "received_to_launched": 0.9257650346517321,
+      "reflected_segments": 6891,
+      "arrivals": 3238,
+      "received_to_launched": 0.9265266523003005,
       "centroid_mm": [
-        0.00431261740439342,
-        0.0050865615400925
+        -0.0038631666622918207,
+        -0.0023710080426804295
       ],
-      "rms_radius_mm": 1.3738443399866629
+      "rms_radius_mm": 1.5957295044270272
     }
   ]
 }

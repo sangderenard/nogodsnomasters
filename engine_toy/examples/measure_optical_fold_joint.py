@@ -1,6 +1,7 @@
 from argparse import ArgumentParser
 from contextlib import closing
 from pathlib import Path
+import hashlib
 import json
 import math
 import numpy as np
@@ -35,12 +36,18 @@ def measure(scene_path: Path, folder: Path):
         full=[*placements,witness]
         omit=tuple(p.name for p in full if p.name not in {'fold','green','receptor'})
         arrays,cfg,summary=table_beam_job(full,doc,keys,
-           broadband_lanes=0,ray_budget=800,max_bounces=5,omit=omit)
+           broadband_lanes=0,ray_budget=800,max_bounces=5,omit=omit,camera=dict(table.OVERHEAD_CAMERA))
         cfg['camera_visible']=False
         cfg['triangle_budget']=len(cfg['fixtures']['material_ids'])+32
         path=folder/f'bend-{angle}.lightbake'
-        bake=LightBake(path) if (path/'bake.json').is_file() else LightBake.create(path,arrays,cfg,
-           notes={'bend_deg':angle,'distance_from_outlet_m':receptor_distance_m,'summary':summary})
+        digest = hashlib.sha256(json.dumps(cfg, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+        if (path/'bake.json').is_file():
+            bake = LightBake(path)
+            if bake.meta['notes'].get('fixture_digest') != digest:
+                raise ValueError(f'{path} was made with a different fixture. Choose a fresh output directory.')
+        else:
+            bake = LightBake.create(path, arrays, cfg, notes={'bend_deg':angle,
+                'distance_from_outlet_m':receptor_distance_m, 'summary':summary, 'fixture_digest':digest})
         masses=[]; local=[]; phase=[]; lanes=[]; launched=0.; roots=0; bounces=0
         u=np.asarray(rotation)[:,0]
         with closing(BeamBursts(path/'job/subject.npz',path/'job/config.json',gpu=False)) as worker:

@@ -34,7 +34,7 @@ The full local evidence root is `F:/scratch/front-panel-servo/verification/drone
 
 The stock part key is `optical-fold-joint`. Copy [the saved example table](examples/optical-fold-joint.json) into `tables/` under the desk's data directory. The live example in this session is at `F:/scratch/front-panel-servo/verification/drone-studio/micro/diagrams/tables/optical-fold-joint.json`. On the desk on port 8947, use `/tuner?table=optical-fold-joint&part=fold&side=top`. The same scene can be opened from the Light Table and Rays pages. `set_joint` and `nudge` use the same table API as the existing parts. In the tuner, operate the bend and two roll sliders or the catch checkboxes. The live image comes from the native ray worker. The roll journals are represented as revolute joints, the catches as prismatic pins, and the bend as an articulated hinge. Engaging a catch captures the collar's current angle and prevents adjustment until release. Two equal links hinge from equal-radius points and meet at a shared sliding pin in the mirror yoke. The constraint geometry puts the rail on the bisector. The posed geometry and optical declaration move together.
 
-The geometry admits a nominal 45°–120° bend in the bench interface. The first qualified **sampled optical points** were 65°, 75°, 90°, 105°, and 120°. Collar mechanics were checked for pose and latching, and the full mechanical clearance envelope and gear dynamics remain open. The separate electrical smoke test used the established stock source and dt runner. The bench is a single low-power 532 nm test, separate from the five-channel spacecraft.
+The geometry admits a nominal 45°–120° bend in the bench interface. The corrected optical sweep passes light at all seven sampled bends from 45° to 120°. Collar mechanics were checked for pose and latching, and the full mechanical clearance envelope and gear dynamics remain open. The separate electrical smoke test used the established stock source and dt runner. The bench is a single low-power 532 nm test, separate from the five-channel spacecraft.
 
 ## Reproduce or inspect the sweep
 
@@ -48,15 +48,17 @@ Use a fresh output directory for a changed geometry. The script uses the stock w
 
 | Bend | Mirror motion relative to 90° | Card power / launched | RMS radius at card |
 | ---: | ---: | ---: | ---: |
-| 45° | -22.5° | 0.00% | Insufficient arrivals |
-| 55° | -17.5° | 58.58% | 1.20 mm |
-| 65° | -12.5° | 92.61% | 1.51 mm |
-| 75° | -7.5° | 92.58% | 1.37 mm |
-| 90° | +0° | 92.63% | 1.56 mm |
-| 105° | +7.5° | 92.60% | 1.43 mm |
-| 120° | +15° | 92.58% | 1.37 mm |
+| 45° | -22.5° | 92.60% | 1.41 mm |
+| 55° | -17.5° | 92.60% | 1.46 mm |
+| 65° | -12.5° | 92.60% | 1.45 mm |
+| 75° | -7.5° | 92.62% | 1.49 mm |
+| 90° | +0° | 92.56% | 1.31 mm |
+| 105° | +7.5° | 92.67% | 1.65 mm |
+| 120° | +15° | 92.65% | 1.60 mm |
 
-The shallow-angle drop is measured. The native trace includes a short second termination near the mirror at shallow angles. The surface identity is unqualified. Raising the link seating pins into the bore in a trial separately cut ordinarily usable settings to about 46%. Seating them on the outside of the barrel restored about 93%. The centered-ray direction check alone cannot qualify throughput. The card files retain native per-arrival phase and complex samples; the bench has no reference arm to establish a physical absolute phase, and amplitudes from different wavelength lanes must stay separate. The chart omits the apparent zero RMS at 45° because no rays reached the card.
+The original shallow-angle drop came from an obstruction in the test setup. The first reflection was aligned with the outlet, but a second hit landed on triangles 0 and 31 of the native scene. Their coincident disk sits 15.45 mm forward of the fold, ahead of the default recorder camera. The fixture triangles start at index 32. The first job hid the camera housing while leaving its disk in the beam. The corrected job explicitly places the recorder overhead, as the live table does. A separate first linkage revision put its seating pins into the beam and lost roughly half of the light at otherwise usable angles. The current pins seat against the outer journals. Keep the intermediate executions for diagnosis and use the corrected overhead runs to qualify this model.
+
+The card files retain native per-arrival phase and complex samples. The bench has no reference arm to establish a physical absolute phase, and amplitudes from different wavelength lanes must stay separate.
 
 | Repository file | Contents |
 | --- | --- |

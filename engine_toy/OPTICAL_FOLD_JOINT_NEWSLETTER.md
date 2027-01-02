@@ -8,9 +8,9 @@ The mirror belongs at the intersection of the two optical axes. Its normal bisec
 
 ## Where the light went
 
-I set the hinge to seven angles and moved the same receptor face to 120 mm beyond the outlet at every angle. The card always faced the outlet. The native tracer launched 3,232 rays per pose. At 45° no rays reached the card. At 55° the card received 58.58% of the launched power. Every sampled angle from 65° to 120° landed between 92.58% and 92.63%.
+I set the hinge to seven angles and moved the same receptor face to 120 mm beyond the outlet at every angle. The card always faced the outlet. The native tracer launched 3,232 rays per pose. In the corrected overhead setup, the card received about **92.6% of the launched power at every sampled setting from 45° to 120°**.
 
-That was the interesting result. The centered ray obeyed the half-angle law at every pose, while the full beam fell off sharply at the shallow settings. The ray records show a first reflection in the expected direction and an additional short-path termination in the shallow poses. The surface responsible still needs to be identified. In a separate trial, a linkage pin reached into the beam and cut the good-angle throughput in half. Seating the pins against the outside of the journals restored it. I would use the measured transmission, together with a finer sweep across that transition, to set the bench's optical travel limits.
+The first run looked like the mirror stopped working at shallow angles. The reader suggested a part was in the way. The raw trace backed that up: after turning correctly at the mirror, the rays struck a disk 15.45 mm forward of it. That disk belonged to the diagram recorder's default camera, even with its housing hidden. Moving the recorder overhead removed the kink and restored the shallow-angle signal. A separate mechanical trial exposed a real obstruction when two seating pins protruded into the beam. I shortened those seats to the outside of the journals and repeated the sweep.
 
 ![Native ray accumulation at 45°, 55°, 65°, 75°, 90°, 105° and 120°](examples/optical-fold-joint-assets/ray-sweep.png)
 
