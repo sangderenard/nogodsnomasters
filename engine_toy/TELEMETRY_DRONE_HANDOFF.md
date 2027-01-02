@@ -17,6 +17,14 @@ The `spin/snub/spider-drone.json` save is a different assembly checkpoint. It co
 
 The full local evidence root is `F:/scratch/front-panel-servo/verification/drone-studio`. The repository carries the small joint assets and reports. Full-resolution spacecraft geometry, historical photographs, optical archives, and cache files remain under the evidence root.
 
+## Fold-joint packaging candidate on the raised ring
+
+The stock fold outlet was modeled coaxial with the front head's rear collar. The actual five-pen bank and finned cowl were placed along the opposite leg. The unmodified head mount had poses with slight sphere clearance, but even the best direct-mount cases crossed the drum crown. The first tested placement to clear the modeled neighboring meshes uses a **15 mm front-head spacer**, a **120° bend**, and a **90° clocking** that raises the cowl above the front mount. Its nearest separations from the conservative 210 mm sphere are **15.3 mm for the fold joint** and **79.7 mm for the cowl and pen assembly**. The spacer is a hollow mating bracket in the preview.
+
+At that fixed bend and clocking, a conservative radial-height envelope check found no contacts through a full yaw revolution against the stationary parts included in the check. The exact local intersection test covers the modeled neighboring meshes on the carousel. This is a geometric packaging result for the documented parts and pose. It excludes harnesses, coolant plumbing, flex, manufacturing variation, and changes to the head gimbal angle. The five-source optical path through the folded connection has not been qualified. The Dark Table optical results in this report refer to the single green bench emitter.
+
+The [front detail](examples/telemetry-fold-packaging-fit/front-close.png) and [whole-drone render](examples/telemetry-fold-packaging-fit/installed-candidate.png) use the raised-ring reference meshes. The [pose](examples/telemetry-fold-packaging-fit/position.json), [shortlist comparison](examples/telemetry-fold-packaging-fit/candidate-comparison.json), and [rotational envelope](examples/telemetry-fold-packaging-fit/rotation-envelope.json) are beside the separate fold, cowl, spacer, and pen-bank triangle files.
+
 ## Designs with evidence and prototypes that need work
 
 | Work | Evidence and status | Next verification |
