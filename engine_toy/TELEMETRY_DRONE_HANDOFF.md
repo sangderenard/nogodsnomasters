@@ -31,7 +31,7 @@ The later solid-fit check included the raised upper illuminator and its brackets
 
 The [Studio Phong detail](examples/telemetry-side-return-upright/front-close.png) shows the brass return facing directly across the craft. The static mesh check found no return-fitting intersections at this pose, with bounding-box gaps of 55.58 mm to the upper illuminator and 57.03 mm to the front optics. See the [pose and known intersections](examples/telemetry-side-return-upright/position.json). The newer cowl mesh is available [as triangles](examples/telemetry-side-return-upright/coolant-cowl.npz).
 
-The center supply passes through the removable screw cap in a separate sleeve. The dry volume below the cap reserves space for future power, logic, or passive fiber inserts. Coolant passages, pressure, flow, and insert interfaces remain to be implemented. The local tuner at http://127.0.0.1:8947/tuner#telemetry-fold uses this pose as a packaging preview and exposes 56 lens prescriptions. The full optical path and rotating fit remain to be verified.
+The center supply passes through the removable screw cap in a separate sleeve. The dry volume below the cap reserves space for future power, logic, or passive fiber inserts. Coolant passages, pressure, flow, and insert interfaces remain to be implemented. The local tuner at http://127.0.0.1:8947/tuner#telemetry-fold uses this pose as a packaging preview and exposes 56 lens prescriptions. See the [live tuner frame](examples/telemetry-side-return-upright/tuner-front.jpg). The full optical path and rotating fit remain to be verified.
 
 ## Designs with evidence and prototypes that need work
 
