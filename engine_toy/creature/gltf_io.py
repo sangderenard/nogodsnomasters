@@ -59,6 +59,8 @@ class Clip:
     rotations: np.ndarray           # (keys, bones, 4), each bone's turn from rest in its parent's frame
     root: np.ndarray                # (keys, 3), the first bone's position
     shapes: dict = field(default_factory=dict)        # mesh name -> its shape key weights through the clip
+    places: np.ndarray = None       # (keys, bones, 3): where each bone is in its parent's frame, for a body whose bones also move
+    sizes: np.ndarray = None        # (keys, bones, 3): and how large
 
 
 @dataclass
@@ -168,6 +170,10 @@ def write(character, path=None, *, name="Creature", authors=("SpeakToMe",), came
                     turns[k] *= -1
             if np.abs(turns-[0, 0, 0, 1]).max() > 1e-7:
                 track(i, "rotation", turns, "VEC4")
+            if clip.places is not None and np.ptp(np.concatenate([clip.places[:, i], [nodes[i]["translation"]]]), axis=0).max() > 1e-7 and i != roots[0]:
+                track(i, "translation", clip.places[:, i], "VEC3")
+            if clip.sizes is not None and np.abs(clip.sizes[:, i]-1).max() > 1e-7:
+                track(i, "scale", clip.sizes[:, i], "VEC3")
         track(roots[0], "translation", clip.root, "VEC3")
         for mesh, weights in clip.shapes.items():
             track(mesh_nodes[mesh], "weights", np.tile(weights, (len(clip.times), 1)).reshape(-1), "SCALAR")

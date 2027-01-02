@@ -1,8 +1,8 @@
 """The holodeck: a sealed room whose walls, ceiling and floor are screens, and whose whole -x wall is its door.
 
-Everything it does is done by the seven machines in the rack outside it (holodeck_machines). This is the room round them: the
+Everything it does is done by the machines in the rack outside it (holodeck_machines). This is the room round them: the
 pit under the floor, the shell, a screen on both faces of every wall, the four wide cameras behind the walls, the wall that
-hydraulics lift away, and the two buttons inside. `level` stands it in a map (blank_map.py --room holodeck_room X Y Z): its
+hydraulics lift away, and the button and the remote inside. `level` stands it in a map (blank_map.py --room holodeck_room X Y Z): its
 parts, the poses its wall moves in, what is solid of it, and the programs its machines run there.
 
 Room coordinates: the middle of the room is x = z = 0 and y = 0 is the ground outside. The floor at rest is `PIT` above it.
@@ -11,6 +11,7 @@ Room coordinates: the middle of the room is x = z = 0 and y = 0 is the ground ou
 from __future__ import annotations
 
 import shutil
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -19,12 +20,14 @@ import avatar_battery
 import avatar_card
 import avatar_cord
 import avatar_pack
+import board_layout
 import cable_factory
 import chip_products
 import connector_bin as cbin
 import display_panel
 import holodeck_machines as machines
 import holodeck_rows as laws
+import laser_pistol
 import led_parts
 import print_labels
 import rack_power
@@ -40,14 +43,14 @@ EYE = 1.48                              # the wall cameras' height over the floo
 ARM_Z, ROD_Z = OUT + 0.10, OUT + 0.19   # the lifting arms and the cylinders, either side of the room
 STEPS, TREAD = 3, 0.30
 TRAY = PIT - 0.13                       # the cable tray's floor
-RACK_AT = (-0.15, 0.0, OUT + 0.98)      # its links hang behind it, each a lane further back: the last 0.95 m from its panels
+RACK_AT = (-0.15, 0.0, OUT + 1.10)      # its links hang behind it, each a lane further back: the last 1.066 m from its panels
 STATION = (-0.80, PIT + 1.50, HALF)     # the buttons inside, on the +z wall, clear of the wall that closes
 # While the ground moves it holds whoever walks at the room's middle, and an arm is 1.65 m long: nobody reaches the buttons
 # from there, and that is meant. Their walking also walks the body outside (BODY), which can press the rack's.
 BODY = (-3.6, 0.0, 2.6)
 BATTERY_PLACE, STAND_PLACE = "Avatar battery", "Avatar battery stand"
 BODY_PLACE, FACING = "Player two body", (0.581, 0.0, -0.814)      # its placement in the level, and where it looks at first (the map's first look)
-CORD_ROUND = ("pit", "rack", "step 1")  # what its cord lies round
+CORD_ROUND = ("rack", "step 1")  # what its cord lies round
 SCREEN = "electroreactive-film"
 MIDDLE = HALF + WALL / 2                # half way through a wall: its panel's middle, and the cable tray's under it
 BODIES = ("wall", "upper_arms", "lower_arms", "barrels", "rods")       # holodeck_door's poses, in its order
@@ -211,25 +214,92 @@ def lifting(body):
     return _held(m)
 
 
-BUTTONS = {"interior_press": ("INTERIOR", "green"), "door_press": ("WALL", "red")}
-STATION_FIELDS = {"interior_press": "station_interior", "door_press": "station_door"}      # dead while the interior is on
+REMOTE_PLACE, REMOTE = "Holodeck remote", "holodeck-remote"
+REMOTE_SIZE = np.array((0.076, 0.154, 0.044))
+HOOK = np.array((-0.055, -0.008, 0.0145))        # where the remote hangs on the switch's plate, in the plate's own frame
+ARMS = laser_pistol.HOOK                         # where the pistol hangs, on a plate of its own
+PAIRS = ("dock", "flash", "station_door")       # the plate's wires to the supervisor's terminals
+BY_HAND = {"actuator": "hand"}                   # nothing but a hand works them: no servo behind them (automation.py)
+
+
+def _button(m, field, label, colour, at, cap, **more):
+    """A square button on a face that looks along +z."""
+    x, y, z = at
+    m.parts += [
+        _box(f"{m.identity}.bezel_{field}", (x - cap - 0.004, y - cap - 0.004, z), (x + cap + 0.004, y + cap + 0.004, z + 0.004), "black_anodize", role="button-bezel"),
+        _box(f"{m.identity}.button_{field}", (x - cap, y - cap, z + 0.004), (x + cap, y + cap, z + 0.014), led_parts.DARK[led_parts.LENS[colour]], role="control-button",
+             setting=field, law_column=field, control_label=label, control_role="momentary", led={"form": "button", "colour": colour},
+             light_group=f"{m.identity}.button_{field}", **more)]
 
 
 def station():
-    """The two buttons on the wall inside: the supervisor's own, wired to it."""
+    """What is on the wall inside: the wall's own button, wired to the supervisor; the hook-and-loop pad the remote hangs on, with the
+    contacts its presses go by; the eye that sees its light; and the pilot lamp of the interior. The pad's lower end stays bare: a
+    remote pressed on it is back on the wall."""
     m = _machine("holodeck-station", "Holodeck station", "The interior and the wall, from inside.")
-    m.parts.append(_box(f"{m.identity}.plate", (-0.11, -0.075, 0.0), (0.11, 0.075, 0.012), "steel-plate", role="structure"))
-    for k, (field, (label, colour)) in enumerate(BUTTONS.items()):
-        x, cap = -0.05 + 0.10 * k, 0.026            # as large as a hand's heel: they are found in the dark
-        m.parts += [
-            _box(f"{m.identity}.bezel_{field}", (x - cap - 0.004, 0.015 - cap - 0.004, 0.012), (x + cap + 0.004, 0.015 + cap + 0.004, 0.016), "black_anodize",
-                 role="button-bezel"),
-            _box(f"{m.identity}.button_{field}", (x - cap, 0.015 - cap, 0.016), (x + cap, 0.015 + cap, 0.026), led_parts.DARK[led_parts.LENS[colour]], role="control-button",
-                 setting=field, law_column=field, control_label=label, control_role="momentary", led={"form": "button", "colour": colour},
-                 light_group=f"{m.identity}.button_{field}"),
-            _box(f"{m.identity}.lamp_{field}", (x - 0.012, 0.003, 0.026), (x + 0.012, 0.027, 0.0262), led_parts.LENS[colour], role="indicator",
-                 led={"form": "window", "colour": colour}, light_group=f"{m.identity}.button_{field}"),
-            print_labels.decal(f"{m.identity}.{field}_label", label, (x - 0.026, -0.045, 0.013), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.0075, ink="pad-white")]
+    part = lambda n: f"{m.identity}.{n}"          # noqa: E731
+    words = lambda name, text, at, size: print_labels.decal(part(name), text, (*at, 0.013), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), size, ink="pad-white")          # noqa: E731
+    m.parts.append(_box(part("plate"), (-0.11, -0.165, 0.0), (0.11, 0.085, 0.012), "steel-plate", role="structure"))
+    _button(m, "door_press", "WALL", "red", (0.05, 0.015, 0.012), 0.026)          # as large as a hand's heel: it is found in the dark
+    x, half = HOOK[0], REMOTE_SIZE[0] / 2
+    m.parts += [
+        _box(part("lamp_door_press"), (0.038, 0.003, 0.026), (0.062, 0.027, 0.0262), led_parts.LENS["red"], role="indicator",
+             led={"form": "window", "colour": "red"}, light_group=part("button_door_press")),
+        words("door_press_label", "WALL", (0.024, -0.045), 0.0075),
+        _box(part("pilot"), (0.038, 0.060, 0.012), (0.062, 0.070, 0.0138), led_parts.DARK[led_parts.LENS["green"]], role="structure"),
+        _box(part("lamp_interior_press"), (0.039, 0.061, 0.0138), (0.061, 0.069, 0.0141), led_parts.LENS["green"], role="indicator",
+             led={"form": "window", "colour": "green"}, light_group=part("lamp_interior_press")),
+        words("pilot_label", "INTERIOR", (0.068, 0.0615), 0.0045),
+        _box(part("pad"), (x - half - 0.002, -0.088, 0.012), (x + half + 0.002, 0.072, 0.0145), "black-nylon", role="hook-and-loop"),
+        *(cbin._lathe(part(f"contact_{k + 1}"), (x + 0.012 * (2 * k - 1), HOOK[1] - 0.05, 0.0135), Z, [(0.0, 0.004), (0.0012, 0.004), (0.0014, 0.0)], "gold-plate", role="dock-contact")
+          for k in range(2)),
+        cbin._lathe(part("infrared_eye"), (0.092, -0.080, 0.012), Z, [(0.0, 0.006), (0.004, 0.006), (0.008, 0.004), (0.0095, 0.0)], "elastomer", role="infrared-receiver"),
+        _box(part("button_put_back"), (x - half - 0.002, -0.148, 0.012), (x + half + 0.002, -0.092, 0.0155), "black-nylon", role="control-button", setting="put_back",
+             law_column="put_back", control_label="PUT REMOTE BACK", control_role="momentary", button_spec=dict(BY_HAND)),
+        _box(part("arms_plate"), ARMS - (0.155, 0.125, 0.0145), ARMS + (0.155, 0.115, -0.0025), "steel-plate", role="structure"),
+        _box(part("arms_pad"), ARMS + (-0.140, 0.008, -0.0025), ARMS + (-0.020, 0.088, 0.0), "black-nylon", role="hook-and-loop"),
+        _box(part("button_put_pistol"), ARMS + (0.005, -0.090, -0.0025), ARMS + (0.105, -0.040, 0.001), "black-nylon", role="control-button", setting="put_pistol",
+             law_column="put_pistol", control_label="PUT PISTOL BACK", control_role="momentary", button_spec=dict(BY_HAND)),
+        words("put_pistol_label", "PISTOL GOES HERE", (ARMS[0] - 0.005, ARMS[1] - 0.106), 0.0050),
+        words("put_back_label", "PLEASE RETURN REMOTE", (x - half, -0.160), 0.0042)]
+    return _held(m)
+
+
+def remote():
+    """The interior's button, a thing of its own: a case that fits a hand, its board and its timing card behind the button, two cells
+    in the grip, an infrared lamp in the nose, a trigger under a finger, and hook tape and contacts on its back."""
+    m = _machine(REMOTE, "Holodeck remote", "The interior, from inside, wherever it is taken.")
+    part = lambda n: f"{m.identity}.{n}"          # noqa: E731
+    w, h, d = REMOTE_SIZE
+    x, y, wall = w / 2, h / 2, 0.0015
+    m.parts.append(_box(part("case"), (-x, -y, 0.001), (x, y, 0.001 + wall), "black_anodize", role="enclosure"))
+    m.parts += [_box(part(f"case_{name}"), low, high, "black_anodize", role="enclosure") for name, low, high in (
+        ("front", (-x, -y, d - wall), (x, y, d)), ("left", (-x, -y, 0.001), (-x + wall, y, d)), ("right", (x - wall, -y, 0.001), (x, y, d)),
+        ("bottom", (-x, -y, 0.001), (x, -y + wall, d)), ("top", (-x, y - wall, 0.001), (x, y, d)))]
+    _button(m, "interior_press", "INTERIOR", "green", (0.0, 0.034, d), 0.026, button_spec=dict(BY_HAND))
+    m.parts += [
+        print_labels.decal(part("name"), "INTERIOR", (-0.024, -0.014, d + 0.0005), X, Z, 0.0072, ink="pad-white", align="left"),
+        print_labels.decal(part("maker"), "HOLODECK", (-0.024, -0.058, d + 0.0005), X, Z, 0.0046, ink="pad-yellow", align="left"),
+        cbin._lathe(part("infrared_lamp"), (0.0, y, d / 2), Y, [(0.0, 0.005), (0.003, 0.005), (0.007, 0.003), (0.008, 0.0)], led_parts.DARK[led_parts.LENS["red"]], role="infrared-lamp"),
+        _box(part("trigger"), (x, 0.0, 0.014), (x + 0.004, 0.026, 0.030), "elastomer", role="trigger"),
+        _box(part("hooks"), (-x + 0.004, -y + 0.004, 0.0), (x - 0.004, y - 0.004, 0.001), "black-nylon", role="hook-and-loop"),
+        *(cbin._lathe(part(f"contact_{k + 1}"), (0.012 * (2 * k - 1), -0.05, 0.0012), -Z, [(0.0, 0.004), (0.0014, 0.004), (0.0016, 0.0)], "gold-plate", role="dock-contact") for k in range(2)),
+        *(cbin._lathe(part(f"cell_{k + 1}"), (0.013 * (2 * k - 1), -y + 0.006, 0.016), Y, [(0.0, 0.0), (0.0, 0.00525), (0.0435, 0.00525), (0.0436, 0.0019), (0.0445, 0.0019), (0.0445, 0.0)],
+                      "cable-band-yellow", role="cell") for k in range(2))]
+    design, ((routed, title, machine), (timed, timing, clock)) = machines.loose_boards(machines.HANDSET)
+    boards = []
+    for board, name, made, z in ((routed, title, machine, 0.024), (timed, timing, clock, 0.007)):
+        wide, tall = 0.001 * board.design.height, 0.001 * board.design.width          # they stand on end
+        if wide > w - 2 * wall or tall > h - 0.056:
+            raise ValueError(f"{name} is {wide:.3f} x {tall:.3f} m and does not go in the remote")
+        mesh = board_layout.board_mesh(board, name, (wide / 2, y - 0.003 - tall, z), Y, -X)
+        mesh[0].attributes.update(pcb_machine=asdict(made))
+        boards.append(mesh)
+    ends = {"interior_press": "button_interior_press", "fire": "trigger", "bag": "trigger", "flash": "infrared_lamp", "dock": "contact_1"}
+    for c in design.connectors:
+        c.part = part(ends[c.name])
+    boards[0][0].attributes.update(role="circuit-board", fab_revision=board_layout.fabrication_key(board_layout.fabrication_files(routed)), pcb_machine=asdict(design))
+    m.parts += [*boards[0], *boards[1]]
     return _held(m)
 
 
@@ -293,12 +363,12 @@ def cords(document):
         m.parts.append(cbin._tube(at(f"dvi_{name}" if screen else f"fibre_{name}"), cable_factory._fillet(path, 0.02), 0.004 if screen else 0.0015,
                                   "black_matte_paint" if screen else "fibre-aqua", role="dvi-cable" if screen else "fibre-cord",
                                   **({"screen": screen} if screen else {"panel": place, "carries": side})))
-    # the station's two pairs: down the wall, in through the skirt, along the tray and over to the supervisor's terminals
-    for k, field in enumerate(STATION_FIELDS.values()):
+    # the station's three pairs: down the wall, in through the skirt, along the tray and over to the supervisor's terminals
+    for k, field in enumerate(PAIRS):
         block = middle(next(n for n in document["nodes"] if n.get("terminal") == field)) - (0, 0, 0.012)
         x, y, wall = STATION[0] + 0.012 * k, TRAY + 0.034 + 0.006 * k, STATION[2] - 0.003
         lane = corner(0, 1, 0.012 + 0.006 * k, y)[2]
-        run = [(x, STATION[1] - 0.070, wall), (x, y, wall), (x, y, lane), (block[0], y, lane), (block[0], y, block[2] - 0.045 - 0.006 * k),
+        run = [(x, STATION[1] - 0.160, wall), (x, y, wall), (x, y, lane), (block[0], y, lane), (block[0], y, block[2] - 0.045 - 0.006 * k),
                (block[0], block[1], block[2] - 0.045 - 0.006 * k), tuple(block)]
         m.parts.append(cbin._tube(at(f"{field}_pair"), cable_factory._fillet([np.asarray(q, float) for q in run], 0.012), 0.002, "black_matte_paint",
                                   role="signal-pair", carries=field))
@@ -346,18 +416,63 @@ def cords(document):
         else:
             run = [p, p - (0, 0, 0.13), (p[0], TRAY + 0.02, p[2] - 0.13), (p[0], TRAY + 0.02, OUT - 0.005)]
         m.parts.append(cbin._tube(at(f"{n['identity'].rpartition('/')[2].rpartition('.')[0]}_{n['terminal']}_conduit"), cable_factory._fillet([np.asarray(q, float) for q in run], 0.05), 0.012, "black-nylon", role="mains-cord"))
-    # the strip every machine of the rack is plugged into, and its own cord to the receptacle in the side of the mains box behind the rack
-    body = next(n for n in document["nodes"] if n["identity"].startswith("rack/") and n["identity"].endswith("power-strip.body"))
-    c, h = middle(body), np.asarray(body.get("body_half_extent_m") or body.get("half_extent_m"), float)
-    face, into = box + (-0.05, 0.035, 0.0), np.array((1.0, 0.0, 0.0))
-    m.parts += cbin.nema_receptacle(at("strip_receptacle"), face, -into, amps=15)
-    plug = face - 0.008 * into
-    m.parts += cbin.nema_plug(at("strip_plug"), plug, -into, amps=15)
-    foot = np.array((c[0], c[1] - h[1] - 0.004, c[2]))
-    cord = rack_power._route_cord(at("strip_cord"), foot, plug - 0.064 * into)
-    cord.attributes.update(plug="NEMA-5-15P", amps=15, fed_from=at("strip_receptacle"))
-    m.parts.append(cord)
+    # the two strips the machines of the rack are plugged into, each with its own cord to a receptacle in the mains box behind the rack
+    for name, strip, face, into in (("strip", "power-strip.body", box + (-0.05, 0.035, 0.0), X), ("aux_strip", "aux-strip-0.body", box + (0.0, 0.035, -0.04), Z)):
+        body = next(n for n in document["nodes"] if n["identity"].startswith("rack/") and n["identity"].endswith(strip))
+        c, h = middle(body), np.asarray(body.get("body_half_extent_m") or body.get("half_extent_m"), float)
+        m.parts += cbin.nema_receptacle(at(f"{name}_receptacle"), face, -into, amps=15)
+        plug = face - 0.008 * into
+        m.parts += cbin.nema_plug(at(f"{name}_plug"), plug, -into, amps=15)
+        foot = np.array((c[0], c[1] - h[1] - 0.004, c[2]))
+        cord = rack_power._route_cord(at(f"{name}_cord"), foot, plug - 0.064 * into)
+        cord.attributes.update(plug="NEMA-5-15P", amps=15, fed_from=at(f"{name}_receptacle"))
+        m.parts.append(cord)
     return Placement("cords", _held(m), (0, 0, 0))
+
+
+#: the box behind the rack where the trunk from the service cabinet comes apart into its fibres, and how far out on the floor it comes along
+FAN, LANE = np.array((-0.82, 0.16, OUT + 0.10)), 2.55
+
+
+def _from_cabinet(document):
+    """The fibres from that box to the sockets on the rack whose other end is in the service cabinet."""
+    import connector_bin as cbin
+    from light_table_parts import _machine
+    from room_parts import _box
+
+    m = _machine("holodeck-cabinet-links", "Cabinet links", "A trunk's breakout box, and a fibre from it to each machine that talks with the service cabinet.")
+    sockets = {(n.get("compute_fiber_owner", n["placement"]).rpartition("/")[2], n["compute_fiber_port"]): n for n in document["nodes"] if n.get("compute_fiber_port")}
+    m.parts.append(_box("fan_out", FAN - (0.05, 0.09, 0.03), FAN + (0.05, 0.09, 0.03), "black_anodize", role="fibre-breakout", fibres=len(machines.TO_CABINET)))
+    for k, (writer, reader, _) in enumerate(machines.TO_CABINET):
+        name, _, field = (writer if writer.partition(".")[0] in machines.BY_NAME else reader).partition(".")
+        if name == writer.partition(".")[0]:
+            field = machines.sockets(machines.BY_NAME[name], field)[[c[1] for c in machines.CABLES if c[0] == writer].index(reader)]
+        end = sockets[name, field]
+        at = np.asarray(end["reference_position"], float)
+        plug = cbin.lc_plug(f"cabinet_{k + 1}", at, (0, 0, -1), (0, 1, 0))
+        plug[0].attributes.update(connected_to=end["identity"], direction=[0, 0, -1], service_connector="lc-plug")
+        m.parts += plug
+        back, x, y = at[2] - 0.050 - 0.003 * k, -0.57 - 0.0045 * k, FAN[1] + 0.075 - 0.011 * k
+        m.parts.append(cbin._tube(f"cabinet_fibre_{k + 1}", cable_factory._fillet([np.asarray(q, float) for q in (
+            at - (0, 0, 0.027), (at[0], at[1], back), (x, at[1], back), (x, y, back), (FAN[0] + 0.05, y, back), (FAN[0] + 0.05, y, FAN[2]))], 0.012), 0.0023, "fibre-aqua",
+            role="compute-optical-fiber", carries=f"{writer} > {reader}"))
+    return Placement("cabinet_links", _held(m), (0, 0, 0))
+
+
+def trunk(at):
+    """The trunk itself, over the level's floor: from a gland in the cabinet's side to the box behind the rack that stands at `at`."""
+    import connector_bin as cbin
+    from light_table_parts import _machine
+    from map_service_cabinet import HALF_WIDTH, MAP_POSITION
+
+    gland = np.asarray(MAP_POSITION, float) + (HALF_WIDTH, 0.12, -0.40)
+    fan, lane = np.asarray(at, float) + FAN, at[2] + LANE
+    m = _machine("holodeck-trunk", "Cabinet trunk", "An armoured fibre trunk between the service cabinet and the holodeck's rack.")
+    run = [gland + (0.030, 0, 0), gland + (0.16, 0, 0), gland + (0.16, 0.009 - gland[1], 0), (gland[0] + 0.16, 0.009, lane), (fan[0] - 0.10, 0.009, lane),
+           (fan[0] - 0.10, 0.009, fan[2]), (fan[0] - 0.10, fan[1], fan[2]), (fan[0] - 0.05, fan[1], fan[2])]
+    m.parts = [cbin._lathe("gland", gland, X, [(0.0, 0.020), (0.010, 0.020), (0.012, 0.014), (0.034, 0.012)], "black-nylon", role="cable-gland"),
+               cbin._tube("trunk", cable_factory._fillet([np.asarray(q, float) for q in run], 0.07), 0.008, "black-nylon", role="fibre-trunk", fibres=len(machines.TO_CABINET))]
+    return _held(m)
 
 
 def room():
@@ -371,7 +486,7 @@ def room():
                         Placement("rack", machines.rack_of_units(), RACK_AT),
                         Placement("hydraulics", machines.hydraulic_bay(), bay), Placement("umbilical", avatar_pack.harness(), avatar_pack.POST)]
     document = compose(parts)
-    document = compose([*parts, cords(document)])
+    document = compose([*parts, cords(document), _from_cabinet(document)])
     for n in document["nodes"]:         # nothing that hangs behind the rack may come through the wall
         if n["identity"].startswith("rack/") and "sweep_points_m" in n:
             z = n["reference_position"][2] + min(p[2] for p in n["sweep_points_m"])
@@ -416,9 +531,12 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
     def __init__(self, at, products):
         self.at, self.products = np.asarray(at, float), products
         # who walks outside while the player walks inside: the avatar on the card, and where its eye is at first
-        self.players = [(avatar_card.Card("Player two", body="person", wears="pack"), tuple(self.at + BODY + (0, avatar_card.SEAT_EYE, 0)))]
+        self.players = [(avatar_card.Card("Player two", body="walker", wears="pack"), tuple(self.at + BODY + (0, avatar_card.SEAT_EYE, 0)))]
         self.placements = [Placement(IDENTITY, room(), tuple(at)), Placement(STAND_PLACE, avatar_pack.stand(), tuple(self.at + avatar_pack.STAND)),
-                           Placement(BATTERY_PLACE, avatar_pack.battery(), tuple(self.at + avatar_pack.STOOD_AT), tuple(map(tuple, avatar_pack.STOOD.T)))]
+                           Placement(BATTERY_PLACE, avatar_pack.battery(), tuple(self.at + avatar_pack.STOOD_AT), tuple(map(tuple, avatar_pack.STOOD.T))),
+                           Placement(REMOTE_PLACE, remote(), tuple(self.at + STATION + HOOK * (-1, 1, -1)), yaw(np.pi)),
+                           Placement(laser_pistol.PLACE, laser_pistol.pistol(), tuple(self.at + STATION + ARMS * (-1, 1, -1)), yaw(np.pi))]
+        self.placements.append(Placement("Holodeck trunk", trunk(self.at), (0.0, 0.0, 0.0)))
         self.floor_part, self.cord_part = f"{IDENTITY}/floor/membrane", f"{IDENTITY}/umbilical/cord"
         self.first_seat = (*self.players[0][1], *FACING)
         self.plug = avatar_pack.plug_at(self.at)
@@ -433,25 +551,44 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         first_pose += len(glass)
         # its battery's, as the gear law gives them: the pack, its breaker's handle, its lamps
         self.battery = {name: first_pose + k for k, name in enumerate((avatar_pack.PACK, avatar_pack.HANDLE, *avatar_pack.LIT))}
-        self.body_pose = first_pose + len(self.battery)       # the avatar's own comes next (blank_map_render)
+        self.remote_pose = first_pose + len(self.battery)
+        self.pistol_pose = self.remote_pose + 1
+        self.body_pose = self.pistol_pose + 1       # the avatar's own comes next (blank_map_render)
         return self.body_pose
 
     def items(self):
-        """What of the room's goes in an inventory: the avatar's battery. The avatar has it at first, and its own machine shows it."""
+        """What of the room's goes in an inventory. First the avatar's battery. The avatar has it at first, and its own machine shows it."""
         at = self.at + avatar_pack.STOOD_AT
         yield {"part": f"{BATTERY_PLACE}/{avatar_pack.PACK}.case", "label": "Avatar battery", "pose": self.battery[avatar_pack.PACK],
                "position": (at + (0.0, 0.10, 0.022)).tolist(), "radius": 0.24, "low": (at + (-0.24, -0.28, 0.0)).tolist(), "high": (at + (0.24, 0.29, 0.046)).tolist(),
                "kind": "avatar-battery", "worn_by": self.players[0][0].seat}
+        # and the remote, which hangs on its wall: a hand takes it by the grip
+        at, half = self.at + STATION + HOOK * (-1, 1, -1), REMOTE_SIZE / 2
+        yield {"part": f"{REMOTE_PLACE}/{REMOTE}.case", "label": "Holodeck remote", "pose": self.remote_pose,
+               "position": (at + (0.0, -0.045, -half[2])).tolist(), "radius": 0.042, "low": (at - (half[0], half[1], 2 * half[2])).tolist(), "high": (at + (half[0], half[1], 0.0)).tolist(),
+               "kind": "holodeck-remote"}
+        # and the pistol beside it, by its grip
+        at = self.at + STATION + ARMS * (-1, 1, -1)
+        yield {"part": f"{laser_pistol.PLACE}/{laser_pistol.NAME}.case", "label": "Laser pistol", "pose": self.pistol_pose,
+               "position": (at + (0.113, -0.050, -0.026)).tolist(), "radius": 0.055, "low": (at + (-0.120, -0.106, -0.054)).tolist(), "high": (at + (0.141, 0.099, 0.0)).tolist(),
+               "kind": "laser-pistol"}
 
-    def gear(self, items, seats):
+    def gear(self, items, seats, crowd):
         """What the avatar's machine is told of its battery: `items` and `seats` are where the level's lists have each."""
         worn, off = avatar_pack.as_worn(self.at)
+        if crowd != machines.CROWD:
+            raise ValueError(f"The level's inventory counts {crowd} people, and the remote reads {machines.CROWD}")
+        self.remote_item, self.pistol_item = items[f"{REMOTE_PLACE}/{REMOTE}.case"], items[f"{laser_pistol.PLACE}/{laser_pistol.NAME}.case"]
         self.battery_item, self.wearer = items[next(self.items())["part"]], seats.index(self.players[0][0].seat)
         return avatar_card.Gear(self.battery_item, tuple(self.battery.values()), avatar_card.gear_constants(self.wearer + 1, worn, off), avatar_battery.START)
 
     def pose_of(self, identity):
         if identity.startswith(BATTERY_PLACE + "/"):
             return self.battery.get(identity.rpartition("/")[2], self.battery[avatar_pack.PACK])
+        if identity.startswith(REMOTE_PLACE + "/"):
+            return self.remote_pose
+        if identity.startswith(laser_pistol.PLACE + "/"):
+            return self.pistol_pose
         if not identity.startswith(IDENTITY + "/"):
             return 0
         return self.glass.get(identity.rpartition("/")[2]) or self.poses.get(identity.split("/")[1], 0)
@@ -461,7 +598,7 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         points, normals = membrane()
         yield self.floor_part, points, normals, self.at + (0, PIT, 0), SCREEN
         skin = avatar_cord.drawn(avatar_cord.rest(self.first_seat, *self.plug)[0], self.plug[0])
-        yield self.cord_part, skin[:, :3], skin[:, 3:], self.plug[0], "elastomer"
+        yield self.cord_part, skin[:, :3], skin[:, 3:], self.plug[0], "cable-band-orange"
 
     def screens(self):
         """The one picture the projector sends; the room's parts show its regions."""
@@ -529,11 +666,18 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
         yield from photo.led_records(board[machines.DISPLAYS], digits, lamps)
         yield from (f"map_hidden_pose {self.glass[part]}" for part in machines.GLASS)      # dark until their law says otherwise
 
-    def records(self, folder, graph, drawn, controls):
-        """The level's records of the room, and in the package what they name. `controls` is every face_control line."""
-        import json
+    def knobs(self, graph):
+        """Where each knob of the rack is, and how its pointer stands when it starts: at the nearest of the angles its photograph has."""
+        parts = {n["identity"].rpartition("/")[2]: n for n in graph["nodes"] if n["identity"].startswith(IDENTITY + "/")}
+        for name, field, value, step in machines.KNOBS:
+            x, y, _ = parts[f"{name}.knob_{field}"]["reference_position"]
+            angle = parts[f"{name}.pointer_{field}"]["pointer_angle_deg"]
+            yield x, y, np.radians(45 * round(angle / 45) - angle), value, step
 
-        import pcb
+    def records(self, folder, graph, drawn, controls, boxes):
+        """The level's records of the room, and in the package what they name. `controls` is every face_control line, `boxes` what else
+        stops a walker: low and high corners."""
+        import json
 
         q = json.dumps
         chips = folder / "chips"
@@ -543,32 +687,29 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
                              ("screens.frag", "robofluid_holodeck.frag")):
             shutil.copyfile(shaders / source, chips / name)
         receipts = {law: chip_products.install(self.products, folder, law) for law in laws.LAWS}
-        site = machines.Site(glass=tuple(self.glass[part] for part in machines.GLASS), origin=tuple(self.at + (0, PIT, 0)), stands=tuple(self.at), double=self.players[0][0].body, door_poses=tuple(self.poses[b] for b in BODIES),
-                             level=machines.level_rom([n for n in graph["nodes"] if not n["identity"].startswith((BODY_PLACE + "/", BATTERY_PLACE + "/"))]), membrane=(drawn[self.floor_part], len(membrane()[0])),
+        site = machines.Site(glass=tuple(self.glass[part] for part in (*machines.GLASS, *machines.POINTERS)), knobs=tuple(self.knobs(graph)), origin=tuple(self.at + (0, PIT, 0)), stands=tuple(self.at), double=self.players[0][0].body, door_poses=tuple(self.poses[b] for b in BODIES),
+                             level=machines.level_rom([n for n in graph["nodes"] if not n["identity"].startswith((BODY_PLACE + "/", BATTERY_PLACE + "/", REMOTE_PLACE + "/", laser_pistol.PLACE + "/"))]),
+                             names=tuple(avatar_card.bays(graph)),
+                             remote=(("crowd", machines.CROWD), ("item", self.remote_item + 1), ("room", (*(self.at + (-HALF, PIT, -HALF)), *(self.at + (HALF, TOP, HALF))))), pistol=(("crowd", machines.CROWD), ("item", self.pistol_item + 1)),
+                             level_tiles=machines.level_ground([*boxes, *((self.at + low, self.at + high) for _, low, high in self.solids())]),
+                             membrane=(drawn[self.floor_part], len(membrane()[0])),
                              seat=self.first_seat, plug=self.plug, jacket=(drawn[self.cord_part], avatar_cord.VERTICES),
-                             cord_boxes=tuple((self.at + low, self.at + high) for name, low, high in SOLID if name in CORD_ROUND), pictures=tuple(self.pictures()), picture_size=PICTURE)
+                             cord_boxes=((self.at + (-OUT, 0, -OUT), self.at + (OUT, TOP + WALL, OUT), self.at[1] + PIT),       # the room itself, and its floor
+                                         *((self.at + low, self.at + high) for name, low, high in SOLID if name in CORD_ROUND)), pictures=tuple(self.pictures()), picture_size=PICTURE)
         if idle := machines.unrun([n | {"identity": n["identity"].removeprefix(IDENTITY + "/")} for n in graph["nodes"]
-                                   if n.get("pcb_machine") and n["identity"].startswith((IDENTITY + "/", BODY_PLACE + "/"))]):
+                                   if n.get("pcb_machine") and n["identity"].startswith((IDENTITY + "/", BODY_PLACE + "/", REMOTE_PLACE + "/", laser_pistol.PLACE + "/"))]):
             raise ValueError("The room has chips that nothing runs: " + "; ".join(idle))
+        if wrong := machines.cable_sizes():
+            raise ValueError("Cables with ends of different sizes: " + "; ".join(wrong))
         owners = {n["pcb_machine"]["name"]: n["identity"].rpartition("/")[0] for n in graph["nodes"] if n.get("pcb_machine")}
         board = {unit.name: unit.name.replace("holodeck-", "Holodeck ").replace("-", " ") for unit in machines.UNITS}
-        board[machines.PACK] = "Avatar pack"
+        board[machines.PACK], board[machines.REMOTE], board[machines.PISTOL] = "Avatar pack", "Holodeck handset", "Pistol circuit"
         owners[machines.SCREENS], board[machines.SCREENS] = f"{IDENTITY}/panel_px", "Holodeck panels"
         owners[machines.DISPLAYS], board[machines.DISPLAYS] = owners[machines.SUPERVISOR], "Holodeck displays"
-        for unit in (*machines.UNITS, machines.PACKED, machines.WALLS, machines.FACES):
-            for chip in () if unit.passive else machines.circuit(unit).chips().values():
-                if chip.kind == "python":        # its program goes with the level, and runs from there
-                    module = chip.source.partition(":")[0] + ".py"
-                    shutil.copyfile(Path(__file__).resolve().with_name(module), chips / module)
-                    (chips / f"chip.{unit.name}.{chip.name}.pyrow").write_text(pcb.python_row_descriptor(chip, unit.name, str(chips / module)))
-            yield f"map_chip_machine {q(owners[unit.name])} {q(board[unit.name])} {q(machines.program_file(unit, site, receipts, folder))}"
-            if not unit.passive:
-                yield f'timing_crystal {q(board[unit.name])} "Y1" "{machines.CRYSTAL_HZ // 1_000_000} MHz"'
-        yield "map_rack_strip " + " ".join(q(word) for word in ("Holodeck rack strip", *(board[unit.name] for unit in machines.UNITS)))
-        for writer, reader, kind in (*machines.CABLES, *machines.FACE_CABLES):
-            ends = [(board.get(m, m), port) for m, _, port in (writer.partition("."), reader.partition("."))]
-            yield "map_chip_cable " + " ".join(q(word) for end in ends for word in end) + f" {kind}"
-
+        if same := {p.name for p in self.placements} & set(board.values()):       # the builder would take the table for the body
+            raise ValueError(f"A machine's table and its body need names of their own: {sorted(same)}")
+        yield from machines.unit_records((*machines.UNITS, machines.PACKED, machines.HANDSET, machines.SIDEARM, machines.WALLS, machines.FACES), owners, board, site, receipts, folder,
+                                         [("Holodeck rack strip" + " 2" * k, loads) for k, loads in enumerate(machines.STRIPS)], (*machines.CABLES, *machines.FACE_CABLES))
         yield from self.rack_photograph(graph, owners, board)
         # what a press does: a button is pressed for one turn of its board
         presses = {}
@@ -578,8 +719,14 @@ class level:            # noqa: N801  blank_map.py calls it by this name in what
                     presses[f"{owners[unit.name]}/{unit.name}.{c.field}"] = None
                 elif isinstance(c, machines.Button):
                     presses[f"{owners[unit.name]}/{unit.name}.button_{c.field}"] = (unit.name, c.field, 3, 1.0, 0.0, 0.0)
-        for field in BUTTONS:
-            presses[f"{IDENTITY}/station/holodeck-station.button_{field}"] = (machines.SUPERVISOR, STATION_FIELDS[field], 3, 1.0, 0.0, 0.0)
+        presses[f"{IDENTITY}/station/holodeck-station.button_door_press"] = (machines.SUPERVISOR, "station_door", 3, 1.0, 0.0, 0.0)
+        presses[f"{REMOTE_PLACE}/{REMOTE}.button_interior_press"] = (machines.REMOTE, "interior_press", 3, 1.0, 0.0, 0.0)
+        pad = f"{IDENTITY}/station/holodeck-station.button_put_back"
+        presses[pad] = None
+        yield f"map_item_release {q(pad)} {self.remote_item} -1"          # it takes the remote from whoever presses it there
+        rest = f"{IDENTITY}/station/holodeck-station.button_put_pistol"
+        presses[rest] = None
+        yield f"map_item_release {q(rest)} {self.pistol_item} -1"
         presses[f"{BODY_PLACE}/resident-avatar.{avatar_pack.COLLAR}"] = (machines.PACK, "socket_press", 3, 1.0, 0.0, 0.0)
         presses[f"{BATTERY_PLACE}/{avatar_pack.BREAKER}"] = (machines.PACK, "breaker_press", 3, 1.0, 0.0, 0.0)
         latch = f"{BATTERY_PLACE}/{avatar_pack.LATCH}"

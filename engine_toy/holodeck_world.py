@@ -17,7 +17,7 @@ STEP = 0.90
 SHARP = 0.02
 CEILING = 4.6
 BOX = (9.0, 0.16, 0.0)                      # where the room itself stands in the place it shows; the ground is level round it
-SHINES = 4                                  # the tag of what gives light
+SHAFT_LIT = 0.25                            # the tag of what the shaft's glow falls on; 1 is what gives light
 X0, X1, Z0, Z1 = -3.8, 12.6, -4.6, 4.6      # the hall's inner faces
 SHAFT = (1.2, 4.2, 0.55, 2.35)
 SHAFT_BOTTOM = -3.6
@@ -95,11 +95,11 @@ def _quad(a, b, c, d, colour, shines=False):
     p = np.array([a, b, c, a, c, d], float)
     n = np.cross(p[1] - p[0], p[2] - p[0])
     n /= np.linalg.norm(n)
-    return [(*v, *n, *colour, float(shines)) for v in p]
+    return [(*v, *n, *colour, 1.0 if shines else SHAFT_LIT) for v in p]
 
 
 def triangles():
-    """The place as the projector draws it: ten numbers a vertex (place, normal, colour, 1 where it shines)."""
+    """The place as the projector draws it: ten numbers a vertex (place, normal, colour, its tag)."""
     out = []
     xs, zs = (np.unique(np.concatenate([np.linspace(a, b, n), [e for e in _edges(k) if a < e < b]]))
               for k, (a, b, n) in enumerate(((X0, X1, 66), (Z0, Z1, 38))))
