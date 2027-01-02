@@ -248,12 +248,55 @@ write its own. It declares its rack to that one, with these records:
 `rack_photo_regions.py` writes the last two for knobs, LCDs, LED digits and lamps. `holodeck_room.rack_photograph` is the example.
 A knob turns without end. The law it feeds keeps to what its machine can do.
 
-The first start of a newly laid level takes the photographs: one of the whole face and one for each look of each moving piece.
-The holodeck's rack has 380, which take about 17 minutes, and the window's pictures come slowly until they are done. They are
-kept in the level's `photos` folder and used at every later start, until the level is exported again. Take them before you
-hand the level over: start its host and wait for `photos/<rack>.front.png`. The camera works between the game's own pictures,
-and the game draws none while nothing moves, so somebody must be walking about meanwhile. They must keep away from the rack:
-it is a real camera, and whoever stands in front of it is in the picture. Look at the photograph before you call it done.
+### Taking and checking the V photographs
+
+The rack face camera sends orders to the Phong raster on the graph's own turns. The render mixer normally waits for five
+seconds of stillness before doing rack work. Leave the view still until the photographs finish. A level may set a different
+delay with `map_render_job`. The album writes a base PNG and a folder of keyed crops for each moving face under `photos`.
+On a restart the face camera skips the prints already present for that revision. A base file alone does not mean the
+pointers have finished. Close and reopen V to pick up crops that arrived while the view was open.
+
+The House uses its declared rack elevations and the same shelf, board fields and photographed pointers as the wired
+Holodeck. The A/V head sends signed photo commands separately from normal keyboard and wheel input. The product set
+lights a fitted rack when it fits in the Studio. The camera borrows the stands during exposure and preserves the original
+working coordinates in the PNG. Faces without a suitable set are photographed in place. Independent pointers can share
+an exposure when their crop boxes do not overlap and they do not move the same poses. Meter the full rack for each
+group. Metering only the combined knob area changes automatic white and leaves a rectangle around each control.
+The face camera cuts sensor pixels after metering. The album stores one crop per position and the view chooses the
+crop from the board's returned key.
+
+Set `NODUS_WORK_PHOTO_MIB` in the builder's environment before laying a level to budget the V album. The default is 256 MiB.
+The builder estimates the unscaled PNG cost of the bases and every individual crop, then reduces both dimensions together
+if needed. It rechecks the rounded crop boxes and reports the final estimate and shutter count in the lay log. It refuses
+a budget that cannot hold the records. The budget covers one revision of the V PNGs. Product shots, earlier folders,
+render memory and traversal recordings are separate.
+
+For a check, open V in reach of the face, point at a knob and drag it up and then down. Six pixels give one detent.
+The wheel zooms the photograph. With `NODUS_HOUSE_PHOTO_TRACE=1` on the host and native device, compare
+`[V control]` with `[V board]` and `[V return]`. Confirm that the field, pointer key and displayed pixels return.
+Check the embedded `control-map`, the matching `pose-revision` folder and the actual pictures before handover.
+Closing the photo consumes V until key-up, so the camera finder must stay in its previous state.
+
+With a saved device's work-view settings, run `sheet_motion_controls_test --album <scene> <saved-view> <photos>`.
+The three arguments are the exported property text, the serialized HWKV row settings from that device and its
+photo directory. This check drags both ways and replays the recorded positions through the shelf and view. It
+compares adjacent images at the fitted display size. The live board and return-wire check remains separate.
+
+## Using a monitor on a native device peer
+
+Aim at the glass within reach and press **F**. The foreground window shows the same pixels the monitor receives.
+The keyboard, mouse and wheel go to that terminal. **Escape** belongs to the application. **Ctrl+Q** leaves the
+terminal and releases the pointer. Click to take the pointer again. Losing window focus or the terminal link
+also releases it. **F11** toggles the full picture. **Tab** and **Enter** choose and activate a window control.
+
+On the photo desk, use the arrow keys or wheel to change machines. Click a listed face to select it. The
+command bar uses the installed desk buttons, including SHOOT. To operate the physical knobs and buttons on a
+rack, leave the terminal and use **V**. The rack photographs still come from the face camera and its album.
+
+The property compiler lowers each monitor's AbstractUI layout to `map_terminal` and `terminal_widget` records.
+The lay matches a panel by its glass identity. A focused monitor without video shows “Waiting for video”.
+The photo desk consumes its terminal input directly. Other displays expose the latest device sample on
+`house.terminal_input/<glass>` for a program to consume. A monitor alone does not install that program.
 
 ## Faults found by playing it
 

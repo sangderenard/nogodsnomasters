@@ -661,9 +661,11 @@ def light_machine():
                            "black_matte_paint", role="optical-chamber"))
     mesh.parts.append(_box(f"{name}.drive", (-.141,y-.075,.201), (.010,y-.050,.275),
                            "aluminium", role="drive-sled", drive={"bay":0, "holds":"chamber-mesh"}))
+    rate_step, = (step for key, *_, step in light_controls.CONTROLS if key == "rate")
     parts, lines = lab.knob(name, "rate", .147, y+.014, face+.009,
                             {"setting":"rate", "control_label":"Sweep rate",
-                             "control_role":"knob", "control_step":.15})
+                             "control_role":"knob", "control_step":rate_step,
+                             "control_pointer":f"{name}.pointer_rate"})
     rate = parts[0]
     mesh.parts.extend(parts)
     mesh.lines.extend(lines)

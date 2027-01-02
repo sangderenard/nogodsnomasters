@@ -1890,6 +1890,9 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
     orphaned = []
     bindings = placed_panel_controls(graph["nodes"], orphaned=orphaned)
     document["faceplates"] = _face_controls(graph["nodes"], control_meshes, board_controls=bindings)
+    if settings := document.get("photo_settings"):
+        from rack_photo_regions import settings_layers
+        document["work_photo_selectors"] = list(settings_layers(nodes, document["faceplates"], settings["units"]))
     document["projectile_boards"] = [dict(node["projectile_board"], board=node["identity"],
                                            circuit=node["pcb_machine"])
                                      for node in graph["nodes"] if node.get("projectile_board")]
@@ -2007,7 +2010,7 @@ def export_property(destination, *, cable_paths=None, native_physics=False, fabr
         for board, circuit in compute["boards"].items():
             if circuit["name"] == "phong-renderer":
                 owner = board.rpartition("/")[0]
-                document["work_photo_selectors"] = list(selector_layers(
+                document.setdefault("work_photo_selectors", []).extend(selector_layers(
                     nodes, document["faceplates"][owner], board, {"shader", "layers", "lane"}))
         if tv := compute["video_matrix"].get("tv_video"):
             display, = (node for node in graph["nodes"]

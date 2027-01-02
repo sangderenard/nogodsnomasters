@@ -19,31 +19,135 @@ def rotate_pointer(center, angle):
     return (c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0, x - c*x - s*y, y + s*x - c*y, 0, 1)
 
 
-def selector_layers(nodes, face, board, fields):
-    """Photographic keys for the real selector fields a fitted board reports."""
+def pointer_poses(control, at, angle, angles):
+    """Turn the pointer about its shaft in the fitted face's coordinate frame."""
     import numpy as np
 
+    frame = np.eye(4)
+    frame[:3, :3] = np.column_stack((control["right"], control["up"], control["normal"]))
+    frame[:3, 3] = at
+    inverse = np.linalg.inv(frame)
+    poses = []
+    for detent in angles:
+        local = np.asarray(rotate_pointer((0., 0., 0.), detent - angle)).reshape((4, 4), order="F")
+        poses.append((frame @ local @ inverse).ravel(order="F").tolist())
+    return poses
+
+
+def panel_layers(data, existing):
+    """Additional fitted switches and servo positions reported by native compute boards."""
+    rack = data.get("compute_rack") or {}
+    view = data.get("view_rack") or {}
+    reader = data.get("joystick_reader") or {}
+    matrix = rack.get("video_matrix") or {}
+    cell = (data.get("dyno_cell") or {}).get("card") or {}
+    panel = rack.get("light_panel") or {}
+    for owner, face in data["faceplates"].items():
+        for control in face:
+            if not control.get("pointer") or control["id"] in existing:
+                continue
+            link = control.get("board_control") or {}
+            board, field = link.get("placement"), link.get("pin")
+            firmware = link.get("firmware")
+            stops = control.get("control_positions")
+            step = 1
+            if firmware == "dyno_cell_chip:dyno_cell":
+                if not board or board != cell.get("board") or board.rpartition("/")[0] != owner:
+                    continue
+                from dyno_cell_chip import KNOBS, scale_labels
+                knob, = (k for k in KNOBS if k[0] == field)
+                _, _, setting, low, high, step, _ = knob
+                if (control.get("setting") != setting or control.get("control_step") != step or
+                        stops != scale_labels(low, high, step)):
+                    raise ValueError(f"{control['id']}: fitted scale disagrees with the dyno card")
+            elif control.get("machine") == "joystick" and control.get("action") == "pad_select" and reader.get("board", "").rpartition("/")[0] == owner:
+                board, field = reader["board"], "select"
+            elif firmware == "nodus.studio.geometry.filter" and board == view.get("geometry-filter") and field == "mesh_detail":
+                board = view["camera"]  # the camera owns the detail selector
+            elif firmware == "nodus.studio.geometry.camera" and board == view.get("camera"):
+                pass
+            elif firmware == "nodus.studio.video.matrix" and board == matrix.get("board"):
+                board += "/Video matrix board"
+            elif firmware == "nodus.studio.vcr" and board == (matrix.get("vcr_video") or {}).get("board"):
+                board += "/Capture"
+            elif board not in rack.get("boards", {}) or firmware not in {
+                    "nodus.studio.phong.panel", "nodus.studio.hdr", "nodus.studio.light", "nodus.studio.light.panel"}:
+                continue
+            if firmware == "nodus.studio.light" and field == "rate":
+                # The incoming DB-25 demand and the chamber's accepted setting can differ.
+                source = panel.get("from", "").rpartition("/")[0]
+                pins = panel.get("pins") or {}
+                feed = [c.get("board_control") or {} for c in data["faceplates"].get(source, ())]
+                if (panel.get("to", "").rpartition("/")[0] != owner or
+                        not any(p.get("firmware") == "nodus.studio.light.panel" and p.get("pin") == field
+                                and p.get("placement") in rack["boards"] for p in feed) or
+                        not any(k[0] == field and pins.get(str(i), pins.get(i)) == field
+                                for i, k in enumerate(panel.get("controls", ()), 1))):
+                    continue
+                kind = "position"
+                first, last = -180., 180.
+            elif stops:
+                kind = "position" if firmware == "dyno_cell_chip:dyno_cell" else "switch"
+                first, last = 0., 360. * (len(stops) - 1) / len(stops)
+            elif firmware in {"nodus.studio.phong.panel", "nodus.studio.light.panel", "nodus.studio.hdr"}:
+                kind = "position"
+                first, last = -180., 180.
+            else:
+                continue
+            angles = control_angles({"min_deg": first, "max_deg": last, "positions": stops}, 9)
+            at = control["center"]
+            radius = max(control["half"]) + .002
+            yield {"layer": control["id"], "pointer": control["pointer"], "board": board,
+                   "field": field, "kind": kind, "step": step, "initial": 0,
+                   "center": at, "half": [radius, radius],
+                   "poses": pointer_poses(control, at, control["pointer_angle_deg"], angles)}
+
+
+def selector_layers(nodes, face, board, fields, *, routes=None):
+    """Photographic keys for the real selector fields a fitted board reports."""
     for control in face:
         field = control.get("action")
         if field not in fields or not (pointer := control.get("pointer")):
             continue
         knob = nodes[control["id"]]
         angle = nodes[pointer]["pointer_angle_deg"]
+        if routes is not None and control["id"] not in routes:
+            continue
+        route = routes[control["id"]] if routes is not None else None
+        kind = route["kind"] if route else "switch"
+        step = route["step"] if route else 1
         sweep = knob.get("control_sweep_deg", 360.)
-        angles = control_angles({"min_deg": -sweep / 2, "max_deg": sweep / 2,
-                                 "positions": knob["control_positions"]}, None)
+        positions = knob.get("control_positions")
+        if kind == "switch" and not positions:
+            raise ValueError(f"{control['id']}: selector has no positions")
+        if route and kind == "switch" and len(positions) != step:
+            raise ValueError(f"{control['id']}: selector stops disagree with its board")
+        if positions and sweep == 360.:
+            # A cyclic selector has N distinct stops, not two copies of the seam.
+            first = angle - knob.get("control_value", 0) * sweep / len(positions)
+            last = first + sweep * (len(positions) - 1) / len(positions)
+        else:
+            first, last = -sweep / 2, sweep / 2
+        angles = control_angles({"min_deg": first, "max_deg": last, "positions": positions}, 9)
+        initial = min(range(len(angles)), key=lambda k: abs(angles[k] - angle))
         at = knob["reference_position"]
-        frame = np.eye(4)
-        frame[:3, :3] = np.column_stack((control["right"], control["up"], control["normal"]))
-        frame[:3, 3] = at
-        inverse = np.linalg.inv(frame)
-        poses = []
-        for detent in angles:
-            local = np.asarray(rotate_pointer((0., 0., 0.), detent - angle)).reshape((4, 4), order="F")
-            poses.append((frame @ local @ inverse).ravel(order="F").tolist())
+        poses = pointer_poses(control, at, angle, angles)
         radius = max(knob["body_half_extent_m"][:2]) + .002
         yield {"layer": control["id"], "pointer": pointer, "board": board, "field": field,
+               "kind": kind, "step": 1 if kind == "switch" else step, "initial": initial,
                "center": at, "half": [radius, radius], "poses": poses}
+
+
+def settings_layers(nodes, faces, units):
+    """Use the fitted control engine's own knob identities, detents and boards."""
+    for unit in units:
+        routes = {r["identity"]: r for r in unit["knobs"]}
+        owner = unit["board"].rpartition("/")[0]
+        fields = {r["field"] for r in routes.values()}
+        layers = list(selector_layers(nodes, faces[owner], unit["board"], fields, routes=routes))
+        if {layer["layer"]: layer["field"] for layer in layers} != {k: v["field"] for k, v in routes.items()}:
+            raise ValueError(f"{owner}: missing or mismatched control pointer")
+        yield from layers
 
 
 def records(graph, routes, bench, bench_table, owners, next_pose):
