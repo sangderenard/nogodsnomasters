@@ -11,7 +11,8 @@ from drone_survey_head import seated,package,IN_SOCKET
 from drone_thruster_pack import _turn
 from drone_telemetry_sources import jacket
 from drone_telemetry_rack import (CANISTER_SETBACK_M, CARTRIDGE_DATUM_M,
-                                  focus_rack, head_coupling, sampler_neck)
+                                  cap_spindle, focus_rack, front_roll, head_coupling,
+                                  sampler_neck, source_roll)
 from light_table_fold_joint import frames,part,light_shield
 from light_table_scene import Placement,compose,_placed
 from vehicle_mesh import _node_solid_geometry
@@ -19,7 +20,10 @@ from vehicle_mesh import _node_solid_geometry
 parser = argparse.ArgumentParser()
 parser.add_argument('studio', type=Path, help='Published raised-ring Studio evidence root')
 parser.add_argument('--empty-neck', action='store_true', help='Leave the sampler and collector on the bench')
+parser.add_argument('--max-bounces', type=int, default=96, help='Native transport bounce limit')
 args = parser.parse_args()
+if not 1 <= args.max_bounces <= 200:
+    parser.error('--max-bounces must be between 1 and 200')
 root = args.studio
 dock=root/'dock-survey'
 pub=dock/'spin/share'
@@ -101,6 +105,8 @@ with np.load(pub/'geometry/forward.npz') as data:
     index=data['body']
     box_index=next(i for i,row in enumerate(meta_rows) if row['role']=="mirror-block")
     box_back_z=float(xyz[index==box_index,:,2].min())+height_shift[2]
+    front_index=next(i for i,row in enumerate(meta_rows) if row['role']=="index-carrier")
+    front_station = float(xyz[index==front_index,:,2].max())+height_shift[2]
     for i,row in enumerate(meta_rows):
         ident = row["id"]
         role = row["role"]
@@ -141,11 +147,18 @@ make(sampler_neck().build_graph()['nodes'],R,pivot,'cartridge-seat')
 make(focus_rack(box_back_z-rail_base[2], .018).build_graph()['nodes'],np.eye(3),rail_base,'focus-rack')
 make(head_coupling(box_back_z-coupling_back[2]).build_graph()['nodes'],np.eye(3),coupling_back,'head-coupling')
 canister_at = pivot+R@np.array([0.,0.,-.036-CANISTER_SETBACK_M])
-make(jacket().build_graph()['nodes'],R,canister_at,'cowl')
+case = jacket().build_graph()['nodes']
+lid = next(n for n in case if n['identity']=='jacket.screw-lid')
+cap_station = max(z for z, _ in lid['lathe_profile_m'])+.002
+front_at = np.array([0.,height_shift[1],front_station])
+make(case,R,canister_at,'cowl')
+make(source_roll().build_graph()['nodes'],R,pivot,'source-roll')
+make(cap_spindle(cap_station).build_graph()['nodes'],R,canister_at,'cap-spindle')
+make(front_roll().build_graph()['nodes'],np.eye(3),front_at,'front-roll')
 make([n for n in donor['nodes'] if n['identity'].startswith('telemetry-source-')],
      R,canister_at-R@datum,'bank',True)
 assert len(emitters)==5
-settings=dict(transport='fixed:8',max_bounces=12,camera_visible=False,
+settings=dict(transport='fixed:8',max_bounces=args.max_bounces,camera_visible=False,
  camera=dict(eye_m=[0.,.6,0.],target_m=[0.,0.,0.]),triangle_budget=offset+32,
  beam_bands=dict(broadband_lanes=0),emitter_sampling=dict(version=1,seed=42,ray_budget=800,refresh_each_sweep=False),
  fixtures=dict(vertices=np.concatenate(vertices).ravel().tolist(),material_ids=np.concatenate(labels).tolist(),
@@ -153,13 +166,16 @@ settings=dict(transport='fixed:8',max_bounces=12,camera_visible=False,
  emitter_profiles=dict(version=1,records=emitters),optics_receiver_candidates=candidates,optical_elements=[]))
 arrays=dict(vertices=np.zeros((0,3,3),np.float32),material_ids=np.zeros(0,np.int32),pbr=np.zeros((0,16),np.float32))
 suffix = '-empty' if args.empty_neck else ''
-folder=disk/('telemetry-fold-removable-rack'+suffix+'.lightbake')
-notes=dict(source='telemetry-fold',parts=parts,origin_m=[0.,0.,0.],sampler_installed=not args.empty_neck,
+folder=disk/(f'telemetry-fold-roll-drive{suffix}-b{args.max_bounces}.lightbake')
+notes=dict(source='telemetry-fold',parts=parts,origin_m=[0.,0.,0.],sampler_installed=not args.empty_neck,max_bounces=args.max_bounces,
  inputs='Telemetry packaging preview. The switchable neck holds the saved sampler and collector. Optical delivery, cooling and mechanical clearance are unqualified.',
  prescriptions=prescriptions_out,mesh_rounding=welds,publication_mesh_sha256=hashlib.file_digest((pub/'geometry/forward.npz').open('rb'),'sha256').hexdigest())
 print('Bake',offset,len(volumes),'lenses',len(prescriptions_out),'sources',len(emitters),flush=True)
 bake=LightBake.create(folder,arrays,settings,notes=notes)
-(disk/'telemetry-fold.json').write_text(json.dumps({'bake':folder.name}),encoding='utf-8')
+manifest = disk/'telemetry-fold.json'
+staged = manifest.with_suffix('.json.next')
+staged.write_text(json.dumps({'bake':folder.name}),encoding='utf-8')
+staged.replace(manifest)
 (pub/('Telemetry-fold-rack-lens-inventory'+suffix+'.json')).write_text(json.dumps({'origin_world_m':centroid.tolist(),
   'world_to_diagram':project_frame.T.tolist(),'lenses':prescriptions_out},indent=2),encoding='utf-8')
 print(folder,bake.meta['sources'],flush=True)

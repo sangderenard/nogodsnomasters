@@ -41,6 +41,14 @@ The Light Table graph for the new mounts lives in `drone_telemetry_rack.py`. The
 
 Run `examples/build_telemetry_fold_rack.py` with the Studio evidence root above to build the local tuner fixture. Pass `--empty-neck` to publish the same layout with the sampler and collector removed. Both builds preserve the saved drone and previous bakes. All existing prescription shapes are reused. Verify ray delivery, cassette clearance, and loaded motion before considering the assembly fit for the drone.
 
+## Three roll drives and the deeper diagram fixture
+
+The roll packaging preview adds a dry motor and two bearing seats beside the canister neck, an open-bore upper spindle bearing around the coolant feed, a driven collar behind the mirror box, and a separate peripheral front-element drive. The coolant jacket and side return are on the fixed side of the top bearing. The three electrical terminal pairs are distinct. These parts use the stock Machine Sim rotary actuator model with direct drive selected for the annular prototype. Rotor balance, coolant sealing, the supported assembly loads and full-travel mesh clearance are open.
+
+`examples/check_telemetry_roll_windings.py` ran the PCB winding circuit and stock rotary joint integration with 50 mA, 35 mA and −15 mA for 20 ms. The modeled unloaded shafts moved +0.0285°, +0.0200° and −0.0086°. This is a component test. The folded tuner still traces a baked pose and has no clocked moving-fixture connection to these motor states. The head-mode dropdown and sensor card use the existing powered optics bench, accessible from the folded tuner panel. Those modes act on that bench fixture.
+
+The new fixture requests 96 bounces by default. The [native tuner frame](examples/telemetry-fold-roll-drive/tuner-front-cutaway-b96.jpg) was captured live with that limit. This uses the local change in Spectral Analyzer's `camera_designer/studio_t5_scene.py` that brings the preview validator up to the 200-bounce bound used by the native sensor path. The 12-bounce archive remains available. Use `--max-bounces` on the fixture builder for an explicit limit. Beam placement is still diagnostic and is independent of the unloaded motor test.
+
 ## Designs with evidence and prototypes that need work
 
 | Work | Evidence and status | Next verification |

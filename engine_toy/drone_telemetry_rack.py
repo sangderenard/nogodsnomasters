@@ -1,16 +1,82 @@
 """Mechanical packaging parts for the folded telemetry head."""
+from dataclasses import replace
+
 import numpy as np
 
 from connector_bin import _box, _lathe
 from light_table_parts import _contact, _machine, _port
-from optical_bench_parts import _slide, _turn
-from scatter_cluster import Y, Z
+from drone_thruster_pack import _motor
+from optical_bench_parts import _slide
+from scatter_cluster import X, Y, Z
 
 
 CANISTER_SETBACK_M = .024
 FOLD_INLET_M = -.078
 CARTRIDGE_DATUM_M = -.084
 FOCUS_TRAVEL_M = .012
+
+
+def _ring(name, left, right, inner, outer, material, role):
+    profile = [(left,inner),(left,outer),(right,outer),(right,inner),(left,inner)]
+    return _lathe(name,(0.,0.,0.),Z,profile,material,role=role,segments=96)
+
+
+def _drive(m, name, stator, rotor, station, terminal_radius):
+    motor = _motor(name)
+    stator.actuator = replace(motor,gear_ratio=1.,gear_efficiency=1.)
+    stator.attributes["drives_joint"] = rotor.identity
+    rotor.attributes["joint"] = dict(type="continuous",axis=list(Z),limit_deg=[0.,360.],
+                                     continuous_rotation=True,action=name)
+    for sign, terminal in ((1.,"drive-plus"),(-1.,"drive-return")):
+        _port(stator,terminal,"electrical-contact",
+              station*Z+terminal_radius*X+sign*.0015*Y,X,.0008,mating=False,role=terminal)
+    bearing = _contact(name+".bearing",stator.identity,rotor.identity)
+    bearing.constraint = "revolute"
+    bearing.attributes.update(axis=list(Z),continuous_rotation=True)
+    m.lines.append(bearing)
+
+
+def source_roll():
+    """Drive the top cartridge around the stationary inlet and coolant jacket."""
+    m = _machine("telemetry-source-roll","Canister roll drive","Fixed wet jacket, dry rotor")
+    # The motor and its two race seats surround the neck. Keep the bore open.
+    z = FOLD_INLET_M-CANISTER_SETBACK_M-.0015
+    fixed = _ring("canister.stator",z-.012,z,.023,.027,"black_anodize","servo-motor")
+    turning = _ring("canister.rotor",z-.012,z,.019,.022,"aluminium","source-roll-rotor")
+    m.parts.extend((fixed,turning))
+    _drive(m,"source-roll",fixed,turning,z-.006,.027)
+    for label,left in (("upper",z-.011),("lower",z-.003)):
+        race = _ring("canister.race."+label,left,left+.002,.022,.023,"stainless-steel","roll-bearing")
+        m.parts.append(race)
+        m.lines.append(_contact(race.identity+".seat",fixed.identity,race.identity))
+    return m
+
+
+def cap_spindle(cap_station):
+    """Upper concentric support with room for the stationary supply sleeve."""
+    m = _machine("telemetry-cap-spindle","Open-bore cap bearing","Upper source shaft support")
+    seat = _ring("cap.bearing",cap_station,cap_station+.004,.0034,.0075,
+                 "stainless-steel","roll-bearing")
+    spindle = _ring("cap.spindle",cap_station,cap_station+.007,.0034,.0053,
+                    "aluminium","source-roll-spindle")
+    bearing = _contact("cap.spindle-bearing",seat.identity,spindle.identity)
+    bearing.constraint = "revolute"
+    bearing.attributes.update(axis=list(Z),continuous_rotation=True)
+    m.parts.extend((seat,spindle))
+    m.lines.append(bearing)
+    return m
+
+
+def front_roll():
+    """Peripheral drive supporting the original independently indexed cassette."""
+    m = _machine("telemetry-front-roll","Front element roll drive","Open centre")
+    fixed = _ring("front.stator",-.006,0.,.0225,.025,"black_anodize","servo-motor")
+    turning = _ring("front.rotor",-.006,0.,.0209,.02125,"aluminium","front-roll-rotor")
+    race = _ring("front.race",-.005,-.002,.02125,.0225,"stainless-steel","roll-bearing")
+    m.parts.extend((fixed,turning,race))
+    _drive(m,"front-roll",fixed,turning,-.003,.025)
+    m.lines.append(_contact(race.identity+".seat",fixed.identity,race.identity))
+    return m
 
 
 def sampler_neck():
@@ -67,11 +133,16 @@ def head_coupling(length):
                       material,role="mirror-box-coupling",segments=80)
     body = ring("coupling.body",0.,shoulder,.014,.020,"aluminium")
     collar = ring("coupling.collar",shoulder,length,.014,.022,"black_anodize")
-    collar.attributes["joint"] = _turn(Z,-180.,180.,"head_coupling_roll")
     _port(collar,"box","structural-mount",length*Z,Z,.020,role="mirror-box-seat")
-    bearing = _contact("coupling.bearing",body.identity,collar.identity)
-    bearing.constraint = "revolute"
-    bearing.attributes.update(axis=list(Z),pivot_m=[0.,0.,shoulder])
-    m.parts.extend((body,collar))
-    m.lines.append(bearing)
+    sleeve = ring("coupling.stator",shoulder,length,.0225,.026,"black_anodize")
+    sleeve.part_role = "servo-motor"
+    for i, left in enumerate((shoulder, length-(length-shoulder)/4)):
+        race = ring(f"coupling.race-{i}",left,left+(length-shoulder)/4,
+                    .022,.0225,"stainless-steel")
+        race.part_role = "roll-bearing"
+        m.parts.append(race)
+        m.lines.append(_contact(race.identity+".seat",sleeve.identity,race.identity))
+    m.parts.extend((body,collar,sleeve))
+    m.lines.append(_contact("coupling.stator-seat",body.identity,sleeve.identity))
+    _drive(m,"head_coupling_roll",sleeve,collar,(shoulder+length)/2,.026)
     return m
