@@ -82,7 +82,7 @@ def test_work_order_prepares_the_fitted_board_and_its_programmer_inputs(tmp_path
 
 
 def test_the_garage_console_declares_all_of_its_board_contacts(tmp_path):
-    from dyno_cell_chip import CONTROLS, export_cell_card
+    from dyno_cell_chip import CONTROLS, KNOBS, export_cell_card
     from dyno_desk import dyno_console
     import pcb
 
@@ -95,6 +95,7 @@ def test_the_garage_console_declares_all_of_its_board_contacts(tmp_path):
     descriptor = (tmp_path / card["descriptor"]).read_text()
     assert card["board"] == board.identity
     for name in CONTROLS:
-        assert f"field {name} uint8 1" in schema
-        assert f'INPUT "{name}" uint8' in descriptor
+        storage = "float64" if name in {k[0] for k in KNOBS} else "uint8"
+        assert f"field {name} {storage} 1" in schema
+        assert f'INPUT "{name}" {storage}' in descriptor
     assert "field readings float64 " in schema

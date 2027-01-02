@@ -68,6 +68,56 @@ def test_finished_boards_keep_distinct_custody_until_pickup():
     assert any(part.attributes.get("fabricator_output") for part in output_bin().parts)
 
 
+def test_blueprint_catalogue_reports_an_incomplete_stack_card(tmp_path):
+    import json
+
+    from blueprint_reference import write_library
+
+    board = {"name": "stack-card", "chips": [], "ring_header": {"address": True, "data": True}}
+    definition = {"name": "legacy-stack-card", "boards": [board]}
+    cards = write_library({"nodes": [{"identity": "rack/legacy/stack-card", "placement": "legacy",
+                                    "reference_position": [0., 0., 0.], "pcb_machine": definition}]}, tmp_path)
+    circuit, = cards[0]["circuits"]
+    assert json.loads((tmp_path / circuit["schema"]).read_text(encoding="utf-8")) == definition
+    assert circuit["boards"][0]["layout_error"] == "PCB declaration missing 'traces'"
+    assert circuit["schematic"] == ""
+    assert [part["document"] for part in json.loads((tmp_path / "paper-catalogue.json").read_text(encoding="utf-8"))] == [
+        "stud-wall-construction.svg"
+    ]
+
+
+def test_lab_vcr_installs_soldered_boards_and_reports_the_unfinished_stack():
+    from numpy import asarray
+
+    from house_compute import lab_vcr
+    from light_table_scene import Placement, compose
+    from office_store import prebuilt_dropin
+    from pcb import placed_panel_controls
+    from studio_property import _face_controls, _panel_role, build_engine_mesh_instances, fabricated_boards, machine_health
+
+    fitted = prebuilt_dropin(lab_vcr())
+    graph = compose([Placement("lab-vcr", fitted, (0., 0., 0.))])
+    nodes = graph["nodes"]
+    by_mesh_name = {"node_" + n["identity"].replace("/", "_").replace(".", "_"): n for n in nodes}
+    control_meshes = {}
+    for mesh in build_engine_mesh_instances(graph):
+        node = by_mesh_name.get(mesh.name)
+        if node and _panel_role(node):
+            control_meshes[node["identity"]] = asarray(mesh.geometry[0]).reshape(-1, 3) @ mesh.frame + mesh.translation
+
+    orphaned = []
+    bindings = placed_panel_controls(nodes, orphaned=orphaned)
+    faces = _face_controls(nodes, control_meshes, board_controls=bindings)
+    health, = machine_health(nodes, faces, bindings, orphaned)
+    assert health["findings"] == [{"part": "stack card", "issue": "Ring: stack card has no circuit declaration"}]
+    assert {binding["pin"] for binding in bindings.values()} == {"codec", "record", "stop"}
+    installed = {n["identity"]: n["identity"] for n in nodes if n.get("render_primitive", True)}
+    records = fabricated_boards(nodes, [health], installed)
+    assert records.keys() == {"lab-vcr/lab-vcr.main", "lab-vcr/lab-vcr.timing"}
+    assert all(len(record["key"]) == 64 and record["soldered"] for record in records.values())
+    assert all(record["inspection_passed"] is False for record in records.values())
+
+
 def test_programmer_target_replays_keep_blank_ic_custody():
     rack = FabBus()
     programmer = rack.programmer

@@ -102,7 +102,7 @@ def photo_rack():
     rows += [[("photo_power", photo_power())], [("photo_sync", photo_sync())]]
     rows.append([("dimmer", dimmer_pack(levels=[.5, .5, .5, 0.], modes=[1, 1, 1, 0]))])
     return crt_bench.racked_bench(IDENTITY, "Photo rack", "The photo's settings, the studio lamps' sync and power, and the cameras' CCU and router.", UNITS, rows, [],
-                                  rack_style="open", keep_order=True, mau=False, binder=False, remote_wall=True)
+                                  rack_style="open", keep_order=True, mau=False, remote_wall=True)
 
 
 def placement():

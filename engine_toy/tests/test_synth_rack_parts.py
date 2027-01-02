@@ -126,7 +126,22 @@ def test_triple_oscillator_fits_a_real_2u():
     v = np.asarray(entry["triangles"]["vertices_m"]).reshape(-1, 3)
     owner = np.repeat(entry["triangles"]["body"], 3)
     names = [entry["bodies"][i]["identity"] for i in range(len(entry["bodies"]))]
-    own = np.array([("front_panel" in names[i]) or ("rack_screw" in names[i]) for i in owner])
+    # The clip-on face transfers the two rack mounts to separate steel plates.
+    # Each plate must reach its rail. Its return flange and screws still have
+    # to pass through the rail opening with the rest of the case.
+    from synth_panel import EAR_T
+
+    plates = [n["identity"] for n in entry["graph"]["nodes"] if n.get("part_role") == "rack-ear"
+              and any(port["identity"].endswith(".rack_ear") for port in n.get("ports", ()))]
+    assert len(plates) == 2
+    for sign, name in zip((-1, 1), sorted(plates), strict=True):
+        vertices = v[owner == names.index(name)]
+        radial = sign * vertices[:, 0]
+        assert 0 < radial.min() < lab.RACK_OPENING / 2 < lab.RACK_HOLE_SPAN / 2 < radial.max()
+        assert radial.max() == lab.RACK_PANEL_WIDTH / 2
+        assert y0 <= vertices[:, 1].min() and vertices[:, 1].max() <= y1
+        assert vertices[:, 2].min() == face - EAR_T and vertices[:, 2].max() == face
+    own = np.array([("front_panel" in names[i]) or ("rack_screw" in names[i]) or names[i] in plates for i in owner])
     ahead = v[(v[:, 2] > face + 1e-4) & ~own]
     behind = v[(v[:, 2] < face - 1e-4) & ~own]
     assert y0 < ahead[:, 1].min() and ahead[:, 1].max() < y1

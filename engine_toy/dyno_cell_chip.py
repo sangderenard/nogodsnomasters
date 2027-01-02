@@ -3,7 +3,7 @@
 One call advances the cell by one period. The pinout is the API:
 
     in     period_s     seconds this call advances
-    in     <control>    one flag for each control of the console (KNOBS, BUTTONS, STOP): 1 on the turn it is pressed
+    in     <control>    signed detents for KNOBS, one flag per button (BUTTONS, STOP), for this period
     out    readings     READOUT, in its order, as doubles
     state  engine       the whole live sim as engine_state's span
     state  held         what of the cell that span does not carry (HELD): the pull's step and what it puts back, the
@@ -140,15 +140,20 @@ def _hold(sim, held):
     sim.ecu._idle_map_integral = h["idle_map_integral"]
 
 
-def _turned(value, low, high, detent):
-    """The next detent above `value`, or `low` from the top."""
-    step = math.floor((value - low) / detent + 1e-6) + 1
-    following = low + step * detent
-    return low if following > high + 1e-9 else following
+def scale_labels(low, high, detent):
+    """Printed settings in clockwise order, including both end stops."""
+    return [f"{low + i * detent:g}" for i in range(round((high - low) / detent) + 1)]
 
 
-def _press(sim, name):
-    """One control pressed."""
+def _turned(value, low, high, detent, steps):
+    """Walk the cyclic scale from the actual setting, including between stops during a shift."""
+    index = (value - low) / detent
+    start = math.floor(index + 1e-6) if steps > 0 else math.ceil(index - 1e-6)
+    return low + (start + steps) % (round((high - low) / detent) + 1) * detent
+
+
+def _press(sim, name, steps):
+    """One turn or button press, subject to the cell's interlocks."""
     if name == "stop":
         sim.stop()
         sim.throttle, sim.gear_index, sim.clutch_frac = 0., 0, 1.
@@ -162,9 +167,9 @@ def _press(sim, name):
             continue
         if knob == "gear":
             now = sim._quick_shift_target_gear if sim._quick_shift_state else sim.gear_index
-            sim._request_quick_shift(int(_turned(now, low, len(sim.engine.transmission.gear_ratios), detent)))
+            sim._request_quick_shift(int(_turned(now, low, len(sim.engine.transmission.gear_ratios), detent, steps)))
             return
-        value = _turned(float(getattr(sim, setting) or 0.), low, high, detent)
+        value = _turned(float(getattr(sim, setting) or 0.), low, high, detent, steps)
         setattr(sim, setting, None if setting in SPEEDS and value <= low else value)
         return
     does = next(b[2] for b in BUTTONS if b[0] == name)
@@ -217,7 +222,9 @@ def dyno_cell(period_s, target, load, front_load, throttle, throttle_target, gea
         sim = _CELL[0] = _new_sim()      # an empty card: the cell as built, its engine stopped
     for name in CONTROLS:
         if pressed[name]:
-            _press(sim, name)
+            if not math.isfinite(pressed[name]) or not float(pressed[name]).is_integer():
+                raise ValueError(f"Invalid dyno control {name}")
+            _press(sim, name, int(pressed[name]))
     turning = sim.state.rpm > 0. or sim.starter.engaged or sim._rear_drum_omega > 0. or sim._front_drum_omega > 0.
     moving = turning or sim._dyno_pull_state or sim._quick_shift_state
     if seconds > 0. and moving:
@@ -236,18 +243,30 @@ CRYSTAL = "16 MHz"      # fitted on the card: the reference its timing card coun
 def cell_card(name: str = "dyno-cell", parts: dict | None = None):
     """The console's card: one board with the cell chip. `parts` names the panel part of each control."""
     import pcb
+    import timing_card
 
     f64 = lambda lanes, meaning: pcb.Signal("f64", lanes, 1, 60., meaning)    # noqa: E731
-    pins = (pcb.Pin("period_s", "in", f64(1, "seconds")),
-            *(pcb.Pin(control, "in", pcb.Signal("bool", rate_hz=60., meaning="pressed")) for control in CONTROLS),
+    pins = (pcb.Pin("period_s", "in", timing_card.SIGNAL),
+            *(pcb.Pin(name, "in", f64(1, "signed detents")) for name, *_ in KNOBS),
+            *(pcb.Pin(control, "in", pcb.Signal("bool", rate_hz=60., meaning="pressed"))
+              for control in CONTROLS[len(KNOBS):]),
             pcb.Pin("readings", "out", f64(len(READOUT), "dyno readings")),
             pcb.Pin("engine", "state", f64(state_doubles(), "engine state span")),
             pcb.Pin("held", "state", f64(len(HELD), "pull and hold state")))
     chip = pcb.Chip("cell", "python", pins, source="dyno_cell_chip:dyno_cell",
                     settings={"xtal": True, "clock": CRYSTAL})
-    return pcb.Machine(name, [pcb.Board("card", [chip])],
-                       [pcb.Connector(control, f"cell.{control}", part, "panel-control")
-                        for control, part in (parts or {}).items()])
+    # The carrier's crystal clocks the standard gate and BIOS. The gate's
+    # elapsed output is the cell's period, on copper as in the installed row.
+    timing = timing_card.machine(boot=True)
+    card, = timing.boards
+    card.name = "card"
+    card.chips.append(chip)
+    card.traces.append(pcb.Trace("gate.elapsed", ("cell.period_s",)))
+    panel = [pcb.Connector(control, f"cell.{control}", part, "panel-control")
+             for control, part in (parts or {}).items()]
+    machine = pcb.Machine(name, [card], panel + [c for c in timing.connectors if c.pin != "gate.elapsed"])
+    pcb.plan(pcb.Bench([machine]))
+    return machine
 
 
 def export_cell_card(board: str, destination):

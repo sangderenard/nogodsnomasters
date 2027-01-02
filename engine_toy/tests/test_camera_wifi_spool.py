@@ -54,3 +54,35 @@ def test_the_camera_router_leaves_the_printers_its_own():
     nodes = camera_link.fibre_router().build_graph()["nodes"]
     assert any(node.get("camera_wifi") for node in nodes)
     assert not any(node.get("router_wifi_peer") for node in nodes)
+
+
+def test_control_photographs_follow_the_fitted_knobs_in_their_own_plane():
+    import numpy as np
+    from rack_photo_regions import settings_layers
+
+    nodes, face = {}, []
+    for stage in photo_control.STAGES:
+        machine = photo_control.control_unit(stage)
+        graph = machine.document if hasattr(machine, "document") else machine.build_graph()
+        for node in graph["nodes"]:
+            nodes[node["identity"]] = node
+            if pointer := node.get("control_pointer"):
+                face.append({"id": node["identity"], "action": node["setting"].replace(".", "_"),
+                             "pointer": pointer, "normal": [1, 0, 0], "right": [0, 0, -1], "up": [0, 1, 0]})
+    settings = photo_control.survey({"nodes": list(nodes.values())})
+    routes = {k["identity"]: k for unit in settings["units"] for k in unit["knobs"]}
+    layers = list(settings_layers(nodes, {"": face}, settings["units"]))
+    assert {s["layer"] for s in layers} == routes.keys()
+    for layer in layers:
+        route = routes[layer["layer"]]
+        assert (layer["kind"], layer["field"]) == (route["kind"], route["field"])
+        poses = np.array(layer["poses"])
+        if route["kind"] == "switch":
+            assert len(np.unique(poses.round(10), axis=0)) == len(poses) == route["step"]
+        else:
+            assert layer["step"] == route["step"]
+            np.testing.assert_allclose(poses[0], poses[-1], atol=1e-14)
+        for flat in poses:
+            pose = flat.reshape((4, 4), order="F")
+            np.testing.assert_allclose(pose @ [*layer["center"], 1.], [*layer["center"], 1.], atol=1e-14)
+            np.testing.assert_allclose(pose @ [1., 0., 0., 0.], [1., 0., 0., 0.])

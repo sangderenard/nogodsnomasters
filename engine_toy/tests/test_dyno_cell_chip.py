@@ -14,9 +14,10 @@ def fresh():
     return {"engine": [0.] * cell.state_doubles(), "held": [0.] * len(cell.HELD)}
 
 
-def turn(state, *pressed, period=PERIOD):
+def turn(state, *pressed, period=PERIOD, **detents):
     """One call; the readout by name. `state` takes the state pins that came back."""
     values = {name: name in pressed for name in cell.CONTROLS}
+    values.update(detents)
     out = pcb.run_python_chip(CHIP, {"period_s": period, **values, **state})
     state.update(engine=out["engine"], held=out["held"])
     return dict(zip(cell.READOUT, out["readings"]))
@@ -144,5 +145,32 @@ def test_the_export_names_a_descriptor_and_a_class_of_the_same_pins(tmp_path):
     text = (tmp_path / record["class"]).read_text()
     assert (tmp_path / record["descriptor"]).read_text().startswith("NODUSPYROW")
     for name in cell.CONTROLS:
-        assert f"field {name} uint8 1" in text
+        storage = "float64" if name in {k[0] for k in cell.KNOBS} else "uint8"
+        assert f"field {name} {storage} 1" in text
     assert f"field readings float64 {len(cell.READOUT)}" in text and np.all([len(n) < 32 for n in cell.CONTROLS])
+
+def test_signed_cell_turns_read_back_actual_settings_and_preserve_interlocks(idling):
+    from engines import get
+
+    for name, _, setting, low, high, step, _ in cell.KNOBS:
+        if name == "gear":
+            assert high == len(get(cell.CELL_ENGINE).transmission.gear_ratios)
+            continue
+        state = fresh()
+        assert turn(state, period=0., **{name: -1})[setting] == pytest.approx(high)
+        assert turn(state, period=0., **{name: 4})[setting] == pytest.approx(low + 3*step)
+        assert turn(state, period=0., **{name: -3})[setting] == pytest.approx(low)
+        assert turn(state, period=0.)[setting] == pytest.approx(low)
+    state = dict(idling)
+    assert turn(state, gear=2, period=0.)["gear_index"] == 0
+    for _ in range(60):
+        reading = turn(state)
+    assert reading["gear_index"] == 2
+    turn(state, gear=-1)
+    for _ in range(60):
+        reading = turn(state)
+    assert reading["gear_index"] == 1
+    turn(state, "pull")
+    before = turn(state, period=0.)
+    assert turn(state, load=-4, front_load=2, period=0.) == before
+    assert turn(state, "stop")["gear_index"] == 0

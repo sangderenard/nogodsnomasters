@@ -21,6 +21,7 @@ from video_buffer import FRAME_DESCRIPTOR, VIDEO, buffer_board
 
 PIXELS = (3840, 2160)
 FIBER = pcb.Signal("i64", 1, 1, 60, "AbstractTensor")
+FRAME_REQUEST = pcb.Signal("f64", 5, 1, 60, "Frame width, height, redraw, sequence and feed")
 
 
 def fiber_port(machine, name, at, normal, purpose, *, identity=None):
@@ -251,6 +252,8 @@ def install_fiber(document):
     # snapshot of one feed, and one latest-only fiber for two feeds let each feed's view replace the other's.
     latest = set(geometry_links)
     policies = {name: cable_factory.optical_fifo(latest=True) for name in latest}
+    policies["camera_status"] = {"slots": 2, "keep": 0}
+    outlet_reach = {"ai_control": .118, "ai_receiver": .145, "camera_status": .127, "frame_orders": .147}
 
     def policy(name):
         return policies.setdefault(name, cable_factory.optical_fifo())
@@ -328,6 +331,8 @@ def install_fiber(document):
         ("emissive_importance", "filter_importance", "camera_importance"),
         ("phong_importance", "camera_phong_importance", "phong_importance"),
         *((f"geometry_{service}",f"geometry_{service}_out",f"geometry_{service}_in") for service in SERVICES),
+        ("camera_status", "camera_status", "phong_status"),
+        ("frame_orders", "camera_frame_orders", "render_timing_request"),
     )):
         if start not in endpoints or end not in endpoints:
             continue
@@ -336,7 +341,7 @@ def install_fiber(document):
         for suffix, node in (("tx", left), ("rx", right)):
             seat, axis = np.asarray(node["reference_position"]), np.asarray(node["face_normal"])
             plug(name,suffix,seat,axis,node["identity"])
-            reach=.118 if name in geometry_links or index >= 14 else {"ai_control":.118,"ai_receiver":.145}.get(name,.105+.024*index)
+            reach = outlet_reach.get(name, .118 if name in geometry_links or index >= 14 else .105 + .024 * index)
             leads.append((seat + .027*axis, seat + reach*axis))
         (p, via_p), (q, via_q) = leads
         updates=None
@@ -426,9 +431,9 @@ def _install_dvi(document,direction_key,placement,record,title,*,rack_run=False,
         axes = (np.cross((0,1,0), normal), (0,1,0), normal)
         plug = cbin._box(f"{direction}_dvi_shell", center + .013*normal,
                          (.018,.007,.013), axes, "black_matte_paint", role="dvi-plug")
+        plug.attributes.update(connected_to=n["identity"], service_cable="dvi")
         if rack_run:
-            plug.attributes.update(connected_to=n["identity"],direction=list(normal),
-                                   service_connector="dvi-plug",service_cable="dvi")
+            plug.attributes.update(direction=list(normal), service_connector="dvi-plug")
         machine.parts.append(plug)
         leads.append(center + .026*normal)
     start, end = leads
@@ -453,7 +458,7 @@ def _install_dvi(document,direction_key,placement,record,title,*,rack_run=False,
                 (end[0],ceiling,end[2]-.06), (end[0],end[1],end[2]-.06), end]
     points = cable_factory._fillet(path,.025)
     machine.parts.append(cbin._tube("dvi", points, .004, "black_matte_paint", role="dvi-cable",
-        service_cable="dvi" if rack_run else None,service_raceway=raceway,
+        service_cable="dvi",service_raceway=raceway,
         **{record:{"from": a["identity"], "to": b["identity"], "format": "DVI-D", "pixels": list(pixels)}}))
     add = compose([Placement(placement, machine, (0,0,0))])
     document["nodes"].extend(add["nodes"])

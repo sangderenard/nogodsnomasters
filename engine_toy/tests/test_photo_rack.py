@@ -16,6 +16,8 @@ def test_the_rack_has_a_switch_a_lamp_and_an_output_a_flash():
     card, = (n for n in nodes if n.get("photo_rack"))
     assert card["pcb_machine"] and sum("timing_crystal" in n for n in nodes) == 1
     assert [n["identity"].rpartition("/")[2] for n in nodes if n.get("part_role") == "mains-multipin"] == [photo_rack.MULTIPIN]
+    camera_radio, = (n for n in nodes if n.get("camera_wifi"))
+    assert not camera_radio.get("router_wifi_peer")
 
 
 def test_the_survey_pairs_each_switch_with_its_lamp():

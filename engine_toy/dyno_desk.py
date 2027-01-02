@@ -12,13 +12,13 @@
 """
 from __future__ import annotations
 
-from dataclasses import asdict
+from functools import cache
 
 import connector_bin as cbin
 import lab_instrument as lab
 import print_labels
 from dyno_cell_chip import (BUTTONS, CELL, CONTROLS, CRYSTAL, KNOBS, PER_AXLE, READINGS, READOUT, STOP,  # noqa: F401
-                            cell_card)
+                            cell_card, scale_labels)
 from light_table_parts import _machine
 from room_parts import _box
 
@@ -27,12 +27,27 @@ DEPTH = .72
 LENGTH = 2.80
 RETURN = 1.75          # how far the return comes forward from the rear wall
 
+
+@cache
+def _cell_layout(controls):
+    import board_from_pcb
+
+    return board_from_pcb.lay_out(cell_card(parts=dict(controls)), "card")
+
+
 def dyno_console():
     """The desk console: its case, its knobs (`KNOBS`), its buttons (`BUTTONS`) and the stop, in one row."""
+    import cooling_parts
+    from house_compute import _fit_case_board
+
     identity = "dyno-console"
     m = _machine(identity, "Dyno console", "Engine Sim's test cell controls and readout for the garage's 4WD dyno.")
     half, depth = (.31, .075), .20
     m.parts.extend(lab.hull(identity, half, depth))
+    hx, hy, _ = lab.case_half(half, depth)
+    m.parts.extend(lab.power_inlet(identity, hx - .05, lab.FOOT_HEIGHT + hy, depth, rated_w=15.))
+    lab.fit_ground_block(m)
+    cooling_parts.fit_power_and_cooling(m)
     front = next(p for p in m.parts if p.identity.endswith(".front_panel"))
     y, face = front.position[1], front.position[2]
     count = len(KNOBS) + len(BUTTONS) + 1
@@ -40,6 +55,8 @@ def dyno_console():
     for (name, label, setting, low, high, detent, unit), x in zip(KNOBS, spots):
         parts, lines = lab.knob(identity, name, x, y, face, {
             "control_role": "dyno-setting", "setting": setting, "control_label": label,
+            "control_pointer": f"{identity}.pointer_{name}", "control_step": detent,
+            "control_positions": scale_labels(low, high, detent),
             "engine_sim": {"object": "EngineCycleSim", "setting": setting, "low": low, "high": high,
                            "detent": detent, "unit": unit}})
         m.parts.extend(parts)
@@ -63,15 +80,10 @@ def dyno_console():
     part = {name: next(p.identity for p in m.parts if p.attributes.get("control_role") and
                        p.identity in (f"{identity}.knob_{name}", f"{identity}.button_{name}", f"{identity}.{name}"))
             for name in CONTROLS}
-    board = lab.law_board(identity, half, depth, {})
-    board.identity = f"{identity}.card"
-    board.attributes = {"pcb_machine": asdict(cell_card(parts=part)), "dyno_cell": True}
-    m.parts.append(board)
-    x, y, z = board.position
-    top = y + board.half_extent_m[1]
-    m.parts.append(_box(f"{board.identity}.Y1", (x - .1055, top, z - .0023), (x - .0945, top + .0035, z + .0023),
-                        "nickel-plate", role="pcb-component", component=CRYSTAL,
-                        timing_crystal={"reference": "Y1", "frequency": CRYSTAL}))
+    # Copper from the fitted control headers to the cell and its timing gate.
+    # The board's populated Y1 supplies the clock named by the package.
+    job = _cell_layout(tuple(part.items()))
+    _fit_case_board(m, cell_card(parts=part), f"{identity}.card", -.15, .04, job=job, dyno_cell=True)
     return m
 
 

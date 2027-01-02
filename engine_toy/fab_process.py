@@ -27,6 +27,7 @@ import csv
 import io
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import re
 
@@ -1031,6 +1032,63 @@ def publish(server, job, files_dir=None, *, pin_revision=False):
         server.bus.revision_layouts[key] = layout
         server.bus.fabrication_keys[path] = key
     return path
+
+
+@lru_cache(maxsize=1)
+def _fabricator_manifests():
+    import network
+    import rest_chip
+    from fabricator import fabricator_rack
+
+    nodes = fabricator_rack(cabled=False).build_graph()["nodes"]
+    return rest_chip.fabricator_manifests({
+        name: {"nodes": [node for node in nodes if node["identity"].startswith(name + "/")]}
+        for name, *_ in network.FABRICATOR
+    })
+
+
+def fabricate_board(layout):
+    """Run the house Fabricator's authored controller jobs for one installed PCB."""
+    from board_layout import fabrication_files, fabrication_key
+    from server_os import Server
+
+    bus = FabBus()
+    server = Server(_fabricator_manifests(), bus)
+    order, short = server.fabricate(layout)
+    name = layout.design.name
+    if short:
+        raise RuntimeError(f"The Fabricator has no stock for {name}: {short}")
+    for _ in range(4000):
+        server.tick(15.0)
+        if order.state in ("done", "failed"):
+            break
+    if order.state != "done" or len(bus.finished_outputs) != 1:
+        raise RuntimeError(f"The Fabricator left {name} {order.state}")
+    (board,) = bus.finished_outputs.values()
+    key = fabrication_key(fabrication_files(layout))
+    required = {component.ref for component in layout.design.components if component.requires_placement}
+    if board.fabrication_key != key:
+        raise RuntimeError(f"The Fabricator returned revision {board.fabrication_key} for {name}; expected {key}")
+    if board.where != "done" or set(board.soldered) != required:
+        raise RuntimeError(f"The Fabricator left {name} at {board.where} with missing or unexpected joints: "
+                           f"{sorted(required.symmetric_difference(board.soldered))}")
+    return board
+
+
+_FABRICATED_PRODUCTS = {}
+
+
+def fabricated_board_mesh(layout, identity, origin, u, v):
+    """Fit a completed Fabricator product and associate its revision with the installed copy."""
+    from board_layout import fabrication_files, fabrication_key
+
+    key = fabrication_key(fabrication_files(layout))
+    if key not in _FABRICATED_PRODUCTS:
+        _FABRICATED_PRODUCTS[key] = fabricate_board(layout)
+    board = _FABRICATED_PRODUCTS[key]
+    parts = workpiece_mesh(layout, board, identity, origin, u, v)
+    parts[0].attributes.update(fab_revision=board.fabrication_key, fabricated=True)
+    return parts
 
 
 def workpiece_mesh(job, board: Workpiece, identity, origin, u, v):

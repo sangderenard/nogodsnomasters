@@ -4,16 +4,17 @@ from dataclasses import asdict
 import numpy as np
 
 import automation
+import board_from_pcb
 import board_layout
 import cable_factory
 import connector_bin as cbin
+from fab_process import fabricated_board_mesh
 import lab_instrument as lab
 import lcd_display
 import pcb
 import servo_chip
 import synth_rack_parts as rack
 from light_table_parts import _machine
-from room_parts import _box
 
 
 UNITS = 4
@@ -116,8 +117,10 @@ def panel(depth):
     design = pcb.Machine(NAME,[pcb.Board("main",[ctrl])], [
         pcb.Connector("controls","native.controls",db.identity,"db25"),
         pcb.Connector("automation","native.automation",serial.identity,"de9"), *controls])
-    mesh.parts.append(_box(f"{NAME}.main",(-.16,y-.044,-.196),(.16,y-.041,.15),
-                           "fr4-laminate",role="circuit-board",pcb_machine=asdict(design)))
+    parts = fabricated_board_mesh(board_from_pcb.lay_out(design, "main"), f"{NAME}.main",
+                                  (-.16, y-.041, -.196), (1, 0, 0), (0, 0, 1))
+    parts[0].attributes["pcb_machine"] = asdict(design)
+    mesh.parts.extend(parts)
     channels = automation.controls(mesh)
     for i, member in enumerate(channels):
         x, yy, _ = member.position
