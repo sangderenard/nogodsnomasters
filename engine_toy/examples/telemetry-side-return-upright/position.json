@@ -1,0 +1,128 @@
+{
+  "extension_mm": 15.0,
+  "bend": 90,
+  "clock": 90,
+  "sphere_joint_mm": 10.209820833704086,
+  "sphere_source_mm": 48.7043486298597,
+  "intersections": [
+    [
+      "inlet.collar",
+      "craft/agility-drone.optic_bezel"
+    ],
+    [
+      "inlet.catch-pin",
+      "craft/agility-drone.optic_bezel"
+    ],
+    [
+      "outlet.collar",
+      "craft/forward.collar"
+    ],
+    [
+      "kinematic-mirror-mount.pitch_plate.yaw_cell.mirror",
+      "drum.stay0"
+    ],
+    [
+      "mirror.rail--1",
+      "craft/agility-drone.optic_bezel"
+    ],
+    [
+      "mirror.rail--1",
+      "craft/forward.collar"
+    ],
+    [
+      "mirror.rail-+1",
+      "craft/agility-drone.optic_bezel"
+    ],
+    [
+      "inlet.equal-link",
+      "craft/agility-drone.optic_bezel"
+    ],
+    [
+      "outlet.link-seating-pin",
+      "craft/forward.collar"
+    ],
+    [
+      "outlet.equal-link",
+      "craft/forward.collar"
+    ],
+    [
+      "shield/lower",
+      "drum.upper"
+    ],
+    [
+      "shield/lower",
+      "drum.stay0"
+    ],
+    [
+      "shield/lower",
+      "drum.forward"
+    ],
+    [
+      "shield/upper",
+      "drum.upper"
+    ],
+    [
+      "shield/upper",
+      "drum.stay0"
+    ],
+    [
+      "shield/upper",
+      "drum.forward"
+    ],
+    [
+      "shield/wall-01",
+      "drum.upper"
+    ],
+    [
+      "shield/wall-01",
+      "drum.stay0"
+    ],
+    [
+      "shield/wall-03",
+      "drum.stay0"
+    ],
+    [
+      "shield/wall-03",
+      "drum.forward"
+    ],
+    [
+      "shield/inlet.neck",
+      "drum.crown"
+    ],
+    [
+      "shield/inlet.neck",
+      "drum.upper"
+    ],
+    [
+      "shield/inlet.neck",
+      "drum.stay0"
+    ],
+    [
+      "shield/outlet.neck",
+      "craft/flightlight.starboard.feed"
+    ]
+  ],
+  "pivot_m": [
+    0.0,
+    0.1,
+    0.20929999999999999
+  ],
+  "method": "Static test in the raised-carousel publication geometry; outlet and cowl clocked as one assembly",
+  "reference": "Survey-drone image and share/geometry native meshes",
+  "frame": "drone body center",
+  "optical_path_verified": false,
+  "full_drum_rotation_verified": false,
+  "adapter_check": "New hollow spacer preview is a mating bracket. No load or gimbal-motion qualification.",
+  "return_fitting": {
+    "direction_craft": [
+      1,
+      0,
+      0
+    ],
+    "solid_intersections": [],
+    "bounding_box_gap_mm": {
+      "upper_illuminator": 55.58,
+      "forward_optics": 57.03
+    }
+  }
+}

@@ -1,0 +1,1511 @@
+{
+  "schema": "telemetry-roll-card-scan-v1",
+  "status": "complete",
+  "fixture": "telemetry-fold-roll-drive-b96.lightbake",
+  "count": 25,
+  "pixels": 48,
+  "half_m": 0.025,
+  "rate_hz": 2000,
+  "ray_budget": 800,
+  "results": [
+    {
+      "t_s": 0.0,
+      "tick": 0,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.0,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.0,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 21.73499999998603
+    },
+    {
+      "t_s": 1.0,
+      "tick": 2000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 15.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 14.998605433083503,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5237955050000097,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 23.516000000061467
+    },
+    {
+      "t_s": 2.0,
+      "tick": 4000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 30.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 29.999976733142393,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5236020578180809,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 25.15700000000652
+    },
+    {
+      "t_s": 3.0,
+      "tick": 6000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 45.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 44.99999961181809,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235988303586279,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 26.875
+    },
+    {
+      "t_s": 4.0,
+      "tick": 8000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 60.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 59.9999999935243,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987765119214,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 28.60999999998603
+    },
+    {
+      "t_s": 5.0,
+      "tick": 10000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 75.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 74.99999999989271,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987756135401,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 30.28200000000652
+    },
+    {
+      "t_s": 6.0,
+      "tick": 12000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 90.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 89.9999999999978,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755987106,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 31.92200000002049
+    },
+    {
+      "t_s": 7.0,
+      "tick": 14000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 105.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 104.99999999999781,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755987088,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 33.60999999998603
+    },
+    {
+      "t_s": 8.0,
+      "tick": 16000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 120.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 120.00000000000101,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755982707,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 35.34400000004098
+    },
+    {
+      "t_s": 9.0,
+      "tick": 18000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 135.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 135.000000000001,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755982707,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 37.0
+    },
+    {
+      "t_s": 10.0,
+      "tick": 20000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 150.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 150.00000000000094,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.523598775598277,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 38.65700000000652
+    },
+    {
+      "t_s": 11.0,
+      "tick": 22000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 165.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 165.000000000001,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755982707,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 40.29700000002049
+    },
+    {
+      "t_s": 12.0,
+      "tick": 24000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 180.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 180.000000000001,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755982707,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 41.938000000081956
+    },
+    {
+      "t_s": 13.0,
+      "tick": 26000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 195.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 195.0000000000009,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.523598775598277,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 43.563000000081956
+    },
+    {
+      "t_s": 14.0,
+      "tick": 28000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 210.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 210.000000000001,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755982707,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 45.21900000004098
+    },
+    {
+      "t_s": 15.0,
+      "tick": 30000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 225.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 225.00000000000094,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.523598775598277,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 46.89100000006147
+    },
+    {
+      "t_s": 16.0,
+      "tick": 32000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 240.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 239.99999999999474,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755991329,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 48.688000000081956
+    },
+    {
+      "t_s": 17.0,
+      "tick": 34000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 255.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 254.99999999999463,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755991638,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 50.34400000004098
+    },
+    {
+      "t_s": 18.0,
+      "tick": 36000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 270.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 269.9999999999946,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755991504,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 52.01600000006147
+    },
+    {
+      "t_s": 19.0,
+      "tick": 38000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 285.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 284.9999999999947,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755991377,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 53.65700000000652
+    },
+    {
+      "t_s": 20.0,
+      "tick": 40000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 300.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 299.9999999999947,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755991569,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 55.313000000081956
+    },
+    {
+      "t_s": 21.0,
+      "tick": 42000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 315.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 314.99999999999477,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755991329,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 56.92200000002049
+    },
+    {
+      "t_s": 22.0,
+      "tick": 44000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 330.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 329.99999999999466,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755991638,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 58.563000000081956
+    },
+    {
+      "t_s": 23.0,
+      "tick": 46000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 345.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 344.9999999999947,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755991329,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 60.188000000081956
+    },
+    {
+      "t_s": 24.0,
+      "tick": 48000,
+      "target_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 360.0,
+        "front-roll": 0.0
+      },
+      "angle_deg": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 359.99999999999477,
+        "front-roll": 0.0
+      },
+      "current_a": {
+        "source-roll": 0.0,
+        "head_coupling_roll": 0.5235987755991569,
+        "front-roll": 0.0
+      },
+      "roots": 160,
+      "hits": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "received": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "launched": [
+        64.000009059906,
+        64.00000715255737,
+        66.0000050663948,
+        65.99999809265137,
+        0.0,
+        0.0,
+        0.0,
+        69.00000417232513
+      ],
+      "spots": [],
+      "wall_s": 61.85999999998603
+    }
+  ],
+  "program": {
+    "schema": "dark-studio-pose-dictionary-v1",
+    "loop": false,
+    "poses": {
+      "radial-00": {
+        "head_coupling_roll": 0.0
+      },
+      "radial-01": {
+        "head_coupling_roll": 15.0
+      },
+      "radial-02": {
+        "head_coupling_roll": 30.0
+      },
+      "radial-03": {
+        "head_coupling_roll": 45.0
+      },
+      "radial-04": {
+        "head_coupling_roll": 60.0
+      },
+      "radial-05": {
+        "head_coupling_roll": 75.0
+      },
+      "radial-06": {
+        "head_coupling_roll": 90.0
+      },
+      "radial-07": {
+        "head_coupling_roll": 105.0
+      },
+      "radial-08": {
+        "head_coupling_roll": 120.0
+      },
+      "radial-09": {
+        "head_coupling_roll": 135.0
+      },
+      "radial-10": {
+        "head_coupling_roll": 150.0
+      },
+      "radial-11": {
+        "head_coupling_roll": 165.0
+      },
+      "radial-12": {
+        "head_coupling_roll": 180.0
+      },
+      "radial-13": {
+        "head_coupling_roll": 195.0
+      },
+      "radial-14": {
+        "head_coupling_roll": 210.0
+      },
+      "radial-15": {
+        "head_coupling_roll": 225.0
+      },
+      "radial-16": {
+        "head_coupling_roll": 240.0
+      },
+      "radial-17": {
+        "head_coupling_roll": 255.0
+      },
+      "radial-18": {
+        "head_coupling_roll": 270.0
+      },
+      "radial-19": {
+        "head_coupling_roll": 285.0
+      },
+      "radial-20": {
+        "head_coupling_roll": 300.0
+      },
+      "radial-21": {
+        "head_coupling_roll": 315.0
+      },
+      "radial-22": {
+        "head_coupling_roll": 330.0
+      },
+      "radial-23": {
+        "head_coupling_roll": 345.0
+      },
+      "radial-24": {
+        "head_coupling_roll": 360.0
+      }
+    },
+    "schedule": [
+      {
+        "pose": "radial-00",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-01",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-02",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-03",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-04",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-05",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-06",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-07",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-08",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-09",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-10",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-11",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-12",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-13",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-14",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-15",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-16",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-17",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-18",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-19",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-20",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-21",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-22",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-23",
+        "dt_s": 1.0
+      },
+      {
+        "pose": "radial-24",
+        "dt_s": 1.0
+      }
+    ]
+  },
+  "wavelengths_nm": [
+    365.0,
+    450.0,
+    532.0,
+    632.8000000000001,
+    687.1,
+    741.4000000000001,
+    795.7,
+    850.0
+  ],
+  "card_center_m": [
+    0.1876500127315521,
+    -0.07799999999999999,
+    0.0
+  ],
+  "bounce_limit": 96
+}

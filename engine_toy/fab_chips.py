@@ -30,7 +30,7 @@ import re
 import fab_kpath as kp
 import pcb
 from fab_firmware import (
-    ASM_OPS, E_BORE, E_HOME, E_JOINT, E_PLACE, E_PRESS, E_TAKE,
+    ASM_OPS, E_BORE, E_CUT, E_HOME, E_JOINT, E_PLACE, E_PRESS, E_TAKE,
     VACUUM_SETTLE_S, assembler_firmware,
 )
 
@@ -237,6 +237,30 @@ def edge_size(edge):
     return (max(p[0] for p in xy), max(p[1] for p in xy)) if xy else (0.0, 0.0)
 
 
+CUT_BIT_MM = 1.0
+
+
+def edge_cuts(edge):
+    """[[(x, y) mm]]: the paths a board's shape is cut along, where its outline leaves the sides of its square blank; the bit runs
+    half its width outside the outline, which goes round anticlockwise."""
+    xy = [(int(m.group(1)) * 1e-6, int(m.group(2)) * 1e-6) for m in _XY.finditer(_text(edge))]
+    w, h = edge_size(edge)
+    out, path = [], []
+    for (x0, y0), (x1, y1) in zip(xy, xy[1:]):
+        length = math.hypot(x1 - x0, y1 - y0)
+        if length < 1e-6:
+            continue
+        if any(abs(a - side) < 1e-6 and abs(b - side) < 1e-6 for a, b, side in ((x0, x1, 0.0), (x0, x1, w), (y0, y1, 0.0), (y0, y1, h))):
+            path = []
+            continue
+        off = (0.5 * CUT_BIT_MM * (y1 - y0) / length, -0.5 * CUT_BIT_MM * (x1 - x0) / length)
+        if not path:
+            path = [(x0 + off[0], y0 + off[1])]
+            out.append(path)
+        path.append((x1 + off[0], y1 + off[1]))
+    return out
+
+
 def drill_hits(drill):
     """[(x, y, diameter mm)] in the drill file's order."""
     tools, tool, out = {}, None, []
@@ -363,6 +387,15 @@ def _plan_assembler(drill, centroid, edge, copper, setup, op, request, item, ori
             go(_on_board(size, "drill", (x, y)))
             down(1.0, feed)                                # the plunge, at its feed
             t.event(E_BORE, index[(x, y)])
+            down(0.0)
+        done = 0
+        for path in edge_cuts(edge):                       # the board's shape, where it is not its blank's: the bit run along it
+            go(_on_board(size, "drill", path[0]))
+            down(1.0, feed)
+            for xy in path[1:]:
+                t.move(_on_board(size, "drill", xy), feed, a_xy)
+                t.event(E_CUT, done)
+                done += 1
             down(0.0)
         vias = _tour([(x, y) for x, y, d in hits if abs(d - 0.5) < 1e-6])
         if vias and "rivet" in where:

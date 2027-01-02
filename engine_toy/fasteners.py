@@ -36,6 +36,7 @@ THREADS = {
     "3/8-16": (0.375 * INCH, INCH / 16),
     "M2": (0.002, 0.0004), "M3": (0.003, 0.0005), "M4": (0.004, 0.0007),
     "M5": (0.005, 0.0008), "M6": (0.006, 0.001),
+    "M48x0.75": (0.048, 0.00075),  # optical accessory register
 }
 #: head style -> (head diameter, head height) per major diameter
 HEADS = {

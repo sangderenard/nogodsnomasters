@@ -133,6 +133,10 @@ def articulation(graph):
         if under := j.get("parent"):
             under = under if under in pos else f"{n['placement']}/{under}"
             carried = {"parent": next(k["child"] for k in joints if k["name"] == under), "steal": True}
+        if j["type"]=="continuous" and j.get("continuous_rotation"):
+            # A rotor can carry whole mounted devices from other placements.
+            carried["parts"] = [p["identity"] for p in nodes if p is n
+                                or p.get("carrier")==n["identity"]]
         if "limit_deg" in j:
             lo, hi = np.radians(j["limit_deg"])
             add(n["identity"], j["type"], n["identity"], j["axis"], o, lo, hi, np.radians(j.get("value_deg", 0.0)),

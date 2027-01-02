@@ -31,6 +31,7 @@ SPECTRAL = _ROOT / "srv" / "state" / "content" / "checkouts" / "17" / "spectral-
 
 #: machine material name -> the record it is in each catalogue (None: not in it)
 BRIDGE = {
+    "tactical-olive": {"studio": "tactical_olive", "optical": None, "milspec": None, "em": None},
     # Studio stand paint (marble_light_stands.js DEFAULT_LIGHT_STAND_MATERIAL)
     "black_matte_paint": {"studio": "black_matte_paint", "optical": None,
                           "milspec": None, "em": None},
@@ -45,8 +46,10 @@ BRIDGE = {
     # pinhole foil: the optical catalogue's blackened steel
     "blackened_steel": {"studio": "blackened_steel", "optical": "blackened_steel", "milspec": None,
                         "em": None},
-    # lens glass: the glass catalog's measured N-BK7 Sellmeier law
-    "N-BK7": {"studio": None, "optical": "BK7", "milspec": None, "em": "glass"},
+    # The meshed lens uses Studio clear glass for Phong. Transport reads the measured BK7 law.
+    "N-BK7": {"studio": "marble_clear_glass", "optical": "BK7", "milspec": None, "em": "glass"},
+    # Silica relief plates use the existing SiO2 Sellmeier record in transport.
+    "FUSED-SILICA": {"studio": "marble_clear_glass", "optical": "SiO2", "milspec": None, "em": "glass"},
     # dispersing prism glass: the glass catalog's SF5 flint
     "SF5": {"studio": "sf5_prism_glass", "optical": "SF5", "milspec": None, "em": "glass"},
     # structural metals the machines already use

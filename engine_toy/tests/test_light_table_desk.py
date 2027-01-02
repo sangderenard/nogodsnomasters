@@ -62,3 +62,25 @@ def test_a_table_has_one_supply_and_one_programmer_by_name(tmp_path):
         desk.do(tmp_path, {"table": "t", "do": "place", "item": "bench-supply", "id": "feed", "hole": [0, 0]})
     with pytest.raises(ValueError, match="called programmer"):
         desk.do(tmp_path, {"table": "t", "do": "place", "item": "gobo-screen", "id": "programmer", "hole": [0, 0]})
+
+
+def test_orthogonal_control_moves_the_whole_post_and_preserves_depth(tmp_path):
+    import numpy as np
+    from camera_designer.beam_diagram import DIAGRAM_SIDES,OverheadPlane
+    build(tmp_path)
+    desk.do(tmp_path,dict(table="orders",do="move",id="micrometer",yaw_deg=90.))
+    original = table.load(tmp_path/"tables/orders.json")
+    _,start,post = table._frames(original)["card"]
+    travel = table.STEPS["translate_y"][1]*72
+    for side in DIAGRAM_SIDES:
+        view = OverheadPlane.square(side,start,1.,100)
+        for name,xy in (("up",(0.,1.)),("right",(1.,0.))):
+            new = table.nudge_view(original,"micrometer",side,name,72)
+            _,end,rise = table._frames(new)["card"]
+            assert rise==post
+            np.testing.assert_allclose(end-start,travel*view.shift(*xy),atol=1e-15)
+    s,_ = desk.do(tmp_path,dict(table="orders",do="nudge_view",id="micrometer",side="front",direction="up",steps=72))
+    assert s["scene"]==table.load(tmp_path/"tables/orders.json")
+    np.testing.assert_allclose(table._frames(s["scene"])["card"][1]-start,[0.,travel,0.],atol=1e-15)
+    with pytest.raises(ValueError):
+        table.nudge_view(original,"piezo","top","right",1)

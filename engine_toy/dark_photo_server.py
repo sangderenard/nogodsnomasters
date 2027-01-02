@@ -19,7 +19,8 @@ AN ORDER (JSON; only `angle` and `bake` are needed)
   angle       a name in ANGLES
   bake        the light bake's name
   turn        0 to 1, where the camera of a turning angle stands
-  width       pixels across; the angle's own shape is kept
+  width       pixels across; the angle's own shape is kept unless square is specified
+  square      diagram field {side, centre_m: [x,y,z], span_m} in the bake frame, on any overhead angle
   rays        rays the bake must hold: it is traced further until it does. Without it the bake is drawn as it is
   brightness  {source: brightness}: 0 turns a source off; those not named keep the angle's
   look        {setting: number} over the angle's look
@@ -42,6 +43,7 @@ THE FEED (JSON; only `angle` and `bake` are needed): angle, bake, turn, width, b
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -66,6 +68,7 @@ SERVICES = (
     {"method": "GET", "path": "/bakes", "type": "record", "from": f"{CHIP}.bakes"},
     {"method": "PUT", "path": "/feed/set", "type": "record", "to": f"{CHIP}.feed_set"},
     {"method": "GET", "path": "/feed", "type": "record", "from": f"{CHIP}.feed"},
+    {"method": "GET", "path": "/raster", "type": "record", "from": "raster.published"},
 )
 
 LAMP, GREEN, RED, CYAN = "lamp:lab-lamp", "laser-green", "laser-red", "laser-cyan"
@@ -129,7 +132,7 @@ ANGLES = {
                        brightness={}, look={"surface": .03, "bloom": 0.}, width=1920),
 }
 #: what `look` may set: for a view from an eye, and for one from straight above
-EYE_LOOK, ABOVE_LOOK = ("fill", "surface", "smooth_px", "bloom"), ("bloom", "parts")
+EYE_LOOK, ABOVE_LOOK = ("fill", "surface", "smooth_px", "bloom"), ("bloom", "parts", "outlines")
 #: a new bake's settings and what each is when an order leaves it out
 BAKE_SETTINGS = {
     "omit": ["beamsplitter", "dichroic_mirror", "diffraction_grating"],     # they have no native law yet
@@ -145,7 +148,7 @@ WIDTHS = (320, 4096)
 #: bytes one traced ray takes on the disk, measured on the 43 million ray phase bench (1276 MB)
 RAY_BYTES = 31
 FREE_BYTES = 10 * 2 ** 30               # left free on the disk after a trace
-ORDER_KEYS = {"angle", "bake", "turn", "width", "rays", "brightness", "look", "new_bake", "export", "animation", "table"}
+ORDER_KEYS = {"angle", "square", "bake", "turn", "width", "rays", "brightness", "look", "new_bake", "export", "animation", "table"}
 NAME = r"[a-z0-9][a-z0-9-]{0,47}"
 
 
@@ -167,6 +170,10 @@ def _only(given, allowed, what):
 
 def check_order(order, disk):
     """The order with every setting filled in, or a ValueError that says what is wrong with it."""
+    if "raster" in order:
+        import scatter_fiber
+        _only(order, {"raster", "band"}, "a detector exposure")
+        return scatter_fiber.check(order, disk)
     if "table_order" in order:
         _only(order, {"table_order"}, "a table order")
         wanted = order["table_order"]
@@ -216,6 +223,22 @@ def check_order(order, disk):
     else:
         above = angle["camera"] != "orbit" and angle["camera"]["kind"] == "OverheadPlane"
         full["width"] = _number(order.get("width", angle["width"]), "width", *WIDTHS, whole=True)
+    if "square" in order:
+        if not above:
+            raise ValueError("A local square requires a beam diagram")
+        from camera_designer.beam_diagram import DIAGRAM_SIDES
+        sq = _only(order["square"], {"side","centre_m","span_m"}, "square")
+        if sq.get("side") not in tuple(DIAGRAM_SIDES):
+            raise ValueError(f"diagram side is one of {', '.join(DIAGRAM_SIDES)}")
+        centre = sq.get("centre_m")
+        if not isinstance(centre,(tuple,list)) or len(centre)!=3:
+            raise ValueError("A square needs three centre coordinates")
+        full["square"] = dict(side=sq["side"],
+            centre_m=[_number(x,"centre coordinate",-math.inf,math.inf) for x in centre],
+            span_m=_number(sq.get("span_m"),"span",0,math.inf))
+        if not full["square"]["span_m"]>0:
+            raise ValueError("Diagram span must be positive")
+        camera(full)
     full["rays"] = _number(order.get("rays", 0), "rays", 0, 1e10, whole=True)
     if full["rays"] * RAY_BYTES + FREE_BYTES > shutil.disk_usage(disk).free:
         raise ValueError(f"{full['rays']} rays do not fit on the disk")
@@ -255,7 +278,7 @@ def _clip_settings(given, width, turns):
 
 def check_feed(settings, disk):
     """The feed's settings with every one filled in, or a ValueError that says what is wrong with them."""
-    shared = ("angle", "bake", "turn", "width", "brightness", "look")
+    shared = ("angle", "bake", "turn", "width", "brightness", "look", "square")
     _only(settings, (*shared, *FEED_SETTINGS), "the feed")
     if settings.get("angle") == "wave-phase":
         raise ValueError("wave-phase is a still picture")
@@ -347,6 +370,23 @@ def submit(disk, order):
     return number
 
 
+def diagram_orders(disk,bake,centre_m,span_m,*,width=800,look=None,brightness=None):
+    """Queue the six matching orthographic exposures of an already traced product."""
+    from camera_designer.beam_diagram import DIAGRAM_SIDES
+    from camera_designer.light_bake import LightBake
+    if not isinstance(bake,str) or not re.fullmatch(NAME,bake):
+        raise ValueError("A product diagram needs a bake name")
+    source = LightBake(Path(disk)/f"{bake}.lightbake")
+    if not source.rays_traced():
+        raise ValueError("Trace the product before requesting diagram views")
+    angle = "table-above" if "table" in source.meta["notes"] else "overhead-parts"
+    (Path(disk)/"orders").mkdir(exist_ok=True)
+    return {side:submit(disk,dict(angle=angle,bake=bake,width=width,
+                square=dict(side=side,centre_m=list(centre_m),span_m=span_m),
+                look={} if look is None else look,brightness={} if brightness is None else brightness))
+            for side in DIAGRAM_SIDES}
+
+
 def cancel(disk, number):
     row = read_orders(disk).get(number)
     if row is None or row["state"] not in ("queued", "working"):
@@ -371,6 +411,8 @@ def camera(order):
         eye = (target[0] + math.cos(angle) * reach, target[1] + .62 - .22 * dip, target[2] + math.sin(angle) * reach)
         return PerspectiveView(eye, target, 44., width, round(width * 720 / 1280))
     if row["kind"] == "OverheadPlane":
+        if "square" in order:
+            return OverheadPlane.square(width=width,**order["square"])
         return OverheadPlane(row["x_m"], row["z_m"], width)
     across, tall = row["shape"]
     return PerspectiveView(row["eye_m"], row["target_m"], row["fov_degrees"], width, round(width * tall / across))
@@ -424,6 +466,10 @@ def _ray_budget(folder):
 
 def take(disk, number, order, report):
     """Carry one order out and return its picture's path on the disk."""
+    if "raster" in order:
+        import scatter_fiber
+        report("reading detector")
+        return scatter_fiber.print_frame(disk, number, order)
     from camera_designer.light_bake import LightBake
     folder = Path(disk) / f"{order['bake']}.lightbake"
     if not (folder / "bake.json").exists():
@@ -474,6 +520,10 @@ def take(disk, number, order, report):
         # one film for each camera, brought up to date by every order that uses it
         turn = f"-{order['turn']:.4f}" if "turn" in order else ""
         view = f"{order['angle']}{turn}-{order['width']}"
+        if "square" in order:
+            sq = order["square"]
+            key = hashlib.sha256(json.dumps(sq,sort_keys=True).encode()).hexdigest()[:16]
+            view += f"-{sq['side']}-{key}"
         bake.add_view(view, camera(order))
         path = save_picture(bake, view, name, brightness=order["brightness"], **order["look"])
     if order["export"]:
@@ -564,7 +614,7 @@ def feed(disk, ended):
         try:
             while now is not None:
                 order, when = now
-                where = {key: order.get(key) for key in ("bake", "angle", "turn", "width")}
+                where = {key: order.get(key) for key in ("bake", "angle", "turn", "width", "square")}
                 tell("filling the window", feed=order)
                 bake = LightBake(Path(disk) / f"{order['bake']}.lightbake")
                 view = f"feed-{order['angle']}-{order['width']}"
@@ -644,7 +694,7 @@ def _lists(disk):
         meta = json.loads(path.read_text(encoding="utf-8"))
         bakes.append({"bake": path.parent.name.removesuffix(".lightbake"), "made": meta["created"],
                       "sources": meta["sources"], "settings": meta["notes"].get("settings")})
-    rows = [{"order": number, **{k: row["order"][k] for k in ("angle", "bake", "table_order") if k in row["order"]},
+    rows = [{"order": number, **{k: row["order"][k] for k in ("angle", "bake", "table_order", "raster", "band") if k in row["order"]},
              **{k: v for k, v in row.items() if k != "order"}} for number, row in orders.items()]
     return orders, _record({"orders": rows}, LIST_BYTES), _record({"bakes": bakes}, LIST_BYTES)
 
@@ -750,6 +800,8 @@ def dark_photo_server():
     controller = server_parts.server_machine(m)
     controller.boards[0].chips.append(pcb.Chip(CHIP, "python", pins, source="dark_photo_server:orders_row",
                                                bus=("disk",)))
+    import scatter_fiber
+    scatter_fiber.fit_input(m, controller)
     pcb.check_memory(controller)
     board, = (part for part in m.parts if part.identity == f"{IDENTITY}.eth0_board")
     board.attributes["pcb_machine"] = asdict(controller)

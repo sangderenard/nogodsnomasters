@@ -1,0 +1,86 @@
+{
+  "schema": "light-table-scene-v1",
+  "name": "optical-fold-joint",
+  "board": {
+    "width_m": 1.5,
+    "depth_m": 0.9
+  },
+  "beam_height_m": 0.216,
+  "parts": [
+    {
+      "id": "fold",
+      "item": "optical-fold-joint",
+      "mount": {
+        "hole": [
+          0,
+          0
+        ]
+      },
+      "yaw_deg": 0.0,
+      "post": true,
+      "joints": {
+        "bend": 90.0
+      }
+    },
+    {
+      "id": "green",
+      "item": "laser-module/laser_532nm_green",
+      "mount": {
+        "hole": [
+          0,
+          -11
+        ]
+      },
+      "yaw_deg": 0.0,
+      "post": true,
+      "joints": {}
+    },
+    {
+      "id": "supply",
+      "item": "bench-supply",
+      "mount": {
+        "hole": [
+          -18,
+          -10
+        ]
+      },
+      "yaw_deg": 0.0,
+      "post": false,
+      "joints": {}
+    },
+    {
+      "id": "programmer",
+      "item": "stage-programmer",
+      "mount": {
+        "hole": [
+          18,
+          -10
+        ]
+      },
+      "yaw_deg": 0.0,
+      "post": false,
+      "joints": {}
+    },
+    {
+      "id": "trim",
+      "item": "convenience-pot",
+      "mount": {
+        "hole": [
+          7,
+          -9
+        ]
+      },
+      "yaw_deg": 0.0,
+      "post": false,
+      "joints": {}
+    }
+  ],
+  "wires": {
+    "lasers": {
+      "0": "green"
+    },
+    "pots": {
+      "0": "trim"
+    }
+  }
+}

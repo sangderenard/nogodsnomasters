@@ -42,7 +42,7 @@ def studio_camera_with_media():
     from fabricator import board_stack
     from studio_room_parts import studio_camera_head
 
-    camera = studio_camera_head(sync_channel=1)
+    camera = studio_camera_head(sync_channel=1,media_carrier=True)
     machine = camera_exposure_machine(media=True)
     stack, _, _ = board_stack(machine, 'head', 'media', origin=(-.062, -.032, .0616),
                               u=(1., 0., 0.), v=(0., 1., 0.), identity=camera.identity)
@@ -54,6 +54,10 @@ def studio_camera_with_media():
         if part.part_role == 'edge-socket':
             part.attributes['media_slot'] = 'camera'
     camera.parts = [part for part in camera.parts if part.identity != carrier.identity] + stack
+    from camera_dt import fit
+    x,y,z = carrier.position
+    dx,dy,dz = carrier.half_extent_m
+    fit(camera,carrier,(x+dx,y+dy-.012,z+dz+.0082),(1.,0.,0.),(0.,0.,1.))
     return camera
 
 

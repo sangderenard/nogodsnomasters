@@ -217,6 +217,12 @@ class Bank:
         self.v_out += (want - self.v_out) * (1.0 - np.exp(-dt / ROLL_OFF_S))
         drive = np.where(self.enabled, self.v_out, 0.0)
         i = np.clip((drive - m.k * self.omega) / m.r_ohm, -I_LIMIT, I_LIMIT)
+        return self.move(dt, i, err)
+
+    def move(self, dt, current, error_v):
+        """Move the loaded shafts using current from a simulated or measured winding."""
+        m = self.motor
+        i = np.asarray(current, dtype=float)
         torque = np.clip(m.k * i, -m.clutch_nm, m.clutch_nm)
         # friction: sticks while still and the torque does not beat stiction; else runs against the running friction
         still = np.abs(self.omega) < 1e-3
@@ -230,6 +236,6 @@ class Bank:
         self.theta = np.clip(theta, 0.0, m.travel_rad)
         self.omega = np.where(hit, 0.0, omega)
         # settled and not held: the MCU releases the amplifier once the wiper is still within its window
-        settled = still & stuck & ~self.gripped & (np.abs(err) < RELEASE_COUNTS * VREF / FULL)
+        settled = still & stuck & ~self.gripped & (np.abs(error_v) < RELEASE_COUNTS * VREF / FULL)
         self.enabled &= ~(settled & ~self.hold)
         return i

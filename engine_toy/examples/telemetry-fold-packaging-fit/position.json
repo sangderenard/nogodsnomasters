@@ -1,0 +1,152 @@
+{
+  "extension_mm": 15.0,
+  "bend": 120,
+  "clock": 90,
+  "sphere_joint_mm": 15.322580141155562,
+  "sphere_source_mm": 79.72872872540124,
+  "max_height_mm": 246.59996299037246,
+  "envelope_mm": [
+    60.5,
+    170.59996299037243,
+    111.01088913245533
+  ],
+  "box_pairs": [
+    [
+      "inlet.journal",
+      "drum.crown"
+    ],
+    [
+      "inlet.journal",
+      "drum.upper"
+    ],
+    [
+      "inlet.journal",
+      "drum.stay0"
+    ],
+    [
+      "inlet.collar",
+      "drum.crown"
+    ],
+    [
+      "inlet.collar",
+      "drum.upper"
+    ],
+    [
+      "inlet.collar",
+      "drum.stay0"
+    ],
+    [
+      "outlet.journal",
+      "forward/body/base.socket"
+    ],
+    [
+      "outlet.journal",
+      "forward/body/base.rim"
+    ],
+    [
+      "outlet.journal",
+      "forward/body/ball"
+    ],
+    [
+      "outlet.journal",
+      "forward/survey/head/forward/hood.bulkhead"
+    ],
+    [
+      "outlet.journal",
+      "forward/survey/head/forward/hood.body"
+    ],
+    [
+      "outlet.collar",
+      "forward/body/base.socket"
+    ],
+    [
+      "outlet.collar",
+      "forward/body/base.rim"
+    ],
+    [
+      "outlet.collar",
+      "forward/body/ball"
+    ],
+    [
+      "outlet.collar",
+      "forward/survey/head/forward/hood.bulkhead"
+    ],
+    [
+      "outlet.collar",
+      "forward/survey/head/forward/hood.body"
+    ],
+    [
+      "outlet.catch-pin",
+      "forward/body/base.socket"
+    ],
+    [
+      "outlet.catch-pin",
+      "forward/body/base.rim"
+    ],
+    [
+      "outlet.catch-pin",
+      "forward/body/ball"
+    ],
+    [
+      "mirror.rail--1",
+      "drum.crown"
+    ],
+    [
+      "mirror.rail--1",
+      "drum.upper"
+    ],
+    [
+      "mirror.rail--1",
+      "forward/body/base.rim"
+    ],
+    [
+      "mirror.rail-+1",
+      "drum.crown"
+    ],
+    [
+      "mirror.rail-+1",
+      "drum.upper"
+    ],
+    [
+      "mirror.rail-+1",
+      "forward/body/base.rim"
+    ],
+    [
+      "outlet.equal-link",
+      "forward/body/base.rim"
+    ],
+    [
+      "outlet.equal-link",
+      "forward/body/base.bolt0"
+    ]
+  ],
+  "intersections": [],
+  "pivot_m": [
+    0.0,
+    0.1,
+    0.20929999999999999
+  ],
+  "method": "Static test in the raised-carousel publication geometry; outlet and cowl clocked as one assembly",
+  "reference": "Survey-drone image and share/geometry native meshes",
+  "frame": "drone body center",
+  "optical_path_verified": false,
+  "full_drum_rotation_verified": false,
+  "adapter_check": "New hollow spacer preview is a mating bracket. No load or gimbal-motion qualification.",
+  "rotating_layout": {
+    "stationary_radial_height_check": "no overlapping triangle intervals for joint, spacer, source bank or cowl",
+    "co_rotating_clearance": "triangle intersection test at the fixed installed bend on the reference carousel",
+    "assumption": "bend and clock locked; no cable movement, gimbal articulation, loads or vibration"
+  },
+  "attachments": [
+    {
+      "at": "forward camera rear collar",
+      "part": "fold outlet",
+      "relation": "coaxial; 15 mm head spacer relative to reference"
+    },
+    {
+      "at": "fold inlet",
+      "part": "five-pen source cowl",
+      "relation": "clocked upward, stock pen envelope aligned with inlet"
+    }
+  ]
+}

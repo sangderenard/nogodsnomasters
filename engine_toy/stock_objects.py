@@ -162,6 +162,8 @@ def stock_objects():
         "display": (pcb.digit_module(),), "resistor-axial": (pcb.axial(),), "capacitor-disc": (pcb.disc(),),
         "capacitor-radial": (pcb.radial(),), "switch-tact": (pcb.tact(),), "header-idc": (pcb.idc(16),),
         "header-idc-127-30": (pcb.mezzanine(30, pitch=1.27, female=False),),
+        "mezz-header-8": (pcb.mezzanine(8, female=False),),
+        "mezz-socket-8": (pcb.mezzanine(8),),
         "edge-socket-20": (pcb.edge_slot(20),), "crystal": (pcb.hc49(),), "rj45": (pcb.rj45(),),
     }
     for key, item in stock.catalogue_items().items():

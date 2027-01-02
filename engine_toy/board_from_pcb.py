@@ -37,6 +37,38 @@ SERIAL = ("CLK", "DATA", "STB")
 ETHERNET = ("TD+", "TD-", "RD+", "RD-")
 SPI = ("SCK", "MOSI", "MISO", "CS")
 PROGRAMMED = ("python", "nodus", "rest", "sympy", "linear", "bios")
+CPU_KEY_REF = "MH_KEY"
+CPU_KEY_MM = (5.0, 7.0)
+
+
+def cpu_contacts(chip, reserve):
+    """Number the real conductors, then leave a consecutive block of spare pads."""
+    if reserve < 1:
+        raise ValueError("The CPU socket needs an expansion block")
+    names = ["GND", "VCC", "CLKIN", *(name for pin in chip.pins for name in conductors(pin))]
+    if len(set(names)) != len(names):
+        raise ValueError("CPU socket conductors must be unique")
+    side = math.isqrt(len(names) + reserve - 1) + 1
+    return side, dict(zip(names, range(1, len(names) + 1)))
+
+
+def cpu_contact_card(chip, reserve):
+    """A card with socket contacts above and individual landings below for the harness."""
+    side, contacts = cpu_contacts(chip, reserve)
+    top = bl.cpu_contact_pad(side)
+    bottom = bl.cpu_contact_pad(side, face="bottom", contacts=contacts.values())
+    span = 2 * top.body[0] + 12
+    center = (span / 2, span / 2 + 1.5)
+    components = [bl.Component("U1", top, chip.name, center, kind="cpu-contact-pad"),
+                  bl.Component("J1", bottom, "Harness landings", center, kind="cpu-contact-pad"),
+                  bl.Component("J_PWR", bl.idc(4), "Live supply and clock", (span / 2, 5.5),
+                               kind="header", side="bottom"),
+                  bl.Component(CPU_KEY_REF, bl.mount_hole(), "M3 GND", CPU_KEY_MM, kind="mount-hole")]
+    nets = {name: [("U1", str(number)), ("J1", str(number))] for name, number in contacts.items()}
+    for name, pad in (("GND", "1"), ("VCC", "2"), ("CLKIN", "3")):
+        nets[name].append(("J_PWR", pad))
+    nets["GND"].append((CPU_KEY_REF, "1"))
+    return bl.route(bl.Design(chip.name, span, span, components, nets, title="AUTOPILOT"))
 
 #: memory parts: package pins and the pin of each bus line
 MEMORY_PARTS = {
@@ -243,19 +275,21 @@ def design(machine: pcb.Machine, board_name: str, *, title=""):
             wc, wp = pcb._split(writer)
             ends = []
             if wc in here:
-                ends = conductor_pads(wc, wp)
+                ends = [conductor_pads(wc, wp)]
                 read.add((wc, wp))
             else:                                         # the readers of this writer on this board
                 for t in (t for b in machine.boards for t in b.traces if t.writer == writer):
                     for r in t.readers:
                         rc, rp = pcb._split(r)
                         if rc in here:
-                            ends = conductor_pads(rc, rp)
+                            ends.append(conductor_pads(rc, rp))      # every reader on this board, not the last one only
                             written.add((rc, rp))
-            for k, (cref, cpad) in enumerate(ends):
-                name = f"{writer}" + (f"[{k}]" if k else "")
-                net(name, ref, first + k)
-                net(name, cref, cpad)
+            for j, pads in enumerate(ends):
+                for k, (cref, cpad) in enumerate(pads):
+                    name = f"{writer}" + (f"[{k}]" if k else "")
+                    if j == 0:
+                        net(name, ref, first + k)
+                    net(name, cref, cpad)
 
     # ---- board-mounted RJ45 jacks. Panel harnesses terminate at J_IO.
     jacks = 0
