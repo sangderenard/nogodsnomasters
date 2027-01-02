@@ -1,0 +1,7 @@
+// The training with no window: train <file of weights> <seconds> <rate> [goals, e.g. mirror,fall,lie,rise,walk] [threads]
+#include "school.h"
+int main(int c, char** v) {
+    if (c < 4) stop("train file seconds rate [goals] [threads]"); Board b; School s(b, Player::room(b, c > 5 ? std::atoi(v[5]) : 18)); std::printf("%d at once\n", s.workers); s.load(v[1]); const double lasts = std::atof(v[2]); s.rate = std::atof(v[3]); const std::string what = c > 4 ? v[4] : "mirror,fall,lie,rise,walk";
+    const char* names[] = {"fall", "lie", "rise", "walk", "mirror"}; std::vector<Skill> turns; for (int k : {4, 0, 1, 2, 3}) if (what.find(names[k]) != std::string::npos) turns.push_back(Skill(k)); const auto began = std::chrono::steady_clock::now(); auto gone = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count(); };
+    std::atomic<bool> rest{false}; std::thread clock([&] { while (gone() < lasts) std::this_thread::sleep_for(std::chrono::milliseconds(200)); long all = 0; for (auto& d : s.desks) all += d.did; std::printf("%ld tries, %ld steps; %.0f ticks' worth under way\n", s.rounds, s.steps, double(all)/7); s.halt = true; });
+    s.stream(turns, rest, [&](const Tried& x) { std::printf("%5.0fs %ld %s %s loss %.3f (%.3f) %.0f s |g| %.2f capped %.0f%%%s\n", gone(), s.steps, b.animals[x.who].name.c_str(), names[x.goal], x.told.loss, School::mark(x.goal, x.told), x.seconds, s.last_length, 100*x.held, x.learned ? "" : " not learned from"); std::fflush(stdout); }); clock.join(); s.save(v[1]); }
