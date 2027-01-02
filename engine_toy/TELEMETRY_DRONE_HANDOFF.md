@@ -33,6 +33,14 @@ The [Studio Phong detail](examples/telemetry-side-return-upright/front-close.png
 
 The center supply passes through the removable screw cap in a separate sleeve. The dry volume below the cap reserves space for future power, logic, or passive fiber inserts. Coolant passages, pressure, flow, and insert interfaces remain to be implemented. The local tuner at http://127.0.0.1:8947/tuner#telemetry-fold uses this pose as a packaging preview and exposes 56 lens prescriptions. See the [live tuner frame](examples/telemetry-side-return-upright/tuner-front.jpg). The full optical path and rotating fit remain to be verified.
 
+## Drop-in sampler, focus rail and head coupling
+
+The revised packaging preview puts the stock pen driver holder and screw-cap jacket above the fold. A bored coupling below the jacket receives the existing five phase-reference cartridges, relays and collector as a removable group. The original mirror box and its forward assemblies stay at the saved head seat. The existing focus glass moves to the straight rail behind the mirror box. Its material and surface prescriptions are carried over from the archived assembly.
+
+The Light Table graph for the new mounts lives in `drone_telemetry_rack.py`. The focus carriage has a prismatic joint and a structural deck, and the mirror-box collar has its own roll joint. The tuner shows a [posed cutaway](examples/telemetry-fold-removable-rack/tuner-front-cutaway.jpg). The movable carriage and collar are separate mechanical parts, and complete installed articulation remains to be wired and checked.
+
+Run `examples/build_telemetry_fold_rack.py` with the Studio evidence root above to build the local tuner fixture. Pass `--empty-neck` to publish the same layout with the sampler and collector removed. Both builds preserve the saved drone and previous bakes. All existing prescription shapes are reused. Verify ray delivery, cassette clearance, and loaded motion before considering the assembly fit for the drone.
+
 ## Designs with evidence and prototypes that need work
 
 | Work | Evidence and status | Next verification |
