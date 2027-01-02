@@ -26,6 +26,6 @@ Use the matching workspace export, Turing package and Nodus lay and device. Foll
 
 The builder estimated 1,355,012,863 bytes at full size. Scaling each dimension by 0.216334 reduced the estimate to 66,525,741 bytes. The 97 exposures produced 38 base images and 661 keyed crops occupying 5,915,338 bytes. The two Dyno lays shared the package and album and had byte-identical native work views. Native album replay passed all 89 pointers and 572 adjacent pairs. Earlier live House V Clear tests covered the original 82 pointers. Seven additions were tested live on Dyno Link.
 
-The pre-submission rerun passed 33 workspace tests, 18 Turing tests and five native programs covering terminal focus, V, sheet motion, face photography and the photo desk. A separate broad run including symbolic Fresnel and breaker simulations was stopped after an hour. Those extended tests are unverified.
+The pre-submission rerun passed 46 workspace tests after the default merge, 18 Turing tests and five native programs covering terminal focus, V, sheet motion, face photography and the photo desk. A separate broad run including symbolic Fresnel and breaker simulations was stopped after an hour. Those extended tests are unverified.
 
 On the development machine the evidence is under `F:/scratch/house-v-dyno/verification`. See `album-replay.log`, `control-register.json`, `run-da0da992/button-checks.json`, `run-d2b14c88/instrument-checks.json` and `run-d2b14c88/DB25-readbacks.json`. The original logs, images, package and canvases remain local.
