@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dark Studio · Table rays</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#101519;color:#e0e8ed;font:14px/1.5 system-ui,sans-serif}
+header,main{padding:12px max(12px,calc((100% - 1100px)/2))}header{border-bottom:1px solid #344049}
+[data-desk-nav],.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px}
+.bar[hidden]{display:none}
+a{color:#8bdfd0}h1{font-size:20px;margin:.1em 0 .65em}
+.bar{margin:0 0 12px}button,select,input{font:inherit;padding:4px 8px;color:inherit;border:1px solid #495661;border-radius:5px;background:#20282e}
+label{display:inline-flex;gap:5px;align-items:center}
+figure{margin:0;background:#07090b;border:1px solid #344049;border-radius:6px;overflow:hidden}
+figure img,figure svg{display:block;width:100%;max-height:67vh;object-fit:contain}
+figure [hidden]{display:none}figcaption{padding:6px 10px;background:#171f24}
+#state{color:#b7cad4;min-height:1lh}.failure{color:#f0b4a6}
+</style>
+<header><nav data-desk-nav aria-label="Dark Studio pages"></nav></header>
+<main>
+ <h1 id="title">Dark Studio table rays</h1>
+ <div class="bar">
+  <label>Table <select id="table"></select></label>
+  <label>View <select id="side"><option value="top">Above</option><option value="front">Front</option><option value="right">End</option></select></label>
+  <label>Frame <select id="part"><option value="">Whole table</option></select></label>
+  <label>Fade history <input type="number" id="history" value="12" min="1" max="120" step="1" size="4"></label>
+  <button id="hold">Hold</button>
+ </div>
+ <div class="bar" id="stageControls" aria-label="Selected part controls" hidden></div>
+ <figure>
+  <svg id="preview" viewBox="-0.65 -0.40 1.3 0.8" role="img" aria-label="Assembly preview while the ray camera prepares"></svg>
+  <img id="light" alt="Live Dark Studio ray accumulation" hidden>
+  <figcaption id="caption">Assembly preview</figcaption>
+ </figure>
+ <p id="state" role="status"></p>
+</main>
+<script src="/desk-navigation.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const ctx=deskNav.scene;
+const diagram=location.pathname==='/tuner';
+let after=0,version=0,held=false,timer,scene;
+$('title').textContent=diagram?'Dark Studio table diagram':'Dark Studio live table rays';
+$('side').value=['top','front','right'].includes(ctx.side)?ctx.side:'top';
+function stages(){
+ const pane=$('stageControls'), part=scene?.parts.find(p=>p.id===$('part').value);
+ const fields=part?.stages||[];
+ pane.hidden=!fields.length;
+ pane.replaceChildren(...fields.map(stage=>{
+  const label=document.createElement('label'), input=document.createElement('input');
+  const names={'bend':'Bend','inlet-roll':'Inlet roll','outlet-roll':'Outlet roll','inlet-catch':'Inlet catch','outlet-catch':'Outlet catch'};
+  label.textContent=names[stage.action]||stage.action.replaceAll('_',' ');
+  const latch=stage.action.endsWith('-catch');
+  input.type=latch?'checkbox':stage.unit==='deg'?'range':'number';
+  input.min=stage.low;input.max=stage.high;input.step=stage.step;input.value=stage.value;
+  input.checked=latch&&stage.value===stage.low;
+  input.setAttribute('aria-label',label.textContent);
+  const read=document.createElement('output');
+  if(!latch){read.textContent=stage.value.toFixed(stage.unit==='deg'?1:4)+' '+stage.unit;input.oninput=()=>{read.textContent=input.value+' '+stage.unit}}
+  input.onchange=async()=>{
+   input.disabled=true;
+   try{
+    const r=await fetch('/do',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+     table:$('table').value,do:'set_joint',id:part.id,action:stage.action,value:latch?(input.checked?stage.low:stage.high):+input.value})});
+    const next=await r.json();if(!r.ok)throw Error(next.refused);
+    scene=next;changeView();
+   }catch(error){stages();$('state').textContent=error.message}
+  };
+  label.append(input,read);return label;
+ }));
+}
+function project(part){
+ if($('side').value==='top')return part.corners;
+ const direction=$('side').value==='right'?1:0;
+ const side=part.corners.map(c=>direction? -c[1] : c[0]);
+ const lo=Math.min(...side),hi=Math.max(...side),[bottom,top]=part.y;
+ return [[lo,-bottom],[hi,-bottom],[hi,-top],[lo,-top]];
+}
+function preview(){
+ if(!scene)return;
+ const svg=$('preview');
+ const board=scene.scene.board,selected=scene.parts.find(p=>p.id===$('part').value);
+ const axes=$('side').value,halfX=(axes==='right'?board.depth_m:board.width_m)/2;
+ const all=selected?[selected]:scene.parts;
+ const pts=all.flatMap(project);
+ if(!selected)pts.push([-halfX,axes==='top'?-board.depth_m/2:-.2],
+                        [halfX,axes==='top'?board.depth_m/2:scene.scene.beam_height_m]);
+ const xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+ const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y;
+ const pad=.09*Math.max(w,h,.01);
+ svg.setAttribute('viewBox',[x-pad,y-pad,w+2*pad,h+2*pad].join(' '));
+ svg.replaceChildren(...scene.parts.map(p=>{
+   const el=document.createElementNS('http://www.w3.org/2000/svg','polygon');
+   el.setAttribute('points',project(p).map(c=>c.join()).join(' '));
+   el.setAttribute('fill','#34414a');el.setAttribute('stroke',p===selected?'#9de8d8':'#677883');
+   el.setAttribute('vector-effect','non-scaling-stroke');return el;
+ }));
+}
+function syncAddress(){
+ deskNav.set({table:$('table').value,part:$('part').value,side:$('side').value});
+ history.replaceState(null,'',deskNav.href(location.pathname));
+}
+async function loadTable(){
+ const token=++version;clearTimeout(timer);after=0;
+ $('stageControls').replaceChildren();$('stageControls').hidden=true;
+ $('light').hidden=true;$('preview').removeAttribute('hidden');$('caption').textContent='Assembly preview';
+ const table=$('table').value;
+ if(!table){scene=null;$('preview').replaceChildren();$('state').textContent='Choose a saved table.';return}
+ try{
+  const r=await fetch('/do',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({table})});
+  const a=await r.json();
+  if(!r.ok)throw Error(a.refused);
+  if(version!==token)return;
+  const selected=deskNav.scene.table===table?deskNav.scene.part:'';
+  scene=a;
+  $('part').replaceChildren(new Option('Whole table',''),...a.parts.map(p=>new Option(p.id,p.id,false,p.id===selected)));
+  syncAddress();stages();preview();poll(token);
+ }catch(e){if(version===token)$('state').textContent=e.message}
+}
+function changeView(){
+ stages();
+ syncAddress();after=0;clearTimeout(timer);$('light').hidden=true;$('preview').removeAttribute('hidden');
+ $('caption').textContent='Assembly preview';preview();poll(++version);
+}
+async function poll(token){
+ if(held||!$('table').value||token!==version)return;
+ try{
+  const order={table:$('table').value,side:$('side').value,part:$('part').value||null,
+               history:+$('history').value,after};
+  const r=await fetch('/table-rays',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(order)});
+  const result=await r.json();
+  if(version!==token)return;
+  if(!r.ok)throw Error(result.refused);
+  $('state').className=result.error?'failure':'';
+  $('state').textContent=result.error||result.status;
+  if(result.frame){
+    after=result.frame.serial;
+    $('light').src='data:image/jpeg;base64,'+result.frame.jpg;
+    $('light').hidden=false;$('preview').setAttribute('hidden','');
+    $('caption').textContent=result.frame.bursts+' native bursts · '+result.frame.sources.join(', ');
+  }else if(result.error){
+    $('caption').textContent='Assembly preview';
+    $('light').hidden=true;$('preview').removeAttribute('hidden');
+  }
+ }catch(e){if(version===token){$('state').className='failure';$('state').textContent=e.message}}
+ finally{if(version===token&&!held)timer=setTimeout(()=>poll(token),300)}
+}
+$('table').onchange=loadTable;
+$('part').onchange=$('side').onchange=changeView;
+$('history').onchange=()=>{if($('history').checkValidity())changeView()};
+$('hold').onclick=()=>{held=!held;$('hold').textContent=held?'Resume':'Hold';clearTimeout(timer);
+ if(held){version++;$('state').textContent='Held'}else poll(++version)};
+fetch('/tables').then(r=>r.json()).then(({tables})=>{
+ $('table').replaceChildren(new Option('Choose a table',''),
+    ...tables.map(name=>new Option(name,name,false,name===ctx.table)));
+ loadTable();
+});
+</script>
+</html>

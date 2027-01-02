@@ -18,6 +18,7 @@ import math
 import re
 import sys
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
@@ -91,7 +92,7 @@ def stock():
         except ValueError:
             post = False
         rows.append({"item": key, "label": layout._item(key)[0].label, "size_m": (high - low).tolist(), "post": post,
-                     "rider": key.endswith("rail-carrier"),
+                     "rider": any(p.part_role=="rail-carriage" for p in layout._item(key)[0].parts),
                      "name": layout.WORKING_NAMES.get(key),
                      "takes": "carrier" if layout._port(key, "rail-seat") else "part" if layout._port(key, "deck") else None})
     return rows
@@ -165,6 +166,7 @@ def serve(disk, port, *, tuner=None):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Lock
     page, lock = Path(__file__).with_name("light_table_desk.html"), Lock()
+    rays = None
     own = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Desk(BaseHTTPRequestHandler):
@@ -187,6 +189,7 @@ def serve(disk, port, *, tuner=None):
         def do_GET(self):
             if not self.ours():
                 return
+            url = urlsplit(self.path)
             assets = {"/stages/diagram_curvature.batch.wasm":"application/wasm",
                       "/stages/diagram_curvature.batch.abi.json":"application/json",
                       "/stages/diagram_train.batch.wasm":"application/wasm",
@@ -197,9 +200,13 @@ def serve(disk, port, *, tuner=None):
                 if product.is_file():
                     return self.answer(200, product.read_bytes(), assets[self.path])
                 return self.answer(404, {"refused": "Build the diagram fit on this desk disk first"})
-            if self.path == "/tuner":
+            if url.path=="/desk-navigation.js":
+                self.answer(200,page.with_name("light_table_navigation.js").read_bytes(),"text/javascript; charset=utf-8")
+            elif url.path=="/rays" or (url.path=="/tuner" and "table" in parse_qs(url.query)):
+                self.answer(200,page.with_name("light_table_rays.html").read_bytes(),"text/html; charset=utf-8")
+            elif url.path == "/tuner":
                 self.answer(200,page.with_name("diagram_tuner.html").read_bytes(),"text/html; charset=utf-8")
-            elif self.path == "/":
+            elif url.path == "/":
                 self.answer(200, page.read_bytes(), "text/html; charset=utf-8")
             elif self.path == "/stock":
                 self.answer(200, {"stock": stock()})
@@ -212,14 +219,23 @@ def serve(disk, port, *, tuner=None):
             if not self.ours():
                 return
             size = int(self.headers.get("Content-Length", 0))
-            nonlocal tuner
+            nonlocal tuner, rays
             diagram = self.path=="/diagram"
-            if (self.path != "/do" and not diagram) or not self.headers.get("Content-Type", "").startswith("application/json") or size > 65536:
+            table_rays = self.path=="/table-rays"
+            if self.path not in ("/do","/diagram","/table-rays") or not self.headers.get("Content-Type", "").startswith("application/json") or size > 65536:
                 return self.answer(400, {"refused": "an order is JSON sent to /do"})
             try:
                 order = json.loads(self.rfile.read(size))
                 if not isinstance(order, dict):
                     raise ValueError("an order is a record")
+                if table_rays:
+                    path = _path(disk,order.get("table"))
+                    _known(disk,path.stem)
+                    with lock:
+                        if rays is None:
+                            from light_table_rays import TableRays
+                            rays = TableRays(disk)
+                    return self.answer(200,rays.request(path,order))
                 if diagram:
                     with lock:
                         if tuner is None:

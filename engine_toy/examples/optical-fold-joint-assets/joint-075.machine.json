@@ -1,0 +1,1220 @@
+{
+  "schema": "engine-toy-drivetrain-graph-v1",
+  "identity": "optical-fold-joint/machine",
+  "machine": true,
+  "label": "Optical fold joint",
+  "nodes": [
+    {
+      "identity": "post",
+      "kind": "structural-member",
+      "reference_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_half_extent_m": [
+        0.013,
+        0.013,
+        0.0195
+      ],
+      "mass_kg": 0.002,
+      "mass_in_total": true,
+      "material": "black_anodize",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 1.0,
+      "in_view": true,
+      "part_role": "joint-post",
+      "shape": "lathe",
+      "lathe_axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lathe_u": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "lathe_segments": 40,
+      "lathe_profile_m": [
+        [
+          -0.055,
+          0.0
+        ],
+        [
+          -0.055,
+          0.013
+        ],
+        [
+          -0.016,
+          0.006
+        ],
+        [
+          -0.016,
+          0.0
+        ]
+      ],
+      "ports": [
+        {
+          "identity": "post.ground",
+          "part": "post",
+          "kind": "structural-mount",
+          "position": [
+            -0.0,
+            -0.055,
+            -0.0
+          ],
+          "direction": [
+            -0.0,
+            -1.0,
+            -0.0
+          ],
+          "radius_m": 0.013,
+          "mating": true,
+          "connected_to": null,
+          "fluid": "",
+          "joint": "bolted-flange",
+          "joint_axis": null,
+          "port_role": "ground-anchor"
+        }
+      ]
+    },
+    {
+      "identity": "inlet.journal",
+      "kind": "structural-member",
+      "reference_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_half_extent_m": [
+        0.02,
+        0.02,
+        0.014499999999999999
+      ],
+      "mass_kg": 0.002,
+      "mass_in_total": true,
+      "material": "aluminium",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 1.0,
+      "in_view": true,
+      "part_role": "fold-journal",
+      "shape": "lathe",
+      "lathe_axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "lathe_u": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lathe_segments": 40,
+      "lathe_profile_m": [
+        [
+          -0.078,
+          0.014
+        ],
+        [
+          -0.078,
+          0.02
+        ],
+        [
+          -0.049,
+          0.02
+        ],
+        [
+          -0.049,
+          0.014
+        ],
+        [
+          -0.078,
+          0.014
+        ]
+      ],
+      "ports": [
+        {
+          "identity": "inlet.journal.beam",
+          "part": "inlet.journal",
+          "kind": "optical-aperture",
+          "position": [
+            0.0,
+            0.0,
+            -0.078
+          ],
+          "direction": [
+            0.0,
+            0.0,
+            -1.0
+          ],
+          "radius_m": 0.014,
+          "mating": false,
+          "connected_to": null,
+          "fluid": "",
+          "joint": "bolted-flange",
+          "joint_axis": null,
+          "port_role": "inlet-beam"
+        }
+      ]
+    },
+    {
+      "identity": "inlet.collar",
+      "kind": "structural-member",
+      "reference_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_half_extent_m": [
+        0.024,
+        0.024,
+        0.009499999999999998
+      ],
+      "mass_kg": 0.002,
+      "mass_in_total": true,
+      "material": "black_anodize",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 1.0,
+      "in_view": true,
+      "part_role": "roll-collar",
+      "shape": "lathe",
+      "lathe_axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "lathe_u": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lathe_segments": 40,
+      "lathe_profile_m": [
+        [
+          -0.073,
+          0.02
+        ],
+        [
+          -0.073,
+          0.024
+        ],
+        [
+          -0.054,
+          0.024
+        ],
+        [
+          -0.054,
+          0.02
+        ],
+        [
+          -0.073,
+          0.02
+        ]
+      ],
+      "joint": {
+        "type": "continuous",
+        "axis": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "origin_offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "limit_deg": [
+          0.0,
+          360.0
+        ],
+        "value_deg": 0.0,
+        "continuous_rotation": true,
+        "action": "inlet-roll"
+      }
+    },
+    {
+      "identity": "inlet.catch-pin",
+      "kind": "structural-member",
+      "reference_position": [
+        0.008,
+        0.0,
+        -0.068
+      ],
+      "body_half_extent_m": [
+        0.003,
+        0.003,
+        0.006999999999999999
+      ],
+      "mass_kg": 0.002,
+      "mass_in_total": true,
+      "material": "brass",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 1.0,
+      "in_view": true,
+      "part_role": "roll-catch-pin",
+      "shape": "lathe",
+      "lathe_axis": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "lathe_u": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lathe_segments": 40,
+      "lathe_profile_m": [
+        [
+          0.017,
+          0.002
+        ],
+        [
+          0.017,
+          0.003
+        ],
+        [
+          0.031,
+          0.003
+        ],
+        [
+          0.031,
+          0.0
+        ],
+        [
+          0.017,
+          0.0
+        ],
+        [
+          0.017,
+          0.002
+        ]
+      ],
+      "engaged": false,
+      "joint": {
+        "type": "prismatic",
+        "axis": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "origin_offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "limit_m": [
+          0.0,
+          0.008
+        ],
+        "value_m": 0.008,
+        "action": "inlet-catch"
+      }
+    },
+    {
+      "identity": "outlet.journal",
+      "kind": "structural-member",
+      "reference_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_half_extent_m": [
+        0.02,
+        0.02,
+        0.014499999999999999
+      ],
+      "mass_kg": 0.002,
+      "mass_in_total": true,
+      "material": "aluminium",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 1.0,
+      "in_view": true,
+      "part_role": "fold-journal",
+      "shape": "lathe",
+      "lathe_axis": [
+        0.9659258262890683,
+        0.0,
+        0.25881904510252074
+      ],
+      "lathe_u": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lathe_segments": 40,
+      "lathe_profile_m": [
+        [
+          0.049,
+          0.014
+        ],
+        [
+          0.049,
+          0.02
+        ],
+        [
+          0.078,
+          0.02
+        ],
+        [
+          0.078,
+          0.014
+        ],
+        [
+          0.049,
+          0.014
+        ]
+      ],
+      "joint": {
+        "type": "revolute",
+        "axis": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "origin_offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "limit_deg": [
+          45.0,
+          120.0
+        ],
+        "value_deg": 75,
+        "action": "bend"
+      },
+      "ports": [
+        {
+          "identity": "outlet.journal.beam",
+          "part": "outlet.journal",
+          "kind": "optical-aperture",
+          "position": [
+            0.07534221445054733,
+            0.0,
+            0.020187885517996617
+          ],
+          "direction": [
+            0.9659258262890683,
+            0.0,
+            0.25881904510252074
+          ],
+          "radius_m": 0.014,
+          "mating": false,
+          "connected_to": null,
+          "fluid": "",
+          "joint": "bolted-flange",
+          "joint_axis": null,
+          "port_role": "outlet-beam"
+        }
+      ]
+    },
+    {
+      "identity": "outlet.collar",
+      "kind": "structural-member",
+      "reference_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_half_extent_m": [
+        0.024,
+        0.024,
+        0.009499999999999998
+      ],
+      "mass_kg": 0.002,
+      "mass_in_total": true,
+      "material": "black_anodize",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 1.0,
+      "in_view": true,
+      "part_role": "roll-collar",
+      "shape": "lathe",
+      "lathe_axis": [
+        0.9659258262890683,
+        0.0,
+        0.25881904510252074
+      ],
+      "lathe_u": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lathe_segments": 40,
+      "lathe_profile_m": [
+        [
+          0.054,
+          0.02
+        ],
+        [
+          0.054,
+          0.024
+        ],
+        [
+          0.073,
+          0.024
+        ],
+        [
+          0.073,
+          0.02
+        ],
+        [
+          0.054,
+          0.02
+        ]
+      ],
+      "joint": {
+        "type": "continuous",
+        "axis": [
+          0.9659258262890683,
+          0.0,
+          0.25881904510252074
+        ],
+        "origin_offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "limit_deg": [
+          0.0,
+          360.0
+        ],
+        "value_deg": 0.0,
+        "continuous_rotation": true,
+        "action": "outlet-roll"
+      }
+    },
+    {
+      "identity": "outlet.catch-pin",
+      "kind": "structural-member",
+      "reference_position": [
+        0.06775350854847681,
+        0.0,
+        0.009872288456658865
+      ],
+      "body_half_extent_m": [
+        0.003,
+        0.003,
+        0.006999999999999999
+      ],
+      "mass_kg": 0.002,
+      "mass_in_total": true,
+      "material": "brass",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 1.0,
+      "in_view": true,
+      "part_role": "roll-catch-pin",
+      "shape": "lathe",
+      "lathe_axis": [
+        0.25881904510252074,
+        0.0,
+        -0.9659258262890683
+      ],
+      "lathe_u": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lathe_segments": 40,
+      "lathe_profile_m": [
+        [
+          0.017,
+          0.002
+        ],
+        [
+          0.017,
+          0.003
+        ],
+        [
+          0.031,
+          0.003
+        ],
+        [
+          0.031,
+          0.0
+        ],
+        [
+          0.017,
+          0.0
+        ],
+        [
+          0.017,
+          0.002
+        ]
+      ],
+      "engaged": false,
+      "joint": {
+        "type": "prismatic",
+        "axis": [
+          0.25881904510252074,
+          0.0,
+          -0.9659258262890683
+        ],
+        "origin_offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "limit_m": [
+          0.0,
+          0.008
+        ],
+        "value_m": 0.008,
+        "action": "outlet-catch"
+      }
+    },
+    {
+      "identity": "kinematic-mirror-mount.pitch_plate.yaw_cell.mirror",
+      "kind": "optic",
+      "reference_position": [
+        -0.0023800600208737054,
+        0.0,
+        0.0018262842870261616
+      ],
+      "body_half_extent_m": [
+        0.0127,
+        0.0127,
+        0.003
+      ],
+      "mass_kg": 0.007631014635208315,
+      "mass_in_total": true,
+      "material": "aluminum_mirror",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 3.8155073176041574,
+      "in_view": true,
+      "part_role": "optic",
+      "shape": "drum",
+      "drum_axis": [
+        0.7933533402912352,
+        0.0,
+        -0.6087614290087208
+      ],
+      "drum_radius_m": 0.0127,
+      "drum_length_m": 0.006,
+      "optic": {
+        "form": "flat-mirror",
+        "diameter_m": 0.0254,
+        "thickness_m": 0.006,
+        "reflectance": 0.995,
+        "face_center_m": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.7933533402912352,
+          0.0,
+          -0.6087614290087208
+        ]
+      },
+      "optical_axis": [
+        0.7933533402912352,
+        0.0,
+        -0.6087614290087208
+      ],
+      "context_spheres": [
+        {
+          "center_m": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius_m": 0.0127,
+          "kind": "geometric",
+          "role": "mirror"
+        }
+      ],
+      "ports": [
+        {
+          "identity": "kinematic-mirror-mount.pitch_plate.yaw_cell.mirror.beam_face",
+          "part": "kinematic-mirror-mount.pitch_plate.yaw_cell.mirror",
+          "kind": "optical-aperture",
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "direction": [
+            0.7933533402912352,
+            0.0,
+            -0.6087614290087208
+          ],
+          "radius_m": 0.0127,
+          "mating": false,
+          "connected_to": null,
+          "fluid": "",
+          "joint": "bolted-flange",
+          "joint_axis": null,
+          "port_role": "beam-front"
+        }
+      ]
+    },
+    {
+      "identity": "mirror.trunnion",
+      "kind": "structural-member",
+      "reference_position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "body_half_extent_m": [
+        0.003,
+        0.003,
+        0.00975
+      ],
+      "mass_kg": 0.002,
+      "mass_in_total": true,
+      "material": "stainless-steel",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 1.0,
+      "in_view": true,
+      "part_role": "mirror-trunnion",
+      "shape": "lathe",
+      "lathe_axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "lathe_u": [
+        1.0,
+        0.0,
+        0.0
+      ],
+      "lathe_segments": 40,
+      "lathe_profile_m": [
+        [
+          -0.032,
+          0.0
+        ],
+        [
+          -0.032,
+          0.003
+        ],
+        [
+          -0.0125,
+          0.003
+        ],
+        [
+          -0.0125,
+          0.0
+        ]
+      ]
+    },
+    {
+      "identity": "mirror.rail--1",
+      "kind": "structural-member",
+      "reference_position": [
+        0.05022083804479151,
+        -0.032,
+        -0.034754387148658264
+      ],
+      "body_half_extent_m": [
+        0.0014,
+        0.0015,
+        0.049
+      ],
+      "mass_kg": 0.001,
+      "mass_in_total": true,
+      "material": "aluminium",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 0.5,
+      "in_view": true,
+      "part_role": "mirror-yoke-rail",
+      "box_axes": [
+        [
+          -0.6087614290087208,
+          0.0,
+          -0.7933533402912352
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.7933533402912352,
+          0.0,
+          -0.6087614290087208
+        ]
+      ]
+    },
+    {
+      "identity": "mirror.rail-+1",
+      "kind": "structural-member",
+      "reference_position": [
+        0.04656826947073918,
+        -0.032,
+        -0.03951450719040567
+      ],
+      "body_half_extent_m": [
+        0.0014,
+        0.0015,
+        0.049
+      ],
+      "mass_kg": 0.001,
+      "mass_in_total": true,
+      "material": "aluminium",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 0.5,
+      "in_view": true,
+      "part_role": "mirror-yoke-rail",
+      "box_axes": [
+        [
+          -0.6087614290087208,
+          0.0,
+          -0.7933533402912352
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.7933533402912352,
+          0.0,
+          -0.6087614290087208
+        ]
+      ]
+    },
+    {
+      "identity": "mirror.shuttle",
+      "kind": "structural-member",
+      "reference_position": [
+        0.06000843133171046,
+        -0.032,
+        -0.046046088867103666
+      ],
+      "body_half_extent_m": [
+        0.002,
+        0.0015,
+        0.003
+      ],
+      "mass_kg": 0.001,
+      "mass_in_total": true,
+      "material": "brass",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 0.5,
+      "in_view": true,
+      "part_role": "mirror-yoke-slide",
+      "box_axes": [
+        [
+          -0.6087614290087208,
+          0.0,
+          -0.7933533402912352
+        ],
+        [
+          0.0,
+          1.0,
+          0.0
+        ],
+        [
+          0.7933533402912352,
+          0.0,
+          -0.6087614290087208
+        ]
+      ]
+    },
+    {
+      "identity": "inlet.link-seating-pin",
+      "kind": "structural-member",
+      "reference_position": [
+        0.0,
+        -0.025750000000000002,
+        -0.057
+      ],
+      "body_half_extent_m": [
+        0.0025,
+        0.00625,
+        0.0025
+      ],
+      "mass_kg": 0.0005,
+      "mass_in_total": true,
+      "material": "stainless-steel",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 0.25,
+      "in_view": true,
+      "part_role": "link-pin",
+      "shape": "swept-tube",
+      "sweep_points_m": [
+        [
+          -0.0,
+          -0.006249999999999999,
+          0.0
+        ],
+        [
+          0.0,
+          0.006250000000000002,
+          0.0
+        ]
+      ],
+      "sweep_radius_m": 0.0025,
+      "sweep_sides": 10
+    },
+    {
+      "identity": "inlet.equal-link",
+      "kind": "structural-member",
+      "reference_position": [
+        0.03000421566585523,
+        -0.032,
+        -0.05152304443355184
+      ],
+      "body_half_extent_m": [
+        0.03000421566585523,
+        0.0014,
+        0.005476955566448168
+      ],
+      "mass_kg": 0.0005,
+      "mass_in_total": true,
+      "material": "stainless-steel",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 0.25,
+      "in_view": true,
+      "part_role": "rigid-fold-link",
+      "shape": "swept-tube",
+      "sweep_points_m": [
+        [
+          -0.03000421566585523,
+          0.0,
+          -0.005476955566448165
+        ],
+        [
+          0.03000421566585523,
+          0.0,
+          0.005476955566448172
+        ]
+      ],
+      "sweep_radius_m": 0.0014,
+      "sweep_sides": 10
+    },
+    {
+      "identity": "outlet.link-seating-pin",
+      "kind": "structural-member",
+      "reference_position": [
+        0.0550577720984769,
+        -0.025750000000000002,
+        0.014752685570843683
+      ],
+      "body_half_extent_m": [
+        0.0025,
+        0.00625,
+        0.0025
+      ],
+      "mass_kg": 0.0005,
+      "mass_in_total": true,
+      "material": "stainless-steel",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 0.25,
+      "in_view": true,
+      "part_role": "link-pin",
+      "shape": "swept-tube",
+      "sweep_points_m": [
+        [
+          0.0,
+          -0.006249999999999999,
+          0.0
+        ],
+        [
+          0.0,
+          0.006250000000000002,
+          0.0
+        ]
+      ],
+      "sweep_radius_m": 0.0025,
+      "sweep_sides": 10
+    },
+    {
+      "identity": "outlet.equal-link",
+      "kind": "structural-member",
+      "reference_position": [
+        0.05753310171509368,
+        -0.032,
+        -0.015646701648129993
+      ],
+      "body_half_extent_m": [
+        0.0024753296166167803,
+        0.0014,
+        0.030399387218973672
+      ],
+      "mass_kg": 0.0005,
+      "mass_in_total": true,
+      "material": "stainless-steel",
+      "temperature_k": 293.15,
+      "thermal_capacity_j_k": 0.25,
+      "in_view": true,
+      "part_role": "rigid-fold-link",
+      "shape": "swept-tube",
+      "sweep_points_m": [
+        [
+          -0.0024753296166167837,
+          0.0,
+          0.030399387218973676
+        ],
+        [
+          0.002475329616616777,
+          0.0,
+          -0.030399387218973672
+        ]
+      ],
+      "sweep_radius_m": 0.0014,
+      "sweep_sides": 10
+    }
+  ],
+  "edges": [
+    {
+      "identity": "inlet.bearing",
+      "a": "inlet.journal",
+      "b": "inlet.collar",
+      "constraint": "revolute",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false,
+      "axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "continuous_rotation": true
+    },
+    {
+      "identity": "inlet.catch",
+      "a": "inlet.collar",
+      "b": "inlet.catch-pin",
+      "constraint": "rigid-distance",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false
+    },
+    {
+      "identity": "outlet.bearing",
+      "a": "outlet.journal",
+      "b": "outlet.collar",
+      "constraint": "revolute",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false,
+      "axis": [
+        0.9659258262890683,
+        0.0,
+        0.25881904510252074
+      ],
+      "continuous_rotation": true
+    },
+    {
+      "identity": "outlet.catch",
+      "a": "outlet.collar",
+      "b": "outlet.catch-pin",
+      "constraint": "rigid-distance",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false
+    },
+    {
+      "identity": "bend-hinge",
+      "a": "post",
+      "b": "outlet.journal",
+      "constraint": "revolute",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "pivot_m": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "limit_deg": [
+        45.0,
+        120.0
+      ]
+    },
+    {
+      "identity": "inlet-shoe",
+      "a": "post",
+      "b": "inlet.journal",
+      "constraint": "rigid-distance",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false
+    },
+    {
+      "identity": "mirror.trunnion-bearing",
+      "a": "post",
+      "b": "mirror.trunnion",
+      "constraint": "revolute",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "pivot_m": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "identity": "mirror.retainer",
+      "a": "mirror.trunnion",
+      "b": "kinematic-mirror-mount.pitch_plate.yaw_cell.mirror",
+      "constraint": "rigid-distance",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false
+    },
+    {
+      "identity": "mirror.rail--1.seat",
+      "a": "mirror.trunnion",
+      "b": "mirror.rail--1",
+      "constraint": "rigid-distance",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false
+    },
+    {
+      "identity": "mirror.rail-+1.seat",
+      "a": "mirror.trunnion",
+      "b": "mirror.rail-+1",
+      "constraint": "rigid-distance",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false
+    },
+    {
+      "identity": "mirror.shuttle-guide",
+      "a": "mirror.rail--1",
+      "b": "mirror.shuttle",
+      "constraint": "prismatic",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false,
+      "axis": [
+        0.7933533402912352,
+        0.0,
+        -0.6087614290087208
+      ],
+      "position_m": 0.07563897230165029
+    },
+    {
+      "identity": "inlet.link-seating-pin.seat",
+      "a": "inlet.journal",
+      "b": "inlet.link-seating-pin",
+      "constraint": "rigid-distance",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false
+    },
+    {
+      "identity": "inlet.equal-link.arm",
+      "a": "inlet.link-seating-pin",
+      "b": "inlet.equal-link",
+      "constraint": "revolute",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "pivot_m": [
+        -0.0,
+        -0.032,
+        -0.057
+      ]
+    },
+    {
+      "identity": "inlet.equal-link.slider",
+      "a": "mirror.shuttle",
+      "b": "inlet.equal-link",
+      "constraint": "revolute",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "pivot_m": [
+        0.06000843133171046,
+        -0.032,
+        -0.046046088867103666
+      ]
+    },
+    {
+      "identity": "outlet.link-seating-pin.seat",
+      "a": "outlet.journal",
+      "b": "outlet.link-seating-pin",
+      "constraint": "rigid-distance",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false
+    },
+    {
+      "identity": "outlet.equal-link.arm",
+      "a": "outlet.link-seating-pin",
+      "b": "outlet.equal-link",
+      "constraint": "revolute",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "pivot_m": [
+        0.0550577720984769,
+        -0.032,
+        0.014752685570843683
+      ]
+    },
+    {
+      "identity": "outlet.equal-link.slider",
+      "a": "mirror.shuttle",
+      "b": "outlet.equal-link",
+      "constraint": "revolute",
+      "radius": 0.001,
+      "circuit_identity": "structure",
+      "material": "black_anodize",
+      "in_view": false,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "pivot_m": [
+        0.06000843133171046,
+        -0.032,
+        -0.046046088867103666
+      ]
+    }
+  ],
+  "work_edges": [],
+  "actions": [],
+  "interaction_poses": []
+}

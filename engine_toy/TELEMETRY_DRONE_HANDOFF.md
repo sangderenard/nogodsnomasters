@@ -1,0 +1,75 @@
+# Telemetry drone and Light Table handoff
+
+This branch preserves the Light Table fold-joint bench prototype, its measurements, and the mechanical source-cowl concept. The reference spacecraft is the **raised-camera-ring telemetry drone** in `Survey-drone.png`. The full spacecraft is still an integration project. A studio photograph, a placed machine graph, a native optical measurement, and an operating vehicle are separate milestones.
+
+## Identify the reference drone first
+
+The central visual reference is the telemetry drone with the elevated black stay cage and camera drum. The forward survey head is the olive multi-aperture instrument. Its visible light panels are fixed around the adapter and the compact guide heads sit around the body. Use `F:/scratch/front-panel-servo/verification/drone-studio/dock-survey/spin/share/Survey-drone.png`, its adjacent JSON, and the mesh files under `share/geometry`. The original render was produced by `F:/scratch/front-panel-servo/verification/drone-studio/show-stage.py` using `drone_camera_drum.prepare()` and `poses()`. The pose adds the original carousel and its head offsets to the individual stored meshes. The photo manifest has 21 mesh groups. A reconstruction should match that group inventory before producing comparison photographs.
+
+The `spin/snub/spider-drone.json` save is a different assembly checkpoint. It contains the full five-line survey receiver and head hardware at the older seat. It was the source of the early installed source layout and the wrong side photograph. `telemetry-drone-installed.json` beside it is a derivative of that checkpoint. Do not substitute either graph for the published raised-ring assembly when showing the reference drone. The corrected shots use the original publication geometry and its pose recipe. The visible source block in the corrected overlay is registered to the raised front camera's collector, at `[0, 0.370, 0.286]` metres in the Studio take.
+
+| Reference artifact | Location under `drone-studio/dock-survey/spin/share` | What it proves |
+| --- | --- | --- |
+| Reference drone and matching head | `Survey-drone.png`, `Forward-optics.png`, `geometry/forward.npz`, `geometry/forward.json` | Finished visual references, with the saved head and camera-drum packaging |
+| Corrected side view and laser placement | `Telemetry-drone-original-side.png`, `Telemetry-drone-original-bank-overlay.png`, `Telemetry-five-laser-isolated-side.png` | Render of the original aircraft with the authored five-pen bank registered behind the head. The overlay reveals otherwise occluded geometry |
+| Tilted cowl study | `Telemetry-drone-cowl-overlay.png`, `Telemetry-cowl-detail.png`, `Telemetry-cowl-v1.json` | Optional finned jacket geometry and candidate pose. Mechanical integration, coolant routing, and optical clearance are pending |
+| Five auxiliary heads | `aux-camera-ir-inventory.json` and `geometry/{left,right,rear,high,low}.{json,npz}` | Published meshes for all five 850 nm range packages, their collimators, and separate IR floods |
+
+The full local evidence root is `F:/scratch/front-panel-servo/verification/drone-studio`. The repository carries the small joint assets and reports. Full-resolution spacecraft geometry, historical photographs, optical archives, and cache files remain under the evidence root.
+
+## Designs with evidence and prototypes that need work
+
+| Work | Evidence and status | Next verification |
+| --- | --- | --- |
+| Raised-ring telemetry drone and five-line front optics | Existing published product and exploded renders verify the authored physical packaging at the saved pose. The five-channel head uses red, green, blue, IR, and UV optics. The saved head export contains its five reader paths and front optics, while the separate pen-source bank supplies the launchers | Rebuild the source-equipped rotating assembly through a single canonical fixture. Verify clearances over a full drum turn and throughout the head's travel |
+| Auxiliary guide heads | Each of left, right, rear, top, and bottom contains a compact `ball.range850`, `ball.lens1`, `ball.stop1`, and separate `pilot.nir`. The modeled range-source package is 3 × 3 × 1.2 mm on all five. The saved calibration flag is false | Calibrate individual heads and verify each in the passive and illuminated tube test |
+| Straight five-pen installation | Five stock pen cans and their carrier were exported in an aligned mechanical layout from the older save. Its carrier envelope was 86.8 × 35.1 × 34.0 mm, reaching 120.8 mm aft of the collector. The straight feed crosses solid structure in that installation | Establish the geometry and attachment in the raised-ring reference. Verify beam clearance and drive wiring in that same assembly |
+| Cowl | `drone_telemetry_sources.py` authors an optional dry jacket with a liner, cavity, finned exterior, and capped service connections. The placement study lifts the bank by 8° | Measure the complete rotating envelope and optical delivery. Design any coolant routing after the dry fit. There is no running coolant or thermal validation receipt |
+| Optical fold joint | The real part is selectable in the Light Table. Its rigid geometry, stock mirror, independent collars, and catches respond to the same part controls through the API. The native sweep exercised the powered green beam and measured received power at a fixed outlet distance | Verify loaded behavior, contact friction, and backlash in the physical linkage. Check clearance under articulation and across collar roll. The current half-angle relation is enforced kinematically |
+| Later optics and sensing experiments | The current local checkout includes alternate optical heads, delivery experiments, temperature and material-card experiments, witness studies, mapping and optics scripts. Some have diagrams or benches. Those artifacts do not qualify the telemetry drone. The earlier tuner benchmark with external sources was a separate fixture experiment | Recover each project from its own receipt. Select an actual saved layout and a bounded verification goal before integrating |
+| Flight, harnesses, and diagnostic service | The existing branch history contains Fabricator-built socket and power cards, a diagnostic disassembly bench, probe connectors, a vectoring pack, and metered fluid components. The current evidence does not qualify an integrated autopilot, every fitted actuator, or an end-to-end room scan | Verify cards, harnesses, actuator loads, propulsion, and scan timing through the real entry points before making flight claims |
+| House retrofit | Separate work and ownership. Its reported handoff is `F:/nogodsnomasters/studio-game/live-house-copy/RECORD.md` | Use the house report and the currently authorized graph. The telemetry work does not supply a release or a replacement house |
+
+## Use the fold-joint bench
+
+The stock part key is `optical-fold-joint`. Copy [the saved example table](examples/optical-fold-joint.json) into `tables/` under the desk's data directory. The live example in this session is at `F:/scratch/front-panel-servo/verification/drone-studio/micro/diagrams/tables/optical-fold-joint.json`. On the desk on port 8947, use `/tuner?table=optical-fold-joint&part=fold&side=top`. The same scene can be opened from the Light Table and Rays pages. `set_joint` and `nudge` use the same table API as the existing parts. In the tuner, operate the bend and two roll sliders or the catch checkboxes. The live image comes from the native ray worker. The roll journals are represented as revolute joints, the catches as prismatic pins, and the bend as an articulated hinge. Engaging a catch captures the collar's current angle and prevents adjustment until release. Two equal links hinge from equal-radius points and meet at a shared sliding pin in the mirror yoke. The constraint geometry puts the rail on the bisector. The posed geometry and optical declaration move together.
+
+The geometry admits a nominal 45°–120° bend in the bench interface. The first qualified **sampled optical points** were 65°, 75°, 90°, 105°, and 120°. Collar mechanics were checked for pose and latching, and the full mechanical clearance envelope and gear dynamics remain open. The separate electrical smoke test used the established stock source and dt runner. The bench is a single low-power 532 nm test, separate from the five-channel spacecraft.
+
+## Reproduce or inspect the sweep
+
+From `engine_toy`, with the project's normal optical and circuit dependencies configured, run:
+
+```powershell
+python -B -m examples.measure_optical_fold_joint examples/optical-fold-joint.json F:/scratch/fold-joint-sweep
+```
+
+Use a fresh output directory for a changed geometry. The script uses the stock wired laser and bench programmer, the installed mirror declaration, the native ray worker, and the stock receptor card. At every test angle the card faces the outlet and sits **120 mm beyond the outlet port**. There were 3,232 native launches per angle. The result uses the native transport power summed at the card divided by power in launched segments. It is a bench estimate and depends on the source sampling, detector area, geometry and material declarations.
+
+| Bend | Mirror motion relative to 90° | Card power / launched | RMS radius at card |
+| ---: | ---: | ---: | ---: |
+| 45° | -22.5° | 0.00% | Insufficient arrivals |
+| 55° | -17.5° | 58.58% | 1.20 mm |
+| 65° | -12.5° | 92.61% | 1.51 mm |
+| 75° | -7.5° | 92.58% | 1.37 mm |
+| 90° | +0° | 92.63% | 1.56 mm |
+| 105° | +7.5° | 92.60% | 1.43 mm |
+| 120° | +15° | 92.58% | 1.37 mm |
+
+The shallow-angle drop is measured. The native trace includes a short second termination near the mirror at shallow angles. The surface identity is unqualified. Raising the link seating pins into the bore in a trial separately cut ordinarily usable settings to about 46%. Seating them on the outside of the barrel restored about 93%. The centered-ray direction check alone cannot qualify throughput. The card files retain native per-arrival phase and complex samples; the bench has no reference arm to establish a physical absolute phase, and amplitudes from different wavelength lanes must stay separate. The chart omits the apparent zero RMS at 45° because no rays reached the card.
+
+| Repository file | Contents |
+| --- | --- |
+| [Sweep data](examples/optical-fold-joint-sweep.json) | Numerical angle, arrival, throughput, centroid and spot measurements |
+| [Throughput and spot chart](examples/optical-fold-joint-assets/throughput.png) | Measured power and RMS radius versus bend |
+| [Seven-angle native ray sheet](examples/optical-fold-joint-assets/ray-sweep.png) | Orthographic native ray accumulation registered to the modeled assembly |
+| `examples/optical-fold-joint-assets/rays-{045,055,065,075,090,105,120}.png` | Individual full diagrams |
+| `examples/optical-fold-joint-assets/card-{045,055,065,075,090,105,120}.npz` | `xy_m`, `power`, `phase_rad`, `phasor`, `lane`, and `lanes_um` arrays |
+| [75° machine graph](examples/optical-fold-joint-assets/joint-075.machine.json) and [triangle mesh](examples/optical-fold-joint-assets/joint-075.mesh.npz) | Real composed parts and a binary snapshot with `vertices_m`, `normals`, and `part_id` |
+| [75° Studio mesh render](examples/optical-fold-joint-assets/joint-075-phong.png) | Visual reference generated from that machine's triangles |
+
+## Review and checkout boundaries
+
+The handoff branch carries the bench prototype, its navigation and controls, its evidence, and the telemetry source-cowl source. It is based on `a55ab2e` and inherits the earlier drone, Fabricator, and studio commits in that line of development. The shared source worktree also has unpublished, overlapping edits across optics, delivery hardware, cameras, flight, mechanics, and the main diagram tuner. Its source is under `F:/scratch/front-panel-servo/workspace`. The corresponding local spectral worktree is `F:/scratch/front-panel-servo/spectral-analyzer`. The current `telemetry-head` tuner view and older benchmark bake in that local worktree have additional edits and archive dependencies. The bench link above can also run with the committed generic table-ray entry point.
+
+The published objects establish a reproducible bench experiment, with files small enough to review. Integrating the other prototypes should begin by choosing one saved aircraft, retrieving its geometry and pose recipe, and verifying that every saved object appears in a single traceable build. The local conflict and status inventory is in the accompanying review record.

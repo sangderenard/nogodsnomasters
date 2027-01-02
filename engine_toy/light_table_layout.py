@@ -59,10 +59,13 @@ _SCENE_KEYS = {"schema", "name", "board", "beam_height_m", "parts", "wires"}
 def inventory():
     """{key: builder}: every part and variant of the Studio's catalogue, and the rail and carrier that bolt down."""
     from studio_parts import VARIANTS
+    from light_table_fold_joint import KEY, part as fold_joint
     found = {**ltp.LIGHT_TABLE_PARTS, **obp.OPTICAL_BENCH_PARTS, **VARIANTS,
              "stage-programmer": lambda: ltp.stage_programmer(),
              "table-rail": lambda: rails.table_rail(RAIL_LENGTH_M),
-             "table-rail-carrier": lambda: rails.bound_carrier(RAIL_LENGTH_M)}
+             "table-rail-carrier": lambda: rails.bound_carrier(RAIL_LENGTH_M),
+             "table-rail/225mm": lambda: rails.table_rail(.225),
+             "table-rail-carrier/225mm": lambda: rails.bound_carrier(.225), KEY: fold_joint}
     del found["optical-breadboard"]         # the board is the scene's, not a part on it
     return found
 
@@ -105,7 +108,7 @@ def _optic_height(key):
         if (port := _port(key, role)) is not None:
             return float(port.position[1])
     for part in parts:
-        if part.part_role == "optic":
+        if part.part_role == "optic" or "optic" in part.attributes:
             return float(part.position[1])
     raise ValueError(f"{key} has no optical axis to bring to the beam height")
 
@@ -113,7 +116,10 @@ def _optic_height(key):
 @functools.lru_cache(maxsize=None)
 def _box(key):
     """The upright box round an item: (low, high) in its own frame."""
-    parts = _item(key)[0].parts
+    return _part_box(_item(key)[0].parts)
+
+
+def _part_box(parts):
     low = np.min([np.asarray(p.position) - p.half_extent_m for p in parts], axis=0)
     high = np.max([np.asarray(p.position) + p.half_extent_m for p in parts], axis=0)
     return low, high
@@ -266,9 +272,9 @@ def check(scene):
                 raise ValueError(f"{ident}: {action} follows its stage; set the stage")
             unit = math.degrees(1.) if joint["unit"] == "rad" else 1.
             low, high = joint["limit"]["lower"] * unit, joint["limit"]["upper"] * unit
-            if not isinstance(value, (int, float)) or not low <= value <= high:
+            if not isinstance(value, (int, float)) or not low-1e-12 <= value <= high+1e-12:
                 raise ValueError(f"{ident}: {action} goes from {low:g} to {high:g}")
-        if part["joints"] and any(k in p.attributes for p in machine.parts for k in ("optic", "emitter")):
+        if part["joints"] and part["item"]!="optical-fold-joint" and any(k in p.attributes for p in machine.parts for k in ("optic", "emitter")):
             raise ValueError(f"{ident}: its optic would have to be traced turned in its mount, which is not carried yet; "
                              "stand it on a stage")
         seen, at = {ident}, part
@@ -289,7 +295,11 @@ def check(scene):
             rails.rail_on_table(ident, _item(part["item"])[0], Placement("breadboard", board, (0, 0, 0)),
                                 tuple(part["mount"]["hole"]), along="x" if part["yaw_deg"] % 180. else "z")
         turn, at, rise = frames[ident]
-        low, high = _box(part["item"])
+        if part["item"]=="optical-fold-joint":
+            from light_table_fold_joint import from_controls
+            low, high = _part_box(from_controls(part["joints"]).parts)
+        else:
+            low, high = _box(part["item"])
         corners = np.array([(low[0], 0, low[2]), (high[0], 0, low[2]), (high[0], 0, high[2]), (low[0], 0, high[2])])
         boxes[ident] = ((corners @ turn.T + at)[:, [0, 2]], at[1] + low[1] - rise, at[1] + high[1])
     names = list(boxes)
@@ -363,11 +373,25 @@ def set_joint(scene, id, action, value):
     part = _by_id(scene).get(id)
     if part is None:
         raise ValueError(f"there is no {id!r} on the table")
+    if part["item"]=="optical-fold-joint":
+        from light_table_fold_joint import CATCH_TRAVEL_M
+        side, _, control = action.partition("-")
+        if control=="roll":
+            if part["joints"].get(side+"-catch",CATCH_TRAVEL_M)==0.:
+                raise ValueError(f"Release the {side} catch before rolling the collar")
+            value = float(value)%360.
+        if control=="catch" and value not in (0.,CATCH_TRAVEL_M):
+            raise ValueError("The catch is either engaged or retracted")
     return _changed(scene, id, joints={**part["joints"], str(action): float(value)})
 
 
 #: what turns an action, and one step of it: metres, or degrees for the rotary stage's worm
 STEPS = {
+    "bend": ("hinge degree", 1.),
+    "inlet-roll": ("collar degree", 1.),
+    "outlet-roll": ("collar degree", 1.),
+    "inlet-catch": ("catch travel", .008),
+    "outlet-catch": ("catch travel", .008),
     "slide": ("rail scale", 1e-4),
     "translate_x": ("micrometer degree", obp.lab_kit("micrometer_lead") / 360.),
     "translate_y": ("micrometer degree", obp.lab_kit("micrometer_lead") / 360.),
@@ -386,9 +410,10 @@ def nudge(scene, id, action, steps):
     part = _by_id(scene).get(id)
     if part is None:
         raise ValueError(f"there is no {id!r} on the table")
-    _joint(part["item"], action)
+    joint = _joint(part["item"], action)
     step = STEPS[action][1]
-    now = round(part["joints"].get(action, 0.) / step)
+    neutral = math.degrees(joint["value"]) if joint["unit"]=="rad" else joint["value"]
+    now = round(part["joints"].get(action, neutral) / step)
     return set_joint(scene, id, action, (now + int(steps)) * step)
 
 
@@ -476,8 +501,13 @@ def lower(scene):
         rotation = tuple(map(tuple, turn.tolist()))
         if rise:
             placements.append(Placement(f"{ident}_riser", _riser(rise), tuple((at - (0., rise, 0.)).tolist()), rotation))
-        placements.append(Placement(ident, copy.deepcopy(_item(_by_id(scene)[ident]["item"])[0]), tuple(at.tolist()),
-                                    rotation))
+        spec = _by_id(scene)[ident]
+        if spec["item"]=="optical-fold-joint":
+            from light_table_fold_joint import from_controls
+            machine = from_controls(spec["joints"])
+        else:
+            machine = copy.deepcopy(_item(spec["item"])[0])
+        placements.append(Placement(ident, machine, tuple(at.tolist()), rotation))
     return placements
 
 
@@ -493,6 +523,8 @@ def document(scene):
     else:
         doc = compose(placements)
     for part in scene["parts"]:
+        if part["item"]=="optical-fold-joint":
+            continue  # The carrier, dependent mirror and optical ports were posed together in lower().
         for action, value in part["joints"].items():
             obp.pose_bench_joint(doc, f"{part['id']}/{_joint(part['item'], action)['name']}", value)
     return doc

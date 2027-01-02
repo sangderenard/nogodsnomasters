@@ -102,6 +102,9 @@ def _placed(value, rotation, offset):
                 for axis in _PRINT_FRAME_VECTORS[k]:
                     if axis in v:
                         out[k][axis] = (rotation @ np.asarray(v[axis], np.float64)).tolist()
+            elif k == "optic" and isinstance(v, dict) and "normal" in v:
+                out[k] = _placed(v, rotation, offset)
+                out[k]["normal"] = (rotation @ np.asarray(v["normal"], np.float64)).tolist()
             elif k in _POINT_KEYS and vec:
                 out[k] = point(v)
             elif k in _VECTOR_KEYS and vec:
