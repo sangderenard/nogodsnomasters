@@ -5,7 +5,7 @@ from numpy import int32
 
 
 VACUUM_SETTLE_S = 0.5
-E_BORE, E_TAKE, E_PLACE, E_PRESS, E_JOINT, E_HOME = 1, 2, 3, 4, 5, 6
+E_BORE, E_TAKE, E_PLACE, E_PRESS, E_JOINT, E_HOME, E_CUT = 1, 2, 3, 4, 5, 6, 7
 ASM_OPS = ("home", "drill", "pick", "solder", "print")
 ASM_HOME, ASM_PICK, ASM_SOLDER = 1, 3, 4
 

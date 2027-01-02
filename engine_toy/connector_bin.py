@@ -2051,13 +2051,15 @@ def idc_header(identity, at, along, up=(0.0, 1.0, 0.0), *, pins=10):
     return parts
 
 
-def ribbon_cable(identity, a_at, b_at, along, *, pins=10, lift=0.012, via=(), end_axes=None):
+def ribbon_cable(identity, a_at, b_at, along, *, pins=10, lift=0.012, via=(), end_axes=None, laid=()):
     """A flat ribbon between two box headers (their mouths at `a_at`,
     `b_at`, both facing up, rows `along`): an IDC socket pressed onto each,
     the grey ribbon rising out of the first, running at `lift` over the
     boards (through `via` points) and down into the second, its pin-1 edge
     striped red. `end_axes` gives the respective header frames when the
-    sockets face in different directions. The first ribbon run carries the record."""
+    sockets face in different directions, and `laid` which way each run's
+    width lies, for a ribbon folded to a new direction on its way. The
+    first ribbon run carries the record."""
     t = _unit(along)
     n = np.array((0.0, 1.0, 0.0))
     w = np.cross(n, t)
@@ -2086,7 +2088,7 @@ def ribbon_cable(identity, a_at, b_at, along, *, pins=10, lift=0.012, via=(), en
         if length < 1e-6:
             continue
         e = d / length
-        across = t if abs(float(np.dot(e, t))) < 0.9 else w
+        across = _unit(laid[k]) if len(laid) else t if abs(float(np.dot(e, t))) < 0.9 else w
         thick = np.cross(e, across)
         mid = 0.5 * (p + q)
         attrs = {"ribbon": {"pins": pins, "ends": ["a", "b"]}} if not parts[2:] else {}

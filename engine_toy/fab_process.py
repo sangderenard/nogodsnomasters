@@ -70,6 +70,7 @@ class Workpiece:
     fabrication_key: str = ""
     holes: list = field(default_factory=list)       # (x, y) mm bored so far
     riveted: list = field(default_factory=list)     # (x, y) mm vias with their rivet set
+    cut: list = field(default_factory=list)         # the ends of the outline's cuts reached so far: (x, y) mm
     tinned: dict = field(default_factory=dict)      # ref -> pads soldered so far
     soak: dict = field(default_factory=dict)        # liquid -> seconds under it this stage
     dose: object = None                             # UV seconds a cell of a 2 mm grid over the board
@@ -521,6 +522,7 @@ class Assembler(Machine):
         # what the machine's physics needs to know of the board: where its holes, parts and pads are
         self.size_mm = fc.edge_size(files["edge"])
         self.hits = fc.drill_hits(files["drill"])
+        self.cuts = [xy for path in fc.edge_cuts(files["edge"]) for xy in path[1:]]
         self.dots, self.strokes = fc.silk_image(files.get("silk", ""))
         self._stroke_hit = {}
         self.parts = fc.placements(files["centroid"])
@@ -652,6 +654,10 @@ class Assembler(Machine):
             hit = self._near(self.hits, at, 0.05)
             if hit is not None and (hit[0], hit[1]) not in b.holes:
                 b.holes.append((hit[0], hit[1]))
+        elif sync == fc.E_CUT and self.tool == "drill" and self.spindle:
+            end = self._near(self.cuts, at, 0.05)
+            if end is not None and end not in b.cut:
+                b.cut.append(end)
         elif sync == fc.E_PRESS and self.carrying == "rivet":
             hit = self._near([h for h in self.hits if (h[0], h[1]) in b.holes], at, 0.05)
             if hit is not None:
@@ -670,7 +676,7 @@ class Assembler(Machine):
                     if b.tinned[ref] >= len(pads) and ref not in b.soldered:
                         b.soldered.append(ref)
                     break
-        if b.stage == "etched" and self.hits and len(b.holes) == len(self.hits) and \
+        if b.stage == "etched" and self.hits and len(b.holes) == len(self.hits) and len(b.cut) == len(self.cuts) and \
                 len(b.riveted) == sum(1 for h in self.hits if abs(h[2] - 0.5) < 1e-6):
             b.stage = "drilled"
         if self.parts and len(b.soldered) == len(self.parts) and b.where == "assembler":
@@ -1045,7 +1051,7 @@ def workpiece_mesh(job, board: Workpiece, identity, origin, u, v):
         if need and need <= board.inked:
             printed.add(k)
     return bl.board_mesh(job, identity, origin, u, v, stage=board.stage, placed=set(board.placed),
-                         soldered=set(board.soldered), silkscreen=printed, **extra)
+                         soldered=set(board.soldered), silkscreen=printed, cut=board.stage not in ("coated", "exposed", "developed", "etched"), **extra)
 
 
 def place_on(machine_mesh, job, board: Workpiece):
