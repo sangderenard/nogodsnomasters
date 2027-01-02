@@ -59,7 +59,7 @@ They run from 0° to 359.65°. 33 of the 1,024, spread over the turn, were compa
 - The cooling jacket is a shape. No coolant runs and no heat was solved.
 - The fold joint was checked for position and latching, not for load, friction or backlash.
 - The five guide heads are not calibrated.
-- Harnesses, motor loads, thrust and the autopilot are unproven. The autopilot and course (`claude/recover-drone-agility-course`) import
+- Harnesses, motor loads, thrust and the autopilot are unproven. The autopilot and course import
   and no more; the slow nozzles and valves in `drone_flight.py` were half finished when saved.
 - Of the saved diagrams of the new optics only one or two are accurate. The owner is picking them.
 - Fitting the electronics carousel inside the hull is open, and so is the docking station.
@@ -92,6 +92,23 @@ The level ran, with F9. Not done:
 - New tries were switched off when it was last seen (L turns them on).
 - Ideas not started: a creature seeing itself in a mirror, and the kernels on CUDA.
 
+## Two other strands, not in these branches
+
+**The house retrofit is finished as source, pushed and up for review, and stuck.** Branch `codex/house-shared-merge` in workspace, Nodus and
+Turing, worked on in `F:/scratch/house-level-retrofit/shared`. The three land together or not at all, and the Nodus one (review `1710e2f3`)
+has an objection: it takes away the Lab VCR's working power switch, which the owner wants on every machine. Put back the `map_video_lab_vcr`
+circuit and `lay_recorder_mains` as on the default branch, then submit again. If the recorder's queues were stalling the player's
+picture, that needs its own fix. After that, still open by its own record: the back of the dyno's power switch cannot be reached, 235
+controls are untested, and the SHOOT switch and the other cameras were not tried. Its record is `studio-game/live-house-copy/RECORD.md`, and
+its test report is `engine_toy/bulletin/crossover-to-codex-2026-12-25/house-v-retrofit-2027-01-01.md` on that branch.
+
+**The compiler work is mostly landed.** It is the effort to compile the whole YoungMan algorithm. Its one record is
+`docs/YOUNGMAN_COMPILE.md` in Turing; the newest piece landed tonight at 21:00 (`codex/youngman-resource-proof`). YoungMan does not compile
+whole yet, and the record lists the open stops. Two checkouts still have unsaved edits from this afternoon,
+`codex/youngman-entropy-shell` and `codex/youngman-hashlib-digest`, under `srv/state/content/checkouts/18/turing`. The files they add are
+on the main branch now, so they look finished by later work; compare before closing them. `claude/youngman-compile-loop` has one edit and
+three tests unsaved as well.
+
 ## Tests that fail or did not run
 
 - `tests/test_fabrication.py` cannot start: `fabrication.py` wants `BOLT_CLASS` from `fasteners.py`, which does not have it. The same is so
@@ -111,9 +128,9 @@ Codex's own folders were not changed. The branches below hold what was in them, 
 
 | Branch | What |
 | --- | --- |
-| workspace `claude/recover-codex-drone-work` | The drone, its prototypes, the tuner and light table: 28 commits, edits to 44 files, and 94 files that were never in Git |
+| workspace `claude/recover-codex-drone-work` | The drone, its prototypes, the tuner and light table: 28 commits, edits to 44 files, and 94 files that were never in Git. Also the autopilot, course and thruster pack, and the NN carousel, joined here because they change the same files. It moves the drone avatar's socket from the back to the belly, as Codex had it |
 | spectral-analyzer `claude/recover-codex-light-diagrams` | The ray diagrams those use. Needed by the branch above |
-| workspace and nodus `claude/recover-drone-agility-course` | Autopilot, course, thruster pack; chip tables in capsules |
+| nodus `claude/recover-drone-agility-course` | Chip tables in capsules. Checked for syntax only, never built or laid |
 
 Everything Codex saved after 23:02 is not in them. Its renders, scans and the 1,024 positions are on disk only, under
 `F:/scratch/front-panel-servo/verification`: do not clear that folder.
